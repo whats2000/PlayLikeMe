@@ -6,8 +6,6 @@
 
 **Record yourself playing a game, and PlayLikeMe learns to play like you.**
 
-Recording-to-draft authoring · node-based scenarios · confirmed detections only · red-lane incidents with evidence · debug with your own agent · shareable, compatibility-checked scenarios.
-
 ![Status](https://img.shields.io/badge/status-design%20stage-orange)
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
 ![Python](https://img.shields.io/badge/python-uv%20recommended-3776AB?logo=python&logoColor=white)
@@ -21,138 +19,134 @@ Recording-to-draft authoring · node-based scenarios · confirmed detections onl
 
 ---
 
-PlayLikeMe is built **trust-first**. It makes game automation that takes complex decisions without scenario-specific code, and it never acts on a guess: every action rests on a confirmed detection, every stop has a reason a person can read, and every game update is fixed by re-cutting templates rather than changing code. AI is the means, not the point.
+PlayLikeMe is a tool for automating games through the screen. You record a run, an agent turns it into a scenario, and you check and adjust it in a panel. Scenarios are built from nodes rather than custom code, and a scenario only acts on what it has clearly recognised on screen. When it sees something it doesn't know, it stops and tells you why.
 
 > [!NOTE]
-> **Design stage.** There is no code or release yet. This README describes what is being built; see the milestones in [docs/vision.md](docs/vision.md).
+> PlayLikeMe is in the design stage. There is no code or release yet; this page describes what is planned. See [docs/vision.md](docs/vision.md) for the milestones.
 
-## ✨ What it does
+## ✨ Features
 
-🎬 Recording to draft · 🧩 Node-based scenarios · 🎯 Confirmed detections · 🟥 Red lane + evidence · 🤖 Your own agent · 🧪 Thresholds from samples · 🔀 Many scenarios, priorities · 📦 Share safely · 🕰️ Version history · 🌍 Four languages
-
-<details>
-<summary><b>What each one means →</b></summary>
-
-<br>
-
-- **🎬 Recording to draft.** Record one run; the agent drafts the scenario (screens, steps, and its guesses about your decisions) so you start from a draft, not from nothing.
-- **🧩 Node-based scenarios.** A scenario is a graph of game states; each state is made of nodes (read a value, scan a list, pick the best, commit an action) that you combine and configure instead of writing code.
-- **🎯 Confirmed detections only.** Every action rests on a positive detection with a margin over its look-alikes. "Not found" is unknown, never false.
-- **🟥 Red lane + evidence.** A scenario that meets a screen it does not know pauses safely, turns red in the panel with a one-sentence reason, and writes an incident bundle.
-- **🤖 Your own agent.** Authors work in VS Code with the panel in the built-in browser and their own coding agent beside it, connected over MCP. **Debug with agent** hands it the incident.
-- **🧪 Thresholds from samples.** The agent sets thresholds from matching and non-matching samples and reports the margin, so nobody tunes a number by hand.
-- **🔀 Many scenarios, priorities.** Several scenarios can share a game window; a time-limited event pauses the ones below it, and they resume by re-checking the screen.
-- **📦 Share safely.** Scenarios export as data-only packages. Importing checks compatibility and runs observe-only first, so nothing is clicked until you agree.
-- **🕰️ Version history.** Every change records who made it, why, and how runs went afterwards; roll back any time.
-- **🌍 Four languages.** The app UI speaks English, Traditional Chinese, Simplified Chinese and Japanese.
-
-</details>
+- **Start from a recording.** The agent drafts the screens, the steps and its guesses about your choices. You confirm or correct them.
+- **Nodes instead of code.** A scenario is a graph of game states. Each state uses nodes such as reading a number, scanning a list or picking the best option, and you set their parameters.
+- **Acts only on clear matches.** Every click is based on a confident detection. If something isn't found, the scenario treats it as unknown and does not guess.
+- **Stops with a reason.** An unknown screen pauses the scenario, marks it red in the panel and saves the frames. From there you can hand the case to your agent to debug.
+- **Thresholds from samples.** The agent works out match thresholds from good and bad samples, so you don't tune numbers by hand.
+- **Several scenarios at once.** Scenarios can share a game window with priorities, so a time-limited event runs first and the others resume afterwards.
+- **Share scenarios.** Exported scenarios contain data only. On import they are checked against your setup and run in observe-only mode first.
+- **Version history.** Each change records who made it and why, and you can roll back.
+- **Four UI languages.** English, Traditional Chinese, Simplified Chinese and Japanese.
 
 ---
 
-## 👥 Who it is for
+## 👥 Who it's for
 
 | | What you do | What you need |
 | :--- | :--- | :--- |
-| 🎮 **Players** | Download the app, import a scenario, preview its graph, run it | The app only |
-| ✍️ **Scenario authors** | Record, build and share scenarios with your own coding agent beside the panel | A clone of this repo; [uv](https://docs.astral.sh/uv/) recommended |
-| 🛠️ **Platform developers** | Build PlayLikeMe itself and contribute nodes | A clone of this repo; uv recommended, pip supported |
+| 🎮 **Players** | Import a scenario, look over its graph, run it | The app |
+| ✍️ **Scenario authors** | Record, build and share scenarios, working with your own coding agent | A clone of this repo; [uv](https://docs.astral.sh/uv/) recommended |
+| 🛠️ **Platform developers** | Work on PlayLikeMe and contribute nodes | A clone of this repo; uv recommended, pip also works |
 
 ---
 
 ## 🚀 Quick start (planned)
 
-### 🎮 Play a shared scenario
+### 🎮 Run a shared scenario
 
-1. Download the latest release of the PlayLikeMe app.
-2. Drag a scenario file into it; the requirements check runs.
-3. Preview the graph: every step in plain words, which actions are irreversible, the parameters to fill in.
-4. Run. The first run goes through observe-only and safe mode, one click each.
+1. Download the latest PlayLikeMe release.
+2. Drag the scenario file into the app.
+3. Look over the graph, the irreversible actions and the parameters.
+4. Run it. The first run goes through observe-only and safe mode.
 
-### ✍️ Author a scenario
+### ✍️ Build a scenario
 
 ```bash
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
 uv sync                      # or: pip install -e .
-uv run playlikeme author     # starts the daemon, prepares your authoring workspace, prints the panel URL
+uv run playlikeme author
 ```
 
-Open the authoring workspace in VS Code, open the panel URL in VS Code's built-in browser, and dock your coding agent's chat beside it.
+The last command starts the daemon, sets up your authoring workspace and prints the panel URL. Open the workspace in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it.
 
-### 🛠️ Develop the platform
+### 🛠️ Work on the platform
 
 ```bash
 uv sync
 uv run pytest
 ```
 
-Read [CLAUDE.md](CLAUDE.md) first: nodes follow one protocol, scenarios and packages are compatibility contracts, and examples stay generic.
+Read [CLAUDE.md](CLAUDE.md) before contributing.
 
 ---
 
-## 🗺️ Architecture (one screen)
+## 🗺️ Architecture
 
-```
- recording ──► agent (MCP) ──► draft scenario ──► author confirms in the panel
-                                      │
-                                      ▼
-  ┌──────────────────────── daemon ─────────────────────────┐
-  │  scheduler ─► runner ─► state graph ─► nodes ─► backend │──► game (CDP)
-  │      │            │                                      │
-  │      └── live status / incidents ──► panel  ◄──► agent   │
-  └──────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    rec[Recording] --> agent[Coding agent<br/>via MCP]
+    agent --> draft[Draft scenario]
+    draft --> panel[Panel]
+
+    subgraph daemon[Daemon]
+        sched[Scheduler] --> runner[Runner]
+        runner --> states[State graph]
+        states --> nodes[Nodes]
+        nodes --> backend[Backend]
+    end
+
+    panel -- run --> sched
+    backend -- CDP --> game[Game in Chrome]
+    runner -. status and incidents .-> panel
+    panel -. debug with agent .-> agent
 ```
 
-- **Backend**: how the game is seen and touched (CDP for browser games; native windows later).
-- **Nodes**: conditions, readers and actions behind one protocol; built-in and contributed nodes are equal.
-- **Runner + scheduler**: a deterministic state machine per scenario; priorities and preemption across scenarios.
-- **Panel + MCP**: the author and the agent see the same state and the same evidence.
+- **Backend** sees and controls the game. Phase 1 uses CDP for browser games.
+- **Nodes** are the conditions, readers and actions. Built-in and contributed nodes use the same protocol.
+- **Runner** runs each scenario as a state machine; the **scheduler** decides which scenario holds the input.
+- **Panel** and **agent** read the same status and evidence.
 
 ---
 
 ## 📍 Status
 
-| Milestone | Delivers | State |
+| Milestone | Scope | State |
 | :--- | :--- | :---: |
-| **1. Trustworthy engine** | Node protocol, core and pattern nodes, CDP backend, runner, incidents, author panel, MCP | 🟡 next |
-| **2. Recording-assisted authoring** | Recorder, states from frames, the agent's draft and hypotheses | ⚪ |
-| **3. Many scenarios** | Priorities, preemption and resume | ⚪ |
-| **4. Players** | Desktop app, player mode, sharing with import checks | ⚪ |
-| **Later** | Live correction, native windows, Android emulator, gallery, visual node editor | ⚪ |
+| 1. Engine | Node protocol, core nodes, CDP backend, runner, incidents, author panel, MCP | 🟡 next |
+| 2. Recording-assisted authoring | Recorder, states from frames, agent drafts | ⚪ |
+| 3. Multiple scenarios | Priorities, preemption, resume | ⚪ |
+| 4. Players | Desktop app, player mode, sharing | ⚪ |
+| Later | Runtime correction, native windows, Android emulator, visual node editor | ⚪ |
 
 ---
 
-## 🚫 What it will not do
+## 🚫 Out of scope
 
-PlayLikeMe only automates what a person could do by looking at the screen and using a mouse and keyboard. It does **not** bypass anti-cheat, read or write game memory, inject code, automate player-versus-player play, or automate real-money trading. Automating a game can break its terms of service; that decision stays with you.
+PlayLikeMe works only through the screen, the mouse and the keyboard. It does not bypass anti-cheat, read or write game memory, inject code, automate PvP, or automate real-money trading. Automating a game may break its terms of service, and that is your call.
 
 ---
 
 ## 📖 Documentation
 
-- **[Vision](docs/vision.md)**: goal, non-goals, success criteria, milestones.
-- **[Design](docs/design.md)**: how it works, from nodes to scheduling to sharing.
-- **[Lessons](docs/lessons.md)**: the failures that shaped the design.
-- **[CLAUDE.md](CLAUDE.md)**: working rules for platform development.
+- [Vision](docs/vision.md): goals, non-goals, milestones
+- [Design](docs/design.md): how it works
+- [Lessons](docs/lessons.md): problems that shaped the design
+- [CLAUDE.md](CLAUDE.md): rules for platform development
 
 ---
 
 ## 🙏 Acknowledgements
 
-- **[Klick'r (Smart AutoClicker)](https://github.com/Nain57/Smart-AutoClicker)**: the scenario model (events, screen and trigger conditions, actions, counters) and parts of the engine are adapted from it, and the app icon's flat style follows it. See [NOTICE.md](NOTICE.md).
-- **[ComfyUI](https://github.com/comfyanonymous/ComfyUI)**: the inspiration for typed node wiring and a node ecosystem, and a lesson in why shared packages must carry no code.
+- [Klick'r (Smart AutoClicker)](https://github.com/Nain57/Smart-AutoClicker): the scenario model and parts of the engine are adapted from it, and the icon style follows it. See [NOTICE.md](NOTICE.md).
+- [ComfyUI](https://github.com/comfyanonymous/ComfyUI): inspiration for node wiring and a node ecosystem.
 
 ---
 
 ## 📚 Citation
 
-If you use PlayLikeMe or build on it, please cite it:
-
 ```bibtex
 @software{playlikeme,
   author = {whats2000},
-  title  = {{PlayLikeMe: Trustworthy, Node-Based Game Automation Authored from Recordings with an Agent}},
+  title  = {{PlayLikeMe}},
   year   = {2026},
   url    = {https://github.com/whats2000/PlayLikeMe}
 }
@@ -162,4 +156,4 @@ If you use PlayLikeMe or build on it, please cite it:
 
 ## 📄 License
 
-[GPL-3.0-or-later](LICENSE) — © 2026 whats2000. Parts adapted from Klick'r are © Kevin Buzeau, also GPL-3.0-or-later; see [NOTICE.md](NOTICE.md).
+[GPL-3.0-or-later](LICENSE). © 2026 whats2000. Code adapted from Klick'r is © Kevin Buzeau under the same license; see [NOTICE.md](NOTICE.md).

@@ -6,8 +6,6 @@
 
 **錄下你玩遊戲的過程，PlayLikeMe 就學會像你一樣玩。**
 
-從錄影產生草稿 · 以節點組成的腳本 · 只依據確認過的辨識行動 · 卡住時變紅並保留證據 · 用你自己的 agent 除錯 · 可分享且匯入前檢查相容性
-
 ![Status](https://img.shields.io/badge/status-design%20stage-orange)
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
 ![Python](https://img.shields.io/badge/python-uv%20recommended-3776AB?logo=python&logoColor=white)
@@ -21,32 +19,22 @@
 
 ---
 
-PlayLikeMe 以**可信賴**為第一優先。它讓你不寫專屬程式碼，就能做出會下複雜決策的遊戲自動化，而且從不憑猜測行動：每個動作都基於確認過的辨識，每次停止都有看得懂的原因，遊戲改版時靠重切模板修復而不是改程式。AI 是手段，不是重點。
+PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作，agent 把它整理成腳本，你再到面板上檢查和調整。腳本用節點組成，不必寫專屬程式；而且只會根據畫面上明確認出的東西行動，遇到不認識的畫面就停下來，告訴你原因。
 
 > [!NOTE]
-> **設計階段。** 目前還沒有程式碼，也沒有發布版本。這份 README 描述的是正在打造的內容，里程碑請見 [docs/vision.md](docs/vision.md)。
+> 目前還在設計階段，沒有程式碼也沒有發布版本，這裡寫的是規劃內容。里程碑請見 [docs/vision.md](docs/vision.md)。
 
-## ✨ 能做什麼
+## ✨ 功能
 
-🎬 錄影變草稿 · 🧩 節點組成腳本 · 🎯 只信確認過的辨識 · 🟥 變紅並保留證據 · 🤖 用你自己的 agent · 🧪 閾值由樣本決定 · 🔀 多腳本與優先序 · 📦 安全分享 · 🕰️ 版本紀錄 · 🌍 四種語言
-
-<details>
-<summary><b>每一項是什麼意思 →</b></summary>
-
-<br>
-
-- **🎬 錄影變草稿。** 錄下你玩一輪，agent 就把它整理成腳本草稿：有哪些畫面、哪些步驟，以及它對你決策方式的推測。你從草稿開始，而不是從零開始。
-- **🧩 節點組成腳本。** 腳本是一張遊戲狀態圖，每個狀態由節點組成，例如讀數值、掃清單、挑最好的、執行動作。你組合和設定節點，而不是寫程式。
-- **🎯 只信確認過的辨識。** 每個動作都基於正面辨識，而且和相似物之間有足夠差距。「沒找到」代表未知，絕不等於「不存在」。
-- **🟥 變紅並保留證據。** 遇到不認識的畫面時，腳本會安全暫停，在面板上變紅並用一句話說明原因，同時寫下事故包。
-- **🤖 用你自己的 agent。** 作者在 VS Code 裡用內建瀏覽器開面板，旁邊就是自己的 coding agent，透過 MCP 連接。按下 **Debug with agent** 就把事故交給它。
-- **🧪 閾值由樣本決定。** agent 從符合與不符合的樣本設定閾值並回報差距，沒有人需要手動調數字。
-- **🔀 多腳本與優先序。** 同一個遊戲視窗可以掛多個腳本；限時事件會先暫停下方的腳本，事件結束後它們重新確認畫面再繼續。
-- **📦 安全分享。** 腳本匯出成只含資料的包。匯入時先檢查相容性並只觀察不點擊，你同意之前什麼都不會點。
-- **🕰️ 版本紀錄。** 每次修改都記下誰改的、為什麼改，以及之後執行得如何，隨時可以回滾。
-- **🌍 四種語言。** App 介面支援英文、繁體中文、簡體中文和日文。
-
-</details>
+- **從錄影開始。** agent 依錄影整理出畫面、步驟，以及它對你如何做選擇的推測，由你確認或修正。
+- **用節點，不用寫程式。** 腳本是一張遊戲狀態圖，每個狀態由節點組成，例如讀數字、掃清單、挑最好的選項，你只要設定參數。
+- **只在明確辨識時動作。** 每次點擊都根據有把握的辨識結果。找不到的東西一律當作未知，不會用猜的。
+- **停下來會說原因。** 遇到不認識的畫面時，腳本會暫停、在面板上標成紅色並存下畫面，你可以直接交給自己的 agent 除錯。
+- **閾值由樣本算出。** agent 從正確和錯誤的樣本算出比對閾值，不用手動調數字。
+- **多個腳本同時跑。** 同一個遊戲視窗可以掛多個腳本並設定優先序，限時活動先跑，其他腳本之後接著跑。
+- **分享腳本。** 匯出的腳本只含資料，匯入時會先比對你的環境，並先以只觀察模式執行。
+- **版本紀錄。** 每次修改都記下誰改的、為什麼改，也能回到舊版本。
+- **四種介面語言。** 英文、繁體中文、簡體中文、日文。
 
 ---
 
@@ -54,9 +42,9 @@ PlayLikeMe 以**可信賴**為第一優先。它讓你不寫專屬程式碼，�
 
 | | 做什麼 | 需要什麼 |
 | :--- | :--- | :--- |
-| 🎮 **玩家** | 下載 App、匯入腳本、預覽圖譜、執行 | 只要 App |
-| ✍️ **腳本作者** | 一邊看面板、一邊和自己的 coding agent 合作錄製、搭建、分享腳本 | clone 這個 repo；建議使用 [uv](https://docs.astral.sh/uv/) |
-| 🛠️ **平台開發者** | 開發 PlayLikeMe 本身、貢獻節點 | clone 這個 repo；建議使用 uv，也支援 pip |
+| 🎮 **玩家** | 匯入腳本、看一下圖譜、執行 | App |
+| ✍️ **腳本作者** | 和自己的 coding agent 一起錄製、搭建、分享腳本 | clone 這個 repo，建議使用 [uv](https://docs.astral.sh/uv/) |
+| 🛠️ **平台開發者** | 開發 PlayLikeMe、貢獻節點 | clone 這個 repo，建議使用 uv，pip 也可以 |
 
 ---
 
@@ -64,10 +52,10 @@ PlayLikeMe 以**可信賴**為第一優先。它讓你不寫專屬程式碼，�
 
 ### 🎮 執行別人分享的腳本
 
-1. 下載最新版的 PlayLikeMe App。
-2. 把腳本檔拖進 App，它會自動檢查需求。
-3. 預覽圖譜：每個步驟的白話說明、哪些動作不可逆、需要填的參數。
-4. 執行。第一次執行會先經過「只觀察」和「安全模式」，各按一下即可。
+1. 下載最新版的 PlayLikeMe。
+2. 把腳本檔拖進 App。
+3. 看一下圖譜、不可逆的動作和參數。
+4. 執行。第一次會先經過只觀察模式和安全模式。
 
 ### ✍️ 製作腳本
 
@@ -75,10 +63,10 @@ PlayLikeMe 以**可信賴**為第一優先。它讓你不寫專屬程式碼，�
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
 uv sync                      # 或：pip install -e .
-uv run playlikeme author     # 啟動 daemon、準備作者工作區、印出面板網址
+uv run playlikeme author
 ```
 
-在 VS Code 開啟作者工作區，用 VS Code 內建瀏覽器開面板網址，再把你的 coding agent 對話視窗放在旁邊。
+最後一行會啟動 daemon、建立作者工作區並印出面板網址。用 VS Code 開啟工作區，在 VS Code 內建瀏覽器打開網址，旁邊放你的 coding agent 對話視窗。
 
 ### 🛠️ 開發平台
 
@@ -87,74 +75,80 @@ uv sync
 uv run pytest
 ```
 
-請先讀 [CLAUDE.md](CLAUDE.md)：所有節點遵循同一套協定，腳本和分享包都是相容性契約，範例一律保持通用。
+貢獻前請先讀 [CLAUDE.md](CLAUDE.md)。
 
 ---
 
-## 🗺️ 架構（一頁看完）
+## 🗺️ 架構
 
-```
- 錄影 ──► agent (MCP) ──► 腳本草稿 ──► 作者在面板上確認
-                              │
-                              ▼
-  ┌──────────────────────── daemon ─────────────────────────┐
-  │  scheduler ─► runner ─► state graph ─► nodes ─► backend │──► 遊戲 (CDP)
-  │      │            │                                      │
-  │      └── 即時狀態 / 事故 ──► 面板  ◄──► agent             │
-  └──────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    rec[錄影] --> agent[Coding agent<br/>透過 MCP]
+    agent --> draft[腳本草稿]
+    draft --> panel[面板]
+
+    subgraph daemon[Daemon]
+        sched[Scheduler] --> runner[Runner]
+        runner --> states[狀態圖]
+        states --> nodes[節點]
+        nodes --> backend[Backend]
+    end
+
+    panel -- 執行 --> sched
+    backend -- CDP --> game[Chrome 裡的遊戲]
+    runner -. 狀態與事故 .-> panel
+    panel -. 交給 agent 除錯 .-> agent
 ```
 
-- **Backend**：怎麼看到和操作遊戲（網頁遊戲用 CDP，視窗類遊戲之後加入）。
-- **Nodes**：條件、讀取器和動作都遵循同一套協定，內建節點和社群貢獻的節點地位相同。
-- **Runner + scheduler**：每個腳本是一台確定性的狀態機；多個腳本之間有優先序和搶占。
-- **面板 + MCP**：作者和 agent 看到的是同一份狀態、同一份證據。
+- **Backend** 負責看到和操作遊戲，第一階段用 CDP 支援網頁遊戲。
+- **節點** 是條件、讀取和動作，內建節點和社群貢獻的節點用同一套協定。
+- **Runner** 把每個腳本當成狀態機執行，**Scheduler** 決定哪個腳本可以操作。
+- **面板** 和 **agent** 看到的是同一份狀態和證據。
 
 ---
 
 ## 📍 進度
 
-| 里程碑 | 內容 | 狀態 |
+| 里程碑 | 範圍 | 狀態 |
 | :--- | :--- | :---: |
-| **1. 可信賴的引擎** | 節點協定、核心與 pattern 節點、CDP 後端、runner、事故包、作者面板、MCP | 🟡 下一步 |
-| **2. 錄影輔助搭建** | 錄製器、從畫面切出狀態、agent 的草稿與假設 | ⚪ |
-| **3. 多腳本** | 優先序、搶占與恢復 | ⚪ |
-| **4. 玩家** | 桌面 App、玩家模式、分享與匯入檢查 | ⚪ |
-| **之後** | 即時修正、視窗類遊戲、Android 模擬器、分享平台、視覺化節點編輯器 | ⚪ |
+| 1. 引擎 | 節點協定、核心節點、CDP 後端、runner、事故紀錄、作者面板、MCP | 🟡 下一步 |
+| 2. 錄影輔助搭建 | 錄製器、從畫面切出狀態、agent 草稿 | ⚪ |
+| 3. 多腳本 | 優先序、搶占、恢復 | ⚪ |
+| 4. 玩家 | 桌面 App、玩家模式、分享 | ⚪ |
+| 之後 | 執行中修正、視窗類遊戲、Android 模擬器、視覺化節點編輯器 | ⚪ |
 
 ---
 
-## 🚫 不做什麼
+## 🚫 不做的事
 
-PlayLikeMe 只自動化一個人看著螢幕、用滑鼠和鍵盤就能做的事。它**不會**繞過反作弊、讀寫遊戲記憶體、注入程式、自動化玩家對戰（PvP），也不會自動化真錢交易。自動化遊戲可能違反遊戲的服務條款，這個決定由你自己做。
+PlayLikeMe 只透過畫面、滑鼠和鍵盤操作。不繞過反作弊、不讀寫遊戲記憶體、不注入程式、不自動化 PvP，也不自動化真錢交易。自動化遊戲可能違反服務條款，請自行判斷。
 
 ---
 
 ## 📖 文件
 
-文件以英文撰寫：
+文件為英文：
 
-- **[Vision](docs/vision.md)**：目標、非目標、成功標準、里程碑。
-- **[Design](docs/design.md)**：運作方式，從節點、排程到分享。
-- **[Lessons](docs/lessons.md)**：形塑這個設計的失敗經驗。
-- **[CLAUDE.md](CLAUDE.md)**：平台開發的工作守則。
+- [Vision](docs/vision.md)：目標、不做的事、里程碑
+- [Design](docs/design.md)：運作方式
+- [Lessons](docs/lessons.md)：影響設計的問題
+- [CLAUDE.md](CLAUDE.md)：平台開發守則
 
 ---
 
 ## 🙏 致謝
 
-- **[Klick'r (Smart AutoClicker)](https://github.com/Nain57/Smart-AutoClicker)**：腳本模型（事件、畫面與觸發條件、動作、計數器）和部分引擎改寫自它，App icon 的扁平風格也參考了它。詳見 [NOTICE.md](NOTICE.md)。
-- **[ComfyUI](https://github.com/comfyanonymous/ComfyUI)**：有型別的節點接線和節點生態的靈感來源，也讓我們明白分享包為什麼不能帶程式碼。
+- [Klick'r (Smart AutoClicker)](https://github.com/Nain57/Smart-AutoClicker)：腳本模型和部分引擎改寫自它，icon 風格也參考了它。詳見 [NOTICE.md](NOTICE.md)。
+- [ComfyUI](https://github.com/comfyanonymous/ComfyUI)：節點接線與節點生態的參考。
 
 ---
 
 ## 📚 引用
 
-如果你使用或延伸了 PlayLikeMe，請引用：
-
 ```bibtex
 @software{playlikeme,
   author = {whats2000},
-  title  = {{PlayLikeMe: Trustworthy, Node-Based Game Automation Authored from Recordings with an Agent}},
+  title  = {{PlayLikeMe}},
   year   = {2026},
   url    = {https://github.com/whats2000/PlayLikeMe}
 }
@@ -164,4 +158,4 @@ PlayLikeMe 只自動化一個人看著螢幕、用滑鼠和鍵盤就能做的事
 
 ## 📄 授權
 
-[GPL-3.0-or-later](LICENSE) — © 2026 whats2000。改寫自 Klick'r 的部分 © Kevin Buzeau，同樣採用 GPL-3.0-or-later，詳見 [NOTICE.md](NOTICE.md)。
+[GPL-3.0-or-later](LICENSE)。© 2026 whats2000。改寫自 Klick'r 的程式碼 © Kevin Buzeau，採用相同授權，詳見 [NOTICE.md](NOTICE.md)。
