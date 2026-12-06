@@ -29,8 +29,12 @@ from playlikeme.scenario.load import load_scenario
 
 
 class DictValues:
-    def __init__(self, **values):
+    def __init__(self, collections=(), **values):
         self.data = dict(values)
+        self.collections = {name: [] for name in collections}
+
+    def collection(self, name):
+        return self.collections[name]
 
     def get(self, name):
         return self.data[name]
@@ -132,6 +136,7 @@ class NodeRunner:
         self.templates = TemplateStore(templates_dir)
         self.image = image
         self.previous = None
+        self.values = DictValues(collections=("rows",))
 
     def run(self, node_id, results=None, item=None, **params):
         from playlikeme.nodes.registry import resolve as _resolve
@@ -147,7 +152,7 @@ class NodeRunner:
             if Effect.SEND_INPUT in child.spec.effects or not child.spec.effects <= cls.spec.effects:
                 raise EffectNotDeclared(f"{child.spec.id} may not run under {cls.spec.id}")
             return self._run(child, child.spec.params.model_validate(ref.params), results, child_item)
-        ctx = NodeContext(cls.spec, Frame(self.image, 0, 0), self.templates, DictValues(), results,
+        ctx = NodeContext(cls.spec, Frame(self.image, 0, 0), self.templates, self.values, results,
                           rng=random.Random(0), item=item, run_child=run_child,
                           previous_frame=Frame(self.previous, 0, -1) if self.previous is not None else None)
         return cls().run(ctx, params)

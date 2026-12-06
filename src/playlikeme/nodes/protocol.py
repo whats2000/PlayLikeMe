@@ -108,6 +108,9 @@ class _ReadOnlyValues:
     def set(self, name: str, value: float) -> None:
         raise EffectNotDeclared(f"{self._id} is not an action and cannot write values")
 
+    def collection(self, name: str) -> tuple:
+        return tuple(self._v.collection(name))
+
 
 class NodeContext:
     """What a node may touch during one call: only what its effects allow."""
@@ -160,6 +163,7 @@ class Node:
     template_fields: ClassVar[tuple[str, ...]] = ()
     glyph_fields: ClassVar[tuple[str, ...]] = ()
     counter_fields: ClassVar[tuple[str, ...]] = ()
+    collection_fields: ClassVar[tuple[str, ...]] = ()
     child_fields: ClassVar[tuple[str, ...]] = ()   # parameters holding child node refs
     source_fields: ClassVar[tuple[str, ...]] = ()  # must name a core.preprocess result
 

@@ -15,8 +15,13 @@ from playlikeme.scenario.schema import Counter
 
 
 class Values:
-    def __init__(self, counters: list[Counter]):
+    def __init__(self, counters: list[Counter], collections: list[str] = ()):
         self._values = {c.name: float(c.default) for c in counters}
+        self._collections: dict[str, list] = {name: [] for name in collections}
+
+    def collection(self, name: str) -> list:
+        """A declared collection (KeyError otherwise); lists of items kept across frames."""
+        return self._collections[name]
 
     def get(self, name: str) -> float:
         return self._values[name]

@@ -59,7 +59,7 @@ class Runner:
         self.mode = mode
         self.incidents_dir = incidents_dir
         self.trace = Trace()
-        self.values = Values(self.scenario.counters)
+        self.values = Values(self.scenario.counters, [c.name for c in self.scenario.collections])
         self.processor = EventProcessor(loaded, self.values, clock, random.Random(seed), self.trace)
         self.status = RunStatus.RUNNING
         self.state: str | None = None

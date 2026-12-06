@@ -85,6 +85,7 @@ class _Checker:
         self.s = scenario
         self.templates = templates
         self.counters = {c.name for c in scenario.counters}
+        self.collections = {c.name for c in scenario.collections}
         self.params: dict[int, BaseModel] = {}
 
     def run(self) -> dict[int, BaseModel]:
@@ -175,6 +176,10 @@ class _Checker:
             if source is not None and defined.get(source[len("result."):]) != "core.preprocess":
                 raise ScenarioError(f"{here}: {field} {source} must name a core.preprocess "
                                     f"defined earlier in this list")
+        for field in cls.collection_fields:
+            name = getattr(model, field)
+            if name not in self.collections:
+                raise ScenarioError(f"{here}: collection {name} is not declared")
         for field in cls.counter_fields:
             name = getattr(model, field)
             if name not in self.counters:
@@ -212,6 +217,10 @@ class _Checker:
             if flat:
                 raise ScenarioError(f"{here}: glyphs {', '.join(flat)} in {folder} have no detail")
         for text in _strings(own):
+            if text.startswith("collection.") and text.endswith(".count") \
+                    and text[len("collection."):-len(".count")] not in self.collections:
+                raise ScenarioError(f"{here}: collection {text[len('collection.'):-len('.count')]} "
+                                    f"is not declared")
             if text.startswith("counter.") and text[8:] not in self.counters:
                 raise ScenarioError(f"{here}: counter {text[8:]} is not declared")
             if text.startswith("result.") and text[7:] not in defined:

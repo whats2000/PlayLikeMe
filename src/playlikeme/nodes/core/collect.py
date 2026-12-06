@@ -1,0 +1,103 @@
+# PlayLikeMe - collections: items gathered across frames
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""core.crop keeps what an area looks like; core.collect adds the items of a
+list to a named collection, skipping items it has already seen (matched by
+appearance, not by position, so a list that scrolls by half a row is not
+counted twice); core.clear empties a collection."""
+import cv2
+import numpy as np
+from pydantic import BaseModel, Field
+
+from playlikeme.nodes.preprocess import search_area
+from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
+from playlikeme.nodes.regions import RegionSpec
+from playlikeme.nodes.registry import register
+
+_TRIM = 3   # px trimmed from each side before comparing crops
+
+
+class CropParams(BaseModel):
+    region: RegionSpec
+
+
+@register
+class Crop(Node):
+    spec = NodeSpec(id="core.crop", version="1.0.0", kind=Kind.PERCEPTION,
+                    effects=frozenset({Effect.READ_SCREEN}), params=CropParams)
+
+    def run(self, ctx, params: CropParams) -> Result:
+        sa = search_area(ctx, self.spec.id, params.region, None)
+        if isinstance(sa, Result):
+            return sa
+        return Result(Verdict.TRUE, confidence=1.0,
+                      evidence=[Evidence(self.spec.id, None, None, "crop", sa.pixels.copy())])
+
+
+def _crop_of(result) -> np.ndarray | None:
+    if result is None or result.verdict is not Verdict.TRUE:
+        return None
+    return next((e.crop for e in result.evidence if e.crop is not None), None)
+
+
+def _same(a: np.ndarray, b: np.ndarray, bar: float) -> bool:
+    if a.shape != b.shape or min(a.shape[:2]) <= 2 * _TRIM:
+        return False
+    a = a[_TRIM:-_TRIM, _TRIM:-_TRIM]
+    b = b[_TRIM:-_TRIM, _TRIM:-_TRIM]
+    score = float(np.nan_to_num(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED), nan=0.0).max())
+    return score >= bar
+
+
+class CollectParams(BaseModel):
+    name: str
+    items: str = Field(pattern=r"^result\.[a-z][a-z0-9_]*$")
+    dedupe_by: str
+    same_above: float = Field(0.93, ge=0, le=1)
+
+
+@register
+class Collect(Node):
+    spec = NodeSpec(id="core.collect", version="1.0.0", kind=Kind.ACTION,
+                    effects=frozenset(), params=CollectParams)
+    collection_fields = ("name",)
+
+    def run(self, ctx, params: CollectParams) -> Result:
+        found = ctx.results.get(params.items[len("result."):])
+        if found is None or found.verdict is not Verdict.TRUE or not isinstance(found.value, tuple):
+            return Result(Verdict.UNKNOWN, evidence=[
+                Evidence(self.spec.id, None, None, f"{params.items} is not a confirmed list")])
+        store = ctx.values.collection(params.name)
+        added = skipped = 0
+        for item in found.value:
+            crop = _crop_of(item.fields.get(params.dedupe_by))
+            if crop is None:
+                skipped += 1
+                continue
+            if any(_same(crop, _crop_of(old.fields.get(params.dedupe_by)), params.same_above)
+                   for old in store if _crop_of(old.fields.get(params.dedupe_by)) is not None):
+                continue
+            store.append(item)
+            added += 1
+        note = f"{added} added, {len(store)} in {params.name}"
+        if skipped:
+            note += f"; {skipped} not added (their {params.dedupe_by} is unknown)"
+        return Result(Verdict.TRUE, value=added, confidence=1.0,
+                      evidence=[Evidence(self.spec.id, None, None, note)])
+
+
+class ClearParams(BaseModel):
+    name: str
+
+
+@register
+class Clear(Node):
+    spec = NodeSpec(id="core.clear", version="1.0.0", kind=Kind.ACTION,
+                    effects=frozenset(), params=ClearParams)
+    collection_fields = ("name",)
+
+    def run(self, ctx, params: ClearParams) -> Result:
+        ctx.values.collection(params.name).clear()
+        return Result(Verdict.TRUE, confidence=1.0,
+                      evidence=[Evidence(self.spec.id, None, None, f"{params.name} cleared")])

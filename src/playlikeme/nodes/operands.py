@@ -18,6 +18,11 @@ def resolve_operand(op, ctx) -> tuple[float | None, bool]:
             return float(ctx.values.get(op[len("counter."):])), True
         except (KeyError, TypeError, ValueError):
             return None, False
+    if op.startswith("collection.") and op.endswith(".count"):
+        try:
+            return float(len(ctx.values.collection(op[len("collection."):-len(".count")]))), True
+        except (KeyError, AttributeError):
+            return None, False
     if op.startswith("result."):
         result = ctx.results.get(op[len("result."):])
         if result is None or result.verdict is not Verdict.TRUE:
