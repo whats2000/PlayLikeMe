@@ -113,13 +113,15 @@ class NodeContext:
     """What a node may touch during one call: only what its effects allow."""
 
     def __init__(self, spec: NodeSpec, frame: Frame | None, templates, values: Values,
-                 results: dict[str, Result], backend=None, rng: random.Random | None = None):
+                 results: dict[str, Result], backend=None, rng: random.Random | None = None,
+                 viewport: tuple[int, int] | None = None):
         self.spec = spec
         self._frame = frame
         self.templates = templates
         self.results = results
         self.rng = rng or random.Random(0)
         self._backend = backend
+        self.viewport: tuple[int, int] | None = viewport  # input outside it is refused
         self.values = values if spec.kind is Kind.ACTION else _ReadOnlyValues(values, spec.id)
 
     @property

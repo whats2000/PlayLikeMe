@@ -125,3 +125,13 @@ def test_uncomparable_lookalike_is_unknown(scene):
     r = scene(template="shape", region=Rect(190, 90, 80, 60), lookalikes=["big"])
     assert r.verdict is Verdict.UNKNOWN
     assert r.evidence[0].note == "look-alike big not comparable"
+
+
+def test_lookalike_elsewhere_in_region_does_not_block(scene):
+    from playlikeme.imageio import read_image
+    img = scene.img.copy()
+    img[250:290, 400:460] = read_image(scene.dir / "other.png")   # a look-alike, elsewhere
+    assert scene(img, template="other").verdict is Verdict.TRUE      # it really is there
+    r = scene(img, template="shape", lookalikes=["other"])
+    assert r.verdict is Verdict.TRUE
+    assert r.position == SHAPE.center()

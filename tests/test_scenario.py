@@ -166,3 +166,22 @@ def test_identify_needs_a_screen_reading_condition(tmp_path):
 
 def test_duplicate_yaml_key_refused(tmp_path):
     fails(tmp_path, MINIMAL + "global_events: []\nglobal_events: []\n", "duplicate key global_events")
+
+
+@pytest.mark.parametrize("version", ["'2'", "2.0", "0", "-1", "'1'"])
+def test_schema_version_must_be_a_positive_integer(tmp_path, version):
+    fails(tmp_path, MINIMAL.replace("schema_version: 1", f"schema_version: {version}"),
+          "schema_version")
+
+
+@pytest.mark.parametrize("size", ["[0, 360]", "[640, -1]"])
+def test_viewport_must_be_positive(tmp_path, size):
+    fails(tmp_path, MINIMAL.replace("viewport: [640, 360]", f"viewport: {size}"), "viewport")
+
+
+def test_duplicate_as_refused(tmp_path):
+    fails(tmp_path, MINIMAL.replace("""          - node: core.click
+            params: {at: result.btn}""", """          - node: core.click
+            as: btn
+            params: {at: result.btn}"""),
+          r"actions\[0\]: btn is already defined")

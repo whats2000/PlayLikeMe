@@ -5,7 +5,7 @@
 """The scenario file format (YAML). Versioned: see design.md, Compatibility."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StrictInt
 
 SCHEMA_VERSION = 1
 
@@ -56,11 +56,11 @@ class Limits(_Strict):
 
 
 class Scenario(_Strict):
-    schema_version: int
+    schema_version: StrictInt = Field(ge=1)
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]*$")
     name: str
     requires: str | None = None
-    viewport: tuple[int, int]
+    viewport: tuple[PositiveInt, PositiveInt]
     templates: str = "templates"
     counters: list[Counter] = []
     states: dict[str, State] = Field(min_length=1)

@@ -5,12 +5,15 @@
 """Action nodes. Clicks land on a positively detected target, never a guess."""
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from playlikeme.geometry import Point
 from playlikeme.nodes.operands import resolve_operand
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
+
+
+MAX_OFFSET = 4096
 
 
 class ClickParams(BaseModel):
@@ -19,6 +22,13 @@ class ClickParams(BaseModel):
     offset: Point = Point(0, 0)
     jitter_px: int = Field(3, ge=0, le=50)
     button: Literal["left", "right", "middle"] = "left"
+
+    @field_validator("offset")
+    @classmethod
+    def bounded(cls, v: Point) -> Point:
+        if abs(v.x) > MAX_OFFSET or abs(v.y) > MAX_OFFSET:
+            raise ValueError(f"offset must be within {MAX_OFFSET} px")
+        return v
 
     @model_validator(mode="after")
     def one_target(self):
@@ -40,11 +50,19 @@ class Click(Node):
                 return Result(Verdict.UNKNOWN, evidence=[
                     Evidence(self.spec.id, None, None, f"{params.at} is not a confirmed position")])
             base = target.position
+            box = next((e.region for e in target.evidence if e.region is not None), None)
         else:
-            base = params.point
+            base, box = params.point, None
         j = params.jitter_px
         p = Point(base.x + params.offset.x + ctx.rng.randint(-j, j),
                   base.y + params.offset.y + ctx.rng.randint(-j, j))
+        if box is not None and params.offset == Point(0, 0):
+            # Keep the spread on the detected target, however small it is.
+            p = Point(min(max(p.x, box.x), box.x + box.w - 1),
+                      min(max(p.y, box.y), box.y + box.h - 1))
+        if ctx.viewport is not None and not (0 <= p.x < ctx.viewport[0] and 0 <= p.y < ctx.viewport[1]):
+            return Result(Verdict.UNKNOWN, evidence=[
+                Evidence(self.spec.id, None, None, f"click {p.x},{p.y} is outside the game view")])
         handle.click(p, params.button)
         return Result(Verdict.TRUE, value=p, confidence=1.0, position=p,
                       evidence=[Evidence(self.spec.id, None, None, f"click {p.x},{p.y}")])

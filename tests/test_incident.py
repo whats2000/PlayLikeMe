@@ -61,3 +61,12 @@ def test_bundle_under_non_ascii_dir(toy, tmp_path):
 def test_no_dir_no_bundle(toy):
     runner, _ = toy(None, start="blank")
     assert runner.run(100)[-1].incident is None
+
+
+def test_failed_bundle_write_still_pauses(toy, tmp_path):
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("x", encoding="utf-8")
+    runner, _ = toy(blocker, start="blank")
+    report = runner.run(100)[-1]
+    assert report.pause is not None and report.incident is None
+    assert any(e.kind == "incident_failed" for e in runner.trace.entries())

@@ -65,7 +65,8 @@ class EventProcessor:
                  backend=None) -> Result:
         cls = resolve(ref.node, ref.major)
         ctx = NodeContext(cls.spec, frame, self.loaded.templates, self.values, results,
-                          backend=backend, rng=self.rng)
+                          backend=backend, rng=self.rng,
+                          viewport=tuple(self.loaded.scenario.viewport))
         start = perf_counter()
         try:
             result = cls().run(ctx, self.loaded.params_for(ref))

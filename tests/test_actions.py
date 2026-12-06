@@ -98,3 +98,27 @@ def test_counter_unknown_operand_leaves_value(action_ctx):
     node, ctx, _, vals = action_ctx("core.counter", {"v": Result(Verdict.UNKNOWN, "40")}, values={"n": 1})
     assert node.run(ctx, params("core.counter", name="n", op="set", value="result.v")).verdict is Verdict.UNKNOWN
     assert vals.data["n"] == 1
+
+
+def test_jitter_stays_inside_small_target(action_ctx):
+    from playlikeme.geometry import Rect
+    from playlikeme.nodes.protocol import Evidence
+    tiny = {"btn": Result(Verdict.TRUE, position=Point(100, 50),
+                          evidence=[Evidence("core.match", Rect(98, 48, 5, 5), 0.99)])}
+    node, ctx, backend, _ = action_ctx("core.click", tiny)
+    for _ in range(50):
+        node.run(ctx, params("core.click", at="result.btn", jitter_px=10))
+    assert all(98 <= p.x <= 102 and 48 <= p.y <= 52 for _, (p, _b) in backend.inputs)
+
+
+def test_click_outside_viewport_refused(action_ctx):
+    node, ctx, backend, _ = action_ctx("core.click", BUTTON)
+    ctx.viewport = (640, 360)
+    r = node.run(ctx, params("core.click", at="result.btn", offset=Point(1000, 0), jitter_px=0))
+    assert r.verdict is Verdict.UNKNOWN
+    assert backend.inputs == []
+
+
+def test_offset_is_bounded():
+    with pytest.raises(ValidationError):
+        params("core.click", point=Point(0, 0), offset=Point(100000, 0))

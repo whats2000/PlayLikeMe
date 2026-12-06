@@ -49,6 +49,25 @@ def best_match(area: np.ndarray, templates: list[np.ndarray]
     return best if best is not None else "region smaller than template"
 
 
+_NEAR = 3  # px around the match where a look-alike is scored
+
+
+def score_at(area: np.ndarray, templates: list[np.ndarray], centre: Point) -> float | None:
+    """Best score of templates centred within _NEAR px of centre, or None if
+    none can be scored there."""
+    best = None
+    for tpl in templates:
+        th, tw = tpl.shape[:2]
+        if not has_detail(tpl) or th > area.shape[0] or tw > area.shape[1]:
+            continue
+        scores = np.nan_to_num(cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED), nan=0.0)
+        x0, y0 = centre.x - tw // 2 - _NEAR, centre.y - th // 2 - _NEAR
+        window = scores[max(0, y0):max(0, y0 + 2 * _NEAR + 1), max(0, x0):max(0, x0 + 2 * _NEAR + 1)]
+        if window.size:
+            best = max(best or 0.0, float(window.max()))
+    return best
+
+
 @register
 class Match(Node):
     spec = NodeSpec(id="core.match", version="1.1.0", kind=Kind.CONDITION,
@@ -67,11 +86,12 @@ class Match(Node):
         score, loc, tpl = found
         th, tw = tpl.shape[:2]
         rival = 0.0
+        centre = Point(loc.x + tw // 2, loc.y + th // 2)
         for name in params.lookalikes:
-            other = best_match(area, prepare(ctx.templates.get(name), sa.ops))
-            if isinstance(other, str):
+            other = score_at(area, prepare(ctx.templates.get(name), sa.ops), centre)
+            if other is None:
                 return unknown(self.spec.id, params.region, f"look-alike {name} not comparable")
-            rival = max(rival, other[0])
+            rival = max(rival, other)
         margin = score - rival
         present = score >= params.threshold and margin >= params.min_margin
         if params.expect == "present":

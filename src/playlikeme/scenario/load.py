@@ -64,7 +64,7 @@ def load_scenario(path: Path) -> LoadedScenario:
     if not isinstance(raw, dict):
         raise ScenarioError(f"{path.name} is not a scenario")
     version = raw.get("schema_version")
-    if isinstance(version, int) and version > SCHEMA_VERSION:
+    if type(version) is int and version > SCHEMA_VERSION:
         needs = f"PlayLikeMe {raw['requires']} or later" if raw.get("requires") else "a newer PlayLikeMe"
         raise ScenarioError(f"this scenario needs {needs}")
     try:
@@ -128,6 +128,8 @@ class _Checker:
                 raise ScenarioError(f"{here}: invalid params: {_short(e)}") from None
             self.check_values(here, cls, model, defined)
             self.params[id(ref)] = model
+            if ref.as_ in defined:
+                raise ScenarioError(f"{here}: {ref.as_} is already defined in this list")
             if ref.as_:
                 defined[ref.as_] = spec.id
         return defined

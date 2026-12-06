@@ -253,9 +253,14 @@ class Runner:
                        incident=str(kind), reason=self.pause.reason)
         report.status, report.pause = self.status, self.pause
         if self.incidents_dir is not None:
-            report.incident = write_incident(
-                self.incidents_dir, scenario=self.loaded, pause=self.pause, mode=self.mode,
-                state=self.state, expected=self._expect[0] if self._expect else None,
-                frames=list(self.frames), trace=self.trace.entries(),
-                evidence=self.processor.evidence, values=self.values.snapshot())
+            try:
+                report.incident = write_incident(
+                    self.incidents_dir, scenario=self.loaded, pause=self.pause, mode=self.mode,
+                    state=self.state, expected=self._expect[0] if self._expect else None,
+                    frames=list(self.frames), trace=self.trace.entries(),
+                    evidence=self.processor.evidence, values=self.values.snapshot())
+            except OSError as e:
+                # The pause stands even when its bundle cannot be written.
+                self.trace.add(self.clock.now_ms(), report.seq, self.state, "incident_failed",
+                               error=str(e))
         return report
