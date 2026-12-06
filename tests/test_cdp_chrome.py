@@ -103,3 +103,12 @@ def test_pick_target_two_matches_refused():
 def test_pick_target_ignores_non_pages():
     t = pick_target([page("Game", "http://g", type="service_worker"), page("Game", "http://g")], "game")
     assert t["type"] == "page"
+
+
+
+def test_default_profile_not_roaming_on_windows(monkeypatch, tmp_path):
+    import sys
+    if sys.platform != "win32":
+        pytest.skip("Windows layout")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert default_profile() == tmp_path / "PlayLikeMe" / "chrome-profile"

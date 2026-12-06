@@ -12,7 +12,7 @@ display scaled to 125 %, 2026-12-06. Two runs.
 | Capture, 1280x692 device px, PNG | median 76 ms, p95 95 ms | |
 | Capture, 1920x985 device px, PNG | median 191-199 ms, p95 217-227 ms | About 5 steps per second at full HD on a light page; heavier pages cost more |
 | Same, JPEG quality 90 | 8-13 % faster | Not worth lossy frames: templates are cut from PNG captures. Use PNG |
-| Is every capture a new frame? | 30 of 30, both sizes | A visible page is painted between captures |
+| Is every capture a new frame? | 30 of 30, both sizes, on a page that redraws every animation frame | A visible, animating page is painted between captures. A static page was not measured; the backend gives every capture a new `seq` regardless |
 | Covered by another window | still `visible`; 178 animation frames per second; 1743 px changed between two captures 1 s apart | With the background flags, a covered window keeps rendering |
 | Minimised | `hidden`; 0 animation frames; one run the capture returned in 58 ms, the other it hung until the 3 s call timeout | A minimised capture is stale or never returns. Check `visibilityState` first, and time out every call |
 | Restored after minimising | `visible` again; the connection had to be reopened after the timed-out call | A call that timed out leaves the socket unusable; reconnect before the next call |

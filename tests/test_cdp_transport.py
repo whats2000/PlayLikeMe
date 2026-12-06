@@ -58,7 +58,7 @@ def test_timeout_raises_not_hangs():
     t = Transport(ws, timeout_s=2.5)
     with pytest.raises(CdpError, match="Page.captureScreenshot: no reply"):
         t.call("Page.captureScreenshot")
-    assert ws.timeout == 2.5
+    assert ws.timeout == pytest.approx(2.5, abs=0.05)
 
 
 def test_closed_socket_raises():
@@ -82,3 +82,35 @@ def test_ids_increase():
     t = Transport(ws)
     t.call("A"); t.call("B")
     assert [m["id"] for m in ws.sent] == [1, 2]
+
+
+
+class ChattyWs(FakeWs):
+    """Sends an event every 50 ms and never the reply."""
+
+    def __init__(self, replies):
+        super().__init__(replies)
+        self.recvs = 0
+
+    def recv(self):
+        import time
+        self.recvs += 1
+        if self.recvs > 40:  # 2 s: fail the test instead of hanging the suite
+            raise AssertionError("the call kept waiting past its timeout")
+        time.sleep(0.05)
+        return json.dumps({"method": "Page.frameNavigated"})
+
+
+def test_timeout_is_one_deadline_per_call():
+    import time
+    t = Transport(ChattyWs([]), timeout_s=0.3)
+    start = time.monotonic()
+    with pytest.raises(CdpError, match="no reply"):
+        t.call("Page.x")
+    assert time.monotonic() - start < 1.0
+
+
+def test_per_call_timeout():
+    ws = FakeWs([{"id": 1, "result": {}}])
+    Transport(ws, timeout_s=10).call("Input.x", timeout_s=2)
+    assert ws.timeout == pytest.approx(2, abs=0.05)

@@ -27,19 +27,35 @@ class FakeTransport:
         self.image, self.dpr, self.visibility = image, dpr, visibility
         self.fail_on = set(fail_on or ())
         self.calls = []
+        self.timeouts = []
         self.closed = False
+        self.worlds = 0
+        self.probes = []          # scripted probe values, consumed first
+        self.lose_context = False
+        self.data = None          # override the screenshot payload
 
-    def call(self, method, **params):
+    def call(self, method, timeout_s=None, **params):
         self.calls.append((method, params))
+        self.timeouts.append((method, params.get("type"), timeout_s))
         kind = params.get("type")
         if method in self.fail_on or kind in self.fail_on:
             self.closed = True
             raise CdpError(f"{method}: no reply (boom)")
+        if method == "Page.getFrameTree":
+            return {"frameTree": {"frame": {"id": "main"}}}
+        if method == "Page.createIsolatedWorld":
+            self.worlds += 1
+            return {"executionContextId": 100 + self.worlds}
         if method == "Runtime.evaluate":
+            if self.lose_context:
+                self.lose_context = False
+                raise CdpError("Runtime.evaluate: Cannot find context with specified id")
+            if self.probes:
+                return {"result": {"value": self.probes.pop(0)}}
             h, w = self.image.shape[:2]
             return {"result": {"value": [self.visibility, w / self.dpr, h / self.dpr, self.dpr]}}
         if method == "Page.captureScreenshot":
-            return {"data": png(self.image)}
+            return {"data": self.data if self.data is not None else png(self.image)}
         return {}
 
     def close(self):
@@ -80,7 +96,7 @@ def test_capture_returns_frame_and_new_seq_each_time(backend):
 
 def test_capture_minimised_raises_at_once(backend):
     b = backend(visibility="hidden")
-    with pytest.raises(BackendError, match="minimised"):
+    with pytest.raises(BackendError, match="hidden"):
         b.capture()
     assert not any(m == "Page.captureScreenshot" for m, _ in b.fake.calls)
 
@@ -184,12 +200,100 @@ def test_click_releases_on_keyboard_interrupt(backend):
     b = backend()
     original = b.fake.call
 
-    def interrupt(method, **params):
+    def interrupt(method, timeout_s=None, **params):
         if params.get("type") == "mousePressed":
             original(method, **params)
             raise KeyboardInterrupt
-        return original(method, **params)
+        return original(method, timeout_s=timeout_s, **params)
     b.fake.call = interrupt
     with pytest.raises(KeyboardInterrupt):
         b.click(Point(10, 10))
     assert [k for k, _, _ in b.fake.mouse()][-1] == "mouseReleased"
+
+
+
+def probe_of(img, dpr=1.0, visibility="visible"):
+    h, w = img.shape[:2]
+    return [visibility, w / dpr, h / dpr, dpr]
+
+
+def test_hidden_after_capture_is_refused(backend):
+    b = backend()
+    img = b.fake.image
+    b.fake.probes = [probe_of(img), probe_of(img, visibility="hidden")]
+    with pytest.raises(BackendError, match="hidden"):
+        b.capture()
+    assert b.capture().seq == 0          # the refused capture used no seq
+
+
+def test_scale_change_during_capture_is_refused(backend):
+    b = backend()
+    img = b.fake.image
+    b.fake.probes = [probe_of(img), probe_of(img, dpr=1.25)]
+    with pytest.raises(BackendError, match="scale"):
+        b.capture()
+
+
+def test_frame_size_must_match_reported_scale(backend):
+    b = backend()                          # frames are 640x360 device px
+    lie = ["visible", 640, 360, 1.25]      # claims 800x450 device px
+    b.fake.probes = [lie, lie]
+    with pytest.raises(BackendError, match="scale"):
+        b.capture()
+
+
+def test_probe_runs_in_an_isolated_world(backend):
+    b = backend()
+    b.capture()
+    evals = [p for m, p in b.fake.calls if m == "Runtime.evaluate"]
+    assert evals and all("contextId" in p for p in evals)
+    assert b.fake.worlds == 1
+
+
+def test_lost_world_is_recreated(backend):
+    b = backend()
+    b.fake.lose_context = True
+    assert b.capture().seq == 0
+    assert b.fake.worlds == 2
+
+
+def test_malformed_probe_is_backend_error(backend):
+    b = backend()
+    b.fake.probes = [None]
+    with pytest.raises(BackendError):
+        b.capture()
+
+
+def test_corrupt_screenshot_is_backend_error(backend):
+    b = backend()
+    b.fake.data = "!!!not base64!!!"
+    with pytest.raises(BackendError):
+        b.capture()
+
+
+def test_health_does_not_change_click_scale(backend):
+    b = backend()
+    b.capture()
+    b.fake.dpr = 2.0
+    b.health()
+    assert b.dpr == 1.0
+
+
+def test_release_after_failed_press_uses_short_timeout(backend):
+    b = backend(fail_on={"mousePressed"})
+    with pytest.raises(BackendError):
+        b.click(Point(1, 1))
+    [release] = [t for m, k, t in b.fake.timeouts if k == "mouseReleased"]
+    assert release is not None and release <= 3
+
+
+def test_session_settings_replayed_after_reconnect(backend):
+    b = backend()
+    b.call("Emulation.setDeviceMetricsOverride", width=640, height=360, deviceScaleFactor=1, mobile=False)
+    b.fake.fail_on.add("Page.captureScreenshot")
+    with pytest.raises(BackendError):
+        b.capture()
+    b.fake.fail_on.clear()
+    n = sum(1 for m, _ in b.fake.calls if m == "Emulation.setDeviceMetricsOverride")
+    b.capture()
+    assert sum(1 for m, _ in b.fake.calls if m == "Emulation.setDeviceMetricsOverride") == n + 1

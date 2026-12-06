@@ -58,6 +58,11 @@ def user_data_dir() -> Path:
 
 
 def default_profile() -> Path:
+    """Chrome's profile is large cache data: on Windows it goes under the
+    local (not roaming) app data, so managed machines do not sync it."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        return base / "PlayLikeMe" / "chrome-profile"
     return user_data_dir() / "PlayLikeMe" / "chrome-profile"
 
 

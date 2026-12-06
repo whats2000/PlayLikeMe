@@ -8,6 +8,8 @@ from pathlib import Path
 
 from playlikeme import __version__
 
+DEFAULT_PORT = 9333  # the debug Chrome's port; see backends/cdp/chrome.py
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="playlikeme")
@@ -27,14 +29,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     chrome = sub.add_parser("chrome", help="start the debug Chrome that 'run' attaches to")
     chrome.add_argument("url", nargs="?", default=None)
-    chrome.add_argument("--port", type=int, default=9333)
+    chrome.add_argument("--port", type=int, default=DEFAULT_PORT)
     chrome.add_argument("--profile", type=Path, default=None)
 
     run = sub.add_parser("run", help="run a scenario on a tab of the debug Chrome")
     run.add_argument("scenario", type=Path)
     run.add_argument("--target", required=True, help="text in the tab's URL or title")
     run.add_argument("--mode", choices=["observe", "safe", "live"], default="observe")
-    run.add_argument("--port", type=int, default=9333)
+    run.add_argument("--port", type=int, default=DEFAULT_PORT)
     run.add_argument("--incidents", type=Path, default=None)
     run.add_argument("--max-steps", type=int, default=None, help="default: until a pause or Ctrl+C")
     return parser
@@ -136,15 +138,15 @@ def _run(args) -> int:
     clock = SystemClock()
     backend = CdpBackend(clock, port=args.port)
     try:
-        backend.attach(args.target)
-    except BackendError as e:
-        print(f"error: {e}")
-        return 1
-    if args.mode == "live":
-        print(f"live mode sends input to {backend.title}")
-    runner = Runner(loaded, backend, clock, mode=Mode(args.mode), incidents_dir=args.incidents)
-    steps = 0
-    try:
+        try:
+            backend.attach(args.target)
+        except BackendError as e:
+            print(f"error: {e}")
+            return 1
+        if args.mode == "live":
+            print(f"live mode sends input to {backend.title}")
+        runner = Runner(loaded, backend, clock, mode=Mode(args.mode), incidents_dir=args.incidents)
+        steps = 0
         while args.max_steps is None or steps < args.max_steps:
             steps += 1
             if _print_report(runner.step()):

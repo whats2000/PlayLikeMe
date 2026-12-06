@@ -10,6 +10,7 @@ itself and the caller reconnects."""
 import itertools
 import json
 import threading
+import time
 
 from playlikeme.backends.base import BackendError
 
@@ -35,15 +36,22 @@ class Transport:
             raise CdpError(f"cannot connect to {ws_url}: {e}") from None
         return cls(ws, timeout_s)
 
-    def call(self, method: str, **params) -> dict:
+    def call(self, method: str, timeout_s: float | None = None, **params) -> dict:
+        """One command. timeout_s bounds the whole call, events included."""
+        limit = self._timeout if timeout_s is None else timeout_s
         with self._lock:
             if self.closed:
                 raise CdpError(f"{method}: the connection is closed")
             mid = next(self._ids)
+            deadline = time.monotonic() + limit
             try:
-                self._ws.settimeout(self._timeout)
+                self._ws.settimeout(limit)
                 self._ws.send(json.dumps({"id": mid, "method": method, "params": params}))
                 while True:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError(f"no reply within {limit:g} s")
+                    self._ws.settimeout(left)
                     msg = json.loads(self._ws.recv())
                     if msg.get("id") == mid:
                         break

@@ -87,3 +87,33 @@ def test_run_against_toy_page(toy_page, capsys):
     lines = capsys.readouterr().out.strip().splitlines()
     assert code == 0, lines
     assert [line.split()[1] for line in lines] == ["menu", "menu"]
+
+
+
+def test_run_ctrl_c_exits_130(toy_path, capsys, monkeypatch):
+    from playlikeme.backends.cdp.backend import CdpBackend
+    from playlikeme.engine.runner import Runner
+    monkeypatch.setattr(CdpBackend, "attach", lambda self, target: None)
+    monkeypatch.setattr(CdpBackend, "detach", lambda self: None)
+
+    def interrupted(self):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(Runner, "step", interrupted)
+    assert main(["run", str(toy_path), "--target", "x"]) == 130
+    assert capsys.readouterr().out.strip().endswith("stopped")
+
+
+def test_run_ctrl_c_during_attach(toy_path, capsys, monkeypatch):
+    from playlikeme.backends.cdp.backend import CdpBackend
+
+    def interrupted(self, target):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(CdpBackend, "attach", interrupted)
+    assert main(["run", str(toy_path), "--target", "x"]) == 130
+
+
+
+def test_cli_port_matches_backend_default():
+    from playlikeme.backends.cdp.chrome import DEFAULT_PORT
+    from playlikeme.cli import DEFAULT_PORT as CLI_PORT
+    assert CLI_PORT == DEFAULT_PORT
