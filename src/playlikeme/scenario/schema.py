@@ -41,6 +41,7 @@ class Event(_Strict):
 
 class State(_Strict):
     identify: list[NodeRef] = Field(min_length=1)
+    perceive: list[NodeRef] = []   # read once per step; every event sees the results
     events: list[Event] = []
 
 

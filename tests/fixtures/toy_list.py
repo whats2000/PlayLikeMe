@@ -317,8 +317,9 @@ TAG = [{"a": "g", "op": ">", "b": "r", "value": 18}, {"a": "g", "op": ">", "b": 
        {"a": "g", "op": ">", "value": 55}]
 
 
-def list_doc() -> dict:
-    """The scenario, built only from core nodes."""
+def list_doc(perceive: bool = False) -> dict:
+    """The scenario, built only from core nodes. With perceive, the list state reads
+    its rows once per step (State.perceive) and both events use the results."""
     view = {"anchor": "result.t", "box": [VIEW.x - TITLE.x, VIEW.y - TITLE.y,
                                           VIEW.x - TITLE.x + VIEW.w, VIEW.y - TITLE.y + VIEW.h]}
 
@@ -359,7 +360,7 @@ def list_doc() -> dict:
             "where": [{"field": "busy", "op": "<", "value": 0.25}]}},
     ]
     click = lambda at: {"node": "core.click", "irreversible": True, "params": {"at": at}}  # noqa: E731
-    return {
+    doc = {
         "schema_version": 1, "id": "toy-list", "name": "Toy list", "viewport": [W, H],
         "collections": [{"name": "rows"}],
         "states": {
@@ -381,6 +382,12 @@ def list_doc() -> dict:
             "done": {"identify": [{"node": "core.match", "params": {"template": "done"}}]},
         },
     }
+    if perceive:
+        state = doc["states"]["list"]
+        state["perceive"] = rows
+        for event in state["events"]:
+            event["conditions"] = [c for c in event["conditions"] if c not in rows]
+    return doc
 
 
 def write_list_scenario(dir: Path, doc: dict | None = None) -> Path:

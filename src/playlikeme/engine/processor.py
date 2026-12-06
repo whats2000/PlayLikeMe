@@ -90,18 +90,27 @@ class EventProcessor:
                            node=cls.spec.id, ms=round(elapsed_ms, 1), budget_ms=cls.spec.budget_ms)
         return result
 
-    def evaluate(self, event: Event, frame: Frame) -> tuple[Verdict, dict[str, Result]]:
+    def perceive(self, refs: list[NodeRef], frame: Frame) -> dict[str, Result]:
+        """Run a state's perception once. Nothing stops it: an UNKNOWN here is
+        only a result, and the events that read it end on it."""
+        results: dict[str, Result] = {}
+        for ref in refs:
+            results[ref.as_] = self.run_node(ref, frame, results)
+        return results
+
+    def evaluate(self, event: Event, frame: Frame, seed: dict[str, Result] | None = None
+                 ) -> tuple[Verdict, dict[str, Result]]:
         """Conditions only. AND: all TRUE, except a perception FALSE that a later
         condition reads (see evaluate_refs). OR: any TRUE. UNKNOWN is never TRUE."""
-        return self.evaluate_refs(event.conditions, frame, event.operator)
+        return self.evaluate_refs(event.conditions, frame, event.operator, seed)
 
-    def evaluate_refs(self, refs: list[NodeRef], frame: Frame, operator: str = "and"
-                      ) -> tuple[Verdict, dict[str, Result]]:
+    def evaluate_refs(self, refs: list[NodeRef], frame: Frame, operator: str = "and",
+                      seed: dict[str, Result] | None = None) -> tuple[Verdict, dict[str, Result]]:
         """A perception node's FALSE ("no item qualifies") ends an AND chain like
         any FALSE, unless a later condition in the same list reads that result
         (result.<as>): then the chain goes on and that condition decides.
         UNKNOWN always ends the chain."""
-        results: dict[str, Result] = {}
+        results: dict[str, Result] = dict(seed or {})
         unknown = False
         for i, ref in enumerate(refs):
             r = self.run_node(ref, frame, results)
@@ -134,7 +143,8 @@ class EventProcessor:
 
     # -- selection ----------------------------------------------------------
 
-    def select(self, events: list[Event], frame: Frame, type: str | None = None) -> list[Firing]:
+    def select(self, events: list[Event], frame: Frame, type: str | None = None,
+               seed: dict[str, Result] | None = None) -> list[Firing]:
         """Events that fire on this frame, triggers first. Nothing is executed."""
         firings: list[Firing] = []
         for kind in ("trigger", "screen"):
@@ -143,7 +153,7 @@ class EventProcessor:
             for event in events:
                 if event.type != kind or not event.enabled or self.cooling(event):
                     continue
-                verdict, results = self.evaluate(event, frame)
+                verdict, results = self.evaluate(event, frame, seed)
                 if verdict is not Verdict.TRUE:
                     continue
                 firings.append(Firing(event.id, event, results, self.is_irreversible(event)))

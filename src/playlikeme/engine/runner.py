@@ -156,7 +156,8 @@ class Runner:
             return report
 
         self.processor.state = state
-        self._run_events(self.scenario.states[state].events, frame, report, interrupt=False)
+        seed = self.processor.perceive(self.scenario.states[state].perceive, frame)
+        self._run_events(self.scenario.states[state].events, frame, report, interrupt=False, seed=seed)
         report.status = self.status
         return report
 
@@ -175,11 +176,11 @@ class Runner:
         return None, "pause.ambiguous_state", {"states": ", ".join(matched)}
 
     def _run_events(self, events: list[Event], frame: Frame, report: StepReport,
-                    interrupt: bool) -> bool:
+                    interrupt: bool, seed: dict | None = None) -> bool:
         """Triggers, then screen events. True if a screen event ran (or would run)."""
         ran_screen = False
         for kind in ("trigger", "screen"):
-            for firing in self.processor.select(events, frame, type=kind):
+            for firing in self.processor.select(events, frame, type=kind, seed=seed):
                 if self._apply(firing, frame, report) and kind == "screen":
                     ran_screen = True
                 if self.status is not RunStatus.RUNNING:
@@ -235,7 +236,8 @@ class Runner:
         if not self._viewport_ok(fresh) or self._identify(fresh)[0] != self.state:
             self._refuse(firing, fresh, report, "screen changed")
             return None
-        verdict, results = self.processor.evaluate(firing.event, fresh)
+        seed = self.processor.perceive(self.scenario.states[self.state].perceive, fresh)             if self.state in self.scenario.states and firing.event in self.scenario.states[self.state].events             else None
+        verdict, results = self.processor.evaluate(firing.event, fresh, seed)
         if verdict is not Verdict.TRUE:
             self._refuse(firing, fresh, report, "precondition changed")
             return None

@@ -93,21 +93,25 @@ class _Checker:
         seen: set[str] = set()
         for name, state in self.s.states.items():
             self.refs(f"states.{name}.identify", "identify", state.identify, trigger=False)
+            for i, ref in enumerate(state.perceive):
+                if not ref.as_:
+                    raise ScenarioError(f"states.{name}.perceive[{i}]: needs an 'as' name so events can read it")
+            perceived = self.refs(f"states.{name}.perceive", "conditions", state.perceive, trigger=False)
             if not any(_reads_screen_condition(r) for r in state.identify):
                 raise ScenarioError(f"states.{name}.identify: needs at least one condition "
                                     f"that reads the screen")
             for j, event in enumerate(state.events):
-                self.event(f"states.{name}.events[{j}]", event, seen)
+                self.event(f"states.{name}.events[{j}]", event, seen, perceived)
         for j, event in enumerate(self.s.global_events):
             self.event(f"global_events[{j}]", event, seen)
         return self.params
 
-    def event(self, where: str, event: Event, seen: set[str]) -> None:
+    def event(self, where: str, event: Event, seen: set[str], base: dict[str, str] | None = None) -> None:
         if event.id in seen:
             raise ScenarioError(f"{where}: duplicate event id {event.id}")
         seen.add(event.id)
         defined = self.refs(f"{where}.conditions", "conditions", event.conditions,
-                            trigger=event.type == "trigger")
+                            trigger=event.type == "trigger", defined=base)
         self.refs(f"{where}.actions", "actions", event.actions, trigger=False, defined=defined)
         if event.expect and event.expect.state not in self.s.states:
             raise ScenarioError(f"{where}: expects unknown state {event.expect.state}")
