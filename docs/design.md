@@ -272,16 +272,17 @@ Defined by what they may touch (lesson 16):
 ### A fixed view of the game
 
 A scenario recognises the game by its pixels, so it runs against the view it
-was built on. A recording stores the size of the game view (the page in
-device pixels), and recording the same game always uses the same window
-size. Before a scenario runs, the app resizes the game's browser window
-(`Browser.setWindowBounds`) until the page is that size: it restores a
-maximised window first, works out the window size from the page size and the
-pixel density, and corrects once from what it reads back. The game then lays
-itself out and draws as it did when the scenario was built.
+was built on. A recording stores that view: the page size in device pixels
+and the pixel density it was recorded at, and recording the same game always
+uses the same window size. When PlayLikeMe connects to the game's tab it
+locks the tab to that view (`Emulation.setDeviceMetricsOverride`, with the
+CSS size worked out from the device size and the density), so the game lays
+itself out and draws as it did when the scenario was built, whatever the
+window size or display scaling. The lock is lifted when PlayLikeMe
+disconnects.
 
-If the player resizes the window or zooms the page during a run, the run
-pauses and says so; continuing resizes the window back. The README tells
+If the view changes during a run (the page is zoomed, or the lock is lost),
+the run pauses and says so; continuing locks it again. The README tells
 players to leave the size alone. The engine checks every frame against the
 recorded size and never clicks on coordinates computed for another size.
 

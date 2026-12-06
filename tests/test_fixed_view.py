@@ -1,0 +1,139 @@
+# PlayLikeMe - tests for locking the game tab to the recorded view
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+import base64
+
+import cv2
+import numpy as np
+import pytest
+
+from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
+from playlikeme.backends.cdp.backend import CdpBackend
+from playlikeme.clock import FakeClock
+from playlikeme.engine.incident import IncidentKind
+from playlikeme.engine.runner import Mode, Runner, RunStatus
+from playlikeme.scenario.load import ScenarioError, load_scenario
+
+TARGETS = [{"type": "page", "title": "Game", "url": "http://localhost/game", "webSocketDebuggerUrl": "ws://fake/1"}]
+
+
+class ViewTransport:
+    """A tab whose page is 524x494 CSS at density 1.25 until a view is locked."""
+
+    def __init__(self):
+        self.css, self.dpr, self.locked = (524, 494), 1.25, None
+        self.calls, self.closed = [], False
+
+    def view(self):
+        return self.locked or (self.css[0], self.css[1], self.dpr)
+
+    def call(self, method, timeout_s=None, **params):
+        self.calls.append((method, params))
+        if method == "Page.getFrameTree":
+            return {"frameTree": {"frame": {"id": "main"}}}
+        if method == "Page.createIsolatedWorld":
+            return {"executionContextId": 7}
+        if method == "Runtime.evaluate":
+            w, h, d = self.view()
+            return {"result": {"value": ["visible", w, h, d]}}
+        if method == "Emulation.setDeviceMetricsOverride":
+            self.locked = (params["width"], params["height"], params["deviceScaleFactor"])
+        if method == "Emulation.clearDeviceMetricsOverride":
+            self.locked = None
+        if method == "Page.captureScreenshot":
+            w, h, d = self.view()
+            img = np.zeros((round(h * d), round(w * d), 3), np.uint8)
+            img[::7, ::5] = 200
+            return {"data": base64.b64encode(cv2.imencode(".png", img)[1].tobytes()).decode()}
+        return {}
+
+    def close(self):
+        self.closed = True
+
+
+def backend_with(t):
+    b = CdpBackend(FakeClock(), transport_factory=lambda url, s: t, targets=lambda port: TARGETS,
+                   sleep=lambda s: None)
+    b.attach("game")
+    return b
+
+
+def test_fix_view_locks_css_size_and_density():
+    t = ViewTransport()
+    b = backend_with(t)
+    assert b.fix_view(655, 879, 1.25) is True
+    assert t.locked == (524, 703, 1.25)
+    assert b.capture().size == (655, 879)
+
+
+def test_fix_view_defaults_to_the_current_density():
+    t = ViewTransport()
+    assert backend_with(t).fix_view(655, 879) is True and t.locked[2] == 1.25
+
+
+def test_lock_is_replayed_after_a_reconnect():
+    t = ViewTransport()
+    b = backend_with(t)
+    b.fix_view(655, 879, 1.25)
+    t.locked, t.closed = None, True                  # the connection dropped and the lock with it
+    assert b.capture().size == (655, 879)
+
+
+def test_detach_lifts_the_lock():
+    t = ViewTransport()
+    b = backend_with(t)
+    b.fix_view(655, 879, 1.25)
+    b.detach()
+    assert t.locked is None
+
+
+def test_scale_must_be_positive(tmp_path):
+    doc = toy_doc()
+    doc["scale"] = 0
+    with pytest.raises(ScenarioError, match="scale"):
+        load_scenario(write_toy_scenario(tmp_path, doc))
+
+
+class LockBackend(ToyBackend):
+    """A toy backend at the wrong size that can be locked to the scenario's view."""
+
+    def __init__(self, clock, locks=True, **kw):
+        super().__init__(clock, size=(800, 450), **kw)
+        self.locks, self.lock_calls = locks, []
+
+    def fix_view(self, width, height, scale=None):
+        self.lock_calls.append((width, height, scale))
+        if self.locks:
+            self.size = None
+        return self.locks
+
+
+def runner_with(tmp_path, backend_cls=LockBackend, doc=None, **kw):
+    clock = FakeClock()
+    backend = backend_cls(clock, **kw)
+    return Runner(load_scenario(write_toy_scenario(tmp_path, doc)), backend, clock, mode=Mode.OBSERVE), backend
+
+
+def test_runner_locks_the_view_before_the_first_step(tmp_path):
+    doc = toy_doc()
+    doc["scale"] = 1.0
+    runner, backend = runner_with(tmp_path, doc=doc)
+    assert runner.step().state == "menu" and backend.lock_calls == [(640, 360, 1.0)]
+
+
+def test_runner_pauses_when_the_view_cannot_be_locked(tmp_path):
+    runner, backend = runner_with(tmp_path, locks=False)
+    report = runner.step()
+    assert report.pause.kind is IncidentKind.VIEWPORT_MISMATCH
+    assert "could not be set to 640x360" in report.pause.reason
+
+
+def test_continue_after_a_size_change_locks_again(tmp_path):
+    runner, backend = runner_with(tmp_path)
+    runner.step()
+    backend.size = (900, 500)
+    assert runner.step().pause.kind is IncidentKind.VIEWPORT_MISMATCH
+    runner.resume()
+    assert runner.step().state == "menu" and len(backend.lock_calls) == 2
+    assert runner.status is not RunStatus.PAUSED

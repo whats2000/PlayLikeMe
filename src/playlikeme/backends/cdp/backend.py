@@ -64,7 +64,13 @@ class CdpBackend:
 
     def detach(self) -> None:
         if self._t is not None:
+            if "Emulation.setDeviceMetricsOverride" in self._session:
+                try:
+                    self._t.call("Emulation.clearDeviceMetricsOverride")   # lift the lock
+                except BackendError:
+                    pass
             self._t.close()
+        self._session.clear()
         self._t, self._ws_url, self._ctx = None, None, None
 
     def _connect(self):
@@ -147,6 +153,23 @@ class CdpBackend:
         self.dpr = dpr
         self.seq += 1
         return Frame(img, self.clock.now_ms(), self.seq)
+
+    # -- the recorded view ------------------------------------------------
+
+    def page_px(self) -> tuple[int, int]:
+        """The page size in device pixels, as frames will be captured."""
+        _, w, h, dpr = self._read_probe()
+        return round(w * dpr), round(h * dpr)
+
+    def fix_view(self, width: int, height: int, scale: float | None = None) -> bool:
+        """Lock the tab to the recorded view: width x height device px drawn at the
+        recorded pixel density (the current one when none was recorded). The
+        lock holds while this backend is connected and is replayed after a
+        reconnect; detach lifts it."""
+        density = scale or self._read_probe()[3]
+        self.call("Emulation.setDeviceMetricsOverride", width=round(width / density),
+                  height=round(height / density), deviceScaleFactor=density, mobile=False)
+        return self.page_px() == (width, height)
 
     def health(self) -> Health:
         try:
