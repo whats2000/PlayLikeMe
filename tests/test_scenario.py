@@ -185,3 +185,29 @@ def test_duplicate_as_refused(tmp_path):
             as: btn
             params: {at: result.btn}"""),
           r"actions\[0\]: btn is already defined")
+
+
+@pytest.mark.parametrize("name", ["../start", "sub/../../start", "/abs/start", "C:/abs/start"])
+def test_template_name_cannot_leave_folder(tmp_path, name):
+    fails(tmp_path, MINIMAL.replace("{template: start}", "{template: '%s'}" % name),
+          "leaves the templates folder")
+
+
+def test_templates_folder_cannot_leave_scenario(tmp_path):
+    fails(tmp_path, MINIMAL.replace("name: Demo", "name: Demo\ntemplates: ../elsewhere"),
+          "leaves the scenario folder")
+
+
+def test_template_subfolder_allowed(tmp_path):
+    path = write(tmp_path)
+    write_image(tmp_path / "templates" / "ui" / "start.png",
+                np.random.default_rng(3).integers(0, 255, (8, 8, 3), dtype=np.uint8))
+    path.write_text(path.read_text(encoding="utf-8").replace("{template: start}", "{template: ui/start}"),
+                    encoding="utf-8")
+    assert load_scenario(path)
+
+
+def test_template_store_refuses_escape(tmp_path):
+    from playlikeme.nodes.templates import TemplateStore
+    with pytest.raises(ValueError, match="leaves"):
+        TemplateStore(tmp_path / "t").get("../x")

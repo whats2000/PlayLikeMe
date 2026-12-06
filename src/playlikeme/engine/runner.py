@@ -70,6 +70,7 @@ class Runner:
         self._last_seq: int | None = None
         self._last_new_ms: int | None = None
         self._repeat: tuple[str, np.ndarray, int] | None = None  # event, frame, count
+        self._safe_refused: tuple[str, int] | None = None  # event, consecutive refusals
 
     # -- public -------------------------------------------------------------
 
@@ -191,7 +192,14 @@ class Runner:
             return True
         if firing.irreversible:
             if self.mode is Mode.SAFE:
-                return self._refuse(firing, frame, report, "safe mode")
+                self._refuse(firing, frame, report, "safe mode")
+                same = self._safe_refused and self._safe_refused[0] == firing.event_id
+                count = self._safe_refused[1] + 1 if same else 1
+                self._safe_refused = (firing.event_id, count)
+                if count >= self.scenario.limits.stuck_repeats:
+                    self._pause(report, IncidentKind.SAFE_MODE_REFUSED, "pause.safe_mode_refused",
+                                event=firing.event_id)
+                return False
             checked = self._reverify(firing, frame, report)
             if checked is None:
                 return False
@@ -200,6 +208,7 @@ class Runner:
         if any(r.verdict is not Verdict.TRUE for r in results):
             return self._refuse(firing, frame, report, "action failed")
         report.fired.append(firing.event_id)
+        self._safe_refused = None
         self.trace.add(now, frame.seq, self.state, "fire", event=firing.event_id)
         if firing.event.expect:
             e = firing.event.expect

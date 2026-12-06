@@ -72,6 +72,8 @@ def load_scenario(path: Path) -> LoadedScenario:
     except ValidationError as e:
         raise ScenarioError(_short(e)) from None
     root = path.parent
+    if not (root / scenario.templates).resolve().is_relative_to(root.resolve()):
+        raise ScenarioError(f"templates: {scenario.templates} leaves the scenario folder")
     templates = TemplateStore(root / scenario.templates)
     params = _Checker(scenario, templates).run()
     return LoadedScenario(scenario, root, templates, _version(raw_bytes, templates.root), params)
@@ -147,7 +149,11 @@ class _Checker:
         for field in cls.template_fields:
             value = getattr(model, field)
             for name in value if isinstance(value, list) else [value]:
-                if not self.templates.files(name):
+                try:
+                    found = self.templates.files(name)
+                except ValueError:
+                    raise ScenarioError(f"{here}: template {name} leaves the templates folder") from None
+                if not found:
                     raise ScenarioError(f"{here}: template {name} not found in {self.templates.root}")
                 try:
                     images = self.templates.get(name)
@@ -158,6 +164,10 @@ class _Checker:
                                         f"matches anything)")
         for field in cls.glyph_fields:
             folder = getattr(model, field)
+            try:
+                self.templates.inside(folder)
+            except ValueError:
+                raise ScenarioError(f"{here}: glyph folder {folder} leaves the templates folder") from None
             if not (self.templates.root / folder).is_dir():
                 raise ScenarioError(f"{here}: glyph folder {folder} not found")
             try:

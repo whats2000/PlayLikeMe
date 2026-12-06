@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Templates are files: name.png plus re-cut variants name.v<N>.png."""
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
@@ -17,8 +17,17 @@ class TemplateStore:
         self._cache: dict[str, list[np.ndarray]] = {}
         self._glyphs: dict[str, dict[str, list[np.ndarray]]] = {}
 
+    def inside(self, rel: str) -> Path:
+        """root / rel, refusing anything that resolves outside root."""
+        if Path(rel).is_absolute() or PureWindowsPath(rel).drive or PureWindowsPath(rel).root:
+            raise ValueError(f"{rel} leaves the templates folder")
+        path = self.root / rel
+        if not path.resolve().is_relative_to(self.root.resolve()):
+            raise ValueError(f"{rel} leaves the templates folder")
+        return path
+
     def files(self, name: str) -> list[Path]:
-        base = self.root / f"{name}.png"
+        base = self.inside(f"{name}.png")
         variant = re.compile(re.escape(Path(name).name) + r"\.v\d+\.png$")
         folder = base.parent
         found = [base] if base.is_file() else []
@@ -37,7 +46,7 @@ class TemplateStore:
     def glyphs(self, dir_name: str) -> dict[str, list[np.ndarray]]:
         """Exemplars by character: the first character of each file stem."""
         if dir_name not in self._glyphs:
-            folder = self.root / dir_name
+            folder = self.inside(dir_name)
             if not folder.is_dir():
                 raise FileNotFoundError(dir_name)
             out: dict[str, list[np.ndarray]] = {}

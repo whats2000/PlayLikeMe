@@ -38,6 +38,7 @@
   "pause.capture_failed": "The game view could not be captured: {error}.",
   "pause.capture_stalled": "No new frame has arrived for {seconds} s; the game may be frozen or hidden.",
   "pause.node_error": "The node {node} failed: {error}.",
+  "pause.safe_mode_refused": "Safe mode will not run {event}, which cannot be undone. Switch to Live mode to let it run.",
   "pause.stuck": "{event} ran {count} times in a row but the screen did not change.",
   "pause.transition_timeout": "After {event}, waited {seconds} s for {state}, but it did not appear.",
   "pause.unknown_state": "The game showed a screen this scenario does not know.",

@@ -38,6 +38,7 @@
   "pause.capture_failed": "ゲーム画面をキャプチャできませんでした：{error}。",
   "pause.capture_stalled": "{seconds} 秒間新しいフレームが届いていません。ゲームが停止しているか、隠れている可能性があります。",
   "pause.node_error": "ノード {node} の実行に失敗しました：{error}。",
+  "pause.safe_mode_refused": "セーフモードでは取り消せない {event} を実行しません。実行するにはライブモードに切り替えてください。",
   "pause.stuck": "{event} を {count} 回続けて実行しましたが、画面が変わりませんでした。",
   "pause.transition_timeout": "{event} の後 {seconds} 秒待ちましたが、{state} が表示されませんでした。",
   "pause.unknown_state": "このシナリオが知らない画面がゲームに表示されました。",

@@ -38,6 +38,7 @@
   "pause.capture_failed": "無法擷取遊戲畫面：{error}。",
   "pause.capture_stalled": "已經 {seconds} 秒沒有新的畫面，遊戲可能卡住或被隱藏了。",
   "pause.node_error": "節點 {node} 執行失敗：{error}。",
+  "pause.safe_mode_refused": "安全模式不會執行無法復原的 {event}。要讓它執行，請切換到正式模式。",
   "pause.stuck": "{event} 連續執行了 {count} 次，畫面都沒有變化。",
   "pause.transition_timeout": "執行 {event} 後等了 {seconds} 秒，{state} 沒有出現。",
   "pause.unknown_state": "遊戲顯示了這個腳本不認得的畫面。",

@@ -23,6 +23,7 @@ class IncidentKind(StrEnum):
     CAPTURE_STALLED = "capture_stalled"
     VIEWPORT_MISMATCH = "viewport_mismatch"
     NODE_ERROR = "node_error"
+    SAFE_MODE_REFUSED = "safe_mode_refused"
 
 
 @dataclass(frozen=True)
