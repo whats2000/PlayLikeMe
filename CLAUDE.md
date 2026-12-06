@@ -31,6 +31,10 @@ English, Traditional Chinese, Simplified Chinese and Japanese: every UI string
 goes through the translation files, never hard-coded, and a new string is
 added in all four languages at once.
 
+The README is the one document in four languages (`README.md`,
+`README.zh-TW.md`, `README.zh-CN.md`, `README.ja.md`). Any change to one is
+made to all four in the same commit.
+
 ## Commits
 
 Conventional Commits: `type(scope): summary`, lower-case imperative summary.

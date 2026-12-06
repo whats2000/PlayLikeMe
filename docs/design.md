@@ -122,7 +122,7 @@ command, so authoring rules ship with the platform version.
    just where.
 4. Infer transitions: screen A + action X -> screen B.
 5. Generalise: loops, variables (slot N) and branch conditions, confirmed by
-   asking the user and by targeted extra demonstrations.
+   asking the author and by targeted extra demonstrations.
 6. Verify: replay the recording; every state must be positively identified
    with a clear margin.
 
@@ -135,6 +135,10 @@ command, so authoring rules ship with the platform version.
 | Stuck / loop | The same state repeats N times without progress |
 | Score drift | Matches still pass but scores or margins keep falling -> warn, keep running |
 | Outcome invariant | The flow finished but the result is wrong |
+
+A paused scenario's lane turns red in the panel, with the reason in one
+sentence and a **Debug with agent** button that hands the incident bundle to
+the author's agent.
 
 Fix loop: incident -> agent diagnoses from the bundle -> proposes a fix ->
 verifies on the recording corpus -> user approves -> hot reload. Every incident
@@ -157,7 +161,7 @@ agent never drives the game to debug, it reads bundles and replays.
 | App | Local web app: scenarios, graph view, recording timeline, hypothesis queue, incident review |
 
 The App and the agent share one graph state: the agent edits through MCP and
-the panel updates live; the user answers questions in the panel and the agent
+the panel updates live; the author answers questions in the panel and the agent
 reads the answers through MCP.
 
 ## Running many scenarios
@@ -399,10 +403,10 @@ An imported scenario starts untrusted:
    compared with the importer's setup, and mismatches are listed in plain
    terms ("templates are for the Japanese client; yours is English").
 2. **Observe check**: with the game open, the scenario's detectors run in
-   Observe mode while the user walks through the screens. The panel shows
+   Observe mode while the player walks through the screens. The panel shows
    which states are recognised and with what margin. Nothing is clicked.
 3. **Safe mode first**: the scenario runs with irreversible actions disabled
-   until the user enables them.
+   until the player enables them.
 
 States that fail the check are flagged; the importer can re-cut those
 templates from their own screen (with the agent's help) and the result
@@ -604,13 +608,13 @@ exercised by the platform's own code first.
 ### 1. Authoring (development time, through MCP)
 
 - Builds the graph, events and modules from recordings.
-- **Sets thresholds** so the user never has to: for each detector it
+- **Sets thresholds** so the author never has to: for each detector it
   collects positives and look-alike negatives from the recordings, places
   the bar between the worst positive and the best negative, and reports the
   margin. A thin margin is not hidden; the agent asks for more samples or a
   more discriminating region (lessons 3 and 4).
 - Composes complex conditions from the primitives above and states each as
-  a hypothesis with evidence, for the user to confirm.
+  a hypothesis with evidence, for the author to confirm.
 
 ### 2. Repair (after an incident, through MCP)
 
@@ -649,7 +653,7 @@ Every change to a scenario is a version, whoever made it:
 | Verification | Replay and regression results at the time |
 | Run record | Runs, incidents and success rate while this version was live |
 
-The user can compare versions, roll back, and pin a version so updates do
+The author (and, for imported scenarios, the player) can compare versions, roll back, and pin a version so updates do
 not reach it. Run records per version make "did the change help" a
 question with an answer.
 
@@ -798,8 +802,8 @@ are hard-coded.
 1. **Guess decisions from a recording**: record a manual run of a simple
    menu-driven loop that contains a choice, segment it into states, and see
    whether the agent can infer the choice rule with evidence and
-   alternatives. The user states the real rule afterwards as the answer key.
-2. **Recorder in the browser**: capture the user's input inside the page
+   alternatives. The author states the real rule afterwards as the answer key.
+2. **Recorder in the browser**: capture the author's input inside the page
    (event listeners reported back over CDP) so coordinates are page pixels
    with no DPI mapping; measure how precisely frames and input events align
    in time.
