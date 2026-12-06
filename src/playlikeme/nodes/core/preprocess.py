@@ -23,7 +23,7 @@ class PreprocessParams(BaseModel):
 
 @register
 class Preprocess(Node):
-    spec = NodeSpec(id="core.preprocess", version="1.1.0", kind=Kind.PERCEPTION,
+    spec = NodeSpec(id="core.preprocess", version="1.2.0", kind=Kind.PERCEPTION,
                     effects=frozenset({Effect.READ_SCREEN}), params=PreprocessParams)
     source_fields = ("source",)
 
