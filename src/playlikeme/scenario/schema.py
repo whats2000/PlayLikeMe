@@ -63,6 +63,7 @@ class Event(_Strict):
     enabled: bool = True
     expect: Expect | None = None
     delay_after_ms: tuple[int, int] = (0, 0)   # hold further input for a random time in this range
+    settle_ms: int = Field(0, ge=0)            # irreversible: keep re-checking fresh frames this long
 
 
 class State(_Strict):

@@ -312,25 +312,35 @@ class Runner:
 
     def _reverify(self, firing: Firing, frame: Frame, report: StepReport
                   ) -> tuple[Firing, Frame] | None:
-        """Re-check an irreversible event on a newer frame of the same screen."""
-        try:
-            fresh = self.backend.capture()
-        except BackendError:
-            fresh = None
-        if fresh is None or fresh.seq <= frame.seq:
-            self._refuse(firing, frame, report, "no fresh frame")
-            return None
-        self.frames.append(fresh)
-        self._last_seq, self._last_new_ms = fresh.seq, self.clock.now_ms()
-        if not self._viewport_ok(fresh) or self._identify(fresh)[0] != self.state:
-            self._refuse(firing, fresh, report, "screen changed")
-            return None
-        seed = self.processor.perceive(self.scenario.states[self.state].perceive, fresh)             if self.state in self.scenario.states and firing.event in self.scenario.states[self.state].events             else None
-        verdict, results = self.processor.evaluate(firing.event, fresh, seed)
-        if verdict is not Verdict.TRUE:
-            self._refuse(firing, fresh, report, "precondition changed")
-            return None
-        return Firing(firing.event_id, firing.event, results, True), fresh
+        """Re-check an irreversible event on a newer frame of the same screen.
+        With settle_ms, keep taking fresh frames until the event holds or the
+        time runs out (a value that is drawn late); without it, one fresh frame."""
+        settle = firing.event.settle_ms
+        start, last, why = self.clock.now_ms(), frame, ""
+        while True:
+            try:
+                fresh = self.backend.capture()
+            except BackendError:
+                fresh = None
+            if fresh is None or fresh.seq <= last.seq:
+                why = "no fresh frame"
+            else:
+                self.frames.append(fresh)
+                self._last_seq, self._last_new_ms = fresh.seq, self.clock.now_ms()
+                last = fresh
+                if not self._viewport_ok(fresh) or self._identify(fresh)[0] != self.state:
+                    why = "screen changed"
+                else:
+                    in_state = self.state in self.scenario.states and                         firing.event in self.scenario.states[self.state].events
+                    seed = self.processor.perceive(self.scenario.states[self.state].perceive, fresh)                         if in_state else None
+                    verdict, results = self.processor.evaluate(firing.event, fresh, seed)
+                    if verdict is Verdict.TRUE:
+                        return Firing(firing.event_id, firing.event, results, True), fresh
+                    why = "precondition changed"
+            if settle <= 0 or self.clock.now_ms() - start >= settle:
+                break
+        self._refuse(firing, last, report, "did not settle" if settle > 0 else why)
+        return None
 
     def _yield(self, frame: Frame, report: StepReport) -> bool:
         self.status = RunStatus.YIELDED
