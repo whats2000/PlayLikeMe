@@ -8,6 +8,9 @@ Each character has exemplar images. A glyph counts only if it beats every
 other character at its spot by a margin; one ambiguous glyph makes the whole
 reading UNKNOWN rather than a guess.
 """
+import re
+from typing import Literal
+
 import cv2
 import numpy as np
 from pydantic import BaseModel, Field
@@ -29,11 +32,13 @@ class ReadParams(BaseModel):
     max_len: int = Field(12, ge=1)
     max_gap: float = Field(0.75, gt=0)  # widest allowed space between glyphs, in glyph widths
     source: str | None = Field(None, pattern=r"^result\.")
+    metric: Literal["ccoeff", "jaccard"] = "ccoeff"   # jaccard: binary glyphs, intersection over union
+    pattern: str | None = None    # the whole reading must match; its first group becomes the value
 
 
 @register
 class ReadGlyphs(Node):
-    spec = NodeSpec(id="core.read_glyphs", version="1.2.0", kind=Kind.PERCEPTION,
+    spec = NodeSpec(id="core.read_glyphs", version="1.3.0", kind=Kind.PERCEPTION,
                     effects=frozenset({Effect.READ_SCREEN}), params=ReadParams)
     glyph_fields = ("glyphs",)
     source_fields = ("source",)
@@ -45,7 +50,7 @@ class ReadGlyphs(Node):
             return sa
         exemplars = {ch: prepare(imgs, sa.ops)
                      for ch, imgs in ctx.templates.glyphs(params.glyphs).items()}
-        maps = score_maps(sa.pixels, exemplars)
+        maps = score_maps(sa.pixels, exemplars, params.metric)
         glyphs = read(maps, params.threshold)
         if not glyphs:
             return _unknown(reg, "no glyphs")
@@ -67,20 +72,46 @@ class ReadGlyphs(Node):
                 return Result(Verdict.UNKNOWN, confidence=score, evidence=evidence)
             text += ch
             lowest = min(lowest, score)
-        evidence.append(Evidence(self.spec.id, reg, lowest, f"read {text!r}"))
-        return Result(Verdict.TRUE, value=text, confidence=lowest, evidence=evidence)
+        value = text
+        if params.pattern is not None:
+            m = re.fullmatch(params.pattern, text)
+            if m is None:
+                evidence.append(Evidence(self.spec.id, None, lowest,
+                                         f"reading {text!r} does not match pattern"))
+                return Result(Verdict.UNKNOWN, confidence=lowest, evidence=evidence)
+            value = m.group(1) if m.groups() else text
+        evidence.append(Evidence(self.spec.id, None, lowest, f"read {text!r}"))
+        return Result(Verdict.TRUE, value=value, confidence=lowest, evidence=evidence)
 
 
-def score_maps(area: np.ndarray, glyphs: dict[str, list[np.ndarray]]):
+def score_maps(area: np.ndarray, glyphs: dict[str, list[np.ndarray]], metric: str = "ccoeff"):
     """[(char, score map, w, h)] for every exemplar that fits in the area."""
     maps = []
+    binary = _binary(area) if metric == "jaccard" else None
     for ch, exemplars in glyphs.items():
         for tpl in exemplars:
             h, w = tpl.shape[:2]
-            if has_detail(tpl) and h <= area.shape[0] and w <= area.shape[1]:
+            if not has_detail(tpl) or h > area.shape[0] or w > area.shape[1]:
+                continue
+            if metric == "jaccard":
+                m = _jaccard(binary, _binary(tpl))
+            else:
                 m = np.nan_to_num(cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED), nan=0.0)
-                maps.append((ch, m, w, h))
+            maps.append((ch, m, w, h))
     return maps
+
+
+def _binary(img: np.ndarray) -> np.ndarray:
+    gray = img.max(axis=2) if img.ndim == 3 else img
+    return (gray >= 128).astype(np.float32)
+
+
+def _jaccard(area: np.ndarray, tpl: np.ndarray) -> np.ndarray:
+    """Intersection over union of the binary template at every position."""
+    inter = cv2.matchTemplate(area, tpl, cv2.TM_CCORR)
+    window = cv2.matchTemplate(area, np.ones_like(tpl), cv2.TM_CCORR)
+    union = window + float(tpl.sum()) - inter
+    return np.where(union > 0, inter / np.maximum(union, 1e-9), 0.0).astype(np.float32)
 
 
 def read(maps, threshold: float):

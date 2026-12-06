@@ -215,8 +215,11 @@ def write_card_templates(dir: Path) -> None:
     t = GRID_TITLE
     write_image(dir / "grid_title.png", img[t.y:t.y + t.h, t.x:t.x + t.w])
     for ch in "+%0123456789":
+        # Exemplars are raw crops like any template (text colour on the tag),
+        # so they go through the same preprocessing as the frame.
         tile = np.zeros((20, 14, 3), np.uint8)
-        cv2.putText(tile, ch, (2, 15), FONT, 1.0, (255, 255, 255), 1, cv2.LINE_8)
-        ys, xs = np.nonzero(tile[:, :, 0])
+        tile[:] = TAG_COLOUR
+        cv2.putText(tile, ch, (2, 15), FONT, 1.0, TEXT_COLOUR, 1, cv2.LINE_8)
+        ys, xs = np.nonzero((tile != TAG_COLOUR).any(axis=2))
         glyph = tile[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
         write_image(dir / "badge" / f"{ch}.png", glyph)   # the stem's first character is the glyph
