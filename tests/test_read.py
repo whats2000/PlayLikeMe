@@ -152,3 +152,65 @@ def test_jaccard_trims_exemplars_to_their_ink(card_world):
         write_image(dst / p.name, wide)
     r = badge_reading(card_world, glyphs="badge_wide", pattern=r"\+(\d+)%")
     assert (r.verdict, r.value) == (Verdict.TRUE, "160")
+
+
+def test_glyphs_in_one_line_never_overlap():
+    """A narrow glyph partly inside a wider one is a false hit, not a second glyph."""
+    from playlikeme.nodes.core.read import read as read_peaks
+    wide = np.zeros((1, 20), np.float32)
+    wide[0, 5] = 0.9                                    # the true 6-px glyph at x=5..10
+    narrow = np.zeros((1, 20), np.float32)
+    narrow[0, 9] = 0.65                                 # a 4-px glyph at x=9..12: 2 px inside it
+    kept = read_peaks([("6", wide, 6, 8), ("+", narrow, 4, 8)], 0.6)
+    assert [k[0] for k in kept] == ["6"]
+
+
+
+def test_prepared_exemplars_skip_the_steps(card_world):
+    """Exemplars cut from the steps' output are used as they are: putting a white
+    mask through the colour steps again would leave nothing of it."""
+    from fixtures.toy_list import BADGE, CARD_CELLS, GRID_TITLE
+    from playlikeme.geometry import Rect
+    from playlikeme.glyph_cut import cut_glyphs
+    from test_colour import TAG_RULE, TEXT_RULE
+    cx, cy = CARD_CELLS[0]
+    box = Rect(GRID_TITLE.x + cx + BADGE.x, GRID_TITLE.y + cy + BADGE.y, BADGE.w, BADGE.h)
+    pre = card_world.run("core.preprocess", region=box, ops=[
+        {"op": "rule_mask", "rule": TEXT_RULE},
+        {"op": "mask_within", "rule": TAG_RULE, "min_row_pixels": 5}])
+    for i, (ch, img) in enumerate(cut_glyphs(pre.value.pixels, "+160%")):
+        write_image(card_world.dir / "cut" / f"{ch}_{i}.png", img)
+    r = badge_reading(card_world, glyphs="cut", prepared=True, pattern=r"\+(\d+)%")
+    assert (r.verdict, r.value) == (Verdict.TRUE, "160")
+    assert badge_reading(card_world, glyphs="cut").verdict is Verdict.UNKNOWN
+
+
+def _without(card_world, name: str, drop: str) -> str:
+    from playlikeme.imageio import read_image as _read
+    for p in (card_world.dir / "badge").glob("*.png"):
+        if p.stem[0] != drop:
+            write_image(card_world.dir / name / p.name, _read(p))
+    return name
+
+
+def test_ink_left_unread_makes_the_reading_unknown(card_world):
+    """With no 6 in the set something else fits inside the 6: a misread, unless
+    the ink the reading leaves uncovered is counted."""
+    folder = _without(card_world, "no6", "6")
+    loose = badge_reading(card_world, glyphs=folder, threshold=0.3, min_margin=0.0)
+    assert loose.value != "+160%"                      # the hazard: it reads something
+    r = badge_reading(card_world, glyphs=folder, threshold=0.3, min_margin=0.0, max_uncovered=2)
+    assert r.verdict is Verdict.UNKNOWN
+    assert "not covered" in r.evidence[-1].note
+
+
+def test_a_full_reading_covers_its_ink(card_world):
+    r = badge_reading(card_world, max_uncovered=2, pattern=r"\+(\d+)%")
+    assert (r.verdict, r.value) == (Verdict.TRUE, "160")
+
+
+def test_max_uncovered_needs_binary_glyphs():
+    from playlikeme.nodes.registry import resolve
+    with pytest.raises(ValueError):
+        resolve("core.read_glyphs", 1).spec.params(glyphs="d", region={"x": 0, "y": 0, "w": 1, "h": 1},
+                                                   max_uncovered=2)

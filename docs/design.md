@@ -593,7 +593,7 @@ scenario feel smart need more, and these are what the agent composes:
 | Primitive | Does |
 |---|---|
 | Match | One template in a region, ranked against its look-alikes |
-| Read | A number or short text, decoded glyph by glyph from exemplars |
+| Read | A number or short text, decoded glyph by glyph from exemplars; ink the reading leaves uncovered makes it unknown, so a glyph missing from the set stops the read instead of being misread. Exemplars are cut with `playlikeme cut-glyphs` from the scenario's own preprocessed output and kept only if every labelled item reads back |
 | Find all | Every instance of an element in a region (rows, cards, slots) |
 | Collect | Find all across a scroll, de-duplicated by matching, not by position |
 | Rank / filter | Order or filter collected items by read values and flags |
