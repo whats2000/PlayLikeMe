@@ -140,13 +140,13 @@ class NodeContext:
             raise EffectNotDeclared(f"{self.spec.id} was given no frame")
         return self._frame
 
-    def run_child(self, ref, item=None) -> Result:
+    def run_child(self, ref, item=None, results: dict | None = None) -> Result:
         """Run a child node (a field of core.each, a check of core.count_true)
         with item as the current item. Children never get more capabilities
         than their parent, and never input."""
         if self._run_child is None:
             raise EffectNotDeclared(f"{self.spec.id} cannot run child nodes here")
-        return self._run_child(ref, item)
+        return self._run_child(ref, item, results)
 
     @property
     def input(self) -> InputHandle:

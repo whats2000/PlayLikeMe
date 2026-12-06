@@ -33,8 +33,9 @@ class Each(Node):
         out = []
         for item in found.value:
             fields = dict(item.fields)
+            scope = dict(ctx.results)          # later fields may use earlier ones: result.<field>
             for name, ref in params.fields.items():
-                fields[name] = ctx.run_child(ref, item)
+                fields[name] = scope[name] = ctx.run_child(ref, item, scope)
             out.append(Item(item.box, item.score, fields))
         return Result(Verdict.TRUE, value=tuple(out), confidence=found.confidence,
                       evidence=[Evidence(self.spec.id, None, None, f"{len(out)} items read")])

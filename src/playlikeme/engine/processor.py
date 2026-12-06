@@ -67,11 +67,11 @@ class EventProcessor:
                  backend=None, item=None) -> Result:
         cls = resolve(ref.node, ref.major)
 
-        def run_child(child_ref: NodeRef, child_item) -> Result:
+        def run_child(child_ref: NodeRef, child_item, scope=None) -> Result:
             child = resolve(child_ref.node, child_ref.major)
             if Effect.SEND_INPUT in child.spec.effects or not child.spec.effects <= cls.spec.effects:
                 raise EffectNotDeclared(f"{child.spec.id} may not run under {cls.spec.id}")
-            return self.run_node(child_ref, frame, results, item=child_item)
+            return self.run_node(child_ref, frame, results if scope is None else scope, item=child_item)
 
         ctx = NodeContext(cls.spec, frame, self.loaded.templates, self.values, results,
                           backend=backend, rng=self.rng,

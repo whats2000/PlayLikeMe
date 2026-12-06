@@ -221,5 +221,7 @@ def write_card_templates(dir: Path) -> None:
         tile[:] = TAG_COLOUR
         cv2.putText(tile, ch, (2, 15), FONT, 1.0, TEXT_COLOUR, 1, cv2.LINE_8)
         ys, xs = np.nonzero((tile != TAG_COLOUR).any(axis=2))
-        glyph = tile[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        # Keep 3 px of tag either side, as a box drawn around a glyph on the frame
+        # would: every row then still contains the tag the mask is clipped to.
+        glyph = tile[ys.min():ys.max() + 1, max(0, xs.min() - 3):xs.max() + 4]
         write_image(dir / "badge" / f"{ch}.png", glyph)   # the stem's first character is the glyph

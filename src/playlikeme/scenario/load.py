@@ -146,6 +146,7 @@ class _Checker:
         for field in parent.child_fields:
             value = getattr(model, field)
             pairs = value.items() if isinstance(value, dict) else enumerate(value)
+            scope = dict(defined)              # named fields can use earlier fields of the item
             for key, ref in pairs:
                 path = f"{here}.{field}.{key}"
                 try:
@@ -162,9 +163,11 @@ class _Checker:
                     child = spec.params.model_validate(ref.params)
                 except ValidationError as e:
                     raise ScenarioError(f"{path}: invalid params: {_short(e)}") from None
-                self.check_values(path, cls, child, defined, in_item=True)
+                self.check_values(path, cls, child, scope, in_item=True)
                 self.params[id(ref)] = child
-                self.children(path, cls, child, defined)
+                self.children(path, cls, child, scope)
+                if isinstance(key, str):
+                    scope[key] = spec.id
 
     def check_values(self, here: str, cls, model: BaseModel, defined: dict[str, str],
                      in_item: bool = False) -> None:

@@ -147,11 +147,12 @@ class NodeRunner:
         from playlikeme.nodes.protocol import Effect, EffectNotDeclared
         from playlikeme.nodes.registry import resolve as _resolve
 
-        def run_child(ref, child_item):
+        def run_child(ref, child_item, scope=None):
             child = _resolve(ref.node, ref.major)
             if Effect.SEND_INPUT in child.spec.effects or not child.spec.effects <= cls.spec.effects:
                 raise EffectNotDeclared(f"{child.spec.id} may not run under {cls.spec.id}")
-            return self._run(child, child.spec.params.model_validate(ref.params), results, child_item)
+            return self._run(child, child.spec.params.model_validate(ref.params),
+                             results if scope is None else scope, child_item)
         ctx = NodeContext(cls.spec, Frame(self.image, 0, 0), self.templates, self.values, results,
                           rng=random.Random(0), item=item, run_child=run_child,
                           previous_frame=Frame(self.previous, 0, -1) if self.previous is not None else None)
