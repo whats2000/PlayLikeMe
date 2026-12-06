@@ -120,7 +120,7 @@ def row_digits_rect(i: int) -> Rect:
     return Rect(90, 70 + 80 * i, 180, 60)
 
 
-def render(screen: str, row_values=(12, 73, 40), popup: bool = False) -> np.ndarray:
+def render(screen: str, row_values=(12, 73, 40), popup: bool = False, cover_marker: bool = False) -> np.ndarray:
     img = _noise(_SEEDS[screen])
     if screen != "blank":
         _marker(img, screen)
@@ -136,6 +136,8 @@ def render(screen: str, row_values=(12, 73, 40), popup: bool = False) -> np.ndar
     if popup:
         _box(img, POPUP, (50, 50, 60))
         _button(img, CLOSE, "close")
+        if cover_marker:
+            _box(img, MARKER, (50, 50, 60))
     return img
 
 
@@ -146,7 +148,8 @@ class ToyBackend:
 
     def __init__(self, clock, start: str = "menu", row_values=(12, 73, 40), popup_at_seq=None,
                  freeze_after=None, dead=(), size=None, flip_row1=None, interval_ms=100,
-                 no_marker_at=None, popup_returns_to=None, sticky_popup=False, row1_from=None):
+                 no_marker_at=None, popup_returns_to=None, sticky_popup=False, row1_from=None,
+                 popup_covers_marker=False):
         self.clock, self.screen, self.row_values = clock, start, tuple(row_values)
         self.popup_at_seq, self.freeze_after = popup_at_seq, freeze_after
         self.dead, self.size, self.flip_row1 = set(dead), size, flip_row1
@@ -154,6 +157,7 @@ class ToyBackend:
         self.no_marker_at = no_marker_at
         self.popup_returns_to, self.sticky_popup = popup_returns_to, sticky_popup
         self.row1_from = row1_from          # (capture number, value): row 1 changes from then on
+        self.popup_covers_marker = popup_covers_marker
         self.popup = False
         self.seq = -1
         self.captures = 0
@@ -181,7 +185,7 @@ class ToyBackend:
             rows = (rows[0], self.flip_row1, rows[2])
         if self.row1_from is not None and self.captures >= self.row1_from[0]:
             rows = (rows[0], self.row1_from[1], rows[2])
-        img = render(self.screen, rows, self.popup)
+        img = render(self.screen, rows, self.popup, self.popup and self.popup_covers_marker)
         if self.no_marker_at == self.captures:
             _box(img, MARKER, (90, 90, 90))
         if self.size:

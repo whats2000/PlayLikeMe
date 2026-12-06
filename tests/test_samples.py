@@ -11,9 +11,10 @@ from playlikeme.imageio import read_image, write_image
 from playlikeme.scenario.load import load_scenario
 
 
-def sample_doc(samples_dir, keep=500):
+def sample_doc(samples_dir, keep=500, per_node_ms=1000):
     doc = toy_doc()
-    doc["settings"] = {"samples": {"dir": str(samples_dir), "near_miss": 0.15, "keep": keep}}
+    doc["settings"] = {"samples": {"dir": str(samples_dir), "near_miss": 0.15, "keep": keep,
+                                   "per_node_ms": per_node_ms}}
     doc["states"]["menu"]["events"].insert(0, {
         "id": "dim", "conditions": [{"node": "core.match", "params": {"template": "start_dim", "threshold": 0.999}}]})
     return doc
@@ -43,7 +44,7 @@ def test_clear_hit_not_saved(tmp_path):
 
 
 def test_samples_pruned_to_keep(tmp_path):
-    runner = make(tmp_path, sample_doc(tmp_path / "samples", keep=2))
+    runner = make(tmp_path, sample_doc(tmp_path / "samples", keep=2, per_node_ms=0))
     for _ in range(5):
         runner.step()
     assert len(list((tmp_path / "samples").glob("*.png"))) == 2

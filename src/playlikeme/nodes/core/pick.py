@@ -58,7 +58,9 @@ class PickParams(BaseModel):
     target: str | None = None
     min_items: int = Field(1, ge=0)   # fewer items than this is UNKNOWN, not "none qualifies"
     exclude: str | None = None        # a collection of items already tried
-    exclude_by: str | None = None     # the field compared by appearance with that collection
+    exclude_by: str | None = None     # the field that identifies an item
+    exclude_same_by: Literal["appearance", "value"] = "appearance"
+    exclude_same_above: float = Field(0.93, ge=0, le=1)
 
     @model_validator(mode="after")
     def guard_needs_rank(self):
@@ -119,10 +121,11 @@ class Pick(Node):
         for i, it in enumerate(items):
             if params.exclude:
                 mine = it.fields.get(params.exclude_by)
-                if not known(mine):
+                if not known(mine, params.exclude_same_by):
                     unknown.append(i)          # cannot tell whether it was tried
                     continue
-                if any(same_item(mine, old.fields.get(params.exclude_by), 0.93) for old in tried):
+                if any(same_item(mine, old.fields.get(params.exclude_by), params.exclude_same_above,
+                                 params.exclude_same_by) for old in tried):
                     excluded += 1
                     continue
             checks = [_clause(c, it.fields) for c in params.where]

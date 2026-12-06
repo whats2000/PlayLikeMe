@@ -185,6 +185,9 @@ class CdpBackend:
                                   clickCount=1))
 
     def drag(self, a: Point, b: Point, plan=None) -> None:
+        self._mouse("mouseMoved", a)               # be at the start before pressing
+        self.pointer = b
+
         def path():
             self._mouse("mousePressed", a, button="left", buttons=1, clickCount=1)
             if plan is not None:

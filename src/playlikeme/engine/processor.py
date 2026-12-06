@@ -14,7 +14,8 @@
 # Changes (2026-12-06): ported from Kotlin to Python; conditions are nodes
 #   with tri-state verdicts and UNKNOWN never fires; evaluation and execution
 #   split so the runner can apply modes and re-verify irreversible events;
-#   held gestures, broadcasts, timers, toggle-event actions and scaling dropped.
+#   held gestures, broadcasts, toggle-event actions and scaling dropped;
+#   timers are ported separately (engine/timers.py).
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Per-frame event evaluation, following Klick'r's processor: trigger events
@@ -101,7 +102,8 @@ class EventProcessor:
 
     def _timer_refs(self) -> dict[int, int]:
         s = self.loaded.scenario
-        events = [e for st in s.states.values() for e in st.events] + list(s.global_events)
+        events = [e for st in s.states.values() for e in st.events] + list(s.global_events) + \
+            list(s.on_unknown)
         return {id(ref): self.loaded.params_for(ref).every_ms
                 for e in events for ref in e.conditions if ref.node == "core.timer"}
 
@@ -191,7 +193,6 @@ class EventProcessor:
         """Run the event's actions in order; stop at the first that is not TRUE.
         may_act is asked before every action; when it says no, Interrupted is raised
         and the remaining actions do not run."""
-        self._last_fired[firing.event_id] = self.clock.now_ms()
         results = dict(firing.results)
         out: list[Result] = []
         for i, ref in enumerate(firing.event.actions):
@@ -200,9 +201,26 @@ class EventProcessor:
             r = self.run_node(ref, frame, results, backend=backend)
             results[ref.as_ or f"_a{i}"] = r
             out.append(r)
-            if r.verdict is not Verdict.TRUE:
-                break
+            if r.verdict is not Verdict.TRUE or getattr(r.value, "ends_run", False):
+                break                      # a failed action, or core.stop: nothing after it runs
+        self._last_fired[firing.event_id] = self.clock.now_ms()
+        self._commit_timers(firing)
         return out
+
+    def _commit_timers(self, firing: Firing) -> None:
+        """A timer restarts (or disables itself) when its event fires, not when it is
+        merely evaluated, so re-verification and refusals do not use it up."""
+        for i, ref in enumerate(firing.event.conditions):
+            if ref.node != "core.timer":
+                continue
+            r = firing.results.get(ref.as_ or f"_{i}")
+            if r is None or r.verdict is not Verdict.TRUE:
+                continue
+            params = self.loaded.params_for(ref)
+            if params.restart:
+                self.timers.restart(id(ref), params.every_ms, self.clock.now_ms())
+            else:
+                self.timers.disable(id(ref))
 
 
 def _strings(value):

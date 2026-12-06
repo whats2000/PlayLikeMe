@@ -5,7 +5,7 @@
 """The scenario file format (YAML). Versioned: see design.md, Compatibility."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StrictInt, model_validator
 
 SCHEMA_VERSION = 1
 
@@ -26,6 +26,7 @@ class Expect(_Strict):
     state: str
     timeout_ms: int = Field(5000, gt=0)
     on_timeout: Literal["pause", "continue"] = "pause"   # continue: back to the state's events
+    retry_after_irreversible: bool = False   # accept that continue may commit an irreversible action twice
 
 
 class Humanize(_Strict):
@@ -45,11 +46,22 @@ class Humanize(_Strict):
     extra_pause_chance: float = Field(0.07, ge=0, le=1)
     extra_pause_ms: tuple[int, int] = (250, 900)
 
+    @model_validator(mode="after")
+    def ranges(self):
+        caps = {"move_ms": (0, 5000), "overshoot_px": (0, 100), "dwell_ms": (0, 5000), "hold_ms": (0, 5000),
+                "step_ms": (1, 100), "wheel_gap_ms": (0, 1000), "extra_pause_ms": (0, 5000)}
+        for name, (floor, cap) in caps.items():
+            lo, hi = getattr(self, name)
+            if not floor <= lo <= hi <= cap:
+                raise ValueError(f"{name} must be [low, high] with {floor} <= low <= high <= {cap}")
+        return self
+
 
 class Samples(_Strict):
     dir: str | None = None          # where near-miss crops go (relative to the scenario); None = off
     near_miss: float = Field(0.15, gt=0, le=1)
     keep: int = Field(500, ge=1)
+    per_node_ms: int = Field(1000, ge=0)   # at most one sample per node this often
 
 
 class Settings(_Strict):

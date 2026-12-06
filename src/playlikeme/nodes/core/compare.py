@@ -85,10 +85,7 @@ class Timer(Node):
             return Result(Verdict.FALSE, value=False, confidence=1.0,
                           evidence=[Evidence(self.spec.id, None, None,
                                              "disabled" if end is None else f"{end - slot.now_ms} ms left")])
-        if params.restart:
-            slot.restart(params.every_ms)
-        else:
-            slot.disable()
+        # The restart happens when the event fires (EventProcessor._commit_timers).
         return Result(Verdict.TRUE, value=True, confidence=1.0,
                       evidence=[Evidence(self.spec.id, None, None, "time reached")])
 

@@ -83,9 +83,10 @@ class Runner:
         self._repeat: tuple[str, np.ndarray, int] | None = None  # event, frame, count
         self._safe_refused: tuple[str, int] | None = None  # event, consecutive refusals
         self._step_frame: Frame | None = None
-        self._hold_until = 0          # no input before this time (an event's delay_after_ms)
-        self._recoveries = 0          # on_unknown events run during this unknown spell
+        self._hold_until = 0  # no input before this time (an event's delay_after_ms)
+        self._recoveries = 0  # on_unknown events run during this unknown spell
         self._samples_saved = 0
+        self._sample_times: dict[str, int] = {}
         self.activity = activity or NoActivity()
         self._warned_no_activity = False
         self._control = threading.Lock()
@@ -114,7 +115,7 @@ class Runner:
         with self._control:
             if self.status in (RunStatus.HELD, RunStatus.PAUSED, RunStatus.YIELDED):
                 self.status, self.pause, self._expect = RunStatus.RUNNING, None, None
-                self._unknown_since = None
+                self._unknown_since, self._recoveries = None, 0
                 self._last_new_ms = self.clock.now_ms()
 
     def stop(self, reason: str = "") -> None:
@@ -122,8 +123,21 @@ class Runner:
             self.status, self.stop_reason = RunStatus.STOPPED, reason
             self.processor.timers.stop()
 
-    def yield_reason(self) -> str:
-        return t("pause.user_active", "en").format(
+    def halted(self) -> bool:
+        """Stopped or held from outside: no new input may start."""
+        with self._control:
+            return self.status in (RunStatus.STOPPED, RunStatus.HELD)
+
+    def _set_status(self, status: RunStatus) -> None:
+        """Every status change from inside a step goes here: a stop or hold made
+        from outside is never overwritten."""
+        with self._control:
+            if self.status in (RunStatus.STOPPED, RunStatus.HELD):
+                return
+            self.status = status
+
+    def yield_reason(self, lang: str = "en") -> str:
+        return t("pause.user_active", lang).format(
             seconds=f"{self.scenario.settings.resume_after_idle_ms / 1000:g}")
 
     def _user_active(self) -> bool:
@@ -147,6 +161,7 @@ class Runner:
             if self._user_active():
                 return StepReport(seq, None, status=RunStatus.YIELDED)
             self.status, self._expect, self._unknown_since = RunStatus.RUNNING, None, None
+            self._recoveries = 0
             self._last_new_ms = self.clock.now_ms()
             self.trace.add(self.clock.now_ms(), seq, self.state, "resumed_after_idle")
         report = StepReport(seq, None)
@@ -166,7 +181,8 @@ class Runner:
         folder = Path(s.dir) if Path(s.dir).is_absolute() else self.loaded.root / s.dir
         try:
             saved = save_near_misses(self.processor.evidence, folder, s.near_miss,
-                                     self.clock.now_ms(), self._samples_saved)
+                                     self.clock.now_ms(), self._samples_saved,
+                                     last=self._sample_times, per_node_ms=s.per_node_ms)
             if saved:
                 self._samples_saved += saved
                 prune(folder, s.keep)
@@ -230,6 +246,12 @@ class Runner:
                 report.status = self.status
                 return report
 
+        if state is None and now < self._hold_until:
+            # Input is held (delay_after_ms): nothing could have dismissed this
+            # screen yet, so the unknown-screen clock does not run.
+            self._unknown_since = None
+            self.trace.add(now, frame.seq, None, "unknown_while_holding", why=key)
+            return report
         if state is None:
             if self._unknown_since is None:
                 self._unknown_since = now
@@ -238,7 +260,8 @@ class Runner:
                 if self._recoveries:
                     key, args = "pause.unknown_after_recovery", {"count": self._recoveries}
                 return self._pause(report, IncidentKind.UNKNOWN_STATE, key, **args)
-            if self.scenario.on_unknown and                     self._recoveries < self.scenario.settings.max_recovery_attempts:
+            attempts_left = self._recoveries < self.scenario.settings.max_recovery_attempts
+            if self.scenario.on_unknown and attempts_left:
                 if self._run_events(self.scenario.on_unknown, frame, report, interrupt=True):
                     self._recoveries += 1
                 report.status = self.status
@@ -268,7 +291,7 @@ class Runner:
                     interrupt: bool, seed: dict | None = None) -> bool:
         """Triggers, then screen events. True if a screen event ran (or would run)."""
         if self.clock.now_ms() < self._hold_until:
-            return False          # holding input after an event's delay_after_ms
+            return False  # holding input after an event's delay_after_ms
         ran_screen = False
         for kind in ("trigger", "screen"):
             for firing in self.processor.select(events, frame, type=kind, seed=seed):
@@ -282,6 +305,8 @@ class Runner:
 
     def _apply(self, firing: Firing, frame: Frame, report: StepReport) -> bool:
         now = self.clock.now_ms()
+        if self.halted():
+            return False
         if self.mode is Mode.OBSERVE:
             self.trace.add(now, frame.seq, self.state, "would_fire", event=firing.event_id)
             return True
@@ -298,13 +323,18 @@ class Runner:
                                 event=firing.event_id)
                 return False
             checked = self._reverify(firing, frame, report)
-            if checked is None:
+            if checked is None or self.halted():
                 return False
             firing, frame = checked
+        checkpoint = self.values.checkpoint()
         try:
-            results = self.processor.execute(firing, frame, self.backend,
-                                             may_act=lambda: not self._user_active())
+            results = self.processor.execute(
+                firing, frame, self.backend,
+                may_act=lambda: not self.halted() and not self._user_active())
         except Interrupted:
+            self.values.restore(checkpoint)       # an interrupted event leaves no trace
+            if self.halted():
+                return False
             return self._yield(frame, report)
         if any(r.verdict is not Verdict.TRUE for r in results):
             return self._refuse(firing, frame, report, "action failed")
@@ -324,7 +354,7 @@ class Runner:
         self.trace.add(now, frame.seq, self.state, "fire", event=firing.event_id)
         if firing.event.expect:
             e = firing.event.expect
-            self.status = RunStatus.EXPECTING
+            self._set_status(RunStatus.EXPECTING)
             self._expect = (e.state, now, e.timeout_ms, firing.event_id, e.on_timeout)
         self._check_stuck(firing.event_id, frame, report)
         return True
@@ -336,7 +366,9 @@ class Runner:
         time runs out (a value that is drawn late); without it, one fresh frame."""
         settle = firing.event.settle_ms
         start, last, why = self.clock.now_ms(), frame, ""
+        tries = 0
         while True:
+            tries += 1
             try:
                 fresh = self.backend.capture()
             except BackendError:
@@ -350,21 +382,23 @@ class Runner:
                 if not self._viewport_ok(fresh) or self._identify(fresh)[0] != self.state:
                     why = "screen changed"
                 else:
-                    in_state = self.state in self.scenario.states and                         firing.event in self.scenario.states[self.state].events
-                    seed = self.processor.perceive(self.scenario.states[self.state].perceive, fresh)                         if in_state else None
+                    state_def = self.scenario.states.get(self.state)
+                    in_state = state_def is not None and firing.event in state_def.events
+                    seed = self.processor.perceive(state_def.perceive, fresh) if in_state else None
                     verdict, results = self.processor.evaluate(firing.event, fresh, seed)
                     if verdict is Verdict.TRUE:
                         return Firing(firing.event_id, firing.event, results, True), fresh
                     why = "precondition changed"
-            if settle <= 0 or self.clock.now_ms() - start >= settle:
+            # Bounded by the clock, and by a count in case the clock does not move.
+            if settle <= 0 or self.clock.now_ms() - start >= settle or tries > settle // 20 + 1:
                 break
         self._refuse(firing, last, report, "did not settle" if settle > 0 else why,
                      **({"last_cause": why} if settle > 0 else {}))
         return None
 
     def _yield(self, frame: Frame, report: StepReport) -> bool:
-        self.status = RunStatus.YIELDED
-        report.status = RunStatus.YIELDED
+        self._set_status(RunStatus.YIELDED)
+        report.status = self.status
         self.trace.add(self.clock.now_ms(), frame.seq, self.state, "yielded")
         return False
 
@@ -386,7 +420,11 @@ class Runner:
             self._pause(report, IncidentKind.STUCK, "pause.stuck", event=event_id, count=count)
 
     def _pause(self, report: StepReport, kind: IncidentKind, key: str, **args) -> StepReport:
-        self.status = RunStatus.PAUSED
+        with self._control:
+            if self.status is RunStatus.STOPPED:
+                report.status = self.status
+                return report
+            self.status = RunStatus.PAUSED
         self.pause = Pause(kind, key, args)
         self.trace.add(self.clock.now_ms(), report.seq, self.state, "pause",
                        incident=str(kind), reason=self.pause.reason)

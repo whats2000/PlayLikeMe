@@ -38,6 +38,16 @@ class Values:
         if name in self._values:
             self._values[name] = float(value)
 
+    def checkpoint(self):
+        """Everything an event's actions may change, to undo an interrupted event."""
+        return (dict(self._values), {k: list(v) for k, v in self._collections.items()}, dict(self._flags))
+
+    def restore(self, cp) -> None:
+        values, collections, flags = cp
+        self._values = dict(values)
+        self._collections = {k: list(v) for k, v in collections.items()}
+        self._flags = dict(flags)
+
     def snapshot(self) -> dict[str, float]:
         out = dict(self._values)
         out.update({f"collection.{name}.count": float(len(v)) for name, v in self._collections.items()})

@@ -6,6 +6,8 @@
 list to a named collection, skipping items it has already seen (matched by
 appearance, not by position, so a list that scrolls by half a row is not
 counted twice); core.clear empties a collection."""
+from typing import Literal
+
 import cv2
 import numpy as np
 from pydantic import BaseModel, Field
@@ -45,26 +47,27 @@ def _crop_of(result) -> np.ndarray | None:
     return crop if crop is not None and has_detail(crop) else None
 
 
-def same_item(a, b, bar: float) -> bool | None:
-    """Whether two field results identify the same item: equal values when both
-    carry a plain value (a label, a reading), else equal appearance. None when
-    either cannot tell."""
-    plain = (str, int, float)
-    if a is not None and b is not None and a.verdict is Verdict.TRUE and b.verdict is Verdict.TRUE             and isinstance(a.value, plain) and isinstance(b.value, plain) and not isinstance(a.value, bool):
-        return a.value == b.value
+def _plain(result):
+    v = result.value if result is not None and result.verdict is Verdict.TRUE else None
+    return v if isinstance(v, (str, int, float)) and not isinstance(v, bool) else None
+
+
+def same_item(a, b, bar: float, by: str = "appearance") -> bool | None:
+    """Whether two field results identify the same item. by="value" compares
+    plain values (a grid label, a reading); by="appearance" compares crops.
+    None when either cannot tell."""
+    if by == "value":
+        va, vb = _plain(a), _plain(b)
+        return None if va is None or vb is None else va == vb
     ca, cb = _crop_of(a), _crop_of(b)
     if ca is None or cb is None:
         return None
     return _same(ca, cb, bar)
 
 
-def known(result) -> bool:
+def known(result, by: str = "appearance") -> bool:
     """Whether a field result can identify an item at all."""
-    if result is None or result.verdict is not Verdict.TRUE:
-        return False
-    if isinstance(result.value, (str, int, float)) and not isinstance(result.value, bool):
-        return True
-    return _crop_of(result) is not None
+    return (_plain(result) if by == "value" else _crop_of(result)) is not None
 
 
 def _same(a: np.ndarray, b: np.ndarray, bar: float) -> bool:
@@ -81,6 +84,7 @@ class CollectParams(BaseModel):
     items: str = Field(pattern=r"^result\.[a-z][a-z0-9_]*$")
     dedupe_by: str
     same_above: float = Field(0.93, ge=0, le=1)
+    same_by: Literal["appearance", "value"] = "appearance"   # value: a label or reading identifies the item
 
     def fields_used(self) -> list[str]:
         return [self.dedupe_by]
@@ -88,7 +92,7 @@ class CollectParams(BaseModel):
 
 @register
 class Collect(Node):
-    spec = NodeSpec(id="core.collect", version="1.0.0", kind=Kind.ACTION,
+    spec = NodeSpec(id="core.collect", version="1.1.0", kind=Kind.ACTION,
                     effects=frozenset(), params=CollectParams)
     collection_fields = ("name",)
 
@@ -104,10 +108,11 @@ class Collect(Node):
         added = skipped = 0
         for item in value:
             mine = item.fields.get(params.dedupe_by)
-            if not known(mine):
+            if not known(mine, params.same_by):
                 skipped += 1
                 continue
-            if any(same_item(mine, old.fields.get(params.dedupe_by), params.same_above) for old in store):
+            if any(same_item(mine, old.fields.get(params.dedupe_by), params.same_above, params.same_by)
+                   for old in store):
                 continue
             store.append(item)
             added += 1

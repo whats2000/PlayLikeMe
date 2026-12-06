@@ -663,6 +663,11 @@ re-implementing them:
 | **Go to screen** | Target screen, known routes from other screens, recovery route |
 | **Cooldown-gated action** | The action, a readiness detector, what to do while it cools down |
 
+Trying the next candidate after an irreversible action timed out is an explicit
+choice in the scenario (`retry_after_irreversible`): if the first action lands
+late, the retry commits a second time. A timer counts as used only when its
+event actually fires, so refusals and re-verification never use it up.
+
 New patterns are added the same way as any core node: when several
 scenarios need the same composition, it becomes a pattern node.
 

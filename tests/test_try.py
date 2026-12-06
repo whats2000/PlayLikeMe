@@ -17,7 +17,7 @@ def try_doc():
     cells = next(c for c in chain if c.get("as") == "cells")
     cells["params"]["labels"] = [f"c{i}" for i in range(8)]   # a fixed grid: each cell is its own item
     pick = next(c for c in chain if c.get("as") == "card")
-    pick["params"].update({"exclude": "tried", "exclude_by": "label"})
+    pick["params"].update({"exclude": "tried", "exclude_by": "label", "exclude_same_by": "value"})
     grid["perceive"] = chain
     click = {"node": "core.click", "irreversible": True, "params": {"at": "result.card"}}
     grid["events"] = [
@@ -26,9 +26,10 @@ def try_doc():
          "actions": [{"node": "core.stop", "params": {"reason": "No card took the click."}}]},
         {"id": "try_card", "conditions": [
             {"node": "core.verdict_is", "params": {"result": "result.card", "verdict": "true"}}],
-         "actions": [{"node": "core.collect", "params": {"name": "tried", "items": "result.card", "dedupe_by": "label"}},
+         "actions": [{"node": "core.collect", "params": {"name": "tried", "items": "result.card", "dedupe_by": "label", "same_by": "value"}},
                      click],
-         "expect": {"state": "done", "timeout_ms": 1000, "on_timeout": "continue"}}]
+         "expect": {"state": "done", "timeout_ms": 1000, "on_timeout": "continue",
+                    "retry_after_irreversible": True}}]
     return doc
 
 

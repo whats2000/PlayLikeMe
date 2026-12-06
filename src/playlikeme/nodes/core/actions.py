@@ -112,8 +112,8 @@ class WheelParams(BaseModel):
     at: str | None = Field(None, pattern=r"^result\.")
     point: Point | None = None
     region: RegionSpec | None = None     # a random point inside it
-    notches: int                         # positive scrolls down
-    burst: list[int] | None = None       # draw the notch count from these
+    notches: int = Field(ge=-50, le=50)  # positive scrolls down
+    burst: list[int] | None = None       # draw the notch count from these (1-50)
 
     @model_validator(mode="after")
     def one_target(self):
@@ -121,6 +121,8 @@ class WheelParams(BaseModel):
             raise ValueError("give exactly one of 'at', 'point' or 'region'")
         if self.notches == 0:
             raise ValueError("notches cannot be 0")
+        if self.burst is not None and (not self.burst or any(not 1 <= abs(b) <= 50 for b in self.burst)):
+            raise ValueError("burst needs notch counts between 1 and 50")
         return self
 
 
@@ -219,6 +221,7 @@ class Flag(Node):
 class StopRequest:
     """The value of core.stop: the runner ends the run with this reason."""
     reason: str
+    ends_run: bool = True
 
 
 class StopParams(BaseModel):

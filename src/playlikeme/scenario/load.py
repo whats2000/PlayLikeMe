@@ -122,16 +122,25 @@ class _Checker:
         self.refs(f"{where}.actions", "actions", event.actions, trigger=False, defined=defined)
         if event.expect and event.expect.state not in self.s.states:
             raise ScenarioError(f"{where}: expects unknown state {event.expect.state}")
+        irreversible = any(ref.irreversible or Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects
+                           for ref in event.actions)
+        if irreversible and event.expect and event.expect.on_timeout == "continue" \
+                and not event.expect.retry_after_irreversible:
+            raise ScenarioError(f"{where}: on_timeout: continue after an irreversible action can commit twice "
+                                f"if the first one lands late; set retry_after_irreversible: true to accept that")
 
     def refs(self, where: str, slot: str, refs: list[NodeRef], trigger: bool,
              defined: dict[str, str] | None = None) -> dict[str, str]:
         defined = dict(defined or {})
+        timers_ok = slot == "conditions" and not where.endswith(".perceive")
         for i, ref in enumerate(refs):
             here = f"{where}[{i}]"
             try:
                 cls = resolve(ref.node, ref.major)
             except UnknownNode as e:
                 raise ScenarioError(f"{here}: {e}") from None
+            if ref.node == "core.timer" and not timers_ok:
+                raise ScenarioError(f"{here}: core.timer belongs in event conditions")
             spec = cls.spec
             if spec.kind not in _SLOT_KINDS[slot]:
                 wanted = "an action" if slot == "actions" else "a condition or perception"
@@ -187,6 +196,8 @@ class _Checker:
                 spec = cls.spec
                 if spec.kind is Kind.ACTION:
                     raise ScenarioError(f"{path}: {spec.id} is an action; it cannot run inside {parent.spec.id}")
+                if spec.id == "core.timer":
+                    raise ScenarioError(f"{path}: core.timer belongs in event conditions")
                 if Effect.SEND_INPUT in spec.effects or not spec.effects <= parent.spec.effects:
                     raise ScenarioError(f"{path}: {spec.id} cannot run inside {parent.spec.id} "
                                         f"(its effects exceed its parent's)")
