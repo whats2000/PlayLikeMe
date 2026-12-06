@@ -3,6 +3,6 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Built-in nodes register themselves on import."""
-from playlikeme.nodes.core import compare, match, read
+from playlikeme.nodes.core import actions, compare, match, read
 
-__all__ = ["compare", "match", "read"]
+__all__ = ["actions", "compare", "match", "read"]
