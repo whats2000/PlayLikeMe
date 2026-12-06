@@ -35,6 +35,10 @@ RIPPLE_OUT, RIPPLE_IN = 90, 70
 CURSOR = [(0, 0), (0, 300), (74, 232), (128, 350), (182, 326), (128, 210), (226, 210)]
 CURSOR_GAP = 20                            # background ring around the cursor
 SMALL_TRI = ((300, 220), (300, 804), (806, 512))
+# The window sits upper left and the cursor reaches lower right; this shift
+# centres the pictogram horizontally; vertically it sits a little lower than
+# its bounding box, because the black window carries most of the weight.
+OFFSET = (57, 36)
 SMALL_NODE_R, SMALL_HOLE_R = 92, 40
 
 
@@ -51,6 +55,7 @@ def svg_full():
     cx, cy = TRI[2]
     parts = [
         f'<rect width="{S}" height="{S}" rx="{RADIUS}" fill="{BG}"/>',
+        f'<g transform="translate({OFFSET[0]} {OFFSET[1]})">',
         f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="{r}" fill="{INK}"/>',
         f'<rect x="{sx0}" y="{sy0}" width="{sx1 - sx0}" height="{sy1 - sy0}" fill="{BG}"/>',
         *[f'<circle cx="{x}" cy="{y}" r="{DOT_R}" fill="{BG}"/>' for x, y in DOTS],
@@ -62,6 +67,7 @@ def svg_full():
         f'<polygon points="{cur}" fill="{BG}" stroke="{BG}" '
         f'stroke-width="{CURSOR_GAP * 2}" stroke-linejoin="round"/>',
         f'<polygon points="{cur}" fill="{WHITE}"/>',
+        '</g>',
     ]
     return _svg(parts)
 
@@ -101,6 +107,10 @@ def raster(small=False):
             _circle(d, x, y, SMALL_NODE_R, WHITE)
             _circle(d, x, y, SMALL_HOLE_R, BG)
         return im.resize((S, S), Image.LANCZOS)
+    # The pictogram is drawn on its own layer and pasted at OFFSET.
+    bg_layer = im
+    im = Image.new("RGBA", bg_layer.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
     x0, y0, x1, y1, r = WINDOW
     d.rounded_rectangle([_k(x0), _k(y0), _k(x1), _k(y1)], radius=_k(r), fill=INK)
     d.rectangle([_k(v) for v in SCREEN], fill=BG)
@@ -119,7 +129,8 @@ def raster(small=False):
     d.polygon(pts, fill=BG)
     d.line(pts + [pts[0]], fill=BG, width=_k(CURSOR_GAP * 2), joint="curve")
     d.polygon(pts, fill=WHITE)
-    return im.resize((S, S), Image.LANCZOS)
+    bg_layer.alpha_composite(im, (_k(OFFSET[0]), _k(OFFSET[1])))
+    return bg_layer.resize((S, S), Image.LANCZOS)
 
 
 def main():
