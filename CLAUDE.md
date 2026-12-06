@@ -1,0 +1,82 @@
+# Working rules for this project
+
+The reasoning behind these rules is in [docs/lessons.md](docs/lessons.md).
+
+## Keep examples generic
+
+Docs, code, tests and commit messages use invented or generic examples.
+Never use screens, names, terms or measurements taken from a specific game.
+Test fixtures are pages written for the purpose.
+
+## Language
+
+Code, docs, commits and agent-facing text are in English. The App UI supports
+English, Traditional Chinese, Simplified Chinese and Japanese: every UI string
+goes through the translation files, never hard-coded, and a new string is
+added in all four languages at once.
+
+## Commits
+
+Conventional Commits: `type(scope): summary`, lower-case imperative summary.
+Types: `init`, `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `spike`.
+Scope is optional, e.g. `docs(design): add the scheduler`.
+
+## Reusing Klick'r code
+
+Reuse Klick'r (https://github.com/Nain57/Smart-AutoClicker, GPL-3.0-or-later)
+wherever it already solves the problem: its domain model, scenario
+processor, condition verifier, processing state, debug recorders and
+detector are proven. Port them to Python rather than reinventing them.
+
+Every file containing ported or adapted Klick'r code starts with this
+header, filled in per source file:
+
+```python
+# PlayLikeMe - <what this file does>
+# Copyright (C) 2026 whats2000
+#
+# Adapted from Klick'r (Smart AutoClicker)
+#   https://github.com/Nain57/Smart-AutoClicker
+#   <upstream path>, commit <full sha>
+#   <upstream copyright line, copied exactly, e.g. Copyright (C) 2024 Kevin Buzeau>
+# Changes (<yyyy-mm-dd>): <what was changed, e.g. translated from Kotlin to
+#   Python; Android types replaced by backend calls>
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+```
+
+- One `Adapted from` block per upstream file used; copy each file's own
+  copyright line, since the years differ.
+- Pin the exact upstream commit, so the source can be found again.
+- When a ported file is changed again, add a dated line to `Changes`.
+- Files with no Klick'r code carry only the first two lines and the SPDX
+  line.
+- Keep [NOTICE.md](NOTICE.md) up to date.
+
+## Act only on confident detections
+
+Input positions are derived from detections, so an action is never more
+reliable than the detection behind it. Confirm what is on screen before
+acting, and treat "not found" as unknown rather than as evidence.
+
+## Observe before deciding
+
+Prefer a quick probe in `spike/` over reasoning about timing, input or
+rendering. A threshold is chosen only after scoring both matching and
+non-matching samples.
+
+## Debug offline
+
+Diagnose from recordings and incident bundles. Drive a live game only when
+the user asks for it.
+
+## Development environment
+
+- uv is the recommended tool for developing scenarios and the platform
+  (`uv sync`, `uv run`), but never a hard requirement: the project stays
+  installable with plain `pip install -e .` (standard `pyproject.toml`, no
+  uv-only features). Players use the packaged app and need neither.
+- Displays may be scaled: anything that captures the screen or sends input
+  must be DPI-aware.
+- A long-running process keeps the code it loaded at start. Restart it after
+  changing code, before testing.
