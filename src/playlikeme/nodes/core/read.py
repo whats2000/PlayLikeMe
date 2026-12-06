@@ -12,7 +12,8 @@ import cv2
 import numpy as np
 from pydantic import BaseModel, Field
 
-from playlikeme.geometry import Rect
+from playlikeme.geometry import Point, Rect
+from playlikeme.nodes.preprocess import prepare, search_area
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
@@ -25,28 +26,32 @@ class ReadParams(BaseModel):
     threshold: float = Field(0.85, ge=0, le=1)
     min_margin: float = Field(0.05, ge=0, le=1)
     max_len: int = Field(12, ge=1)
+    source: str | None = Field(None, pattern=r"^result\.")
 
 
 @register
 class ReadGlyphs(Node):
-    spec = NodeSpec(id="core.read_glyphs", version="1.0.0", kind=Kind.PERCEPTION,
+    spec = NodeSpec(id="core.read_glyphs", version="1.1.0", kind=Kind.PERCEPTION,
                     effects=frozenset({Effect.READ_SCREEN}), params=ReadParams)
     glyph_fields = ("glyphs",)
+    source_fields = ("source",)
 
     def run(self, ctx, params: ReadParams) -> Result:
-        fw, fh = ctx.frame.size
         reg = params.region
-        if not reg.inside(fw, fh):
-            return _unknown(reg, "region outside frame")
-        area = ctx.frame.image[reg.y:reg.y + reg.h, reg.x:reg.x + reg.w]
-        maps = score_maps(area, ctx.templates.glyphs(params.glyphs))
+        sa = search_area(ctx, self.spec.id, reg, params.source)
+        if isinstance(sa, Result):
+            return sa
+        exemplars = {ch: prepare(imgs, sa.ops)
+                     for ch, imgs in ctx.templates.glyphs(params.glyphs).items()}
+        maps = score_maps(sa.pixels, exemplars)
         glyphs = read(maps, params.threshold, params.max_len)
         if not glyphs:
             return _unknown(reg, "no glyphs")
         evidence, text, lowest = [], "", 1.0
         for i, (ch, score, x, y, w, h) in enumerate(glyphs):
             margin = score - rival_score(maps, ch, x, y)
-            box = Rect(reg.x + x, reg.y + y, w, h)
+            a, b = sa.to_frame(Point(x, y)), sa.to_frame(Point(x + w, y + h))
+            box = Rect(a.x, a.y, b.x - a.x, b.y - a.y)
             evidence.append(Evidence(self.spec.id, box, score, f"{ch} margin {margin:.3f}"))
             if margin < params.min_margin:
                 evidence.append(Evidence(self.spec.id, reg, score,

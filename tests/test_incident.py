@@ -10,6 +10,7 @@ from fixtures.toy import ToyBackend, write_toy_scenario
 from playlikeme import __version__
 from playlikeme.clock import FakeClock
 from playlikeme.engine.runner import Mode, Runner
+from playlikeme.nodes.registry import resolve
 from playlikeme.scenario.load import load_scenario
 
 
@@ -36,7 +37,7 @@ def test_unknown_state_writes_bundle(toy, tmp_path):
     assert data["scenario_version"] == loaded.version
     assert data["app_version"] == __version__
     assert data["mode"] == "live"
-    assert data["nodes"]["core.match"] == "1.0.0"
+    assert data["nodes"]["core.match"] == resolve("core.match", 1).spec.version
     assert data["trace"] and data["trace"][-1]["kind"] == "pause"
     assert len(list((bundle / "frames").glob("*.png"))) == 5
     evidence = json.loads((bundle / "evidence.json").read_text(encoding="utf-8"))

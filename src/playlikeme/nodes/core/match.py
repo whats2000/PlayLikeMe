@@ -14,6 +14,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from playlikeme.geometry import Point, Rect
+from playlikeme.nodes.preprocess import SearchArea, prepare, search_area, unknown
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
@@ -26,6 +27,7 @@ class MatchParams(BaseModel):
     lookalikes: list[str] = []
     expect: Literal["present", "absent"] = "present"
     absent_below: float = Field(0.5, ge=0, le=1)
+    source: str | None = Field(None, pattern=r"^result\.")
 
 
 def best_match(area: np.ndarray, templates: list[np.ndarray]) -> tuple[float, Point, np.ndarray] | None:
@@ -45,25 +47,24 @@ def best_match(area: np.ndarray, templates: list[np.ndarray]) -> tuple[float, Po
 
 @register
 class Match(Node):
-    spec = NodeSpec(id="core.match", version="1.0.0", kind=Kind.CONDITION,
+    spec = NodeSpec(id="core.match", version="1.1.0", kind=Kind.CONDITION,
                     effects=frozenset({Effect.READ_SCREEN}), params=MatchParams)
     template_fields = ("template", "lookalikes")
+    source_fields = ("source",)
 
     def run(self, ctx, params: MatchParams) -> Result:
-        frame = ctx.frame
-        fw, fh = frame.size
-        region = params.region or Rect(0, 0, fw, fh)
-        if not region.inside(fw, fh):
-            return _unknown(region, "region outside frame")
-        area = frame.image[region.y:region.y + region.h, region.x:region.x + region.w]
-        found = best_match(area, ctx.templates.get(params.template))
+        sa = search_area(ctx, self.spec.id, params.region, params.source)
+        if isinstance(sa, Result):
+            return sa
+        area = sa.pixels
+        found = best_match(area, prepare(ctx.templates.get(params.template), sa.ops))
         if found is None:
-            return _unknown(region, "region smaller than template")
+            return unknown(self.spec.id, params.region, "region smaller than template")
         score, loc, tpl = found
         th, tw = tpl.shape[:2]
         rival = 0.0
         for name in params.lookalikes:
-            other = best_match(area, ctx.templates.get(name))
+            other = best_match(area, prepare(ctx.templates.get(name), sa.ops))
             if other is not None:
                 rival = max(rival, other[0])
         margin = score - rival
@@ -74,14 +75,14 @@ class Match(Node):
             verdict = Verdict.TRUE
         else:
             verdict = Verdict.FALSE if present else Verdict.UNKNOWN
-        top_left = Point(region.x + loc.x, region.y + loc.y)
-        crop = frame.image[top_left.y:top_left.y + th, top_left.x:top_left.x + tw].copy()
-        evidence = Evidence(self.spec.id, Rect(top_left.x, top_left.y, tw, th), score,
+        crop = area[loc.y:loc.y + th, loc.x:loc.x + tw].copy()
+        evidence = Evidence(self.spec.id, _frame_box(sa, loc, tw, th), score,
                             f"margin {margin:.3f}", crop)
         return Result(verdict, value={"score": score, "margin": margin}, confidence=score,
-                      position=Point(top_left.x + tw // 2, top_left.y + th // 2),
+                      position=sa.to_frame(Point(loc.x + tw // 2, loc.y + th // 2)),
                       evidence=[evidence])
 
 
-def _unknown(region: Rect, note: str) -> Result:
-    return Result(Verdict.UNKNOWN, evidence=[Evidence("core.match", region, None, note)])
+def _frame_box(sa: SearchArea, loc: Point, w: int, h: int) -> Rect:
+    a, b = sa.to_frame(loc), sa.to_frame(Point(loc.x + w, loc.y + h))
+    return Rect(a.x, a.y, b.x - a.x, b.y - a.y)

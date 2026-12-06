@@ -145,6 +145,7 @@ class Node:
     template_fields: ClassVar[tuple[str, ...]] = ()
     glyph_fields: ClassVar[tuple[str, ...]] = ()
     counter_fields: ClassVar[tuple[str, ...]] = ()
+    source_fields: ClassVar[tuple[str, ...]] = ()  # must name a core.preprocess result
 
     def run(self, ctx: NodeContext, params: BaseModel) -> Result:
         raise NotImplementedError

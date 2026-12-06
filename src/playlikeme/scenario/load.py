@@ -90,8 +90,8 @@ class _Checker:
             raise ScenarioError(f"{where}: expects unknown state {event.expect.state}")
 
     def refs(self, where: str, slot: str, refs: list[NodeRef], trigger: bool,
-             defined: set[str] | None = None) -> set[str]:
-        defined = set(defined or ())
+             defined: dict[str, str] | None = None) -> dict[str, str]:
+        defined = dict(defined or {})
         for i, ref in enumerate(refs):
             here = f"{where}[{i}]"
             try:
@@ -111,10 +111,15 @@ class _Checker:
             self.check_values(here, cls, model, defined)
             self.params[id(ref)] = model
             if ref.as_:
-                defined.add(ref.as_)
+                defined[ref.as_] = spec.id
         return defined
 
-    def check_values(self, here: str, cls, model: BaseModel, defined: set[str]) -> None:
+    def check_values(self, here: str, cls, model: BaseModel, defined: dict[str, str]) -> None:
+        for field in cls.source_fields:
+            source = getattr(model, field)
+            if source is not None and defined.get(source[len("result."):]) != "core.preprocess":
+                raise ScenarioError(f"{here}: {field} {source} must name a core.preprocess "
+                                    f"defined earlier in this list")
         for field in cls.counter_fields:
             name = getattr(model, field)
             if name not in self.counters:
