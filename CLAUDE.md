@@ -109,10 +109,9 @@ the user asks for it.
 
 ## Development environment
 
-- uv is the recommended tool for developing scenarios and the platform
-  (`uv sync`, `uv run`), but never a hard requirement: the project stays
-  installable with plain `pip install -e .` (standard `pyproject.toml`, no
-  uv-only features). Players use the packaged app and need neither.
+- uv is the tool for developing scenarios and the platform: `uv sync`,
+  `uv run`, and a committed `uv.lock` that pins the versions everything was
+  tested against. Players use the packaged app and need no Python tooling.
 - Displays may be scaled: anything that captures the screen or sends input
   must be DPI-aware.
 - A long-running process keeps the code it loaded at start. Restart it after

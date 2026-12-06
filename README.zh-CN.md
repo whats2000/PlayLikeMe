@@ -8,7 +8,7 @@
 
 ![Status](https://img.shields.io/badge/status-design%20stage-orange)
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
-![Python](https://img.shields.io/badge/python-uv%20recommended-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
 ![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-informational)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
@@ -43,8 +43,8 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 | | 做什么 | 需要什么 |
 | :--- | :--- | :--- |
 | 🎮 **玩家** | 导入脚本、看一下图谱、运行 | App |
-| ✍️ **脚本作者** | 和自己的 coding agent 一起录制、搭建、分享脚本 | clone 本仓库，推荐使用 [uv](https://docs.astral.sh/uv/) |
-| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | clone 本仓库，推荐使用 uv，pip 也可以 |
+| ✍️ **脚本作者** | 和自己的 coding agent 一起录制、搭建、分享脚本 | clone 本仓库并安装 [uv](https://docs.astral.sh/uv/) |
+| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | clone 本仓库并安装 uv |
 
 ---
 
@@ -62,7 +62,7 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 ```bash
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
-uv sync                      # 或：pip install -e .
+uv sync
 uv run playlikeme author
 ```
 

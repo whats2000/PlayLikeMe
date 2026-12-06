@@ -8,7 +8,7 @@
 
 ![Status](https://img.shields.io/badge/status-design%20stage-orange)
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
-![Python](https://img.shields.io/badge/python-uv%20recommended-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
 ![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-informational)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
@@ -43,8 +43,8 @@ PlayLikeMe は、画面を通してゲームを操作する自動化ツールで
 | | すること | 必要なもの |
 | :--- | :--- | :--- |
 | 🎮 **プレイヤー** | シナリオをインポートし、グラフを確認して実行する | アプリ |
-| ✍️ **シナリオ作成者** | 自分のコーディングエージェントと一緒にシナリオを録画・作成・共有する | このリポジトリの clone、[uv](https://docs.astral.sh/uv/) を推奨 |
-| 🛠️ **プラットフォーム開発者** | PlayLikeMe の開発とノードの貢献 | このリポジトリの clone、uv を推奨（pip でも可） |
+| ✍️ **シナリオ作成者** | 自分のコーディングエージェントと一緒にシナリオを録画・作成・共有する | このリポジトリの clone と [uv](https://docs.astral.sh/uv/) |
+| 🛠️ **プラットフォーム開発者** | PlayLikeMe の開発とノードの貢献 | このリポジトリの clone と uv |
 
 ---
 
@@ -62,7 +62,7 @@ PlayLikeMe は、画面を通してゲームを操作する自動化ツールで
 ```bash
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
-uv sync                      # または：pip install -e .
+uv sync
 uv run playlikeme author
 ```
 

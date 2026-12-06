@@ -8,7 +8,7 @@
 
 ![Status](https://img.shields.io/badge/status-design%20stage-orange)
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
-![Python](https://img.shields.io/badge/python-uv%20recommended-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
 ![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-informational)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
@@ -43,8 +43,8 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 | | What you do | What you need |
 | :--- | :--- | :--- |
 | 🎮 **Players** | Import a scenario, look over its graph, run it | The app |
-| ✍️ **Scenario authors** | Record, build and share scenarios, working with your own coding agent | A clone of this repo; [uv](https://docs.astral.sh/uv/) recommended |
-| 🛠️ **Platform developers** | Work on PlayLikeMe and contribute nodes | A clone of this repo; uv recommended, pip also works |
+| ✍️ **Scenario authors** | Record, build and share scenarios, working with your own coding agent | A clone of this repo and [uv](https://docs.astral.sh/uv/) |
+| 🛠️ **Platform developers** | Work on PlayLikeMe and contribute nodes | A clone of this repo and uv |
 
 ---
 
@@ -62,7 +62,7 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 ```bash
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
-uv sync                      # or: pip install -e .
+uv sync
 uv run playlikeme author
 ```
 

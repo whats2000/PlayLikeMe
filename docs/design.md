@@ -25,7 +25,7 @@ the author's control, then the platform developer's convenience.
 | | Players | Scenario authors | Platform developers |
 |---|---|---|---|
 | Goal | Run a scenario someone else made | Build, test and share scenarios | Build PlayLikeMe itself |
-| Installs | The latest release of the app | A clone of the repo (uv recommended), VS Code, and their own coding agent | A clone of the repo (uv recommended, pip supported) |
+| Installs | The latest release of the app | A clone of the repo, uv, VS Code, and their own coding agent | A clone of the repo and uv |
 | Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in VS Code's built-in browser in author mode: graphs, detectors, scores, hypotheses, incidents, versions; their agent's chat beside it | Code, tests, fixtures, design docs |
 | Works with the agent | No (optional live correction with their own key) | Yes: any coding agent, through MCP and the authoring workspace's instructions | Yes, through the repo's CLAUDE.md |
 | When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
@@ -66,7 +66,7 @@ Nothing else is needed: no Python, no agent, no account.
 
 ### Author setup
 
-1. Clone the repo and run `uv sync` (or `pip install -e .`).
+1. Clone the repo and run `uv sync`.
 2. `uv run playlikeme author` starts the daemon, prepares the authoring
    workspace and prints the panel URL.
 3. Open the workspace in VS Code, open the panel URL in VS Code's built-in
@@ -281,8 +281,8 @@ recording timeline, the hypothesis queue, incidents and version history.
 | Audience | Gets |
 |---|---|
 | Players | A packaged desktop app (installer or single executable) with its own runtime. They import shared scenarios and run them; no Python or uv. |
-| Scenario authors | A clone of the repo, run from source; uv recommended. The authoring workspace gives their agent the MCP config and instructions. |
-| Platform developers | The source; uv recommended, plain pip supported. |
+| Scenario authors | A clone of the repo, run from source with uv. The authoring workspace gives their agent the MCP config and instructions. |
+| Platform developers | The source, with uv. |
 
 ## Live status
 
