@@ -141,6 +141,10 @@ class NodeContext:
 
 class Node:
     spec: ClassVar[NodeSpec]
+    # Parameter fields the loader checks against the scenario's files and counters.
+    template_fields: ClassVar[tuple[str, ...]] = ()
+    glyph_fields: ClassVar[tuple[str, ...]] = ()
+    counter_fields: ClassVar[tuple[str, ...]] = ()
 
     def run(self, ctx: NodeContext, params: BaseModel) -> Result:
         raise NotImplementedError

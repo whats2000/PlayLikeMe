@@ -60,6 +60,7 @@ class CounterParams(BaseModel):
 class Counter(Node):
     spec = NodeSpec(id="core.counter", version="1.0.0", kind=Kind.ACTION,
                     effects=frozenset(), params=CounterParams)
+    counter_fields = ("name",)
 
     def run(self, ctx, params: CounterParams) -> Result:
         value, known = resolve_operand(params.value, ctx)

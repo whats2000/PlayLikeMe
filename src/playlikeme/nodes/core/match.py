@@ -47,6 +47,7 @@ def best_match(area: np.ndarray, templates: list[np.ndarray]) -> tuple[float, Po
 class Match(Node):
     spec = NodeSpec(id="core.match", version="1.0.0", kind=Kind.CONDITION,
                     effects=frozenset({Effect.READ_SCREEN}), params=MatchParams)
+    template_fields = ("template", "lookalikes")
 
     def run(self, ctx, params: MatchParams) -> Result:
         frame = ctx.frame

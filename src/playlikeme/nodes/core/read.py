@@ -31,6 +31,7 @@ class ReadParams(BaseModel):
 class ReadGlyphs(Node):
     spec = NodeSpec(id="core.read_glyphs", version="1.0.0", kind=Kind.PERCEPTION,
                     effects=frozenset({Effect.READ_SCREEN}), params=ReadParams)
+    glyph_fields = ("glyphs",)
 
     def run(self, ctx, params: ReadParams) -> Result:
         fw, fh = ctx.frame.size
