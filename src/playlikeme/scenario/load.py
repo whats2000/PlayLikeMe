@@ -13,6 +13,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from playlikeme.nodes.preprocess import has_detail
+from playlikeme.nodes.regions import contains_item_anchor
 from playlikeme.nodes.protocol import Effect, Kind
 from playlikeme.nodes.registry import UnknownNode, resolve
 from playlikeme.nodes.templates import TemplateStore
@@ -136,7 +137,10 @@ class _Checker:
                 defined[ref.as_] = spec.id
         return defined
 
-    def check_values(self, here: str, cls, model: BaseModel, defined: dict[str, str]) -> None:
+    def check_values(self, here: str, cls, model: BaseModel, defined: dict[str, str],
+                     in_item: bool = False) -> None:
+        if not in_item and contains_item_anchor(model.model_dump()):
+            raise ScenarioError(f"{here}: anchor item is only allowed inside core.each fields")
         for field in cls.source_fields:
             source = getattr(model, field)
             if source is not None and defined.get(source[len("result."):]) != "core.preprocess":

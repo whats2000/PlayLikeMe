@@ -17,6 +17,7 @@
   "node.core.match.param.expect": "預期",
   "node.core.match.param.lookalikes": "相似圖",
   "node.core.match.param.min_margin": "與相似圖的差距",
+  "node.core.match.param.near_last": "先在上次位置附近搜尋（像素）",
   "node.core.match.param.region": "搜尋範圍",
   "node.core.match.param.source": "搜尋來源",
   "node.core.match.param.template": "圖片",

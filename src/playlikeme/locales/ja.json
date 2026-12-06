@@ -17,6 +17,7 @@
   "node.core.match.param.expect": "期待",
   "node.core.match.param.lookalikes": "類似画像",
   "node.core.match.param.min_margin": "類似画像との差",
+  "node.core.match.param.near_last": "前回の位置の近くを先に探す（px）",
   "node.core.match.param.region": "検索範囲",
   "node.core.match.param.source": "検索対象",
   "node.core.match.param.template": "画像",

@@ -130,10 +130,18 @@ class SearchArea:
     scale: float
 
 
-def search_area(ctx, node_id: str, region: Rect | None, source: str | None
-                ) -> SearchArea | Result:
+def search_area(ctx, node_id: str, region, source: str | None) -> SearchArea | Result:
     """The pixels a detector searches: the frame, or an earlier preprocess
-    result, cropped to region. A Result (UNKNOWN) when there is nothing to search."""
+    result, cropped to region. A Result (UNKNOWN) when there is nothing to search.
+
+    A fixed Rect is in the searched image's pixels (the source's, when there is
+    one). An anchored region is in frame pixels and is mapped into the source."""
+    from playlikeme.nodes.regions import Anchored, resolve_region
+    anchored = isinstance(region, Anchored)
+    if anchored:
+        region = resolve_region(region, ctx, node_id)
+        if isinstance(region, Result):
+            return region
     if source is None:
         img, origin, scale, ops = ctx.frame.image, Point(0, 0), 1.0, ()
     else:
@@ -142,6 +150,9 @@ def search_area(ctx, node_id: str, region: Rect | None, source: str | None
             return unknown(node_id, region, f"{source} is not a confirmed image")
         v = found.value
         img, origin, scale, ops = v.pixels, v.origin, v.scale, v.ops
+        if anchored:
+            region = Rect(round((region.x - origin.x) * scale), round((region.y - origin.y) * scale),
+                          max(1, round(region.w * scale)), max(1, round(region.h * scale)))
     h, w = img.shape[:2]
     region = region or Rect(0, 0, w, h)
     if not region.inside(w, h):

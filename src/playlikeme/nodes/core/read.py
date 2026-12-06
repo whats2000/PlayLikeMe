@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from playlikeme.geometry import Point, Rect
 from playlikeme.nodes.preprocess import has_detail, prepare, search_area
+from playlikeme.nodes.regions import RegionSpec
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
@@ -22,7 +23,7 @@ _NEAR = 2  # px around a kept glyph where rival characters are scored
 
 class ReadParams(BaseModel):
     glyphs: str
-    region: Rect
+    region: RegionSpec
     threshold: float = Field(0.85, ge=0, le=1)
     min_margin: float = Field(0.05, ge=0, le=1)
     max_len: int = Field(12, ge=1)
@@ -32,7 +33,7 @@ class ReadParams(BaseModel):
 
 @register
 class ReadGlyphs(Node):
-    spec = NodeSpec(id="core.read_glyphs", version="1.1.0", kind=Kind.PERCEPTION,
+    spec = NodeSpec(id="core.read_glyphs", version="1.2.0", kind=Kind.PERCEPTION,
                     effects=frozenset({Effect.READ_SCREEN}), params=ReadParams)
     glyph_fields = ("glyphs",)
     source_fields = ("source",)

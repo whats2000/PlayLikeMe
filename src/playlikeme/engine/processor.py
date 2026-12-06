@@ -57,6 +57,7 @@ class EventProcessor:
         self.trace = trace or Trace()
         self.state: str | None = None   # for trace entries only
         self._last_fired: dict[str, int] = {}
+        self._memory: dict[int, dict] = {}   # per node ref, e.g. a match's last position
         self.evidence: list = []  # every node's evidence since the runner last cleared it
 
     # -- conditions ---------------------------------------------------------
@@ -66,7 +67,8 @@ class EventProcessor:
         cls = resolve(ref.node, ref.major)
         ctx = NodeContext(cls.spec, frame, self.loaded.templates, self.values, results,
                           backend=backend, rng=self.rng,
-                          viewport=tuple(self.loaded.scenario.viewport))
+                          viewport=tuple(self.loaded.scenario.viewport),
+                          memory=self._memory.setdefault(id(ref), {}))
         start = perf_counter()
         try:
             result = cls().run(ctx, self.loaded.params_for(ref))

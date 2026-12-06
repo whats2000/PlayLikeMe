@@ -15,19 +15,21 @@ from pydantic import BaseModel, Field
 
 from playlikeme.geometry import Point, Rect
 from playlikeme.nodes.preprocess import SearchArea, has_detail, prepare, search_area, unknown
+from playlikeme.nodes.regions import RegionSpec
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
 
 class MatchParams(BaseModel):
     template: str
-    region: Rect | None = None
+    region: RegionSpec | None = None
     threshold: float = Field(0.9, ge=0, le=1)
     min_margin: float = Field(0.05, ge=0, le=1)
     lookalikes: list[str] = []
     expect: Literal["present", "absent"] = "present"
     absent_below: float = Field(0.5, ge=0, le=1)
     source: str | None = Field(None, pattern=r"^result\.")
+    near_last: int | None = Field(None, ge=1)  # search this many px around the last match first
 
 
 def best_match(area: np.ndarray, templates: list[np.ndarray]
@@ -70,13 +72,30 @@ def score_at(area: np.ndarray, templates: list[np.ndarray], centre: Point) -> fl
 
 @register
 class Match(Node):
-    spec = NodeSpec(id="core.match", version="1.1.0", kind=Kind.CONDITION,
+    spec = NodeSpec(id="core.match", version="1.2.0", kind=Kind.CONDITION,
                     effects=frozenset({Effect.READ_SCREEN}), params=MatchParams)
     template_fields = ("template", "lookalikes")
     source_fields = ("source",)
 
     def run(self, ctx, params: MatchParams) -> Result:
-        sa = search_area(ctx, self.spec.id, params.region, params.source)
+        last = ctx.memory.get("last") if params.near_last and params.source is None else None
+        if last is not None:
+            n = params.near_last
+            window = Rect(last.x - n, last.y - n, last.w + 2 * n, last.h + 2 * n)
+            if window.inside(*ctx.frame.size):
+                near = self._run(ctx, params, window)
+                if near.verdict is Verdict.TRUE:
+                    return self._remember(ctx, near)
+        return self._remember(ctx, self._run(ctx, params, params.region))
+
+    @staticmethod
+    def _remember(ctx, result: Result) -> Result:
+        if result.verdict is Verdict.TRUE and result.evidence and result.evidence[0].region:
+            ctx.memory["last"] = result.evidence[0].region
+        return result
+
+    def _run(self, ctx, params: MatchParams, region) -> Result:
+        sa = search_area(ctx, self.spec.id, region, params.source)
         if isinstance(sa, Result):
             return sa
         area = sa.pixels
