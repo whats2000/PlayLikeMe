@@ -71,6 +71,7 @@ class Runner:
         self._last_new_ms: int | None = None
         self._repeat: tuple[str, np.ndarray, int] | None = None  # event, frame, count
         self._safe_refused: tuple[str, int] | None = None  # event, consecutive refusals
+        self._step_frame: Frame | None = None
 
     # -- public -------------------------------------------------------------
 
@@ -113,6 +114,8 @@ class Runner:
             return report
         self._last_seq, self._last_new_ms = frame.seq, now
         self.frames.append(frame)
+        # Nodes compare against the previous step's frame (not re-verification frames).
+        self.processor.previous_frame, self._step_frame = self._step_frame, frame
         if not self._viewport_ok(frame):
             w, h = frame.size
             vw, vh = self.scenario.viewport
