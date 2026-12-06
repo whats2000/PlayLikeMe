@@ -1,0 +1,55 @@
+# PlayLikeMe - a backend that replays recorded frames
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Replays a fixed list of frames and records the input it is sent."""
+from collections.abc import Sequence
+
+import numpy as np
+
+from playlikeme.backends.base import Capabilities, Health
+from playlikeme.clock import FakeClock
+from playlikeme.frame import Frame
+from playlikeme.geometry import Point
+
+
+class ReplayBackend:
+    name = "replay"
+    capabilities = Capabilities(background_input=True, needs_focus=False,
+                                survives_minimise=True, parallel_safe=True)
+
+    def __init__(self, frames: Sequence[np.ndarray], clock: FakeClock, interval_ms: int = 100):
+        if not frames:
+            raise ValueError("no frames to replay")
+        self._frames = list(frames)
+        self._clock = clock
+        self._interval = interval_ms
+        self._next = 0
+        self.inputs: list[tuple[str, tuple]] = []
+
+    def attach(self, target: str) -> None:
+        pass
+
+    def detach(self) -> None:
+        pass
+
+    def capture(self) -> Frame:
+        self._clock.advance(self._interval)
+        seq = min(self._next, len(self._frames) - 1)
+        self._next += 1
+        return Frame(self._frames[seq], self._clock.now_ms(), seq)
+
+    def click(self, p: Point, button: str = "left") -> None:
+        self.inputs.append(("click", (p, button)))
+
+    def drag(self, a: Point, b: Point) -> None:
+        self.inputs.append(("drag", (a, b)))
+
+    def wheel(self, p: Point, dy: int) -> None:
+        self.inputs.append(("wheel", (p, dy)))
+
+    def key(self, k: str) -> None:
+        self.inputs.append(("key", (k,)))
+
+    def health(self) -> Health:
+        return Health(alive=True, visible=True, rendering=True)

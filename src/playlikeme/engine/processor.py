@@ -1,0 +1,144 @@
+# PlayLikeMe - evaluate a state's events on one frame
+# Copyright (C) 2026 whats2000
+#
+# Adapted from Klick'r (Smart AutoClicker)
+#   https://github.com/Nain57/Smart-AutoClicker
+#   core/smart/processing/src/main/java/com/buzbuz/smartautoclicker/core/processing/data/processor/ScenarioProcessor.kt, commit 699bff818519bc418addb7f0bdad5fbfb6c3f720
+#   Copyright (C) 2024 Kevin Buzeau
+#
+# Adapted from Klick'r (Smart AutoClicker)
+#   https://github.com/Nain57/Smart-AutoClicker
+#   core/smart/processing/src/main/java/com/buzbuz/smartautoclicker/core/processing/data/processor/ConditionsVerifier.kt, commit 699bff818519bc418addb7f0bdad5fbfb6c3f720
+#   Copyright (C) 2024 Kevin Buzeau
+#
+# Changes (2026-12-06): ported from Kotlin to Python; conditions are nodes
+#   with tri-state verdicts and UNKNOWN never fires; evaluation and execution
+#   split so the runner can apply modes and re-verify irreversible events;
+#   held gestures, broadcasts, timers, toggle-event actions and scaling dropped.
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Per-frame event evaluation, following Klick'r's processor: trigger events
+before screen events, each list in order, AND/OR short-circuit, a cooldown
+per event, and a fired screen event ends the screen list unless it keeps
+detecting."""
+import random
+from dataclasses import dataclass, field
+from time import perf_counter
+
+from playlikeme.engine.trace import Trace
+from playlikeme.frame import Frame
+from playlikeme.nodes.protocol import Effect, NodeContext, Result, Verdict
+from playlikeme.nodes.registry import resolve
+from playlikeme.scenario.schema import Event, NodeRef
+
+
+class NodeError(Exception):
+    """A node raised instead of returning a result."""
+
+    def __init__(self, node_id: str, error: Exception):
+        super().__init__(f"{node_id}: {error}")
+        self.node_id, self.error = node_id, error
+
+
+@dataclass
+class Firing:
+    event_id: str
+    event: Event
+    results: dict[str, Result] = field(default_factory=dict)
+    irreversible: bool = False
+
+
+class EventProcessor:
+    def __init__(self, loaded, values, clock, rng: random.Random, trace: Trace | None = None):
+        self.loaded = loaded
+        self.values = values
+        self.clock = clock
+        self.rng = rng
+        self.trace = trace or Trace()
+        self.state: str | None = None   # for trace entries only
+        self._last_fired: dict[str, int] = {}
+        self.evidence: list = []  # every node's evidence since the runner last cleared it
+
+    # -- conditions ---------------------------------------------------------
+
+    def run_node(self, ref: NodeRef, frame: Frame | None, results: dict[str, Result],
+                 backend=None) -> Result:
+        cls = resolve(ref.node, ref.major)
+        ctx = NodeContext(cls.spec, frame, self.loaded.templates, self.values, results,
+                          backend=backend, rng=self.rng,
+                          viewport=tuple(self.loaded.scenario.viewport))
+        start = perf_counter()
+        try:
+            result = cls().run(ctx, self.loaded.params_for(ref))
+        except Exception as e:
+            raise NodeError(cls.spec.id, e) from e
+        elapsed_ms = (perf_counter() - start) * 1000
+        self.evidence.extend(result.evidence)
+        if elapsed_ms > cls.spec.budget_ms:
+            self.trace.add(self.clock.now_ms(), frame.seq if frame else -1, self.state, "budget",
+                           node=cls.spec.id, ms=round(elapsed_ms, 1), budget_ms=cls.spec.budget_ms)
+        return result
+
+    def evaluate(self, event: Event, frame: Frame) -> tuple[Verdict, dict[str, Result]]:
+        """Conditions only. AND: all TRUE. OR: any TRUE. UNKNOWN is never TRUE."""
+        return self.evaluate_refs(event.conditions, frame, event.operator)
+
+    def evaluate_refs(self, refs: list[NodeRef], frame: Frame, operator: str = "and"
+                      ) -> tuple[Verdict, dict[str, Result]]:
+        results: dict[str, Result] = {}
+        unknown = False
+        for i, ref in enumerate(refs):
+            r = self.run_node(ref, frame, results)
+            results[ref.as_ or f"_{i}"] = r
+            if operator == "and" and r.verdict is not Verdict.TRUE:
+                return r.verdict, results
+            if operator == "or":
+                if r.verdict is Verdict.TRUE:
+                    return Verdict.TRUE, results
+                unknown = unknown or r.verdict is Verdict.UNKNOWN
+        if operator == "and":
+            return Verdict.TRUE, results
+        return (Verdict.UNKNOWN if unknown else Verdict.FALSE), results
+
+    # -- selection ----------------------------------------------------------
+
+    def select(self, events: list[Event], frame: Frame, type: str | None = None) -> list[Firing]:
+        """Events that fire on this frame, triggers first. Nothing is executed."""
+        firings: list[Firing] = []
+        for kind in ("trigger", "screen"):
+            if type not in (None, kind):
+                continue
+            for event in events:
+                if event.type != kind or not event.enabled or self.cooling(event):
+                    continue
+                verdict, results = self.evaluate(event, frame)
+                if verdict is not Verdict.TRUE:
+                    continue
+                firings.append(Firing(event.id, event, results, self.is_irreversible(event)))
+                if kind == "screen" and not event.keep_detecting:
+                    break
+        return firings
+
+    def cooling(self, event: Event) -> bool:
+        last = self._last_fired.get(event.id)
+        return last is not None and self.clock.now_ms() - last < event.cooldown_ms
+
+    def is_irreversible(self, event: Event) -> bool:
+        return any(ref.irreversible or
+                   Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects
+                   for ref in event.actions)
+
+    # -- execution ----------------------------------------------------------
+
+    def execute(self, firing: Firing, frame: Frame, backend) -> list[Result]:
+        """Run the event's actions in order; stop at the first that is not TRUE."""
+        self._last_fired[firing.event_id] = self.clock.now_ms()
+        results = dict(firing.results)
+        out: list[Result] = []
+        for i, ref in enumerate(firing.event.actions):
+            r = self.run_node(ref, frame, results, backend=backend)
+            results[ref.as_ or f"_a{i}"] = r
+            out.append(r)
+            if r.verdict is not Verdict.TRUE:
+                break
+        return out

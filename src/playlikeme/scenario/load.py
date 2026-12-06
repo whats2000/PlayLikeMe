@@ -1,0 +1,218 @@
+# PlayLikeMe - load and check a scenario file
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Load a scenario and check everything that can be checked before it runs.
+
+A scenario is refused whole or loaded whole: never half-loaded."""
+import hashlib
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ValidationError
+
+from playlikeme.nodes.preprocess import has_detail
+from playlikeme.nodes.protocol import Effect, Kind
+from playlikeme.nodes.registry import UnknownNode, resolve
+from playlikeme.nodes.templates import TemplateStore
+from playlikeme.scenario.schema import SCHEMA_VERSION, Event, NodeRef, Scenario
+
+
+class ScenarioError(Exception):
+    """The scenario cannot be loaded; the message says where and why."""
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """YAML would silently keep the last of two equal keys; a scenario refuses them."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"duplicate key {key}", key_node.start_mark)
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
+@dataclass
+class LoadedScenario:
+    scenario: Scenario
+    root: Path
+    templates: TemplateStore
+    version: str
+    params: dict[int, BaseModel]
+
+    def params_for(self, ref: NodeRef) -> BaseModel:
+        return self.params[id(ref)]
+
+
+_SLOT_KINDS = {"identify": (Kind.CONDITION, Kind.PERCEPTION),
+               "conditions": (Kind.CONDITION, Kind.PERCEPTION),
+               "actions": (Kind.ACTION,)}
+
+
+def load_scenario(path: Path) -> LoadedScenario:
+    path = Path(path)
+    raw_bytes = path.read_bytes()
+    try:
+        raw = yaml.load(raw_bytes.decode("utf-8-sig"), Loader=_UniqueKeyLoader)
+    except yaml.YAMLError as e:
+        raise ScenarioError(f"{path.name} is not valid YAML: {e}") from None
+    if not isinstance(raw, dict):
+        raise ScenarioError(f"{path.name} is not a scenario")
+    version = raw.get("schema_version")
+    if type(version) is int and version > SCHEMA_VERSION:
+        needs = f"PlayLikeMe {raw['requires']} or later" if raw.get("requires") else "a newer PlayLikeMe"
+        raise ScenarioError(f"this scenario needs {needs}")
+    try:
+        scenario = Scenario.model_validate(raw)
+    except ValidationError as e:
+        raise ScenarioError(_short(e)) from None
+    root = path.parent
+    if not (root / scenario.templates).resolve().is_relative_to(root.resolve()):
+        raise ScenarioError(f"templates: {scenario.templates} leaves the scenario folder")
+    templates = TemplateStore(root / scenario.templates)
+    params = _Checker(scenario, templates).run()
+    return LoadedScenario(scenario, root, templates, _version(raw_bytes, templates.root), params)
+
+
+class _Checker:
+    def __init__(self, scenario: Scenario, templates: TemplateStore):
+        self.s = scenario
+        self.templates = templates
+        self.counters = {c.name for c in scenario.counters}
+        self.params: dict[int, BaseModel] = {}
+
+    def run(self) -> dict[int, BaseModel]:
+        seen: set[str] = set()
+        for name, state in self.s.states.items():
+            self.refs(f"states.{name}.identify", "identify", state.identify, trigger=False)
+            if not any(_reads_screen_condition(r) for r in state.identify):
+                raise ScenarioError(f"states.{name}.identify: needs at least one condition "
+                                    f"that reads the screen")
+            for j, event in enumerate(state.events):
+                self.event(f"states.{name}.events[{j}]", event, seen)
+        for j, event in enumerate(self.s.global_events):
+            self.event(f"global_events[{j}]", event, seen)
+        return self.params
+
+    def event(self, where: str, event: Event, seen: set[str]) -> None:
+        if event.id in seen:
+            raise ScenarioError(f"{where}: duplicate event id {event.id}")
+        seen.add(event.id)
+        defined = self.refs(f"{where}.conditions", "conditions", event.conditions,
+                            trigger=event.type == "trigger")
+        self.refs(f"{where}.actions", "actions", event.actions, trigger=False, defined=defined)
+        if event.expect and event.expect.state not in self.s.states:
+            raise ScenarioError(f"{where}: expects unknown state {event.expect.state}")
+
+    def refs(self, where: str, slot: str, refs: list[NodeRef], trigger: bool,
+             defined: dict[str, str] | None = None) -> dict[str, str]:
+        defined = dict(defined or {})
+        for i, ref in enumerate(refs):
+            here = f"{where}[{i}]"
+            try:
+                cls = resolve(ref.node, ref.major)
+            except UnknownNode as e:
+                raise ScenarioError(f"{here}: {e}") from None
+            spec = cls.spec
+            if spec.kind not in _SLOT_KINDS[slot]:
+                wanted = "an action" if slot == "actions" else "a condition or perception"
+                raise ScenarioError(f"{here}: {spec.id} is a {spec.kind}, not {wanted}")
+            if trigger and Effect.READ_SCREEN in spec.effects:
+                raise ScenarioError(f"{here}: trigger events cannot read the screen ({spec.id})")
+            try:
+                model = spec.params.model_validate(ref.params)
+            except ValidationError as e:
+                raise ScenarioError(f"{here}: invalid params: {_short(e)}") from None
+            self.check_values(here, cls, model, defined)
+            self.params[id(ref)] = model
+            if ref.as_ in defined:
+                raise ScenarioError(f"{here}: {ref.as_} is already defined in this list")
+            if ref.as_:
+                defined[ref.as_] = spec.id
+        return defined
+
+    def check_values(self, here: str, cls, model: BaseModel, defined: dict[str, str]) -> None:
+        for field in cls.source_fields:
+            source = getattr(model, field)
+            if source is not None and defined.get(source[len("result."):]) != "core.preprocess":
+                raise ScenarioError(f"{here}: {field} {source} must name a core.preprocess "
+                                    f"defined earlier in this list")
+        for field in cls.counter_fields:
+            name = getattr(model, field)
+            if name not in self.counters:
+                raise ScenarioError(f"{here}: counter {name} is not declared")
+        for field in cls.template_fields:
+            value = getattr(model, field)
+            for name in value if isinstance(value, list) else [value]:
+                try:
+                    found = self.templates.files(name)
+                except ValueError:
+                    raise ScenarioError(f"{here}: template {name} leaves the templates folder") from None
+                if not found:
+                    raise ScenarioError(f"{here}: template {name} not found in {self.templates.root}")
+                try:
+                    images = self.templates.get(name)
+                except ValueError:
+                    raise ScenarioError(f"{here}: template {name} cannot be read as an image") from None
+                if not any(has_detail(img) for img in images):
+                    raise ScenarioError(f"{here}: template {name} has no detail (a flat image "
+                                        f"matches anything)")
+        for field in cls.glyph_fields:
+            folder = getattr(model, field)
+            try:
+                self.templates.inside(folder)
+            except ValueError:
+                raise ScenarioError(f"{here}: glyph folder {folder} leaves the templates folder") from None
+            if not (self.templates.root / folder).is_dir():
+                raise ScenarioError(f"{here}: glyph folder {folder} not found")
+            try:
+                glyphs = self.templates.glyphs(folder)
+            except ValueError as e:
+                raise ScenarioError(f"{here}: glyph folder {folder}: {e}") from None
+            flat = sorted(ch for ch, imgs in glyphs.items() if not any(has_detail(i) for i in imgs))
+            if flat:
+                raise ScenarioError(f"{here}: glyphs {', '.join(flat)} in {folder} have no detail")
+        for text in _strings(model.model_dump()):
+            if text.startswith("counter.") and text[8:] not in self.counters:
+                raise ScenarioError(f"{here}: counter {text[8:]} is not declared")
+            if text.startswith("result.") and text[7:] not in defined:
+                raise ScenarioError(f"{here}: {text} is not defined earlier in this list")
+
+
+def _reads_screen_condition(ref: NodeRef) -> bool:
+    spec = resolve(ref.node, ref.major).spec
+    return spec.kind is Kind.CONDITION and Effect.READ_SCREEN in spec.effects
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from _strings(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _strings(v)
+
+
+def _version(raw: bytes, template_root: Path) -> str:
+    h = hashlib.sha256(raw)
+    if template_root.is_dir():
+        for p in sorted(template_root.rglob("*")):
+            if p.is_file():
+                h.update(p.relative_to(template_root).as_posix().encode())
+                h.update(p.read_bytes())
+    return h.hexdigest()[:12]
+
+
+def _short(e: ValidationError) -> str:
+    parts = []
+    for err in e.errors()[:3]:
+        loc = ".".join(str(x) for x in err["loc"])
+        parts.append(f"{loc}: {err['msg']}" if loc else err["msg"])
+    return "; ".join(parts)

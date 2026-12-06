@@ -8,7 +8,9 @@ Goals, non-goals, success criteria and milestones are in
 An author records themselves playing a game. PlayLikeMe infers a **state
 graph** that imitates their play, and a deterministic Runner executes it. An
 agent (for example Claude Code) **guesses the author's decision logic**; the
-author confirms or corrects those guesses in a visual panel. The finished
+author confirms or corrects those guesses in a visual panel, and can build
+or change any part of the scenario by hand there, as directly as in Klick'r
+(see Editing by hand). The finished
 scenario can be shared, and a player who never touches any of this imports
 it and runs it. When the Runner meets a screen it does not expect, it stops
 and reports, and the agent helps fix the graph.
@@ -26,7 +28,7 @@ the author's control, then the platform developer's convenience.
 |---|---|---|---|
 | Goal | Run a scenario someone else made | Build, test and share scenarios | Build PlayLikeMe itself |
 | Installs | The latest release of the app | A clone of the repo, uv, VS Code, and their own coding agent | A clone of the repo and uv |
-| Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in VS Code's built-in browser in author mode: graphs, detectors, scores, hypotheses, incidents, versions; their agent's chat beside it | Code, tests, fixtures, design docs |
+| Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in VS Code's built-in browser in author mode: graphs, detectors, scores, hypotheses, incidents, versions, all editable by hand; their agent's chat beside it | Code, tests, fixtures, design docs |
 | Works with the agent | No (optional live correction with their own key) | Yes: any coding agent, through MCP and the authoring workspace's instructions | Yes, through the repo's CLAUDE.md |
 | When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
 | Docs | User guide | Authoring guide | Design docs, CLAUDE.md, contributing guide |
@@ -156,13 +158,15 @@ agent never drives the game to debug, it reads bundles and replays.
 | Graph (YAML) | States, detectors, transitions, hypotheses; versioned, hot-reloadable |
 | Runner | Deterministic execution with humanised input and alerts |
 | Backends | Phase 1: browser games over CDP. Later: native windows. See Backend interface. |
-| MCP server | capture, match, cut, verify, replay, incident and hypothesis queries |
+| Authoring tools | Capture, cut, test, suggest threshold, verify, replay: deterministic code shared by the panel and the MCP server (see Editing by hand) |
+| MCP server | The authoring tools, plus incident and hypothesis queries, for the agent |
 | Authoring workspace | MCP config + agent instructions that carry the authoring rules, for any coding agent |
 | App | Local web app: scenarios, graph view, recording timeline, hypothesis queue, incident review |
 
-The App and the agent share one graph state: the agent edits through MCP and
-the panel updates live; the author answers questions in the panel and the agent
-reads the answers through MCP.
+The App and the agent share one graph state and one edit API: the agent
+edits through MCP, the author edits in the panel, and each sees the other's
+changes live. The author answers questions in the panel and the agent reads
+the answers through MCP.
 
 ## Running many scenarios
 
@@ -274,7 +278,8 @@ three clients from the same state:
 **Player mode** shows the scenario library, Run and Stop, each scenario's
 status as one plain sentence, its parameters as a form, and alerts with what
 to do next. **Author mode** adds the graph, detectors and scores, the
-recording timeline, the hypothesis queue, incidents and version history.
+recording timeline, the hypothesis queue, incidents and version history, and
+lets the author edit all of it by hand.
 
 ### Distribution
 
@@ -283,6 +288,74 @@ recording timeline, the hypothesis queue, incidents and version history.
 | Players | A packaged desktop app (installer or single executable) with its own runtime. They import shared scenarios and run them; no Python or uv. |
 | Scenario authors | A clone of the repo, run from source with uv. The authoring workspace gives their agent the MCP config and instructions. |
 | Platform developers | The source, with uv. |
+
+## Editing by hand
+
+The agent is the fast way to build a scenario, not the only way. Anything
+the agent can do to a scenario, a person can do in the panel, and it should
+feel as direct as Klick'r: look at the game, draw a box, test it, save.
+Being agent-first never excuses a clumsy editor.
+
+### One write path
+
+The panel and the agent change scenarios through the same edit API in the
+daemon. There is no agent-only operation and no panel-only file format.
+Every edit, from either side, becomes a draft version marked User or Agent
+(see Version history), so a person can adjust what the agent built and the
+agent can continue from what a person changed. Each side sees the other's
+edits live.
+
+### Tools, not AI
+
+Capturing, cutting, testing and threshold suggestions are deterministic
+tools. The panel's buttons and the MCP tools call the same code, so an author
+without an agent gets the same results:
+
+| Tool | Does |
+|---|---|
+| Capture | Freeze the current game frame, or pick one from a recording |
+| Cut | Drag a box on a frame: the crop becomes a template and the box, with a margin, its search region |
+| Test | Run a node or a whole event on the live frame or a recording and show the box, the score and the bar, like Klick'r's live test |
+| Suggest threshold | Score a template on frames where it should and should not appear, place the bar between them and show the margin |
+| Verify | Replay a state or the whole scenario on recordings and list every decision |
+
+Doing it by hand does not lower the bar. A hand-drawn box still has to pass
+Test before it is saved; Suggest threshold is the default, and a hand-set
+threshold is allowed but the panel shows its margin on the samples and warns
+when it is thin.
+
+### The editor
+
+The editor works the way ComfyUI does: nodes on a canvas, wired by typed
+connections, parameters as widgets on each node, and every node showing its
+output. It does not copy Klick'r's screens, but it must be as easy to pick
+up. It has two levels: the state graph, and inside each state its events as
+node wiring (frame -> preprocess -> detect -> decide -> act).
+
+- **Add a node** from a searchable menu on the canvas, or **draw a box on
+  the game frame**: the box becomes a Match condition with the crop as its
+  template and the box as its region, already wired to the frame and tested
+  on the spot. Reading a number works the same way.
+- **Preprocess** nodes sit between the frame and a detector: crop,
+  grayscale, colour mask, threshold, scale, blur, invert. A detector fed by a
+  preprocess chain runs its template through the same chain, so like is
+  always compared with like.
+- **Every node shows its output**, as ComfyUI's preview does: preprocess
+  nodes show the processed image, detectors their box, score and bar,
+  readers the value they read, conditions their verdict (true, false or
+  unknown). Changing a widget re-runs the chain on the current frame at
+  once, so the effect of a threshold or a colour range is visible before it
+  is saved.
+- **Live view:** while a scenario runs, or a recording replays, the canvas
+  shows each node's latest output and lights the path that fired, so the
+  author watches how the graph handles each frame. It is the same evidence
+  the incidents and the agent receive.
+- **Test** any node, event or state on the live frame or a recording frame
+  before saving.
+- **Reorder, disable and delete** nodes, events and states; undo through
+  the version history.
+- Pattern nodes are nodes with parameters, so they appear as single nodes
+  with widgets and can be expanded to show their wiring.
 
 ## Live status
 
@@ -470,6 +543,7 @@ scenario feel smart need more, and these are what the agent composes:
 | Rank / filter | Order or filter collected items by read values and flags |
 | Compare | Values against constants, counters, or each other |
 | Remember | Keep a value across frames or states, with a freshness limit |
+| Preprocess | Crop, grayscale, colour mask, threshold, scale, blur or invert the frame before a detector; the detector's templates go through the same steps |
 
 Every primitive returns a value *and* its confidence. A decision built on a
 low-confidence read is refused, not guessed (lessons 1 and 7).
@@ -609,9 +683,9 @@ exercised by the platform's own code first.
 
 - Builds the graph, events and modules from recordings.
 - **Sets thresholds** so the author never has to: for each detector it
-  collects positives and look-alike negatives from the recordings, places
-  the bar between the worst positive and the best negative, and reports the
-  margin. A thin margin is not hidden; the agent asks for more samples or a
+  collects positives and look-alike negatives from the recordings and runs
+  Suggest threshold on them, which places the bar between the worst positive
+  and the best negative and reports the margin. A thin margin is not hidden; the agent asks for more samples or a
   more discriminating region (lessons 3 and 4).
 - Composes complex conditions from the primitives above and states each as
   a hypothesis with evidence, for the author to confirm.
@@ -745,7 +819,9 @@ its risks.
   way ComfyUI draws a workflow: typed, coloured connections, and parameters
   as widgets on each node. The state graph is the level above it. So the
   editor has two levels: scenario flow between states, and node wiring
-  within a state.
+  within a state (see Editing by hand).
+- **A preview on every node**, so the author sees what each step did to the
+  frame, live.
 - **Subgraphs as composite nodes**, collapsing wiring into one reusable
   node.
 - **Missing-node handling at load.** A scenario that names a node the app
