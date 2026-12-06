@@ -69,6 +69,8 @@
   "node.core.match.param.template": "Image",
   "node.core.match.param.threshold": "Match bar",
   "node.core.match.title": "Image visible",
+  "node.core.pick.param.exclude": "Skip items already in",
+  "node.core.pick.param.exclude_by": "Compare tried items by",
   "node.core.pick.param.items": "Items",
   "node.core.pick.param.min_items": "Fewest items to choose from",
   "node.core.pick.param.monotonic": "Expected order along the list",

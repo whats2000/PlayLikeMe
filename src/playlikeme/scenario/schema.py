@@ -25,6 +25,7 @@ class NodeRef(_Strict):
 class Expect(_Strict):
     state: str
     timeout_ms: int = Field(5000, gt=0)
+    on_timeout: Literal["pause", "continue"] = "pause"   # continue: back to the state's events
 
 
 class Humanize(_Strict):

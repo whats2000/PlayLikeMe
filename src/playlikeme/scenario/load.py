@@ -225,7 +225,7 @@ class _Checker:
                 raise ScenarioError(f"{here}: flag {getattr(model, field)} is not declared")
         for field in cls.collection_fields:
             name = getattr(model, field)
-            if name not in self.collections:
+            if name is not None and name not in self.collections:
                 raise ScenarioError(f"{here}: collection {name} is not declared")
         for field in cls.counter_fields:
             name = getattr(model, field)

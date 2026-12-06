@@ -69,6 +69,8 @@
   "node.core.match.param.template": "图片",
   "node.core.match.param.threshold": "匹配阈值",
   "node.core.match.title": "图片出现",
+  "node.core.pick.param.exclude": "跳过已在此集合中的项目",
+  "node.core.pick.param.exclude_by": "比对已试项目所用的字段",
   "node.core.pick.param.items": "项目",
   "node.core.pick.param.min_items": "至少要有几个项目",
   "node.core.pick.param.monotonic": "列表中预期的顺序",

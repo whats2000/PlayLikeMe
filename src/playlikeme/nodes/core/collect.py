@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 from pydantic import BaseModel, Field
 
+from playlikeme.nodes.items import Item
 from playlikeme.nodes.preprocess import has_detail, search_area
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.regions import RegionSpec
@@ -44,6 +45,28 @@ def _crop_of(result) -> np.ndarray | None:
     return crop if crop is not None and has_detail(crop) else None
 
 
+def same_item(a, b, bar: float) -> bool | None:
+    """Whether two field results identify the same item: equal values when both
+    carry a plain value (a label, a reading), else equal appearance. None when
+    either cannot tell."""
+    plain = (str, int, float)
+    if a is not None and b is not None and a.verdict is Verdict.TRUE and b.verdict is Verdict.TRUE             and isinstance(a.value, plain) and isinstance(b.value, plain) and not isinstance(a.value, bool):
+        return a.value == b.value
+    ca, cb = _crop_of(a), _crop_of(b)
+    if ca is None or cb is None:
+        return None
+    return _same(ca, cb, bar)
+
+
+def known(result) -> bool:
+    """Whether a field result can identify an item at all."""
+    if result is None or result.verdict is not Verdict.TRUE:
+        return False
+    if isinstance(result.value, (str, int, float)) and not isinstance(result.value, bool):
+        return True
+    return _crop_of(result) is not None
+
+
 def _same(a: np.ndarray, b: np.ndarray, bar: float) -> bool:
     if a.shape != b.shape or min(a.shape[:2]) <= 2 * _TRIM:
         return False
@@ -71,18 +94,20 @@ class Collect(Node):
 
     def run(self, ctx, params: CollectParams) -> Result:
         found = ctx.results.get(params.items[len("result."):])
-        if found is None or found.verdict is not Verdict.TRUE or not isinstance(found.value, tuple):
+        value = found.value if found is not None else None
+        if isinstance(value, Item):
+            value = (value,)                      # a single chosen item, such as a pick
+        if found is None or found.verdict is not Verdict.TRUE or not isinstance(value, tuple):
             return Result(Verdict.UNKNOWN, evidence=[
-                Evidence(self.spec.id, None, None, f"{params.items} is not a confirmed list")])
+                Evidence(self.spec.id, None, None, f"{params.items} is not a confirmed list or item")])
         store = ctx.values.collection(params.name)
         added = skipped = 0
-        for item in found.value:
-            crop = _crop_of(item.fields.get(params.dedupe_by))
-            if crop is None:
+        for item in value:
+            mine = item.fields.get(params.dedupe_by)
+            if not known(mine):
                 skipped += 1
                 continue
-            if any(_same(crop, _crop_of(old.fields.get(params.dedupe_by)), params.same_above)
-                   for old in store if _crop_of(old.fields.get(params.dedupe_by)) is not None):
+            if any(same_item(mine, old.fields.get(params.dedupe_by), params.same_above) for old in store):
                 continue
             store.append(item)
             added += 1

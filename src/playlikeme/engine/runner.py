@@ -196,10 +196,13 @@ class Runner:
             self._recoveries = 0
 
         if self.status is RunStatus.EXPECTING:
-            target, since, timeout, event_id = self._expect
+            target, since, timeout, event_id, on_timeout = self._expect
             if state == target:
                 self.status, self._expect = RunStatus.RUNNING, None
                 self.trace.add(now, frame.seq, state, "arrived")
+            elif now - since > timeout and on_timeout == "continue":
+                self.status, self._expect = RunStatus.RUNNING, None
+                self.trace.add(now, frame.seq, state, "timeout_continue", event=event_id, expected=target)
             elif now - since > timeout:
                 return self._pause(report, IncidentKind.TRANSITION_TIMEOUT,
                                    "pause.transition_timeout", event=event_id,
@@ -303,7 +306,7 @@ class Runner:
         if firing.event.expect:
             e = firing.event.expect
             self.status = RunStatus.EXPECTING
-            self._expect = (e.state, now, e.timeout_ms, firing.event_id)
+            self._expect = (e.state, now, e.timeout_ms, firing.event_id, e.on_timeout)
         self._check_stuck(firing.event_id, frame, report)
         return True
 

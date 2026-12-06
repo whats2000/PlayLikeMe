@@ -19,6 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from playlikeme.nodes.core.collect import known, same_item
 from playlikeme.nodes.protocol import Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
@@ -56,6 +57,8 @@ class PickParams(BaseModel):
     monotonic: Literal["desc", "asc"] | None = None
     target: str | None = None
     min_items: int = Field(1, ge=0)   # fewer items than this is UNKNOWN, not "none qualifies"
+    exclude: str | None = None        # a collection of items already tried
+    exclude_by: str | None = None     # the field compared by appearance with that collection
 
     @model_validator(mode="after")
     def guard_needs_rank(self):
@@ -63,10 +66,12 @@ class PickParams(BaseModel):
             raise ValueError("refuse_when_unknown_below needs rank_by")
         if self.monotonic is not None and self.rank_by is None:
             raise ValueError("monotonic needs rank_by")
+        if (self.exclude is None) != (self.exclude_by is None):
+            raise ValueError("exclude and exclude_by go together")
         return self
 
     def fields_used(self) -> list[str]:
-        names = [c.field for c in self.where] + [self.rank_by, self.target]
+        names = [c.field for c in self.where] + [self.rank_by, self.target, self.exclude_by]
         return [n for n in names if n]
 
 
@@ -94,8 +99,9 @@ def _clause(c: Clause, fields: dict) -> bool | None:
 
 @register
 class Pick(Node):
-    spec = NodeSpec(id="core.pick", version="1.0.0", kind=Kind.PERCEPTION,
+    spec = NodeSpec(id="core.pick", version="1.1.0", kind=Kind.PERCEPTION,
                     effects=frozenset(), params=PickParams)
+    collection_fields = ("exclude",)
 
     def run(self, ctx, params: PickParams) -> Result:
         found = ctx.results.get(params.items[len("result."):])
@@ -108,8 +114,17 @@ class Pick(Node):
         ranks = [(_number(it.fields.get(params.rank_by)) if params.rank_by else 0.0) for it in items]
         if params.monotonic and params.rank_by:
             ranks = self._enforce_order(ranks, params.monotonic)
-        eligible, unknown = [], []
+        tried = ctx.values.collection(params.exclude) if params.exclude else ()
+        eligible, unknown, excluded = [], [], 0
         for i, it in enumerate(items):
+            if params.exclude:
+                mine = it.fields.get(params.exclude_by)
+                if not known(mine):
+                    unknown.append(i)          # cannot tell whether it was tried
+                    continue
+                if any(same_item(mine, old.fields.get(params.exclude_by), 0.93) for old in tried):
+                    excluded += 1
+                    continue
             checks = [_clause(c, it.fields) for c in params.where]
             if any(ok is None for ok in checks) or ranks[i] is None:
                 unknown.append(i)
@@ -119,8 +134,9 @@ class Pick(Node):
         if not eligible:
             if unknown:
                 return self._unknown(f"no item qualifies, {len(unknown)} could not be read")
+            note = "no item qualifies" + (f" ({excluded} already tried)" if excluded else "")
             return Result(Verdict.FALSE, value=None, confidence=1.0,
-                          evidence=[Evidence(self.spec.id, None, None, "no item qualifies")])
+                          evidence=[Evidence(self.spec.id, None, None, note)])
         sign = -1 if params.order == "desc" else 1
         best = min(eligible, key=lambda i: (sign * ranks[i], i)) if params.rank_by else eligible[0]
         guard = params.refuse_when_unknown_below

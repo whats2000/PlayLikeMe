@@ -259,11 +259,13 @@ class ListBackend:
     name = "toy-list"
     capabilities = Capabilities(True, False, True, True)
 
-    def __init__(self, clock, cards=None, interval_ms=100):
+    def __init__(self, clock, cards=None, interval_ms=100, ignore_cards=(), start="list"):
         self.clock, self.interval_ms = clock, interval_ms
         self.world = ListWorld(first_rows())
         self.cards = cards or sample_cards()
-        self.screen = "list"
+        self.screen = start
+        self.ignore_cards = set(ignore_cards)   # clicks on these cards do nothing
+        self.card_clicks = []
         self.refreshes = 0
         self.chosen_row = None
         self.chosen_card = None
@@ -302,7 +304,9 @@ class ListBackend:
             for i, (cx, cy) in enumerate(CARD_CELLS[:len(self.cards)]):
                 cell = Rect(GRID_TITLE.x + cx, GRID_TITLE.y + cy, *CARD)
                 if cell.contains(p):
-                    self.chosen_card, self.screen = i, "done"
+                    self.card_clicks.append(i)
+                    if i not in self.ignore_cards:
+                        self.chosen_card, self.screen = i, "done"
                     return
 
 
