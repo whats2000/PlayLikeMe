@@ -2,14 +2,50 @@
 
 ## Goal
 
-The user records themselves playing a game. PlayLikeMe infers a **state graph**
-that imitates their play, and a deterministic Runner executes it. An agent (for
-example Claude Code) **guesses the user's decision logic**; the user confirms or
-corrects those guesses in a visual panel. When the Runner meets a screen it does
-not expect, it stops and reports, and the agent helps fix the graph.
+An author records themselves playing a game. PlayLikeMe infers a **state
+graph** that imitates their play, and a deterministic Runner executes it. An
+agent (for example Claude Code) **guesses the author's decision logic**; the
+author confirms or corrects those guesses in a visual panel. The finished
+scenario can be shared, and a player who never touches any of this imports
+it and runs it. When the Runner meets a screen it does not expect, it stops
+and reports, and the agent helps fix the graph.
 
 Fits: UI- and menu-driven loops (dailies, collecting, idle and grinding loops).
 Does not fit: real-time action, 3D camera control, reflex-based combat.
+
+## Who it is for
+
+Three kinds of people use PlayLikeMe, and every feature is designed for a
+named one of them. When their needs conflict, the player's safety wins, then
+the author's control, then the platform developer's convenience.
+
+| | Players | Scenario authors | Platform developers |
+|---|---|---|---|
+| Goal | Run a scenario someone else made | Build, test and share scenarios | Build PlayLikeMe itself |
+| Installs | The packaged app only | The app, plus an agent (uv recommended for tools) | The source (uv recommended, pip supported) |
+| Sees | Player mode: scenarios, Run/Stop, plain status, parameters, alerts in plain words | Author mode: graphs, detectors, scores, hypotheses, incidents, versions | Code, tests, fixtures, design docs |
+| Works with the agent | No (optional live correction with their own key) | Yes, through MCP | Yes, through the repo's CLAUDE.md |
+| When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
+| Docs | User guide | Authoring guide | Design docs, CLAUDE.md, contributing guide |
+
+Consequences that run through the rest of this document:
+
+- **Safe by default for players.** Imported scenarios start untrusted
+  (see Importing); irreversible actions need the player's explicit consent;
+  nothing a player does can make a scenario less safe than its author made it.
+- **No jargon in player mode.** Players never see thresholds, scores or graph
+  node names unless they open author mode. Every alert has a plain-language
+  sentence written for them.
+- **Authors carry the responsibility for evidence.** Export requires
+  confirmed hypotheses and a passing verification set, because the player
+  cannot judge them.
+- **The agent works for authors and developers, never silently for
+  players.** A player's run never calls an AI service unless the player
+  turned live correction on with their own key.
+- **Two sets of agent instructions.** The repo's CLAUDE.md is for the agent
+  developing the platform. The rules for an agent building scenarios ship
+  with the app as Claude Code plugin skills, because authors never see the
+  repo.
 
 ## Phases
 
@@ -188,18 +224,23 @@ Defined by what they may touch (lesson 16):
 One local daemon owns the targets, the scheduler and the graphs. It serves
 three clients from the same state:
 
-| Client | Use |
-|---|---|
-| Desktop app | Everyday use: tray icon, start/stop, per-window lanes, notifications. A thin webview shell around the web UI. |
-| Web UI in a browser | Development: opened in VS Code's built-in browser beside the Claude Code chat. Same UI as the app. |
-| MCP endpoint | The agent: reads graphs, recordings, incidents, scheduler events; proposes changes. |
+| Client | Used by | Use |
+|---|---|---|
+| Desktop app | Players, authors | A thin webview shell around the web UI, with a tray icon and notifications. Opens in player mode; author mode is one switch away. |
+| Web UI in a browser | Authors | Opened in VS Code's built-in browser beside the Claude Code chat while building a scenario. Same UI as the app. |
+| MCP endpoint | Authors' agent | Reads graphs, recordings, incidents, scheduler events; proposes changes. |
+
+**Player mode** shows the scenario library, Run and Stop, each scenario's
+status as one plain sentence, its parameters as a form, and alerts with what
+to do next. **Author mode** adds the graph, detectors and scores, the
+recording timeline, the hypothesis queue, incidents and version history.
 
 ### Distribution
 
 | Audience | Gets |
 |---|---|
 | Players | A packaged desktop app (installer or single executable) with its own runtime. They import shared scenarios and run them; no Python or uv. |
-| Scenario authors | The same app plus an agent connection. uv is recommended for running the tools from source. |
+| Scenario authors | The same app, plus the Claude Code plugin (MCP config and authoring skills). uv is recommended for running the tools from source. |
 | Platform developers | The source; uv recommended, plain pip supported. |
 
 ## Live status
@@ -224,6 +265,11 @@ No status is ever shown without its reason. "Waiting" with no target and no
 limit is treated as a bug.
 
 ### Views
+
+Player mode shows the Overview with each status as one plain sentence
+("Waiting for the result screen", "Paused: the game showed a screen this
+scenario does not know") and hides node names, scores and the detail view.
+Author mode shows everything below.
 
 - **Overview**: one lane per target, one row per scenario. The scenario holding
   the input lock is highlighted. Counts of alerts and pending questions sit at

@@ -19,8 +19,12 @@ See [docs/design.md](docs/design.md). Currently in the spike stage.
 **Players** download the PlayLikeMe app, import a scenario someone shared,
 and run it. No Python, uv or other tooling is needed.
 
-**Scenario authors** and **developers of PlayLikeMe itself** are
-recommended to use [uv](https://docs.astral.sh/uv/):
+**Scenario authors** use the same app with an agent such as Claude Code to
+record, build, test and share scenarios.
+
+**Platform developers**, working on PlayLikeMe itself, and scenario authors
+running its tools from source are recommended to use
+[uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv sync

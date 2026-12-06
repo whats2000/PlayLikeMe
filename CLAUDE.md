@@ -1,5 +1,11 @@
 # Working rules for this project
 
+These rules are for developing the PlayLikeMe platform. PlayLikeMe has three
+audiences: platform developers (this file), scenario authors (served by the
+app and its Claude Code plugin skills, not by this file) and players (served
+by the packaged app). Before adding a feature, name which of them it is for;
+see "Who it is for" in [docs/design.md](docs/design.md).
+
 The reasoning behind these rules is in [docs/lessons.md](docs/lessons.md).
 
 ## Keep examples generic
