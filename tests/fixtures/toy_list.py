@@ -374,7 +374,9 @@ def list_doc() -> dict:
                     {"node": "core.match", "as": "r", "params": {"template": "refresh"}}],
                  "actions": [click("result.r")], "expect": {"state": "list", "timeout_ms": 2000}}]},
             "grid": {"identify": [{"node": "core.match", "params": {"template": "grid_title"}}], "events": [
-                {"id": "pick_card", "conditions": cards, "actions": [click("result.card")],
+                {"id": "pick_card", "conditions": cards + [
+                    {"node": "core.verdict_is", "params": {"result": "result.card", "verdict": "true"}}],
+                 "actions": [click("result.card")],
                  "expect": {"state": "done", "timeout_ms": 2000}}]},
             "done": {"identify": [{"node": "core.match", "params": {"template": "done"}}]},
         },

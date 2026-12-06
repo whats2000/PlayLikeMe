@@ -154,12 +154,6 @@ def value(verdict="true", tag=""):
     return {"node": "local.test_value", "params": {"verdict": verdict, "tag": tag}}
 
 
-def test_perception_false_is_data_not_a_stop(proc):
-    p = proc([event("e", [value("false", "a"), cond("true", "b")])])
-    assert ids(p.select(p.events, FRAME)) == ["e"]
-    assert nodes.CALLS == ["a", "b"]
-
-
 def test_perception_unknown_still_stops(proc):
     p = proc([event("e", [value("unknown", "a"), cond("true", "b")])])
     assert p.select(p.events, FRAME) == []

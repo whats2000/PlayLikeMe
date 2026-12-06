@@ -66,7 +66,10 @@ class FindAll(Node):
             a, c = sa.to_frame(Point(x, y)), sa.to_frame(Point(x + tw, y + th))
             items.append(Item(Rect(a.x, a.y, c.x - a.x, c.y - a.y), score))
         items.sort(key=lambda it: (it.box.y, it.box.x))
-        items = tuple(items[:params.max_items])
+        if len(items) > params.max_items:
+            return unknown(self.spec.id, None, f"more than {params.max_items} items: the list was "
+                                               f"not read in full")
+        items = tuple(items)
         conf = min((it.score for it in items), default=1.0)
         return Result(Verdict.TRUE, value=items, confidence=conf,
                       evidence=[Evidence(self.spec.id, it.box, it.score, f"item {i}")

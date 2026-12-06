@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from pydantic import BaseModel, Field
 
-from playlikeme.nodes.preprocess import search_area
+from playlikeme.nodes.preprocess import has_detail, search_area
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.regions import RegionSpec
 from playlikeme.nodes.registry import register
@@ -36,9 +36,12 @@ class Crop(Node):
 
 
 def _crop_of(result) -> np.ndarray | None:
+    """The appearance to dedupe by; None when unknown or blank (a flat crop
+    compares as equal to any other flat crop, so it identifies nothing)."""
     if result is None or result.verdict is not Verdict.TRUE:
         return None
-    return next((e.crop for e in result.evidence if e.crop is not None), None)
+    crop = next((e.crop for e in result.evidence if e.crop is not None), None)
+    return crop if crop is not None and has_detail(crop) else None
 
 
 def _same(a: np.ndarray, b: np.ndarray, bar: float) -> bool:
@@ -55,6 +58,9 @@ class CollectParams(BaseModel):
     items: str = Field(pattern=r"^result\.[a-z][a-z0-9_]*$")
     dedupe_by: str
     same_above: float = Field(0.93, ge=0, le=1)
+
+    def fields_used(self) -> list[str]:
+        return [self.dedupe_by]
 
 
 @register
@@ -82,7 +88,7 @@ class Collect(Node):
             added += 1
         note = f"{added} added, {len(store)} in {params.name}"
         if skipped:
-            note += f"; {skipped} not added (their {params.dedupe_by} is unknown)"
+            note += f"; {skipped} not added (their {params.dedupe_by} is unknown or blank)"
         return Result(Verdict.TRUE, value=added, confidence=1.0,
                       evidence=[Evidence(self.spec.id, None, None, note)])
 

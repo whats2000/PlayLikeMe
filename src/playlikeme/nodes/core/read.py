@@ -13,7 +13,7 @@ from typing import Literal
 
 import cv2
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from playlikeme.geometry import Point, Rect
 from playlikeme.nodes.preprocess import has_detail, prepare, search_area
@@ -35,6 +35,16 @@ class ReadParams(BaseModel):
     metric: Literal["ccoeff", "jaccard"] = "ccoeff"   # jaccard: binary glyphs, intersection over union
     pattern: str | None = None    # the whole reading must match; its first group becomes the value
 
+    @field_validator("pattern")
+    @classmethod
+    def compiles(cls, v):
+        if v is not None:
+            try:
+                re.compile(v)
+            except re.error as e:
+                raise ValueError(f"pattern is not a valid regular expression: {e}") from None
+        return v
+
 
 @register
 class ReadGlyphs(Node):
@@ -44,10 +54,10 @@ class ReadGlyphs(Node):
     source_fields = ("source",)
 
     def run(self, ctx, params: ReadParams) -> Result:
-        reg = params.region
-        sa = search_area(ctx, self.spec.id, reg, params.source)
+        sa = search_area(ctx, self.spec.id, params.region, params.source)
         if isinstance(sa, Result):
             return sa
+        reg = params.region if isinstance(params.region, Rect) and params.source is None else None
         exemplars = {ch: prepare(imgs, sa.ops)
                      for ch, imgs in ctx.templates.glyphs(params.glyphs).items()}
         maps = score_maps(sa.pixels, exemplars, params.metric)

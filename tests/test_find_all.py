@@ -64,9 +64,9 @@ def test_find_all_unknown_region_is_unknown(list_world):
     assert r.verdict is Verdict.UNKNOWN
 
 
-def test_find_all_respects_max_items(list_world):
+def test_find_all_over_max_items_is_unknown_not_cut(list_world):
     r = list_world.run("core.find_all", title(list_world), template="row_header", region=VIEW_BOX, max_items=2)
-    assert len(r.value) == 2
+    assert r.verdict is Verdict.UNKNOWN
 
 
 def test_grid_positions_follow_anchor(card_world):

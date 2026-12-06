@@ -46,6 +46,10 @@ def scene_image(dx=0, dy=0):
 
 @pytest.fixture
 def scene(tmp_path):
+    return make_scene(tmp_path)
+
+
+def make_scene(tmp_path):
     base = scene_image()
     write_image(tmp_path / "title.png", base[TITLE.y:TITLE.y + TITLE.h, TITLE.x:TITLE.x + TITLE.w])
     write_image(tmp_path / "child.png", base[CHILD_AT.y:CHILD_AT.y + 20, CHILD_AT.x:CHILD_AT.x + 40])

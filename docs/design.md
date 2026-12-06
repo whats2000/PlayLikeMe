@@ -703,6 +703,11 @@ Rules every node follows:
   output, so recordings can replay it and incidents can reproduce it.
 - **Confidence is mandatory.** Below the node's declared bar it returns
   "unknown", never a guess. "Not found" is unknown, not false (lesson 2).
+- **Perception results are values.** In a list of conditions, a perception
+  node's FALSE (for example "no item qualifies") ends the list like any FALSE,
+  unless a later condition in the same list reads that result
+  (`result.<as>`); then that condition decides. UNKNOWN always ends the list.
+  An empty list is never "none qualifies": it says nothing about the screen.
 - **No waiting inside a node.** Waits are timeouts on transitions, so the
   scheduler can preempt between nodes (lesson 13).
 - **Gestures are atomic.** An action node sends input only through the

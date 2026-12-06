@@ -59,6 +59,7 @@
   "node.core.match.param.threshold": "Match bar",
   "node.core.match.title": "Image visible",
   "node.core.pick.param.items": "Items",
+  "node.core.pick.param.min_items": "Fewest items to choose from",
   "node.core.pick.param.monotonic": "Expected order along the list",
   "node.core.pick.param.order": "Order",
   "node.core.pick.param.rank_by": "Rank by",

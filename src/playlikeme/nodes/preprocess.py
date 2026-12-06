@@ -186,7 +186,7 @@ def search_area(ctx, node_id: str, region, source: str | None) -> SearchArea | R
     h, w = img.shape[:2]
     region = region or Rect(0, 0, w, h)
     if not region.inside(w, h):
-        return unknown(node_id, region, "region outside frame")
+        return unknown(node_id, region, "region outside source" if source else "region outside frame")
     area = img[region.y:region.y + region.h, region.x:region.x + region.w]
     ox, oy = origin.x + region.x / scale, origin.y + region.y / scale
 

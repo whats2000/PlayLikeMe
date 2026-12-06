@@ -31,4 +31,6 @@ class Values:
             self._values[name] = float(value)
 
     def snapshot(self) -> dict[str, float]:
-        return dict(self._values)
+        out = dict(self._values)
+        out.update({f"collection.{name}.count": float(len(v)) for name, v in self._collections.items()})
+        return out

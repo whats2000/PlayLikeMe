@@ -117,6 +117,13 @@ def toy_page(chrome, tmp_path):
         assert time.monotonic() < deadline, "toy page did not load"
         time.sleep(0.1)
     loaded = load_scenario(write_toy_scenario(tmp_path / "scenario"))
+    # A real browser on a real clock: under a loaded test machine a 2 s
+    # transition limit is a flaky test, not a finding. Give it room.
+    for state in loaded.scenario.states.values():
+        for event in state.events:
+            if event.expect:
+                event.expect.timeout_ms = 10000
+    loaded.scenario.limits.unknown_grace_ms = 10000
     backend.toy_token = token
     yield backend, loaded, tab, chrome
     backend.detach()

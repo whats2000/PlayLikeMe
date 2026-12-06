@@ -24,6 +24,7 @@ class Each(Node):
     spec = NodeSpec(id="core.each", version="1.0.0", kind=Kind.PERCEPTION,
                     effects=frozenset({Effect.READ_SCREEN}), params=EachParams)
     child_fields = ("fields",)
+    item_scope = True
 
     def run(self, ctx, params: EachParams) -> Result:
         found = ctx.results.get(params.items[len("result."):])

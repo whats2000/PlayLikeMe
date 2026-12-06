@@ -86,6 +86,7 @@ class _Checker:
         self.templates = templates
         self.counters = {c.name for c in scenario.counters}
         self.collections = {c.name for c in scenario.collections}
+        self.item_fields: dict[str, set[str]] = {}   # result name -> fields its items carry
         self.params: dict[int, BaseModel] = {}
 
     def run(self) -> dict[int, BaseModel]:
@@ -133,13 +134,29 @@ class _Checker:
             self.check_values(here, cls, model, defined)
             self.params[id(ref)] = model
             self.children(here, cls, model, defined)
+            if ref.as_:
+                self.note_item_fields(ref.as_, spec.id, model)
             if ref.as_ in defined:
                 raise ScenarioError(f"{here}: {ref.as_} is already defined in this list")
             if ref.as_:
                 defined[ref.as_] = spec.id
         return defined
 
-    def children(self, here: str, parent, model: BaseModel, defined: dict[str, str]) -> None:
+    def note_item_fields(self, name: str, node_id: str, model: BaseModel) -> None:
+        """Remember which fields the items of a list result carry, so rules that
+        name a field (pick, collect) can be checked."""
+        if node_id == "core.each":
+            inherited = self.item_fields.get(model.items[len("result."):], set())
+            self.item_fields[name] = inherited | set(model.fields)
+        elif node_id == "core.grid":
+            self.item_fields[name] = {"label"} if model.labels else set()
+        elif node_id == "core.find_all":
+            self.item_fields[name] = set()
+        else:
+            self.item_fields.pop(name, None)
+
+    def children(self, here: str, parent, model: BaseModel, defined: dict[str, str],
+                 in_item: bool = False) -> None:
         """Validate child refs (core.each fields, core.count_true checks) like
         top-level refs; they may anchor to the current item, never send input,
         and never declare an effect their parent lacks."""
@@ -147,8 +164,11 @@ class _Checker:
             value = getattr(model, field)
             pairs = value.items() if isinstance(value, dict) else enumerate(value)
             scope = dict(defined)              # named fields can use earlier fields of the item
+            child_in_item = in_item or parent.item_scope
             for key, ref in pairs:
                 path = f"{here}.{field}.{key}"
+                if isinstance(key, str) and key in defined:
+                    raise ScenarioError(f"{path}: field {key} shadows an earlier result")
                 try:
                     cls = resolve(ref.node, ref.major)
                 except UnknownNode as e:
@@ -163,9 +183,12 @@ class _Checker:
                     child = spec.params.model_validate(ref.params)
                 except ValidationError as e:
                     raise ScenarioError(f"{path}: invalid params: {_short(e)}") from None
-                self.check_values(path, cls, child, scope, in_item=True)
+                self.check_values(path, cls, child, scope, in_item=child_in_item)
+                if child_in_item and getattr(child, "near_last", None):
+                    raise ScenarioError(f"{path}: near_last is not allowed inside core.each fields "
+                                        f"(every item would share one remembered position)")
                 self.params[id(ref)] = child
-                self.children(path, cls, child, scope)
+                self.children(path, cls, child, scope, child_in_item)
                 if isinstance(key, str):
                     scope[key] = spec.id
 
@@ -174,6 +197,13 @@ class _Checker:
         own = model.model_dump(exclude=set(cls.child_fields))
         if not in_item and contains_item_anchor(own):
             raise ScenarioError(f"{here}: anchor item is only allowed inside core.each fields")
+        if hasattr(model, "fields_used") and isinstance(getattr(model, "items", None), str):
+            known = self.item_fields.get(model.items[len("result."):])
+            if known is not None:
+                for name in model.fields_used():
+                    if name not in known:
+                        raise ScenarioError(f"{here}: {name} is not a field of {model.items} "
+                                            f"(its fields: {', '.join(sorted(known)) or 'none'})")
         for field in cls.source_fields:
             source = getattr(model, field)
             if source is not None and defined.get(source[len("result."):]) != "core.preprocess":

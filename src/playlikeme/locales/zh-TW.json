@@ -59,6 +59,7 @@
   "node.core.match.param.threshold": "比對門檻",
   "node.core.match.title": "圖片出現",
   "node.core.pick.param.items": "項目",
+  "node.core.pick.param.min_items": "至少要有幾個項目",
   "node.core.pick.param.monotonic": "清單中預期的順序",
   "node.core.pick.param.order": "排序方向",
   "node.core.pick.param.rank_by": "排序依據",

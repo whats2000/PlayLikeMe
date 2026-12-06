@@ -91,14 +91,16 @@ class EventProcessor:
         return result
 
     def evaluate(self, event: Event, frame: Frame) -> tuple[Verdict, dict[str, Result]]:
-        """Conditions only. AND: all TRUE. OR: any TRUE. UNKNOWN is never TRUE."""
+        """Conditions only. AND: all TRUE, except a perception FALSE that a later
+        condition reads (see evaluate_refs). OR: any TRUE. UNKNOWN is never TRUE."""
         return self.evaluate_refs(event.conditions, frame, event.operator)
 
     def evaluate_refs(self, refs: list[NodeRef], frame: Frame, operator: str = "and"
                       ) -> tuple[Verdict, dict[str, Result]]:
-        """A perception node's FALSE is a value ("no item qualifies"), not a
-        failed condition: it does not end an AND chain, so a later condition
-        can decide on it. UNKNOWN always ends the chain."""
+        """A perception node's FALSE ("no item qualifies") ends an AND chain like
+        any FALSE, unless a later condition in the same list reads that result
+        (result.<as>): then the chain goes on and that condition decides.
+        UNKNOWN always ends the chain."""
         results: dict[str, Result] = {}
         unknown = False
         for i, ref in enumerate(refs):
@@ -106,7 +108,7 @@ class EventProcessor:
             results[ref.as_ or f"_{i}"] = r
             if operator == "and" and r.verdict is not Verdict.TRUE:
                 perception = resolve(ref.node, ref.major).spec.kind is Kind.PERCEPTION
-                if perception and r.verdict is Verdict.FALSE:
+                if perception and r.verdict is Verdict.FALSE and self._read_later(refs, i):
                     continue
                 return r.verdict, results
             if operator == "or":
@@ -116,6 +118,19 @@ class EventProcessor:
         if operator == "and":
             return Verdict.TRUE, results
         return (Verdict.UNKNOWN if unknown else Verdict.FALSE), results
+
+    def _read_later(self, refs: list[NodeRef], i: int) -> bool:
+        """Whether a condition after refs[i] reads its result."""
+        name = refs[i].as_
+        if not name:
+            return False
+        want = f"result.{name}"
+        for ref in refs[i + 1:]:
+            if resolve(ref.node, ref.major).spec.kind is not Kind.CONDITION:
+                continue
+            if want in _strings(self.loaded.params_for(ref).model_dump()):
+                return True
+        return False
 
     # -- selection ----------------------------------------------------------
 
@@ -159,3 +174,14 @@ class EventProcessor:
             if r.verdict is not Verdict.TRUE:
                 break
         return out
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from _strings(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _strings(v)

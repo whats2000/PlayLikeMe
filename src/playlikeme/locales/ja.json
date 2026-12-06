@@ -59,6 +59,7 @@
   "node.core.match.param.threshold": "一致のしきい値",
   "node.core.match.title": "画像が表示されている",
   "node.core.pick.param.items": "項目",
+  "node.core.pick.param.min_items": "選ぶのに必要な最少項目数",
   "node.core.pick.param.monotonic": "リスト上の期待される順序",
   "node.core.pick.param.order": "順序",
   "node.core.pick.param.rank_by": "並べ替えの基準",

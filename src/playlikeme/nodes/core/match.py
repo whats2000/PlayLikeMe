@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from playlikeme.geometry import Point, Rect
 from playlikeme.nodes.preprocess import SearchArea, has_detail, prepare, search_area, unknown
-from playlikeme.nodes.regions import RegionSpec
+from playlikeme.nodes.regions import RegionSpec, resolve_region
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
@@ -78,19 +78,27 @@ class Match(Node):
     source_fields = ("source",)
 
     def run(self, ctx, params: MatchParams) -> Result:
-        last = ctx.memory.get("last") if params.near_last and params.source is None else None
+        # The region (and its anchor) is resolved first: memory never overrides it.
+        region = resolve_region(params.region, ctx, self.spec.id)
+        if isinstance(region, Result):
+            return region
+        use_memory = (params.near_last and params.source is None and params.expect == "present"
+                      and ctx.item is None)
+        last = ctx.memory.get("last") if use_memory else None
         if last is not None:
             n = params.near_last
-            window = Rect(last.x - n, last.y - n, last.w + 2 * n, last.h + 2 * n)
-            if window.inside(*ctx.frame.size):
+            bounds = region or Rect(0, 0, *ctx.frame.size)
+            window = _intersect(Rect(last.x - n, last.y - n, last.w + 2 * n, last.h + 2 * n), bounds)
+            if window is not None and window.inside(*ctx.frame.size):
                 near = self._run(ctx, params, window)
                 if near.verdict is Verdict.TRUE:
-                    return self._remember(ctx, near)
-        return self._remember(ctx, self._run(ctx, params, params.region))
+                    return self._remember(ctx, params, near)
+        return self._remember(ctx, params, self._run(ctx, params, region))
 
     @staticmethod
-    def _remember(ctx, result: Result) -> Result:
-        if result.verdict is Verdict.TRUE and result.evidence and result.evidence[0].region:
+    def _remember(ctx, params: MatchParams, result: Result) -> Result:
+        if params.expect == "present" and result.verdict is Verdict.TRUE and result.evidence \
+                and result.evidence[0].region:
             ctx.memory["last"] = result.evidence[0].region
         return result
 
@@ -101,7 +109,7 @@ class Match(Node):
         area = sa.pixels
         found = best_match(area, prepare(ctx.templates.get(params.template), sa.ops))
         if isinstance(found, str):
-            return unknown(self.spec.id, params.region, found)
+            return unknown(self.spec.id, region if isinstance(region, Rect) else None, found)
         score, loc, tpl = found
         th, tw = tpl.shape[:2]
         rival = 0.0
@@ -109,7 +117,8 @@ class Match(Node):
         for name in params.lookalikes:
             other = score_at(area, prepare(ctx.templates.get(name), sa.ops), centre)
             if other is None:
-                return unknown(self.spec.id, params.region, f"look-alike {name} not comparable")
+                return unknown(self.spec.id, region if isinstance(region, Rect) else None,
+                               f"look-alike {name} not comparable")
             rival = max(rival, other)
         margin = score - rival
         present = score >= params.threshold and margin >= params.min_margin
@@ -125,6 +134,12 @@ class Match(Node):
         return Result(verdict, value={"score": score, "margin": margin}, confidence=score,
                       position=sa.to_frame(Point(loc.x + tw // 2, loc.y + th // 2)),
                       evidence=[evidence])
+
+
+def _intersect(a: Rect, b: Rect) -> Rect | None:
+    x0, y0 = max(a.x, b.x), max(a.y, b.y)
+    x1, y1 = min(a.x + a.w, b.x + b.w), min(a.y + a.h, b.y + b.h)
+    return Rect(x0, y0, x1 - x0, y1 - y0) if x1 > x0 and y1 > y0 else None
 
 
 def _frame_box(sa: SearchArea, loc: Point, w: int, h: int) -> Rect:

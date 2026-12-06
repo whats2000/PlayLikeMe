@@ -165,6 +165,7 @@ class Node:
     counter_fields: ClassVar[tuple[str, ...]] = ()
     collection_fields: ClassVar[tuple[str, ...]] = ()
     child_fields: ClassVar[tuple[str, ...]] = ()   # parameters holding child node refs
+    item_scope: ClassVar[bool] = False             # children run once per item (anchor: item)
     source_fields: ClassVar[tuple[str, ...]] = ()  # must name a core.preprocess result
 
     def run(self, ctx: NodeContext, params: BaseModel) -> Result:
