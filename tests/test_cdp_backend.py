@@ -124,7 +124,15 @@ def test_click_releases_after_failed_press(backend):
 
 
 def test_drag_releases_after_failed_move(backend):
-    b = backend(fail_on={"mouseMoved"})
+    b = backend()
+    original = b.fake.call
+
+    def fail_after_press(method, timeout_s=None, **params):
+        if params.get("type") == "mouseMoved" and any(p.get("type") == "mousePressed" for _, p in b.fake.calls):
+            b.fake.calls.append((method, params))
+            raise CdpError("Input.dispatchMouseEvent: no reply (boom)")
+        return original(method, timeout_s=timeout_s, **params)
+    b.fake.call = fail_after_press
     with pytest.raises(BackendError):
         b.drag(Point(0, 0), Point(100, 0))
     assert [k for k, _, _ in b.fake.mouse()][-1] == "mouseReleased"
@@ -134,8 +142,8 @@ def test_drag_path(backend):
     b = backend()
     b.drag(Point(0, 0), Point(80, 40))
     kinds = [k for k, _, _ in b.fake.mouse()]
-    assert kinds[0] == "mousePressed" and kinds[-1] == "mouseReleased"
-    assert kinds.count("mouseMoved") == 8
+    assert kinds[:2] == ["mouseMoved", "mousePressed"] and kinds[-1] == "mouseReleased"
+    assert kinds.count("mouseMoved") == 9          # to the start, then 8 steps
     assert b.fake.mouse()[-1][1:] == (80, 40)
 
 

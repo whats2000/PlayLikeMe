@@ -15,8 +15,21 @@ from playlikeme.scenario.schema import Counter
 
 
 class Values:
-    def __init__(self, counters: list[Counter]):
+    def __init__(self, counters: list[Counter], collections: list[str] = (), flags=()):
         self._values = {c.name: float(c.default) for c in counters}
+        self._collections: dict[str, list] = {name: [] for name in collections}
+        self._flags: dict[str, bool] = {f.name: bool(f.default) for f in flags}
+
+    def flag(self, name: str) -> bool:
+        return self._flags[name]
+
+    def set_flag(self, name: str, value: bool) -> None:
+        if name in self._flags:
+            self._flags[name] = bool(value)
+
+    def collection(self, name: str) -> list:
+        """A declared collection (KeyError otherwise); lists of items kept across frames."""
+        return self._collections[name]
 
     def get(self, name: str) -> float:
         return self._values[name]
@@ -25,5 +38,18 @@ class Values:
         if name in self._values:
             self._values[name] = float(value)
 
+    def checkpoint(self):
+        """Everything an event's actions may change, to undo an interrupted event."""
+        return (dict(self._values), {k: list(v) for k, v in self._collections.items()}, dict(self._flags))
+
+    def restore(self, cp) -> None:
+        values, collections, flags = cp
+        self._values = dict(values)
+        self._collections = {k: list(v) for k, v in collections.items()}
+        self._flags = dict(flags)
+
     def snapshot(self) -> dict[str, float]:
-        return dict(self._values)
+        out = dict(self._values)
+        out.update({f"collection.{name}.count": float(len(v)) for name, v in self._collections.items()})
+        out.update({f"flag.{name}": float(v) for name, v in self._flags.items()})
+        return out

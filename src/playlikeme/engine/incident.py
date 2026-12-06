@@ -5,7 +5,7 @@
 """Why a run paused, and the evidence bundle written for it. Every pause
 carries one plain sentence."""
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from enum import StrEnum
 from pathlib import Path
 
@@ -81,7 +81,12 @@ def write_incident(dir: Path, *, scenario, pause: Pause, mode, state: str | None
         write_image(out / "frames" / f"{f.seq:06d}.png", f.image)
     rows = []
     for i, e in enumerate(evidence):
-        row = {"node": e.node, "region": asdict(e.region) if e.region else None,
+        region = e.region
+        if is_dataclass(region):
+            region = asdict(region)
+        elif region is not None:
+            region = region.model_dump() if hasattr(region, "model_dump") else str(region)
+        row = {"node": e.node, "region": region,
                "score": e.score, "note": e.note, "crop": None}
         if e.crop is not None and e.crop.size:
             name = f"{i:03d}-{e.node}.png"
@@ -97,4 +102,14 @@ def _node_versions(s) -> dict[str, str]:
     refs = [r for st in s.states.values() for r in st.identify]
     events = [e for st in s.states.values() for e in st.events] + list(s.global_events)
     refs += [r for e in events for r in e.conditions + e.actions]
-    return {r.node: resolve(r.node, r.major).spec.version for r in refs}
+    out = {r.node: resolve(r.node, r.major).spec.version for r in refs}
+    stack = [r.params for r in refs]
+    while stack:                       # child refs (core.each fields, core.count_true checks)
+        value = stack.pop()
+        if isinstance(value, dict):
+            if isinstance(value.get("node"), str):
+                out[value["node"]] = resolve(value["node"], value.get("major", 1)).spec.version
+            stack.extend(value.values())
+        elif isinstance(value, list):
+            stack.extend(value)
+    return out

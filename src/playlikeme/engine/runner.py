@@ -5,6 +5,7 @@
 """The runner: identify the state on each new frame, run its events, and
 pause with a reason whenever it cannot go on with confidence."""
 import random
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -13,11 +14,16 @@ from pathlib import Path
 import numpy as np
 
 from playlikeme.backends.base import BackendError
+from playlikeme.engine.humanize import delay
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
-from playlikeme.engine.processor import EventProcessor, Firing, NodeError
+from playlikeme.engine.activity import NoActivity
+from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
+from playlikeme.engine.samples import prune, save_near_misses
 from playlikeme.engine.trace import Trace
+from playlikeme.nodes.core.actions import StopRequest
 from playlikeme.engine.values import Values
 from playlikeme.frame import Frame
+from playlikeme.i18n import t
 from playlikeme.nodes.protocol import Verdict
 from playlikeme.scenario.schema import Event
 
@@ -31,7 +37,10 @@ class Mode(StrEnum):
 class RunStatus(StrEnum):
     RUNNING = "running"
     EXPECTING = "expecting"
-    PAUSED = "paused"
+    PAUSED = "paused"        # stopped with an incident
+    YIELDED = "yielded"      # the user is using the computer; resumes when idle
+    HELD = "held"            # paused by the user (hold / resume)
+    STOPPED = "stopped"
 
 
 @dataclass
@@ -43,6 +52,7 @@ class StepReport:
     status: RunStatus = RunStatus.RUNNING
     pause: Pause | None = None
     incident: Path | None = None
+    stop_reason: str = ""
 
 
 _FRAMES_KEPT = 5
@@ -51,7 +61,7 @@ _UNCHANGED = 1.0  # mean absolute pixel difference below which two frames are th
 
 class Runner:
     def __init__(self, loaded, backend, clock, mode: Mode = Mode.LIVE,
-                 incidents_dir: Path | None = None, seed: int = 0):
+                 incidents_dir: Path | None = None, seed: int = 0, activity=None):
         self.loaded = loaded
         self.scenario = loaded.scenario
         self.backend = backend
@@ -59,7 +69,8 @@ class Runner:
         self.mode = mode
         self.incidents_dir = incidents_dir
         self.trace = Trace()
-        self.values = Values(self.scenario.counters)
+        self.values = Values(self.scenario.counters, [c.name for c in self.scenario.collections],
+                             self.scenario.flags)
         self.processor = EventProcessor(loaded, self.values, clock, random.Random(seed), self.trace)
         self.status = RunStatus.RUNNING
         self.state: str | None = None
@@ -71,6 +82,16 @@ class Runner:
         self._last_new_ms: int | None = None
         self._repeat: tuple[str, np.ndarray, int] | None = None  # event, frame, count
         self._safe_refused: tuple[str, int] | None = None  # event, consecutive refusals
+        self._step_frame: Frame | None = None
+        self._hold_until = 0  # no input before this time (an event's delay_after_ms)
+        self._recoveries = 0  # on_unknown events run during this unknown spell
+        self._samples_saved = 0
+        self._sample_times: dict[str, int] = {}
+        self.activity = activity or NoActivity()
+        self._warned_no_activity = False
+        self._control = threading.Lock()
+        self._held_reason = ""
+        self.stop_reason = ""
 
     # -- public -------------------------------------------------------------
 
@@ -78,14 +99,71 @@ class Runner:
         reports = []
         for _ in range(max_steps):
             reports.append(self.step())
-            if reports[-1].pause:
+            if reports[-1].pause or reports[-1].status is RunStatus.STOPPED:
                 break
         return reports
+
+    # -- control (safe to call from another thread) -----------------------
+
+    def hold(self, reason: str = "") -> None:
+        with self._control:
+            if self.status not in (RunStatus.STOPPED, RunStatus.PAUSED):
+                self.status, self._held_reason = RunStatus.HELD, reason
+
+    def resume(self) -> None:
+        """Continue after a hold or an incident pause; the screen is identified again."""
+        with self._control:
+            if self.status in (RunStatus.HELD, RunStatus.PAUSED, RunStatus.YIELDED):
+                self.status, self.pause, self._expect = RunStatus.RUNNING, None, None
+                self._unknown_since, self._recoveries = None, 0
+                self._last_new_ms = self.clock.now_ms()
+
+    def stop(self, reason: str = "") -> None:
+        with self._control:
+            self.status, self.stop_reason = RunStatus.STOPPED, reason
+            self.processor.timers.stop()
+
+    def halted(self) -> bool:
+        """Stopped or held from outside: no new input may start."""
+        with self._control:
+            return self.status in (RunStatus.STOPPED, RunStatus.HELD)
+
+    def _set_status(self, status: RunStatus) -> None:
+        """Every status change from inside a step goes here: a stop or hold made
+        from outside is never overwritten."""
+        with self._control:
+            if self.status in (RunStatus.STOPPED, RunStatus.HELD):
+                return
+            self.status = status
+
+    def yield_reason(self, lang: str = "en") -> str:
+        return t("pause.user_active", lang).format(
+            seconds=f"{self.scenario.settings.resume_after_idle_ms / 1000:g}")
+
+    def _user_active(self) -> bool:
+        idle = self.activity.idle_ms()
+        if idle is None:
+            if not self._warned_no_activity:
+                self._warned_no_activity = True
+                self.trace.add(self.clock.now_ms(), self._last_seq or -1, self.state, "no_activity_signal")
+            return False
+        return idle < self.scenario.settings.resume_after_idle_ms
+
+    # -- stepping -----------------------------------------------------------
 
     def step(self) -> StepReport:
         seq = self._last_seq if self._last_seq is not None else -1
         if self.status is RunStatus.PAUSED:
             return StepReport(seq, None, status=RunStatus.PAUSED, pause=self.pause)
+        if self.status in (RunStatus.HELD, RunStatus.STOPPED):
+            return StepReport(seq, None, status=self.status, stop_reason=self.stop_reason)
+        if self.status is RunStatus.YIELDED:
+            if self._user_active():
+                return StepReport(seq, None, status=RunStatus.YIELDED)
+            self.status, self._expect, self._unknown_since = RunStatus.RUNNING, None, None
+            self._recoveries = 0
+            self._last_new_ms = self.clock.now_ms()
+            self.trace.add(self.clock.now_ms(), seq, self.state, "resumed_after_idle")
         report = StepReport(seq, None)
         self.processor.evidence = []
         try:
@@ -93,6 +171,24 @@ class Runner:
         except NodeError as e:
             return self._pause(report, IncidentKind.NODE_ERROR, "pause.node_error",
                                node=e.node_id, error=str(e.error))
+        finally:
+            self._keep_samples()
+
+    def _keep_samples(self) -> None:
+        s = self.scenario.settings.samples
+        if s.dir is None or not self.processor.evidence:
+            return
+        folder = Path(s.dir) if Path(s.dir).is_absolute() else self.loaded.root / s.dir
+        try:
+            saved = save_near_misses(self.processor.evidence, folder, s.near_miss,
+                                     self.clock.now_ms(), self._samples_saved,
+                                     last=self._sample_times, per_node_ms=s.per_node_ms)
+            if saved:
+                self._samples_saved += saved
+                prune(folder, s.keep)
+        except OSError as e:
+            self.trace.add(self.clock.now_ms(), self._last_seq or -1, self.state, "samples_failed",
+                           error=str(e))
 
     # -- one step -----------------------------------------------------------
 
@@ -113,6 +209,8 @@ class Runner:
             return report
         self._last_seq, self._last_new_ms = frame.seq, now
         self.frames.append(frame)
+        # Nodes compare against the previous step's frame (not re-verification frames).
+        self.processor.previous_frame, self._step_frame = self._step_frame, frame
         if not self._viewport_ok(frame):
             w, h = frame.size
             vw, vh = self.scenario.viewport
@@ -130,12 +228,16 @@ class Runner:
         if state is not None:
             self.state = state
             self._unknown_since = None
+            self._recoveries = 0
 
         if self.status is RunStatus.EXPECTING:
-            target, since, timeout, event_id = self._expect
+            target, since, timeout, event_id, on_timeout = self._expect
             if state == target:
                 self.status, self._expect = RunStatus.RUNNING, None
                 self.trace.add(now, frame.seq, state, "arrived")
+            elif now - since > timeout and on_timeout == "continue":
+                self.status, self._expect = RunStatus.RUNNING, None
+                self.trace.add(now, frame.seq, state, "timeout_continue", event=event_id, expected=target)
             elif now - since > timeout:
                 return self._pause(report, IncidentKind.TRANSITION_TIMEOUT,
                                    "pause.transition_timeout", event=event_id,
@@ -144,16 +246,30 @@ class Runner:
                 report.status = self.status
                 return report
 
+        if state is None and now < self._hold_until:
+            # Input is held (delay_after_ms): nothing could have dismissed this
+            # screen yet, so the unknown-screen clock does not run.
+            self._unknown_since = None
+            self.trace.add(now, frame.seq, None, "unknown_while_holding", why=key)
+            return report
         if state is None:
             if self._unknown_since is None:
                 self._unknown_since = now
             self.trace.add(now, frame.seq, None, "unknown", why=key)
             if now - self._unknown_since >= self.scenario.limits.unknown_grace_ms:
+                if self._recoveries:
+                    key, args = "pause.unknown_after_recovery", {"count": self._recoveries}
                 return self._pause(report, IncidentKind.UNKNOWN_STATE, key, **args)
+            attempts_left = self._recoveries < self.scenario.settings.max_recovery_attempts
+            if self.scenario.on_unknown and attempts_left:
+                if self._run_events(self.scenario.on_unknown, frame, report, interrupt=True):
+                    self._recoveries += 1
+                report.status = self.status
             return report
 
         self.processor.state = state
-        self._run_events(self.scenario.states[state].events, frame, report, interrupt=False)
+        seed = self.processor.perceive(self.scenario.states[state].perceive, frame)
+        self._run_events(self.scenario.states[state].events, frame, report, interrupt=False, seed=seed)
         report.status = self.status
         return report
 
@@ -172,11 +288,13 @@ class Runner:
         return None, "pause.ambiguous_state", {"states": ", ".join(matched)}
 
     def _run_events(self, events: list[Event], frame: Frame, report: StepReport,
-                    interrupt: bool) -> bool:
+                    interrupt: bool, seed: dict | None = None) -> bool:
         """Triggers, then screen events. True if a screen event ran (or would run)."""
+        if self.clock.now_ms() < self._hold_until:
+            return False  # holding input after an event's delay_after_ms
         ran_screen = False
         for kind in ("trigger", "screen"):
-            for firing in self.processor.select(events, frame, type=kind):
+            for firing in self.processor.select(events, frame, type=kind, seed=seed):
                 if self._apply(firing, frame, report) and kind == "screen":
                     ran_screen = True
                 if self.status is not RunStatus.RUNNING:
@@ -187,9 +305,13 @@ class Runner:
 
     def _apply(self, firing: Firing, frame: Frame, report: StepReport) -> bool:
         now = self.clock.now_ms()
+        if self.halted():
+            return False
         if self.mode is Mode.OBSERVE:
             self.trace.add(now, frame.seq, self.state, "would_fire", event=firing.event_id)
             return True
+        if self._user_active():
+            return self._yield(frame, report)
         if firing.irreversible:
             if self.mode is Mode.SAFE:
                 self._refuse(firing, frame, report, "safe mode")
@@ -201,47 +323,89 @@ class Runner:
                                 event=firing.event_id)
                 return False
             checked = self._reverify(firing, frame, report)
-            if checked is None:
+            if checked is None or self.halted():
                 return False
             firing, frame = checked
-        results = self.processor.execute(firing, frame, self.backend)
+        checkpoint = self.values.checkpoint()
+        try:
+            results = self.processor.execute(
+                firing, frame, self.backend,
+                may_act=lambda: not self.halted() and not self._user_active())
+        except Interrupted:
+            self.values.restore(checkpoint)       # an interrupted event leaves no trace
+            if self.halted():
+                return False
+            return self._yield(frame, report)
         if any(r.verdict is not Verdict.TRUE for r in results):
             return self._refuse(firing, frame, report, "action failed")
+        stop = next((r.value for r in results if isinstance(r.value, StopRequest)), None)
+        if stop is not None:
+            reason = t(stop.reason, "en") if stop.reason.startswith("stop.") else stop.reason
+            report.fired.append(firing.event_id)
+            self.trace.add(now, frame.seq, self.state, "stop", event=firing.event_id, reason=reason)
+            self.stop(reason)
+            report.status, report.stop_reason = RunStatus.STOPPED, reason
+            return True
         report.fired.append(firing.event_id)
         self._safe_refused = None
+        hold = delay(firing.event.delay_after_ms, self.scenario.settings.humanize, self.processor.rng)
+        if hold:
+            self._hold_until = self.clock.now_ms() + hold
         self.trace.add(now, frame.seq, self.state, "fire", event=firing.event_id)
         if firing.event.expect:
             e = firing.event.expect
-            self.status = RunStatus.EXPECTING
-            self._expect = (e.state, now, e.timeout_ms, firing.event_id)
+            self._set_status(RunStatus.EXPECTING)
+            self._expect = (e.state, now, e.timeout_ms, firing.event_id, e.on_timeout)
         self._check_stuck(firing.event_id, frame, report)
         return True
 
     def _reverify(self, firing: Firing, frame: Frame, report: StepReport
                   ) -> tuple[Firing, Frame] | None:
-        """Re-check an irreversible event on a newer frame of the same screen."""
-        try:
-            fresh = self.backend.capture()
-        except BackendError:
-            fresh = None
-        if fresh is None or fresh.seq <= frame.seq:
-            self._refuse(firing, frame, report, "no fresh frame")
-            return None
-        self.frames.append(fresh)
-        self._last_seq, self._last_new_ms = fresh.seq, self.clock.now_ms()
-        if not self._viewport_ok(fresh) or self._identify(fresh)[0] != self.state:
-            self._refuse(firing, fresh, report, "screen changed")
-            return None
-        verdict, results = self.processor.evaluate(firing.event, fresh)
-        if verdict is not Verdict.TRUE:
-            self._refuse(firing, fresh, report, "precondition changed")
-            return None
-        return Firing(firing.event_id, firing.event, results, True), fresh
+        """Re-check an irreversible event on a newer frame of the same screen.
+        With settle_ms, keep taking fresh frames until the event holds or the
+        time runs out (a value that is drawn late); without it, one fresh frame."""
+        settle = firing.event.settle_ms
+        start, last, why = self.clock.now_ms(), frame, ""
+        tries = 0
+        while True:
+            tries += 1
+            try:
+                fresh = self.backend.capture()
+            except BackendError:
+                fresh = None
+            if fresh is None or fresh.seq <= last.seq:
+                why = "no fresh frame"
+            else:
+                self.frames.append(fresh)
+                self._last_seq, self._last_new_ms = fresh.seq, self.clock.now_ms()
+                last = fresh
+                if not self._viewport_ok(fresh) or self._identify(fresh)[0] != self.state:
+                    why = "screen changed"
+                else:
+                    state_def = self.scenario.states.get(self.state)
+                    in_state = state_def is not None and firing.event in state_def.events
+                    seed = self.processor.perceive(state_def.perceive, fresh) if in_state else None
+                    verdict, results = self.processor.evaluate(firing.event, fresh, seed)
+                    if verdict is Verdict.TRUE:
+                        return Firing(firing.event_id, firing.event, results, True), fresh
+                    why = "precondition changed"
+            # Bounded by the clock, and by a count in case the clock does not move.
+            if settle <= 0 or self.clock.now_ms() - start >= settle or tries > settle // 20 + 1:
+                break
+        self._refuse(firing, last, report, "did not settle" if settle > 0 else why,
+                     **({"last_cause": why} if settle > 0 else {}))
+        return None
 
-    def _refuse(self, firing: Firing, frame: Frame, report: StepReport, why: str) -> bool:
+    def _yield(self, frame: Frame, report: StepReport) -> bool:
+        self._set_status(RunStatus.YIELDED)
+        report.status = self.status
+        self.trace.add(self.clock.now_ms(), frame.seq, self.state, "yielded")
+        return False
+
+    def _refuse(self, firing: Firing, frame: Frame, report: StepReport, why: str, **detail) -> bool:
         report.refused.append((firing.event_id, why))
         self.trace.add(self.clock.now_ms(), frame.seq, self.state, "refuse",
-                       event=firing.event_id, why=why)
+                       event=firing.event_id, why=why, **detail)
         return False
 
     def _check_stuck(self, event_id: str, frame: Frame, report: StepReport) -> None:
@@ -256,7 +420,11 @@ class Runner:
             self._pause(report, IncidentKind.STUCK, "pause.stuck", event=event_id, count=count)
 
     def _pause(self, report: StepReport, kind: IncidentKind, key: str, **args) -> StepReport:
-        self.status = RunStatus.PAUSED
+        with self._control:
+            if self.status is RunStatus.STOPPED:
+                report.status = self.status
+                return report
+            self.status = RunStatus.PAUSED
         self.pause = Pause(kind, key, args)
         self.trace.add(self.clock.now_ms(), report.seq, self.state, "pause",
                        incident=str(kind), reason=self.pause.reason)
@@ -268,6 +436,7 @@ class Runner:
                     state=self.state, expected=self._expect[0] if self._expect else None,
                     frames=list(self.frames), trace=self.trace.entries(),
                     evidence=self.processor.evidence, values=self.values.snapshot())
+                prune(self.incidents_dir, self.scenario.settings.incidents_keep, dirs=True)
             except OSError as e:
                 # The pause stands even when its bundle cannot be written.
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "incident_failed",

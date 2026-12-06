@@ -93,3 +93,47 @@ def test_more_than_max_len_is_unknown(digits):
 def test_flat_exemplar_ignored(digits):
     write_image(digits.dir / "digits" / "x.png", np.full((44, 28, 3), 30, np.uint8))
     assert (digits("407").verdict, digits("407").value) == (Verdict.TRUE, "407")
+
+
+def badge_reading(card_world, image=None, **read):
+    from fixtures.toy_list import BADGE, CARD_CELLS, GRID_TITLE
+    from playlikeme.geometry import Rect
+    from test_colour import TAG_RULE, TEXT_RULE
+    if image is not None:
+        card_world.image = image
+    cx, cy = CARD_CELLS[0]
+    box = Rect(GRID_TITLE.x + cx + BADGE.x, GRID_TITLE.y + cy + BADGE.y, BADGE.w, BADGE.h)
+    pre = card_world.run("core.preprocess", region=box, ops=[
+        {"op": "rule_mask", "rule": TEXT_RULE},
+        {"op": "mask_within", "rule": TAG_RULE, "min_row_pixels": 5}])
+    read.setdefault("glyphs", "badge")
+    read.setdefault("metric", "jaccard")
+    read.setdefault("threshold", 0.6)
+    read.setdefault("min_margin", 0.025)
+    return card_world.run("core.read_glyphs", {"p": pre}, source="result.p",
+                          region={"x": 0, "y": 0, "w": box.w, "h": box.h}, **read)
+
+
+def test_jaccard_reads_masked_badge(card_world):
+    r = badge_reading(card_world, pattern=r"\+(\d+)%")
+    assert (r.verdict, r.value) == (Verdict.TRUE, "160")
+
+
+def test_jaccard_without_pattern_keeps_text(card_world):
+    assert badge_reading(card_world).value == "+160%"
+
+
+def test_pattern_mismatch_is_unknown(card_world):
+    from fixtures.toy_list import CARD_CELLS, GRID_TITLE, draw_badge, render_cards, sample_cards
+    img = render_cards(sample_cards())
+    cx, cy = CARD_CELLS[0]
+    draw_badge(img, GRID_TITLE.x + cx, GRID_TITLE.y + cy, "+14")
+    r = badge_reading(card_world, img, pattern=r"\+(\d+)%")
+    assert r.verdict is Verdict.UNKNOWN
+    assert "does not match pattern" in r.evidence[-1].note
+
+
+def test_ccoeff_default_unchanged():
+    from playlikeme.nodes.registry import resolve
+    params = resolve("core.read_glyphs", 1).spec.params(glyphs="d", region={"x": 0, "y": 0, "w": 1, "h": 1})
+    assert params.metric == "ccoeff" and params.pattern is None

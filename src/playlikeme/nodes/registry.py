@@ -31,8 +31,8 @@ def register(cls: type[Node]) -> type[Node]:
     if key in _NODES:
         raise ValueError(f"{spec.id} major {spec.major} is already registered")
     if spec.id.startswith("core."):
-        needed = [f"node.{spec.id}.title"] + [f"node.{spec.id}.param.{name}"
-                                               for name in spec.params.model_fields]
+        needed = [f"node.{spec.id}.title"] + [f"node.{spec.id}.param.{field.alias or name}"
+                                               for name, field in spec.params.model_fields.items()]
         for lang in LANGS:
             missing = [k for k in needed if k not in strings(lang)]
             if missing:

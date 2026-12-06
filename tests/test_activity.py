@@ -1,0 +1,103 @@
+# PlayLikeMe - tests for yielding to the user, and run control
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+import sys
+
+import pytest
+
+from fixtures import nodes
+from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
+from playlikeme.clock import FakeClock
+from playlikeme.engine.activity import FakeActivity, NoActivity, WindowsActivity
+from playlikeme.engine.runner import Mode, Runner, RunStatus
+from playlikeme.scenario.load import load_scenario
+
+assert nodes.Value
+
+
+@pytest.fixture
+def make(tmp_path):
+    def build(activity, doc=None, **backend_kw):
+        clock = FakeClock()
+        backend = ToyBackend(clock, **backend_kw)
+        runner = Runner(load_scenario(write_toy_scenario(tmp_path, doc)), backend, clock,
+                        mode=Mode.LIVE, activity=activity)
+        return runner, backend, clock
+    return build
+
+
+def test_user_active_yields_before_input(make):
+    runner, backend, _ = make(FakeActivity(idle=0))
+    report = runner.step()
+    assert backend.inputs == [] and report.status is RunStatus.YIELDED
+    assert runner.yield_reason().startswith("You are using the computer")
+
+
+def test_user_active_between_actions_stops_the_event(make):
+    doc = toy_doc()
+    start = doc["states"]["menu"]["events"][0]
+    start["actions"] = [{"node": "local.test_action", "params": {"tag": "a"}},
+                        {"node": "local.test_action", "params": {"tag": "b"}}]
+    del start["expect"]
+    idle = iter([120000, 120000, 0])                 # active only once the first action has run
+    nodes.CALLS.clear()
+    runner, _, _ = make(FakeActivity(idle=lambda: next(idle, 0)), doc)
+    report = runner.step()
+    assert "a" in nodes.CALLS and "b" not in nodes.CALLS
+    assert report.status is RunStatus.YIELDED and report.fired == []
+
+
+def test_resumes_after_idle_and_reidentifies(make):
+    activity = FakeActivity(idle=0)
+    runner, backend, clock = make(activity)
+    runner.step()
+    captures = backend.captures
+    runner.step()
+    assert backend.captures == captures              # nothing captured while yielded
+    activity.idle = 60000
+    reports = runner.run(3)
+    assert reports[0].state == "menu" and "start" in reports[0].fired
+
+
+def test_resume_needs_the_configured_idle(make):
+    doc = toy_doc()
+    doc["settings"] = {"resume_after_idle_ms": 5000}
+    activity = FakeActivity(idle=0)
+    runner, backend, _ = make(activity, doc)
+    runner.step()
+    activity.idle = 4000
+    assert runner.step().status is RunStatus.YIELDED
+    activity.idle = 5000
+    assert "start" in runner.step().fired
+
+
+def test_unknown_idle_never_yields(make):
+    runner, backend, _ = make(NoActivity())
+    report = runner.step()
+    assert "start" in report.fired
+    assert any(e.kind == "no_activity_signal" for e in runner.trace.entries())
+
+
+def test_pause_resume_stop(make):
+    runner, backend, _ = make(NoActivity())
+    runner.hold("by the user")
+    assert runner.step().status is RunStatus.HELD and backend.inputs == []
+    runner.resume()
+    assert "start" in runner.step().fired
+    runner.stop()
+    assert runner.step().status is RunStatus.STOPPED
+
+
+def test_resume_clears_an_incident_pause(make):
+    runner, backend, _ = make(NoActivity(), start="blank")
+    runner.run(100)
+    assert runner.status is RunStatus.PAUSED
+    runner.resume()
+    assert runner.status is RunStatus.RUNNING and runner.pause is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows idle time")
+def test_windows_idle_reads_a_number():
+    idle = WindowsActivity().idle_ms()
+    assert isinstance(idle, int) and idle >= 0
