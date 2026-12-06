@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from playlikeme.backends.base import BackendError
-from playlikeme.engine.incident import IncidentKind, Pause
+from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.processor import EventProcessor, Firing
 from playlikeme.engine.trace import Trace
 from playlikeme.engine.values import Values
@@ -90,6 +90,7 @@ class Runner:
             return self._pause(StepReport(self._last_seq or -1, None), IncidentKind.CAPTURE_STALLED,
                                f"The game view could not be captured: {e}.")
         report = StepReport(frame.seq, None)
+        self.processor.evidence = []
         now = self.clock.now_ms()
         self.frames.append(frame)
         if frame.seq != self._last_seq:
@@ -220,4 +221,10 @@ class Runner:
         self.trace.add(self.clock.now_ms(), report.seq, self.state, "pause",
                        incident=str(kind), reason=reason)
         report.status, report.pause = self.status, self.pause
+        if self.incidents_dir is not None:
+            report.incident = write_incident(
+                self.incidents_dir, scenario=self.loaded, pause=self.pause, mode=self.mode,
+                state=self.state, expected=self._expect[0] if self._expect else None,
+                frames=list(self.frames), trace=self.trace.entries(),
+                evidence=self.processor.evidence, values=self.values.snapshot())
         return report

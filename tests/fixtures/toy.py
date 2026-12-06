@@ -4,8 +4,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A toy world drawn only from filled shapes, so fixtures are identical on
 every platform and contain no game assets."""
+from pathlib import Path
+
 import cv2
 import numpy as np
+import yaml
+
+from playlikeme.backends.base import BackendError, Capabilities, Health
+from playlikeme.frame import Frame
+from playlikeme.geometry import Point, Rect
+from playlikeme.imageio import write_image
 
 # Segments of a seven-segment digit: a b c d e f g.
 _SEGMENTS = {
@@ -55,15 +63,6 @@ def digit_exemplar(ch: str, scale: int = 1, bg=(30, 30, 30)) -> np.ndarray:
 
 # ---------------------------------------------------------------------------
 # The toy world: menu -> list (pick a row) -> result, with an optional popup.
-
-from pathlib import Path  # noqa: E402
-
-import yaml  # noqa: E402
-
-from playlikeme.backends.base import BackendError, Capabilities, Health  # noqa: E402
-from playlikeme.frame import Frame  # noqa: E402
-from playlikeme.geometry import Point, Rect  # noqa: E402
-from playlikeme.imageio import write_image  # noqa: E402
 
 W, H = 640, 360
 ROW_BG = (30, 30, 30)

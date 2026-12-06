@@ -44,6 +44,7 @@ class EventProcessor:
         self.trace = trace or Trace()
         self.state: str | None = None   # for trace entries only
         self._last_fired: dict[str, int] = {}
+        self.evidence: list = []  # every node's evidence since the runner last cleared it
 
     # -- conditions ---------------------------------------------------------
 
@@ -55,6 +56,7 @@ class EventProcessor:
         start = perf_counter()
         result = cls().run(ctx, self.loaded.params_for(ref))
         elapsed_ms = (perf_counter() - start) * 1000
+        self.evidence.extend(result.evidence)
         if elapsed_ms > cls.spec.budget_ms:
             self.trace.add(self.clock.now_ms(), frame.seq if frame else -1, self.state, "budget",
                            node=cls.spec.id, ms=round(elapsed_ms, 1), budget_ms=cls.spec.budget_ms)
