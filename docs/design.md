@@ -1,5 +1,8 @@
 # PlayLikeMe design
 
+Goals, non-goals, success criteria and milestones are in
+[vision.md](vision.md); this document describes how.
+
 ## Goal
 
 An author records themselves playing a game. PlayLikeMe infers a **state
@@ -615,7 +618,7 @@ Reads the incident bundle, proposes a fix as a new draft version, verifies
 it on the recordings and past incidents, and waits for approval
 (see Alerts).
 
-### 3. Live correction (optional, runtime, through an AI API)
+### 3. Live correction (future work, not in the first milestones)
 
 When the Runner meets an Unknown state or a timeout, it can call an AI API
 instead of only pausing:
@@ -722,7 +725,7 @@ What PlayLikeMe adds on top of that model:
   positive identification of the screen.
 - **Incidents, drift alerts, replay and version history**.
 - **Many scenarios with preemption** across scenarios and targets.
-- **Learning from demonstration** and **live correction**.
+- **Learning from demonstration**, and later **live correction**.
 - **Sharing with a compatibility check** on import.
 
 ### ComfyUI

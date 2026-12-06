@@ -12,7 +12,8 @@ and Japanese.
 Phase 1 targets browser games; native window games come later through the
 same backend interface.
 
-See [docs/design.md](docs/design.md). Currently in the spike stage.
+Why it exists and what it will not do: [docs/vision.md](docs/vision.md).
+How it works: [docs/design.md](docs/design.md). Currently in the spike stage.
 
 ## Getting started
 
