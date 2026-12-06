@@ -65,6 +65,11 @@ class CdpBackend:
     def _call(self, method: str, **params) -> dict:
         return self._connect().call(method, **params)
 
+    def call(self, method: str, **params) -> dict:
+        """A raw CDP command on this backend's own session. Session-scoped
+        settings (such as Emulation overrides) only hold on this session."""
+        return self._call(method, **params)
+
     def _probe(self) -> tuple[str, float, float, float]:
         r = self._call("Runtime.evaluate", expression=_PROBE, returnByValue=True)
         visibility, w, h, dpr = r["result"]["value"]

@@ -3,6 +3,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 import random
+import shutil
+import socket
+import tempfile
 
 import numpy as np
 import pytest
@@ -40,3 +43,27 @@ def dummy_ctx(tmp_path):
                            values=values or DictValues(), results=results or {},
                            backend=backend, rng=random.Random(0))
     return make
+
+
+@pytest.fixture(scope="session")
+def chrome():
+    """A headless debug Chrome on a free port with a throwaway profile; yields the port."""
+    from playlikeme.backends.cdp.chrome import launch_chrome
+    from playlikeme.backends.cdp.transport import CdpError
+    try:
+        from playlikeme.backends.cdp.chrome import find_chrome
+        find_chrome()
+    except CdpError as e:
+        pytest.skip(str(e))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    profile = tempfile.mkdtemp(prefix="plm-test-chrome-")
+    proc = launch_chrome(None, port=port, profile=profile, headless=True)
+    yield port
+    proc.terminate()
+    try:
+        proc.wait(10)
+    except Exception:  # noqa: BLE001
+        proc.kill()
+    shutil.rmtree(profile, ignore_errors=True)
