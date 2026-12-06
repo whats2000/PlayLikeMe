@@ -137,3 +137,18 @@ def test_ccoeff_default_unchanged():
     from playlikeme.nodes.registry import resolve
     params = resolve("core.read_glyphs", 1).spec.params(glyphs="d", region={"x": 0, "y": 0, "w": 1, "h": 1})
     assert params.metric == "ccoeff" and params.pattern is None
+
+
+def test_jaccard_trims_exemplars_to_their_ink(card_world):
+    """Exemplars cut with a wide margin of tag colour: after the mask they carry a
+    black border that would drag every intersection-over-union score down."""
+    from fixtures.toy_list import TAG_COLOUR
+    from playlikeme.imageio import read_image as _read
+    src, dst = card_world.dir / "badge", card_world.dir / "badge_wide"
+    for p in src.glob("*.png"):
+        img = _read(p)
+        wide = np.full((img.shape[0], img.shape[1] + 20, 3), TAG_COLOUR, np.uint8)
+        wide[:, 10:10 + img.shape[1]] = img
+        write_image(dst / p.name, wide)
+    r = badge_reading(card_world, glyphs="badge_wide", pattern=r"\+(\d+)%")
+    assert (r.verdict, r.value) == (Verdict.TRUE, "160")

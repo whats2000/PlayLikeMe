@@ -48,7 +48,7 @@ class ReadParams(BaseModel):
 
 @register
 class ReadGlyphs(Node):
-    spec = NodeSpec(id="core.read_glyphs", version="1.3.0", kind=Kind.PERCEPTION,
+    spec = NodeSpec(id="core.read_glyphs", version="1.4.0", kind=Kind.PERCEPTION,
                     effects=frozenset({Effect.READ_SCREEN}), params=ReadParams)
     glyph_fields = ("glyphs",)
     source_fields = ("source",)
@@ -60,6 +60,11 @@ class ReadGlyphs(Node):
         reg = params.region if isinstance(params.region, Rect) and params.source is None else None
         exemplars = {ch: prepare(imgs, sa.ops)
                      for ch, imgs in ctx.templates.glyphs(params.glyphs).items()}
+        if params.metric == "jaccard":
+            # Exemplars are cut with a margin; after the steps that margin is
+            # empty, and an empty border would lower every overlap score.
+            exemplars = {ch: [t for t in (_trim(img) for img in imgs) if t is not None]
+                         for ch, imgs in exemplars.items()}
         maps = score_maps(sa.pixels, exemplars, params.metric)
         glyphs = read(maps, params.threshold)
         if not glyphs:
@@ -110,6 +115,15 @@ def score_maps(area: np.ndarray, glyphs: dict[str, list[np.ndarray]], metric: st
                 m = np.nan_to_num(cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED), nan=0.0)
             maps.append((ch, m, w, h))
     return maps
+
+
+def _trim(img: np.ndarray) -> np.ndarray | None:
+    """The exemplar cropped to its ink (pixels >= 128), or None when it has none."""
+    ink = _binary(img) > 0
+    ys, xs = np.nonzero(ink)
+    if not len(ys):
+        return None
+    return img[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 
 def _binary(img: np.ndarray) -> np.ndarray:
