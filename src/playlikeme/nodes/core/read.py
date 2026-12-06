@@ -75,7 +75,8 @@ class ReadGlyphs(Node):
             margin = score - rival_score(maps, ch, x, y)
             a, b = sa.to_frame(Point(x, y)), sa.to_frame(Point(x + w, y + h))
             box = Rect(a.x, a.y, b.x - a.x, b.y - a.y)
-            evidence.append(Evidence(self.spec.id, box, score, f"{ch} margin {margin:.3f}"))
+            evidence.append(Evidence(self.spec.id, box, score, f"{ch} margin {margin:.3f}",
+                                     bar=params.threshold))
             if margin < params.min_margin:
                 evidence.append(Evidence(self.spec.id, reg, score,
                                          f"ambiguous glyph at position {i}"))

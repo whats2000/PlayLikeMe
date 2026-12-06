@@ -130,7 +130,7 @@ class Match(Node):
             verdict = Verdict.FALSE if present else Verdict.UNKNOWN
         crop = area[loc.y:loc.y + th, loc.x:loc.x + tw].copy()
         evidence = Evidence(self.spec.id, _frame_box(sa, loc, tw, th), score,
-                            f"margin {margin:.3f}", crop)
+                            f"margin {margin:.3f}", crop, bar=params.threshold)
         return Result(verdict, value={"score": score, "margin": margin}, confidence=score,
                       position=sa.to_frame(Point(loc.x + tw // 2, loc.y + th // 2)),
                       evidence=[evidence])

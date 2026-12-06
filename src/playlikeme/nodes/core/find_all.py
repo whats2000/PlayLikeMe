@@ -72,7 +72,7 @@ class FindAll(Node):
         items = tuple(items)
         conf = min((it.score for it in items), default=1.0)
         return Result(Verdict.TRUE, value=items, confidence=conf,
-                      evidence=[Evidence(self.spec.id, it.box, it.score, f"item {i}")
+                      evidence=[Evidence(self.spec.id, it.box, it.score, f"item {i}", bar=params.threshold)
                                 for i, it in enumerate(items)])
 
 

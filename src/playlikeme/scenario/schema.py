@@ -46,10 +46,18 @@ class Humanize(_Strict):
     extra_pause_ms: tuple[int, int] = (250, 900)
 
 
+class Samples(_Strict):
+    dir: str | None = None          # where near-miss crops go (relative to the scenario); None = off
+    near_miss: float = Field(0.15, gt=0, le=1)
+    keep: int = Field(500, ge=1)
+
+
 class Settings(_Strict):
     humanize: Humanize = Humanize()
     resume_after_idle_ms: int = Field(60000, ge=0)   # the user's own setting
     max_recovery_attempts: int = Field(3, ge=0)      # on_unknown events per unknown spell
+    samples: Samples = Samples()
+    incidents_keep: int = Field(30, ge=1)
 
 
 class Event(_Strict):

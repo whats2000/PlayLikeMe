@@ -44,6 +44,7 @@ class Evidence:
     score: float | None
     note: str = ""
     crop: np.ndarray | None = None
+    bar: float | None = None      # the threshold the score was compared with
 
 
 @dataclass

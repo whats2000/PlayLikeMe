@@ -18,6 +18,7 @@ from playlikeme.engine.humanize import delay
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.activity import NoActivity
 from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
+from playlikeme.engine.samples import prune, save_near_misses
 from playlikeme.engine.trace import Trace
 from playlikeme.nodes.core.actions import StopRequest
 from playlikeme.engine.values import Values
@@ -84,6 +85,7 @@ class Runner:
         self._step_frame: Frame | None = None
         self._hold_until = 0          # no input before this time (an event's delay_after_ms)
         self._recoveries = 0          # on_unknown events run during this unknown spell
+        self._samples_saved = 0
         self.activity = activity or NoActivity()
         self._warned_no_activity = False
         self._control = threading.Lock()
@@ -154,6 +156,23 @@ class Runner:
         except NodeError as e:
             return self._pause(report, IncidentKind.NODE_ERROR, "pause.node_error",
                                node=e.node_id, error=str(e.error))
+        finally:
+            self._keep_samples()
+
+    def _keep_samples(self) -> None:
+        s = self.scenario.settings.samples
+        if s.dir is None or not self.processor.evidence:
+            return
+        folder = Path(s.dir) if Path(s.dir).is_absolute() else self.loaded.root / s.dir
+        try:
+            saved = save_near_misses(self.processor.evidence, folder, s.near_miss,
+                                     self.clock.now_ms(), self._samples_saved)
+            if saved:
+                self._samples_saved += saved
+                prune(folder, s.keep)
+        except OSError as e:
+            self.trace.add(self.clock.now_ms(), self._last_seq or -1, self.state, "samples_failed",
+                           error=str(e))
 
     # -- one step -----------------------------------------------------------
 
@@ -379,6 +398,7 @@ class Runner:
                     state=self.state, expected=self._expect[0] if self._expect else None,
                     frames=list(self.frames), trace=self.trace.entries(),
                     evidence=self.processor.evidence, values=self.values.snapshot())
+                prune(self.incidents_dir, self.scenario.settings.incidents_keep, dirs=True)
             except OSError as e:
                 # The pause stands even when its bundle cannot be written.
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "incident_failed",

@@ -53,4 +53,5 @@ class Classify(Node):
         return Result(Verdict.TRUE if ok else Verdict.UNKNOWN, value=label if ok else None,
                       confidence=score, position=box.center(),
                       evidence=[Evidence(self.spec.id, box, score, note,
-                                         sa.pixels[loc.y:loc.y + th, loc.x:loc.x + tw].copy())])
+                                         sa.pixels[loc.y:loc.y + th, loc.x:loc.x + tw].copy(),
+                                         bar=params.threshold)])
