@@ -99,10 +99,22 @@ class InputHandle:
         self._b.click(p, button, plan=GesturePlan(plan_path(start, p, self._h, self._rng), dwell, hold))
 
     def drag(self, a: Point, b: Point) -> None:
-        self._b.drag(a, b)
+        if self._h is None:
+            self._b.drag(a, b)
+            return
+        from playlikeme.engine.humanize import GesturePlan, plan_path
+        self._b.drag(a, b, plan=GesturePlan(plan_path(a, b, self._h, self._rng)))
 
     def wheel(self, p: Point, dy: int) -> None:
-        self._b.wheel(p, dy)
+        """dy in wheel units: 120 per notch, positive scrolls down."""
+        if self._h is None:
+            self._b.wheel(p, dy)
+            return
+        from playlikeme.engine.humanize import GesturePlan, plan_path
+        start = getattr(self._b, "pointer", None) or p
+        notches = max(1, abs(dy) // 120)
+        gaps = [int(round(self._rng.uniform(*self._h.wheel_gap_ms))) for _ in range(notches)]
+        self._b.wheel(p, dy, plan=GesturePlan(plan_path(start, p, self._h, self._rng), gaps_ms=gaps))
 
     def key(self, k: str) -> None:
         self._b.key(k)

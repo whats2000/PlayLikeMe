@@ -5,12 +5,13 @@
 """Action nodes. Clicks land on a positively detected target, never a guess."""
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from playlikeme.engine.humanize import jitter
 from playlikeme.geometry import Point
 from playlikeme.nodes.operands import resolve_operand
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
+from playlikeme.nodes.regions import RegionSpec, resolve_region
 from playlikeme.nodes.registry import register
 
 
@@ -91,3 +92,105 @@ class Counter(Node):
         ctx.values.set(params.name, new)
         return Result(Verdict.TRUE, value=new, confidence=1.0,
                       evidence=[Evidence(self.spec.id, None, None, f"{params.name} = {new:g}")])
+
+
+def _target(ctx, node_id: str, at: str | None, point: Point | None, offset: Point) -> Point | Result:
+    """A confirmed result's position, or a fixed point, plus an offset."""
+    if at is not None:
+        found = ctx.results.get(at[len("result."):])
+        if found is None or found.verdict is not Verdict.TRUE or found.position is None:
+            return Result(Verdict.UNKNOWN, evidence=[
+                Evidence(node_id, None, None, f"{at} is not a confirmed position")])
+        base = found.position
+    else:
+        base = point
+    return Point(base.x + offset.x, base.y + offset.y)
+
+
+class WheelParams(BaseModel):
+    at: str | None = Field(None, pattern=r"^result\.")
+    point: Point | None = None
+    region: RegionSpec | None = None     # a random point inside it
+    notches: int                         # positive scrolls down
+    burst: list[int] | None = None       # draw the notch count from these
+
+    @model_validator(mode="after")
+    def one_target(self):
+        if sum(x is not None for x in (self.at, self.point, self.region)) != 1:
+            raise ValueError("give exactly one of 'at', 'point' or 'region'")
+        if self.notches == 0:
+            raise ValueError("notches cannot be 0")
+        return self
+
+
+@register
+class Wheel(Node):
+    spec = NodeSpec(id="core.wheel", version="1.0.0", kind=Kind.ACTION,
+                    effects=frozenset({Effect.SEND_INPUT, Effect.INPUT_LOCK}), params=WheelParams)
+
+    def run(self, ctx, params: WheelParams) -> Result:
+        handle = ctx.input
+        if params.region is not None:
+            r = resolve_region(params.region, ctx, self.spec.id)
+            if isinstance(r, Result):
+                return r
+            p = Point(r.x + ctx.rng.randrange(r.w), r.y + ctx.rng.randrange(r.h))
+        else:
+            p = _target(ctx, self.spec.id, params.at, params.point, Point(0, 0))
+            if isinstance(p, Result):
+                return p
+        count = abs(ctx.rng.choice(params.burst)) if params.burst else abs(params.notches)
+        dy = 120 * count * (1 if params.notches > 0 else -1)
+        handle.wheel(p, dy)
+        return Result(Verdict.TRUE, value=dy, confidence=1.0, position=p,
+                      evidence=[Evidence(self.spec.id, None, None, f"wheel {dy:+d} at {p.x},{p.y}")])
+
+
+class Endpoint(BaseModel):
+    at: str | None = Field(None, pattern=r"^result\.")
+    point: Point | None = None
+    offset: Point = Point(0, 0)
+
+    @model_validator(mode="after")
+    def one_target(self):
+        if (self.at is None) == (self.point is None):
+            raise ValueError("give exactly one of 'at' or 'point'")
+        return self
+
+
+class DragParams(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    from_: Endpoint = Field(alias="from")
+    to: Endpoint
+
+
+@register
+class Drag(Node):
+    spec = NodeSpec(id="core.drag", version="1.0.0", kind=Kind.ACTION,
+                    effects=frozenset({Effect.SEND_INPUT, Effect.INPUT_LOCK}), params=DragParams)
+
+    def run(self, ctx, params: DragParams) -> Result:
+        handle = ctx.input
+        a = _target(ctx, self.spec.id, params.from_.at, params.from_.point, params.from_.offset)
+        b = _target(ctx, self.spec.id, params.to.at, params.to.point, params.to.offset)
+        for end in (a, b):
+            if isinstance(end, Result):
+                return end
+        handle.drag(a, b)
+        return Result(Verdict.TRUE, confidence=1.0, position=b,
+                      evidence=[Evidence(self.spec.id, None, None, f"drag {a.x},{a.y} -> {b.x},{b.y}")])
+
+
+class KeyParams(BaseModel):
+    key: str = Field(min_length=1)
+
+
+@register
+class Key(Node):
+    spec = NodeSpec(id="core.key", version="1.0.0", kind=Kind.ACTION,
+                    effects=frozenset({Effect.SEND_INPUT, Effect.INPUT_LOCK}), params=KeyParams)
+
+    def run(self, ctx, params: KeyParams) -> Result:
+        ctx.input.key(params.key)
+        return Result(Verdict.TRUE, confidence=1.0,
+                      evidence=[Evidence(self.spec.id, None, None, f"key {params.key}")])

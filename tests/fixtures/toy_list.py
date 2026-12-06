@@ -273,12 +273,12 @@ class ListBackend:
     def attach(self, target): pass
     def detach(self): pass
     def health(self): return Health(True, True, True)
-    def drag(self, a, b): self.inputs.append(("drag", (a, b)))
+    def drag(self, a, b, plan=None): self.inputs.append(("drag", (a, b)))
     def key(self, k): self.inputs.append(("key", (k,)))
 
-    def wheel(self, p, dy):
+    def wheel(self, p, dy, plan=None):
         self.inputs.append(("wheel", (p, dy)))
-        self.world.wheel(1 if dy > 0 else -1)
+        self.world.wheel(round(dy / 120))
 
     def capture(self) -> Frame:
         self.clock.advance(self.interval_ms)

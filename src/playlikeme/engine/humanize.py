@@ -27,6 +27,7 @@ class GesturePlan:
     path: list = field(default_factory=list)   # [(Point, ms from the start)]
     dwell_ms: int = 0
     hold_ms: int = 0
+    gaps_ms: list = field(default_factory=list)   # between wheel notches
 
 
 def _uniform(rng, lo_hi) -> int:

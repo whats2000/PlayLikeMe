@@ -44,11 +44,13 @@ class ReplayBackend:
         self.inputs.append(("click", (p, button)))
         self.plans.append(plan)
 
-    def drag(self, a: Point, b: Point) -> None:
+    def drag(self, a: Point, b: Point, plan=None) -> None:
         self.inputs.append(("drag", (a, b)))
+        self.plans.append(plan)
 
-    def wheel(self, p: Point, dy: int) -> None:
+    def wheel(self, p: Point, dy: int, plan=None) -> None:
         self.inputs.append(("wheel", (p, dy)))
+        self.plans.append(plan)
 
     def key(self, k: str) -> None:
         self.inputs.append(("key", (k,)))

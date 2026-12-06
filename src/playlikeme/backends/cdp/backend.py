@@ -184,9 +184,16 @@ class CdpBackend:
             lambda t: self._mouse("mouseReleased", p, timeout_s=t, button=button, buttons=0,
                                   clickCount=1))
 
-    def drag(self, a: Point, b: Point) -> None:
+    def drag(self, a: Point, b: Point, plan=None) -> None:
         def path():
             self._mouse("mousePressed", a, button="left", buttons=1, clickCount=1)
+            if plan is not None:
+                elapsed = 0
+                for point, at_ms in plan.path:
+                    self._sleep(max(0, at_ms - elapsed) / 1000)
+                    elapsed = at_ms
+                    self._mouse("mouseMoved", point, button="left", buttons=1)
+                return
             for i in range(1, _DRAG_STEPS + 1):
                 f = i / _DRAG_STEPS
                 self._mouse("mouseMoved", Point(round(a.x + (b.x - a.x) * f),
@@ -195,8 +202,20 @@ class CdpBackend:
         self._release_after(path, lambda t: self._mouse("mouseReleased", b, timeout_s=t,
                                                         button="left", buttons=0, clickCount=1))
 
-    def wheel(self, p: Point, dy: int) -> None:
-        self._mouse("mouseWheel", p, deltaX=0, deltaY=dy)
+    def wheel(self, p: Point, dy: int, plan=None) -> None:
+        if plan is None:
+            self._mouse("mouseWheel", p, deltaX=0, deltaY=dy)
+            return
+        elapsed = 0
+        for point, at_ms in plan.path:
+            self._sleep(max(0, at_ms - elapsed) / 1000)
+            elapsed = at_ms
+            self._mouse("mouseMoved", point)
+        self.pointer = p
+        step = 120 if dy > 0 else -120
+        for gap in plan.gaps_ms:            # one notch at a time, as a wheel does
+            self._mouse("mouseWheel", p, deltaX=0, deltaY=step)
+            self._sleep(gap / 1000)
 
     def key(self, k: str) -> None:
         self._release_after(

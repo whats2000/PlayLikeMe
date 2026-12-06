@@ -201,8 +201,8 @@ class ToyBackend:
                 elif name == "ok":
                     self.screen = "menu"
 
-    def drag(self, a, b): self.inputs.append(("drag", (a, b)))
-    def wheel(self, p, dy): self.inputs.append(("wheel", (p, dy)))
+    def drag(self, a, b, plan=None): self.inputs.append(("drag", (a, b)))
+    def wheel(self, p, dy, plan=None): self.inputs.append(("wheel", (p, dy)))
     def key(self, k): self.inputs.append(("key", (k,)))
 
 
