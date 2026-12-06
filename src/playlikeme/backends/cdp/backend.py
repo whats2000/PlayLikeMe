@@ -131,12 +131,12 @@ class CdpBackend:
             lambda: self._call("Input.dispatchKeyEvent", type="keyUp", key=k))
 
     def _release_after(self, press, release) -> None:
-        """Run press, then always release, even if press failed partway.
-        The first error is the one raised."""
+        """Run press, then always release, even if press failed partway or the
+        user pressed Ctrl+C. The first error is the one raised."""
         error = None
         try:
             press()
-        except BackendError as e:
+        except BaseException as e:  # noqa: BLE001 - released below, then re-raised
             error = e
         try:
             release()

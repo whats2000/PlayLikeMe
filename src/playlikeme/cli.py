@@ -24,6 +24,19 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("--incidents", type=Path, default=None)
     replay.add_argument("--max-steps", type=int, default=None,
                         help="default: one step per frame")
+
+    chrome = sub.add_parser("chrome", help="start the debug Chrome that 'run' attaches to")
+    chrome.add_argument("url", nargs="?", default=None)
+    chrome.add_argument("--port", type=int, default=9333)
+    chrome.add_argument("--profile", type=Path, default=None)
+
+    run = sub.add_parser("run", help="run a scenario on a tab of the debug Chrome")
+    run.add_argument("scenario", type=Path)
+    run.add_argument("--target", required=True, help="text in the tab's URL or title")
+    run.add_argument("--mode", choices=["observe", "safe", "live"], default="observe")
+    run.add_argument("--port", type=int, default=9333)
+    run.add_argument("--incidents", type=Path, default=None)
+    run.add_argument("--max-steps", type=int, default=None, help="default: until a pause or Ctrl+C")
     return parser
 
 
@@ -37,6 +50,10 @@ def main(argv: list[str] | None = None) -> int:
         return _check(args)
     if args.command == "replay":
         return _replay(args)
+    if args.command == "chrome":
+        return _chrome(args)
+    if args.command == "run":
+        return _run(args)
     parser.print_help()
     return 0
 
@@ -71,10 +88,70 @@ def _replay(args) -> int:
     backend = ReplayBackend([read_image(f) for f in files], clock)
     runner = Runner(loaded, backend, clock, mode=Mode(args.mode), incidents_dir=args.incidents)
     for r in runner.run(args.max_steps or len(files)):
-        refused = ",".join(f"{e}:{why}" for e, why in r.refused) or "-"
-        print(f"{r.seq} {r.state or '-'} fired={','.join(r.fired) or '-'} "
-              f"refused={refused} {r.status}")
-        if r.pause:
-            print(f"paused: {r.pause.reason}" + (f" (incident: {r.incident})" if r.incident else ""))
+        if _print_report(r):
             return 2
+    return 0
+
+
+def _print_report(r) -> bool:
+    """Print one step; True if the run paused."""
+    refused = ",".join(f"{e}:{why}" for e, why in r.refused) or "-"
+    print(f"{r.seq} {r.state or '-'} fired={','.join(r.fired) or '-'} "
+          f"refused={refused} {r.status}", flush=True)
+    if r.pause:
+        print(f"paused: {r.pause.reason}" + (f" (incident: {r.incident})" if r.incident else ""))
+    return r.pause is not None
+
+
+def _chrome(args) -> int:
+    from playlikeme.backends.cdp import chrome
+    from playlikeme.backends.cdp.transport import CdpError
+    try:
+        chrome.list_targets(args.port)
+        print(f"the debug Chrome is already running on port {args.port}")
+        return 0
+    except CdpError:
+        pass
+    profile = args.profile or chrome.default_profile()
+    try:
+        chrome.launch_chrome(args.url, port=args.port, profile=profile)
+    except CdpError as e:
+        print(f"error: {e}")
+        return 1
+    print(f"debug Chrome started on port {args.port}, profile {profile}")
+    return 0
+
+
+def _run(args) -> int:
+    from playlikeme.backends.base import BackendError
+    from playlikeme.backends.cdp.backend import CdpBackend
+    from playlikeme.clock import SystemClock
+    from playlikeme.engine.runner import Mode, Runner
+    from playlikeme.scenario.load import ScenarioError, load_scenario
+    try:
+        loaded = load_scenario(args.scenario)
+    except ScenarioError as e:
+        print(f"error: {e}")
+        return 1
+    clock = SystemClock()
+    backend = CdpBackend(clock, port=args.port)
+    try:
+        backend.attach(args.target)
+    except BackendError as e:
+        print(f"error: {e}")
+        return 1
+    if args.mode == "live":
+        print(f"live mode sends input to {backend.title}")
+    runner = Runner(loaded, backend, clock, mode=Mode(args.mode), incidents_dir=args.incidents)
+    steps = 0
+    try:
+        while args.max_steps is None or steps < args.max_steps:
+            steps += 1
+            if _print_report(runner.step()):
+                return 2
+    except KeyboardInterrupt:
+        print("stopped")
+        return 130
+    finally:
+        backend.detach()
     return 0

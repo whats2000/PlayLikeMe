@@ -52,3 +52,38 @@ def test_replay_pause_exit_code(toy_path, tmp_path, capsys):
     assert code == 2
     assert "paused" in out.splitlines()[-1]
     assert any(incidents.iterdir())
+
+
+def test_run_requires_target(toy_path, capsys):
+    assert main(["run", str(toy_path)]) == 2
+    assert "--target" in capsys.readouterr().err
+
+
+def test_run_default_mode_is_observe():
+    from playlikeme.cli import build_parser
+    assert build_parser().parse_args(["run", "x.yaml", "--target", "y"]).mode == "observe"
+
+
+def test_run_reports_missing_chrome(toy_path, capsys):
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    assert main(["run", str(toy_path), "--target", "x", "--port", str(port)]) == 1
+    assert "playlikeme chrome" in capsys.readouterr().out
+
+
+def test_chrome_command_when_already_running(capsys, monkeypatch):
+    monkeypatch.setattr("playlikeme.backends.cdp.chrome.list_targets", lambda port: [])
+    assert main(["chrome", "--port", "9999"]) == 0
+    assert "already running on port 9999" in capsys.readouterr().out
+
+
+@pytest.mark.chrome
+def test_run_against_toy_page(toy_page, capsys):
+    backend, loaded, _, port = toy_page
+    path = loaded.root / "toy.yaml"
+    code = main(["run", str(path), "--target", backend.toy_token, "--port", str(port), "--max-steps", "2"])
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert code == 0, lines
+    assert [line.split()[1] for line in lines] == ["menu", "menu"]

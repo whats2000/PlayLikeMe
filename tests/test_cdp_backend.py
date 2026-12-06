@@ -178,3 +178,18 @@ def test_runner_pauses_when_chrome_goes_away(backend, tmp_path):
     report = runner.step()
     assert report.pause.kind is IncidentKind.CAPTURE_STALLED
     assert "Runtime.evaluate" in report.pause.reason
+
+
+def test_click_releases_on_keyboard_interrupt(backend):
+    b = backend()
+    original = b.fake.call
+
+    def interrupt(method, **params):
+        if params.get("type") == "mousePressed":
+            original(method, **params)
+            raise KeyboardInterrupt
+        return original(method, **params)
+    b.fake.call = interrupt
+    with pytest.raises(KeyboardInterrupt):
+        b.click(Point(10, 10))
+    assert [k for k, _, _ in b.fake.mouse()][-1] == "mouseReleased"
