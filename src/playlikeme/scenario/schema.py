@@ -48,6 +48,7 @@ class Humanize(_Strict):
 class Settings(_Strict):
     humanize: Humanize = Humanize()
     resume_after_idle_ms: int = Field(60000, ge=0)   # the user's own setting
+    max_recovery_attempts: int = Field(3, ge=0)      # on_unknown events per unknown spell
 
 
 class Event(_Strict):
@@ -101,5 +102,6 @@ class Scenario(_Strict):
     flags: list[FlagDecl] = []
     states: dict[str, State] = Field(min_length=1)
     global_events: list[Event] = []
+    on_unknown: list[Event] = []   # reversible recovery tried on screens no state matches
     limits: Limits = Limits()
     settings: Settings = Settings()

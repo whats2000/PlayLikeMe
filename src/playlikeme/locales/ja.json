@@ -115,6 +115,7 @@
   "pause.safe_mode_refused": "セーフモードでは取り消せない {event} を実行しません。実行するにはライブモードに切り替えてください。",
   "pause.stuck": "{event} を {count} 回続けて実行しましたが、画面が変わりませんでした。",
   "pause.transition_timeout": "{event} の後 {seconds} 秒待ちましたが、{state} が表示されませんでした。",
+  "pause.unknown_after_recovery": "このシナリオが知らない画面が表示され、{count} 回復旧を試みましたが既知の画面に戻りませんでした。",
   "pause.unknown_state": "このシナリオが知らない画面がゲームに表示されました。",
   "pause.user_active": "パソコンを使用中です。{seconds} 秒間操作がなければシナリオを再開します。",
   "pause.viewport_mismatch": "ゲーム画面は {w}x{h} ですが、シナリオは {vw}x{vh} で作成されています。"

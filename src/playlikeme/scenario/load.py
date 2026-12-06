@@ -105,6 +105,12 @@ class _Checker:
                 self.event(f"states.{name}.events[{j}]", event, seen, perceived)
         for j, event in enumerate(self.s.global_events):
             self.event(f"global_events[{j}]", event, seen)
+        for j, event in enumerate(self.s.on_unknown):
+            where = f"on_unknown[{j}]"
+            self.event(where, event, seen)
+            for i, ref in enumerate(event.actions):
+                if ref.irreversible or Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects:
+                    raise ScenarioError(f"{where}.actions[{i}]: recovery actions must be reversible")
         return self.params
 
     def event(self, where: str, event: Event, seen: set[str], base: dict[str, str] | None = None) -> None:

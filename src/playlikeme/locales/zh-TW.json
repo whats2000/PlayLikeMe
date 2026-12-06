@@ -115,6 +115,7 @@
   "pause.safe_mode_refused": "安全模式不會執行無法復原的 {event}。要讓它執行，請切換到正式模式。",
   "pause.stuck": "{event} 連續執行了 {count} 次，畫面都沒有變化。",
   "pause.transition_timeout": "執行 {event} 後等了 {seconds} 秒，{state} 沒有出現。",
+  "pause.unknown_after_recovery": "遊戲顯示了這個腳本不認得的畫面，嘗試復原 {count} 次後仍未回到認得的畫面。",
   "pause.unknown_state": "遊戲顯示了這個腳本不認得的畫面。",
   "pause.user_active": "你正在使用電腦；腳本會等到你閒置 {seconds} 秒後再繼續。",
   "pause.viewport_mismatch": "遊戲畫面是 {w}x{h}，但腳本是在 {vw}x{vh} 下製作的。"

@@ -146,12 +146,13 @@ class ToyBackend:
 
     def __init__(self, clock, start: str = "menu", row_values=(12, 73, 40), popup_at_seq=None,
                  freeze_after=None, dead=(), size=None, flip_row1=None, interval_ms=100,
-                 no_marker_at=None):
+                 no_marker_at=None, popup_returns_to=None, sticky_popup=False):
         self.clock, self.screen, self.row_values = clock, start, tuple(row_values)
         self.popup_at_seq, self.freeze_after = popup_at_seq, freeze_after
         self.dead, self.size, self.flip_row1 = set(dead), size, flip_row1
         self.interval_ms = interval_ms
         self.no_marker_at = no_marker_at
+        self.popup_returns_to, self.sticky_popup = popup_returns_to, sticky_popup
         self.popup = False
         self.seq = -1
         self.captures = 0
@@ -188,8 +189,10 @@ class ToyBackend:
     def click(self, p: Point, button: str = "left", plan=None) -> None:
         self.inputs.append(("click", (p, button)))
         if self.popup:
-            if CLOSE.contains(p):
+            if CLOSE.contains(p) and not self.sticky_popup:
                 self.popup = False
+                if self.popup_returns_to:
+                    self.screen = self.popup_returns_to
             return
         for name, r in BUTTONS.get(self.screen, {}).items():
             if r.contains(p) and name not in self.dead:

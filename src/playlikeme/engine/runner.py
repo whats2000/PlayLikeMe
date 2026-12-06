@@ -81,6 +81,7 @@ class Runner:
         self._safe_refused: tuple[str, int] | None = None  # event, consecutive refusals
         self._step_frame: Frame | None = None
         self._hold_until = 0          # no input before this time (an event's delay_after_ms)
+        self._recoveries = 0          # on_unknown events run during this unknown spell
         self.activity = activity or NoActivity()
         self._warned_no_activity = False
         self._control = threading.Lock()
@@ -190,6 +191,7 @@ class Runner:
         if state is not None:
             self.state = state
             self._unknown_since = None
+            self._recoveries = 0
 
         if self.status is RunStatus.EXPECTING:
             target, since, timeout, event_id = self._expect
@@ -209,7 +211,13 @@ class Runner:
                 self._unknown_since = now
             self.trace.add(now, frame.seq, None, "unknown", why=key)
             if now - self._unknown_since >= self.scenario.limits.unknown_grace_ms:
+                if self._recoveries:
+                    key, args = "pause.unknown_after_recovery", {"count": self._recoveries}
                 return self._pause(report, IncidentKind.UNKNOWN_STATE, key, **args)
+            if self.scenario.on_unknown and                     self._recoveries < self.scenario.settings.max_recovery_attempts:
+                if self._run_events(self.scenario.on_unknown, frame, report, interrupt=True):
+                    self._recoveries += 1
+                report.status = self.status
             return report
 
         self.processor.state = state
