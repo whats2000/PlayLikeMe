@@ -123,3 +123,40 @@ def toy_page(chrome, tmp_path):
     stop()
 
 
+
+
+class NodeRunner:
+    """Runs core nodes on one frame, the way the processor would, for tests."""
+
+    def __init__(self, templates_dir, image):
+        self.templates = TemplateStore(templates_dir)
+        self.image = image
+        self.previous = None
+
+    def run(self, node_id, results=None, item=None, **params):
+        from playlikeme.nodes.registry import resolve as _resolve
+        cls = _resolve(node_id, 1)
+        ctx = NodeContext(cls.spec, Frame(self.image, 0, 0), self.templates, DictValues(),
+                          results if results is not None else {}, rng=random.Random(0))
+        ctx.item = item
+        return cls().run(ctx, cls.spec.params(**params))
+
+
+@pytest.fixture
+def list_world(tmp_path):
+    from fixtures.toy_list import ListWorld, sample_rows, write_list_templates
+    write_list_templates(tmp_path)
+    world = ListWorld(sample_rows())
+    runner = NodeRunner(tmp_path, world.render())
+    runner.world = world
+    runner.dir = tmp_path
+    return runner
+
+
+@pytest.fixture
+def card_world(tmp_path):
+    from fixtures.toy_list import render_cards, sample_cards, write_card_templates
+    write_card_templates(tmp_path)
+    runner = NodeRunner(tmp_path, render_cards(sample_cards()))
+    runner.dir = tmp_path
+    return runner
