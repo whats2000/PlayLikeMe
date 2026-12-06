@@ -53,9 +53,7 @@ class CdpBackend:
         self.seq = -1
         self._sleep = sleep
         self.pointer: Point | None = None   # where this backend last put the pointer
-        self._chrome: tuple[int, int] | None = None    # window frame in DIP, measured before a lock
-        self._window_id = None
-        self.window_note = ""                          # why the window could not be sized, if so
+        self.window_note = ""                          # why the window could not show the whole game
 
     # -- connection ---------------------------------------------------------
 
@@ -171,41 +169,45 @@ class CdpBackend:
         reconnect; detach lifts it."""
         density = scale or self._read_probe()[3]
         css_w, css_h = round(width / density), round(height / density)
-        chrome = self._window_chrome()
+        if "Emulation.setDeviceMetricsOverride" in self._session:
+            self._session.pop("Emulation.setDeviceMetricsOverride")
+            self._call("Emulation.clearDeviceMetricsOverride")   # measure the real window, unlocked
+        self._show_whole_view(css_w, css_h)
         self.call("Emulation.setDeviceMetricsOverride", width=css_w, height=css_h,
                   deviceScaleFactor=density, mobile=False)
-        self._show_whole_view(css_w, css_h, chrome)
         return self.page_px() == (width, height)
 
-    def _window_chrome(self) -> tuple[int, int] | None:
-        """The window's frame (window size minus page size, in DIP), measured
-        before the lock, since a locked page reports the locked size."""
-        if self._chrome is not None:
-            return self._chrome
+    def _geometry(self) -> tuple[float, float, float, float]:
+        """innerWidth, innerHeight, outerWidth, outerHeight (CSS px / DIP), unlocked."""
+        r = self._call("Runtime.evaluate", expression="[innerWidth, innerHeight, outerWidth, outerHeight]",
+                       returnByValue=True, contextId=self._world())
+        iw, ih, ow, oh = r["result"]["value"]
+        return float(iw), float(ih), float(ow), float(oh)
+
+    def _show_whole_view(self, css_w: int, css_h: int) -> None:
+        """Best effort, before locking: size the window so its page area holds the
+        whole view and the player sees the whole game. The frame (window minus
+        page) is measured each time, and checked again after sizing, because bars
+        can come and go. The window may extend past the screen; failing here
+        never fails the lock."""
+        self.window_note = ""
         try:
             got = self._call("Browser.getWindowForTarget")
+            window_id = got["windowId"]
             if got["bounds"].get("windowState", "normal") != "normal":
-                self._call("Browser.setWindowBounds", windowId=got["windowId"],
-                           bounds={"windowState": "normal"})
+                self._call("Browser.setWindowBounds", windowId=window_id, bounds={"windowState": "normal"})
                 self._sleep(0.5)
-                got = self._call("Browser.getWindowForTarget")
-            _, css_w, css_h, _ = self._read_probe()
-            self._window_id = got["windowId"]
-            self._chrome = (round(got["bounds"]["width"] - css_w), round(got["bounds"]["height"] - css_h))
-        except (BackendError, KeyError, TypeError):
-            self.window_note = "the window size could not be read"
-        return self._chrome
-
-    def _show_whole_view(self, css_w: int, css_h: int, chrome) -> None:
-        """Best effort: size the window so the player sees the whole locked view.
-        The window may extend past the screen. Failing here does not fail the lock."""
-        if chrome is None:
-            return
-        try:
-            self._call("Browser.setWindowBounds", windowId=self._window_id,
-                       bounds={"width": css_w + chrome[0], "height": css_h + chrome[1]})
-            self._sleep(0.3)
-        except BackendError:
+            for _ in range(3):
+                iw, ih, ow, oh = self._geometry()
+                if iw >= css_w and ih >= css_h and iw - css_w < 2 and ih - css_h < 2:
+                    return
+                self._call("Browser.setWindowBounds", windowId=window_id, bounds={
+                    "width": round(css_w + ow - iw), "height": round(css_h + oh - ih)})
+                self._sleep(0.3)
+            iw, ih, _, _ = self._geometry()
+            if iw < css_w or ih < css_h:
+                self.window_note = f"the window shows {iw:g}x{ih:g} of the {css_w}x{css_h} game view"
+        except (BackendError, KeyError, TypeError, ValueError):
             self.window_note = "the window could not be resized to show the whole game"
 
     def health(self) -> Health:

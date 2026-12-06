@@ -38,6 +38,9 @@ class ViewTransport:
         if method == "Page.createIsolatedWorld":
             return {"executionContextId": 7}
         if method == "Runtime.evaluate":
+            if "outerWidth" in params["expression"]:          # the window geometry, never locked
+                return {"result": {"value": [self.css[0], self.css[1], self.window["width"],
+                                             self.window["height"]]}}
             w, h, d = self.view()
             return {"result": {"value": ["visible", w, h, d]}}
         if method.startswith("Browser.") and self.browser_fails:
@@ -169,3 +172,30 @@ def test_maximised_window_is_restored_before_sizing():
 def test_window_sizing_failure_does_not_fail_the_lock():
     t = ViewTransport(browser_fails=True)
     assert backend_with(t).fix_view(655, 879, 1.25) is True
+
+
+def test_frame_is_measured_unlocked_every_time():
+    """A stale frame measurement once sized the window 209 DIP too short."""
+    t = ViewTransport()
+    b = backend_with(t)
+    b.fix_view(655, 879, 1.25)
+    t.frame = (14, 128)                       # an info bar went away
+    t.css = (t.window["width"] - 14, t.window["height"] - 128)
+    b.fix_view(655, 879, 1.25)
+    assert t.window["height"] == 703 + 128 and t.locked == (524, 703, 1.25)
+
+
+def test_window_corrected_when_the_frame_changes_while_sizing():
+    t = ViewTransport()
+    b = backend_with(t)
+    original = t.call
+
+    def grow_frame(method, timeout_s=None, **params):
+        out = original(method, timeout_s=timeout_s, **params)
+        if method == "Browser.setWindowBounds" and "width" in params["bounds"] and t.frame == (16, 139):
+            t.frame = (16, 180)                   # an info bar appeared as the window grew
+            t.css = (t.window["width"] - 16, t.window["height"] - 180)
+        return out
+    t.call = grow_frame
+    b.fix_view(655, 879, 1.25)
+    assert t.window["height"] == 703 + 180
