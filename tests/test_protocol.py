@@ -73,14 +73,12 @@ def test_register_rejects_duplicate_major():
         register(make_node_class("local.dup", version="1.2.0"))
 
 
-@pytest.mark.xfail(strict=True, reason="core.match arrives in Task 4")
 def test_resolve_by_major():
     assert resolve("core.match", 1).spec.version.startswith("1.")
     with pytest.raises(UnknownNode, match=r"unknown node core.match \(major 9\)"):
         resolve("core.match", 9)
 
 
-@pytest.mark.xfail(strict=True, reason="core nodes arrive in Task 4")
 def test_every_core_node_labelled_in_all_languages():
     nodes = [c for c in all_nodes() if c.spec.id.startswith("core.")]
     assert nodes

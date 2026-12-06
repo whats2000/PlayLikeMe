@@ -1,1 +1,10 @@
-{}
+{
+  "node.core.match.param.absent_below": "この値未満で非表示とみなす",
+  "node.core.match.param.expect": "期待",
+  "node.core.match.param.lookalikes": "類似画像",
+  "node.core.match.param.min_margin": "類似画像との差",
+  "node.core.match.param.region": "検索範囲",
+  "node.core.match.param.template": "画像",
+  "node.core.match.param.threshold": "一致のしきい値",
+  "node.core.match.title": "画像が表示されている"
+}

@@ -1,1 +1,10 @@
-{}
+{
+  "node.core.match.param.absent_below": "低於此值視為不存在",
+  "node.core.match.param.expect": "預期",
+  "node.core.match.param.lookalikes": "相似圖",
+  "node.core.match.param.min_margin": "與相似圖的差距",
+  "node.core.match.param.region": "搜尋範圍",
+  "node.core.match.param.template": "圖片",
+  "node.core.match.param.threshold": "比對門檻",
+  "node.core.match.title": "圖片出現"
+}

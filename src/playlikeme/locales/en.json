@@ -1,1 +1,10 @@
-{}
+{
+  "node.core.match.param.absent_below": "Absent below",
+  "node.core.match.param.expect": "Expect",
+  "node.core.match.param.lookalikes": "Look-alikes",
+  "node.core.match.param.min_margin": "Margin over look-alikes",
+  "node.core.match.param.region": "Search area",
+  "node.core.match.param.template": "Image",
+  "node.core.match.param.threshold": "Match bar",
+  "node.core.match.title": "Image visible"
+}

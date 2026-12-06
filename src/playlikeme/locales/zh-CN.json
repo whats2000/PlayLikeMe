@@ -1,1 +1,10 @@
-{}
+{
+  "node.core.match.param.absent_below": "低于此值视为不存在",
+  "node.core.match.param.expect": "预期",
+  "node.core.match.param.lookalikes": "相似图",
+  "node.core.match.param.min_margin": "与相似图的差距",
+  "node.core.match.param.region": "搜索范围",
+  "node.core.match.param.template": "图片",
+  "node.core.match.param.threshold": "匹配阈值",
+  "node.core.match.title": "图片出现"
+}
