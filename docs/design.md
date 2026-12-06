@@ -64,7 +64,10 @@ Consequences that run through the rest of this document:
 4. Run. The Observe and Safe stages of Importing happen here the first time,
    each a single click.
 
-Nothing else is needed: no Python, no agent, no account.
+The first time, the app opens the game in PlayLikeMe's own browser window,
+and the player signs in to the game there once (see Signing in).
+
+Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 
 ### Author setup
 
@@ -263,6 +266,56 @@ Defined by what they may touch (lesson 16):
 - **Observe**: perception only, no input. Safe while the user plays.
 - **Safe**: input allowed, irreversible actions refused.
 - **Live**: everything.
+
+## On the player's machine
+
+### A fixed view of the game
+
+A scenario recognises the game by its pixels, so it runs against the view it
+was built on. A recording stores that view (the page size in CSS pixels and
+the pixel density), and recording the same game always uses the same window
+size. When a scenario runs, the browser backend sets the tab to that view
+(`Emulation.setDeviceMetricsOverride`), so the game lays itself out and draws
+the same way on every machine, whatever its window size or display scaling.
+
+Resizing the game window or zooming the page while a scenario runs is the
+user's to avoid, and the README says so plainly. The engine still checks
+every frame against the view and pauses with a plain reason when they
+differ; it never clicks on coordinates computed for another size.
+
+### Small rendering differences
+
+Graphics cards, drivers and browser versions draw a few pixels differently.
+Thresholds keep a margin for this, and a newly imported scenario first runs
+in Observe mode. When a screen is still not recognised, the scenario stops
+on that frame and the player fixes it in the editor: draw the box again on
+this machine's frame, test it, and save it as a new variant beside the old
+one. This is why hand editing has to be as easy as in Klick'r.
+
+### The user comes first
+
+Whenever the user moves the real mouse or types, the running scenario yields
+at once: it finishes no new gesture and pauses at a safe point, and the panel
+says why. It resumes after the user has been idle for one minute (a setting),
+re-identifying the screen first, as after any preemption. Idleness is read
+from the operating system's last-input time, which the browser backend's
+own input does not touch, so the scenario never mistakes itself for the
+user.
+
+### Humanised input is configurable
+
+How input is humanised (how far a click may land from the centre of its
+target, the delays between steps and gestures, the path the pointer takes)
+is a set of parameters with defaults, in the scenario's settings and on the
+action nodes. Authors and their agents tune them per scenario; nothing about
+it is fixed in code.
+
+### Signing in
+
+The debug browser uses PlayLikeMe's own profile, so the first time it starts
+the player signs in to the game in that window. The profile keeps the
+session from then on. PlayLikeMe never copies or reads the player's everyday
+browser profile.
 
 ## App surfaces
 
@@ -568,6 +621,10 @@ the form of a node. An author's options, in order:
    no composition of existing nodes expresses. This is a normal, welcome
    step. A well-designed local node is how the library grows: it can be
    proposed as a core node and accepted into the platform.
+
+The bar for the node library is that a complex, real scenario can be built
+entirely this way: every feature it needs comes from general-purpose nodes
+and their composition, and none from a node written for that one game.
 
 What is ruled out is code that bypasses nodes: a node that re-implements
 anchoring, cropping, thresholds or evidence saving instead of using the
