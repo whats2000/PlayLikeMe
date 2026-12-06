@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from playlikeme.engine.humanize import jitter
 from playlikeme.geometry import Point
 from playlikeme.nodes.operands import resolve_operand
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
@@ -20,7 +21,7 @@ class ClickParams(BaseModel):
     at: str | None = Field(None, pattern=r"^result\.")
     point: Point | None = None
     offset: Point = Point(0, 0)
-    jitter_px: int = Field(3, ge=0, le=50)
+    jitter_px: int | None = Field(None, ge=0, le=50)   # None: the scenario's humanise setting
     button: Literal["left", "right", "middle"] = "left"
 
     @field_validator("offset")
@@ -53,9 +54,10 @@ class Click(Node):
             box = next((e.region for e in target.evidence if e.region is not None), None)
         else:
             base, box = params.point, None
-        j = params.jitter_px
-        p = Point(base.x + params.offset.x + ctx.rng.randint(-j, j),
-                  base.y + params.offset.y + ctx.rng.randint(-j, j))
+        h = getattr(ctx, "humanize", None)
+        j = params.jitter_px if params.jitter_px is not None else (h.jitter_px if h else 3)
+        jx, jy = jitter(j, h, ctx.rng)
+        p = Point(base.x + params.offset.x + jx, base.y + params.offset.y + jy)
         if box is not None and params.offset == Point(0, 0):
             # Keep the spread on the detected target, however small it is.
             p = Point(min(max(p.x, box.x), box.x + box.w - 1),

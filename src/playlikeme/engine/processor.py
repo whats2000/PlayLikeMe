@@ -77,7 +77,8 @@ class EventProcessor:
                           backend=backend, rng=self.rng,
                           viewport=tuple(self.loaded.scenario.viewport),
                           memory=self._memory.setdefault(id(ref), {}),
-                          item=item, run_child=run_child, previous_frame=self.previous_frame)
+                          item=item, run_child=run_child, previous_frame=self.previous_frame,
+                          humanize=self.loaded.scenario.settings.humanize)
         start = perf_counter()
         try:
             result = cls().run(ctx, self.loaded.params_for(ref))

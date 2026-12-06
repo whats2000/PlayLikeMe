@@ -287,7 +287,7 @@ class ListBackend:
                "done": render_done}[self.screen]()
         return Frame(img, self.clock.now_ms(), self.seq)
 
-    def click(self, p, button="left"):
+    def click(self, p, button="left", plan=None):
         self.inputs.append(("click", (p, button)))
         if self.screen == "list":
             if REFRESH.contains(p):

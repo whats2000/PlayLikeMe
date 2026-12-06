@@ -26,6 +26,7 @@ class ReplayBackend:
         self._interval = interval_ms
         self._next = 0
         self.inputs: list[tuple[str, tuple]] = []
+        self.plans: list = []
 
     def attach(self, target: str) -> None:
         pass
@@ -39,8 +40,9 @@ class ReplayBackend:
         self._next += 1
         return Frame(self._frames[seq], self._clock.now_ms(), seq)
 
-    def click(self, p: Point, button: str = "left") -> None:
+    def click(self, p: Point, button: str = "left", plan=None) -> None:
         self.inputs.append(("click", (p, button)))
+        self.plans.append(plan)
 
     def drag(self, a: Point, b: Point) -> None:
         self.inputs.append(("drag", (a, b)))

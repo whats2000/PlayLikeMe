@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from playlikeme.backends.base import BackendError
+from playlikeme.engine.humanize import delay
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.processor import EventProcessor, Firing, NodeError
 from playlikeme.engine.trace import Trace
@@ -72,6 +73,7 @@ class Runner:
         self._repeat: tuple[str, np.ndarray, int] | None = None  # event, frame, count
         self._safe_refused: tuple[str, int] | None = None  # event, consecutive refusals
         self._step_frame: Frame | None = None
+        self._hold_until = 0          # no input before this time (an event's delay_after_ms)
 
     # -- public -------------------------------------------------------------
 
@@ -178,6 +180,8 @@ class Runner:
     def _run_events(self, events: list[Event], frame: Frame, report: StepReport,
                     interrupt: bool, seed: dict | None = None) -> bool:
         """Triggers, then screen events. True if a screen event ran (or would run)."""
+        if self.clock.now_ms() < self._hold_until:
+            return False          # holding input after an event's delay_after_ms
         ran_screen = False
         for kind in ("trigger", "screen"):
             for firing in self.processor.select(events, frame, type=kind, seed=seed):
@@ -213,6 +217,9 @@ class Runner:
             return self._refuse(firing, frame, report, "action failed")
         report.fired.append(firing.event_id)
         self._safe_refused = None
+        hold = delay(firing.event.delay_after_ms, self.scenario.settings.humanize, self.processor.rng)
+        if hold:
+            self._hold_until = self.clock.now_ms() + hold
         self.trace.add(now, frame.seq, self.state, "fire", event=firing.event_id)
         if firing.event.expect:
             e = firing.event.expect

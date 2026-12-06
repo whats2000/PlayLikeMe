@@ -27,6 +27,28 @@ class Expect(_Strict):
     timeout_ms: int = Field(5000, gt=0)
 
 
+class Humanize(_Strict):
+    """How input is humanised. Every value is a setting; none is fixed in code."""
+    jitter_px: int = Field(3, ge=0)                     # click spread around the target
+    jitter_center_bias: float = Field(0.7, gt=0, le=1)  # r = radius * sqrt(U) * bias
+    move_ms: tuple[int, int] = (90, 850)                # clamp of a pointer move's duration
+    move_log_scale: bool = True                         # duration grows with log2(distance + 1)
+    path: Literal["straight", "bow"] = "straight"
+    bow: float = Field(0.035, ge=0, le=0.5)             # bow height as a share of the distance
+    overshoot_chance: float = Field(0.0, ge=0, le=1)
+    overshoot_px: tuple[int, int] = (4, 14)
+    dwell_ms: tuple[int, int] = (60, 550)               # before pressing
+    hold_ms: tuple[int, int] = (95, 135)                # between press and release
+    step_ms: tuple[int, int] = (7, 11)                  # between move events
+    wheel_gap_ms: tuple[int, int] = (22, 50)
+    extra_pause_chance: float = Field(0.07, ge=0, le=1)
+    extra_pause_ms: tuple[int, int] = (250, 900)
+
+
+class Settings(_Strict):
+    humanize: Humanize = Humanize()
+
+
 class Event(_Strict):
     id: str
     type: Literal["trigger", "screen"] = "screen"
@@ -37,6 +59,7 @@ class Event(_Strict):
     cooldown_ms: int = Field(0, ge=0)
     enabled: bool = True
     expect: Expect | None = None
+    delay_after_ms: tuple[int, int] = (0, 0)   # hold further input for a random time in this range
 
 
 class State(_Strict):
@@ -72,3 +95,4 @@ class Scenario(_Strict):
     states: dict[str, State] = Field(min_length=1)
     global_events: list[Event] = []
     limits: Limits = Limits()
+    settings: Settings = Settings()

@@ -80,13 +80,23 @@ class Values(Protocol):
 
 
 class InputHandle:
-    """Gestures only: an action node can send input but not capture or detach."""
+    """Gestures only: an action node can send input but not capture or detach.
+    With humanise settings, each gesture is planned (path, dwell, hold) and the
+    backend carries the plan out."""
 
-    def __init__(self, backend):
+    def __init__(self, backend, humanize=None, rng: random.Random | None = None):
         self._b = backend
+        self._h = humanize
+        self._rng = rng or random.Random(0)
 
     def click(self, p: Point, button: str = "left") -> None:
-        self._b.click(p, button)
+        if self._h is None:
+            self._b.click(p, button)
+            return
+        from playlikeme.engine.humanize import GesturePlan, click_timing, plan_path
+        start = getattr(self._b, "pointer", None) or p
+        dwell, hold = click_timing(self._h, self._rng)
+        self._b.click(p, button, plan=GesturePlan(plan_path(start, p, self._h, self._rng), dwell, hold))
 
     def drag(self, a: Point, b: Point) -> None:
         self._b.drag(a, b)
@@ -118,7 +128,7 @@ class NodeContext:
     def __init__(self, spec: NodeSpec, frame: Frame | None, templates, values: Values,
                  results: dict[str, Result], backend=None, rng: random.Random | None = None,
                  viewport: tuple[int, int] | None = None, memory: dict | None = None,
-                 item=None, run_child=None, previous_frame: Frame | None = None):
+                 item=None, run_child=None, previous_frame: Frame | None = None, humanize=None):
         self.spec = spec
         self._frame = frame
         self.templates = templates
@@ -130,6 +140,7 @@ class NodeContext:
         self.item = item                        # the list item being read, for anchor: item
         self.previous_frame = previous_frame    # the previous step's frame
         self._run_child = run_child
+        self.humanize = humanize                # the scenario's Humanize settings, if any
         self.values = values if spec.kind is Kind.ACTION else _ReadOnlyValues(values, spec.id)
 
     @property
@@ -154,7 +165,7 @@ class NodeContext:
             raise EffectNotDeclared(f"{self.spec.id} does not declare send_input")
         if self._backend is None:
             raise EffectNotDeclared(f"{self.spec.id} may not send input now")
-        return InputHandle(self._backend)
+        return InputHandle(self._backend, self.humanize, self.rng)
 
 
 class Node:

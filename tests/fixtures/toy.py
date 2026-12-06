@@ -185,7 +185,7 @@ class ToyBackend:
         self._last = img
         return Frame(img, self.clock.now_ms(), self.seq)
 
-    def click(self, p: Point, button: str = "left") -> None:
+    def click(self, p: Point, button: str = "left", plan=None) -> None:
         self.inputs.append(("click", (p, button)))
         if self.popup:
             if CLOSE.contains(p):
