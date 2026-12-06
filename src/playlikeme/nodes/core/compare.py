@@ -46,18 +46,28 @@ class Compare(Node):
 
 class VerdictParams(BaseModel):
     result: str = Field(pattern=r"^result\.[a-z][a-z0-9_]*$")
-    verdict: Literal["true", "false"]
+    verdict: Literal["true", "false", "unknown"]
 
 
 @register
 class VerdictIs(Node):
     """Whether an earlier node concluded true or false. An earlier UNKNOWN stays
-    UNKNOWN: "no item qualifies" can be acted on, "could not read" cannot."""
-    spec = NodeSpec(id="core.verdict_is", version="1.0.0", kind=Kind.CONDITION,
+    UNKNOWN: "no item qualifies" can be acted on, "could not read" cannot.
+
+    verdict "unknown" asks the other question: did that node fail to decide?
+    That is an observation in its own right, for safe fallbacks such as leaving
+    a screen whose state could not be confirmed. A result never produced stays
+    unknown."""
+    spec = NodeSpec(id="core.verdict_is", version="1.1.0", kind=Kind.CONDITION,
                     effects=frozenset(), params=VerdictParams)
 
     def run(self, ctx, params: VerdictParams) -> Result:
         found = ctx.results.get(params.result[len("result."):])
+        if params.verdict == "unknown" and found is not None:
+            same = found.verdict is Verdict.UNKNOWN
+            return Result(Verdict.TRUE if same else Verdict.FALSE, value=same, confidence=1.0,
+                          evidence=[Evidence(self.spec.id, None, None,
+                                             f"{params.result} is {found.verdict.value}")])
         if found is None or found.verdict is Verdict.UNKNOWN:
             return Result(Verdict.UNKNOWN, evidence=[
                 Evidence(self.spec.id, None, None, f"{params.result} is unknown")])
