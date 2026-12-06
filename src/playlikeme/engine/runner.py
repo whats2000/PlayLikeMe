@@ -339,7 +339,8 @@ class Runner:
                     why = "precondition changed"
             if settle <= 0 or self.clock.now_ms() - start >= settle:
                 break
-        self._refuse(firing, last, report, "did not settle" if settle > 0 else why)
+        self._refuse(firing, last, report, "did not settle" if settle > 0 else why,
+                     **({"last_cause": why} if settle > 0 else {}))
         return None
 
     def _yield(self, frame: Frame, report: StepReport) -> bool:
@@ -348,10 +349,10 @@ class Runner:
         self.trace.add(self.clock.now_ms(), frame.seq, self.state, "yielded")
         return False
 
-    def _refuse(self, firing: Firing, frame: Frame, report: StepReport, why: str) -> bool:
+    def _refuse(self, firing: Firing, frame: Frame, report: StepReport, why: str, **detail) -> bool:
         report.refused.append((firing.event_id, why))
         self.trace.add(self.clock.now_ms(), frame.seq, self.state, "refuse",
-                       event=firing.event_id, why=why)
+                       event=firing.event_id, why=why, **detail)
         return False
 
     def _check_stuck(self, event_id: str, frame: Frame, report: StepReport) -> None:

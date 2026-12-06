@@ -34,6 +34,18 @@ def test_flicker_never_settles(tmp_path):
     assert backend.chosen_row is None
 
 
+def test_settle_trace_keeps_the_last_cause(tmp_path):
+    doc = toy_doc()
+    for event in doc["states"]["list"]["events"]:
+        event["settle_ms"] = 500
+    clock = FakeClock()
+    runner = Runner(load_scenario(write_toy_scenario(tmp_path, doc)), ToyBackend(clock, row1_from=(3, 30)),
+                    clock, mode=Mode.LIVE)
+    runner.run(3)
+    refuse = [e for e in runner.trace.entries() if e.kind == "refuse"]
+    assert refuse and refuse[-1].detail.get("last_cause") == "precondition changed"
+
+
 def test_zero_settle_is_unchanged(tmp_path):
     reports, backend = run(tmp_path, 0, flip_row1=30)
     assert ("pick_row_1", "precondition changed") in refusals(reports)
