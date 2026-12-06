@@ -272,16 +272,18 @@ Defined by what they may touch (lesson 16):
 ### A fixed view of the game
 
 A scenario recognises the game by its pixels, so it runs against the view it
-was built on. A recording stores that view (the page size in CSS pixels and
-the pixel density), and recording the same game always uses the same window
-size. When a scenario runs, the browser backend sets the tab to that view
-(`Emulation.setDeviceMetricsOverride`), so the game lays itself out and draws
-the same way on every machine, whatever its window size or display scaling.
+was built on. A recording stores the size of the game view (the page in
+device pixels), and recording the same game always uses the same window
+size. Before a scenario runs, the app resizes the game's browser window
+(`Browser.setWindowBounds`) until the page is that size: it restores a
+maximised window first, works out the window size from the page size and the
+pixel density, and corrects once from what it reads back. The game then lays
+itself out and draws as it did when the scenario was built.
 
-Resizing the game window or zooming the page while a scenario runs is the
-user's to avoid, and the README says so plainly. The engine still checks
-every frame against the view and pauses with a plain reason when they
-differ; it never clicks on coordinates computed for another size.
+If the player resizes the window or zooms the page during a run, the run
+pauses and says so; continuing resizes the window back. The README tells
+players to leave the size alone. The engine checks every frame against the
+recorded size and never clicks on coordinates computed for another size.
 
 ### Small rendering differences
 
