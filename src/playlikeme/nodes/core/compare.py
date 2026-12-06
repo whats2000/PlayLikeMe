@@ -91,3 +91,22 @@ class Timer(Node):
             slot.disable()
         return Result(Verdict.TRUE, value=True, confidence=1.0,
                       evidence=[Evidence(self.spec.id, None, None, "time reached")])
+
+
+class FlagIsParams(BaseModel):
+    name: str
+    is_set: bool = True
+
+
+@register
+class FlagIs(Node):
+    """Whether a declared flag is set. Allowed in trigger events."""
+    spec = NodeSpec(id="core.flag_is", version="1.0.0", kind=Kind.CONDITION,
+                    effects=frozenset(), params=FlagIsParams)
+    flag_fields = ("name",)
+
+    def run(self, ctx, params: FlagIsParams) -> Result:
+        value = ctx.values.flag(params.name)
+        ok = value == params.is_set
+        return Result(Verdict.TRUE if ok else Verdict.FALSE, value=value, confidence=1.0,
+                      evidence=[Evidence(self.spec.id, None, None, f"{params.name} is {'set' if value else 'clear'}")])

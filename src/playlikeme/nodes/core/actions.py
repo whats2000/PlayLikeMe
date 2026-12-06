@@ -194,3 +194,21 @@ class Key(Node):
         ctx.input.key(params.key)
         return Result(Verdict.TRUE, confidence=1.0,
                       evidence=[Evidence(self.spec.id, None, None, f"key {params.key}")])
+
+
+class FlagParams(BaseModel):
+    name: str
+    set: bool
+
+
+@register
+class Flag(Node):
+    """Set or clear a declared flag, such as "these values are stale"."""
+    spec = NodeSpec(id="core.flag", version="1.0.0", kind=Kind.ACTION, effects=frozenset(), params=FlagParams)
+    flag_fields = ("name",)
+
+    def run(self, ctx, params: FlagParams) -> Result:
+        ctx.values.set_flag(params.name, params.set)
+        return Result(Verdict.TRUE, value=params.set, confidence=1.0,
+                      evidence=[Evidence(self.spec.id, None, None,
+                                         f"{params.name} {'set' if params.set else 'cleared'}")])

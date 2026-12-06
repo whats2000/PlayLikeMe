@@ -86,6 +86,7 @@ class _Checker:
         self.templates = templates
         self.counters = {c.name for c in scenario.counters}
         self.collections = {c.name for c in scenario.collections}
+        self.flags = {f.name for f in scenario.flags}
         self.item_fields: dict[str, set[str]] = {}   # result name -> fields its items carry
         self.params: dict[int, BaseModel] = {}
 
@@ -213,6 +214,9 @@ class _Checker:
             if source is not None and defined.get(source[len("result."):]) != "core.preprocess":
                 raise ScenarioError(f"{here}: {field} {source} must name a core.preprocess "
                                     f"defined earlier in this list")
+        for field in cls.flag_fields:
+            if getattr(model, field) not in self.flags:
+                raise ScenarioError(f"{here}: flag {getattr(model, field)} is not declared")
         for field in cls.collection_fields:
             name = getattr(model, field)
             if name not in self.collections:

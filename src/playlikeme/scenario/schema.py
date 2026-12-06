@@ -78,6 +78,11 @@ class CollectionDecl(_Strict):
     name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
 
 
+class FlagDecl(_Strict):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    default: bool = False
+
+
 class Limits(_Strict):
     unknown_grace_ms: int = Field(3000, ge=0)
     stuck_repeats: int = Field(5, ge=2)
@@ -93,6 +98,7 @@ class Scenario(_Strict):
     templates: str = "templates"
     counters: list[Counter] = []
     collections: list[CollectionDecl] = []
+    flags: list[FlagDecl] = []
     states: dict[str, State] = Field(min_length=1)
     global_events: list[Event] = []
     limits: Limits = Limits()

@@ -133,6 +133,9 @@ class _ReadOnlyValues:
     def collection(self, name: str) -> tuple:
         return tuple(self._v.collection(name))
 
+    def flag(self, name: str) -> bool:
+        return self._v.flag(name)
+
 
 class NodeContext:
     """What a node may touch during one call: only what its effects allow."""
@@ -189,6 +192,7 @@ class Node:
     glyph_fields: ClassVar[tuple[str, ...]] = ()
     counter_fields: ClassVar[tuple[str, ...]] = ()
     collection_fields: ClassVar[tuple[str, ...]] = ()
+    flag_fields: ClassVar[tuple[str, ...]] = ()
     child_fields: ClassVar[tuple[str, ...]] = ()   # parameters holding child node refs
     item_scope: ClassVar[bool] = False             # children run once per item (anchor: item)
     source_fields: ClassVar[tuple[str, ...]] = ()  # must name a core.preprocess result
