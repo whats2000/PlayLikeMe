@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<!-- PlayLikeMe - the engine tests' toy world as a page, for end-to-end tests -->
+<html><head><meta charset="utf-8"><title>PlayLikeMe toy</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}img{display:block;user-select:none}</style>
+</head><body><img id="screen" draggable="false">
+<script>
+window.toy = {screen: "menu", chosen_row: null, ready: false};
+const img = document.getElementById("screen");
+let cfg = null;
+function show() { img.src = "screens/" + window.toy.screen + ".png"; }
+function inside(r, x, y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+fetch("config.json").then(r => r.json()).then(c => { cfg = c; show(); img.onload = () => window.toy.ready = true; });
+img.addEventListener("pointerdown", e => {
+  const s = window.toy.screen, buttons = (cfg && cfg.buttons[s]) || {};
+  for (const [name, r] of Object.entries(buttons)) {
+    if (!inside(r, e.offsetX, e.offsetY)) continue;
+    if (name === "start") window.toy.screen = "list";
+    else if (name.startsWith("go")) { window.toy.chosen_row = Number(name.slice(2)); window.toy.screen = "result"; }
+    else if (name === "ok") window.toy.screen = "menu";
+    show();
+  }
+});
+</script></body></html>

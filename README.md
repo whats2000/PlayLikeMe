@@ -58,6 +58,9 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 3. Look over the graph, the irreversible actions and the parameters.
 4. Run it. The first run goes through observe-only and safe mode.
 
+> [!WARNING]
+> Keep the game window the size it had when the run started, and leave the page zoom alone. A scenario recognises the game by its pixels, so resizing the window or zooming the page (Ctrl + / Ctrl -) while it runs makes detection fail, and the scenario stops. If a scenario stops on a screen it should know, or says the game view has a different size, check the window size first: put it back to its earlier size and reset the zoom with Ctrl+0, then continue.
+
 ### ✍️ Build a scenario
 
 ```bash

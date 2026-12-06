@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- PlayLikeMe - a canvas page for measuring CDP capture and input -->
+<html><head><meta charset="utf-8"><title>PlayLikeMe CDP measure</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#222}canvas{display:block}</style>
+</head><body><canvas id="c"></canvas>
+<script>
+const c = document.getElementById("c"), g = c.getContext("2d");
+window.frames_drawn = 0; window.events = []; let marks = [];
+function size() { c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio;
+  c.style.width = innerWidth + "px"; c.style.height = innerHeight + "px"; }
+size(); addEventListener("resize", size);
+function draw() {
+  window.frames_drawn++;
+  g.fillStyle = "#1e2a3a"; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = "#fff"; g.font = (40 * devicePixelRatio) + "px monospace";
+  g.fillText("frame " + window.frames_drawn, 20 * devicePixelRatio, 60 * devicePixelRatio);
+  g.fillStyle = "#f60";
+  for (const [x, y] of marks) g.fillRect(x * devicePixelRatio - 3, y * devicePixelRatio - 3, 7, 7);
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+for (const type of ["pointerdown", "pointerup", "pointermove"]) {
+  c.addEventListener(type, e => { if (type !== "pointermove") window.events.push(
+    {type, x: e.clientX, y: e.clientY, buttons: e.buttons, button: e.button});
+    if (type === "pointerdown") marks.push([e.clientX, e.clientY]); });
+}
+c.addEventListener("wheel", e => window.events.push({type: "wheel", x: e.clientX, y: e.clientY, dy: e.deltaY}));
+</script></body></html>
