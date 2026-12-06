@@ -114,6 +114,7 @@ class Runner:
     def stop(self, reason: str = "") -> None:
         with self._control:
             self.status, self.stop_reason = RunStatus.STOPPED, reason
+            self.processor.timers.stop()
 
     def yield_reason(self) -> str:
         return t("pause.user_active", "en").format(

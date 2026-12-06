@@ -25,6 +25,7 @@ import random
 from dataclasses import dataclass, field
 from time import perf_counter
 
+from playlikeme.engine.timers import Timers, TimerSlot
 from playlikeme.engine.trace import Trace
 from playlikeme.frame import Frame
 from playlikeme.nodes.protocol import Effect, EffectNotDeclared, Kind, NodeContext, Result, Verdict
@@ -63,6 +64,8 @@ class EventProcessor:
         self._last_fired: dict[str, int] = {}
         self._memory: dict[int, dict] = {}   # per node ref, e.g. a match's last position
         self.previous_frame: Frame | None = None   # set by the runner each step
+        self.timers = Timers()
+        self.timers.start(self._timer_refs(), clock.now_ms())   # as Klick'r: when processing starts
         self.evidence: list = []  # every node's evidence since the runner last cleared it
 
     # -- conditions ---------------------------------------------------------
@@ -82,7 +85,8 @@ class EventProcessor:
                           viewport=tuple(self.loaded.scenario.viewport),
                           memory=self._memory.setdefault(id(ref), {}),
                           item=item, run_child=run_child, previous_frame=self.previous_frame,
-                          humanize=self.loaded.scenario.settings.humanize)
+                          humanize=self.loaded.scenario.settings.humanize,
+                          timer=TimerSlot(self.timers, id(ref), self.clock.now_ms()))
         start = perf_counter()
         try:
             result = cls().run(ctx, self.loaded.params_for(ref))
@@ -94,6 +98,12 @@ class EventProcessor:
             self.trace.add(self.clock.now_ms(), frame.seq if frame else -1, self.state, "budget",
                            node=cls.spec.id, ms=round(elapsed_ms, 1), budget_ms=cls.spec.budget_ms)
         return result
+
+    def _timer_refs(self) -> dict[int, int]:
+        s = self.loaded.scenario
+        events = [e for st in s.states.values() for e in st.events] + list(s.global_events)
+        return {id(ref): self.loaded.params_for(ref).every_ms
+                for e in events for ref in e.conditions if ref.node == "core.timer"}
 
     def perceive(self, refs: list[NodeRef], frame: Frame) -> dict[str, Result]:
         """Run a state's perception once. Nothing stops it: an UNKNOWN here is

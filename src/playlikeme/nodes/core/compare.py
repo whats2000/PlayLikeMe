@@ -64,3 +64,30 @@ class VerdictIs(Node):
         same = found.verdict.value == params.verdict
         return Result(Verdict.TRUE if same else Verdict.FALSE, value=same, confidence=1.0,
                       evidence=[Evidence(self.spec.id, None, None, f"{params.result} is {found.verdict.value}")])
+
+
+class TimerParams(BaseModel):
+    every_ms: int = Field(gt=0)
+    restart: bool = True
+
+
+@register
+class Timer(Node):
+    """TRUE once its interval has passed since the run started (or since it last
+    fired), as Klick'r's timer conditions. Allowed in trigger events."""
+    spec = NodeSpec(id="core.timer", version="1.0.0", kind=Kind.CONDITION,
+                    effects=frozenset(), params=TimerParams)
+
+    def run(self, ctx, params: TimerParams) -> Result:
+        slot = ctx.timer
+        end = slot.end_ms() if slot is not None else None
+        if end is None or slot.now_ms <= end:
+            return Result(Verdict.FALSE, value=False, confidence=1.0,
+                          evidence=[Evidence(self.spec.id, None, None,
+                                             "disabled" if end is None else f"{end - slot.now_ms} ms left")])
+        if params.restart:
+            slot.restart(params.every_ms)
+        else:
+            slot.disable()
+        return Result(Verdict.TRUE, value=True, confidence=1.0,
+                      evidence=[Evidence(self.spec.id, None, None, "time reached")])
