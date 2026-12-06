@@ -52,8 +52,9 @@ re-implements what existing nodes already do.
 ## Hand editing is first-class
 
 The agent is the core of authoring, but every authoring operation must also
-work by hand in the panel, as simply as in Klick'r: capture, draw a box,
-test, save. The panel and MCP share one edit API and the same deterministic
+work by hand in the panel's node editor, which must be as easy to pick up
+as Klick'r: draw a box on the frame to add a condition, and see every node's
+output, preprocessing included, live. The panel and MCP share one edit API and the same deterministic
 tools; never add an operation only the agent can perform, or a panel
 feature that bypasses the checks the agent's edits go through.
 

@@ -22,7 +22,8 @@ Modes, Backend interface, Compatibility), [docs/vision.md](../../vision.md)
 (Milestone 1), [CLAUDE.md](../../../CLAUDE.md).
 
 **Not in this plan** (each gets its own plan): CDP backend, MCP server, author
-panel and live status, `playlikeme author`, pattern nodes, timers and
+panel with its node editor and live status (this plan supplies the per-node
+outputs and previews it displays), `playlikeme author`, pattern nodes, timers and
 scheduler, hot reload, schema migrations beyond the version check.
 
 ## Global Constraints
@@ -85,6 +86,8 @@ src/playlikeme/nodes/core/match.py     core.match
 src/playlikeme/nodes/core/read.py      core.read_glyphs
 src/playlikeme/nodes/core/compare.py   core.compare
 src/playlikeme/nodes/core/actions.py   core.click, core.counter
+src/playlikeme/nodes/preprocess.py     ImageValue, Op models, apply_ops
+src/playlikeme/nodes/core/preprocess.py core.preprocess
 src/playlikeme/scenario/schema.py      pydantic models, SCHEMA_VERSION
 src/playlikeme/scenario/load.py        load_scenario, LoadedScenario, ScenarioError
 src/playlikeme/engine/values.py        Values (counters)          [Klick'r port]
@@ -641,6 +644,62 @@ def test_corpus_unchanged():                # decisions equal the stored file
   `UPDATE_CORPUS=1`, inspect it by eye (states follow menu → list → result),
   then pass.
 - [ ] **Step 5: Commit** `feat(cli): check and replay commands with a decision corpus`
+
+---
+
+### Task 12: Preprocessing with per-step previews
+
+Added after the plan was first written, from the editor design (design.md,
+Editing by hand: preprocess nodes, every node shows its output). Additive:
+`source` defaults to `None`, so scenarios from Tasks 4-11 load unchanged.
+
+**Files:**
+- Create: `nodes/preprocess.py`, `nodes/core/preprocess.py`; locale keys
+- Modify: `nodes/core/match.py`, `nodes/core/read.py`, `scenario/load.py`
+- Test: `tests/test_preprocess.py`
+
+**Interfaces:**
+- Consumes: protocol, `TemplateStore`, `resolve_operand`-style `result.<as>` lookup in `ctx.results`.
+- Produces:
+  - `ImageValue(pixels: np.ndarray, origin: Point, scale: float, ops: tuple[Op, ...])`
+    with `to_frame(p: Point) -> Point` (frame = origin + p / scale, rounded).
+  - `Op`: pydantic discriminated union on `op`: `grayscale`,
+    `threshold(value: int 0-255, invert: bool = False)`,
+    `color_mask(lower: tuple[int, int, int], upper: tuple[int, int, int])` (HSV, OpenCV ranges),
+    `scale(factor: float 0.25-4)`, `blur(ksize: odd int 1-31)`, `invert`.
+    Every output stays 3-channel BGR uint8 so later steps and matching take one type.
+  - `apply_ops(img: np.ndarray, ops: Sequence[Op]) -> list[np.ndarray]` — one
+    image per step, pure.
+  - `core.preprocess` 1.0.0, `PERCEPTION`, `{READ_SCREEN}`. Params:
+    `region: Rect | None = None`, `source: str | None = None` (`"result.<as>"`
+    of an earlier preprocess, to chain), `ops: list[Op]` (min 1). Value:
+    `ImageValue`; verdict `TRUE`; one `Evidence` per step whose `crop` is
+    that step's image and `note` the op name (the editor's preview).
+    Region outside the frame, or an unknown source → `UNKNOWN`.
+  - `core.match` and `core.read_glyphs` gain `source: str | None = None`
+    (minor version 1.1.0). With a source, they search its `ImageValue`
+    (region in source pixels), pass templates / glyph exemplars through
+    `apply_ops(..., source.ops)` first, and map `position` back with
+    `to_frame`. A source that is not `TRUE` → `UNKNOWN`.
+  - Loader: `source` must name an `as` defined earlier in the same list by a
+    `core.preprocess` ref; otherwise `ScenarioError`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_apply_ops_returns_each_step():           # [grayscale, threshold(128)] -> 2 images, last is 0/255 only, 3 channels
+def test_preprocess_evidence_per_step(scene):     # evidence notes == ["grayscale", "threshold"], crops are those images
+def test_color_mask_rescues_recoloured_button(scene):  # raw match on a re-tinted button UNKNOWN; via color_mask on its hue TRUE
+def test_template_goes_through_same_ops(scene):   # threshold chain: match score > 0.99 on the binarised button
+def test_scaled_source_maps_position_back(scene): # scale(0.5) -> match position equals the raw-frame centre within 1 px
+def test_chained_preprocess(scene):               # preprocess B with source result.A -> ops of A then B recorded in ImageValue.ops
+def test_unknown_source_is_unknown(scene):        # source preprocess region outside frame -> match UNKNOWN
+def test_loader_rejects_bad_source(tmp_path):     # source result.x where x is core.match -> ScenarioError
+def test_old_scenarios_still_load(tmp_path):      # Task 7 minimal YAML unchanged -> loads
+```
+
+- [ ] **Step 2–4:** fail, implement, pass.
+- [ ] **Step 5: Commit** `feat(nodes): preprocessing with a preview per step`
 
 ---
 

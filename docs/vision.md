@@ -23,7 +23,8 @@ games change.
 - **Scenario authors get leverage.** A recording and an agent do the
   tedious and expert parts (states, anchors, thresholds, evidence); the
   author decides the game logic. Anything the agent does, the author can
-  also do or change by hand in the panel, as simply as in Klick'r.
+  also do or change by hand in a node editor that is as easy to pick up as
+  Klick'r.
 - **The platform gets accumulation.** Every good node becomes everyone's
   capability, and every incident becomes a regression test. Knowledge
   compounds instead of every bot starting from zero.
@@ -75,11 +76,11 @@ stays with the user.
 
 | Milestone | Delivers | For |
 |---|---|---|
-| **1. Trustworthy engine** | Node protocol, core and pattern nodes, CDP backend, state-machine runner, incident bundles, author web panel with live status, evidence and hand editing (capture, box, test, forms), MCP for the author's agent, one scenario per window. The reference scenario runs. | Authors |
+| **1. Trustworthy engine** | Node protocol, core and pattern nodes, CDP backend, state-machine runner, incident bundles, author web panel with live status, evidence and a node editor (add nodes by drawing boxes on the frame, preprocessing with previews, live per-node output), MCP for the author's agent, one scenario per window. The reference scenario runs. | Authors |
 | **2. Recording-assisted authoring** | Recorder, segmentation into states, action alignment, the agent's draft scenario and hypotheses, confirmation in the panel. | Authors |
 | **3. Many scenarios** | Scheduler with priorities, preemption and resume across scenarios and windows. | Authors, players |
 | **4. Players** | Packaged desktop app, player mode, `.plm` sharing with import checks, version history UI. | Players |
-| **Later** | Live correction through an AI API, native window backend, Android emulator backend, a shared gallery, a visual node-wiring editor. | |
+| **Later** | Live correction through an AI API, native window backend, Android emulator backend, a shared gallery. | |
 
 Kept from day one, so later milestones do not break earlier work: schema and
 protocol versions, translation files for UI strings, Klick'r attribution

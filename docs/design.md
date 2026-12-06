@@ -324,24 +324,38 @@ Test before it is saved; Suggest threshold is the default, and a hand-set
 threshold is allowed but the panel shows its margin on the samples and warns
 when it is thin.
 
-### What the panel offers in milestone 1
+### The editor
 
-- **Add a state:** capture a frame and box the parts that identify the
-  screen.
-- **Add an event:** pick conditions from a short list (image visible, image
-  gone, read a number, compare), box their regions, then pick actions (click
-  the detected image, click a point, change a counter, go to a state).
-- **Edit parameters** in a form generated from each node's parameter schema,
-  labelled in the UI language. Pattern nodes are nodes with parameters, so
-  they are forms too.
-- **Test** any condition or a whole event on the current frame before
-  saving.
-- **Reorder, disable and delete** events and states; undo through the
-  version history.
+The editor works the way ComfyUI does: nodes on a canvas, wired by typed
+connections, parameters as widgets on each node, and every node showing its
+output. It does not copy Klick'r's screens, but it must be as easy to pick
+up. It has two levels: the state graph, and inside each state its events as
+node wiring (frame -> preprocess -> detect -> decide -> act).
 
-The full node-wiring editor (see ComfyUI) comes later. Until then, events
-that chain values (read a field, compare, then commit) are shown as a short
-read-only chain and built from pattern-node forms or by the agent.
+- **Add a node** from a searchable menu on the canvas, or **draw a box on
+  the game frame**: the box becomes a Match condition with the crop as its
+  template and the box as its region, already wired to the frame and tested
+  on the spot. Reading a number works the same way.
+- **Preprocess** nodes sit between the frame and a detector: crop,
+  grayscale, colour mask, threshold, scale, blur, invert. A detector fed by a
+  preprocess chain runs its template through the same chain, so like is
+  always compared with like.
+- **Every node shows its output**, as ComfyUI's preview does: preprocess
+  nodes show the processed image, detectors their box, score and bar,
+  readers the value they read, conditions their verdict (true, false or
+  unknown). Changing a widget re-runs the chain on the current frame at
+  once, so the effect of a threshold or a colour range is visible before it
+  is saved.
+- **Live view:** while a scenario runs, or a recording replays, the canvas
+  shows each node's latest output and lights the path that fired, so the
+  author watches how the graph handles each frame. It is the same evidence
+  the incidents and the agent receive.
+- **Test** any node, event or state on the live frame or a recording frame
+  before saving.
+- **Reorder, disable and delete** nodes, events and states; undo through
+  the version history.
+- Pattern nodes are nodes with parameters, so they appear as single nodes
+  with widgets and can be expanded to show their wiring.
 
 ## Live status
 
@@ -529,6 +543,7 @@ scenario feel smart need more, and these are what the agent composes:
 | Rank / filter | Order or filter collected items by read values and flags |
 | Compare | Values against constants, counters, or each other |
 | Remember | Keep a value across frames or states, with a freshness limit |
+| Preprocess | Crop, grayscale, colour mask, threshold, scale, blur or invert the frame before a detector; the detector's templates go through the same steps |
 
 Every primitive returns a value *and* its confidence. A decision built on a
 low-confidence read is refused, not guessed (lessons 1 and 7).
@@ -804,8 +819,9 @@ its risks.
   way ComfyUI draws a workflow: typed, coloured connections, and parameters
   as widgets on each node. The state graph is the level above it. So the
   editor has two levels: scenario flow between states, and node wiring
-  within a state. It comes after milestone 1's form-based editor (see Editing
-  by hand).
+  within a state (see Editing by hand).
+- **A preview on every node**, so the author sees what each step did to the
+  frame, live.
 - **Subgraphs as composite nodes**, collapsing wiring into one reusable
   node.
 - **Missing-node handling at load.** A scenario that names a node the app
