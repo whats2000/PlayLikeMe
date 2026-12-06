@@ -368,6 +368,7 @@ A single `.plm` file (a zip) holding:
 | Manifest | Name, author, version, licence, description, schema version, app version |
 | Requirements | Backend kind, game and its URL pattern, game client language/region, reference geometry the templates were cut at, game version or date last verified |
 | Graph | States, transitions, triggers, priorities, atomic sections, irreversible marks |
+| Nodes | The core nodes it uses (id + minimum version) and its composite nodes as data; never local nodes |
 | Templates | All variants, each with its reference geometry |
 | Parameters | The values another user is meant to change (time windows, choice thresholds, which targets), with defaults, ranges and translated labels |
 | Hypotheses | Only confirmed ones; pending hypotheses block export |
@@ -375,7 +376,8 @@ A single `.plm` file (a zip) holding:
 | Hash | Content hash of everything above |
 
 Packages are **data only**. No code runs from a package, so importing one
-cannot execute anything on the importer's machine.
+cannot execute anything on the importer's machine. A scenario that uses a
+local node cannot be exported until that node is a core node (see Nodes).
 
 ### Privacy
 
@@ -464,6 +466,80 @@ scenario feel smart need more, and these are what the agent composes:
 
 Every primitive returns a value *and* its confidence. A decision built on a
 low-confidence read is refused, not guessed (lessons 1 and 7).
+
+## Nodes
+
+Every condition, action and primitive in a scenario is a **node**. The
+built-in ones and the ones authors write follow one protocol, so an author's
+node can become a built-in node through a pull request.
+
+### Three kinds of node
+
+| Kind | Made of | Runs where | Shareable in a package |
+|---|---|---|---|
+| **Core node** | Python in the platform, reviewed | Everywhere | Yes, by reference (id + version) |
+| **Composite node** | Existing nodes wired together, stored as data | Everywhere | Yes, as data inside the package |
+| **Local node** | Python in the author's workspace | Only on machines that run from source with local nodes enabled | No: it must become a core node first |
+
+Players' apps run only core and composite nodes, so a package never brings
+code onto a player's machine (see The package). A package that needs a node
+the player's app does not have is refused at import with the release that
+added it ("needs PlayLikeMe x.y or later").
+
+### The node protocol
+
+A node is a Python class with a declared contract. The runtime enforces the
+contract rather than trusting it.
+
+| Part | Declares |
+|---|---|
+| Identity | Id (`local.<name>` until accepted, then a core id), version (semver), Klick'r attribution if adapted |
+| Kind | `condition` (returns a verdict), `perception` (returns a value), or `action` (acts) |
+| Inputs | Typed: frame, region, template reference, number, text, list, counter |
+| Parameters | A schema with defaults, ranges, and labels in all four UI languages |
+| Outputs | Typed value **plus confidence** for condition and perception nodes |
+| Effects | Reads the screen, sends input, irreversible, needs the input lock |
+| Budget | Maximum time per call |
+
+Rules every node follows:
+
+- **Effects are capabilities, not promises.** A node receives only the
+  handles its declared effects allow: a condition node has no input handle
+  at all. Undeclared file, network or process access is not available.
+- **Deterministic on a frame.** The same inputs and frame give the same
+  output, so recordings can replay it and incidents can reproduce it.
+- **Confidence is mandatory.** Below the node's declared bar it returns
+  "unknown", never a guess. "Not found" is unknown, not false (lesson 2).
+- **No waiting inside a node.** Waits are timeouts on transitions, so the
+  scheduler can preempt between nodes (lesson 13).
+- **Gestures are atomic.** An action node sends input only through the
+  backend's gesture calls, which always release what they press.
+- **Evidence out.** Every call reports what it looked at (regions, crops,
+  scores) to the run recorder, so incidents and the live view show it.
+- **Irreversible actions are marked**, and the runtime re-verifies their
+  preconditions on the latest frame before calling them (lesson 9).
+
+### From local node to core node
+
+1. An author writes a local node in their workspace, usually with their
+   agent, and uses it in their own scenarios.
+2. When it proves useful, they open a pull request that moves it into the
+   platform's node library. A node pull request includes:
+   - unit tests on generic fixtures, with both matching and non-matching
+     samples, and the margins they score;
+   - a replay test on a fixture recording;
+   - parameter labels in all four UI languages and a plain-language
+     description for the player's graph preview;
+   - the Klick'r header if any of it is adapted.
+3. Review checks the contract, the effects, and that the node is general
+   rather than tied to one game.
+4. On merge it gets a core id and version 1.0.0. Scenarios that used the
+   local id are migrated to the core id by `playlikeme author`, and become
+   shareable.
+
+From then on the node is a compatibility contract (see Compatibility).
+Built-in nodes are written against the same protocol, so the protocol is
+exercised by the platform's own code first.
 
 ## The agent's roles
 
@@ -606,6 +682,8 @@ older or newer releases, so the platform treats these as public contracts:
 | Detection behaviour | A change that alters scores can silently change what a scenario does. Engine changes run against a corpus of reference scenarios with recordings (generic fixtures), and any changed decision fails the build. |
 | MCP tools | Additive changes only within a major version; removals and renames go through a deprecation period with the old name still working. |
 | Backend interface | Versioned; capabilities are added, never repurposed. |
+| Node protocol | Versioned. A node written for an older protocol keeps running. |
+| Core nodes | Semver per node. Within a major version: parameters may be added with defaults, never removed or changed in meaning; outputs keep their type. A breaking change is a new major version of the node, and the old one stays available until a migration moves scenarios over. |
 | Authoring workspace files | Regenerated by `playlikeme author`; user edits live in a separate file that is never overwritten. |
 
 The app follows semantic versioning. A release that breaks any contract

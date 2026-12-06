@@ -37,6 +37,15 @@ Conventional Commits: `type(scope): summary`, lower-case imperative summary.
 Types: `init`, `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `spike`.
 Scope is optional, e.g. `docs(design): add the scheduler`.
 
+## Nodes follow the protocol
+
+Every condition, action and primitive, built-in or contributed, implements
+the node protocol in the design (Nodes). Built-in nodes get no shortcuts the
+protocol does not offer authors. A node pull request is accepted only with
+fixture tests on both matching and non-matching samples, a replay test,
+labels in all four UI languages, and a general purpose rather than one
+game's.
+
 ## Reusing Klick'r code
 
 Reuse Klick'r (https://github.com/Nain57/Smart-AutoClicker, GPL-3.0-or-later)
