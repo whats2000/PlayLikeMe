@@ -1,10 +1,20 @@
 # Working rules for this project
 
 These rules are for developing the PlayLikeMe platform. PlayLikeMe has three
-audiences: platform developers (this file), scenario authors (served by the
-app and its Claude Code plugin skills, not by this file) and players (served
-by the packaged app). Before adding a feature, name which of them it is for;
-see "Who it is for" in [docs/design.md](docs/design.md).
+audiences: platform developers (this file), scenario authors (who also clone
+the repo, but whose agent works in the authoring workspace with its own
+instructions) and players (who only use the released app). Before adding a
+feature, name which of them it is for; see "Who it is for" in
+[docs/design.md](docs/design.md).
+
+## Stay backward compatible
+
+Scenarios, `.plm` packages, the MCP tools, the backend interface and the
+authoring workspace files are public contracts (see Compatibility in the
+design). Any change to them comes with a schema version bump and a tested
+migration, or a deprecation that keeps the old form working. A change that
+can alter detection scores must pass the reference-scenario corpus
+unchanged.
 
 The reasoning behind these rules is in [docs/lessons.md](docs/lessons.md).
 

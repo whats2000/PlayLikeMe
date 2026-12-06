@@ -16,23 +16,24 @@ See [docs/design.md](docs/design.md). Currently in the spike stage.
 
 ## Getting started
 
-**Players** download the PlayLikeMe app, import a scenario someone shared,
-and run it. No Python, uv or other tooling is needed.
+**Players**: download the latest release of the PlayLikeMe app, import a
+scenario file someone shared, preview its graph, and run it. No Python, uv,
+agent or account is needed.
 
-**Scenario authors** use the same app with an agent such as Claude Code to
-record, build, test and share scenarios.
-
-**Platform developers**, working on PlayLikeMe itself, and scenario authors
-running its tools from source are recommended to use
-[uv](https://docs.astral.sh/uv/):
+**Scenario authors**: clone this repo and use
+[uv](https://docs.astral.sh/uv/) (recommended):
 
 ```sh
 uv sync
-uv run pytest
+uv run playlikeme author
 ```
 
-uv is recommended, not required: `pip install -e .` in a virtual
-environment works too.
+Open the authoring workspace it prints in VS Code, show the panel in VS
+Code's built-in browser, and work with your own coding agent beside it.
+
+**Platform developers**: clone this repo, then `uv sync` and
+`uv run pytest`. uv is recommended, not required; `pip install -e .` in a
+virtual environment works too. See [CLAUDE.md](CLAUDE.md).
 
 ## Licence
 

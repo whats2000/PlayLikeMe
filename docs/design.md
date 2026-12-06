@@ -22,9 +22,9 @@ the author's control, then the platform developer's convenience.
 | | Players | Scenario authors | Platform developers |
 |---|---|---|---|
 | Goal | Run a scenario someone else made | Build, test and share scenarios | Build PlayLikeMe itself |
-| Installs | The packaged app only | The app, plus an agent (uv recommended for tools) | The source (uv recommended, pip supported) |
-| Sees | Player mode: scenarios, Run/Stop, plain status, parameters, alerts in plain words | Author mode: graphs, detectors, scores, hypotheses, incidents, versions | Code, tests, fixtures, design docs |
-| Works with the agent | No (optional live correction with their own key) | Yes, through MCP | Yes, through the repo's CLAUDE.md |
+| Installs | The latest release of the app | A clone of the repo (uv recommended), VS Code, and their own coding agent | A clone of the repo (uv recommended, pip supported) |
+| Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in VS Code's built-in browser in author mode: graphs, detectors, scores, hypotheses, incidents, versions; their agent's chat beside it | Code, tests, fixtures, design docs |
+| Works with the agent | No (optional live correction with their own key) | Yes: any coding agent, through MCP and the authoring workspace's instructions | Yes, through the repo's CLAUDE.md |
 | When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
 | Docs | User guide | Authoring guide | Design docs, CLAUDE.md, contributing guide |
 
@@ -33,9 +33,10 @@ Consequences that run through the rest of this document:
 - **Safe by default for players.** Imported scenarios start untrusted
   (see Importing); irreversible actions need the player's explicit consent;
   nothing a player does can make a scenario less safe than its author made it.
-- **No jargon in player mode.** Players never see thresholds, scores or graph
-  node names unless they open author mode. Every alert has a plain-language
-  sentence written for them.
+- **No jargon in player mode.** Players can preview the graph before
+  running it, with each state labelled in plain words, but never see
+  thresholds or scores unless they open author mode. Every alert has a
+  plain-language sentence written for them.
 - **Authors carry the responsibility for evidence.** Export requires
   confirmed hypotheses and a passing verification set, because the player
   cannot judge them.
@@ -43,9 +44,42 @@ Consequences that run through the rest of this document:
   players.** A player's run never calls an AI service unless the player
   turned live correction on with their own key.
 - **Two sets of agent instructions.** The repo's CLAUDE.md is for the agent
-  developing the platform. The rules for an agent building scenarios ship
-  with the app as Claude Code plugin skills, because authors never see the
-  repo.
+  developing the platform. Authors also clone the repo, but their agent works
+  in a separate authoring workspace with its own instructions (see Author
+  setup), so platform rules and authoring rules never mix.
+- **Backward compatible by default.** Scenarios, packages and the MCP tool
+  surface outlive any one release (see Compatibility).
+
+### Player flow
+
+1. Download the latest PlayLikeMe release and install it.
+2. Import a scenario file (drag it into the app). The requirements check runs.
+3. Preview the graph: every state and step in plain words, which actions are
+   irreversible, and the parameters to fill in.
+4. Run. The Observe and Safe stages of Importing happen here the first time,
+   each a single click.
+
+Nothing else is needed: no Python, no agent, no account.
+
+### Author setup
+
+1. Clone the repo and run `uv sync` (or `pip install -e .`).
+2. `uv run playlikeme author` starts the daemon, prepares the authoring
+   workspace and prints the panel URL.
+3. Open the workspace in VS Code, open the panel URL in VS Code's built-in
+   browser, and dock their own coding agent's chat beside it.
+
+The authoring workspace is a folder in the user's data directory, next to
+their scenarios and outside the clone. The command writes into it:
+
+| File | For |
+|---|---|
+| `AGENTS.md` | Authoring rules for any coding agent (evidence before thresholds, hypotheses need confirmation, never drive the game to debug) |
+| `CLAUDE.md` | Imports `AGENTS.md`, for Claude Code |
+| `.mcp.json`, `.vscode/mcp.json` | The MCP endpoint, for agents that read either |
+
+The templates for these files live in the repo and are updated by the same
+command, so authoring rules ship with the platform version.
 
 ## Phases
 
@@ -116,7 +150,7 @@ agent never drives the game to debug, it reads bundles and replays.
 | Runner | Deterministic execution with humanised input and alerts |
 | Backends | Phase 1: browser games over CDP. Later: native windows. See Backend interface. |
 | MCP server | capture, match, cut, verify, replay, incident and hypothesis queries |
-| Claude Code plugin | MCP config + skills that carry the working rules |
+| Authoring workspace | MCP config + agent instructions that carry the authoring rules, for any coding agent |
 | App | Local web app: scenarios, graph view, recording timeline, hypothesis queue, incident review |
 
 The App and the agent share one graph state: the agent edits through MCP and
@@ -226,8 +260,8 @@ three clients from the same state:
 
 | Client | Used by | Use |
 |---|---|---|
-| Desktop app | Players, authors | A thin webview shell around the web UI, with a tray icon and notifications. Opens in player mode; author mode is one switch away. |
-| Web UI in a browser | Authors | Opened in VS Code's built-in browser beside the Claude Code chat while building a scenario. Same UI as the app. |
+| Desktop app | Players | A thin webview shell around the web UI, with a tray icon and notifications, in player mode. Author mode exists but is not the default. |
+| Web UI in a browser | Authors | Served by the daemon from the clone, opened in VS Code's built-in browser beside the author's coding agent. Author mode by default. |
 | MCP endpoint | Authors' agent | Reads graphs, recordings, incidents, scheduler events; proposes changes. |
 
 **Player mode** shows the scenario library, Run and Stop, each scenario's
@@ -240,7 +274,7 @@ recording timeline, the hypothesis queue, incidents and version history.
 | Audience | Gets |
 |---|---|
 | Players | A packaged desktop app (installer or single executable) with its own runtime. They import shared scenarios and run them; no Python or uv. |
-| Scenario authors | The same app, plus the Claude Code plugin (MCP config and authoring skills). uv is recommended for running the tools from source. |
+| Scenario authors | A clone of the repo, run from source; uv recommended. The authoring workspace gives their agent the MCP config and instructions. |
 | Platform developers | The source; uv recommended, plain pip supported. |
 
 ## Live status
@@ -268,7 +302,8 @@ limit is treated as a bug.
 
 Player mode shows the Overview with each status as one plain sentence
 ("Waiting for the result screen", "Paused: the game showed a screen this
-scenario does not know") and hides node names, scores and the detail view.
+scenario does not know") and hides scores and the detail view; the graph is available as a
+read-only preview with plain labels.
 Author mode shows everything below.
 
 - **Overview**: one lane per target, one row per scenario. The scenario holding
@@ -558,6 +593,23 @@ What PlayLikeMe adds on top of that model:
 - **Many scenarios with preemption** across scenarios and targets.
 - **Learning from demonstration** and **live correction**.
 - **Sharing with a compatibility check** on import.
+
+## Compatibility
+
+Players keep scenarios for months and authors share them with people on
+older or newer releases, so the platform treats these as public contracts:
+
+| Contract | Rule |
+|---|---|
+| Scenario schema | Versioned. Every release loads every older schema, migrating it in memory; migrations are tested on stored samples of each old version. A newer schema than the app knows is refused with "needs PlayLikeMe x.y or later", never half-loaded. |
+| `.plm` package | Carries its schema and minimum app version; same rule. |
+| Detection behaviour | A change that alters scores can silently change what a scenario does. Engine changes run against a corpus of reference scenarios with recordings (generic fixtures), and any changed decision fails the build. |
+| MCP tools | Additive changes only within a major version; removals and renames go through a deprecation period with the old name still working. |
+| Backend interface | Versioned; capabilities are added, never repurposed. |
+| Authoring workspace files | Regenerated by `playlikeme author`; user edits live in a separate file that is never overwritten. |
+
+The app follows semantic versioning. A release that breaks any contract
+above is a major version, says so in its notes, and ships the migration.
 
 ## Language
 
