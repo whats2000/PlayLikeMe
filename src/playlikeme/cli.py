@@ -92,6 +92,8 @@ def _replay(args) -> int:
     for r in runner.run(args.max_steps or len(files)):
         if _print_report(r):
             return 2
+        if r.status == "stopped":
+            return 0
     return 0
 
 
@@ -102,6 +104,8 @@ def _print_report(r) -> bool:
           f"refused={refused} {r.status}", flush=True)
     if r.pause:
         print(f"paused: {r.pause.reason}" + (f" (incident: {r.incident})" if r.incident else ""))
+    if r.status == "stopped" and r.stop_reason:
+        print(f"stopped: {r.stop_reason}")
     return r.pause is not None
 
 
@@ -151,8 +155,11 @@ def _run(args) -> int:
         steps = 0
         while args.max_steps is None or steps < args.max_steps:
             steps += 1
-            if _print_report(runner.step()):
+            r = runner.step()
+            if _print_report(r):
                 return 2
+            if r.status == "stopped":
+                return 0
     except KeyboardInterrupt:
         print("stopped")
         return 130

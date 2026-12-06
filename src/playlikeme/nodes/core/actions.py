@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Action nodes. Clicks land on a positively detected target, never a guess."""
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -212,3 +213,24 @@ class Flag(Node):
         return Result(Verdict.TRUE, value=params.set, confidence=1.0,
                       evidence=[Evidence(self.spec.id, None, None,
                                          f"{params.name} {'set' if params.set else 'cleared'}")])
+
+
+@dataclass(frozen=True)
+class StopRequest:
+    """The value of core.stop: the runner ends the run with this reason."""
+    reason: str
+
+
+class StopParams(BaseModel):
+    reason: str = Field(min_length=1)   # a plain sentence, or a locale key stop.*
+
+
+@register
+class Stop(Node):
+    """End the run on purpose (the work is done, or a limit was reached). A stop
+    is not a failure: no incident is written."""
+    spec = NodeSpec(id="core.stop", version="1.0.0", kind=Kind.ACTION, effects=frozenset(), params=StopParams)
+
+    def run(self, ctx, params: StopParams) -> Result:
+        return Result(Verdict.TRUE, value=StopRequest(params.reason), confidence=1.0,
+                      evidence=[Evidence(self.spec.id, None, None, f"stop: {params.reason}")])

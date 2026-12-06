@@ -92,6 +92,8 @@
   "node.core.read_glyphs.param.source": "读取来源",
   "node.core.read_glyphs.param.threshold": "匹配阈值",
   "node.core.read_glyphs.title": "读取文字",
+  "node.core.stop.param.reason": "原因",
+  "node.core.stop.title": "停止运行",
   "node.core.timer.param.every_ms": "间隔（毫秒）",
   "node.core.timer.param.restart": "触发后重新计时",
   "node.core.timer.title": "每隔一段时间",
@@ -118,5 +120,6 @@
   "pause.unknown_after_recovery": "游戏显示了这个脚本不认识的画面，尝试恢复 {count} 次后仍未回到认识的画面。",
   "pause.unknown_state": "游戏显示了这个脚本不认识的画面。",
   "pause.user_active": "你正在使用电脑；脚本会等到你闲置 {seconds} 秒后再继续。",
-  "pause.viewport_mismatch": "游戏画面是 {w}x{h}，但脚本是在 {vw}x{vh} 下制作的。"
+  "pause.viewport_mismatch": "游戏画面是 {w}x{h}，但脚本是在 {vw}x{vh} 下制作的。",
+  "stop.rounds_done": "预定的回合数已经完成。"
 }

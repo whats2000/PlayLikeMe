@@ -19,6 +19,7 @@ from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.activity import NoActivity
 from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
 from playlikeme.engine.trace import Trace
+from playlikeme.nodes.core.actions import StopRequest
 from playlikeme.engine.values import Values
 from playlikeme.frame import Frame
 from playlikeme.i18n import t
@@ -50,6 +51,7 @@ class StepReport:
     status: RunStatus = RunStatus.RUNNING
     pause: Pause | None = None
     incident: Path | None = None
+    stop_reason: str = ""
 
 
 _FRAMES_KEPT = 5
@@ -94,7 +96,7 @@ class Runner:
         reports = []
         for _ in range(max_steps):
             reports.append(self.step())
-            if reports[-1].pause:
+            if reports[-1].pause or reports[-1].status is RunStatus.STOPPED:
                 break
         return reports
 
@@ -138,7 +140,7 @@ class Runner:
         if self.status is RunStatus.PAUSED:
             return StepReport(seq, None, status=RunStatus.PAUSED, pause=self.pause)
         if self.status in (RunStatus.HELD, RunStatus.STOPPED):
-            return StepReport(seq, None, status=self.status)
+            return StepReport(seq, None, status=self.status, stop_reason=self.stop_reason)
         if self.status is RunStatus.YIELDED:
             if self._user_active():
                 return StepReport(seq, None, status=RunStatus.YIELDED)
@@ -284,6 +286,14 @@ class Runner:
             return self._yield(frame, report)
         if any(r.verdict is not Verdict.TRUE for r in results):
             return self._refuse(firing, frame, report, "action failed")
+        stop = next((r.value for r in results if isinstance(r.value, StopRequest)), None)
+        if stop is not None:
+            reason = t(stop.reason, "en") if stop.reason.startswith("stop.") else stop.reason
+            report.fired.append(firing.event_id)
+            self.trace.add(now, frame.seq, self.state, "stop", event=firing.event_id, reason=reason)
+            self.stop(reason)
+            report.status, report.stop_reason = RunStatus.STOPPED, reason
+            return True
         report.fired.append(firing.event_id)
         self._safe_refused = None
         hold = delay(firing.event.delay_after_ms, self.scenario.settings.humanize, self.processor.rng)

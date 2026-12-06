@@ -92,6 +92,8 @@
   "node.core.read_glyphs.param.source": "Read from",
   "node.core.read_glyphs.param.threshold": "Match bar",
   "node.core.read_glyphs.title": "Read text",
+  "node.core.stop.param.reason": "Why",
+  "node.core.stop.title": "Stop the run",
   "node.core.timer.param.every_ms": "Interval (ms)",
   "node.core.timer.param.restart": "Start again after firing",
   "node.core.timer.title": "Every so often",
@@ -118,5 +120,6 @@
   "pause.unknown_after_recovery": "The game showed a screen this scenario does not know, and {count} recovery attempts did not bring back a known one.",
   "pause.unknown_state": "The game showed a screen this scenario does not know.",
   "pause.user_active": "You are using the computer; the scenario waits until you have been idle for {seconds} s.",
-  "pause.viewport_mismatch": "The game view is {w}x{h} but the scenario was built at {vw}x{vh}."
+  "pause.viewport_mismatch": "The game view is {w}x{h} but the scenario was built at {vw}x{vh}.",
+  "stop.rounds_done": "The planned number of rounds is done."
 }

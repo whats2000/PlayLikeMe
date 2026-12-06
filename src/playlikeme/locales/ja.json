@@ -92,6 +92,8 @@
   "node.core.read_glyphs.param.source": "読み取り元",
   "node.core.read_glyphs.param.threshold": "一致のしきい値",
   "node.core.read_glyphs.title": "文字を読み取る",
+  "node.core.stop.param.reason": "理由",
+  "node.core.stop.title": "実行を停止",
   "node.core.timer.param.every_ms": "間隔（ミリ秒）",
   "node.core.timer.param.restart": "発火後に再計測",
   "node.core.timer.title": "一定時間ごと",
@@ -118,5 +120,6 @@
   "pause.unknown_after_recovery": "このシナリオが知らない画面が表示され、{count} 回復旧を試みましたが既知の画面に戻りませんでした。",
   "pause.unknown_state": "このシナリオが知らない画面がゲームに表示されました。",
   "pause.user_active": "パソコンを使用中です。{seconds} 秒間操作がなければシナリオを再開します。",
-  "pause.viewport_mismatch": "ゲーム画面は {w}x{h} ですが、シナリオは {vw}x{vh} で作成されています。"
+  "pause.viewport_mismatch": "ゲーム画面は {w}x{h} ですが、シナリオは {vw}x{vh} で作成されています。",
+  "stop.rounds_done": "予定のラウンド数が完了しました。"
 }

@@ -92,6 +92,8 @@
   "node.core.read_glyphs.param.source": "讀取來源",
   "node.core.read_glyphs.param.threshold": "比對門檻",
   "node.core.read_glyphs.title": "讀取文字",
+  "node.core.stop.param.reason": "原因",
+  "node.core.stop.title": "停止執行",
   "node.core.timer.param.every_ms": "間隔（毫秒）",
   "node.core.timer.param.restart": "觸發後重新計時",
   "node.core.timer.title": "每隔一段時間",
@@ -118,5 +120,6 @@
   "pause.unknown_after_recovery": "遊戲顯示了這個腳本不認得的畫面，嘗試復原 {count} 次後仍未回到認得的畫面。",
   "pause.unknown_state": "遊戲顯示了這個腳本不認得的畫面。",
   "pause.user_active": "你正在使用電腦；腳本會等到你閒置 {seconds} 秒後再繼續。",
-  "pause.viewport_mismatch": "遊戲畫面是 {w}x{h}，但腳本是在 {vw}x{vh} 下製作的。"
+  "pause.viewport_mismatch": "遊戲畫面是 {w}x{h}，但腳本是在 {vw}x{vh} 下製作的。",
+  "stop.rounds_done": "預定的回合數已經完成。"
 }
