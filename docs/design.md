@@ -473,6 +473,57 @@ Every condition, action and primitive in a scenario is a **node**. The
 built-in ones and the ones authors write follow one protocol, so an author's
 node can become a built-in node through a pull request.
 
+### Composition first
+
+The ideal author never writes detection code. They describe the game's
+screens and decide how to combine nodes and what parameters to give them
+(lesson 18). An author's options, in the order they must be tried:
+
+1. **Tune parameters** of the nodes already in the scenario.
+2. **Compose** existing nodes differently.
+3. **Use or build a composite node** from existing nodes (data, shareable).
+4. **Write a local node**, only when 1 to 3 cannot express it. This is a
+   signal that the library is missing a general node, and the local node is
+   the draft of that pull request.
+
+The authoring workspace's agent instructions hold the agent to the same
+order: before writing a local node it must say which existing nodes it tried
+and why they cannot express the need.
+
+What makes this possible is that the things bespoke code used to hard-wire
+are data:
+
+| Was code | Is now |
+|---|---|
+| Where an element is | An **anchor** (a positively identified element) plus offsets, regions defined relative to it |
+| How sure is sure | Thresholds, variants and look-alikes per detector, set and verified by the tools |
+| How to read a value | A reader node with exemplars as data |
+| What to do about popups | A global interrupt event with the popup's anchor and its close action |
+| How long to wait | A transition timeout |
+| What counts as fresh | A freshness limit and a refresh action on a counter |
+
+### Pattern nodes
+
+Most of a complex scenario is a handful of recurring patterns. They are
+core composite nodes with parameters, so an author fills them in instead of
+re-implementing them:
+
+| Pattern | Parameters |
+|---|---|
+| **Identify screen** | Anchors that must be present, look-alike screens to rank against |
+| **Read field** | Anchor, offset region, reader (digits, text, icon set, colour coverage) |
+| **Scan list** | Row anchor, fields per row, scroll region, expected count, de-duplication field, direction policy |
+| **Pick best** | Items (from a scan or a grid), rank key, availability flag, minimum, what to do with unreadable items |
+| **Try candidates** | Ordered candidates, an action, how to verify it took, how many to try |
+| **Commit** | An irreversible action, its preconditions (re-verified on the latest frame), how to verify the result |
+| **Wait for value** | Reader, target, freshness limit, refresh action, keep-alive action |
+| **Dismiss interrupt** | The interrupt's anchor, its close action, which counters it makes stale |
+| **Go to screen** | Target screen, known routes from other screens, recovery route |
+| **Cooldown-gated action** | The action, a readiness detector, what to do while it cools down |
+
+New patterns are added the same way as any core node: when several
+scenarios need the same composition, it becomes a pattern node.
+
 ### Three kinds of node
 
 | Kind | Made of | Runs where | Shareable in a package |
@@ -698,6 +749,11 @@ are hard-coded.
 
 ## Spikes (riskiest first)
 
+0. **Composition coverage**: build one complex reference scenario (list
+   scanning, choosing by read values, irreversible commits, interrupts,
+   stale counters, recovery) from core and pattern nodes only. Count the
+   local nodes it still needs; each is a missing general node. Success is
+   zero, or only nodes general enough to become core nodes.
 1. **Guess decisions from a recording**: record a manual run of a simple
    menu-driven loop that contains a choice, segment it into states, and see
    whether the agent can infer the choice rule with evidence and

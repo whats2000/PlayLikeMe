@@ -94,3 +94,15 @@ be safer than it is.
 **17. Demonstration beats specification.** Assumptions written down before
 trying the real system are rarely right.
 -> The user's demonstration is the spec.
+
+## Structure
+
+**18. Bespoke detection code does not scale.** When every new screen element
+gets its own detection function, each one re-implements finding an anchor,
+cropping relative to it, matching, thresholding and saving evidence, each
+slightly differently. A fix in one never reaches the others, and adapting to
+a new screen means writing more code instead of describing the screen.
+-> Building a scenario is composing nodes and setting parameters. Layout is
+data (anchors and offsets), thresholds are data managed by tools, and the
+common patterns are ready-made nodes. Writing a new node is the last resort,
+and every one written is a gap in the library to close.

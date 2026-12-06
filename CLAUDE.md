@@ -37,6 +37,13 @@ Conventional Commits: `type(scope): summary`, lower-case imperative summary.
 Types: `init`, `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `spike`.
 Scope is optional, e.g. `docs(design): add the scheduler`.
 
+## Composition over code
+
+The goal is that scenario authors only compose nodes and set parameters.
+When something cannot be expressed, add a general node, a pattern node or a
+parameter to the library; never a special case for one screen or one game.
+Measure the platform by how little code a complex scenario needs.
+
 ## Nodes follow the protocol
 
 Every condition, action and primitive, built-in or contributed, implements
