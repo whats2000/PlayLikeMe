@@ -21,9 +21,12 @@ TARGETS = [{"type": "page", "title": "Game", "url": "http://localhost/game", "we
 class ViewTransport:
     """A tab whose page is 524x494 CSS at density 1.25 until a view is locked."""
 
-    def __init__(self):
+    def __init__(self, state="normal", browser_fails=False):
         self.css, self.dpr, self.locked = (524, 494), 1.25, None
         self.calls, self.closed = [], False
+        self.frame = (16, 139)                                  # window chrome, DIP
+        self.window = {"width": 524 + 16, "height": 494 + 139, "windowState": state}
+        self.browser_fails = browser_fails
 
     def view(self):
         return self.locked or (self.css[0], self.css[1], self.dpr)
@@ -37,6 +40,16 @@ class ViewTransport:
         if method == "Runtime.evaluate":
             w, h, d = self.view()
             return {"result": {"value": ["visible", w, h, d]}}
+        if method.startswith("Browser.") and self.browser_fails:
+            from playlikeme.backends.cdp.transport import CdpError
+            raise CdpError(f"{method}: not allowed")
+        if method == "Browser.getWindowForTarget":
+            return {"windowId": 1, "bounds": dict(self.window)}
+        if method == "Browser.setWindowBounds":
+            self.window.update(params["bounds"])
+            if "width" in params["bounds"]:
+                self.css = (self.window["width"] - self.frame[0], self.window["height"] - self.frame[1])
+            return {}
         if method == "Emulation.setDeviceMetricsOverride":
             self.locked = (params["width"], params["height"], params["deviceScaleFactor"])
         if method == "Emulation.clearDeviceMetricsOverride":
@@ -137,3 +150,22 @@ def test_continue_after_a_size_change_locks_again(tmp_path):
     runner.resume()
     assert runner.step().state == "menu" and len(backend.lock_calls) == 2
     assert runner.status is not RunStatus.PAUSED
+
+
+def test_window_grows_to_show_the_whole_locked_view():
+    t = ViewTransport()
+    b = backend_with(t)
+    assert b.fix_view(655, 879, 1.25) is True
+    assert (t.window["width"], t.window["height"]) == (524 + 16, 703 + 139)
+
+
+def test_maximised_window_is_restored_before_sizing():
+    t = ViewTransport(state="maximized")
+    backend_with(t).fix_view(655, 879, 1.25)
+    sets = [p["bounds"] for m, p in t.calls if m == "Browser.setWindowBounds"]
+    assert sets[0] == {"windowState": "normal"} and t.window["height"] == 703 + 139
+
+
+def test_window_sizing_failure_does_not_fail_the_lock():
+    t = ViewTransport(browser_fails=True)
+    assert backend_with(t).fix_view(655, 879, 1.25) is True
