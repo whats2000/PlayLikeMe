@@ -157,7 +157,8 @@ def write_list_templates(dir: Path) -> None:
         icon = np.zeros((ICON.h, ICON.w, 3), np.uint8)
         draw_icon(icon, Rect(0, 0, ICON.w, ICON.h), kind)
         write_image(dir / f"icon_{kind}.png", icon)
-    write_image(dir / "slot_empty.png", crop(_at(SLOTS[0], ROW_X, world.row_top(1))))  # row 1: both empty
+    write_image(dir / "slot_empty.png", crop(_at(SLOTS[0], ROW_X, world.row_top(1))))   # row 1: both empty
+    write_image(dir / "slot_filled.png", crop(_at(SLOTS[1], ROW_X, world.row_top(0))))  # row 0: second filled
     for ch in "0123456789":
         write_image(dir / "digits" / f"{ch}.png", digit_exemplar(ch, 2, bg=DIGIT_BG))
 

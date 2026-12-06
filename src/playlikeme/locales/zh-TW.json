@@ -1,4 +1,10 @@
 {
+  "node.core.classify.param.classes": "標籤與圖片",
+  "node.core.classify.param.min_margin": "與第二名的差距",
+  "node.core.classify.param.region": "範圍",
+  "node.core.classify.param.source": "搜尋來源",
+  "node.core.classify.param.threshold": "比對門檻",
+  "node.core.classify.title": "判斷是哪一種",
   "node.core.click.param.at": "點擊目標",
   "node.core.click.param.button": "滑鼠按鍵",
   "node.core.click.param.jitter_px": "隨機偏移範圍（像素）",

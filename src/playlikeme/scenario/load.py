@@ -181,7 +181,8 @@ class _Checker:
                 raise ScenarioError(f"{here}: counter {name} is not declared")
         for field in cls.template_fields:
             value = getattr(model, field)
-            for name in value if isinstance(value, list) else [value]:
+            names = value.values() if isinstance(value, dict) else value if isinstance(value, list) else [value]
+            for name in names:
                 try:
                     found = self.templates.files(name)
                 except ValueError:

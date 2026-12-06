@@ -1,4 +1,10 @@
 {
+  "node.core.classify.param.classes": "标签与图片",
+  "node.core.classify.param.min_margin": "与第二名的差距",
+  "node.core.classify.param.region": "范围",
+  "node.core.classify.param.source": "搜索来源",
+  "node.core.classify.param.threshold": "匹配阈值",
+  "node.core.classify.title": "判断是哪一种",
   "node.core.click.param.at": "点击目标",
   "node.core.click.param.button": "鼠标按键",
   "node.core.click.param.jitter_px": "随机偏移范围（像素）",

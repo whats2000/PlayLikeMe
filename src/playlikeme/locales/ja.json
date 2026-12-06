@@ -1,4 +1,10 @@
 {
+  "node.core.classify.param.classes": "ラベルと画像",
+  "node.core.classify.param.min_margin": "2位との差",
+  "node.core.classify.param.region": "範囲",
+  "node.core.classify.param.source": "検索対象",
+  "node.core.classify.param.threshold": "一致のしきい値",
+  "node.core.classify.title": "どれかを判定",
   "node.core.click.param.at": "クリック先",
   "node.core.click.param.button": "マウスボタン",
   "node.core.click.param.jitter_px": "ランダムなずれ（px）",

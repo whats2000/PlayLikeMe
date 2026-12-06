@@ -1,4 +1,10 @@
 {
+  "node.core.classify.param.classes": "Labels and images",
+  "node.core.classify.param.min_margin": "Margin over the runner-up",
+  "node.core.classify.param.region": "Area",
+  "node.core.classify.param.source": "Search in",
+  "node.core.classify.param.threshold": "Match bar",
+  "node.core.classify.title": "Which one is it",
   "node.core.click.param.at": "Click on",
   "node.core.click.param.button": "Mouse button",
   "node.core.click.param.jitter_px": "Random spread (px)",
