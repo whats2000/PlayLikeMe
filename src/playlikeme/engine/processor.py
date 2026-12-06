@@ -27,7 +27,7 @@ from time import perf_counter
 
 from playlikeme.engine.trace import Trace
 from playlikeme.frame import Frame
-from playlikeme.nodes.protocol import Effect, NodeContext, Result, Verdict
+from playlikeme.nodes.protocol import Effect, EffectNotDeclared, NodeContext, Result, Verdict
 from playlikeme.nodes.registry import resolve
 from playlikeme.scenario.schema import Event, NodeRef
 
@@ -58,17 +58,26 @@ class EventProcessor:
         self.state: str | None = None   # for trace entries only
         self._last_fired: dict[str, int] = {}
         self._memory: dict[int, dict] = {}   # per node ref, e.g. a match's last position
+        self.previous_frame: Frame | None = None   # set by the runner each step
         self.evidence: list = []  # every node's evidence since the runner last cleared it
 
     # -- conditions ---------------------------------------------------------
 
     def run_node(self, ref: NodeRef, frame: Frame | None, results: dict[str, Result],
-                 backend=None) -> Result:
+                 backend=None, item=None) -> Result:
         cls = resolve(ref.node, ref.major)
+
+        def run_child(child_ref: NodeRef, child_item) -> Result:
+            child = resolve(child_ref.node, child_ref.major)
+            if Effect.SEND_INPUT in child.spec.effects or not child.spec.effects <= cls.spec.effects:
+                raise EffectNotDeclared(f"{child.spec.id} may not run under {cls.spec.id}")
+            return self.run_node(child_ref, frame, results, item=child_item)
+
         ctx = NodeContext(cls.spec, frame, self.loaded.templates, self.values, results,
                           backend=backend, rng=self.rng,
                           viewport=tuple(self.loaded.scenario.viewport),
-                          memory=self._memory.setdefault(id(ref), {}))
+                          memory=self._memory.setdefault(id(ref), {}),
+                          item=item, run_child=run_child, previous_frame=self.previous_frame)
         start = perf_counter()
         try:
             result = cls().run(ctx, self.loaded.params_for(ref))

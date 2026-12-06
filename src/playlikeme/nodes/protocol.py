@@ -114,7 +114,8 @@ class NodeContext:
 
     def __init__(self, spec: NodeSpec, frame: Frame | None, templates, values: Values,
                  results: dict[str, Result], backend=None, rng: random.Random | None = None,
-                 viewport: tuple[int, int] | None = None, memory: dict | None = None):
+                 viewport: tuple[int, int] | None = None, memory: dict | None = None,
+                 item=None, run_child=None, previous_frame: Frame | None = None):
         self.spec = spec
         self._frame = frame
         self.templates = templates
@@ -123,6 +124,9 @@ class NodeContext:
         self._backend = backend
         self.viewport: tuple[int, int] | None = viewport  # input outside it is refused
         self.memory: dict = memory if memory is not None else {}  # kept per node ref across frames
+        self.item = item                        # the list item being read, for anchor: item
+        self.previous_frame = previous_frame    # the previous step's frame
+        self._run_child = run_child
         self.values = values if spec.kind is Kind.ACTION else _ReadOnlyValues(values, spec.id)
 
     @property
@@ -132,6 +136,14 @@ class NodeContext:
         if self._frame is None:
             raise EffectNotDeclared(f"{self.spec.id} was given no frame")
         return self._frame
+
+    def run_child(self, ref, item=None) -> Result:
+        """Run a child node (a field of core.each, a check of core.count_true)
+        with item as the current item. Children never get more capabilities
+        than their parent, and never input."""
+        if self._run_child is None:
+            raise EffectNotDeclared(f"{self.spec.id} cannot run child nodes here")
+        return self._run_child(ref, item)
 
     @property
     def input(self) -> InputHandle:
@@ -148,6 +160,7 @@ class Node:
     template_fields: ClassVar[tuple[str, ...]] = ()
     glyph_fields: ClassVar[tuple[str, ...]] = ()
     counter_fields: ClassVar[tuple[str, ...]] = ()
+    child_fields: ClassVar[tuple[str, ...]] = ()   # parameters holding child node refs
     source_fields: ClassVar[tuple[str, ...]] = ()  # must name a core.preprocess result
 
     def run(self, ctx: NodeContext, params: BaseModel) -> Result:

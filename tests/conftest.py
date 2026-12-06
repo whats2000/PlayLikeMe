@@ -136,10 +136,21 @@ class NodeRunner:
     def run(self, node_id, results=None, item=None, **params):
         from playlikeme.nodes.registry import resolve as _resolve
         cls = _resolve(node_id, 1)
-        ctx = NodeContext(cls.spec, Frame(self.image, 0, 0), self.templates, DictValues(),
-                          results if results is not None else {}, rng=random.Random(0))
-        ctx.item = item
-        return cls().run(ctx, cls.spec.params(**params))
+        return self._run(cls, cls.spec.params(**params), results if results is not None else {}, item)
+
+    def _run(self, cls, params, results, item):
+        from playlikeme.nodes.protocol import Effect, EffectNotDeclared
+        from playlikeme.nodes.registry import resolve as _resolve
+
+        def run_child(ref, child_item):
+            child = _resolve(ref.node, ref.major)
+            if Effect.SEND_INPUT in child.spec.effects or not child.spec.effects <= cls.spec.effects:
+                raise EffectNotDeclared(f"{child.spec.id} may not run under {cls.spec.id}")
+            return self._run(child, child.spec.params.model_validate(ref.params), results, child_item)
+        ctx = NodeContext(cls.spec, Frame(self.image, 0, 0), self.templates, DictValues(), results,
+                          rng=random.Random(0), item=item, run_child=run_child,
+                          previous_frame=Frame(self.previous, 0, -1) if self.previous is not None else None)
+        return cls().run(ctx, params)
 
 
 @pytest.fixture

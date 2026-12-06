@@ -131,15 +131,44 @@ class _Checker:
                 raise ScenarioError(f"{here}: invalid params: {_short(e)}") from None
             self.check_values(here, cls, model, defined)
             self.params[id(ref)] = model
+            self.children(here, cls, model, defined)
             if ref.as_ in defined:
                 raise ScenarioError(f"{here}: {ref.as_} is already defined in this list")
             if ref.as_:
                 defined[ref.as_] = spec.id
         return defined
 
+    def children(self, here: str, parent, model: BaseModel, defined: dict[str, str]) -> None:
+        """Validate child refs (core.each fields, core.count_true checks) like
+        top-level refs; they may anchor to the current item, never send input,
+        and never declare an effect their parent lacks."""
+        for field in parent.child_fields:
+            value = getattr(model, field)
+            pairs = value.items() if isinstance(value, dict) else enumerate(value)
+            for key, ref in pairs:
+                path = f"{here}.{field}.{key}"
+                try:
+                    cls = resolve(ref.node, ref.major)
+                except UnknownNode as e:
+                    raise ScenarioError(f"{path}: {e}") from None
+                spec = cls.spec
+                if spec.kind is Kind.ACTION:
+                    raise ScenarioError(f"{path}: {spec.id} is an action; it cannot run inside {parent.spec.id}")
+                if Effect.SEND_INPUT in spec.effects or not spec.effects <= parent.spec.effects:
+                    raise ScenarioError(f"{path}: {spec.id} cannot run inside {parent.spec.id} "
+                                        f"(its effects exceed its parent's)")
+                try:
+                    child = spec.params.model_validate(ref.params)
+                except ValidationError as e:
+                    raise ScenarioError(f"{path}: invalid params: {_short(e)}") from None
+                self.check_values(path, cls, child, defined, in_item=True)
+                self.params[id(ref)] = child
+                self.children(path, cls, child, defined)
+
     def check_values(self, here: str, cls, model: BaseModel, defined: dict[str, str],
                      in_item: bool = False) -> None:
-        if not in_item and contains_item_anchor(model.model_dump()):
+        own = model.model_dump(exclude=set(cls.child_fields))
+        if not in_item and contains_item_anchor(own):
             raise ScenarioError(f"{here}: anchor item is only allowed inside core.each fields")
         for field in cls.source_fields:
             source = getattr(model, field)
@@ -181,7 +210,7 @@ class _Checker:
             flat = sorted(ch for ch, imgs in glyphs.items() if not any(has_detail(i) for i in imgs))
             if flat:
                 raise ScenarioError(f"{here}: glyphs {', '.join(flat)} in {folder} have no detail")
-        for text in _strings(model.model_dump()):
+        for text in _strings(own):
             if text.startswith("counter.") and text[8:] not in self.counters:
                 raise ScenarioError(f"{here}: counter {text[8:]} is not declared")
             if text.startswith("result.") and text[7:] not in defined:
