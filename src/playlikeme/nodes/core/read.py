@@ -1,0 +1,106 @@
+# PlayLikeMe - core.read_glyphs: read text glyph by glyph from exemplars
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""core.read_glyphs: read a number or short text, one glyph at a time.
+
+Each character has exemplar images. A glyph counts only if it beats every
+other character at its spot by a margin; one ambiguous glyph makes the whole
+reading UNKNOWN rather than a guess.
+"""
+import cv2
+import numpy as np
+from pydantic import BaseModel, Field
+
+from playlikeme.geometry import Rect
+from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
+from playlikeme.nodes.registry import register
+
+_NEAR = 2  # px around a kept glyph where rival characters are scored
+
+
+class ReadParams(BaseModel):
+    glyphs: str
+    region: Rect
+    threshold: float = Field(0.85, ge=0, le=1)
+    min_margin: float = Field(0.05, ge=0, le=1)
+    max_len: int = Field(12, ge=1)
+
+
+@register
+class ReadGlyphs(Node):
+    spec = NodeSpec(id="core.read_glyphs", version="1.0.0", kind=Kind.PERCEPTION,
+                    effects=frozenset({Effect.READ_SCREEN}), params=ReadParams)
+
+    def run(self, ctx, params: ReadParams) -> Result:
+        fw, fh = ctx.frame.size
+        reg = params.region
+        if not reg.inside(fw, fh):
+            return _unknown(reg, "region outside frame")
+        area = ctx.frame.image[reg.y:reg.y + reg.h, reg.x:reg.x + reg.w]
+        maps = score_maps(area, ctx.templates.glyphs(params.glyphs))
+        glyphs = read(maps, params.threshold, params.max_len)
+        if not glyphs:
+            return _unknown(reg, "no glyphs")
+        evidence, text, lowest = [], "", 1.0
+        for i, (ch, score, x, y, w, h) in enumerate(glyphs):
+            margin = score - rival_score(maps, ch, x, y)
+            box = Rect(reg.x + x, reg.y + y, w, h)
+            evidence.append(Evidence(self.spec.id, box, score, f"{ch} margin {margin:.3f}"))
+            if margin < params.min_margin:
+                evidence.append(Evidence(self.spec.id, reg, score,
+                                         f"ambiguous glyph at position {i}"))
+                return Result(Verdict.UNKNOWN, confidence=score, evidence=evidence)
+            text += ch
+            lowest = min(lowest, score)
+        evidence.append(Evidence(self.spec.id, reg, lowest, f"read {text!r}"))
+        return Result(Verdict.TRUE, value=text, confidence=lowest, evidence=evidence)
+
+
+def score_maps(area: np.ndarray, glyphs: dict[str, list[np.ndarray]]):
+    """[(char, score map, w, h)] for every exemplar that fits in the area."""
+    maps = []
+    for ch, exemplars in glyphs.items():
+        for tpl in exemplars:
+            h, w = tpl.shape[:2]
+            if h <= area.shape[0] and w <= area.shape[1]:
+                m = np.nan_to_num(cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED), nan=0.0)
+                maps.append((ch, m, w, h))
+    return maps
+
+
+def read(maps, threshold: float, max_len: int):
+    """Peaks over threshold, non-maximum suppressed by horizontal overlap,
+    left to right: [(char, score, x, y, w, h)]."""
+    candidates = []
+    for ch, m, w, h in maps:
+        ys, xs = np.nonzero(m >= threshold)
+        candidates += [(float(m[y, x]), ch, int(x), int(y), w, h) for y, x in zip(ys, xs)]
+    candidates.sort(key=lambda c: -c[0])
+    kept = []
+    for score, ch, x, y, w, h in candidates:
+        if all(_overlap(x, w, k[2], k[4]) <= 0.5 * min(w, k[4]) for k in kept):
+            kept.append((ch, score, x, y, w, h))
+    kept.sort(key=lambda k: k[2])
+    return kept[:max_len]
+
+
+def rival_score(maps, ch: str, x: int, y: int) -> float:
+    """Best score of any other character near (x, y)."""
+    best = 0.0
+    for other, m, _, _ in maps:
+        if other == ch:
+            continue
+        y0, x0 = max(0, y - _NEAR), max(0, x - _NEAR)
+        window = m[y0:y + _NEAR + 1, x0:x + _NEAR + 1]
+        if window.size:
+            best = max(best, float(window.max()))
+    return best
+
+
+def _overlap(x1: int, w1: int, x2: int, w2: int) -> int:
+    return max(0, min(x1 + w1, x2 + w2) - max(x1, x2))
+
+
+def _unknown(region: Rect, note: str) -> Result:
+    return Result(Verdict.UNKNOWN, evidence=[Evidence("core.read_glyphs", region, None, note)])

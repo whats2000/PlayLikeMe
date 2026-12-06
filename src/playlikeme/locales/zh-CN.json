@@ -1,4 +1,8 @@
 {
+  "node.core.compare.param.left": "左边",
+  "node.core.compare.param.op": "运算符",
+  "node.core.compare.param.right": "右边",
+  "node.core.compare.title": "比较",
   "node.core.match.param.absent_below": "低于此值视为不存在",
   "node.core.match.param.expect": "预期",
   "node.core.match.param.lookalikes": "相似图",
@@ -6,5 +10,11 @@
   "node.core.match.param.region": "搜索范围",
   "node.core.match.param.template": "图片",
   "node.core.match.param.threshold": "匹配阈值",
-  "node.core.match.title": "图片出现"
+  "node.core.match.title": "图片出现",
+  "node.core.read_glyphs.param.glyphs": "字符集",
+  "node.core.read_glyphs.param.max_len": "最大长度",
+  "node.core.read_glyphs.param.min_margin": "与其他字符的差距",
+  "node.core.read_glyphs.param.region": "范围",
+  "node.core.read_glyphs.param.threshold": "匹配阈值",
+  "node.core.read_glyphs.title": "读取文字"
 }
