@@ -6,6 +6,7 @@ import copy
 
 import pytest
 
+from fixtures.nodes import Raises  # registers the local.test_* nodes
 from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.incident import IncidentKind
@@ -139,3 +140,63 @@ def test_paused_runner_does_nothing(toy):
     captures = backend.captures
     assert runner.step().status is RunStatus.PAUSED
     assert backend.captures == captures
+
+
+def test_frozen_view_is_not_acted_on(toy):
+    doc = toy_doc()
+    del doc["states"]["menu"]["events"][0]["expect"]
+    runner, backend, clock = toy(doc, freeze_after=1, dead={"start"})
+    reports = runner.run(200)
+    assert reports[-1].pause.kind is IncidentKind.CAPTURE_STALLED
+    assert len(backend.inputs) == 1
+
+
+def test_frozen_view_while_expecting_is_a_stall(toy):
+    runner, _, _ = toy(freeze_after=1, dead={"start"})
+    assert runner.run(200)[-1].pause.kind is IncidentKind.CAPTURE_STALLED
+
+
+def test_irreversible_needs_a_newer_frame(toy):
+    runner, backend, _ = toy(freeze_after=2)
+    reports = runner.run(10)
+    assert ("pick_row_1", "no fresh frame") in [x for r in reports for x in r.refused]
+    assert backend.chosen_row is None
+
+
+def test_irreversible_needs_the_same_screen(toy):
+    runner, backend, _ = toy(no_marker_at=3)
+    reports = runner.run(2)
+    assert ("pick_row_1", "screen changed") in [x for r in reports for x in r.refused]
+    assert backend.chosen_row is None
+
+
+def test_node_error_pauses(toy, tmp_path):
+    assert Raises.spec.id == "local.test_raise"
+    doc = toy_doc()
+    doc["states"]["menu"]["events"].insert(0, {"id": "bad", "conditions": [{"node": "local.test_raise"}]})
+    runner, backend, _ = toy(doc)
+    runner.incidents_dir = tmp_path / "inc"
+    report = runner.run(5)[-1]
+    assert report.pause.kind is IncidentKind.NODE_ERROR
+    assert "local.test_raise" in report.pause.reason and "boom" in report.pause.reason
+    assert report.incident is not None
+
+
+def test_failed_action_is_not_a_transition(toy):
+    doc = toy_doc()
+    doc["states"]["menu"]["events"][0]["actions"] = [
+        {"node": "local.test_action", "params": {"verdict": "unknown"}}]
+    runner, _, _ = toy(doc)
+    report = runner.step()
+    assert report.refused == [("start", "action failed")]
+    assert report.status is RunStatus.RUNNING
+
+
+def test_pause_reason_is_localised(toy):
+    from playlikeme.i18n import LANGS
+    runner, _, _ = toy(size=(800, 450))
+    pause = runner.run(1)[-1].pause
+    assert pause.key == "pause.viewport_mismatch"
+    texts = {lang: pause.text(lang) for lang in LANGS}
+    assert texts["en"] == pause.reason
+    assert len(set(texts.values())) == 4 and all("800x450" in t for t in texts.values())

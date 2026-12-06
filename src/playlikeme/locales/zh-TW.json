@@ -27,10 +27,19 @@
   "node.core.preprocess.param.source": "輸入",
   "node.core.preprocess.title": "預處理",
   "node.core.read_glyphs.param.glyphs": "字元集",
+  "node.core.read_glyphs.param.max_gap": "字元間最大間距",
   "node.core.read_glyphs.param.max_len": "最大長度",
   "node.core.read_glyphs.param.min_margin": "與其他字元的差距",
   "node.core.read_glyphs.param.region": "範圍",
   "node.core.read_glyphs.param.source": "讀取來源",
   "node.core.read_glyphs.param.threshold": "比對門檻",
-  "node.core.read_glyphs.title": "讀取文字"
+  "node.core.read_glyphs.title": "讀取文字",
+  "pause.ambiguous_state": "畫面同時符合 {states}，腳本無法判斷目前在哪裡。",
+  "pause.capture_failed": "無法擷取遊戲畫面：{error}。",
+  "pause.capture_stalled": "已經 {seconds} 秒沒有新的畫面，遊戲可能卡住或被隱藏了。",
+  "pause.node_error": "節點 {node} 執行失敗：{error}。",
+  "pause.stuck": "{event} 連續執行了 {count} 次，畫面都沒有變化。",
+  "pause.transition_timeout": "執行 {event} 後等了 {seconds} 秒，{state} 沒有出現。",
+  "pause.unknown_state": "遊戲顯示了這個腳本不認得的畫面。",
+  "pause.viewport_mismatch": "遊戲畫面是 {w}x{h}，但腳本是在 {vw}x{vh} 下製作的。"
 }

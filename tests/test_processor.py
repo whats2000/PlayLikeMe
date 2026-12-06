@@ -39,7 +39,7 @@ def proc(tmp_path):
     def make(events, counters=()):
         doc = {"schema_version": 1, "id": "t", "name": "t", "viewport": [10, 10],
                "counters": [{"name": c, "default": 1} for c in counters],
-               "states": {"s": {"identify": [cond()], "events": events}}}
+               "states": {"s": {"identify": [{"node": "local.test_screen"}], "events": events}}}
         path = tmp_path / "t.yaml"
         path.write_text(yaml.safe_dump(doc), encoding="utf-8")
         loaded = load_scenario(path)

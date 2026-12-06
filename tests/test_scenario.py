@@ -37,9 +37,11 @@ states:
 """
 
 
-def write(dir, text=MINIMAL, templates=("title", "start")):
+def write(dir, text=MINIMAL, templates=("title", "start"), flat=False):
+    rng = np.random.default_rng(0)
     for name in templates:
-        write_image(dir / "templates" / f"{name}.png", np.full((8, 8, 3), 50, np.uint8))
+        img = np.full((8, 8, 3), 50, np.uint8) if flat else rng.integers(0, 255, (8, 8, 3), dtype=np.uint8)
+        write_image(dir / "templates" / f"{name}.png", img)
     path = dir / "demo.yaml"
     path.write_text(textwrap.dedent(text), encoding="utf-8")
     return path
@@ -128,7 +130,7 @@ def test_bad_yaml(tmp_path):
 def test_version_changes_with_template(tmp_path):
     path = write(tmp_path)
     before = load_scenario(path).version
-    write_image(tmp_path / "templates" / "start.png", np.full((8, 8, 3), 99, np.uint8))
+    write_image(tmp_path / "templates" / "start.png", np.random.default_rng(9).integers(0, 255, (8, 8, 3), dtype=np.uint8))
     assert load_scenario(path).version != before
 
 
@@ -141,3 +143,26 @@ def test_loads_from_non_ascii_dir(tmp_path):
 def test_disabled_event_loads(tmp_path):
     loaded = load_scenario(write(tmp_path, MINIMAL.replace("- id: start\n", "- id: start\n        enabled: false\n")))
     assert loaded.scenario.states["menu"].events[0].enabled is False
+
+
+def test_corrupt_template_refused(tmp_path):
+    path = write(tmp_path)
+    (tmp_path / "templates" / "start.png").write_bytes(b"not a png")
+    with pytest.raises(ScenarioError, match="template start cannot be read"):
+        load_scenario(path)
+
+
+def test_flat_template_refused(tmp_path):
+    path = write(tmp_path, flat=True)
+    with pytest.raises(ScenarioError, match="template title has no detail"):
+        load_scenario(path)
+
+
+def test_identify_needs_a_screen_reading_condition(tmp_path):
+    fails(tmp_path, MINIMAL.replace("node: core.match\n        params: {template: title}",
+                                    "node: core.compare\n        params: {left: 1, op: '<', right: 2}"),
+          r"states\.menu\.identify: needs at least one condition that reads the screen")
+
+
+def test_duplicate_yaml_key_refused(tmp_path):
+    fails(tmp_path, MINIMAL + "global_events: []\nglobal_events: []\n", "duplicate key global_events")

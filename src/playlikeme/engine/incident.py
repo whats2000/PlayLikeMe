@@ -5,11 +5,12 @@
 """Why a run paused, and the evidence bundle written for it. Every pause
 carries one plain sentence."""
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
 from playlikeme import __version__
+from playlikeme.i18n import t
 from playlikeme.imageio import write_image
 from playlikeme.nodes.protocol import PROTOCOL_VERSION
 from playlikeme.nodes.registry import resolve
@@ -21,12 +22,23 @@ class IncidentKind(StrEnum):
     STUCK = "stuck"
     CAPTURE_STALLED = "capture_stalled"
     VIEWPORT_MISMATCH = "viewport_mismatch"
+    NODE_ERROR = "node_error"
 
 
 @dataclass(frozen=True)
 class Pause:
+    """Why a run paused: a kind, and a sentence kept as a locale key plus its
+    arguments so the panel can show it in the user's language."""
     kind: IncidentKind
-    reason: str
+    key: str
+    args: dict = field(default_factory=dict)
+
+    def text(self, lang: str) -> str:
+        return t(self.key, lang).format(**self.args)
+
+    @property
+    def reason(self) -> str:
+        return self.text("en")
 
 
 # -- bundles ------------------------------------------------------------------
@@ -49,6 +61,8 @@ def write_incident(dir: Path, *, scenario, pause: Pause, mode, state: str | None
         "bundle_schema": BUNDLE_SCHEMA,
         "kind": str(pause.kind),
         "reason": pause.reason,
+        "reason_key": pause.key,
+        "reason_args": pause.args,
         "mode": str(mode),
         "state": state,
         "expected": expected,

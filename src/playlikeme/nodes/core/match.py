@@ -14,7 +14,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from playlikeme.geometry import Point, Rect
-from playlikeme.nodes.preprocess import SearchArea, prepare, search_area, unknown
+from playlikeme.nodes.preprocess import SearchArea, has_detail, prepare, search_area, unknown
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
@@ -30,11 +30,15 @@ class MatchParams(BaseModel):
     source: str | None = Field(None, pattern=r"^result\.")
 
 
-def best_match(area: np.ndarray, templates: list[np.ndarray]) -> tuple[float, Point, np.ndarray] | None:
-    """Best score over all variants, its top-left in area, and the variant.
-    None when every variant is larger than the area."""
+def best_match(area: np.ndarray, templates: list[np.ndarray]
+               ) -> tuple[float, Point, np.ndarray] | str:
+    """Best score over all variants, its top-left in area, and the variant;
+    or why nothing could be scored."""
     best = None
-    for tpl in templates:
+    usable = [t for t in templates if has_detail(t)]
+    if not usable:
+        return "template has no detail"
+    for tpl in usable:
         th, tw = tpl.shape[:2]
         if th > area.shape[0] or tw > area.shape[1]:
             continue
@@ -42,7 +46,7 @@ def best_match(area: np.ndarray, templates: list[np.ndarray]) -> tuple[float, Po
         _, score, _, loc = cv2.minMaxLoc(scores)
         if best is None or score > best[0]:
             best = (float(score), Point(*loc), tpl)
-    return best
+    return best if best is not None else "region smaller than template"
 
 
 @register
@@ -58,15 +62,16 @@ class Match(Node):
             return sa
         area = sa.pixels
         found = best_match(area, prepare(ctx.templates.get(params.template), sa.ops))
-        if found is None:
-            return unknown(self.spec.id, params.region, "region smaller than template")
+        if isinstance(found, str):
+            return unknown(self.spec.id, params.region, found)
         score, loc, tpl = found
         th, tw = tpl.shape[:2]
         rival = 0.0
         for name in params.lookalikes:
             other = best_match(area, prepare(ctx.templates.get(name), sa.ops))
-            if other is not None:
-                rival = max(rival, other[0])
+            if isinstance(other, str):
+                return unknown(self.spec.id, params.region, f"look-alike {name} not comparable")
+            rival = max(rival, other[0])
         margin = score - rival
         present = score >= params.threshold and margin >= params.min_margin
         if params.expect == "present":

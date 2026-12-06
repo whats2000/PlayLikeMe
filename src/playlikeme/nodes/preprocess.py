@@ -154,6 +154,13 @@ def search_area(ctx, node_id: str, region: Rect | None, source: str | None
     return SearchArea(area, to_frame, ops, scale)
 
 
+def has_detail(img: np.ndarray) -> bool:
+    """False for an image with a flat channel set: TM_CCOEFF_NORMED scores such a
+    template 1.0 against anything, so it can never be evidence."""
+    flat = img.reshape(-1, img.shape[2] if img.ndim == 3 else 1).std(axis=0)
+    return bool(flat.max() >= 1.0)
+
+
 def prepare(templates: list[np.ndarray], ops: Sequence[Op]) -> list[np.ndarray]:
     return [apply_ops(t, ops)[-1] for t in templates] if ops else templates
 

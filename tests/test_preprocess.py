@@ -162,7 +162,7 @@ states:
 
 
 def write_scenario(dir, first, first_params):
-    write_image(dir / "templates" / "btn.png", np.zeros((8, 8, 3), np.uint8))
+    write_image(dir / "templates" / "btn.png", np.random.default_rng(0).integers(0, 255, (8, 8, 3), dtype=np.uint8))
     path = dir / "s.yaml"
     path.write_text(textwrap.dedent(SCENARIO.format(first=first, first_params=first_params)),
                     encoding="utf-8")
@@ -186,3 +186,11 @@ def test_old_scenarios_still_load(tmp_path):
 def test_match_version_bumped():
     assert resolve("core.match", 1).spec.version == "1.1.0"
     assert resolve("core.read_glyphs", 1).spec.version == "1.1.0"
+
+
+def test_template_flattened_by_ops_is_unknown(scene):
+    black = np.zeros((360, 640, 3), np.uint8)
+    pre = scene("core.preprocess", black, ops=ops({"op": "threshold", "value": 254}))
+    write_image(scene.dir / "dark.png", canvas()[0:40, 0:80])
+    r = scene("core.match", black, {"p": pre}, template="dark", source="result.p")
+    assert r.verdict is Verdict.UNKNOWN

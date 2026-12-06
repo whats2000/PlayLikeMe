@@ -3,9 +3,14 @@
 #
 # Adapted from Klick'r (Smart AutoClicker)
 #   https://github.com/Nain57/Smart-AutoClicker
-#   core/smart/processing/src/main/java/com/buzbuz/smartautoclicker/core/processing/data/processor/ScenarioProcessor.kt
-#   and .../processor/ConditionsVerifier.kt, commit 699bff818519bc418addb7f0bdad5fbfb6c3f720
+#   core/smart/processing/src/main/java/com/buzbuz/smartautoclicker/core/processing/data/processor/ScenarioProcessor.kt, commit 699bff818519bc418addb7f0bdad5fbfb6c3f720
 #   Copyright (C) 2024 Kevin Buzeau
+#
+# Adapted from Klick'r (Smart AutoClicker)
+#   https://github.com/Nain57/Smart-AutoClicker
+#   core/smart/processing/src/main/java/com/buzbuz/smartautoclicker/core/processing/data/processor/ConditionsVerifier.kt, commit 699bff818519bc418addb7f0bdad5fbfb6c3f720
+#   Copyright (C) 2024 Kevin Buzeau
+#
 # Changes (2026-12-06): ported from Kotlin to Python; conditions are nodes
 #   with tri-state verdicts and UNKNOWN never fires; evaluation and execution
 #   split so the runner can apply modes and re-verify irreversible events;
@@ -25,6 +30,14 @@ from playlikeme.frame import Frame
 from playlikeme.nodes.protocol import Effect, NodeContext, Result, Verdict
 from playlikeme.nodes.registry import resolve
 from playlikeme.scenario.schema import Event, NodeRef
+
+
+class NodeError(Exception):
+    """A node raised instead of returning a result."""
+
+    def __init__(self, node_id: str, error: Exception):
+        super().__init__(f"{node_id}: {error}")
+        self.node_id, self.error = node_id, error
 
 
 @dataclass
@@ -54,7 +67,10 @@ class EventProcessor:
         ctx = NodeContext(cls.spec, frame, self.loaded.templates, self.values, results,
                           backend=backend, rng=self.rng)
         start = perf_counter()
-        result = cls().run(ctx, self.loaded.params_for(ref))
+        try:
+            result = cls().run(ctx, self.loaded.params_for(ref))
+        except Exception as e:
+            raise NodeError(cls.spec.id, e) from e
         elapsed_ms = (perf_counter() - start) * 1000
         self.evidence.extend(result.evidence)
         if elapsed_ms > cls.spec.budget_ms:

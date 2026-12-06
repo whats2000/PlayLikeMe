@@ -27,10 +27,19 @@
   "node.core.preprocess.param.source": "Input",
   "node.core.preprocess.title": "Preprocess",
   "node.core.read_glyphs.param.glyphs": "Character set",
+  "node.core.read_glyphs.param.max_gap": "Largest gap between characters",
   "node.core.read_glyphs.param.max_len": "Maximum length",
   "node.core.read_glyphs.param.min_margin": "Margin over other characters",
   "node.core.read_glyphs.param.region": "Area",
   "node.core.read_glyphs.param.source": "Read from",
   "node.core.read_glyphs.param.threshold": "Match bar",
-  "node.core.read_glyphs.title": "Read text"
+  "node.core.read_glyphs.title": "Read text",
+  "pause.ambiguous_state": "The screen matched {states}, so the scenario cannot tell where it is.",
+  "pause.capture_failed": "The game view could not be captured: {error}.",
+  "pause.capture_stalled": "No new frame has arrived for {seconds} s; the game may be frozen or hidden.",
+  "pause.node_error": "The node {node} failed: {error}.",
+  "pause.stuck": "{event} ran {count} times in a row but the screen did not change.",
+  "pause.transition_timeout": "After {event}, waited {seconds} s for {state}, but it did not appear.",
+  "pause.unknown_state": "The game showed a screen this scenario does not know.",
+  "pause.viewport_mismatch": "The game view is {w}x{h} but the scenario was built at {vw}x{vh}."
 }

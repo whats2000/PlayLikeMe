@@ -145,11 +145,13 @@ class ToyBackend:
     capabilities = Capabilities(True, False, True, True)
 
     def __init__(self, clock, start: str = "menu", row_values=(12, 73, 40), popup_at_seq=None,
-                 freeze_after=None, dead=(), size=None, flip_row1=None, interval_ms=100):
+                 freeze_after=None, dead=(), size=None, flip_row1=None, interval_ms=100,
+                 no_marker_at=None):
         self.clock, self.screen, self.row_values = clock, start, tuple(row_values)
         self.popup_at_seq, self.freeze_after = popup_at_seq, freeze_after
         self.dead, self.size, self.flip_row1 = set(dead), size, flip_row1
         self.interval_ms = interval_ms
+        self.no_marker_at = no_marker_at
         self.popup = False
         self.seq = -1
         self.captures = 0
@@ -176,6 +178,8 @@ class ToyBackend:
         if self.flip_row1 is not None and self.captures % 2 == 0:
             rows = (rows[0], self.flip_row1, rows[2])
         img = render(self.screen, rows, self.popup)
+        if self.no_marker_at == self.captures:
+            _box(img, MARKER, (90, 90, 90))
         if self.size:
             img = cv2.resize(img, self.size)
         self._last = img

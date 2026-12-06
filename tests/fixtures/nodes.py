@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from playlikeme.nodes.protocol import Kind, Node, NodeSpec, Result, Verdict
+from playlikeme.nodes.protocol import Effect, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
 CALLS: list[str] = []
@@ -37,3 +37,23 @@ class FixedAction(Node):
     def run(self, ctx, params):
         CALLS.append(params.tag)
         return Result(Verdict(params.verdict))
+
+
+@register
+class Screen(Node):
+    """A condition that claims to read the screen, for identify lists in tests."""
+    spec = NodeSpec(id="local.test_screen", version="1.0.0", kind=Kind.CONDITION,
+                    effects=frozenset({Effect.READ_SCREEN}), params=FixedParams)
+
+    def run(self, ctx, params):
+        CALLS.append(params.tag)
+        return Result(Verdict(params.verdict), value=params.value)
+
+
+@register
+class Raises(Node):
+    spec = NodeSpec(id="local.test_raise", version="1.0.0", kind=Kind.CONDITION,
+                    effects=frozenset({Effect.READ_SCREEN}), params=FixedParams)
+
+    def run(self, ctx, params):
+        raise RuntimeError("boom")

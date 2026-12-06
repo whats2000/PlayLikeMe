@@ -2,8 +2,8 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The runner: identify the state on each frame, run its events, and pause
-with a reason whenever it cannot go on with confidence."""
+"""The runner: identify the state on each new frame, run its events, and
+pause with a reason whenever it cannot go on with confidence."""
 import random
 from collections import deque
 from dataclasses import dataclass, field
@@ -14,7 +14,7 @@ import numpy as np
 
 from playlikeme.backends.base import BackendError
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
-from playlikeme.engine.processor import EventProcessor, Firing
+from playlikeme.engine.processor import EventProcessor, Firing, NodeError
 from playlikeme.engine.trace import Trace
 from playlikeme.engine.values import Values
 from playlikeme.frame import Frame
@@ -82,28 +82,41 @@ class Runner:
         return reports
 
     def step(self) -> StepReport:
+        seq = self._last_seq if self._last_seq is not None else -1
         if self.status is RunStatus.PAUSED:
-            return StepReport(self._last_seq or -1, None, status=RunStatus.PAUSED, pause=self.pause)
+            return StepReport(seq, None, status=RunStatus.PAUSED, pause=self.pause)
+        report = StepReport(seq, None)
+        self.processor.evidence = []
+        try:
+            return self._step(report)
+        except NodeError as e:
+            return self._pause(report, IncidentKind.NODE_ERROR, "pause.node_error",
+                               node=e.node_id, error=str(e.error))
+
+    # -- one step -----------------------------------------------------------
+
+    def _step(self, report: StepReport) -> StepReport:
         try:
             frame = self.backend.capture()
         except BackendError as e:
-            return self._pause(StepReport(self._last_seq or -1, None), IncidentKind.CAPTURE_STALLED,
-                               f"The game view could not be captured: {e}.")
-        report = StepReport(frame.seq, None)
-        self.processor.evidence = []
+            return self._pause(report, IncidentKind.CAPTURE_STALLED, "pause.capture_failed",
+                               error=str(e))
+        report.seq = frame.seq
         now = self.clock.now_ms()
+        if frame.seq == self._last_seq:
+            # No new frame: nothing to decide on. Only the stall clock runs.
+            report.state, report.status = self.state, self.status
+            if now - self._last_new_ms >= self.scenario.limits.frame_stall_ms:
+                return self._pause(report, IncidentKind.CAPTURE_STALLED, "pause.capture_stalled",
+                                   seconds=f"{(now - self._last_new_ms) / 1000:.1f}")
+            return report
+        self._last_seq, self._last_new_ms = frame.seq, now
         self.frames.append(frame)
-        if frame.seq != self._last_seq:
-            self._last_seq, self._last_new_ms = frame.seq, now
-        elif now - self._last_new_ms >= self.scenario.limits.frame_stall_ms:
-            secs = (now - self._last_new_ms) / 1000
-            return self._pause(report, IncidentKind.CAPTURE_STALLED,
-                               f"No new frame has arrived for {secs:.1f} s; the game may be frozen or hidden.")
-        w, h = frame.size
-        vw, vh = self.scenario.viewport
-        if (w, h) != (vw, vh):
-            return self._pause(report, IncidentKind.VIEWPORT_MISMATCH,
-                               f"The game view is {w}x{h} but the scenario was built at {vw}x{vh}.")
+        if not self._viewport_ok(frame):
+            w, h = frame.size
+            vw, vh = self.scenario.viewport
+            return self._pause(report, IncidentKind.VIEWPORT_MISMATCH, "pause.viewport_mismatch",
+                               w=w, h=h, vw=vw, vh=vh)
 
         # Interrupts first: a global screen event that runs ends this step.
         self.processor.state = self.state
@@ -111,7 +124,7 @@ class Runner:
             report.status = self.status
             return report
 
-        state, why = self._identify(frame)
+        state, key, args = self._identify(frame)
         report.state = state
         if state is not None:
             self.state = state
@@ -124,8 +137,8 @@ class Runner:
                 self.trace.add(now, frame.seq, state, "arrived")
             elif now - since > timeout:
                 return self._pause(report, IncidentKind.TRANSITION_TIMEOUT,
-                                   f"After {event_id}, waited {timeout / 1000:g} s for {target}, "
-                                   f"but it did not appear.")
+                                   "pause.transition_timeout", event=event_id,
+                                   seconds=f"{timeout / 1000:g}", state=target)
             else:
                 report.status = self.status
                 return report
@@ -133,9 +146,9 @@ class Runner:
         if state is None:
             if self._unknown_since is None:
                 self._unknown_since = now
-            self.trace.add(now, frame.seq, None, "unknown", why=why)
+            self.trace.add(now, frame.seq, None, "unknown", why=key)
             if now - self._unknown_since >= self.scenario.limits.unknown_grace_ms:
-                return self._pause(report, IncidentKind.UNKNOWN_STATE, why)
+                return self._pause(report, IncidentKind.UNKNOWN_STATE, key, **args)
             return report
 
         self.processor.state = state
@@ -145,15 +158,17 @@ class Runner:
 
     # -- internals ----------------------------------------------------------
 
-    def _identify(self, frame: Frame) -> tuple[str | None, str]:
+    def _viewport_ok(self, frame: Frame) -> bool:
+        return frame.size == tuple(self.scenario.viewport)
+
+    def _identify(self, frame: Frame) -> tuple[str | None, str, dict]:
         matched = [name for name, st in self.scenario.states.items()
                    if self.processor.evaluate_refs(st.identify, frame)[0] is Verdict.TRUE]
         if len(matched) == 1:
-            return matched[0], ""
+            return matched[0], "", {}
         if not matched:
-            return None, "The game showed a screen this scenario does not know."
-        return None, (f"The screen matched {' and '.join(matched)}, "
-                      f"so the scenario cannot tell where it is.")
+            return None, "pause.unknown_state", {}
+        return None, "pause.ambiguous_state", {"states": ", ".join(matched)}
 
     def _run_events(self, events: list[Event], frame: Frame, report: StepReport,
                     interrupt: bool) -> bool:
@@ -177,17 +192,13 @@ class Runner:
         if firing.irreversible:
             if self.mode is Mode.SAFE:
                 return self._refuse(firing, frame, report, "safe mode")
-            try:
-                fresh = self.backend.capture()
-            except BackendError:
-                return self._refuse(firing, frame, report, "precondition changed")
-            self.frames.append(fresh)
-            verdict, results = self.processor.evaluate(firing.event, fresh)
-            if verdict is not Verdict.TRUE:
-                return self._refuse(firing, fresh, report, "precondition changed")
-            firing = Firing(firing.event_id, firing.event, results, True)
-            frame = fresh
-        self.processor.execute(firing, frame, self.backend)
+            checked = self._reverify(firing, frame, report)
+            if checked is None:
+                return False
+            firing, frame = checked
+        results = self.processor.execute(firing, frame, self.backend)
+        if any(r.verdict is not Verdict.TRUE for r in results):
+            return self._refuse(firing, frame, report, "action failed")
         report.fired.append(firing.event_id)
         self.trace.add(now, frame.seq, self.state, "fire", event=firing.event_id)
         if firing.event.expect:
@@ -196,6 +207,27 @@ class Runner:
             self._expect = (e.state, now, e.timeout_ms, firing.event_id)
         self._check_stuck(firing.event_id, frame, report)
         return True
+
+    def _reverify(self, firing: Firing, frame: Frame, report: StepReport
+                  ) -> tuple[Firing, Frame] | None:
+        """Re-check an irreversible event on a newer frame of the same screen."""
+        try:
+            fresh = self.backend.capture()
+        except BackendError:
+            fresh = None
+        if fresh is None or fresh.seq <= frame.seq:
+            self._refuse(firing, frame, report, "no fresh frame")
+            return None
+        self.frames.append(fresh)
+        self._last_seq, self._last_new_ms = fresh.seq, self.clock.now_ms()
+        if not self._viewport_ok(fresh) or self._identify(fresh)[0] != self.state:
+            self._refuse(firing, fresh, report, "screen changed")
+            return None
+        verdict, results = self.processor.evaluate(firing.event, fresh)
+        if verdict is not Verdict.TRUE:
+            self._refuse(firing, fresh, report, "precondition changed")
+            return None
+        return Firing(firing.event_id, firing.event, results, True), fresh
 
     def _refuse(self, firing: Firing, frame: Frame, report: StepReport, why: str) -> bool:
         report.refused.append((firing.event_id, why))
@@ -212,14 +244,13 @@ class Runner:
             count = 1
         self._repeat = (event_id, img, count)
         if count >= self.scenario.limits.stuck_repeats:
-            self._pause(report, IncidentKind.STUCK,
-                        f"{event_id} ran {count} times in a row but the screen did not change.")
+            self._pause(report, IncidentKind.STUCK, "pause.stuck", event=event_id, count=count)
 
-    def _pause(self, report: StepReport, kind: IncidentKind, reason: str) -> StepReport:
+    def _pause(self, report: StepReport, kind: IncidentKind, key: str, **args) -> StepReport:
         self.status = RunStatus.PAUSED
-        self.pause = Pause(kind, reason)
+        self.pause = Pause(kind, key, args)
         self.trace.add(self.clock.now_ms(), report.seq, self.state, "pause",
-                       incident=str(kind), reason=reason)
+                       incident=str(kind), reason=self.pause.reason)
         report.status, report.pause = self.status, self.pause
         if self.incidents_dir is not None:
             report.incident = write_incident(

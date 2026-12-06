@@ -110,3 +110,18 @@ def test_best_variant_wins(scene):
                 recoloured[SHAPE.y:SHAPE.y + SHAPE.h, SHAPE.x:SHAPE.x + SHAPE.w])
     r = scene(recoloured, template="shape")
     assert r.verdict is Verdict.TRUE and r.position == Point(230, 120)
+
+
+def test_flat_template_is_unknown(scene):
+    write_image(scene.dir / "flat.png", np.full((20, 20, 3), 100, np.uint8))
+    r = scene(template="flat")
+    assert r.verdict is Verdict.UNKNOWN
+    assert r.evidence[0].note == "template has no detail"
+    assert scene(template="flat", expect="absent").verdict is Verdict.UNKNOWN
+
+
+def test_uncomparable_lookalike_is_unknown(scene):
+    write_image(scene.dir / "big.png", np.random.default_rng(5).integers(0, 255, (100, 100, 3), dtype=np.uint8))
+    r = scene(template="shape", region=Rect(190, 90, 80, 60), lookalikes=["big"])
+    assert r.verdict is Verdict.UNKNOWN
+    assert r.evidence[0].note == "look-alike big not comparable"

@@ -27,10 +27,19 @@
   "node.core.preprocess.param.source": "输入",
   "node.core.preprocess.title": "预处理",
   "node.core.read_glyphs.param.glyphs": "字符集",
+  "node.core.read_glyphs.param.max_gap": "字符间最大间距",
   "node.core.read_glyphs.param.max_len": "最大长度",
   "node.core.read_glyphs.param.min_margin": "与其他字符的差距",
   "node.core.read_glyphs.param.region": "范围",
   "node.core.read_glyphs.param.source": "读取来源",
   "node.core.read_glyphs.param.threshold": "匹配阈值",
-  "node.core.read_glyphs.title": "读取文字"
+  "node.core.read_glyphs.title": "读取文字",
+  "pause.ambiguous_state": "画面同时符合 {states}，脚本无法判断当前在哪里。",
+  "pause.capture_failed": "无法截取游戏画面：{error}。",
+  "pause.capture_stalled": "已经 {seconds} 秒没有新的画面，游戏可能卡住或被隐藏了。",
+  "pause.node_error": "节点 {node} 运行失败：{error}。",
+  "pause.stuck": "{event} 连续执行了 {count} 次，画面都没有变化。",
+  "pause.transition_timeout": "执行 {event} 后等了 {seconds} 秒，{state} 没有出现。",
+  "pause.unknown_state": "游戏显示了这个脚本不认识的画面。",
+  "pause.viewport_mismatch": "游戏画面是 {w}x{h}，但脚本是在 {vw}x{vh} 下制作的。"
 }
