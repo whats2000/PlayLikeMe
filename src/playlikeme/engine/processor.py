@@ -27,7 +27,7 @@ from time import perf_counter
 
 from playlikeme.engine.trace import Trace
 from playlikeme.frame import Frame
-from playlikeme.nodes.protocol import Effect, EffectNotDeclared, NodeContext, Result, Verdict
+from playlikeme.nodes.protocol import Effect, EffectNotDeclared, Kind, NodeContext, Result, Verdict
 from playlikeme.nodes.registry import resolve
 from playlikeme.scenario.schema import Event, NodeRef
 
@@ -96,12 +96,18 @@ class EventProcessor:
 
     def evaluate_refs(self, refs: list[NodeRef], frame: Frame, operator: str = "and"
                       ) -> tuple[Verdict, dict[str, Result]]:
+        """A perception node's FALSE is a value ("no item qualifies"), not a
+        failed condition: it does not end an AND chain, so a later condition
+        can decide on it. UNKNOWN always ends the chain."""
         results: dict[str, Result] = {}
         unknown = False
         for i, ref in enumerate(refs):
             r = self.run_node(ref, frame, results)
             results[ref.as_ or f"_{i}"] = r
             if operator == "and" and r.verdict is not Verdict.TRUE:
+                perception = resolve(ref.node, ref.major).spec.kind is Kind.PERCEPTION
+                if perception and r.verdict is Verdict.FALSE:
+                    continue
                 return r.verdict, results
             if operator == "or":
                 if r.verdict is Verdict.TRUE:

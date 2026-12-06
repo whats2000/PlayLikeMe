@@ -10,8 +10,11 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import yaml
 
 from fixtures.toy import digit_exemplar, draw_digits
+from playlikeme.backends.base import Capabilities, Health
+from playlikeme.frame import Frame
 from playlikeme.geometry import Rect
 from playlikeme.imageio import write_image
 
@@ -225,3 +228,165 @@ def write_card_templates(dir: Path) -> None:
         # would: every row then still contains the tag the mask is clipped to.
         glyph = tile[ys.min():ys.max() + 1, max(0, xs.min() - 3):xs.max() + 4]
         write_image(dir / "badge" / f"{ch}.png", glyph)   # the stem's first character is the glyph
+
+
+# ---------------------------------------------------------------------------
+# A world that reacts: list -> (refresh) -> pick a row -> card grid -> pick a card -> done.
+
+DONE = Rect(250, 150, 140, 60)
+
+
+def first_rows() -> list[Row]:
+    """The first three rows in view: none qualifies."""
+    return sample_rows()
+
+
+def refreshed_rows() -> list[Row]:
+    """After a refresh, row 1 qualifies (star, 650, one empty slot)."""
+    rows = sample_rows()
+    rows[1] = Row("star", 650, (False, True), 21)
+    return rows
+
+
+def render_done() -> np.ndarray:
+    img = _noise(31)
+    cv2.rectangle(img, (DONE.x, DONE.y), (DONE.x + DONE.w - 1, DONE.y + DONE.h - 1), (30, 120, 30), -1)
+    cv2.circle(img, (DONE.x + 30, DONE.y + 30), 14, (255, 255, 255), -1)
+    return img
+
+
+class ListBackend:
+    name = "toy-list"
+    capabilities = Capabilities(True, False, True, True)
+
+    def __init__(self, clock, cards=None, interval_ms=100):
+        self.clock, self.interval_ms = clock, interval_ms
+        self.world = ListWorld(first_rows())
+        self.cards = cards or sample_cards()
+        self.screen = "list"
+        self.refreshes = 0
+        self.chosen_row = None
+        self.chosen_card = None
+        self.seq = -1
+        self.inputs = []
+
+    def attach(self, target): pass
+    def detach(self): pass
+    def health(self): return Health(True, True, True)
+    def drag(self, a, b): self.inputs.append(("drag", (a, b)))
+    def key(self, k): self.inputs.append(("key", (k,)))
+
+    def wheel(self, p, dy):
+        self.inputs.append(("wheel", (p, dy)))
+        self.world.wheel(1 if dy > 0 else -1)
+
+    def capture(self) -> Frame:
+        self.clock.advance(self.interval_ms)
+        self.seq += 1
+        img = {"list": self.world.render, "grid": lambda: render_cards(self.cards),
+               "done": render_done}[self.screen]()
+        return Frame(img, self.clock.now_ms(), self.seq)
+
+    def click(self, p, button="left"):
+        self.inputs.append(("click", (p, button)))
+        if self.screen == "list":
+            if REFRESH.contains(p):
+                self.refreshes += 1
+                self.world = ListWorld(refreshed_rows())
+                return
+            for i in range(len(self.world.rows)):
+                if self.world.button_rect(i).contains(p) and VIEW.contains(p):
+                    self.chosen_row, self.screen = i, "grid"
+                    return
+        elif self.screen == "grid":
+            for i, (cx, cy) in enumerate(CARD_CELLS[:len(self.cards)]):
+                cell = Rect(GRID_TITLE.x + cx, GRID_TITLE.y + cy, *CARD)
+                if cell.contains(p):
+                    self.chosen_card, self.screen = i, "done"
+                    return
+
+
+def _rel(r: Rect, pad: int = 0) -> list[int]:
+    return [r.x - pad, r.y - pad, r.x + r.w + pad, r.y + r.h + pad]
+
+
+GREEN = [{"a": "g", "op": ">", "b": "r", "value": 12}, {"a": "g", "op": ">", "b": "b", "value": 12}]
+TEXT = [{"a": "r", "op": ">", "value": 165}, {"a": "g", "op": ">", "value": 165},
+        {"a": "r", "op": ">", "b": "b", "value": 45}]
+TAG = [{"a": "g", "op": ">", "b": "r", "value": 18}, {"a": "g", "op": ">", "b": "b", "value": 18},
+       {"a": "g", "op": ">", "value": 55}]
+
+
+def list_doc() -> dict:
+    """The scenario, built only from core nodes."""
+    view = {"anchor": "result.t", "box": [VIEW.x - TITLE.x, VIEW.y - TITLE.y,
+                                          VIEW.x - TITLE.x + VIEW.w, VIEW.y - TITLE.y + VIEW.h]}
+
+    def slot(i):
+        return {"node": "core.classify", "params": {"classes": {"empty": "slot_empty", "filled": "slot_filled"},
+                                                    "region": {"anchor": "item", "box": _rel(SLOTS[i], 2)}}}
+    rows = [
+        {"node": "core.match", "as": "t", "params": {"template": "title", "near_last": 40}},
+        {"node": "core.find_all", "as": "rows", "params": {"template": "row_header", "region": view,
+                                                           "fully_inside": [0, 0, 0, 74]}},
+        {"node": "core.each", "as": "read", "params": {"items": "result.rows", "fields": {
+            "icon": {"node": "core.classify", "params": {"classes": {k: f"icon_{k}" for k in ICONS},
+                                                         "region": {"anchor": "item", "box": _rel(ICON, 3)}}},
+            "value": {"node": "core.read_glyphs", "params": {"glyphs": "digits",
+                                                             "region": {"anchor": "item", "box": _rel(VALUE)}}},
+            "empty": {"node": "core.count_true", "params": {"checks": [slot(0), slot(1)], "equals": "empty"}},
+            "button": {"node": "core.match", "params": {"template": "button",
+                                                        "region": {"anchor": "item", "box": _rel(BUTTON, 4)}}}}}},
+        {"node": "core.pick", "as": "choice", "params": {"items": "result.read", "target": "button", "where": [
+            {"field": "icon", "equals": "star"}, {"field": "value", "op": ">=", "value": 500},
+            {"field": "empty", "op": ">=", "value": 1}]}},
+    ]
+    badge = _rel(BADGE)
+    cards = [
+        {"node": "core.match", "as": "g", "params": {"template": "grid_title"}},
+        {"node": "core.grid", "as": "cells", "params": {"anchor": "result.g", "cells": [
+            [cx, cy, cx + CARD[0], cy + CARD[1]] for cx, cy in CARD_CELLS]}},
+        {"node": "core.each", "as": "read", "params": {"items": "result.cells", "fields": {
+            "mask": {"node": "core.preprocess", "params": {"region": {"anchor": "item", "box": badge}, "ops": [
+                {"op": "rule_mask", "rule": TEXT}, {"op": "mask_within", "rule": TAG, "min_row_pixels": 5}]}},
+            "bonus": {"node": "core.read_glyphs", "params": {
+                "glyphs": "badge", "source": "result.mask", "metric": "jaccard", "threshold": 0.6,
+                "min_margin": 0.025, "pattern": r"\+(\d+)%", "region": {"x": 0, "y": 0, "w": BADGE.w, "h": BADGE.h}}},
+            "busy": {"node": "core.color_fraction", "params": {
+                "rule": GREEN, "region": {"anchor": "item", "box": [10, 24, 56, 56]}}}}}},
+        {"node": "core.pick", "as": "card", "params": {
+            "items": "result.read", "rank_by": "bonus", "monotonic": "desc", "refuse_when_unknown_below": 160,
+            "where": [{"field": "busy", "op": "<", "value": 0.25}]}},
+    ]
+    click = lambda at: {"node": "core.click", "irreversible": True, "params": {"at": at}}  # noqa: E731
+    return {
+        "schema_version": 1, "id": "toy-list", "name": "Toy list", "viewport": [W, H],
+        "collections": [{"name": "rows"}],
+        "states": {
+            "list": {"identify": [{"node": "core.match", "params": {"template": "title"}}], "events": [
+                {"id": "pick_row", "conditions": rows + [
+                    {"node": "core.verdict_is", "params": {"result": "result.choice", "verdict": "true"}}],
+                 "actions": [click("result.choice")],
+                 "expect": {"state": "grid", "timeout_ms": 2000}},
+                {"id": "refresh", "conditions": rows + [
+                    {"node": "core.verdict_is", "params": {"result": "result.choice", "verdict": "false"}},
+                    {"node": "core.unchanged", "params": {"region": view}},
+                    {"node": "core.match", "as": "r", "params": {"template": "refresh"}}],
+                 "actions": [click("result.r")], "expect": {"state": "list", "timeout_ms": 2000}}]},
+            "grid": {"identify": [{"node": "core.match", "params": {"template": "grid_title"}}], "events": [
+                {"id": "pick_card", "conditions": cards, "actions": [click("result.card")],
+                 "expect": {"state": "done", "timeout_ms": 2000}}]},
+            "done": {"identify": [{"node": "core.match", "params": {"template": "done"}}]},
+        },
+    }
+
+
+def write_list_scenario(dir: Path, doc: dict | None = None) -> Path:
+    t = Path(dir) / "templates"
+    write_list_templates(t)
+    write_card_templates(t)
+    done = render_done()
+    write_image(t / "done.png", done[DONE.y:DONE.y + DONE.h, DONE.x:DONE.x + DONE.w])
+    path = Path(dir) / "toy-list.yaml"
+    path.write_text(yaml.safe_dump(doc or list_doc(), sort_keys=False), encoding="utf-8")
+    return path

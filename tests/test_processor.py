@@ -148,3 +148,25 @@ def test_budget_overrun_traced(proc, monkeypatch):
     monkeypatch.setattr("playlikeme.engine.processor.perf_counter", lambda: next(ticks))
     p.select(p.events, FRAME)
     assert any(e.kind == "budget" for e in p.trace.entries())
+
+
+def value(verdict="true", tag=""):
+    return {"node": "local.test_value", "params": {"verdict": verdict, "tag": tag}}
+
+
+def test_perception_false_is_data_not_a_stop(proc):
+    p = proc([event("e", [value("false", "a"), cond("true", "b")])])
+    assert ids(p.select(p.events, FRAME)) == ["e"]
+    assert nodes.CALLS == ["a", "b"]
+
+
+def test_perception_unknown_still_stops(proc):
+    p = proc([event("e", [value("unknown", "a"), cond("true", "b")])])
+    assert p.select(p.events, FRAME) == []
+    assert nodes.CALLS == ["a"]
+
+
+def test_condition_false_still_stops(proc):
+    p = proc([event("e", [value("true", "a"), cond("false", "b"), cond("true", "c")])])
+    assert p.select(p.events, FRAME) == []
+    assert nodes.CALLS == ["a", "b"]
