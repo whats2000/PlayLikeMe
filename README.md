@@ -27,6 +27,7 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 ## ✨ Features
 
 - **Start from a recording.** The agent drafts the screens, the steps and its guesses about your choices. You confirm or correct them.
+- **Edit by hand, too.** Anything the agent builds you can build or change yourself in the panel: capture the game, draw a box, test it, save, as simply as in Klick'r.
 - **Nodes instead of code.** A scenario is a graph of game states. Each state uses nodes such as reading a number, scanning a list or picking the best option, and you set their parameters.
 - **Acts only on clear matches.** Every click is based on a confident detection. If something isn't found, the scenario treats it as unknown and does not guess.
 - **Stops with a reason.** An unknown screen pauses the scenario, marks it red in the panel and saves the frames. From there you can hand the case to your agent to debug.
@@ -111,11 +112,11 @@ flowchart LR
 
 | Milestone | Scope | State |
 | :--- | :--- | :---: |
-| 1. Engine | Node protocol, core nodes, CDP backend, runner, incidents, author panel, MCP | 🟡 next |
+| 1. Engine | Node protocol, core nodes, CDP backend, runner, incidents, author panel with hand editing, MCP | 🟡 next |
 | 2. Recording-assisted authoring | Recorder, states from frames, agent drafts | ⚪ |
 | 3. Multiple scenarios | Priorities, preemption, resume | ⚪ |
 | 4. Players | Desktop app, player mode, sharing | ⚪ |
-| Later | Runtime correction, native windows, Android emulator, visual node editor | ⚪ |
+| Later | Runtime correction, native windows, Android emulator, visual node-wiring editor | ⚪ |
 
 ---
 

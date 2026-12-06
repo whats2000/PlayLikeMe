@@ -405,7 +405,7 @@ def test_click_needs_send_input():                            # ctx built withou
     `Event(id: str, type: Literal["trigger", "screen"] = "screen",
     operator: Literal["and", "or"] = "and", conditions: list[NodeRef] (min 1),
     actions: list[NodeRef] = [], keep_detecting: bool = False,
-    cooldown_ms: int = 0, expect: Expect | None = None)`;
+    cooldown_ms: int = 0, enabled: bool = True, expect: Expect | None = None)`;
     `State(identify: list[NodeRef] (min 1), events: list[Event] = [])`;
     `Counter(name: str, default: float = 0)`;
     `Limits(unknown_grace_ms: int = 3000, stuck_repeats: int = 5, frame_stall_ms: int = 5000)`;
@@ -464,9 +464,10 @@ Upstream (read before porting; keep the attribution header):
 
 What carries over: trigger events evaluated before screen events, each list in
 order; AND/OR short-circuit; per-event cooldown starting when the event fires;
-a fired screen event stops the screen list unless `keep_detecting`; counters
+a fired screen event stops the screen list unless `keep_detecting`; disabled
+events (`enabled: false`, set by hand in the panel) are skipped; counters
 created with defaults, writes to undeclared names ignored. What is dropped:
-held gestures, broadcasts, timers, event toggling, Android scaling. What
+held gestures, broadcasts, timers, toggle-event actions, Android scaling. What
 changes: conditions are tri-state, and an event fires only if its combined
 verdict is `TRUE` (AND: all `TRUE`; OR: any `TRUE`); `UNKNOWN` never fires.
 
@@ -479,7 +480,7 @@ verdict is `TRUE` (AND: all `TRUE`; OR: any `TRUE`); `UNKNOWN` never fires.
     `snapshot() -> dict[str, float]`.
   - `Firing(event_id: str, results: dict[str, Result], irreversible: bool)`.
   - `EventProcessor(loaded: LoadedScenario, values: Values, clock: Clock, rng: random.Random, trace: Trace | None = None)`:
-    - `evaluate(event: Event, frame: Frame) -> tuple[Verdict, dict[str, Result]]` — conditions only, no actions;
+    - `evaluate(event: Event, frame: Frame) -> tuple[Verdict, dict[str, Result]]` — conditions only, no actions (also what the panel's Test button will call);
     - `select(events: list[Event], frame: Frame) -> list[Firing]` — events that would fire this frame, in order, applying cooldowns, trigger-before-screen and `keep_detecting`;
     - `execute(firing: Firing, frame: Frame, input: InputHandle | None) -> list[Result]` — runs the event's actions in order, stops at the first `UNKNOWN` action result, starts the cooldown;
     - nodes exceeding `budget_ms` add a `("budget", {...})` trace entry; the result is still used.
@@ -498,6 +499,7 @@ def test_keep_detecting_continues():         # keep_detecting on the first -> bo
 def test_cooldown_blocks_until_elapsed():    # cooldown 1000: fires at t=0, not at t=500, again at t=1000
 def test_action_chain_stops_on_unknown():    # click on UNKNOWN result -> counter action after it not run
 def test_undeclared_counter_write_ignored():
+def test_disabled_event_skipped():          # enabled: false -> never selected
 ```
 
 - [ ] **Step 2–4:** fail, port, pass.
