@@ -39,10 +39,11 @@ Scope is optional, e.g. `docs(design): add the scheduler`.
 
 ## Composition over code
 
-The goal is that scenario authors only compose nodes and set parameters.
-When something cannot be expressed, add a general node, a pattern node or a
-parameter to the library; never a special case for one screen or one game.
-Measure the platform by how little code a complex scenario needs.
+Routine needs are met by composing nodes and setting parameters. A
+genuinely new kind of decision is met by a new node, which authors may write
+and which, if well designed, is accepted as a core node. What is never
+accepted is a special case for one screen or one game, or code that
+re-implements what existing nodes already do.
 
 ## Nodes follow the protocol
 

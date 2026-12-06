@@ -104,5 +104,6 @@ slightly differently. A fix in one never reaches the others, and adapting to
 a new screen means writing more code instead of describing the screen.
 -> Building a scenario is composing nodes and setting parameters. Layout is
 data (anchors and offsets), thresholds are data managed by tools, and the
-common patterns are ready-made nodes. Writing a new node is the last resort,
-and every one written is a gap in the library to close.
+common patterns are ready-made nodes. New code goes into nodes, never
+around them: a genuinely new kind of decision becomes a node that follows the
+protocol, and a good one becomes part of the library.

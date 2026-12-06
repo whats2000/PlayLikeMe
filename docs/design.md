@@ -475,20 +475,24 @@ node can become a built-in node through a pull request.
 
 ### Composition first
 
-The ideal author never writes detection code. They describe the game's
-screens and decide how to combine nodes and what parameters to give them
-(lesson 18). An author's options, in the order they must be tried:
+For routine needs an author never writes detection code: they describe the
+game's screens and decide how to combine nodes and what parameters to give
+them (lesson 18). New code is for new kinds of decision, and it always takes
+the form of a node. An author's options, in order:
 
 1. **Tune parameters** of the nodes already in the scenario.
 2. **Compose** existing nodes differently.
 3. **Use or build a composite node** from existing nodes (data, shareable).
-4. **Write a local node**, only when 1 to 3 cannot express it. This is a
-   signal that the library is missing a general node, and the local node is
-   the draft of that pull request.
+4. **Write a local node** when the decision is genuinely new: something
+   no composition of existing nodes expresses. This is a normal, welcome
+   step. A well-designed local node is how the library grows: it can be
+   proposed as a core node and accepted into the platform.
 
-The authoring workspace's agent instructions hold the agent to the same
-order: before writing a local node it must say which existing nodes it tried
-and why they cannot express the need.
+What is ruled out is code that bypasses nodes: a node that re-implements
+anchoring, cropping, thresholds or evidence saving instead of using the
+existing nodes for them. The authoring workspace's agent instructions hold
+the agent to this: before writing a local node it states which existing
+nodes it tried and what new decision the node adds.
 
 What makes this possible is that the things bespoke code used to hard-wire
 are data:
@@ -751,9 +755,10 @@ are hard-coded.
 
 0. **Composition coverage**: build one complex reference scenario (list
    scanning, choosing by read values, irreversible commits, interrupts,
-   stale counters, recovery) from core and pattern nodes only. Count the
-   local nodes it still needs; each is a missing general node. Success is
-   zero, or only nodes general enough to become core nodes.
+   stale counters, recovery) mostly from core and pattern nodes. List the
+   local nodes it needs. Success is that each one adds a genuinely new kind
+   of decision, builds on existing nodes rather than re-implementing them,
+   and is general enough to propose as a core node.
 1. **Guess decisions from a recording**: record a manual run of a simple
    menu-driven loop that contains a choice, segment it into states, and see
    whether the agent can infer the choice rule with evidence and
