@@ -61,6 +61,7 @@ class PickParams(BaseModel):
     exclude_by: str | None = None     # the field that identifies an item
     exclude_same_by: Literal["appearance", "value"] = "appearance"
     exclude_same_above: float = Field(0.93, ge=0, le=1)
+    guard_labels: list[str] | None = None   # only unread items with these labels count against the guard
 
     @model_validator(mode="after")
     def guard_needs_rank(self):
@@ -75,6 +76,11 @@ class PickParams(BaseModel):
     def fields_used(self) -> list[str]:
         names = [c.field for c in self.where] + [self.rank_by, self.target, self.exclude_by]
         return [n for n in names if n]
+
+
+def _label(item) -> str | None:
+    r = item.fields.get("label")
+    return r.value if r is not None and r.verdict is Verdict.TRUE else None
 
 
 def _number(result) -> float | None:
@@ -101,7 +107,7 @@ def _clause(c: Clause, fields: dict) -> bool | None:
 
 @register
 class Pick(Node):
-    spec = NodeSpec(id="core.pick", version="1.1.0", kind=Kind.PERCEPTION,
+    spec = NodeSpec(id="core.pick", version="1.2.0", kind=Kind.PERCEPTION,
                     effects=frozenset(), params=PickParams)
     collection_fields = ("exclude",)
 
@@ -129,11 +135,12 @@ class Pick(Node):
                     excluded += 1
                     continue
             checks = [_clause(c, it.fields) for c in params.where]
+            if any(ok is False for ok in checks):
+                continue                       # one failed rule settles it, whatever else is unread
             if any(ok is None for ok in checks) or ranks[i] is None:
                 unknown.append(i)
                 continue
-            if all(checks):
-                eligible.append(i)
+            eligible.append(i)
         if not eligible:
             if unknown:
                 return self._unknown(f"no item qualifies, {len(unknown)} could not be read")
@@ -147,7 +154,8 @@ class Pick(Node):
             # An item counts against the choice if it was not fully read and its
             # rank is unread or better than the best: it might be the better one.
             better = (lambda r: r > ranks[best]) if params.order == "desc" else (lambda r: r < ranks[best])
-            if any(ranks[i] is None or better(ranks[i]) for i in unknown):
+            counted = unknown if params.guard_labels is None else                 [i for i in unknown if _label(items[i]) in params.guard_labels]
+            if any(ranks[i] is None or better(ranks[i]) for i in counted):
                 return self._unknown(f"best is {ranks[best]:g}, below {guard:g}, and an unread item "
                                      f"might be better")
         item = items[best]

@@ -74,6 +74,7 @@
   "node.core.pick.param.exclude_by": "試した項目の比較に使うフィールド",
   "node.core.pick.param.exclude_same_above": "同じとみなす類似度",
   "node.core.pick.param.exclude_same_by": "試した項目の照合方法",
+  "node.core.pick.param.guard_labels": "このラベルの項目だけがガードを発動する",
   "node.core.pick.param.items": "項目",
   "node.core.pick.param.min_items": "選ぶのに必要な最少項目数",
   "node.core.pick.param.monotonic": "リスト上の期待される順序",

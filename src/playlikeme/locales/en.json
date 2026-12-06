@@ -74,6 +74,7 @@
   "node.core.pick.param.exclude_by": "Compare tried items by",
   "node.core.pick.param.exclude_same_above": "Similarity that counts as the same",
   "node.core.pick.param.exclude_same_by": "Tried items match by",
+  "node.core.pick.param.guard_labels": "Only these labelled items can hold the guard",
   "node.core.pick.param.items": "Items",
   "node.core.pick.param.min_items": "Fewest items to choose from",
   "node.core.pick.param.monotonic": "Expected order along the list",

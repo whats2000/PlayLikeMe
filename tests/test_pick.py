@@ -167,3 +167,38 @@ def test_loader_field_can_use_earlier_field(tmp_path):
                     text: {node: core.read_glyphs, params: {glyphs: badge, source: result.mask, region: {x: 0, y: 0, w: 60, h: 20}}}
         """), encoding="utf-8")
     load_scenario(path)
+
+
+def item_with(**fields):
+    from playlikeme.geometry import Rect
+    from playlikeme.nodes.items import Item
+    from playlikeme.nodes.protocol import Result
+    out = {}
+    for k, v in fields.items():
+        out[k] = Result(Verdict.UNKNOWN) if v is None else Result(Verdict.TRUE, value=v)
+    return Item(Rect(0, 0, 1, 1), 1.0, out)
+
+
+def pick_on(items, **params):
+    from conftest import DictValues
+    from playlikeme.nodes.protocol import NodeContext, Result
+    from playlikeme.nodes.registry import resolve
+    cls = resolve("core.pick", 1)
+    ctx = NodeContext(cls.spec, None, None, DictValues(), {"l": Result(Verdict.TRUE, value=tuple(items))})
+    return cls().run(ctx, cls.spec.params(items="result.l", **params))
+
+
+def test_a_failed_clause_disqualifies_even_when_another_is_unread():
+    rows = [item_with(icon="coin", digit=None), item_with(icon="star", digit="3")]
+    r = pick_on(rows, where=[{"field": "icon", "equals": "star"}, {"field": "digit", "equals": "6"}])
+    assert r.verdict is Verdict.FALSE                 # row 0 fails on its icon; row 1 on its digit
+
+
+def test_guard_counts_only_the_labelled_items():
+    cards = [item_with(label="top0", bonus=None), item_with(label="low0", bonus=None),
+             item_with(label="low1", bonus=150)]
+    guarded = pick_on(cards, rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"])
+    assert guarded.verdict is Verdict.UNKNOWN          # the unread top card might be better
+    cards[0] = item_with(label="top0", bonus=140)
+    r = pick_on(cards, rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"])
+    assert r.verdict is Verdict.TRUE and r.value.fields["bonus"].value == 150   # unread low0 does not block

@@ -74,6 +74,7 @@
   "node.core.pick.param.exclude_by": "比对已试项目所用的字段",
   "node.core.pick.param.exclude_same_above": "视为相同的相似度",
   "node.core.pick.param.exclude_same_by": "已试项目的比对方式",
+  "node.core.pick.param.guard_labels": "只有这些标签的项目会触发安全闸",
   "node.core.pick.param.items": "项目",
   "node.core.pick.param.min_items": "至少要有几个项目",
   "node.core.pick.param.monotonic": "列表中预期的顺序",
