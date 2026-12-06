@@ -1,0 +1,549 @@
+# PlayLikeMe design
+
+## Goal
+
+The user records themselves playing a game. PlayLikeMe infers a **state graph**
+that imitates their play, and a deterministic Runner executes it. An agent (for
+example Claude Code) **guesses the user's decision logic**; the user confirms or
+corrects those guesses in a visual panel. When the Runner meets a screen it does
+not expect, it stops and reports, and the agent helps fix the graph.
+
+Fits: UI- and menu-driven loops (dailies, collecting, idle and grinding loops).
+Does not fit: real-time action, 3D camera control, reflex-based combat.
+
+## Phases
+
+- **Phase 1: browser games.** Games that run in a web page, driven through
+  the Chrome DevTools Protocol (CDP). Chrome renders the screenshots and
+  receives the input, so the window can sit behind others and the user keeps
+  the mouse.
+- **Later: native window games.** Desktop game clients. Not built in phase 1,
+  but every part of the system talks to games only through the Backend
+  interface below, so adding them means adding a backend, not changing the
+  Runner, the scheduler or the graphs.
+
+## Core concepts
+
+- **Recording**: frames + input events (mouse and keyboard, timestamped) +
+  window geometry and DPI. Plain video is only a fallback: it does not show
+  where or when the user clicked.
+- **State**: a screen confirmed by **positive detection**, e.g. a template
+  scores above its bar and beats its look-alikes. A state is never inferred
+  from the absence of something.
+- **Transition**: an action + the expected next state + a timeout.
+- **Hypothesis**: every branch condition is a hypothesis with evidence:
+  supporting cases, counterexamples, the alternatives the agent considered,
+  and a status (pending / confirmed / contradicted). The Runner does not treat
+  an unconfirmed hypothesis as settled logic.
+- **Incident**: the evidence bundle the Runner writes when something goes
+  wrong: graph position, frames before and after with match scores, the recent
+  execution trace, and graph and template versions.
+
+## From recording to graph
+
+1. Segment: split the recording into screen types by frame difference and
+   clustering.
+2. Anchor: regions that stay stable across occurrences become identifying
+   templates.
+3. Align actions: crop around each click to record *what* was clicked, not
+   just where.
+4. Infer transitions: screen A + action X -> screen B.
+5. Generalise: loops, variables (slot N) and branch conditions, confirmed by
+   asking the user and by targeted extra demonstrations.
+6. Verify: replay the recording; every state must be positively identified
+   with a clear margin.
+
+## Alerts
+
+| Signal | Meaning |
+|---|---|
+| Unknown state | The screen matches no known state -> pause |
+| Transition timeout | The action ran but the expected state never appeared -> pause |
+| Stuck / loop | The same state repeats N times without progress |
+| Score drift | Matches still pass but scores or margins keep falling -> warn, keep running |
+| Outcome invariant | The flow finished but the result is wrong |
+
+Fix loop: incident -> agent diagnoses from the bundle -> proposes a fix ->
+verifies on the recording corpus -> user approves -> hot reload. Every incident
+becomes a regression test.
+
+Guardrails: never pass by only lowering a threshold; verify on both positives
+and negatives; structural or threshold changes always need user approval; the
+agent never drives the game to debug, it reads bundles and replays.
+
+## Architecture
+
+| Component | Responsibility |
+|---|---|
+| Recorder | Captures frames, input events, window info |
+| Graph (YAML) | States, detectors, transitions, hypotheses; versioned, hot-reloadable |
+| Runner | Deterministic execution with humanised input and alerts |
+| Backends | Phase 1: browser games over CDP. Later: native windows. See Backend interface. |
+| MCP server | capture, match, cut, verify, replay, incident and hypothesis queries |
+| Claude Code plugin | MCP config + skills that carry the working rules |
+| App | Local web app: scenarios, graph view, recording timeline, hypothesis queue, incident review |
+
+The App and the agent share one graph state: the agent edits through MCP and
+the panel updates live; the user answers questions in the panel and the agent
+reads the answers through MCP.
+
+## Running many scenarios
+
+Several scenarios can be active at once, including several on one window. They
+run *interleaved*, not in parallel: a window has one screen and one input
+channel, and two drivers on one screen corrupt each other (lessons 13-14).
+
+### Objects
+
+- **Target**: one game window. It owns the backend, the geometry
+  calibration (lesson 6), the shared perception loop, and the **input lock**.
+- **Scenario**: a graph plus its triggers, priority, constraints (time window,
+  max runtime, cooldown) and the states it can be safely entered from.
+- **Scheduler**: per target, decides who holds the input lock.
+
+### Priority tiers
+
+| Tier | Examples | Behaviour |
+|---|---|---|
+| 0 Control | User pause/stop hotkey, user takes the mouse | Always wins, immediately between gestures |
+| 1 Interrupts | Popups, session screens, disconnects | Global handlers; clear the screen, then hand back (lesson 10) |
+| 2 Timed events | Limited-time events, daily resets | Preempt tiers 3-4 when their trigger fires |
+| 3 Normal | Grinding loops, collection | Run by priority, then by who waited longest |
+| 4 Idle | Keep-alive nudges | Only when nothing else is ready |
+
+### Triggers
+
+- **Clock**: at a time, in a window, every N minutes. Cheap.
+- **Screen**: a detector appears (an event banner). Checked by the target's
+  shared perception loop, each detector bounded to its region and run at its
+  own rate, so many triggers do not cost a full-frame search each.
+- **Event**: another scenario finished, a counter changed.
+- **Manual**: the user presses Run.
+
+### Preemption and resume
+
+The hard part is not pausing the lower scenario but resuming it, because the
+higher one changes the screen.
+
+1. **Safe points only.** Preemption happens between transitions, never
+   mid-gesture (lesson 13).
+2. **Atomic sections.** A scenario may mark a sequence as atomic (a choice followed by
+   its confirmation). A preemptor waits for it to finish, up to a declared
+   limit. If a timed event's deadline is at risk, that is reported.
+3. **Suspend, don't freeze.** The preempted scenario is suspended with a
+   snapshot of its variables. Its view of the screen is now stale.
+4. **Resume by re-identifying.** On resume the scenario does not continue
+   where it was. It identifies the current state positively and re-enters
+   its graph from there, through its declared recovery route.
+5. **Declare what survives.** Variables are marked as surviving a
+   suspension or not. Anything derived from the screen generally does not
+   survive, because the screen may have changed underneath it.
+6. **Re-check before irreversible actions** after any resume (lesson 9).
+
+Guards against fighting: a per-scenario cap on preemptions per hour, cooldowns
+after a timed event, and an alert when two scenarios keep undoing each other's
+navigation.
+
+### Many windows
+
+With a background backend (CDP in phase 1), each target has its own input
+lock and windows really run at once. A foreground backend drives the one real
+mouse, so the scheduler puts every foreground target under one shared lock,
+and the user loses the mouse while it runs. The scheduler decides this from
+the backend's declared capabilities, not from its type.
+
+### Backend interface
+
+Everything game-facing goes through one interface, so a native-window
+backend can be added later without touching the rest:
+
+| Part | Contract |
+|---|---|
+| Discover / attach / detach | List candidate targets (tabs, windows), bind one, release it |
+| Capture | Return a frame plus the viewport geometry it was taken at |
+| Input | Move, click, drag, wheel, key; gestures are atomic and always release what they press |
+| Geometry | Map between frame pixels and input coordinates, including DPI |
+| Health | Report whether the target is alive, visible and rendering |
+| Capabilities | `background_input`, `needs_focus`, `survives_minimise`, `parallel_safe` |
+
+Capabilities drive behaviour: a backend without `background_input` joins the
+shared foreground lock; one with `needs_focus` brings its window forward
+before acting; one without `survives_minimise` raises an alert when its
+target is minimised. Recordings store which backend captured them, so a
+graph can be replayed against the same kind of frames.
+
+Phase 1 ships the CDP backend and a fake backend that replays recordings
+for tests. The native backend is the first addition after phase 1.
+
+## Modes
+
+Defined by what they may touch (lesson 16):
+
+- **Observe**: perception only, no input. Safe while the user plays.
+- **Safe**: input allowed, irreversible actions refused.
+- **Live**: everything.
+
+## App surfaces
+
+One local daemon owns the targets, the scheduler and the graphs. It serves
+three clients from the same state:
+
+| Client | Use |
+|---|---|
+| Desktop app | Everyday use: tray icon, start/stop, per-window lanes, notifications. A thin webview shell around the web UI. |
+| Web UI in a browser | Development: opened in VS Code's built-in browser beside the Claude Code chat. Same UI as the app. |
+| MCP endpoint | The agent: reads graphs, recordings, incidents, scheduler events; proposes changes. |
+
+### Distribution
+
+| Audience | Gets |
+|---|---|
+| Players | A packaged desktop app (installer or single executable) with its own runtime. They import shared scenarios and run them; no Python or uv. |
+| Scenario authors | The same app plus an agent connection. uv is recommended for running the tools from source. |
+| Platform developers | The source; uv recommended, plain pip supported. |
+
+## Live status
+
+The panel's first job is to make every scenario's current state obvious at a
+glance. A run that stalls silently, or a panel that freezes and still looks
+healthy, are the failures this view exists to prevent.
+
+### One status per scenario, always with a reason
+
+| Status | Shown with |
+|---|---|
+| Running | Current graph node and current action |
+| Waiting | *What* it waits for, elapsed time against the limit ("for state Result, 3.2s of 10s") |
+| Suspended | Who preempted it and why ("by Daily reset, timed event") |
+| Queued | Its trigger and when it next fires ("every 30 min, next 14:30") |
+| Paused | By whom (user hotkey, user from panel, an alert) |
+| Needs you | A pending hypothesis or an alert waiting for approval |
+| Stopped / Failed | Why, with a link to the incident |
+
+No status is ever shown without its reason. "Waiting" with no target and no
+limit is treated as a bug.
+
+### Views
+
+- **Overview**: one lane per target, one row per scenario. The scenario holding
+  the input lock is highlighted. Counts of alerts and pending questions sit at
+  the top.
+- **Scenario detail**: the graph with the current node lit and the last few
+  transitions trailing behind it; the latest frame with the boxes of the
+  detectors that decided the current state and their scores against the
+  bar; the next expected state and its timeout; a live event log.
+- **Health strip** (always visible): connection to the daemon, age of the
+  last frame per target, daemon code version and each scenario's graph
+  version.
+
+### Staying honest
+
+- Updates are pushed (WebSocket), not polled by the user.
+- If the connection drops, the whole panel visibly greys out with the time
+  of the last update. A frozen panel must never look like a stuck scenario, or
+  the reverse.
+- Each target shows the age of its last frame; past a threshold it turns
+  into an alert, because a target that stopped rendering looks identical to
+  one that is idle.
+- Score drift shows as a small trend per detector, so a degrading match is
+  visible before it fails.
+- A version mismatch between disk and the running daemon is shown as a
+  banner (lesson 15). Graph edits are drafts: replayed against recordings,
+  then promoted at a safe point. A running scenario never changes under its
+  own feet.
+
+The agent receives the same status stream through MCP, so what the user
+sees and what the agent reasons about are one and the same.
+
+### Sketch
+
+```
++--------------------------------------------------------------------------+
+| ● daemon connected   v0.1.0   frames: Tab A 0.3s · Tab B 0.4s   ⚠ 1  ? 2  |
++--------------------------------------------------------------------------+
+| Tab A — browser game                                    [input: Daily]  |
+|   ▶ Daily reset      Running   node ClaimReward → click Claim           |
+|   ⏸ Collect loop    Suspended by Daily reset (timed event)              |
+|   ⏱ Event check     Queued    every 30 min, next 14:30                  |
+| Tab B — browser game                                    [input: Grind]  |
+|   ⌛ Grind loop      Waiting   for state Result, 3.2s of 10s             |
+|   ? Pick target     Needs you  hypothesis "choose highest value" 7/7     |
++--------------------------------------------------------------------------+
+```
+
+## Sharing scenarios
+
+A finished scenario can be exported as one file and imported by someone else
+in a few clicks. Sharing is where a scenario meets a machine, a screen and a
+game client it was never tested on, so the format carries what is needed to
+check that before anything is clicked.
+
+### The package
+
+A single `.plm` file (a zip) holding:
+
+| Part | Content |
+|---|---|
+| Manifest | Name, author, version, licence, description, schema version, app version |
+| Requirements | Backend kind, game and its URL pattern, game client language/region, reference geometry the templates were cut at, game version or date last verified |
+| Graph | States, transitions, triggers, priorities, atomic sections, irreversible marks |
+| Templates | All variants, each with its reference geometry |
+| Parameters | The values another user is meant to change (time windows, choice thresholds, which targets), with defaults, ranges and translated labels |
+| Hypotheses | Only confirmed ones; pending hypotheses block export |
+| Verification set | Small crops used to self-test detectors (optional) |
+| Hash | Content hash of everything above |
+
+Packages are **data only**. No code runs from a package, so importing one
+cannot execute anything on the importer's machine.
+
+### Privacy
+
+Frames contain account names, chat and IDs.
+
+- Full recordings and incident bundles are never included.
+- The verification set holds only template-sized crops, and the export
+  screen shows every crop for the author to approve or drop.
+- Local paths, window titles and personal settings are stripped.
+
+### Importing
+
+An imported scenario starts untrusted:
+
+1. **Requirements check**: backend, URL, client language and geometry are
+   compared with the importer's setup, and mismatches are listed in plain
+   terms ("templates are for the Japanese client; yours is English").
+2. **Observe check**: with the game open, the scenario's detectors run in
+   Observe mode while the user walks through the screens. The panel shows
+   which states are recognised and with what margin. Nothing is clicked.
+3. **Safe mode first**: the scenario runs with irreversible actions disabled
+   until the user enables them.
+
+States that fail the check are flagged; the importer can re-cut those
+templates from their own screen (with the agent's help) and the result
+stays a local variant.
+
+### Updates and forks
+
+- An imported scenario remembers its source and version. A newer version is
+  shown as a graph diff and a template diff before it is accepted; local
+  parameters and local template variants are kept.
+- Editing an imported scenario makes a fork with its own version line and a
+  link back to the original.
+- An importer can send an incident back to the author as a scrubbed bundle
+  (crops only, same review screen as export), so templates for other
+  clients and versions flow back into the original.
+
+### Channels
+
+- **Phase 1**: export and import of the `.plm` file (drag into the panel).
+  Any file-sharing channel works.
+- **Later**: a shared gallery with search, ratings and compatibility reports
+  per game client. It needs hosting and moderation, so it waits until the
+  file format has settled.
+
+Automating a game can break its terms of service. The import screen says so,
+and the decision stays with the user.
+
+## Scenario model
+
+The building blocks follow Klick'r (see Prior art), extended with a graph
+and with conditions an agent can build that a person would not.
+
+- **Scenario**: a graph of **states** plus global events. The name follows
+  Klick'r, and keeps the user's automations apart from code scripts.
+- **State**: a screen, positively identified. It holds an ordered list of
+  **events** that apply while the scenario is in that state.
+- **Event**: conditions + actions, evaluated in list order. As in Klick'r,
+  **trigger events** (timer, counter, signal from another scenario) are
+  checked before **screen events** on each frame.
+- **Transition**: an action whose expected result is another state, with a
+  timeout.
+- **Global events**: events that apply in every state of every scenario on a
+  target. Interrupt handlers live here.
+- **Module**: a reusable sub-graph with declared entry and exit states
+  ("dismiss any popup", "return to the main screen"). Modules are shared
+  between scenarios and packages, versioned on their own.
+- **Counters and variables**: named, created on first use. Each is marked as
+  surviving a suspension or not.
+
+### Conditions beyond one image
+
+A person can set up "this image is visible". The decisions that make a
+scenario feel smart need more, and these are what the agent composes:
+
+| Primitive | Does |
+|---|---|
+| Match | One template in a region, ranked against its look-alikes |
+| Read | A number or short text, decoded glyph by glyph from exemplars |
+| Find all | Every instance of an element in a region (rows, cards, slots) |
+| Collect | Find all across a scroll, de-duplicated by matching, not by position |
+| Rank / filter | Order or filter collected items by read values and flags |
+| Compare | Values against constants, counters, or each other |
+| Remember | Keep a value across frames or states, with a freshness limit |
+
+Every primitive returns a value *and* its confidence. A decision built on a
+low-confidence read is refused, not guessed (lessons 1 and 7).
+
+## The agent's roles
+
+### 1. Authoring (development time, through MCP)
+
+- Builds the graph, events and modules from recordings.
+- **Sets thresholds** so the user never has to: for each detector it
+  collects positives and look-alike negatives from the recordings, places
+  the bar between the worst positive and the best negative, and reports the
+  margin. A thin margin is not hidden; the agent asks for more samples or a
+  more discriminating region (lessons 3 and 4).
+- Composes complex conditions from the primitives above and states each as
+  a hypothesis with evidence, for the user to confirm.
+
+### 2. Repair (after an incident, through MCP)
+
+Reads the incident bundle, proposes a fix as a new draft version, verifies
+it on the recordings and past incidents, and waits for approval
+(see Alerts).
+
+### 3. Live correction (optional, runtime, through an AI API)
+
+When the Runner meets an Unknown state or a timeout, it can call an AI API
+instead of only pausing:
+
+- **Classify**: is this screen one of the known states, maybe re-rendered?
+- **Recover**: choose recovery actions to get back to a known state.
+  Recovery may only use reversible actions; irreversible ones are never
+  available to live correction.
+- **Propose**: write what it learned as a draft version for the authoring
+  loop, never straight into the running scenario.
+
+Limits: off by default; the user's own API key; a budget per hour and per
+day; frames are cropped to the game and the user can mark regions to blank
+out (names, chat); every call is logged with its input and its decision.
+Auto-applying a draft is allowed only for a policy the user enables (for
+example, a new template variant with a clear margin); structural changes
+always wait for the user.
+
+## Version history
+
+Every change to a scenario is a version, whoever made it:
+
+| Field | Content |
+|---|---|
+| Author | User, authoring agent, or live correction |
+| Reason | Linked incident, hypothesis or user request |
+| Diff | Graph, events, templates, thresholds, parameters |
+| Verification | Replay and regression results at the time |
+| Run record | Runs, incidents and success rate while this version was live |
+
+The user can compare versions, roll back, and pin a version so updates do
+not reach it. Run records per version make "did the change help" a
+question with an answer.
+
+Under the hood each scenario library is a git repository: graphs and
+parameters are diffable text, templates are files, versions are commits.
+A shared package is a tagged version.
+
+### Where scenarios live
+
+Scenarios are user data. They live in the user's data directory (for example
+`%APPDATA%/PlayLikeMe/scenarios` on Windows), never in the source tree, and
+their version history is local to that directory. A scenario a user builds is
+never part of the PlayLikeMe repository or its pull requests, including the
+scenarios used to test the tool during development. The repository's own
+tests use generic fixtures: small test pages written for the purpose.
+
+## Prior art
+
+### Klick'r (Smart AutoClicker)
+
+An open-source (GPL-3.0) Android auto-clicker built on image detection
+(https://github.com/Nain57/Smart-AutoClicker). PlayLikeMe takes its scenario
+model as a starting point.
+
+What it has:
+
+- Scenarios of events (conditions + actions). Trigger events (counter
+  reached, timer reached with optional restart, broadcast received) are
+  checked before screen events each frame; both run in list order.
+- Image conditions with Visible / Hidden, detection area (Exact, In Area,
+  Whole Screen) and a tolerated difference. Number, text and colour
+  conditions also exist.
+- Actions: click (at a fixed position or on the detected condition with an
+  offset), swipe, pause, notification, intent, change counter, change event
+  state (enable, disable, toggle).
+- A live test for conditions and actions, a debug report with a timeline,
+  zip import/export of scenarios, and a community discussion category for
+  sharing them.
+
+What its users ask for and do not get: variables, conditional jumps and
+nested sub-flows (issues #980, #1023), more control over moving events
+between scenarios (#1022). Whole-screen detection is the common cause of
+slow runs (#1047), detection resolution changes confidence, and some games
+block it (an obfuscated build exists for that).
+
+**Decision: a desktop engine that ports Klick'r's engine layer.**
+PlayLikeMe does not fork Klick'r as an app: its platform code (accessibility
+service, screen capture, overlay, billing) is Android-specific, while phase 1
+targets browser games on the desktop with the daemon, MCP server and panel
+on one machine. Its engine layer is platform-independent and proven, so it is
+ported to Python and reused as far as it fits:
+
+| Klick'r module | Reused as |
+|---|---|
+| `core/smart/domain` (scenario, event, condition, action, counter models) | The event and condition model inside each state |
+| `core/smart/processing` (scenario processor, condition verifier, counters, timers, cooldowns, event state) | The per-frame evaluation of a state's events |
+| `core/smart/debugging` (debug engine, recorders, report model) | The basis of incident bundles and run records |
+| `core/smart/detection` (template, colour and text matching, scaling) | Reference for the detection primitives, extended with look-alike ranking |
+
+Ported files carry an attribution header (see CLAUDE.md and NOTICE.md).
+Mobile games come later through an Android emulator backend over ADB, and
+importing Klick'r scenario backups is a later feature on top of that backend.
+
+What PlayLikeMe adds on top of that model:
+
+- **A graph of states** in place of enable/disable flow, so the current
+  state and the possible next states are always visible.
+- **Modules** and **conditions beyond one image** (see Scenario model): the
+  complex decisions its users ask for.
+- **The agent sets thresholds** from sampled positives and look-alikes,
+  with margins, instead of one hand-set tolerance.
+- **Hidden is never a state on its own**: it is allowed only alongside a
+  positive identification of the screen.
+- **Incidents, drift alerts, replay and version history**.
+- **Many scenarios with preemption** across scenarios and targets.
+- **Learning from demonstration** and **live correction**.
+- **Sharing with a compatibility check** on import.
+
+## Language
+
+The repository (code, docs, commits, agent-facing text) is in English.
+The App UI is localised: English, Traditional Chinese, Simplified Chinese,
+Japanese. All UI strings go through translation files from the start; none
+are hard-coded.
+
+## Spikes (riskiest first)
+
+1. **Guess decisions from a recording**: record a manual run of a simple
+   menu-driven loop that contains a choice, segment it into states, and see
+   whether the agent can infer the choice rule with evidence and
+   alternatives. The user states the real rule afterwards as the answer key.
+2. **Recorder in the browser**: capture the user's input inside the page
+   (event listeners reported back over CDP) so coordinates are page pixels
+   with no DPI mapping; measure how precisely frames and input events align
+   in time.
+3. **App wakes the agent**: MCP has the agent call tools, so how does an
+   "Ask Claude" button trigger a pass (`claude -p` headless, the Agent SDK, or
+   the agent polling a queue)?
+4. **CDP as a backend**: screenshot rate and latency, whether a covered or
+   background window keeps rendering, and whether page input reaches canvas
+   games the way real input does.
+5. **Preempt and resume**: on the spike 1 recordings, interrupt a run
+   with a simulated timed event and check that the suspended scenario
+   re-identifies its state and re-enters the graph correctly.
+6. **Portability**: does a graph built on one machine pass the Observe check
+   on another with a different window size and DPI, and what has to be
+   re-cut when the client language differs?
+7. **(After phase 1) Background input for native windows**: do desktop game
+   clients accept input without taking the real mouse? If not, they share
+   the foreground lock and run one at a time.
+
+The lessons behind these decisions are in [lessons.md](lessons.md).
