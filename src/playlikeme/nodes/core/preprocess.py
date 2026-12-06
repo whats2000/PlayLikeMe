@@ -10,19 +10,20 @@ from pydantic import BaseModel, Field
 
 from playlikeme.geometry import Point, Rect
 from playlikeme.nodes.preprocess import ImageValue, Op, apply_ops, scale_of, search_area
+from playlikeme.nodes.regions import RegionSpec
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
 
 class PreprocessParams(BaseModel):
-    region: Rect | None = None
+    region: RegionSpec | None = None
     source: str | None = Field(None, pattern=r"^result\.")
     ops: list[Op] = Field(min_length=1)
 
 
 @register
 class Preprocess(Node):
-    spec = NodeSpec(id="core.preprocess", version="1.0.0", kind=Kind.PERCEPTION,
+    spec = NodeSpec(id="core.preprocess", version="1.2.0", kind=Kind.PERCEPTION,
                     effects=frozenset({Effect.READ_SCREEN}), params=PreprocessParams)
     source_fields = ("source",)
 

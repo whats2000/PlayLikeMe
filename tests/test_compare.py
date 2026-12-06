@@ -52,3 +52,17 @@ def test_operand_forms(compare):
     assert resolve_operand("counter.missing", ctx) == (None, False)
     assert resolve_operand("result.a", ctx) == (None, False)      # not a number
     assert resolve_operand("result.nope", ctx) == (None, False)
+
+
+def test_verdict_is(compare):
+    from playlikeme.nodes.registry import resolve
+    from playlikeme.nodes.protocol import NodeContext
+    cls = resolve("core.verdict_is", 1)
+
+    def run(result, want):
+        ctx = NodeContext(cls.spec, None, None, None, {"x": result})
+        return cls().run(ctx, cls.spec.params(result="result.x", verdict=want)).verdict
+    assert run(Result(Verdict.FALSE), "false") is Verdict.TRUE
+    assert run(Result(Verdict.TRUE), "false") is Verdict.FALSE
+    assert run(Result(Verdict.UNKNOWN), "false") is Verdict.UNKNOWN
+    assert run(Result(Verdict.TRUE), "true") is Verdict.TRUE

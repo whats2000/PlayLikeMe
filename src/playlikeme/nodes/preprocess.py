@@ -16,6 +16,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from playlikeme.geometry import Point, Rect
+from playlikeme.nodes.colour import Term, rule_mask
 from playlikeme.nodes.protocol import Evidence, Result, Verdict
 
 
@@ -60,7 +61,23 @@ class Invert(_Op):
     op: Literal["invert"]
 
 
-Op = Annotated[Grayscale | Threshold | ColorMask | Scale | Blur | Invert, Field(discriminator="op")]
+class RuleMask(_Op):
+    """White where a colour rule holds."""
+    op: Literal["rule_mask"]
+    rule: list[Term] = Field(min_length=1)
+
+
+class MaskWithin(_Op):
+    """Keep the current mask only inside a shape, row by row: between the first
+    and last pixel of each row that matches rule on the chain's original input.
+    Rows with fewer than min_row_pixels such pixels are cleared."""
+    op: Literal["mask_within"]
+    rule: list[Term] = Field(min_length=1)
+    min_row_pixels: int = Field(1, ge=1)
+
+
+Op = Annotated[Grayscale | Threshold | ColorMask | Scale | Blur | Invert | RuleMask | MaskWithin,
+               Field(discriminator="op")]
 _OPS = TypeAdapter(list[Op])
 
 
@@ -72,7 +89,7 @@ def _bgr(gray: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
 
-def apply_op(img: np.ndarray, op: Op) -> np.ndarray:
+def apply_op(img: np.ndarray, op: Op, original: np.ndarray | None = None) -> np.ndarray:
     if op.op == "grayscale":
         return _bgr(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
     if op.op == "threshold":
@@ -90,14 +107,27 @@ def apply_op(img: np.ndarray, op: Op) -> np.ndarray:
         return cv2.GaussianBlur(img, (op.ksize, op.ksize), 0)
     if op.op == "invert":
         return 255 - img
+    if op.op == "rule_mask":
+        return _bgr(rule_mask(img, op.rule).astype(np.uint8) * 255)
+    if op.op == "mask_within":
+        base = original if original is not None and original.shape[:2] == img.shape[:2] else img
+        shape = rule_mask(base, op.rule)
+        keep = np.zeros(shape.shape, bool)
+        for y in range(shape.shape[0]):
+            xs = np.flatnonzero(shape[y])
+            if len(xs) >= op.min_row_pixels:
+                keep[y, xs[0]:xs[-1] + 1] = True
+        out = img.copy()
+        out[~keep] = 0
+        return out
     raise ValueError(f"unknown op {op.op}")
 
 
 def apply_ops(img: np.ndarray, ops: Sequence[Op]) -> list[np.ndarray]:
     """The image after each step, in order."""
-    out = []
+    out, original = [], img
     for op in ops:
-        img = apply_op(img, op)
+        img = apply_op(img, op, original)
         out.append(img)
     return out
 
@@ -130,10 +160,18 @@ class SearchArea:
     scale: float
 
 
-def search_area(ctx, node_id: str, region: Rect | None, source: str | None
-                ) -> SearchArea | Result:
+def search_area(ctx, node_id: str, region, source: str | None) -> SearchArea | Result:
     """The pixels a detector searches: the frame, or an earlier preprocess
-    result, cropped to region. A Result (UNKNOWN) when there is nothing to search."""
+    result, cropped to region. A Result (UNKNOWN) when there is nothing to search.
+
+    A fixed Rect is in the searched image's pixels (the source's, when there is
+    one). An anchored region is in frame pixels and is mapped into the source."""
+    from playlikeme.nodes.regions import Anchored, resolve_region
+    anchored = isinstance(region, Anchored)
+    if anchored:
+        region = resolve_region(region, ctx, node_id)
+        if isinstance(region, Result):
+            return region
     if source is None:
         img, origin, scale, ops = ctx.frame.image, Point(0, 0), 1.0, ()
     else:
@@ -142,10 +180,13 @@ def search_area(ctx, node_id: str, region: Rect | None, source: str | None
             return unknown(node_id, region, f"{source} is not a confirmed image")
         v = found.value
         img, origin, scale, ops = v.pixels, v.origin, v.scale, v.ops
+        if anchored:
+            region = Rect(round((region.x - origin.x) * scale), round((region.y - origin.y) * scale),
+                          max(1, round(region.w * scale)), max(1, round(region.h * scale)))
     h, w = img.shape[:2]
     region = region or Rect(0, 0, w, h)
     if not region.inside(w, h):
-        return unknown(node_id, region, "region outside frame")
+        return unknown(node_id, region, "region outside source" if source else "region outside frame")
     area = img[region.y:region.y + region.h, region.x:region.x + region.w]
     ox, oy = origin.x + region.x / scale, origin.y + region.y / scale
 

@@ -13,6 +13,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from playlikeme.nodes.preprocess import has_detail
+from playlikeme.nodes.regions import contains_item_anchor
 from playlikeme.nodes.protocol import Effect, Kind
 from playlikeme.nodes.registry import UnknownNode, resolve
 from playlikeme.nodes.templates import TemplateStore
@@ -84,40 +85,62 @@ class _Checker:
         self.s = scenario
         self.templates = templates
         self.counters = {c.name for c in scenario.counters}
+        self.collections = {c.name for c in scenario.collections}
+        self.flags = {f.name for f in scenario.flags}
+        self.item_fields: dict[str, set[str]] = {}   # result name -> fields its items carry
         self.params: dict[int, BaseModel] = {}
 
     def run(self) -> dict[int, BaseModel]:
         seen: set[str] = set()
         for name, state in self.s.states.items():
             self.refs(f"states.{name}.identify", "identify", state.identify, trigger=False)
+            for i, ref in enumerate(state.perceive):
+                if not ref.as_:
+                    raise ScenarioError(f"states.{name}.perceive[{i}]: needs an 'as' name so events can read it")
+            perceived = self.refs(f"states.{name}.perceive", "conditions", state.perceive, trigger=False)
             if not any(_reads_screen_condition(r) for r in state.identify):
                 raise ScenarioError(f"states.{name}.identify: needs at least one condition "
                                     f"that reads the screen")
             for j, event in enumerate(state.events):
-                self.event(f"states.{name}.events[{j}]", event, seen)
+                self.event(f"states.{name}.events[{j}]", event, seen, perceived)
         for j, event in enumerate(self.s.global_events):
             self.event(f"global_events[{j}]", event, seen)
+        for j, event in enumerate(self.s.on_unknown):
+            where = f"on_unknown[{j}]"
+            self.event(where, event, seen)
+            for i, ref in enumerate(event.actions):
+                if ref.irreversible or Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects:
+                    raise ScenarioError(f"{where}.actions[{i}]: recovery actions must be reversible")
         return self.params
 
-    def event(self, where: str, event: Event, seen: set[str]) -> None:
+    def event(self, where: str, event: Event, seen: set[str], base: dict[str, str] | None = None) -> None:
         if event.id in seen:
             raise ScenarioError(f"{where}: duplicate event id {event.id}")
         seen.add(event.id)
         defined = self.refs(f"{where}.conditions", "conditions", event.conditions,
-                            trigger=event.type == "trigger")
+                            trigger=event.type == "trigger", defined=base)
         self.refs(f"{where}.actions", "actions", event.actions, trigger=False, defined=defined)
         if event.expect and event.expect.state not in self.s.states:
             raise ScenarioError(f"{where}: expects unknown state {event.expect.state}")
+        irreversible = any(ref.irreversible or Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects
+                           for ref in event.actions)
+        if irreversible and event.expect and event.expect.on_timeout == "continue" \
+                and not event.expect.retry_after_irreversible:
+            raise ScenarioError(f"{where}: on_timeout: continue after an irreversible action can commit twice "
+                                f"if the first one lands late; set retry_after_irreversible: true to accept that")
 
     def refs(self, where: str, slot: str, refs: list[NodeRef], trigger: bool,
              defined: dict[str, str] | None = None) -> dict[str, str]:
         defined = dict(defined or {})
+        timers_ok = slot == "conditions" and not where.endswith(".perceive")
         for i, ref in enumerate(refs):
             here = f"{where}[{i}]"
             try:
                 cls = resolve(ref.node, ref.major)
             except UnknownNode as e:
                 raise ScenarioError(f"{here}: {e}") from None
+            if ref.node == "core.timer" and not timers_ok:
+                raise ScenarioError(f"{here}: core.timer belongs in event conditions")
             spec = cls.spec
             if spec.kind not in _SLOT_KINDS[slot]:
                 wanted = "an action" if slot == "actions" else "a condition or perception"
@@ -130,25 +153,99 @@ class _Checker:
                 raise ScenarioError(f"{here}: invalid params: {_short(e)}") from None
             self.check_values(here, cls, model, defined)
             self.params[id(ref)] = model
+            self.children(here, cls, model, defined)
+            if ref.as_:
+                self.note_item_fields(ref.as_, spec.id, model)
             if ref.as_ in defined:
                 raise ScenarioError(f"{here}: {ref.as_} is already defined in this list")
             if ref.as_:
                 defined[ref.as_] = spec.id
         return defined
 
-    def check_values(self, here: str, cls, model: BaseModel, defined: dict[str, str]) -> None:
+    def note_item_fields(self, name: str, node_id: str, model: BaseModel) -> None:
+        """Remember which fields the items of a list result carry, so rules that
+        name a field (pick, collect) can be checked."""
+        if node_id == "core.each":
+            inherited = self.item_fields.get(model.items[len("result."):], set())
+            self.item_fields[name] = inherited | set(model.fields)
+        elif node_id == "core.grid":
+            self.item_fields[name] = {"label"} if model.labels else set()
+        elif node_id == "core.find_all":
+            self.item_fields[name] = set()
+        else:
+            self.item_fields.pop(name, None)
+
+    def children(self, here: str, parent, model: BaseModel, defined: dict[str, str],
+                 in_item: bool = False) -> None:
+        """Validate child refs (core.each fields, core.count_true checks) like
+        top-level refs; they may anchor to the current item, never send input,
+        and never declare an effect their parent lacks."""
+        for field in parent.child_fields:
+            value = getattr(model, field)
+            pairs = value.items() if isinstance(value, dict) else enumerate(value)
+            scope = dict(defined)              # named fields can use earlier fields of the item
+            child_in_item = in_item or parent.item_scope
+            for key, ref in pairs:
+                path = f"{here}.{field}.{key}"
+                if isinstance(key, str) and key in defined:
+                    raise ScenarioError(f"{path}: field {key} shadows an earlier result")
+                try:
+                    cls = resolve(ref.node, ref.major)
+                except UnknownNode as e:
+                    raise ScenarioError(f"{path}: {e}") from None
+                spec = cls.spec
+                if spec.kind is Kind.ACTION:
+                    raise ScenarioError(f"{path}: {spec.id} is an action; it cannot run inside {parent.spec.id}")
+                if spec.id == "core.timer":
+                    raise ScenarioError(f"{path}: core.timer belongs in event conditions")
+                if Effect.SEND_INPUT in spec.effects or not spec.effects <= parent.spec.effects:
+                    raise ScenarioError(f"{path}: {spec.id} cannot run inside {parent.spec.id} "
+                                        f"(its effects exceed its parent's)")
+                try:
+                    child = spec.params.model_validate(ref.params)
+                except ValidationError as e:
+                    raise ScenarioError(f"{path}: invalid params: {_short(e)}") from None
+                self.check_values(path, cls, child, scope, in_item=child_in_item)
+                if child_in_item and getattr(child, "near_last", None):
+                    raise ScenarioError(f"{path}: near_last is not allowed inside core.each fields "
+                                        f"(every item would share one remembered position)")
+                self.params[id(ref)] = child
+                self.children(path, cls, child, scope, child_in_item)
+                if isinstance(key, str):
+                    scope[key] = spec.id
+
+    def check_values(self, here: str, cls, model: BaseModel, defined: dict[str, str],
+                     in_item: bool = False) -> None:
+        own = model.model_dump(exclude=set(cls.child_fields))
+        if not in_item and contains_item_anchor(own):
+            raise ScenarioError(f"{here}: anchor item is only allowed inside core.each fields")
+        if hasattr(model, "fields_used") and isinstance(getattr(model, "items", None), str):
+            known = self.item_fields.get(model.items[len("result."):])
+            if known is not None:
+                for name in model.fields_used():
+                    if name not in known:
+                        raise ScenarioError(f"{here}: {name} is not a field of {model.items} "
+                                            f"(its fields: {', '.join(sorted(known)) or 'none'})")
         for field in cls.source_fields:
             source = getattr(model, field)
             if source is not None and defined.get(source[len("result."):]) != "core.preprocess":
                 raise ScenarioError(f"{here}: {field} {source} must name a core.preprocess "
                                     f"defined earlier in this list")
+        for field in cls.flag_fields:
+            if getattr(model, field) not in self.flags:
+                raise ScenarioError(f"{here}: flag {getattr(model, field)} is not declared")
+        for field in cls.collection_fields:
+            name = getattr(model, field)
+            if name is not None and name not in self.collections:
+                raise ScenarioError(f"{here}: collection {name} is not declared")
         for field in cls.counter_fields:
             name = getattr(model, field)
             if name not in self.counters:
                 raise ScenarioError(f"{here}: counter {name} is not declared")
         for field in cls.template_fields:
             value = getattr(model, field)
-            for name in value if isinstance(value, list) else [value]:
+            names = value.values() if isinstance(value, dict) else value if isinstance(value, list) else [value]
+            for name in names:
                 try:
                     found = self.templates.files(name)
                 except ValueError:
@@ -177,7 +274,11 @@ class _Checker:
             flat = sorted(ch for ch, imgs in glyphs.items() if not any(has_detail(i) for i in imgs))
             if flat:
                 raise ScenarioError(f"{here}: glyphs {', '.join(flat)} in {folder} have no detail")
-        for text in _strings(model.model_dump()):
+        for text in _strings(own):
+            if text.startswith("collection.") and text.endswith(".count") \
+                    and text[len("collection."):-len(".count")] not in self.collections:
+                raise ScenarioError(f"{here}: collection {text[len('collection.'):-len('.count')]} "
+                                    f"is not declared")
             if text.startswith("counter.") and text[8:] not in self.counters:
                 raise ScenarioError(f"{here}: counter {text[8:]} is not declared")
             if text.startswith("result.") and text[7:] not in defined:

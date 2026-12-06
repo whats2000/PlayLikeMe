@@ -4,11 +4,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The ``playlikeme`` command."""
 import argparse
+import time
 from pathlib import Path
 
 from playlikeme import __version__
 
 DEFAULT_PORT = 9333  # the debug Chrome's port; see backends/cdp/chrome.py
+_sleep = time.sleep  # the CLI waits between polls while a run yields; the engine never sleeps
+_POLL_S = 0.25
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -92,6 +95,8 @@ def _replay(args) -> int:
     for r in runner.run(args.max_steps or len(files)):
         if _print_report(r):
             return 2
+        if r.status == "stopped":
+            return 0
     return 0
 
 
@@ -102,6 +107,8 @@ def _print_report(r) -> bool:
           f"refused={refused} {r.status}", flush=True)
     if r.pause:
         print(f"paused: {r.pause.reason}" + (f" (incident: {r.incident})" if r.incident else ""))
+    if r.status == "stopped" and r.stop_reason:
+        print(f"stopped: {r.stop_reason}")
     return r.pause is not None
 
 
@@ -145,12 +152,25 @@ def _run(args) -> int:
             return 1
         if args.mode == "live":
             print(f"live mode sends input to {backend.title}")
-        runner = Runner(loaded, backend, clock, mode=Mode(args.mode), incidents_dir=args.incidents)
-        steps = 0
+        from playlikeme.engine import activity
+        runner = Runner(loaded, backend, clock, mode=Mode(args.mode), incidents_dir=args.incidents,
+                        activity=activity.default_activity())
+        steps, waiting = 0, False
         while args.max_steps is None or steps < args.max_steps:
+            r = runner.step()
+            if r.status in ("yielded", "held"):
+                if not waiting:
+                    print(runner.yield_reason() if r.status == "yielded" else "held: waiting to be resumed",
+                          flush=True)
+                    waiting = True
+                _sleep(_POLL_S)            # yielded steps do not count toward --max-steps
+                continue
+            waiting = False
             steps += 1
-            if _print_report(runner.step()):
+            if _print_report(r):
                 return 2
+            if r.status == "stopped":
+                return 0
     except KeyboardInterrupt:
         print("stopped")
         return 130

@@ -57,3 +57,14 @@ class Raises(Node):
 
     def run(self, ctx, params):
         raise RuntimeError("boom")
+
+
+@register
+class Value(Node):
+    """A perception node with a fixed verdict: its result is a value, not a decision."""
+    spec = NodeSpec(id="local.test_value", version="1.0.0", kind=Kind.PERCEPTION,
+                    effects=frozenset(), params=FixedParams)
+
+    def run(self, ctx, params):
+        CALLS.append(params.tag)
+        return Result(Verdict(params.verdict), value=params.value)

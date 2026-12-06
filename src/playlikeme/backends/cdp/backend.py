@@ -9,6 +9,7 @@ Frames are device pixels of the page viewport. CDP input takes CSS pixels, so
 every coordinate is divided by devicePixelRatio, read again on every capture
 in case the window moved to another display (docs/spikes/cdp.md)."""
 import base64
+import time
 import binascii
 
 import cv2
@@ -37,7 +38,7 @@ class CdpBackend:
                                 survives_minimise=False, parallel_safe=True)
 
     def __init__(self, clock, port: int = DEFAULT_PORT, transport_factory=Transport.connect,
-                 timeout_s: float = 10.0, targets=list_targets):
+                 timeout_s: float = 10.0, targets=list_targets, sleep=time.sleep):
         self.clock = clock
         self.port = port
         self._factory = transport_factory
@@ -50,6 +51,8 @@ class CdpBackend:
         self.title = ""
         self.dpr = 1.0
         self.seq = -1
+        self._sleep = sleep
+        self.pointer: Point | None = None   # where this backend last put the pointer
 
     # -- connection ---------------------------------------------------------
 
@@ -159,17 +162,41 @@ class CdpBackend:
         self._call("Input.dispatchMouseEvent", timeout_s=timeout_s, type=kind,
                    x=p.x / self.dpr, y=p.y / self.dpr, **kw)
 
-    def click(self, p: Point, button: str = "left") -> None:
+    def click(self, p: Point, button: str = "left", plan=None) -> None:
         mask = _BUTTON_MASK[button]
-        self._mouse("mouseMoved", p)
+        if plan is not None:
+            elapsed = 0
+            for point, at_ms in plan.path:
+                self._sleep(max(0, at_ms - elapsed) / 1000)
+                elapsed = at_ms
+                self._mouse("mouseMoved", point)
+            self._sleep(plan.dwell_ms / 1000)
+        else:
+            self._mouse("mouseMoved", p)
+        self.pointer = p
+        hold = plan.hold_ms / 1000 if plan is not None else 0
+
+        def press():
+            self._mouse("mousePressed", p, button=button, buttons=mask, clickCount=1)
+            self._sleep(hold)
         self._release_after(
-            lambda: self._mouse("mousePressed", p, button=button, buttons=mask, clickCount=1),
+            press,
             lambda t: self._mouse("mouseReleased", p, timeout_s=t, button=button, buttons=0,
                                   clickCount=1))
 
-    def drag(self, a: Point, b: Point) -> None:
+    def drag(self, a: Point, b: Point, plan=None) -> None:
+        self._mouse("mouseMoved", a)               # be at the start before pressing
+        self.pointer = b
+
         def path():
             self._mouse("mousePressed", a, button="left", buttons=1, clickCount=1)
+            if plan is not None:
+                elapsed = 0
+                for point, at_ms in plan.path:
+                    self._sleep(max(0, at_ms - elapsed) / 1000)
+                    elapsed = at_ms
+                    self._mouse("mouseMoved", point, button="left", buttons=1)
+                return
             for i in range(1, _DRAG_STEPS + 1):
                 f = i / _DRAG_STEPS
                 self._mouse("mouseMoved", Point(round(a.x + (b.x - a.x) * f),
@@ -178,8 +205,20 @@ class CdpBackend:
         self._release_after(path, lambda t: self._mouse("mouseReleased", b, timeout_s=t,
                                                         button="left", buttons=0, clickCount=1))
 
-    def wheel(self, p: Point, dy: int) -> None:
-        self._mouse("mouseWheel", p, deltaX=0, deltaY=dy)
+    def wheel(self, p: Point, dy: int, plan=None) -> None:
+        if plan is None:
+            self._mouse("mouseWheel", p, deltaX=0, deltaY=dy)
+            return
+        elapsed = 0
+        for point, at_ms in plan.path:
+            self._sleep(max(0, at_ms - elapsed) / 1000)
+            elapsed = at_ms
+            self._mouse("mouseMoved", point)
+        self.pointer = p
+        step = 120 if dy > 0 else -120
+        for gap in plan.gaps_ms:            # one notch at a time, as a wheel does
+            self._mouse("mouseWheel", p, deltaX=0, deltaY=step)
+            self._sleep(gap / 1000)
 
     def key(self, k: str) -> None:
         self._release_after(

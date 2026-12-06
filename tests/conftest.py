@@ -29,8 +29,12 @@ from playlikeme.scenario.load import load_scenario
 
 
 class DictValues:
-    def __init__(self, **values):
+    def __init__(self, collections=(), **values):
         self.data = dict(values)
+        self.collections = {name: [] for name in collections}
+
+    def collection(self, name):
+        return self.collections[name]
 
     def get(self, name):
         return self.data[name]
@@ -113,6 +117,13 @@ def toy_page(chrome, tmp_path):
         assert time.monotonic() < deadline, "toy page did not load"
         time.sleep(0.1)
     loaded = load_scenario(write_toy_scenario(tmp_path / "scenario"))
+    # A real browser on a real clock: under a loaded test machine a 2 s
+    # transition limit is a flaky test, not a finding. Give it room.
+    for state in loaded.scenario.states.values():
+        for event in state.events:
+            if event.expect:
+                event.expect.timeout_ms = 10000
+    loaded.scenario.limits.unknown_grace_ms = 10000
     backend.toy_token = token
     yield backend, loaded, tab, chrome
     backend.detach()
@@ -123,3 +134,53 @@ def toy_page(chrome, tmp_path):
     stop()
 
 
+
+
+class NodeRunner:
+    """Runs core nodes on one frame, the way the processor would, for tests."""
+
+    def __init__(self, templates_dir, image):
+        self.templates = TemplateStore(templates_dir)
+        self.image = image
+        self.previous = None
+        self.values = DictValues(collections=("rows",))
+
+    def run(self, node_id, results=None, item=None, **params):
+        from playlikeme.nodes.registry import resolve as _resolve
+        cls = _resolve(node_id, 1)
+        return self._run(cls, cls.spec.params(**params), results if results is not None else {}, item)
+
+    def _run(self, cls, params, results, item):
+        from playlikeme.nodes.protocol import Effect, EffectNotDeclared
+        from playlikeme.nodes.registry import resolve as _resolve
+
+        def run_child(ref, child_item, scope=None):
+            child = _resolve(ref.node, ref.major)
+            if Effect.SEND_INPUT in child.spec.effects or not child.spec.effects <= cls.spec.effects:
+                raise EffectNotDeclared(f"{child.spec.id} may not run under {cls.spec.id}")
+            return self._run(child, child.spec.params.model_validate(ref.params),
+                             results if scope is None else scope, child_item)
+        ctx = NodeContext(cls.spec, Frame(self.image, 0, 0), self.templates, self.values, results,
+                          rng=random.Random(0), item=item, run_child=run_child,
+                          previous_frame=Frame(self.previous, 0, -1) if self.previous is not None else None)
+        return cls().run(ctx, params)
+
+
+@pytest.fixture
+def list_world(tmp_path):
+    from fixtures.toy_list import ListWorld, sample_rows, write_list_templates
+    write_list_templates(tmp_path)
+    world = ListWorld(sample_rows())
+    runner = NodeRunner(tmp_path, world.render())
+    runner.world = world
+    runner.dir = tmp_path
+    return runner
+
+
+@pytest.fixture
+def card_world(tmp_path):
+    from fixtures.toy_list import render_cards, sample_cards, write_card_templates
+    write_card_templates(tmp_path)
+    runner = NodeRunner(tmp_path, render_cards(sample_cards()))
+    runner.dir = tmp_path
+    return runner

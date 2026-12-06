@@ -5,7 +5,7 @@
 """The scenario file format (YAML). Versioned: see design.md, Compatibility."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StrictInt, model_validator
 
 SCHEMA_VERSION = 1
 
@@ -25,6 +25,51 @@ class NodeRef(_Strict):
 class Expect(_Strict):
     state: str
     timeout_ms: int = Field(5000, gt=0)
+    on_timeout: Literal["pause", "continue"] = "pause"   # continue: back to the state's events
+    retry_after_irreversible: bool = False   # accept that continue may commit an irreversible action twice
+
+
+class Humanize(_Strict):
+    """How input is humanised. Every value is a setting; none is fixed in code."""
+    jitter_px: int = Field(3, ge=0)                     # click spread around the target
+    jitter_center_bias: float = Field(0.7, gt=0, le=1)  # r = radius * sqrt(U) * bias
+    move_ms: tuple[int, int] = (90, 850)                # clamp of a pointer move's duration
+    move_log_scale: bool = True                         # duration grows with log2(distance + 1)
+    path: Literal["straight", "bow"] = "straight"
+    bow: float = Field(0.035, ge=0, le=0.5)             # bow height as a share of the distance
+    overshoot_chance: float = Field(0.0, ge=0, le=1)
+    overshoot_px: tuple[int, int] = (4, 14)
+    dwell_ms: tuple[int, int] = (60, 550)               # before pressing
+    hold_ms: tuple[int, int] = (95, 135)                # between press and release
+    step_ms: tuple[int, int] = (7, 11)                  # between move events
+    wheel_gap_ms: tuple[int, int] = (22, 50)
+    extra_pause_chance: float = Field(0.07, ge=0, le=1)
+    extra_pause_ms: tuple[int, int] = (250, 900)
+
+    @model_validator(mode="after")
+    def ranges(self):
+        caps = {"move_ms": (0, 5000), "overshoot_px": (0, 100), "dwell_ms": (0, 5000), "hold_ms": (0, 5000),
+                "step_ms": (1, 100), "wheel_gap_ms": (0, 1000), "extra_pause_ms": (0, 5000)}
+        for name, (floor, cap) in caps.items():
+            lo, hi = getattr(self, name)
+            if not floor <= lo <= hi <= cap:
+                raise ValueError(f"{name} must be [low, high] with {floor} <= low <= high <= {cap}")
+        return self
+
+
+class Samples(_Strict):
+    dir: str | None = None          # where near-miss crops go (relative to the scenario); None = off
+    near_miss: float = Field(0.15, gt=0, le=1)
+    keep: int = Field(500, ge=1)
+    per_node_ms: int = Field(1000, ge=0)   # at most one sample per node this often
+
+
+class Settings(_Strict):
+    humanize: Humanize = Humanize()
+    resume_after_idle_ms: int = Field(60000, ge=0)   # the user's own setting
+    max_recovery_attempts: int = Field(3, ge=0)      # on_unknown events per unknown spell
+    samples: Samples = Samples()
+    incidents_keep: int = Field(30, ge=1)
 
 
 class Event(_Strict):
@@ -37,16 +82,28 @@ class Event(_Strict):
     cooldown_ms: int = Field(0, ge=0)
     enabled: bool = True
     expect: Expect | None = None
+    delay_after_ms: tuple[int, int] = (0, 0)   # hold further input for a random time in this range
+    settle_ms: int = Field(0, ge=0)            # irreversible: keep re-checking fresh frames this long
 
 
 class State(_Strict):
     identify: list[NodeRef] = Field(min_length=1)
+    perceive: list[NodeRef] = []   # read once per step; every event sees the results
     events: list[Event] = []
 
 
 class Counter(_Strict):
     name: str
     default: float = 0
+
+
+class CollectionDecl(_Strict):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+
+
+class FlagDecl(_Strict):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    default: bool = False
 
 
 class Limits(_Strict):
@@ -63,6 +120,10 @@ class Scenario(_Strict):
     viewport: tuple[PositiveInt, PositiveInt]
     templates: str = "templates"
     counters: list[Counter] = []
+    collections: list[CollectionDecl] = []
+    flags: list[FlagDecl] = []
     states: dict[str, State] = Field(min_length=1)
     global_events: list[Event] = []
+    on_unknown: list[Event] = []   # reversible recovery tried on screens no state matches
     limits: Limits = Limits()
+    settings: Settings = Settings()

@@ -663,6 +663,11 @@ re-implementing them:
 | **Go to screen** | Target screen, known routes from other screens, recovery route |
 | **Cooldown-gated action** | The action, a readiness detector, what to do while it cools down |
 
+Trying the next candidate after an irreversible action timed out is an explicit
+choice in the scenario (`retry_after_irreversible`): if the first action lands
+late, the retry commits a second time. A timer counts as used only when its
+event actually fires, so refusals and re-verification never use it up.
+
 New patterns are added the same way as any core node: when several
 scenarios need the same composition, it becomes a pattern node.
 
@@ -703,6 +708,11 @@ Rules every node follows:
   output, so recordings can replay it and incidents can reproduce it.
 - **Confidence is mandatory.** Below the node's declared bar it returns
   "unknown", never a guess. "Not found" is unknown, not false (lesson 2).
+- **Perception results are values.** In a list of conditions, a perception
+  node's FALSE (for example "no item qualifies") ends the list like any FALSE,
+  unless a later condition in the same list reads that result
+  (`result.<as>`); then that condition decides. UNKNOWN always ends the list.
+  An empty list is never "none qualifies": it says nothing about the screen.
 - **No waiting inside a node.** Waits are timeouts on transitions, so the
   scheduler can preempt between nodes (lesson 13).
 - **Gestures are atomic.** An action node sends input only through the

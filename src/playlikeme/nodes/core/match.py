@@ -15,19 +15,21 @@ from pydantic import BaseModel, Field
 
 from playlikeme.geometry import Point, Rect
 from playlikeme.nodes.preprocess import SearchArea, has_detail, prepare, search_area, unknown
+from playlikeme.nodes.regions import RegionSpec, resolve_region
 from playlikeme.nodes.protocol import Effect, Evidence, Kind, Node, NodeSpec, Result, Verdict
 from playlikeme.nodes.registry import register
 
 
 class MatchParams(BaseModel):
     template: str
-    region: Rect | None = None
+    region: RegionSpec | None = None
     threshold: float = Field(0.9, ge=0, le=1)
     min_margin: float = Field(0.05, ge=0, le=1)
     lookalikes: list[str] = []
     expect: Literal["present", "absent"] = "present"
     absent_below: float = Field(0.5, ge=0, le=1)
     source: str | None = Field(None, pattern=r"^result\.")
+    near_last: int | None = Field(None, ge=1)  # search this many px around the last match first
 
 
 def best_match(area: np.ndarray, templates: list[np.ndarray]
@@ -70,19 +72,44 @@ def score_at(area: np.ndarray, templates: list[np.ndarray], centre: Point) -> fl
 
 @register
 class Match(Node):
-    spec = NodeSpec(id="core.match", version="1.1.0", kind=Kind.CONDITION,
+    spec = NodeSpec(id="core.match", version="1.2.0", kind=Kind.CONDITION,
                     effects=frozenset({Effect.READ_SCREEN}), params=MatchParams)
     template_fields = ("template", "lookalikes")
     source_fields = ("source",)
 
     def run(self, ctx, params: MatchParams) -> Result:
-        sa = search_area(ctx, self.spec.id, params.region, params.source)
+        # The region (and its anchor) is resolved first: memory never overrides it.
+        region = resolve_region(params.region, ctx, self.spec.id)
+        if isinstance(region, Result):
+            return region
+        use_memory = (params.near_last and params.source is None and params.expect == "present"
+                      and ctx.item is None)
+        last = ctx.memory.get("last") if use_memory else None
+        if last is not None:
+            n = params.near_last
+            bounds = region or Rect(0, 0, *ctx.frame.size)
+            window = _intersect(Rect(last.x - n, last.y - n, last.w + 2 * n, last.h + 2 * n), bounds)
+            if window is not None and window.inside(*ctx.frame.size):
+                near = self._run(ctx, params, window)
+                if near.verdict is Verdict.TRUE:
+                    return self._remember(ctx, params, near)
+        return self._remember(ctx, params, self._run(ctx, params, region))
+
+    @staticmethod
+    def _remember(ctx, params: MatchParams, result: Result) -> Result:
+        if params.expect == "present" and result.verdict is Verdict.TRUE and result.evidence \
+                and result.evidence[0].region:
+            ctx.memory["last"] = result.evidence[0].region
+        return result
+
+    def _run(self, ctx, params: MatchParams, region) -> Result:
+        sa = search_area(ctx, self.spec.id, region, params.source)
         if isinstance(sa, Result):
             return sa
         area = sa.pixels
         found = best_match(area, prepare(ctx.templates.get(params.template), sa.ops))
         if isinstance(found, str):
-            return unknown(self.spec.id, params.region, found)
+            return unknown(self.spec.id, region if isinstance(region, Rect) else None, found)
         score, loc, tpl = found
         th, tw = tpl.shape[:2]
         rival = 0.0
@@ -90,7 +117,8 @@ class Match(Node):
         for name in params.lookalikes:
             other = score_at(area, prepare(ctx.templates.get(name), sa.ops), centre)
             if other is None:
-                return unknown(self.spec.id, params.region, f"look-alike {name} not comparable")
+                return unknown(self.spec.id, region if isinstance(region, Rect) else None,
+                               f"look-alike {name} not comparable")
             rival = max(rival, other)
         margin = score - rival
         present = score >= params.threshold and margin >= params.min_margin
@@ -102,10 +130,16 @@ class Match(Node):
             verdict = Verdict.FALSE if present else Verdict.UNKNOWN
         crop = area[loc.y:loc.y + th, loc.x:loc.x + tw].copy()
         evidence = Evidence(self.spec.id, _frame_box(sa, loc, tw, th), score,
-                            f"margin {margin:.3f}", crop)
+                            f"margin {margin:.3f}", crop, bar=params.threshold)
         return Result(verdict, value={"score": score, "margin": margin}, confidence=score,
                       position=sa.to_frame(Point(loc.x + tw // 2, loc.y + th // 2)),
                       evidence=[evidence])
+
+
+def _intersect(a: Rect, b: Rect) -> Rect | None:
+    x0, y0 = max(a.x, b.x), max(a.y, b.y)
+    x1, y1 = min(a.x + a.w, b.x + b.w), min(a.y + a.h, b.y + b.h)
+    return Rect(x0, y0, x1 - x0, y1 - y0) if x1 > x0 and y1 > y0 else None
 
 
 def _frame_box(sa: SearchArea, loc: Point, w: int, h: int) -> Rect:

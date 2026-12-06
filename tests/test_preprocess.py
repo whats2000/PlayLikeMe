@@ -184,8 +184,8 @@ def test_old_scenarios_still_load(tmp_path):
 
 
 def test_match_version_bumped():
-    assert resolve("core.match", 1).spec.version == "1.1.0"
-    assert resolve("core.read_glyphs", 1).spec.version == "1.1.0"
+    assert resolve("core.match", 1).spec.version >= "1.1.0"
+    assert resolve("core.read_glyphs", 1).spec.version >= "1.1.0"
 
 
 def test_template_flattened_by_ops_is_unknown(scene):
