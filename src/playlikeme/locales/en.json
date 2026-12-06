@@ -107,5 +107,6 @@
   "pause.stuck": "{event} ran {count} times in a row but the screen did not change.",
   "pause.transition_timeout": "After {event}, waited {seconds} s for {state}, but it did not appear.",
   "pause.unknown_state": "The game showed a screen this scenario does not know.",
+  "pause.user_active": "You are using the computer; the scenario waits until you have been idle for {seconds} s.",
   "pause.viewport_mismatch": "The game view is {w}x{h} but the scenario was built at {vw}x{vh}."
 }

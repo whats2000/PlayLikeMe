@@ -107,5 +107,6 @@
   "pause.stuck": "{event} 连续执行了 {count} 次，画面都没有变化。",
   "pause.transition_timeout": "执行 {event} 后等了 {seconds} 秒，{state} 没有出现。",
   "pause.unknown_state": "游戏显示了这个脚本不认识的画面。",
+  "pause.user_active": "你正在使用电脑；脚本会等到你闲置 {seconds} 秒后再继续。",
   "pause.viewport_mismatch": "游戏画面是 {w}x{h}，但脚本是在 {vw}x{vh} 下制作的。"
 }

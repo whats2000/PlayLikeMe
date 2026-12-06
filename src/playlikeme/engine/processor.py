@@ -32,6 +32,10 @@ from playlikeme.nodes.registry import resolve
 from playlikeme.scenario.schema import Event, NodeRef
 
 
+class Interrupted(Exception):
+    """An event's actions stopped before the next one (the user took over)."""
+
+
 class NodeError(Exception):
     """A node raised instead of returning a result."""
 
@@ -173,12 +177,16 @@ class EventProcessor:
 
     # -- execution ----------------------------------------------------------
 
-    def execute(self, firing: Firing, frame: Frame, backend) -> list[Result]:
-        """Run the event's actions in order; stop at the first that is not TRUE."""
+    def execute(self, firing: Firing, frame: Frame, backend, may_act=None) -> list[Result]:
+        """Run the event's actions in order; stop at the first that is not TRUE.
+        may_act is asked before every action; when it says no, Interrupted is raised
+        and the remaining actions do not run."""
         self._last_fired[firing.event_id] = self.clock.now_ms()
         results = dict(firing.results)
         out: list[Result] = []
         for i, ref in enumerate(firing.event.actions):
+            if may_act is not None and not may_act():
+                raise Interrupted(firing.event_id)
             r = self.run_node(ref, frame, results, backend=backend)
             results[ref.as_ or f"_a{i}"] = r
             out.append(r)

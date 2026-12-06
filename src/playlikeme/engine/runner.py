@@ -5,6 +5,7 @@
 """The runner: identify the state on each new frame, run its events, and
 pause with a reason whenever it cannot go on with confidence."""
 import random
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -15,10 +16,12 @@ import numpy as np
 from playlikeme.backends.base import BackendError
 from playlikeme.engine.humanize import delay
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
-from playlikeme.engine.processor import EventProcessor, Firing, NodeError
+from playlikeme.engine.activity import NoActivity
+from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
 from playlikeme.engine.trace import Trace
 from playlikeme.engine.values import Values
 from playlikeme.frame import Frame
+from playlikeme.i18n import t
 from playlikeme.nodes.protocol import Verdict
 from playlikeme.scenario.schema import Event
 
@@ -32,7 +35,10 @@ class Mode(StrEnum):
 class RunStatus(StrEnum):
     RUNNING = "running"
     EXPECTING = "expecting"
-    PAUSED = "paused"
+    PAUSED = "paused"        # stopped with an incident
+    YIELDED = "yielded"      # the user is using the computer; resumes when idle
+    HELD = "held"            # paused by the user (hold / resume)
+    STOPPED = "stopped"
 
 
 @dataclass
@@ -52,7 +58,7 @@ _UNCHANGED = 1.0  # mean absolute pixel difference below which two frames are th
 
 class Runner:
     def __init__(self, loaded, backend, clock, mode: Mode = Mode.LIVE,
-                 incidents_dir: Path | None = None, seed: int = 0):
+                 incidents_dir: Path | None = None, seed: int = 0, activity=None):
         self.loaded = loaded
         self.scenario = loaded.scenario
         self.backend = backend
@@ -74,6 +80,11 @@ class Runner:
         self._safe_refused: tuple[str, int] | None = None  # event, consecutive refusals
         self._step_frame: Frame | None = None
         self._hold_until = 0          # no input before this time (an event's delay_after_ms)
+        self.activity = activity or NoActivity()
+        self._warned_no_activity = False
+        self._control = threading.Lock()
+        self._held_reason = ""
+        self.stop_reason = ""
 
     # -- public -------------------------------------------------------------
 
@@ -85,10 +96,52 @@ class Runner:
                 break
         return reports
 
+    # -- control (safe to call from another thread) -----------------------
+
+    def hold(self, reason: str = "") -> None:
+        with self._control:
+            if self.status not in (RunStatus.STOPPED, RunStatus.PAUSED):
+                self.status, self._held_reason = RunStatus.HELD, reason
+
+    def resume(self) -> None:
+        """Continue after a hold or an incident pause; the screen is identified again."""
+        with self._control:
+            if self.status in (RunStatus.HELD, RunStatus.PAUSED, RunStatus.YIELDED):
+                self.status, self.pause, self._expect = RunStatus.RUNNING, None, None
+                self._unknown_since = None
+                self._last_new_ms = self.clock.now_ms()
+
+    def stop(self, reason: str = "") -> None:
+        with self._control:
+            self.status, self.stop_reason = RunStatus.STOPPED, reason
+
+    def yield_reason(self) -> str:
+        return t("pause.user_active", "en").format(
+            seconds=f"{self.scenario.settings.resume_after_idle_ms / 1000:g}")
+
+    def _user_active(self) -> bool:
+        idle = self.activity.idle_ms()
+        if idle is None:
+            if not self._warned_no_activity:
+                self._warned_no_activity = True
+                self.trace.add(self.clock.now_ms(), self._last_seq or -1, self.state, "no_activity_signal")
+            return False
+        return idle < self.scenario.settings.resume_after_idle_ms
+
+    # -- stepping -----------------------------------------------------------
+
     def step(self) -> StepReport:
         seq = self._last_seq if self._last_seq is not None else -1
         if self.status is RunStatus.PAUSED:
             return StepReport(seq, None, status=RunStatus.PAUSED, pause=self.pause)
+        if self.status in (RunStatus.HELD, RunStatus.STOPPED):
+            return StepReport(seq, None, status=self.status)
+        if self.status is RunStatus.YIELDED:
+            if self._user_active():
+                return StepReport(seq, None, status=RunStatus.YIELDED)
+            self.status, self._expect, self._unknown_since = RunStatus.RUNNING, None, None
+            self._last_new_ms = self.clock.now_ms()
+            self.trace.add(self.clock.now_ms(), seq, self.state, "resumed_after_idle")
         report = StepReport(seq, None)
         self.processor.evidence = []
         try:
@@ -198,6 +251,8 @@ class Runner:
         if self.mode is Mode.OBSERVE:
             self.trace.add(now, frame.seq, self.state, "would_fire", event=firing.event_id)
             return True
+        if self._user_active():
+            return self._yield(frame, report)
         if firing.irreversible:
             if self.mode is Mode.SAFE:
                 self._refuse(firing, frame, report, "safe mode")
@@ -212,7 +267,11 @@ class Runner:
             if checked is None:
                 return False
             firing, frame = checked
-        results = self.processor.execute(firing, frame, self.backend)
+        try:
+            results = self.processor.execute(firing, frame, self.backend,
+                                             may_act=lambda: not self._user_active())
+        except Interrupted:
+            return self._yield(frame, report)
         if any(r.verdict is not Verdict.TRUE for r in results):
             return self._refuse(firing, frame, report, "action failed")
         report.fired.append(firing.event_id)
@@ -249,6 +308,12 @@ class Runner:
             self._refuse(firing, fresh, report, "precondition changed")
             return None
         return Firing(firing.event_id, firing.event, results, True), fresh
+
+    def _yield(self, frame: Frame, report: StepReport) -> bool:
+        self.status = RunStatus.YIELDED
+        report.status = RunStatus.YIELDED
+        self.trace.add(self.clock.now_ms(), frame.seq, self.state, "yielded")
+        return False
 
     def _refuse(self, firing: Firing, frame: Frame, report: StepReport, why: str) -> bool:
         report.refused.append((firing.event_id, why))

@@ -47,6 +47,7 @@ class Humanize(_Strict):
 
 class Settings(_Strict):
     humanize: Humanize = Humanize()
+    resume_after_idle_ms: int = Field(60000, ge=0)   # the user's own setting
 
 
 class Event(_Strict):

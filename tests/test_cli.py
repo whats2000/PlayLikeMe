@@ -117,3 +117,23 @@ def test_cli_port_matches_backend_default():
     from playlikeme.backends.cdp.chrome import DEFAULT_PORT
     from playlikeme.cli import DEFAULT_PORT as CLI_PORT
     assert CLI_PORT == DEFAULT_PORT
+
+
+def test_run_uses_the_real_idle_signal(toy_path, monkeypatch):
+    from playlikeme.backends.cdp.backend import CdpBackend
+    from playlikeme.engine import activity as activity_mod
+    from playlikeme.engine.runner import Runner
+    marker = activity_mod.FakeActivity(idle=123)
+    monkeypatch.setattr(activity_mod, "default_activity", lambda: marker)
+    monkeypatch.setattr(CdpBackend, "attach", lambda self, target: None)
+    monkeypatch.setattr(CdpBackend, "detach", lambda self: None)
+    seen = {}
+    original = Runner.__init__
+
+    def spy(self, *a, **kw):
+        seen["activity"] = kw.get("activity")
+        original(self, *a, **kw)
+    monkeypatch.setattr(Runner, "__init__", spy)
+    monkeypatch.setattr(Runner, "step", lambda self: (_ for _ in ()).throw(KeyboardInterrupt))
+    assert main(["run", str(toy_path), "--target", "x"]) == 130
+    assert seen["activity"] is marker
