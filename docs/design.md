@@ -725,6 +725,39 @@ What PlayLikeMe adds on top of that model:
 - **Learning from demonstration** and **live correction**.
 - **Sharing with a compatibility check** on import.
 
+### ComfyUI
+
+A node-graph tool for image-generation pipelines, with a large ecosystem of
+community custom nodes. PlayLikeMe's node design is close to it, and so are
+its risks.
+
+**What we take:**
+
+- **Typed sockets in a visual editor.** Inside a state, an event is a small
+  dataflow graph (read field -> compare -> commit). The editor draws it the
+  way ComfyUI draws a workflow: typed, coloured connections, and parameters
+  as widgets on each node. The state graph is the level above it. So the
+  editor has two levels: scenario flow between states, and node wiring
+  within a state.
+- **Subgraphs as composite nodes**, collapsing wiring into one reusable
+  node.
+- **Missing-node handling at load.** A scenario that names a node the app
+  does not have shows exactly which ones, and which release adds them.
+
+**What we avoid:**
+
+- **Code from strangers.** ComfyUI custom nodes are arbitrary Python
+  installed from anywhere, and a malicious one stole users' credentials
+  through its dependencies (the 2024 LLMVISION case). Our packages carry no
+  code, local nodes never leave the author's machine, and code reaches
+  players only through reviewed core nodes in a release.
+- **Per-node dependencies.** Custom nodes that install their own packages
+  conflict with each other and break on updates. A core node may use only
+  the platform's declared dependencies; adding one is a reviewed platform
+  change, and nothing installs packages at runtime.
+- **Breakage on core updates.** The node protocol and core nodes are
+  versioned compatibility contracts (see Compatibility).
+
 ## Compatibility
 
 Players keep scenarios for months and authors share them with people on
