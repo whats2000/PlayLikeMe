@@ -574,8 +574,11 @@ and with conditions an agent can build that a person would not.
 - **State**: a screen, positively identified. It holds an ordered list of
   **events** that apply while the scenario is in that state.
 - **Event**: conditions + actions, evaluated in list order. As in Klick'r,
-  **trigger events** (timer, counter, signal from another scenario) are
-  checked before **screen events** on each frame.
+  **trigger events** (timer, time window, counter, signal from another
+  scenario) are checked before **screen events** on each frame. A time
+  window (days of the week and HH:MM-HH:MM spans in local time) is either
+  true all through each span, or true once when a span starts; with a flag
+  that makes "once per window, retried until it succeeds".
 - **Transition**: an action whose expected result is another state, with a
   timeout.
 - **Global events**: events that apply in every state of every scenario on a
