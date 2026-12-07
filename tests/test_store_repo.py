@@ -142,3 +142,28 @@ def test_config_applied_on_open_of_existing_repo(tmp_path):
     repo2 = ScenarioRepo.open(repo.dir, Git())
     assert repo2._s("config", "core.autocrlf") == "false"
     assert repo2._s("config", "commit.gpgsign") == "false"
+
+
+def test_draft_refs_roundtrip(tmp_path):
+    repo = _repo(tmp_path)
+    assert repo.draft_numbers() == [] and repo.draft_commit(1) is None
+    c = repo.write_commit({"a.txt": b"a"}, repo.head(), {}, "a")
+    repo.set_draft(3, c)
+    repo.set_draft(11, c)
+    assert repo.draft_numbers() == [3, 11] and repo.draft_commit(3) == c
+
+
+def test_parent_version(tmp_path):
+    repo = _repo(tmp_path)
+    c = repo.write_commit({"a.txt": b"a"}, repo.head(), {}, "a")
+    assert repo.parent_version(c) == 1
+    other = repo.write_commit({"b.txt": b"b"}, c, {}, "b")  # parent c is not on main
+    assert repo.parent_version(other) is None
+
+
+def test_posix_path_normalises_and_refuses():
+    from playlikeme.store.repo import posix_path
+    assert posix_path("a" + chr(92) + "b/./c.txt") == "a/b/c.txt"
+    for bad in ("../x", "/x", "C:/x", ""):
+        with pytest.raises(StoreError):
+            posix_path(bad)
