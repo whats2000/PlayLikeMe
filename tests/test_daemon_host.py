@@ -3,14 +3,18 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The bus and the runner host: runs step on worker threads, clients never block them."""
+import gc
+import logging
 import threading
 import time
+import weakref
 
 import pytest
 
 from fixtures.toy import render, write_toy_scenario
 from fixtures.workspace import toy_workspace
 from playlikeme.authoring.core import Authoring
+from playlikeme.backends.base import BackendError
 from playlikeme.backends.replay import ReplayBackend
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
@@ -183,3 +187,168 @@ def test_shutdown_stops_all_runs(tmp_path):
     host.shutdown(timeout_s=WAIT_S)
     assert {r["run"]: r["status"] for r in host.runs()} == {a: "stopped", b: "stopped"}
     assert not [t for t in threading.enumerate() if t.name.startswith("playlikeme-run-")]
+
+
+# -- fix round 1 ----------------------------------------------------------------
+
+class StallingBackend(ReplayBackend):
+    """Its third capture fails with a BackendError, once: the engine pauses.
+    Every frame is new (a one-frame replay repeats its seq), so a resumed run shows."""
+    def __init__(self):
+        super().__init__([render("menu")] * 1000, FakeClock())
+        self.calls = 0
+
+    def capture(self):
+        self.calls += 1
+        if self.calls == 3:
+            raise BackendError("the tab went away")
+        return super().capture()
+
+
+def test_engine_pause_is_paused_and_resumable(tmp_path):
+    _, bus, host = make(tmp_path, lambda target: StallingBackend())
+    sub = bus.subscribe()
+    rid = host.start("toy", "tab", mode="observe")
+    paused, _ = wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid
+                         and it["status"] != "running")
+    assert paused["status"] == "paused" and "the tab went away" in paused["reason"]
+    assert "\n" not in paused["reason"]
+    assert next(r for r in host.runs() if r["run"] == rid)["status"] == "paused"
+    with pytest.raises(StoreError, match=r"^toy is paused; resume or stop it$"):
+        host.start("toy", "tab", mode="observe")
+    with pytest.raises(StoreError, match=r"^toy is paused; resume or stop it$"):
+        host.replay("toy", frames(tmp_path, 3))
+    host.hold(rid)  # a no-op on a paused run
+    assert next(r for r in host.runs() if r["run"] == rid)["status"] == "paused"
+    host.resume(rid)
+    wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid and it["status"] == "running")
+    wait_for(sub, lambda it: it["type"] == "step" and it["run"] == rid)
+    host.stop(rid)
+    assert wait_for(sub, ended(rid))[0]["status"] == "stopped"
+    host.shutdown()
+
+
+def test_crash_is_logged_with_traceback(tmp_path, caplog):
+    release = threading.Event()
+    release.set()
+    _, bus, host = make(tmp_path, lambda target: FailingBackend(release))
+    sub = bus.subscribe()
+    with caplog.at_level(logging.ERROR, logger="playlikeme.daemon.host"):
+        rid = host.start("toy", "tab", mode="observe")
+        wait_for(sub, ended(rid))
+    crashes = [r for r in caplog.records if r.name == "playlikeme.daemon.host" and r.exc_info]
+    assert crashes and "capture broke on frame 3" in str(crashes[0].exc_info[1])
+    host.shutdown()
+
+
+class GoLiveOnLastStep(Bus):
+    """Goes live from inside the last frame's step, as an author might at that moment."""
+    def __init__(self, last_seq):
+        super().__init__()
+        self.auth = self.ref = self.state = None
+        self.last_seq = last_seq
+
+    def publish(self, item):
+        if item["type"] == "step" and item["seq"] == self.last_seq and self.state is None:
+            self.state = self.auth.go_live("toy", self.ref)
+        super().publish(item)
+
+
+def test_go_live_during_the_last_step_is_settled(tmp_path):
+    from test_authoring_live import AGENT, yaml_with
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    bus = GoLiveOnLastStep(last_seq=4)
+    bus.auth, bus.ref = auth, auth.propose("toy", {"toy.yaml": yaml_with(0.85)}, "tune", AGENT)
+    host = RunnerHost(auth, bus, FakeClock, endless_backend)
+    sub = bus.subscribe()
+    rid = host.replay("toy", frames(tmp_path, 5))
+    wait_for(sub, ended(rid))
+    assert bus.state is not None and bus.state.going_live == 2  # it landed mid-run
+    st = auth.live_state("toy")
+    assert (st.live, st.going_live) == (2, None)
+    assert auth.draft("toy", bus.ref).state == "live"
+    assert next(s for s in auth.status() if s.id == "toy").run == rid
+    host.shutdown()
+
+
+def test_finished_run_lets_go_of_runner_backend_and_frames(tmp_path, monkeypatch):
+    import playlikeme.daemon.host as host_mod
+    decoded, alive_max, held = [], [0], []
+
+    def counting_read(path):
+        img = host_mod_read(path)
+        decoded.append(weakref.ref(img))
+        alive_max[0] = max(alive_max[0], sum(r() is not None for r in decoded))
+        return img
+    host_mod_read = host_mod.read_image
+    monkeypatch.setattr(host_mod, "read_image", counting_read)
+
+    class TrackedRunner(host_mod.Runner):
+        def __init__(self, loaded, backend, *a, **kw):
+            super().__init__(loaded, backend, *a, **kw)
+            held.extend([weakref.ref(self), weakref.ref(backend)])
+    monkeypatch.setattr(host_mod, "Runner", TrackedRunner)
+
+    _, bus, host = make(tmp_path)
+    sub = bus.subscribe()
+    rid = host.replay("toy", frames(tmp_path, 50))
+    wait_for(sub, ended(rid))
+    host.shutdown()
+    gc.collect()
+    assert len(held) == 2 and all(r() is None for r in held)
+    assert len(decoded) == 50          # each frame decoded once, when it is captured
+    assert alive_max[0] <= 8           # the runner keeps a handful, never the folder
+
+
+def test_shutdown_closes_the_host(tmp_path):
+    _, _, host = make(tmp_path)
+    host.shutdown()
+    with pytest.raises(StoreError, match=r"^the daemon is shutting down$"):
+        host.start("toy", "tab", mode="observe")
+    with pytest.raises(StoreError, match=r"^the daemon is shutting down$"):
+        host.replay("toy", frames(tmp_path, 3))
+
+
+class StuckBackend(ReplayBackend):
+    """Its second capture never returns until `release` is set."""
+    def __init__(self, release):
+        super().__init__([render("menu")], FakeClock())
+        self.release, self.calls = release, 0
+
+    def capture(self):
+        self.calls += 1
+        if self.calls == 2:
+            self.release.wait(WAIT_S)
+        return super().capture()
+
+
+def test_worker_that_does_not_stop_is_marked_error(tmp_path):
+    release = threading.Event()
+    _, bus, host = make(tmp_path, lambda target: StuckBackend(release))
+    sub = bus.subscribe()
+    rid = host.start("toy", "tab", mode="observe")
+    wait_for(sub, lambda it: it["type"] == "step" and it["run"] == rid)
+    host.shutdown(timeout_s=0.2)
+    r = next(r for r in host.runs() if r["run"] == rid)
+    assert (r["status"], r["reason"]) == ("error", "did not stop in time")
+    release.set()
+    for t in [t for t in threading.enumerate() if t.name == f"playlikeme-run-{rid}"]:
+        t.join(WAIT_S)
+    assert next(r for r in host.runs() if r["run"] == rid)["status"] == "error"
+
+
+def test_setup_errors_are_one_sentence(tmp_path):
+    _, _, host = make(tmp_path)
+    with pytest.raises(StoreError, match=r"^unknown mode bogus$"):
+        host.start("toy", "tab", mode="bogus")
+    with pytest.raises(StoreError, match=r"^no folder "):
+        host.replay("toy", tmp_path / "missing")
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(StoreError, match=r"^no PNG frames in "):
+        host.replay("toy", tmp_path / "empty")
+    bad = frames(tmp_path, 2, name="bad")
+    (bad / "0001.png").write_bytes(b"not a picture")
+    with pytest.raises(StoreError, match=r"^0001\.png is not a PNG image$"):
+        host.replay("toy", bad)
+    assert host.replay("toy", frames(tmp_path, 2, name="good"))  # nothing stayed reserved
+    host.shutdown()
