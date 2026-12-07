@@ -17,16 +17,13 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from playlikeme.authoring.drafts import Author
+from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.wire import to_json
-from playlikeme.scenario.load import ScenarioError
-from playlikeme.store.git import DirtyRepo, GitMissing, StoreBroken, StoreError
-from playlikeme.store.handoffs import UnknownIncident
 from playlikeme.store.samples import Mark
 
 log = logging.getLogger(__name__)
 
 PANEL = Author("author", "panel")
-_NO_GIT = "PlayLikeMe needs git to keep scenario versions; install git and restart"
 
 
 class ApiError(Exception):
@@ -36,28 +33,11 @@ class ApiError(Exception):
         self.message = message
 
 
-def _one_line(text: str) -> str:
-    lines = str(text).strip().splitlines()
-    return lines[0] if lines else ""
-
-
 def _error(e: Exception) -> JSONResponse:
     if isinstance(e, ApiError):
         return JSONResponse({"error": e.message}, status_code=e.status)
-    if isinstance(e, UnknownIncident):
-        return JSONResponse({"error": _one_line(e)}, status_code=404)
-    if isinstance(e, DirtyRepo):
-        return JSONResponse({"error": "the scenario folder has unsaved edits in: " + ", ".join(e.paths)},
-                            status_code=409)
-    if isinstance(e, GitMissing):  # a setup problem the author must fix: the one git word shown
-        return JSONResponse({"error": _NO_GIT}, status_code=503)
-    if isinstance(e, StoreBroken):  # the store's own plumbing: never shown, always logged
-        log.error("the scenario store failed", exc_info=e)
-        return JSONResponse({"error": "the scenario store failed"}, status_code=500)
-    if isinstance(e, (StoreError, ScenarioError)):
-        return JSONResponse({"error": _one_line(e) or "the scenario store refused that"}, status_code=400)
-    log.error("internal error", exc_info=e)
-    return JSONResponse({"error": "internal error"}, status_code=500)
+    status, sentence = error_sentence(e, log)
+    return JSONResponse({"error": sentence}, status_code=status)
 
 
 async def http_error(request, exc: HTTPException) -> JSONResponse:

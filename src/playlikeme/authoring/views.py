@@ -55,6 +55,7 @@ class IncidentView:
     version: int | None
     nodes: dict[str, str]
     feedback: list[dict]
+    mode: str | None = None
 
 
 @dataclass(frozen=True)

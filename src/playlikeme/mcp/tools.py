@@ -18,24 +18,20 @@ from mcp.server.fastmcp.exceptions import ToolError
 
 from playlikeme.authoring.core import Authoring
 from playlikeme.authoring.drafts import Author
-from playlikeme.daemon.api import _NO_GIT
+from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.frames import encode
 from playlikeme.daemon.wire import to_json
 from playlikeme.imageio import read_image
-from playlikeme.scenario.load import ScenarioError
-from playlikeme.store.git import DirtyRepo, GitMissing, StoreBroken, StoreError
 
 log = logging.getLogger(__name__)
 
-MAX_SIDE = 1280        # the long side of any image handed to an agent
+MAX_SIDE = 1280        # the long side of a crop handed to an agent
+WHOLE_SIDE = 960       # the long side of a whole frame (no crop): smaller, as it is mostly context
 MAX_IMAGES = 3         # images in one incident result; the other frames are listed by ref
 MARK_PAD = 32          # context kept around a marked or evidence box
 THUMB_SIDE = 256       # the long side of a sample thumbnail
-
-
-def _one_line(text) -> str:
-    lines = str(text).strip().splitlines()
-    return lines[0] if lines else ""
+TRACE_LINES = 10       # trace entries shown before an incident's pause
+MAX_HANDOFFS = 20      # handoffs shown at once, newest first
 
 
 def _errors(fn):
@@ -46,18 +42,8 @@ def _errors(fn):
             return fn(*args, **kw)
         except ToolError:
             raise
-        except DirtyRepo as e:
-            raise ToolError("the scenario folder has unsaved edits in: " + ", ".join(e.paths)) from None
-        except GitMissing:
-            raise ToolError(_NO_GIT) from None
-        except StoreBroken as e:
-            log.error("the scenario store failed", exc_info=e)
-            raise ToolError("the scenario store failed") from None
-        except (StoreError, ScenarioError) as e:
-            raise ToolError(_one_line(e) or "the scenario store refused that") from None
         except Exception as e:
-            log.error("internal error", exc_info=e)
-            raise ToolError("internal error") from None
+            raise ToolError(error_sentence(e, log)[1]) from None
     return wrapper
 
 
@@ -73,10 +59,22 @@ def _dump(value) -> str:
     return json.dumps(to_json(value), ensure_ascii=False)
 
 
+def _whole(value, what: str) -> int:
+    """A whole number from an int or its decimal text; anything else is one sentence."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value)
+    raise ToolError(f"{what} must be a whole number")
+
+
 def _box(box) -> tuple[int, int, int, int]:
-    if not (isinstance(box, (list, tuple)) and len(box) == 4
-            and all(isinstance(v, int) and not isinstance(v, bool) for v in box)):
+    if not (isinstance(box, (list, tuple)) and len(box) == 4):
         raise ToolError("box must be four whole numbers")
+    try:
+        box = tuple(_whole(v, "box") for v in box)
+    except ToolError:
+        raise ToolError("box must be four whole numbers") from None
     if box[2] <= 0 or box[3] <= 0:
         raise ToolError("box must have a positive width and height")
     return tuple(box)
@@ -95,7 +93,9 @@ def _frame(auth: Authoring, ref: str):
     return img
 
 
-def _encode(img, box=None, max_side=MAX_SIDE, pad=0) -> bytes:
+def _encode(img, box=None, max_side=None, pad=0) -> bytes:
+    if max_side is None:
+        max_side = WHOLE_SIDE if box is None else MAX_SIDE
     try:
         return encode(img, box, max_side, pad)
     except ValueError as e:
@@ -152,7 +152,8 @@ def get_scenario(auth: Authoring, id: str) -> list[dict]:
 
 
 @_errors
-def get_step(auth: Authoring, run: str, seq: int) -> list[dict]:
+def get_step(auth: Authoring, run: str, seq: int | str) -> list[dict]:
+    seq = _whole(seq, "seq")
     view = auth.step(run, seq)
     if view is None:
         raise ToolError(f"no step {seq} in run {run}")
@@ -180,20 +181,54 @@ def _region(row: dict):
     return None
 
 
+def _joined(*parts) -> str:
+    """The parts that hold a value, joined; empty ones are left out, not shown as None."""
+    return ", ".join(p for p in parts if p)
+
+
+def _trace_line(e: dict) -> str:
+    detail = e.get("detail") or {}
+    return ("  " + _joined(f"step {e.get('seq')}", f"{e.get('t_ms')} ms",
+                           e.get("state") and f"state {e['state']}", e.get("kind"))
+            + (" " + json.dumps(detail, ensure_ascii=False, default=str) if detail else ""))
+
+
+def _num(v) -> str:
+    return f"{v:.3f}" if isinstance(v, float) else str(v)
+
+
+def _evidence_line(row: dict, frame: str | None) -> str:
+    region = _region(row)
+    score = row.get("score")
+    return "  " + _joined(
+        row.get("node"),
+        score is not None and (f"score {_num(score)}"
+                               + (f" vs bar {_num(row['bar'])}" if row.get("bar") is not None else "")),
+        region and f"region {list(region)}" + (f" on {frame}" if frame else ""),
+        row.get("note"))
+
+
 @_errors
 def get_incident(auth: Authoring, id: str) -> list[dict]:
     """The text, then at most three images: each mark's region, then each evidence
-    region on the pause frame, then whole frames, newest first; all capped in size."""
+    region on the pause frame, then whole frames, newest first. Crops are at most
+    1280 px on the long side, whole frames 960 px."""
     view = auth.incident(id)
     last = view.frames[-1] if view.frames else None
-    lines = [f"incident {view.id} ({view.kind}): {view.reason}",
-             f"state {view.state}, expected {view.expected}",
-             f"scenario version {view.version} (load {view.scenario_version})"]
-    lines.append("evidence:" if view.evidence else "evidence: none")
-    for row in view.evidence:
-        lines.append(f"  {row.get('node')}: score {row.get('score')} vs bar {row.get('bar')}, "
-                     f"region {list(_region(row)) if _region(row) else None}"
-                     + (f", {row['note']}" if row.get("note") else ""))
+    lines = [f"incident {view.id}" + (f" ({view.kind})" if view.kind else "") + f": {view.reason}"]
+    lines += [x for x in (
+        _joined(view.mode and f"mode {view.mode}", view.state and f"state {view.state}",
+                view.expected and f"expected {view.expected}"),
+        _joined(view.version is not None and f"scenario version {view.version}",
+                view.scenario_version and f"load {view.scenario_version}"),
+        view.nodes and "nodes: " + ", ".join(f"{k} {v}" for k, v in sorted(view.nodes.items())),
+    ) if x]
+    if view.evidence:
+        lines.append("evidence:")
+        lines += [_evidence_line(row, last) for row in view.evidence]
+    if view.trace:
+        lines.append(f"trace: (last {min(len(view.trace), TRACE_LINES)} of {len(view.trace)})")
+        lines += [_trace_line(e) for e in view.trace[-TRACE_LINES:]]
     crops: list[tuple[str, tuple | None]] = []
     for fb in view.feedback:
         lines.append(f"feedback by {fb.get('by')}: {fb.get('note')}")
@@ -204,7 +239,8 @@ def get_incident(auth: Authoring, id: str) -> list[dict]:
     if last is not None:
         crops += [(last, r) for r in map(_region, view.evidence) if r is not None]
     crops += [(ref, None) for ref in reversed(view.frames)]  # then whole frames, newest first
-    lines.append("frames: " + (", ".join(view.frames) or "none"))
+    if view.frames:
+        lines.append("frames: " + ", ".join(view.frames))
     if view.frames_after:
         lines.append("frames after: " + ", ".join(view.frames_after))
     images, shown = [], []
@@ -215,25 +251,28 @@ def get_incident(auth: Authoring, id: str) -> list[dict]:
             continue
         try:
             img = auth.ws.frame(ref)
-            png = None if img is None else encode(img, box, MAX_SIDE, MARK_PAD if box else 0)
+            png = None if img is None else encode(img, box, MAX_SIDE if box else WHOLE_SIDE,
+                                                  MARK_PAD if box else 0)
         except ValueError:
             png = None  # a frame gone or a box outside it costs only its own image
         if png is not None:
             images.append(_image(png))
             shown.append((ref, box))
-    lines.append("images: " + (", ".join(f"{r} box {list(b)}" if b else f"{r} whole" for r, b in shown)
-                               or "none"))
+    if shown:
+        lines.append("images: " + ", ".join(f"{r} box {list(b)}" if b else f"{r} whole" for r, b in shown))
     return [_text("\n".join(lines)), *images]
 
 
 @_errors
 def get_frame(auth: Authoring, ref: str, box=None) -> list[dict]:
+    """A crop is at most 1280 px on its long side; a whole frame 960 px."""
     box = None if box is None else _box(box)
     return [_image(_encode(_frame(auth, ref), box))]
 
 
 @_errors
-def get_samples(auth: Authoring, scenario: str, template: str, limit: int = 8) -> list[dict]:
+def get_samples(auth: Authoring, scenario: str, template: str, limit: int | str = 8) -> list[dict]:
+    limit = _whole(limit, "limit")
     views = auth.samples(scenario, template)
     lines, images = [], []
     for v in views:
@@ -247,8 +286,12 @@ def get_samples(auth: Authoring, scenario: str, template: str, limit: int = 8) -
 
 
 @_errors
-def get_handoffs(auth: Authoring) -> list[dict]:
-    items = sorted(auth.handoffs(mark_seen=True), key=lambda h: h.id, reverse=True)
+def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
+    """The newest 20 handoffs still open (new or seen), or answered ones too. Marks
+    the ones shown as seen; the others keep their state."""
+    items = [h for h in auth.handoffs(mark_seen=False) if include_answered or h.state != "answered"]
+    items = sorted(items, key=lambda h: h.id, reverse=True)[:MAX_HANDOFFS]
+    auth.mark_handoffs_seen([h.id for h in items])
     blocks = []
     for h in items:
         about = f"incident {h.incident}" if h.incident else "a free message"
@@ -266,12 +309,14 @@ def get_handoffs(auth: Authoring) -> list[dict]:
         if h.draft:
             lines.append(f"answered by {h.draft}")
         blocks.append("\n".join(lines))
-    return [_text("\n\n".join(blocks) or "no handoffs")]
+    return [_text("\n\n".join(blocks) or "no open handoffs")]
 
 
 # -- authoring -----------------------------------------------------------------
 
 def _patch(raw) -> dict:
+    # Deliberately simpler than the API's {"text": ...} form: an agent writes text, so a
+    # path maps to its new text, {"base64": ...} for binary content, or null to delete it.
     if not isinstance(raw, dict):
         raise ToolError("patch must be an object of paths")
     out = {}
@@ -322,6 +367,6 @@ def verify(auth: Authoring, scenario: str, draft: str) -> list[dict]:
 
 
 @_errors
-def reply_handoff(auth: Authoring, id: int, text: str) -> list[dict]:
-    auth.reply_handoff(id, text)
+def reply_handoff(auth: Authoring, id: int | str, text: str) -> list[dict]:
+    auth.reply_handoff(_whole(id, "id"), text)
     return [_text("ok")]

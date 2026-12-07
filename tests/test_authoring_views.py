@@ -83,7 +83,7 @@ def test_incident_view_maps_version_and_feedback(tmp_path):
     v = a.incident(bundle.name)
     assert v.version == 1 and v.id == bundle.name and v.kind and v.reason
     assert v.frames and all(a.ws.frame(r) is not None for r in v.frames)
-    assert v.trace and v.nodes and v.scenario_version and v.feedback == []
+    assert v.trace and v.nodes and v.scenario_version and v.feedback == [] and v.mode == "live"
     assert v.frames_after and all(a.ws.frame(r) is not None for r in v.frames_after)
     assert len(v.frames_after) <= 5 and all(r.startswith(f"run/{run.id}/") for r in v.frames_after)
     ref = v.frames[-1]
