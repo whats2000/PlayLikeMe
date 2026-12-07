@@ -3,7 +3,6 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """`playlikeme serve`: the lock file, the start-up lines and a clean stop."""
-import http.server
 import json
 import os
 import socket
@@ -34,42 +33,54 @@ def dead_pid() -> int:
     return p.pid
 
 
-class StubDaemon:
-    """Answers /api/ping like a live daemon, for the recorded token only."""
-    def __init__(self, port: int, token: str):
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                ok = self.path == "/api/ping" and self.headers.get("Authorization") == f"Bearer {token}"
-                self.send_response(200 if ok else 401)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-
-            def log_message(self, *a):
-                pass
-        self.server = http.server.HTTPServer(("127.0.0.1", port), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever)
-
-    def __enter__(self):
-        self.thread.start()
-        return self
-
-    def __exit__(self, *a):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(WAIT_S)
-
-
 def test_second_serve_refuses(tmp_path, capsys):
     port = free_port()
-    first = serve.lock(tmp_path, port)
-    with StubDaemon(port, first.token):
+    first = serve.lock(tmp_path, port)  # bound and listening, never answers
+    try:
         with pytest.raises(serve.AlreadyRunning) as e:
             serve.lock(tmp_path, port)
         assert f"http://127.0.0.1:{port}/" in str(e.value)
         assert main(["serve", "--workspace", str(tmp_path), "--port", str(port)]) == 1
-    out = capsys.readouterr().out.strip().splitlines()
-    assert len(out) == 1 and f"http://127.0.0.1:{port}/" in out[0]
-    assert json.loads((tmp_path / "daemon.json").read_text())["token"] == first.token
+        out = capsys.readouterr().out.strip().splitlines()
+        assert len(out) == 1 and f"http://127.0.0.1:{port}/" in out[0]
+        assert json.loads((tmp_path / "daemon.json").read_text())["token"] == first.token
+    finally:
+        first.release()
+
+
+@pytest.mark.parametrize("same_port", [True, False])
+def test_a_daemon_still_starting_is_not_stale(tmp_path, same_port):
+    """A holds the port but has not answered for longer than the ping timeout."""
+    pa = free_port()
+    pb = pa if same_port else free_port()
+    a = serve.lock(tmp_path, pa)
+    try:
+        time.sleep(serve.PING_TIMEOUT_S + 0.5)
+        with pytest.raises(serve.AlreadyRunning) as e:
+            serve.lock(tmp_path, pb)
+        assert f"http://127.0.0.1:{pa}/" in str(e.value)
+        assert json.loads((tmp_path / "daemon.json").read_text())["token"] == a.token
+    finally:
+        a.release()
+    assert not (tmp_path / "daemon.json").exists()
+
+
+def test_lock_holds_the_listening_socket(tmp_path):
+    held = serve.lock(tmp_path, free_port())
+    try:
+        with socket.create_connection(("127.0.0.1", held.port), timeout=2):
+            pass
+    finally:
+        held.release()
+
+
+def test_busy_port_at_lock_leaves_no_file(tmp_path):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        with pytest.raises(serve.PortBusy):
+            serve.lock(tmp_path, s.getsockname()[1])
+    assert not (tmp_path / "daemon.json").exists()
 
 
 def test_stale_lock_is_replaced(tmp_path):
@@ -180,38 +191,6 @@ def test_busy_port_is_one_sentence_and_leaves_no_lock(tmp_path, capsys):
     assert not (ws / "daemon.json").exists()
 
 
-class FileBackedStub:
-    """Answers /api/ping for whichever token daemon.json currently records for its port."""
-    def __init__(self, workspace, port):
-        path = workspace / "daemon.json"
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                try:
-                    held = json.loads(path.read_text())
-                    ok = (held["port"] == port and self.path == "/api/ping"
-                          and self.headers.get("Authorization") == f"Bearer {held['token']}")
-                except (OSError, ValueError, KeyError):
-                    ok = False
-                self.send_response(200 if ok else 401)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-
-            def log_message(self, *a):
-                pass
-        self.server = http.server.HTTPServer(("127.0.0.1", port), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever)
-
-    def __enter__(self):
-        self.thread.start()
-        return self
-
-    def __exit__(self, *a):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(WAIT_S)
-
-
 @pytest.mark.parametrize("same_port", [False, True])
 def test_concurrent_locks_have_exactly_one_winner(tmp_path, same_port):
     p1 = free_port()
@@ -225,25 +204,18 @@ def test_concurrent_locks_have_exactly_one_winner(tmp_path, same_port):
         except serve.AlreadyRunning as e:
             results.append(e)
 
-    ports = [p1] if same_port else [p1, p2]
-    stubs = [FileBackedStub(tmp_path, p) for p in ports]
-    for s in stubs:
-        s.__enter__()
-    try:
-        ts = [threading.Thread(target=attempt, args=(p,)) for p in (p1, p2)]
-        for t in ts:
-            t.start()
-        for t in ts:
-            t.join(WAIT_S)
-    finally:
-        for s in stubs:
-            s.__exit__()
+    ts = [threading.Thread(target=attempt, args=(p,)) for p in (p1, p2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(WAIT_S)
     winners = [r for r in results if isinstance(r, serve.Lock)]
     losers = [r for r in results if isinstance(r, serve.AlreadyRunning)]
     assert len(winners) == 1 and len(losers) == 1
     held = json.loads((tmp_path / "daemon.json").read_text())
     assert held["token"] == winners[0].token and held["port"] == winners[0].port
     assert not (tmp_path / "daemon.lock").exists()
+    winners[0].release()
 
 
 def test_failed_write_leaves_no_temp_file(tmp_path, monkeypatch):
@@ -274,9 +246,33 @@ def test_log_reaches_uvicorn_loggers(tmp_path):
     undo = serve._log_to(tmp_path)
     try:
         logging.getLogger("uvicorn.error").error("server broke")
-        for h in logging.getLogger("uvicorn.error").handlers:
-            h.flush()
+        logging.getLogger("playlikeme.x").error("ours")
     finally:
         undo()
-    assert "server broke" in (tmp_path / "daemon.log").read_text(encoding="utf-8")
-    assert not logging.getLogger("uvicorn.error").handlers
+    lines = (tmp_path / "daemon.log").read_text(encoding="utf-8").splitlines()
+    assert [("server broke" in l) for l in lines].count(True) == 1
+    assert [("ours" in l) for l in lines].count(True) == 1
+    assert not logging.getLogger("uvicorn").handlers
+
+
+def test_stale_mutex_is_cleared_without_touching_a_fresh_one(tmp_path):
+    mutex = tmp_path / "daemon.lock"
+    mutex.write_text("")
+    old = time.time() - serve.MUTEX_STALE_S - 5
+    os.utime(mutex, (old, old))
+    held = serve.lock(tmp_path, free_port())
+    held.release()
+    assert not mutex.exists()
+
+
+def test_release_waits_for_the_mutex(tmp_path):
+    held = serve.lock(tmp_path, free_port())
+    mutex = tmp_path / "daemon.lock"
+    mutex.write_text("")  # another starter is mid-check
+    t = threading.Thread(target=held.release)
+    t.start()
+    time.sleep(0.3)
+    assert t.is_alive() and (tmp_path / "daemon.json").exists()
+    mutex.unlink()
+    t.join(WAIT_S)
+    assert not t.is_alive() and not (tmp_path / "daemon.json").exists()
