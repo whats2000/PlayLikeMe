@@ -9,10 +9,12 @@ import re
 import shutil
 import threading
 from pathlib import Path
+from typing import Callable
 
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
+from playlikeme.authoring.live import LiveState, Pinned, _Pending, _Runtime
 from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
-from playlikeme.store.git import Git, StoreError
+from playlikeme.store.git import DirtyRepo, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.workspace import Workspace
 
@@ -43,6 +45,7 @@ class Authoring:
         self.git = git or Git()
         self._lock = threading.RLock()
         self._repos: dict[str, ScenarioRepo] = {}
+        self._runtimes: dict[str, _Runtime] = {}
 
     # -- reading ----------------------------------------------------------
     def scenario_ids(self) -> list[str]:
@@ -124,7 +127,7 @@ class Authoring:
                 if isinstance(e, ScenarioError):
                     raise ProposeError(str(e)) from None
                 raise
-            final = repo.write_commit({}, base, {**trailers, "Load-Version": loaded.version}, reason)
+            final = repo.write_commit(files, base, {**trailers, "Load-Version": loaded.version}, reason)
             if not (self.ws.cache_dir(scenario) / final).exists():
                 os.replace(dest, self.ws.cache_dir(scenario) / final)  # same tree, new commit
             else:
@@ -180,3 +183,102 @@ class Authoring:
 
     def pinned(self, scenario: str) -> int | None:
         return self._state(scenario).get("pinned")
+
+    # -- going live ---------------------------------------------------------
+    def _set_draft_state(self, scenario: str, n: int, state: str) -> None:
+        f = self._draft_file(scenario, n)
+        meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+        _write_json(f, {"verify": None, "reject": None, **meta, "state": state})
+
+    def _runtime(self, scenario: str) -> _Runtime:
+        return self._runtimes.setdefault(scenario, _Runtime())
+
+    def attach(self, scenario: str, runner, run_id: str | None = None) -> Callable[[], None]:
+        """Follow `runner`, which runs `scenario`; the returned function detaches."""
+        with self._lock:
+            rt = self._runtime(scenario)
+            vs = self.versions(scenario)
+            rt.runner, rt.run_id = runner, run_id
+            rt.running = next((v.n for v in reversed(vs) if v.load_version == runner.loaded.version), len(vs))
+
+        def listener(report) -> None:
+            with self._lock:
+                if report.swapped:
+                    self._applied_if_pending(scenario, runner)
+        unsubscribe = runner.subscribe(listener)
+
+        def detach() -> None:
+            unsubscribe()
+            with self._lock:
+                if self._runtime(scenario).runner is runner:
+                    self._runtimes[scenario] = _Runtime()
+        return detach
+
+    def _applied_if_pending(self, scenario: str, runner) -> None:
+        rt = self._runtime(scenario)
+        if rt.pending is None or runner.loaded is not rt.pending.loaded or rt.runner is not runner:
+            return
+        pending, rt.pending = rt.pending, None
+        rt.running = pending.version
+        if pending.draft is not None:
+            self._set_draft_state(scenario, pending.draft, "live")
+
+    def _target_commit(self, scenario: str, ref: str) -> tuple[str, int | None]:
+        """The commit to publish and the draft it comes from, if any."""
+        repo = self._repo(scenario)
+        if m := _DRAFT_REF.fullmatch(ref):
+            n = int(m.group(1))
+            if self.draft(scenario, ref).state == "rejected":
+                raise StoreError(f"{ref} was rejected")
+            return self._commit_of(scenario, ref), n
+        if m := re.fullmatch(r"v(\d+)", ref):
+            n = int(m.group(1))
+            old = self._commit_of(scenario, ref)
+            if n == len(repo.versions()):
+                raise StoreError(f"v{n} is already live")
+            return repo.write_commit({}, old, {"Author-Kind": "author", "Reason": f"rollback to v{n}"},
+                                     f"Roll back to v{n}"), None
+        raise StoreError(f"cannot go live with {ref}")
+
+    def go_live(self, scenario: str, ref: str) -> LiveState:
+        """Make `ref` (draft/<n> or v<n>) the live version. A running runner
+        switches at its next safe point; a halted or absent one at once."""
+        with self._lock:
+            repo = self._repo(scenario)
+            pinned = self.pinned(scenario)
+            if pinned is not None and ref != f"v{pinned}":
+                raise Pinned(f"unpin v{pinned} first")
+            if paths := repo.dirty():
+                raise DirtyRepo(paths)
+            commit, draft = self._target_commit(scenario, ref)
+            export = self._export(scenario, commit)
+            loaded = load_scenario(self._scenario_file(export))
+            repo.advance_main(commit)
+            number = len(repo.versions())
+            rt = self._runtime(scenario)
+            if rt.pending is not None and rt.pending.draft is not None:
+                if self.draft(scenario, f"draft/{rt.pending.draft}").state == "going_live":
+                    self._set_draft_state(scenario, rt.pending.draft, "superseded")
+            runner = rt.runner
+            if runner is None:
+                rt.pending = None
+                if draft is not None:
+                    self._set_draft_state(scenario, draft, "live")
+                return self.live_state(scenario)
+            rt.pending = _Pending(number, draft, loaded)
+            if draft is not None:
+                self._set_draft_state(scenario, draft, "going_live")
+        runner.request_swap(loaded)  # outside the lock: the listener takes it
+        with self._lock:
+            if runner.loaded is loaded:
+                self._applied_if_pending(scenario, runner)
+            return self.live_state(scenario)
+
+    def live_state(self, scenario: str) -> LiveState:
+        with self._lock:
+            rt = self._runtime(scenario)
+            live = rt.running if rt.runner is not None and rt.running else len(self.versions(scenario))
+            return LiveState(live, rt.pending.version if rt.pending else None, self.pinned(scenario))
+
+    def load_live(self, scenario: str) -> LoadedScenario:
+        return self.load(scenario, "live")

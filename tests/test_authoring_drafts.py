@@ -135,3 +135,11 @@ def test_load_resolves_live_and_versions(tmp_path):
         a.load("toy", "v7")
     with pytest.raises(StoreError):
         a.load("toy", "draft/4")
+
+
+def test_draft_commit_carries_the_patch(tmp_path):
+    a = _a(tmp_path)
+    ref = a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT)
+    repo = a._repo("toy")
+    assert repo.tree(repo.draft_commit(1)) != repo.tree(repo.head())
+    assert "threshold: 0.85" in repo.export(a._commit_of("toy", ref), tmp_path / "x").joinpath("toy.yaml").read_text(encoding="utf-8")
