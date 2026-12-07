@@ -26,14 +26,15 @@ def _box(r):
     return (r.x, r.y, r.w, r.h)
 
 
-def _setup(tmp_path, samples=True):
+def _setup(tmp_path, samples=True, look_alike=True):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
     frames = a.ws.incidents_dir / BUNDLE / "frames"
     write_image(frames / "000003.png", render("list"))
     write_image(frames / "000004.png", render("result"))
     if samples:
         a.mark("toy", Mark(f"incident/{BUNDLE}/3", _box(GO0), "should_match", "go"))
-        a.mark("toy", Mark(f"incident/{BUNDLE}/4", _box(OK), "look_alike", "go"))
+        if look_alike:
+            a.mark("toy", Mark(f"incident/{BUNDLE}/4", _box(OK), "look_alike", "go"))
     return a
 
 
@@ -110,3 +111,77 @@ def test_verify_result_is_stored_on_draft(tmp_path):
     assert d.verify["proven"] == r.proven and d.state == "pending"
     assert d.verify["samples_checked"] == r.samples_checked
     assert [p.draft.n for p in a.pending()] == [1]
+
+
+OK_WHERE = "states.result.events.ok.conditions[0]"
+
+
+def _ok_match(doc):
+    return doc["states"]["result"]["events"][0]["conditions"][0]["params"]
+
+
+def test_changed_ref_without_samples_is_not_proven(tmp_path):
+    a = _setup(tmp_path)  # samples exist for go only; an unchanged template's samples must not rescue ok
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(
+        lambda d: _ok_match(d).update(threshold=0.0, min_margin=0.0))}, "r", AGENT))
+    assert not r.proven and r.samples_checked > 0 and not r.missed and not r.look_alike_hits
+    assert f"no samples for ok ({OK_WHERE})" in r.why_not
+
+
+def test_changed_ref_with_only_should_match_samples_is_not_proven(tmp_path):
+    a = _setup(tmp_path, look_alike=False)
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT))
+    assert not r.proven and "no look-alikes for go (states.list.events.pick_row_0.conditions[2])" in r.why_not
+
+
+def test_changed_skipped_ref_is_not_proven(tmp_path):
+    a = _setup(tmp_path)
+
+    def edit(d):
+        conds = d["states"]["result"]["events"][0]["conditions"]
+        conds[0]["params"]["threshold"] = 0.5
+        conds[0]["params"]["source"] = "result.pp"
+        conds.insert(0, {"node": "core.preprocess", "as": "pp", "params": {"ops": [{"op": "grayscale"}]}})
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(edit)}, "r", AGENT))
+    assert r.skipped and not r.proven
+    assert f"changed ref cannot be checked alone: {r.skipped[0]}" in r.why_not
+
+
+def test_renamed_ref_shows_as_added_and_is_not_proven(tmp_path):
+    a = _setup(tmp_path)
+
+    def edit(d):
+        d["states"]["result"]["events"][0]["id"] = "ok2"
+        _ok_match(d)["threshold"] = 0.5
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(edit)}, "r", AGENT))
+    new = [t for t in r.thresholds if t.where == "states.result.events.ok2.conditions[0]"
+           and t.field == "threshold"]
+    gone = [t for t in r.thresholds if t.where == OK_WHERE and t.field == "threshold"]
+    assert [(t.before, t.after) for t in new] == [(None, 0.5)]
+    assert [(t.before, t.after) for t in gone] == [(0.9, None)]
+    assert not r.proven and "no samples for ok (states.result.events.ok2.conditions[0])" in r.why_not
+
+
+def test_no_samples_why_not_names_the_templates(tmp_path):
+    a = _setup(tmp_path, samples=False)
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT))
+    assert "no samples for the templates this draft uses:" in r.why_not
+    assert "go" in r.why_not.split(":")[1] and "ok" in r.why_not.split(":")[1]
+
+
+def test_draft_that_crashes_on_a_frame_is_reported(tmp_path, monkeypatch):
+    from playlikeme.authoring import verify as v
+    a = _setup(tmp_path)
+    draft = a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT)
+    live_version = a.load("toy", "live").version
+
+    class Crashing(v.Runner):
+        def step(self):
+            if self.loaded.version != live_version:
+                raise RuntimeError("boom")
+            return super().step()
+    monkeypatch.setattr(v, "Runner", Crashing)
+    r = a.verify("toy", draft)
+    assert r.frames_identified == 0 and len(r.changed) == 2
+    assert all(c.draft == ("<error: RuntimeError>", []) and c.live[0] in ("list", "result")
+               for c in r.changed)

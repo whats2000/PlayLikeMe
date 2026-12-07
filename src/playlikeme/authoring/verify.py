@@ -185,23 +185,32 @@ def _observe(loaded, image) -> tuple[str | None, list[str]]:
     runner = Runner(loaded, ReplayBackend([image], FakeClock()), clock, mode=Mode.OBSERVE)
     try:
         rep = runner.step()
-    except Exception:  # a frame the scenario cannot even be read on is "nothing identified"
-        return None, []
+    except Exception as e:  # a crash is a finding, not an unknown screen
+        return f"<error: {type(e).__name__}>", []
     # OBSERVE sends nothing, so an event that would act is recorded as would_fire, not fired.
     return rep.state, [e.detail["event"] for e in runner.trace.entries() if e.kind == "would_fire"]
 
 
 def _thresholds(before, after):
     old = {w: p for w, _, p in _matches(before)}
+    new = {w: p for w, _, p in _matches(after)}
     out = []
-    for where, _, p in _matches(after):
-        q = old.get(where)
-        if q is None:
-            continue
+    for where, p in new.items():
+        q = old.get(where)  # a ref the older version lacks (added or renamed) changes from nothing
         for f in _FIELDS:
-            if getattr(q, f) != getattr(p, f):
-                out.append(ThresholdChange(where, p.template, f, getattr(q, f), getattr(p, f)))
+            was = None if q is None else getattr(q, f)
+            if was != getattr(p, f):
+                out.append(ThresholdChange(where, p.template, f, was, getattr(p, f)))
+    for where, q in old.items():
+        if where not in new:
+            out.extend(ThresholdChange(where, q.template, f, getattr(q, f), None) for f in _FIELDS)
     return out
+
+
+def _changed_refs(before, after) -> list[tuple[str, str]]:
+    """(where, template) of every match ref that is new or whose validated params differ."""
+    old = {w: p.model_dump() for w, _, p in _matches(before)}
+    return [(w, p.template) for w, _, p in _matches(after) if old.get(w) != p.model_dump()]
 
 
 def verify(auth, scenario: str, ref: str, since: int, max_frames: int) -> VerifyResult:
@@ -220,17 +229,30 @@ def verify(auth, scenario: str, ref: str, since: int, max_frames: int) -> Verify
         if image is None:
             continue
         a, b = _observe(live, image), _observe(draft, image)
-        identified += b[0] is not None
+        identified += b[0] is not None and not b[0].startswith("<error")
         if a != b:
             changed.append(FrameCheck(fref, a, b))
+    since_loaded = auth.load(scenario, f"v{since}")
     why = []
     if not checks:
-        why.append("no samples for the templates this draft uses")
+        bare = sorted({p.template for _, _, p in _matches(draft) if p.source is None})
+        why.append("no samples for the templates this draft uses" + (f": {', '.join(bare)}" if bare else ""))
+    for where, template in _changed_refs(since_loaded, draft):
+        if where in skipped:
+            why.append(f"changed ref cannot be checked alone: {where}")
+            continue
+        labels = {c.label for c in checks if c.where == where}
+        if not labels and checks:
+            why.append(f"no samples for {template} ({where})")
+        elif labels and "should_match" not in labels:
+            why.append(f"no should-match samples for {template} ({where})")
+        elif labels and "look_alike" not in labels:
+            why.append(f"no look-alikes for {template} ({where})")
     if missed:
         why.append(f"{len(missed)} should-match samples missed")
     if hits:
         why.append(f"{len(hits)} look-alikes matched")
     return VerifyResult(
         ref, since, len(checks), sum(c.passed for c in checks), missed, hits, margins,
-        len(frames), identified, changed, _thresholds(auth.load(scenario, f"v{since}"), draft), skipped,
+        len(frames), identified, changed, _thresholds(since_loaded, draft), skipped,
         not why, "; ".join(why))
