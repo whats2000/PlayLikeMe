@@ -104,7 +104,8 @@ def test_viewport_mismatch(toy):
     runner, backend, _ = toy(size=(800, 450))
     [report] = runner.run(5)
     assert report.pause.kind is IncidentKind.VIEWPORT_MISMATCH
-    assert report.pause.reason == "The game view is 800x450 but the scenario was built at 640x360."
+    assert report.pause.reason == ("The game view is 800x450 but the scenario was built at 640x360. "
+                                   "Continue to set it back.")
     assert backend.inputs == []
 
 

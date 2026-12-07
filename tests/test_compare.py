@@ -66,3 +66,19 @@ def test_verdict_is(compare):
     assert run(Result(Verdict.TRUE), "false") is Verdict.FALSE
     assert run(Result(Verdict.UNKNOWN), "false") is Verdict.UNKNOWN
     assert run(Result(Verdict.TRUE), "true") is Verdict.TRUE
+
+
+def test_verdict_is_unknown_names_an_unread_result(compare):
+    """A safe fallback ("leave if this could not be confirmed") needs to act on
+    UNKNOWN itself; a result that was never produced stays unknown."""
+    from playlikeme.nodes.registry import resolve
+    from playlikeme.nodes.protocol import NodeContext
+    cls = resolve("core.verdict_is", 1)
+
+    def run(results, want="unknown"):
+        ctx = NodeContext(cls.spec, None, None, None, results)
+        return cls().run(ctx, cls.spec.params(result="result.x", verdict=want)).verdict
+    assert run({"x": Result(Verdict.UNKNOWN)}) is Verdict.TRUE
+    assert run({"x": Result(Verdict.TRUE)}) is Verdict.FALSE
+    assert run({"x": Result(Verdict.FALSE)}) is Verdict.FALSE
+    assert run({}) is Verdict.UNKNOWN

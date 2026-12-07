@@ -272,16 +272,20 @@ Defined by what they may touch (lesson 16):
 ### A fixed view of the game
 
 A scenario recognises the game by its pixels, so it runs against the view it
-was built on. A recording stores that view (the page size in CSS pixels and
-the pixel density), and recording the same game always uses the same window
-size. When a scenario runs, the browser backend sets the tab to that view
-(`Emulation.setDeviceMetricsOverride`), so the game lays itself out and draws
-the same way on every machine, whatever its window size or display scaling.
+was built on. The scenario declares that view: `viewport`, the page size in
+device pixels, and `scale`, the pixel density it was built at. Without
+`scale` the current density is used, which is right only when it has not
+changed; when the view then cannot be set, the pause asks for `scale`.
+Before the first step of a run, PlayLikeMe locks the tab to that view (`Emulation.setDeviceMetricsOverride`, with the
+CSS size worked out from the device size and the density), so the game lays
+itself out and draws as it did when the scenario was built, whatever the
+window size or display scaling. The lock is lifted when PlayLikeMe
+disconnects.
 
-Resizing the game window or zooming the page while a scenario runs is the
-user's to avoid, and the README says so plainly. The engine still checks
-every frame against the view and pauses with a plain reason when they
-differ; it never clicks on coordinates computed for another size.
+If the view changes during a run (the page is zoomed, or the lock is lost),
+the run pauses and says so; continuing locks it again. The README tells
+players to leave the size alone. The engine checks every frame against the
+recorded size and never clicks on coordinates computed for another size.
 
 ### Small rendering differences
 
@@ -590,7 +594,7 @@ scenario feel smart need more, and these are what the agent composes:
 | Primitive | Does |
 |---|---|
 | Match | One template in a region, ranked against its look-alikes |
-| Read | A number or short text, decoded glyph by glyph from exemplars |
+| Read | A number or short text, decoded glyph by glyph from exemplars; ink the reading leaves uncovered makes it unknown, so a glyph missing from the set stops the read instead of being misread. Exemplars are cut with `playlikeme cut-glyphs` from the scenario's own preprocessed output and kept only if every labelled item reads back |
 | Find all | Every instance of an element in a region (rows, cards, slots) |
 | Collect | Find all across a scroll, de-duplicated by matching, not by position |
 | Rank / filter | Order or filter collected items by read values and flags |

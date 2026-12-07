@@ -35,6 +35,17 @@ def build_parser() -> argparse.ArgumentParser:
     chrome.add_argument("--port", type=int, default=DEFAULT_PORT)
     chrome.add_argument("--profile", type=Path, default=None)
 
+    cut = sub.add_parser("cut-glyphs", help="cut glyph exemplars from a frame the scenario reads")
+    cut.add_argument("scenario", type=Path)
+    cut.add_argument("frame", type=Path)
+    cut.add_argument("--state", required=True)
+    cut.add_argument("--items", required=True, help="the result that holds the items, e.g. read")
+    cut.add_argument("--field", required=True, help="the reading field whose source image is cut")
+    cut.add_argument("--text", action="append", required=True,
+                     help="what item N says, in item order; '-' skips an item; "
+                          "'|' labels each run of ink: '+|1|5|0%%|' (touching 0%%, then a speck)")
+    cut.add_argument("--out", required=True, help="glyph folder inside the scenario's templates")
+
     run = sub.add_parser("run", help="run a scenario on a tab of the debug Chrome")
     run.add_argument("scenario", type=Path)
     run.add_argument("--target", required=True, help="text in the tab's URL or title")
@@ -59,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         return _chrome(args)
     if args.command == "run":
         return _run(args)
+    if args.command == "cut-glyphs":
+        return _cut_glyphs(args)
     parser.print_help()
     return 0
 
@@ -97,6 +110,73 @@ def _replay(args) -> int:
             return 2
         if r.status == "stopped":
             return 0
+    return 0
+
+
+# Characters Windows or POSIX will not take in a file name, or that leave the folder.
+_NOT_IN_FILE_NAMES = set('/\\:*?"<>|') | {chr(c) for c in range(32)}
+
+
+def _cut_glyphs(args) -> int:
+    from playlikeme.glyph_cut import GlyphCutError, cut_glyphs, read_back, read_items, source_image
+    from playlikeme.imageio import read_image, write_image
+    from playlikeme.scenario.load import ScenarioError, load_scenario
+    try:
+        loaded = load_scenario(args.scenario)
+        items = read_items(loaded, read_image(args.frame), args.state, args.items)
+        cuts = []                                  # every item is cut before anything is written
+        for i, text in enumerate(args.text):
+            if text == "-":
+                continue
+            if i >= len(items):
+                raise GlyphCutError(f"item {i}: only {len(items)} items on the frame")
+            try:
+                pixels = source_image(loaded, items[i], args.state, args.items, args.field)
+                cuts += [(i, j, ch, img) for j, (ch, img) in enumerate(cut_glyphs(pixels, text))]
+            except GlyphCutError as e:
+                raise GlyphCutError(f"item {i}: {e}") from None
+        bad = sorted({ch for _, _, ch, _ in cuts if ch in _NOT_IN_FILE_NAMES})
+        if bad:
+            raise GlyphCutError(f"{' '.join(map(repr, bad))} cannot start a file name, "
+                                "and a glyph is stored under its character")
+        out = loaded.templates.inside(args.out)
+    except KeyError as e:
+        print(f"error: no {e.args[0]!r} in the scenario")
+        return 1
+    except (ScenarioError, GlyphCutError, ValueError, OSError) as e:
+        print(f"error: {e}")
+        return 1
+    paths = [out / f"{ch}_{args.frame.stem}_{i}_{j}.png" for i, j, ch, _ in cuts]
+    taken = [p.name for p in paths if p.exists()]
+    if taken:
+        print(f"error: already cut: {', '.join(taken)}")
+        return 1
+    try:
+        for p, (_, _, _, img) in zip(paths, cuts):
+            write_image(p, img)
+        # A label can match the glyph count and still be wrong (swapped characters, a
+        # speck taken for a glyph): keep the cut only if every labelled item reads back.
+        image = read_image(args.frame)
+        readings = read_back(loaded, image, args.state, args.items, args.field, args.out)
+    except Exception as e:
+        for p in paths:
+            p.unlink(missing_ok=True)
+        print(f"error: reading back failed ({type(e).__name__}: {e}); nothing was kept")
+        return 1
+    for i, text in enumerate(args.text):
+        if text == "-":
+            continue
+        got = readings[i]
+        reading = next((e.note[len("read "):] for e in reversed(got.evidence) if e.note.startswith("read ")), None)
+        text = text.replace("|", "")
+        if reading != repr(text):
+            for p in paths:
+                p.unlink(missing_ok=True)
+            notes = "; ".join(e.note for e in got.evidence[-2:])
+            print(f"error: item {i} reads back as {reading or got.verdict.value} ({notes}), not {text!r}; "
+                  "nothing was kept")
+            return 1
+    print(f"{len(cuts)} glyphs written to {out}; every labelled item reads back; read them with prepared: true")
     return 0
 
 
