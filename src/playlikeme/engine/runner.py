@@ -17,6 +17,7 @@ from playlikeme.backends.base import BackendError
 from playlikeme.engine.humanize import delay
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.activity import NoActivity
+from playlikeme.engine.decisions import EventRecord
 from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
 from playlikeme.engine.samples import prune, save_near_misses
 from playlikeme.engine.trace import Trace
@@ -53,6 +54,7 @@ class StepReport:
     pause: Pause | None = None
     incident: Path | None = None
     stop_reason: str = ""
+    decisions: list[EventRecord] = field(default_factory=list)
 
 
 _FRAMES_KEPT = 5
@@ -169,12 +171,14 @@ class Runner:
             self.trace.add(self.clock.now_ms(), seq, self.state, "resumed_after_idle")
         report = StepReport(seq, None)
         self.processor.evidence = []
+        self.processor.decisions = []
         try:
             return self._step(report)
         except NodeError as e:
             return self._pause(report, IncidentKind.NODE_ERROR, "pause.node_error",
                                node=e.node_id, error=str(e.error))
         finally:
+            report.decisions = list(self.processor.decisions)
             self._keep_samples()
 
     def _keep_samples(self) -> None:
