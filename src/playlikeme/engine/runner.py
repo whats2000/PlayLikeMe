@@ -7,6 +7,7 @@ pause with a reason whenever it cannot go on with confidence."""
 import random
 import threading
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -55,6 +56,7 @@ class StepReport:
     incident: Path | None = None
     stop_reason: str = ""
     decisions: list[EventRecord] = field(default_factory=list)
+    swapped: bool = False  # a new scenario version took over at the start of this step
 
 
 _FRAMES_KEPT = 5
@@ -100,6 +102,10 @@ class Runner:
         self.frame_store = frame_store
         self._prev_state: str | None = None
         self._this_frame: Frame | None = None
+        self._swap = None              # a version waiting for a safe point
+        self._swapped = False          # applied since the last report
+        self._stepping = False
+        self._listeners: list[Callable[[StepReport], None]] = []
 
     # -- public -------------------------------------------------------------
 
@@ -133,6 +139,30 @@ class Runner:
             self.status, self.stop_reason = RunStatus.STOPPED, reason
             self.processor.timers.stop()
 
+    def request_swap(self, loaded) -> None:
+        """Run `loaded` from the next safe point: the start of a step with no
+        transition expected. A stopped, paused or held runner switches at once.
+        A later request replaces one that has not been applied yet."""
+        with self._control:
+            self._swap = loaded
+            if (self.status in (RunStatus.PAUSED, RunStatus.HELD, RunStatus.STOPPED)
+                    and not self._stepping):
+                self._apply_swap()
+
+    @property
+    def pending_swap(self) -> bool:
+        with self._control:
+            return self._swap is not None
+
+    def subscribe(self, fn: Callable[[StepReport], None]) -> Callable[[], None]:
+        """Call `fn` with every step's report; returns a function that unsubscribes."""
+        self._listeners.append(fn)
+
+        def unsubscribe() -> None:
+            if fn in self._listeners:
+                self._listeners.remove(fn)
+        return unsubscribe
+
     def halted(self) -> bool:
         """Stopped or held from outside: no new input may start."""
         with self._control:
@@ -163,12 +193,72 @@ class Runner:
 
     def step(self) -> StepReport:
         self._this_frame = None
-        report = self._step_core()
+        with self._control:
+            halted = self.status in (RunStatus.PAUSED, RunStatus.HELD, RunStatus.STOPPED)
+            if self._swap is not None and (self._expect is None or halted):
+                self._apply_swap()
+            swapped, self._swapped = self._swapped, False
+            self._stepping = True
+        try:
+            report = self._step_core()
+        finally:
+            with self._control:
+                self._stepping = False
+        report.swapped = swapped
         if self.run_log is not None:
             self._log(report)
         if report.state is not None:
             self._prev_state = report.state
+        for fn in list(self._listeners):
+            try:
+                fn(report)
+            except Exception as e:  # a listener must never stop a run
+                self.trace.add(self.clock.now_ms(), report.seq, self.state, "listener_failed",
+                               error=f"{type(e).__name__}: {e}")
         return report
+
+    def _apply_swap(self) -> None:
+        """Replace the scenario between steps (the caller holds the control lock).
+        Counters, collections and flags declared in both versions keep their
+        values; cooldowns of events in both versions carry over. Timers and
+        node memory are keyed by node and start afresh."""
+        loaded, self._swap = self._swap, None
+        scenario = loaded.scenario
+        old_values, old = self.values, self.processor
+        values = Values(scenario.counters, [c.name for c in scenario.collections], scenario.flags)
+        for c in scenario.counters:
+            try:
+                values.set(c.name, old_values.get(c.name))
+            except KeyError:
+                pass
+        for c in scenario.collections:
+            try:
+                values.collection(c.name).extend(old_values.collection(c.name))
+            except KeyError:
+                pass
+        for f in scenario.flags:
+            try:
+                values.set_flag(f.name, old_values.flag(f.name))
+            except KeyError:
+                pass
+        processor = EventProcessor(loaded, values, self.clock, old.rng, self.trace)
+        processor.previous_frame = old.previous_frame
+        ids = {e.id for e in scenario.global_events} | {e.id for e in scenario.on_unknown}
+        for st in scenario.states.values():
+            ids |= {e.id for e in st.events}
+        processor._last_fired = {k: v for k, v in old._last_fired.items() if k in ids}
+        old.timers.stop()
+        if self.status is RunStatus.STOPPED:
+            processor.timers.stop()
+        if (tuple(scenario.viewport) != tuple(self.scenario.viewport)
+                or scenario.scale != self.scenario.scale):
+            self._needs_fit = True
+        self.loaded, self.scenario, self.values, self.processor = loaded, scenario, values, processor
+        if self.state not in scenario.states:
+            self.state = None
+        self._swapped = True
+        self.trace.add(self.clock.now_ms(), self._last_seq if self._last_seq is not None else -1,
+                       self.state, "swapped", scenario=scenario.id)
 
     def _log(self, report: StepReport) -> None:
         frame_id = None
