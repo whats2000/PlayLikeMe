@@ -48,8 +48,10 @@ BUNDLE_SCHEMA = 1
 
 
 def write_incident(dir: Path, *, scenario, pause: Pause, mode, state: str | None,
-                   expected: str | None, frames, trace, evidence, values: dict[str, float]) -> Path:
-    """Write the evidence bundle for a pause and return its folder."""
+                   expected: str | None, frames, trace, evidence, values: dict[str, float],
+                   run: str | None = None) -> Path:
+    """Write the evidence bundle for a pause and return its folder. `run` is the id
+    of the run that paused, when it keeps a run log; it is recorded only then."""
     s = scenario.scenario
     seq = frames[-1].seq if frames else -1
     base = Path(dir) / f"{s.id}-{max(seq, 0):06d}-{pause.kind}"
@@ -75,6 +77,8 @@ def write_incident(dir: Path, *, scenario, pause: Pause, mode, state: str | None
         "values": values,
         "trace": [asdict(e) for e in trace],
     }
+    if run is not None:
+        data["run"] = run
     (out / "incident.json").write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str),
                                        encoding="utf-8")
     for f in frames:

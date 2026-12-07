@@ -608,6 +608,11 @@ class Runner:
         if count >= self.scenario.limits.stuck_repeats:
             self._pause(report, IncidentKind.STUCK, "pause.stuck", event=event_id, count=count)
 
+    def _run_id(self) -> str | None:
+        """The run's id is its log's folder name; a run without a log has none."""
+        path = getattr(self.run_log, "path", None)
+        return Path(path).parent.name if path is not None else None
+
     def _pause(self, report: StepReport, kind: IncidentKind, key: str, **args) -> StepReport:
         with self._control:
             if self.status is RunStatus.STOPPED:
@@ -624,7 +629,8 @@ class Runner:
                     self.incidents_dir, scenario=self.loaded, pause=self.pause, mode=self.mode,
                     state=self.state, expected=self._expect[0] if self._expect else None,
                     frames=list(self.frames), trace=self.trace.entries(),
-                    evidence=self.processor.evidence, values=self.values.snapshot())
+                    evidence=self.processor.evidence, values=self.values.snapshot(),
+                    run=self._run_id())
                 prune(self.incidents_dir, self.scenario.settings.incidents_keep, dirs=True)
             except OSError as e:
                 # The pause stands even when its bundle cannot be written.

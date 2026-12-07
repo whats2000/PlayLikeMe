@@ -210,7 +210,18 @@ def test_samples_one_unreadable_frame_scores_none_only_for_its_row(tmp_path):
 @pytest.mark.parametrize("shift,found", [(-500, False), (0, True), (5_000, True), (10_000, True),
                                          (10_001, False)])
 def test_frames_after_window_is_after_the_pause_only(tmp_path, shift, found):
-    # The log line is stamped after the bundle's pause entry, never before it.
+    # The log line is stamped after the bundle's pause entry, never before it. The window
+    # matters only for a bundle written before runs were recorded: drop its run id.
+    import json
     a, run, bundle = _incident(tmp_path, resume_steps=12)
+    info = json.loads((bundle / "incident.json").read_text(encoding="utf-8"))
+    assert info.pop("run") == run.id
+    (bundle / "incident.json").write_text(json.dumps(info), encoding="utf-8")
     _decoy(a, run, shift)
     assert bool(a.incident(bundle.name).frames_after) is found
+
+
+def test_frames_after_a_bundle_with_its_run_belongs_to_that_run_only(tmp_path):
+    a, run, bundle = _incident(tmp_path, resume_steps=12)
+    _decoy(a, run, 0)   # same seqs, kinds and times: only the recorded run tells them apart
+    assert a.incident(bundle.name).frames_after == []
