@@ -36,6 +36,14 @@ def _message(subject: str, trailers: dict[str, str]) -> bytes:
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
+def _posix(path: str) -> str:
+    p = path.replace("\\", "/")
+    parts = p.split("/")
+    if p.startswith("/") or ".." in parts or (parts[0].endswith(":") and len(parts[0]) == 2) or not p:
+        raise StoreError(f"not a path inside the scenario: {path}")
+    return "/".join(x for x in parts if x not in ("", "."))
+
+
 def _parse_trailers(message: str) -> dict[str, str]:
     out: dict[str, str] = {}
     _, _, body = message.partition("\n\n")
@@ -57,6 +65,8 @@ class ScenarioRepo:
         repo = cls(dir, git)
         if not (repo.dir / ".git").exists():
             repo._import()
+        else:
+            repo._configure()
         return repo
 
     def _g(self, *args: str, **kw) -> bytes:
@@ -65,10 +75,13 @@ class ScenarioRepo:
     def _s(self, *args: str, **kw) -> str:
         return self._g(*args, **kw).decode("utf-8").strip()
 
-    def _import(self) -> None:
-        self._g("init", "-b", "main")
+    def _configure(self) -> None:
         self._g("config", "core.autocrlf", "false")
         self._g("config", "commit.gpgsign", "false")
+
+    def _import(self) -> None:
+        self._g("init", "-b", "main")
+        self._configure()
         trailers = {"Author-Kind": "author", "Reason": "imported"}
         try:
             trailers["Load-Version"] = load_scenario(self.dir / self.scenario_file()).version
@@ -111,7 +124,8 @@ class ScenarioRepo:
         env = {"GIT_INDEX_FILE": idx}
         try:
             self._g("read-tree", base, env=env)
-            for path, data in files.items():
+            for raw, data in files.items():
+                path = _posix(raw)
                 if data is None:
                     self._g("update-index", "--force-remove", "--", path, env=env)
                 else:
