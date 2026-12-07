@@ -129,3 +129,47 @@ def test_rollback_is_a_new_version(tmp_path):
     assert repo.tree(vs[2].commit) == repo.tree(vs[0].commit)
     assert vs[2].reason == "rollback to v1" and vs[2].draft is None
     assert toy_yaml(tmp_path) == original
+
+
+def test_detach_with_pending_swap_marks_draft_live(tmp_path):
+    a, runner = setup(tmp_path)
+    detach = a.attach("toy", runner)
+    ref = propose(a)
+    runner.step()
+    assert a.go_live("toy", ref).going_live == 2
+    detach()
+    assert a.draft("toy", ref).state == "live"
+    st = a.live_state("toy")
+    assert (st.live, st.going_live) == (2, None)
+
+
+def test_restart_reconciles_going_live_drafts(tmp_path):
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    a.go_live("toy", d1)
+    a.go_live("toy", d2)
+    a._set_draft_state("toy", 1, "going_live")  # as left by a process that died mid-swap
+    a._set_draft_state("toy", 2, "going_live")
+    b = Authoring(tmp_path / "ws", FakeClock())
+    assert b.draft("toy", d1).state == "superseded"
+    assert b.draft("toy", d2).state == "live"
+
+
+def test_runner_on_a_rollback_version_is_live_at_that_version(tmp_path):
+    clock = FakeClock()
+    a = Authoring(toy_workspace(tmp_path), clock)
+    a.go_live("toy", propose(a))
+    a.go_live("toy", "v1")
+    runner = Runner(a.load_live("toy"), ToyBackend(clock, start="menu"), clock, mode=Mode.OBSERVE, seed=1)
+    a.attach("toy", runner)
+    assert a.live_state("toy").live == 3
+
+
+def test_going_live_twice_with_the_same_draft_is_refused(tmp_path):
+    from playlikeme.store.git import StoreError
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    ref = propose(a)
+    a.go_live("toy", ref)
+    with pytest.raises(StoreError, match="already live"):
+        a.go_live("toy", ref)
+    assert len(a.versions("toy")) == 2
