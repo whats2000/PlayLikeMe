@@ -34,6 +34,7 @@ from playlikeme.store.workspace import Workspace
 
 _DRAFT_REF = re.compile(r"draft/(\d+)")
 _SOURCES = ("auto", "author", "agent")
+_CONTEXT_MAX = 256 * 1024  # bytes of JSON a handoff's context may hold
 # Names Windows cannot hold; the store refuses them on every platform, so a scenario
 # written anywhere checks out anywhere.
 _BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
@@ -240,7 +241,9 @@ class Authoring:
                 prompt: str | None = None, scenario: str | None = None) -> int:
         """Queue a note for the coding agent. `incident=None` is a free message; its marks are
         stored under `scenario`, which it then needs. With an incident, the incident's scenario
-        is used and `scenario` is ignored."""
+        is used; a `scenario` given beside it must be the same one. The handoff records it."""
+        if context is not None and len(json.dumps(context).encode("utf-8")) > _CONTEXT_MAX:
+            raise StoreError("the context is over 256 KB")
         with self._lock:
             if incident is None:
                 if marks and scenario is None:
@@ -251,7 +254,10 @@ class Authoring:
                 info = self.ws.incidents_dir / incident / "incident.json"
                 if not info.is_file():
                     raise UnknownIncident(f"no incident {incident}")
-                scenario = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
+                about = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
+                if scenario is not None and scenario != about:
+                    raise StoreError(f"incident {incident} is about {about}, not {scenario}")
+                scenario = about
                 if marks and scenario not in self.ws.scenario_ids():
                     raise StoreError(f"incident {incident} names no scenario of this workspace")
             checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
@@ -260,7 +266,8 @@ class Authoring:
             added = self.clock.local_now().isoformat(timespec="seconds")
             if incident is not None:
                 add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added)
-            return HandoffQueue(self.ws.queue_file).add(incident, note, list(marks), added, context, prompt)
+            return HandoffQueue(self.ws.queue_file).add(incident, note, list(marks), added, context, prompt,
+                                                        scenario)
 
     def handoffs(self, mark_seen: bool = True) -> list[Handoff]:
         with self._lock:

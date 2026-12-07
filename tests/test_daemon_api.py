@@ -1,0 +1,253 @@
+# PlayLikeMe - daemon
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The JSON API over the authoring core and the runner host."""
+import base64
+import json
+import re
+import threading
+
+import pytest
+from starlette.testclient import TestClient
+
+from fixtures.toy import BUTTONS, render
+from fixtures.workspace import toy_workspace
+from playlikeme.authoring.core import Authoring
+from playlikeme.clock import FakeClock
+from playlikeme.daemon.app import create_app
+from playlikeme.daemon.bus import Bus
+from playlikeme.daemon.host import RunnerHost
+from playlikeme.imageio import write_image
+
+from test_authoring_drafts import yaml_with
+from test_daemon_host import FailingBackend, endless_backend, ended, frames, wait_for
+
+PORT = 47615
+TOKEN = "t0ken-for-tests"
+BASE = f"http://127.0.0.1:{PORT}"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+GO0 = BUTTONS["list"]["go0"]
+BOX = [GO0.x, GO0.y, GO0.w, GO0.h]
+SHA = re.compile(r"[0-9a-f]{40}")
+
+
+class Api:
+    def __init__(self, tmp_path, backend_factory=endless_backend):
+        self.tmp_path = tmp_path
+        self.auth = Authoring(toy_workspace(tmp_path), FakeClock())
+        self.bus = Bus()
+        self.host = RunnerHost(self.auth, self.bus, FakeClock, backend_factory)
+        self.client = TestClient(create_app(self.auth, TOKEN, PORT, self.host, self.bus), base_url=BASE)
+
+    def get(self, path):
+        return self.client.get(path, headers=AUTH)
+
+    def post(self, path, body=None):
+        return self.client.post(path, headers=AUTH, json={} if body is None else body)
+
+    def propose(self, threshold=0.85):
+        r = self.post("/api/scenarios/toy/drafts",
+                      {"patch": {"toy.yaml": {"text": yaml_with(go_threshold=threshold)}}, "reason": "tune"})
+        assert r.status_code == 200, r.text
+        return r.json()["ref"]
+
+    def bundle(self, name="b1"):
+        d = self.auth.ws.incidents_dir / name
+        d.mkdir(parents=True)
+        (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
+        write_image(d / "frames" / "000003.png", render("list"))
+        return f"incident/{name}/3"
+
+
+@pytest.fixture
+def api(tmp_path):
+    a = Api(tmp_path)
+    yield a
+    a.host.shutdown()
+
+
+def test_status_lists_toy_scenario(api):
+    r = api.get("/api/status")
+    assert r.status_code == 200
+    [s] = r.json()
+    assert s["id"] == "toy"
+    assert s["live"] == {"live": 1, "going_live": None, "pinned": None}
+    assert (s["run"], s["run_status"], s["reason"], s["summary"]) == (None, None, None, None)
+
+
+def test_status_shows_the_host_run_error(tmp_path):
+    release = threading.Event()
+    release.set()
+    api = Api(tmp_path, lambda target: FailingBackend(release))
+    sub = api.bus.subscribe()
+    rid = api.post("/api/runs", {"scenario": "toy", "target": "tab", "mode": "observe"}).json()["run"]
+    wait_for(sub, ended(rid))
+    [s] = api.get("/api/status").json()
+    assert (s["run"], s["run_status"], s["reason"]) == (rid, "error", "capture broke on frame 3")
+    api.host.shutdown()
+
+
+def test_propose_verify_go_live_round_trip(api):
+    sub = api.bus.subscribe()
+    ref = api.propose()
+    assert ref == "draft/1"
+    assert wait_for(sub, lambda it: it["type"] == "pending")[0] == {"type": "pending", "count": 1}
+    [p] = api.get("/api/pending").json()
+    assert p["scenario"] == "toy" and p["draft"]["n"] == 1 and p["draft"]["state"] == "pending"
+    v = api.post("/api/scenarios/toy/drafts/1/verify")
+    assert v.status_code == 200, v.text
+    assert v.json()["draft"] == "draft/1" and v.json()["thresholds"][0]["after"] == 0.85
+    r = api.post("/api/scenarios/toy/go-live", {"ref": "draft/1"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"live": 2, "going_live": None, "pinned": None}
+    assert wait_for(sub, lambda it: it["type"] == "live")[0] == \
+        {"type": "live", "scenario": "toy", "live": 2, "going_live": None, "pinned": None}
+    assert wait_for(sub, lambda it: it["type"] == "pending" and it["count"] == 0)
+    versions = api.get("/api/scenarios/toy/versions").json()
+    assert [v["n"] for v in versions] == [1, 2] and versions[1]["draft"] == 1
+    assert set(versions[1]) == {"n", "author", "reason", "draft", "at"}
+    assert versions[1]["author"] == {"kind": "author", "name": "panel"} and versions[1]["at"]
+    [d] = api.get("/api/scenarios/toy/drafts").json()
+    assert (d["n"], d["state"], d["author"]) == (1, "live", {"kind": "author", "name": "panel"})
+    assert d["verify"]["draft"] == "draft/1"
+
+
+def test_patch_bytes_travel_as_text_base64_or_null(api):
+    ref = api.post("/api/scenarios/toy/drafts", {"patch": {
+        "notes/a.txt": {"base64": base64.b64encode(b"\x00\x01").decode()}}, "reason": "add"}).json()["ref"]
+    assert ref == "draft/1"
+    r = api.post("/api/scenarios/toy/drafts", {"patch": {"toy.yaml": {"hex": "00"}}, "reason": "x"})
+    assert r.status_code == 400 and set(r.json()) == {"error"}
+    r = api.post("/api/scenarios/toy/drafts", {"patch": {"toy.yaml": None}, "reason": "drop"})
+    assert r.status_code == 400 and set(r.json()) == {"error"}  # the scenario no longer loads
+
+
+def test_store_error_is_a_sentence(api):
+    r = api.post("/api/scenarios/toy/go-live", {"ref": "draft/9"})
+    assert 400 <= r.status_code < 500
+    body = r.json()
+    assert set(body) == {"error"} and body["error"] and "\n" not in body["error"]
+    for word in ("Traceback", "git", "commit", "refs/"):
+        assert word not in body["error"]
+
+
+def test_git_failure_is_not_shown(api, monkeypatch):
+    from playlikeme.store.git import StoreError
+
+    def broken(*a, **kw):
+        raise StoreError("git rev-list failed: fatal: bad object " + "a" * 40)
+    monkeypatch.setattr(api.auth, "versions", broken)
+    r = api.get("/api/scenarios/toy/versions")
+    assert r.status_code == 500 and "git" not in r.text and not SHA.search(r.text)
+
+
+def test_bad_body_is_a_sentence(api):
+    r = api.client.post("/api/scenarios/toy/go-live", headers=AUTH, content=b"not json")
+    assert r.status_code == 400 and set(r.json()) == {"error"}
+    r = api.post("/api/scenarios/toy/go-live", {})
+    assert r.status_code == 400 and r.json() == {"error": "missing field ref"}
+
+
+def test_no_commit_ids_in_api(api):
+    frame = api.bundle()
+    assert api.post("/api/scenarios/toy/go-live", {"ref": api.propose()}).status_code == 200
+    api.propose(0.8)
+    assert api.post("/api/marks", {"scenario": "toy", "frame": frame, "box": BOX,
+                                   "label": "should_match", "template": "go"}).status_code == 200
+    assert api.post("/api/handoffs", {"incident": "b1", "note": "n", "marks": []}).status_code == 200
+    sub = api.bus.subscribe()
+    rid = api.post("/api/runs/replay", {"scenario": "toy",
+                                        "frames_dir": str(frames(api.tmp_path, 3))}).json()["run"]
+    wait_for(sub, ended(rid))
+    paths = ["/api/status", "/api/scenarios/toy?ref=live", "/api/scenarios/toy?ref=v1",
+             "/api/scenarios/toy?ref=draft/2", "/api/scenarios/toy/versions", "/api/scenarios/toy/drafts",
+             f"/api/runs/{rid}/steps/0", "/api/incidents/b1", "/api/scenarios/toy/samples/go",
+             "/api/pending", "/api/handoffs"]
+    for path in paths:
+        r = api.get(path)
+        assert r.status_code == 200, (path, r.text)
+        assert r.json(), path
+        assert not SHA.search(r.text), path
+        assert '"commit"' not in r.text, path
+
+
+def test_replay_route_starts_a_run(api):
+    sub = api.bus.subscribe()
+    r = api.post("/api/runs/replay", {"scenario": "toy", "frames_dir": str(frames(api.tmp_path, 4))})
+    assert r.status_code == 200, r.text
+    rid = r.json()["run"]
+    end, _ = wait_for(sub, ended(rid))
+    assert end["status"] == "stopped"
+    step = api.get(f"/api/runs/{rid}/steps/3")
+    assert step.status_code == 200 and step.json()["run"] == rid and step.json()["seq"] == 3
+    assert api.get(f"/api/runs/{rid}/steps/99").status_code == 404
+    assert api.post(f"/api/runs/{rid}/hold").status_code == 200  # an ended run is left as it is
+    assert api.post("/api/runs/nope/stop").status_code == 404
+
+
+def test_run_control_routes(api):
+    sub = api.bus.subscribe()
+    rid = api.post("/api/runs", {"scenario": "toy", "target": "tab", "mode": "observe"}).json()["run"]
+    assert api.post(f"/api/runs/{rid}/hold").status_code == 200
+    wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid and it["status"] == "held")
+    assert api.post(f"/api/runs/{rid}/resume").status_code == 200
+    assert api.post(f"/api/runs/{rid}/stop").status_code == 200
+    assert wait_for(sub, ended(rid))[0]["status"] == "stopped"
+
+
+def test_pin_unpin_and_reject_publish(api):
+    sub = api.bus.subscribe()
+    r = api.post("/api/scenarios/toy/pin", {"version": 1})
+    assert r.status_code == 200 and r.json()["pinned"] == 1
+    assert wait_for(sub, lambda it: it["type"] == "live")[0]["pinned"] == 1
+    assert api.post("/api/scenarios/toy/unpin").json()["pinned"] is None
+    assert wait_for(sub, lambda it: it["type"] == "live")[0]["pinned"] is None
+    api.propose()
+    r = api.post("/api/scenarios/toy/drafts/1/reject", {"note": "no", "marks": []})
+    assert r.status_code == 200, r.text
+    wait_for(sub, lambda it: it["type"] == "pending" and it["count"] == 0)
+    assert api.get("/api/pending").json() == []
+
+
+def test_handoff_route_records_scenario_and_bounds_context(api):
+    frame = api.bundle()
+    mark = {"frame": frame, "box": BOX, "label": "should_match", "template": "go"}
+    r = api.post("/api/handoffs", {"note": "look", "marks": [mark], "scenario": "toy",
+                                   "context": {"view": "graph"}, "prompt": "p"})
+    assert r.status_code == 200 and r.json() == {"id": 1}
+    [h] = api.get("/api/handoffs").json()
+    assert (h["scenario"], h["incident"], h["context"], h["prompt"]) == ("toy", None, {"view": "graph"}, "p")
+    assert h["marks"] == [mark] and h["state"] == "new"
+    r = api.post("/api/handoffs", {"note": "n", "marks": [], "context": {"blob": "x" * (256 * 1024)}})
+    assert r.status_code == 400 and r.json() == {"error": "the context is over 256 KB"}
+    r = api.post("/api/handoffs", {"incident": "b1", "note": "n", "marks": [], "scenario": "other"})
+    assert r.status_code == 400 and r.json() == {"error": "incident b1 is about toy, not other"}
+    r = api.post("/api/handoffs", {"note": "n", "marks": [{**mark, "label": "maybe"}], "scenario": "toy"})
+    assert r.status_code == 400 and set(r.json()) == {"error"}
+
+
+def test_samples_route_lists_marked_samples(api):
+    frame = api.bundle()
+    r = api.post("/api/marks", {"scenario": "toy", "frame": frame, "box": BOX,
+                                "label": "should_match", "template": "go"})
+    assert r.status_code == 200, r.text
+    assert set(r.json()) == {"id", "label", "box", "source", "added", "origin"}
+    [s] = api.get("/api/scenarios/toy/samples/go").json()
+    assert s["sample"]["origin"] == frame and s["sample"]["box"] == BOX and s["score"] > 0.5
+
+
+def test_unknown_scenario_404(api):
+    for path in ("/api/scenarios/nope", "/api/scenarios/nope/versions", "/api/scenarios/nope/drafts",
+                 "/api/scenarios/nope/samples/go", "/api/incidents/nope", "/api/runs/toy-0099/steps/0",
+                 "/api/no-such-route"):
+        r = api.get(path)
+        assert r.status_code == 404 and set(r.json()) == {"error"}, path
+    assert api.post("/api/scenarios/nope/go-live", {"ref": "v1"}).status_code == 404
+
+
+def test_path_escape_refused(api):
+    for path in ("/api/scenarios/..%2Fx", "/api/scenarios/..%2F..%2Fws", "/api/scenarios/toy/samples/..%2F..",
+                 "/api/incidents/..%2Fx"):
+        r = api.get(path)
+        assert r.status_code == 404 and set(r.json()) == {"error"}, path

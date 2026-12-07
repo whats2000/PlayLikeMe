@@ -1,0 +1,359 @@
+# PlayLikeMe - daemon
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The author's JSON API over the authoring core and the runner host. Every
+route answers JSON; an error is one sentence, never a traceback or a store
+internal. Routes that change live, pending or runs publish the bus item."""
+import base64
+import binascii
+import json
+import logging
+import re
+from pathlib import Path
+
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from playlikeme.authoring.drafts import Author
+from playlikeme.daemon.wire import to_json
+from playlikeme.scenario.load import ScenarioError
+from playlikeme.store.git import DirtyRepo, StoreError
+from playlikeme.store.handoffs import UnknownIncident
+from playlikeme.store.samples import Mark
+
+log = logging.getLogger(__name__)
+
+PANEL = Author("author", "panel")
+# A store message naming the version store's own machinery is not shown.
+_INTERNAL = re.compile(r"[0-9a-f]{40}|\bgit\b|commit|refs/|\bbranch", re.IGNORECASE)
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def _one_line(text: str) -> str:
+    lines = str(text).strip().splitlines()
+    return lines[0] if lines else ""
+
+
+def _error(e: Exception) -> JSONResponse:
+    if isinstance(e, ApiError):
+        return JSONResponse({"error": e.message}, status_code=e.status)
+    if isinstance(e, UnknownIncident):
+        return JSONResponse({"error": _one_line(e)}, status_code=404)
+    if isinstance(e, DirtyRepo):
+        return JSONResponse({"error": "the scenario folder has unsaved edits in: " + ", ".join(e.paths)},
+                            status_code=409)
+    if isinstance(e, (StoreError, ScenarioError)):
+        message = _one_line(e)
+        if message and not _INTERNAL.search(message):
+            return JSONResponse({"error": message}, status_code=400)
+        log.error("the scenario store failed: %s", e)
+        return JSONResponse({"error": "the scenario store failed"}, status_code=500)
+    log.error("internal error", exc_info=e)
+    return JSONResponse({"error": "internal error"}, status_code=500)
+
+
+async def http_error(request, exc: HTTPException) -> JSONResponse:
+    """Starlette's own refusals (no such route, wrong method) as JSON too."""
+    messages = {404: "not found", 405: "method not allowed"}
+    return JSONResponse({"error": messages.get(exc.status_code, _one_line(exc.detail))},
+                        status_code=exc.status_code)
+
+
+def _route(path: str, fn, methods=("GET",)) -> Route:
+    async def endpoint(request):
+        try:
+            return JSONResponse(await fn(request))
+        except Exception as e:
+            return _error(e)
+    return Route(path, endpoint, methods=list(methods))
+
+
+# -- request parts -----------------------------------------------------------
+
+def _auth(request):
+    return request.app.state.auth
+
+
+def _host(request):
+    host = request.app.state.host_runner
+    if host is None:
+        raise ApiError(503, "this daemon runs no scenarios")
+    return host
+
+
+async def _body(request) -> dict:
+    raw = await request.body()
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise ApiError(400, "the body is not JSON") from None
+    if not isinstance(data, dict):
+        raise ApiError(400, "the body must be a JSON object")
+    return data
+
+
+def _field(body: dict, name: str, kind, default=...):
+    if name not in body or body[name] is None:
+        if default is ...:
+            raise ApiError(400, f"missing field {name}")
+        return default
+    value = body[name]
+    if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+        raise ApiError(400, f"field {name} has the wrong type")
+    return value
+
+
+async def _scenario(request, sid: str | None = None) -> str:
+    sid = request.path_params["id"] if sid is None else sid
+    if sid not in await run_in_threadpool(_auth(request).scenario_ids):
+        raise ApiError(404, f"no scenario {sid}")
+    return sid
+
+
+def _patch(raw) -> dict:
+    if not isinstance(raw, dict):
+        raise ApiError(400, "field patch must be an object of paths")
+    out = {}
+    for path, content in raw.items():
+        if content is None:
+            out[path] = None
+        elif isinstance(content, dict) and set(content) == {"text"} and isinstance(content["text"], str):
+            out[path] = content["text"]
+        elif isinstance(content, dict) and set(content) == {"base64"} and isinstance(content["base64"], str):
+            try:
+                out[path] = base64.b64decode(content["base64"], validate=True)
+            except (binascii.Error, ValueError):
+                raise ApiError(400, f"{path} is not valid base64") from None
+        else:
+            raise ApiError(400, f"{path} must be {{\"text\": ...}}, {{\"base64\": ...}} or null")
+    return out
+
+
+def _mark(raw) -> Mark:
+    if not isinstance(raw, dict):
+        raise ApiError(400, "a mark must be an object")
+    box = raw.get("box")
+    if not (isinstance(box, list) and len(box) == 4
+            and all(isinstance(v, int) and not isinstance(v, bool) for v in box)):
+        raise ApiError(400, "a mark's box must be four whole numbers")
+    for k in ("frame", "label", "template"):
+        if not isinstance(raw.get(k), str):
+            raise ApiError(400, f"a mark needs a {k}")
+    return Mark(raw["frame"], tuple(box), raw["label"], raw["template"])
+
+
+def _marks(body: dict) -> list[Mark]:
+    return [_mark(m) for m in _field(body, "marks", list, [])]
+
+
+async def _checked(fn, *args, **kw):
+    """An authoring call whose marks may be refused with a ValueError."""
+    try:
+        return await run_in_threadpool(fn, *args, **kw)
+    except ValueError as e:
+        raise ApiError(400, _one_line(e)) from None
+
+
+# -- bus items ---------------------------------------------------------------
+
+async def _publish_live(request, sid: str) -> None:
+    bus = request.app.state.bus
+    if bus is not None:
+        state = await run_in_threadpool(_auth(request).live_state, sid)
+        bus.publish({"type": "live", "scenario": sid, **to_json(state)})
+
+
+async def _publish_pending(request) -> None:
+    bus = request.app.state.bus
+    if bus is not None:
+        bus.publish({"type": "pending", "count": len(await run_in_threadpool(_auth(request).pending))})
+
+
+# -- reading -----------------------------------------------------------------
+
+async def status(request):
+    auth, host = _auth(request), request.app.state.host_runner
+    states = await run_in_threadpool(auth.status)
+    runs = {r["run"]: r for r in await run_in_threadpool(host.runs)} if host is not None else {}
+    out = []
+    for st in states:
+        item = to_json(st)
+        hosted = runs.get(st.run)
+        # The host knows a run's status as it is (an error, a pause); the log only its last step.
+        item["run_status"] = hosted["status"] if hosted else st.run_status
+        item["reason"] = (hosted["reason"] or None) if hosted else None
+        out.append(item)
+    return out
+
+
+async def scenario(request):
+    sid = await _scenario(request)
+    ref = request.query_params.get("ref", "live")
+    return to_json(await run_in_threadpool(_auth(request).scenario, sid, ref))
+
+
+async def versions(request):
+    return to_json(await run_in_threadpool(_auth(request).versions, await _scenario(request)))
+
+
+async def drafts(request):
+    return to_json(await run_in_threadpool(_auth(request).drafts, await _scenario(request)))
+
+
+async def step(request):
+    run, seq = request.path_params["run"], request.path_params["seq"]
+    found = await run_in_threadpool(_auth(request).step, run, seq)
+    if found is None:
+        raise ApiError(404, f"no step {seq} in run {run}")
+    return to_json(found)
+
+
+async def incident(request):
+    return to_json(await run_in_threadpool(_auth(request).incident, request.path_params["id"]))
+
+
+async def samples(request):
+    sid, template = await _scenario(request), request.path_params["template"]
+    if "\\" in template or any(p in ("", ".", "..") for p in template.split("/")):
+        raise ApiError(404, f"no template {template}")
+    return to_json(await run_in_threadpool(_auth(request).samples, sid, template))
+
+
+async def pending(request):
+    return to_json(await run_in_threadpool(_auth(request).pending))
+
+
+async def handoffs(request):
+    return to_json(await run_in_threadpool(_auth(request).handoffs, mark_seen=False))
+
+
+# -- authoring ---------------------------------------------------------------
+
+async def propose(request):
+    sid, body = await _scenario(request), await _body(request)
+    patch = _patch(_field(body, "patch", dict))
+    reason = _field(body, "reason", str)
+    incident = _field(body, "incident", str, None)
+    ref = await run_in_threadpool(_auth(request).propose, sid, patch, reason, PANEL, incident)
+    await _publish_pending(request)
+    return {"ref": ref}
+
+
+async def verify(request):
+    sid = await _scenario(request)
+    result = await run_in_threadpool(_auth(request).verify, sid, f"draft/{request.path_params['n']}")
+    await _publish_pending(request)
+    return to_json(result)
+
+
+async def go_live(request):
+    sid, body = await _scenario(request), await _body(request)
+    state = await run_in_threadpool(_auth(request).go_live, sid, _field(body, "ref", str))
+    await _publish_live(request, sid)
+    await _publish_pending(request)
+    return to_json(state)
+
+
+async def reject(request):
+    sid, body = await _scenario(request), await _body(request)
+    note, marks = _field(body, "note", str), _marks(body)
+    await _checked(_auth(request).reject, sid, f"draft/{request.path_params['n']}", note, marks)
+    await _publish_pending(request)
+    return {"ok": True}
+
+
+async def pin(request):
+    sid, body = await _scenario(request), await _body(request)
+    await run_in_threadpool(_auth(request).pin, sid, _field(body, "version", int))
+    await _publish_live(request, sid)
+    return to_json(await run_in_threadpool(_auth(request).live_state, sid))
+
+
+async def unpin(request):
+    sid = await _scenario(request)
+    await run_in_threadpool(_auth(request).unpin, sid)
+    await _publish_live(request, sid)
+    return to_json(await run_in_threadpool(_auth(request).live_state, sid))
+
+
+async def mark(request):
+    body = await _body(request)
+    sid = await _scenario(request, _field(body, "scenario", str))
+    return to_json(await _checked(_auth(request).mark, sid, _mark(body)))
+
+
+async def handoff(request):
+    body = await _body(request)
+    context = _field(body, "context", dict, None)
+    hid = await _checked(_auth(request).handoff, _field(body, "incident", str, None),
+                         _field(body, "note", str), _marks(body), context,
+                         _field(body, "prompt", str, None), _field(body, "scenario", str, None))
+    return {"id": hid}
+
+
+# -- runs --------------------------------------------------------------------
+
+async def start_run(request):
+    body = await _body(request)
+    host = _host(request)
+    sid = await _scenario(request, _field(body, "scenario", str))
+    run = await run_in_threadpool(host.start, sid, _field(body, "target", str),
+                                  _field(body, "mode", str, "live"))
+    return {"run": run}
+
+
+async def replay_run(request):
+    body = await _body(request)
+    host = _host(request)
+    sid = await _scenario(request, _field(body, "scenario", str))
+    run = await run_in_threadpool(host.replay, sid, Path(_field(body, "frames_dir", str)))
+    return {"run": run}
+
+
+def _control(action: str):
+    async def control(request):
+        host, run = _host(request), request.path_params["run"]
+        if run not in {r["run"] for r in await run_in_threadpool(host.runs)}:
+            raise ApiError(404, f"no run {run}")
+        await run_in_threadpool(getattr(host, action), run)
+        return {"ok": True}
+    return control
+
+
+def routes() -> list[Route]:
+    post = ("POST",)
+    return [
+        _route("/api/status", status),
+        _route("/api/scenarios/{id}", scenario),
+        _route("/api/scenarios/{id}/versions", versions),
+        _route("/api/scenarios/{id}/drafts", drafts),
+        _route("/api/scenarios/{id}/drafts", propose, post),
+        _route("/api/scenarios/{id}/drafts/{n:int}/verify", verify, post),
+        _route("/api/scenarios/{id}/drafts/{n:int}/reject", reject, post),
+        _route("/api/scenarios/{id}/go-live", go_live, post),
+        _route("/api/scenarios/{id}/pin", pin, post),
+        _route("/api/scenarios/{id}/unpin", unpin, post),
+        _route("/api/scenarios/{id}/samples/{template:path}", samples),
+        _route("/api/runs/{run}/steps/{seq:int}", step),
+        _route("/api/incidents/{id}", incident),
+        _route("/api/pending", pending),
+        _route("/api/handoffs", handoffs),
+        _route("/api/handoffs", handoff, post),
+        _route("/api/marks", mark, post),
+        _route("/api/runs", start_run, post),
+        _route("/api/runs/replay", replay_run, post),
+        _route("/api/runs/{run}/hold", _control("hold"), post),
+        _route("/api/runs/{run}/resume", _control("resume"), post),
+        _route("/api/runs/{run}/stop", _control("stop"), post),
+    ]
