@@ -130,5 +130,6 @@
   "pause.user_active": "You are using the computer; the scenario waits until you have been idle for {seconds} s.",
   "pause.viewport_mismatch": "The game view is {w}x{h} but the scenario was built at {vw}x{vh}. Continue to set it back.",
   "pause.viewport_unfit": "The game view could not be set to {w}x{h}, the size this scenario was built at.",
+  "pause.viewport_unfit_no_scale": "The game view could not be set to {w}x{h}, the size this scenario was built at. The scenario gives no scale, so the current pixel density was used; add the scale it was made at.",
   "stop.rounds_done": "The planned number of rounds is done."
 }

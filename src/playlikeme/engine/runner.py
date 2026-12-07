@@ -206,7 +206,10 @@ class Runner:
             self.trace.add(self.clock.now_ms(), report.seq, self.state, "fix_view",
                            size=f"{vw}x{vh}", scale=self.scenario.scale, ok=fitted)
             if not fitted:
-                return self._pause(report, IncidentKind.VIEWPORT_MISMATCH, "pause.viewport_unfit", w=vw, h=vh)
+                # Without a declared scale the lock used today's density, which may
+                # not be the one the scenario was made at, or draw its size at all.
+                key = "pause.viewport_unfit" if self.scenario.scale else "pause.viewport_unfit_no_scale"
+                return self._pause(report, IncidentKind.VIEWPORT_MISMATCH, key, w=vw, h=vh)
         try:
             frame = self.backend.capture()
         except BackendError as e:

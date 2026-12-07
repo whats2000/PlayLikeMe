@@ -130,5 +130,6 @@
   "pause.user_active": "パソコンを使用中です。{seconds} 秒間操作がなければシナリオを再開します。",
   "pause.viewport_mismatch": "ゲーム画面は {w}x{h} ですが、シナリオは {vw}x{vh} で作成されています。続行すると元のサイズに戻します。",
   "pause.viewport_unfit": "ゲーム画面をシナリオ作成時の {w}x{h} に設定できませんでした。",
+  "pause.viewport_unfit_no_scale": "ゲーム画面をシナリオ作成時の {w}x{h} に設定できませんでした。シナリオに scale がないため現在のピクセル密度を使いました。作成時の scale を追加してください。",
   "stop.rounds_done": "予定のラウンド数が完了しました。"
 }

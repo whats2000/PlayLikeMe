@@ -272,10 +272,11 @@ Defined by what they may touch (lesson 16):
 ### A fixed view of the game
 
 A scenario recognises the game by its pixels, so it runs against the view it
-was built on. A recording stores that view: the page size in device pixels
-and the pixel density it was recorded at, and recording the same game always
-uses the same window size. When PlayLikeMe connects to the game's tab it
-locks the tab to that view (`Emulation.setDeviceMetricsOverride`, with the
+was built on. The scenario declares that view: `viewport`, the page size in
+device pixels, and `scale`, the pixel density it was built at. Without
+`scale` the current density is used, which is right only when it has not
+changed; when the view then cannot be set, the pause asks for `scale`.
+Before the first step of a run, PlayLikeMe locks the tab to that view (`Emulation.setDeviceMetricsOverride`, with the
 CSS size worked out from the device size and the density), so the game lays
 itself out and draws as it did when the scenario was built, whatever the
 window size or display scaling. The lock is lifted when PlayLikeMe

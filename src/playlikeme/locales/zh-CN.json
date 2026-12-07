@@ -130,5 +130,6 @@
   "pause.user_active": "你正在使用电脑；脚本会等到你闲置 {seconds} 秒后再继续。",
   "pause.viewport_mismatch": "游戏画面是 {w}x{h}，但脚本是在 {vw}x{vh} 下制作的。按继续会把画面调回去。",
   "pause.viewport_unfit": "无法把游戏画面设置成脚本制作时的 {w}x{h}。",
+  "pause.viewport_unfit_no_scale": "无法把游戏画面设置成脚本制作时的 {w}x{h}。脚本没有写 scale，所以用了当前的像素密度；请加上制作时的 scale。",
   "stop.rounds_done": "预定的回合数已经完成。"
 }

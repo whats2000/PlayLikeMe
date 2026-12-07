@@ -145,6 +145,20 @@ def test_runner_pauses_when_the_view_cannot_be_locked(tmp_path):
     assert "could not be set to 640x360" in report.pause.reason
 
 
+def test_unfit_view_without_a_scale_asks_for_one(tmp_path):
+    """Without `scale` the lock uses today's density, which may not be the one the
+    scenario was made at (and may not draw its size at all): say so."""
+    runner, _ = runner_with(tmp_path, locks=False)
+    assert "scale" in runner.step().pause.reason
+
+
+def test_unfit_view_with_a_scale_does_not_blame_it(tmp_path):
+    doc = toy_doc()
+    doc["scale"] = 1.0
+    runner, _ = runner_with(tmp_path, doc=doc, locks=False)
+    assert "scale" not in runner.step().pause.reason
+
+
 def test_continue_after_a_size_change_locks_again(tmp_path):
     runner, backend = runner_with(tmp_path)
     runner.step()
