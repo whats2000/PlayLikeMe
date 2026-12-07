@@ -182,9 +182,9 @@ class Runner:
                                error=str(e))
         try:
             self.run_log.append(report, self.clock.now_ms(), frame_id)
-        except (OSError, ValueError) as e:
+        except Exception as e:  # logging must never stop a run
             self.trace.add(self.clock.now_ms(), report.seq, self.state, "run_log_failed",
-                           error=str(e))
+                           error=f"{type(e).__name__}: {e}")
 
     def _step_core(self) -> StepReport:
         seq = self._last_seq if self._last_seq is not None else -1

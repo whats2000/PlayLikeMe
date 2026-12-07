@@ -83,3 +83,14 @@ def test_state_change_step_carries_a_frame(tmp_path):
     assert not lines[0]["fired"] and lines[0]["frame"]
     assert store.path(lines[0]["frame"]) is not None
     assert lines[1]["frame"] is None  # same state, nothing decided
+
+
+def test_read_survives_a_cut_multibyte_character(tmp_path):
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "z.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, "a"), 10, None)
+    log.close()
+    with p.open("ab") as f:
+        f.write('{"seq": 2, "reason": "'.encode() + "暫".encode("utf-8")[:2])
+    assert [g["seq"] for g in RunLog.read(p)] == [1]
