@@ -61,7 +61,8 @@ class PickParams(BaseModel):
     exclude_by: str | None = None     # the field that identifies an item
     exclude_same_by: Literal["appearance", "value"] = "appearance"
     exclude_same_above: float = Field(0.93, ge=0, le=1)
-    guard_labels: list[str] | None = None   # only unread items whose `label` field is one of these (or unread) count against the guard
+    guard_labels: list[str] | None = None   # only unread items whose guard_by field is one of these (or unread) count against the guard
+    guard_by: str | None = None             # the field that holds an item's label
 
     @model_validator(mode="after")
     def guard_needs_rank(self):
@@ -71,18 +72,19 @@ class PickParams(BaseModel):
             raise ValueError("monotonic needs rank_by")
         if (self.exclude is None) != (self.exclude_by is None):
             raise ValueError("exclude and exclude_by go together")
+        if (self.guard_labels is None) != (self.guard_by is None):
+            raise ValueError("guard_labels and guard_by go together")
         if self.guard_labels is not None and self.refuse_when_unknown_below is None:
             raise ValueError("guard_labels needs refuse_when_unknown_below")
         return self
 
     def fields_used(self) -> list[str]:
-        names = [c.field for c in self.where] + [self.rank_by, self.target, self.exclude_by,
-                                                 "label" if self.guard_labels is not None else None]
+        names = [c.field for c in self.where] + [self.rank_by, self.target, self.exclude_by, self.guard_by]
         return [n for n in names if n]
 
 
-def _label(item) -> str | None:
-    r = item.fields.get("label")
+def _label(item, field: str) -> str | None:
+    r = item.fields.get(field)
     return r.value if r is not None and r.verdict is Verdict.TRUE else None
 
 
@@ -160,7 +162,7 @@ class Pick(Node):
             # With guard_labels, only items that may carry one count: an unread
             # label might be one of them.
             counted = unknown if params.guard_labels is None else [
-                i for i in unknown if _label(items[i]) in (None, *params.guard_labels)]
+                i for i in unknown if _label(items[i], params.guard_by) in (None, *params.guard_labels)]
             if any(ranks[i] is None or better(ranks[i]) for i in counted):
                 return self._unknown(f"best is {ranks[best]:g}, below {guard:g}, and an unread item "
                                      f"might be better")

@@ -75,6 +75,7 @@
   "node.core.pick.param.exclude_same_above": "視為相同的相似度",
   "node.core.pick.param.exclude_same_by": "已試項目的比對方式",
   "node.core.pick.param.guard_labels": "只有這些標籤的項目會觸發安全閘",
+  "node.core.pick.param.guard_by": "存放每個項目標籤的欄位",
   "node.core.pick.param.items": "項目",
   "node.core.pick.param.min_items": "至少要有幾個項目",
   "node.core.pick.param.monotonic": "清單中預期的順序",
