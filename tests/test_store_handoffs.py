@@ -135,3 +135,25 @@ def test_scenario_paths_refuse_unknown_scenarios(tmp_path):
         with pytest.raises(StoreError, match="no scenario"):
             call()
     assert not (tmp_path / "ws" / "x.json").exists() and not (tmp_path / "ws" / "x").exists()
+
+
+def test_handoff_free_message_with_context(tmp_path):
+    a = _a(tmp_path)
+    hid = a.handoff(None, "", [], context={"view": "graph"}, prompt="p")
+    [h] = a.handoffs(mark_seen=False)
+    assert (h.id, h.incident, h.note, h.marks) == (hid, None, "", [])
+    assert (h.context, h.prompt) == ({"view": "graph"}, "p")
+    old = HandoffQueue(tmp_path / "old" / "h.jsonl")
+    old.path.parent.mkdir()
+    old.path.write_text(json.dumps({"op": "add", "id": 1, "incident": "b1", "note": "n", "marks": [],
+                                    "added": "t"}) + "\n", encoding="utf-8")
+    [h] = old.items()
+    assert (h.incident, h.context, h.prompt) == ("b1", None, None)
+
+
+def test_free_message_refuses_marks(tmp_path):
+    from playlikeme.store.git import StoreError
+    a = _a(tmp_path)
+    with pytest.raises(StoreError, match="^a message without an incident cannot carry marks$"):
+        a.handoff(None, "n", [_mark()])
+    assert not a.ws.queue_file.exists() and not a.ws.samples_dir("toy").exists()

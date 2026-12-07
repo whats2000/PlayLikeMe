@@ -6,12 +6,6 @@
 from dataclasses import dataclass
 from typing import Any
 
-from playlikeme.store.git import StoreError
-
-
-class Pinned(StoreError):
-    pass
-
 
 @dataclass(frozen=True)
 class LiveState:

@@ -9,6 +9,7 @@ import os
 import shutil
 import tarfile
 import tempfile
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -164,18 +165,21 @@ class ScenarioRepo:
         if dest.is_dir():
             return dest
         data = self._g("archive", "--format=tar", commit)
-        tmp = dest.with_name(dest.name + ".tmp")
-        shutil.rmtree(tmp, ignore_errors=True)
+        # A temp dir of its own per call: concurrent exports of one commit never share one,
+        # and `dest` appears only by the rename, complete.
+        tmp = dest.with_name(f"{dest.name}.tmp-{uuid.uuid4().hex}")
         tmp.mkdir(parents=True)
-        with tarfile.open(fileobj=io.BytesIO(data)) as tf:
-            tf.extractall(tmp, filter="data")
-        dest.parent.mkdir(parents=True, exist_ok=True)
         try:
+            with tarfile.open(fileobj=io.BytesIO(data)) as tf:
+                tf.extractall(tmp, filter="data")
             os.replace(tmp, dest)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)  # lost a race to another export
             if not dest.is_dir():
                 raise
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
         return dest
 
     def dirty(self) -> list[str]:

@@ -9,10 +9,9 @@ from fixtures.toy import ToyBackend, toy_doc
 from fixtures.workspace import toy_workspace
 from playlikeme.authoring import Authoring
 from playlikeme.authoring.drafts import Author
-from playlikeme.authoring.live import Pinned
 from playlikeme.clock import FakeClock
 from playlikeme.engine.runner import Mode, Runner
-from playlikeme.store.git import DirtyRepo
+from playlikeme.store.git import DirtyRepo, StoreError
 
 AGENT = Author("agent", "Claude")
 
@@ -95,15 +94,18 @@ def test_second_go_live_supersedes_pending(tmp_path):
     assert a.live_state("toy").live == 3 and toy_yaml(tmp_path) == yaml_with(0.8)
 
 
-def test_pinned_refuses_other_version(tmp_path):
+def test_go_live_while_pinned_moves_pin(tmp_path):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
     ref = propose(a)
     a.pin("toy", 1)
-    with pytest.raises(Pinned, match="unpin v1 first"):
+    try:
         a.go_live("toy", ref)
-    assert len(a.versions("toy")) == 1 and a.draft("toy", ref).state == "pending"
-    a.unpin("toy")
-    assert a.go_live("toy", ref).live == 2
+        refused = None
+    except StoreError as e:
+        refused = str(e)
+    assert refused is None
+    assert a.pinned("toy") == a.live_state("toy").live == 2
+    assert a.live_state("toy").pinned == 2 and a.draft("toy", ref).state == "live"
 
 
 def test_go_live_refuses_hand_edits(tmp_path):
@@ -300,3 +302,15 @@ def test_rejected_draft_cannot_go_live(tmp_path):
     with pytest.raises(StoreError, match="rejected"):
         a.go_live("toy", ref)
     assert len(a.versions("toy")) == 1 and a.draft("toy", ref).state == "rejected"
+
+
+def test_verify_keeps_stored_state(tmp_path):
+    import json
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    a.go_live("toy", d1)
+    a.go_live("toy", d2)
+    assert a.draft("toy", d1).state == "superseded"
+    a.verify("toy", d1)
+    meta = json.loads(a._draft_file("toy", 1).read_text(encoding="utf-8"))
+    assert meta["state"] == "live" and meta["verify"] is not None

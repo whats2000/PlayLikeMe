@@ -167,3 +167,29 @@ def test_posix_path_normalises_and_refuses():
     for bad in ("../x", "/x", "C:/x", ""):
         with pytest.raises(StoreError):
             posix_path(bad)
+
+
+def test_concurrent_export_same_commit(tmp_path):
+    import threading
+    repo = _repo(tmp_path)
+    commit = repo.write_commit({"extra/a.txt": b"a"}, repo.head(), {"Reason": "x"}, "x")  # never exported
+    want = sorted(repo._s("ls-tree", "-r", "--name-only", commit).splitlines())
+    errors, partial = [], []
+    for i in range(20):
+        dest = tmp_path / "race" / str(i)
+
+        def go():
+            try:
+                repo.export(commit, dest)
+            except Exception as e:
+                errors.append(f"{type(e).__name__}: {e}")
+        threads = [threading.Thread(target=go) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        got = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
+        if got != want:
+            partial.append(i)
+    assert errors == [] and partial == []
+    assert not [p for p in (tmp_path / "race").iterdir() if ".tmp" in p.name]

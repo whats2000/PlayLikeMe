@@ -6,6 +6,8 @@
 import json
 import os
 import random
+import re
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -239,14 +241,33 @@ def _changed_refs(before, after) -> list[tuple[str, str]]:
 
 
 def _masked(node):
-    """The scenario dump with every core.match ref's params blanked: what is left is what
-    sample replay cannot vouch for."""
+    """The scenario dump without its core.match refs: dropped from lists (so adding one
+    shifts nothing), params blanked where one is held by name. What is left is what sample
+    replay cannot vouch for."""
+    def is_match(v):
+        return isinstance(v, dict) and v.get("node") == "core.match"
     if isinstance(node, dict):
         return {k: _masked(v) for k, v in node.items()
                 if not (k == "params" and node.get("node") == "core.match")}
     if isinstance(node, list):
-        return [_masked(v) for v in node]
+        return [_masked(v) for v in node if not is_match(v)]
     return node
+
+
+def _removed(before, after) -> list[str]:
+    """Match refs of `before` that `after` lacks, by (list they sit in, template, name):
+    a ref that only moved within its list is not removed."""
+    def key(where, ref, params):
+        return re.sub(r"\[\d+\]$", "", where), params.template, ref.as_
+    left = Counter(key(*m) for m in _matches(after))
+    out = []
+    for m in _matches(before):
+        k = key(*m)
+        if left[k]:
+            left[k] -= 1
+        else:
+            out.append(f"removed {m[0]}")
+    return out
 
 
 def _diff(a, b, where=""):
@@ -282,9 +303,7 @@ def _unchecked(before, after) -> list[str]:
     the scenario file nor a match template (glyph folders included)."""
     def dump(loaded):
         return _masked(loaded.scenario.model_dump(by_alias=True, exclude_defaults=True))
-    out = list(_diff(dump(before), dump(after)))
-    kept = {w for w, _, _ in _matches(after)}
-    out += [f"removed {w}" for w, _, _ in _matches(before) if w not in kept]
+    out = list(_diff(dump(before), dump(after))) + _removed(before, after)
     covered = {Path(os.path.relpath(f, loaded.root)).as_posix()
                for loaded in (before, after) for _, _, p in _matches(loaded)
                for name in [p.template, *p.lookalikes] for f in loaded.templates.files(name)}
