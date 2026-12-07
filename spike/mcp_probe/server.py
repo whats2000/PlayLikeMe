@@ -63,7 +63,8 @@ async def notify(request: Request) -> JSONResponse:
         try:
             await s.send_message(SessionMessage(message=JSONRPCMessage(note)))
             sent += 1
-        except Exception:  # closed session
+        except Exception as e:  # closed session; say why instead of dropping silently
+            print(f"notify: dropping session, push failed: {type(e).__name__}: {e}", flush=True)
             _sessions.remove(s)
     return JSONResponse({"sent_to": sent, "content": content})
 

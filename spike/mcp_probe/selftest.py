@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import socket
 import subprocess
 import sys
 import time
@@ -48,7 +49,16 @@ if __name__ == "__main__":
     p = subprocess.Popen([sys.executable, str(HERE / "server.py"), str(PORT)],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        time.sleep(3)
+        deadline = time.time() + 30
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", PORT), timeout=1).close()
+                break
+            except OSError:
+                if time.time() > deadline or p.poll() is not None:
+                    raise SystemExit("server did not start")
+                time.sleep(0.2)
         asyncio.run(main())
     finally:
         p.terminate()
+        p.wait()
