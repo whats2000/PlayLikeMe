@@ -5,6 +5,7 @@
 import textwrap
 
 import cv2
+import pytest
 import numpy as np
 
 from fixtures.toy_list import (BADGE, BUTTON, CARD, CARD_CELLS, ICON, ICONS, SLOTS, TITLE, VALUE, VIEW, Card,
@@ -202,3 +203,21 @@ def test_guard_counts_only_the_labelled_items():
     cards[0] = item_with(label="top0", bonus=140)
     r = pick_on(cards, rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"])
     assert r.verdict is Verdict.TRUE and r.value.fields["bonus"].value == 150   # unread low0 does not block
+
+
+def test_guard_counts_an_item_whose_label_is_unread():
+    """An item whose label was not read might be a guarded one: it is not
+    decided to be unguarded from a missing reading."""
+    cards = [item_with(label=None, bonus=None), item_with(label="low1", bonus=150)]
+    r = pick_on(cards, rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"])
+    assert r.verdict is Verdict.UNKNOWN
+
+
+def test_guard_labels_need_the_guard_and_name_the_label_field():
+    from pydantic import ValidationError
+    from playlikeme.nodes.registry import resolve
+    params = resolve("core.pick", 1).spec.params
+    with pytest.raises(ValidationError, match="guard_labels needs refuse_when_unknown_below"):
+        params(items="result.l", rank_by="bonus", guard_labels=["top0"])
+    p = params(items="result.l", rank_by="bonus", refuse_when_unknown_below=1, guard_labels=["top0"])
+    assert "label" in p.fields_used()
