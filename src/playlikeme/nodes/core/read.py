@@ -77,7 +77,7 @@ class ReadGlyphs(Node):
             exemplars = {ch: [t for t in (_trim(img) for img in imgs) if t is not None]
                          for ch, imgs in exemplars.items()}
         maps = score_maps(sa.pixels, exemplars, params.metric)
-        glyphs = read(maps, params.threshold)
+        glyphs = read(maps, params.threshold, tight=params.metric == "jaccard")
         if not glyphs:
             return _unknown(reg, "no glyphs")
         if len(glyphs) > params.max_len:
@@ -157,9 +157,11 @@ def _jaccard(area: np.ndarray, tpl: np.ndarray) -> np.ndarray:
     return np.where(union > 0, inter / np.maximum(union, 1e-9), 0.0).astype(np.float32)
 
 
-def read(maps, threshold: float):
+def read(maps, threshold: float, tight: bool = False):
     """Peaks over threshold, non-maximum suppressed by horizontal overlap,
-    left to right: [(char, score, x, y, w, h)]."""
+    left to right: [(char, score, x, y, w, h)]. tight: the exemplars are
+    trimmed to their ink, so boxes of real neighbours overlap by a pixel at
+    most; otherwise they carry a margin and may overlap by half a glyph."""
     candidates = []
     for ch, m, w, h, *_ in maps:
         ys, xs = np.nonzero(m >= threshold)
@@ -168,8 +170,10 @@ def read(maps, threshold: float):
     kept = []
     for score, ch, x, y, w, h in candidates:
         # Glyphs in one line of text do not overlap: anything that does, beyond a
-        # pixel of anti-aliasing, is a weaker false hit inside a stronger glyph.
-        if all(_overlap(x, w, k[2], k[4]) <= 1 for k in kept):
+        # pixel of anti-aliasing (or the margins of untrimmed exemplars), is a
+        # weaker false hit inside a stronger glyph.
+        if all(_overlap(x, w, k[2], k[4]) <= (1 if tight else 0.5 * min(w, k[4]))
+               for k in kept):
             kept.append((ch, score, x, y, w, h))
     kept.sort(key=lambda k: k[2])
     return kept

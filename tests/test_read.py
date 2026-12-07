@@ -161,7 +161,7 @@ def test_glyphs_in_one_line_never_overlap():
     wide[0, 5] = 0.9                                    # the true 6-px glyph at x=5..10
     narrow = np.zeros((1, 20), np.float32)
     narrow[0, 9] = 0.65                                 # a 4-px glyph at x=9..12: 2 px inside it
-    kept = read_peaks([("6", wide, 6, 8), ("+", narrow, 4, 8)], 0.6)
+    kept = read_peaks([("6", wide, 6, 8), ("+", narrow, 4, 8)], 0.6, tight=True)
     assert [k[0] for k in kept] == ["6"]
 
 
@@ -214,3 +214,21 @@ def test_max_uncovered_needs_binary_glyphs():
     with pytest.raises(ValueError):
         resolve("core.read_glyphs", 1).spec.params(glyphs="d", region={"x": 0, "y": 0, "w": 1, "h": 1},
                                                    max_uncovered=2)
+
+
+def test_ccoeff_reads_glyphs_closer_than_their_margins(tmp_path):
+    """ccoeff exemplars keep a background margin, so the boxes of neighbouring
+    glyphs overlap by that margin: only a jaccard reading, whose exemplars are
+    trimmed to their ink, may refuse every overlap past a pixel."""
+    from fixtures.toy import digit_size, draw_digit
+    for ch in "0123456789":
+        write_image(tmp_path / "digits" / f"{ch}.png", digit_exemplar(ch, 2))
+    img = np.full((200, 320, 3), 30, np.uint8)
+    w, _ = digit_size(2)
+    for i, ch in enumerate("8808"):
+        draw_digit(img, ch, 100 + i * (w + 4), 50, 2)     # 4 px apart; margins are 4 px each
+    cls = resolve("core.read_glyphs", 1)
+    ctx = NodeContext(cls.spec, Frame(img, 0, 0), TemplateStore(tmp_path),
+                      DictValues(), {}, rng=random.Random(0))
+    r = cls().run(ctx, cls.spec.params(glyphs="digits", region=REGION))
+    assert (r.verdict, r.value) == (Verdict.TRUE, "8808")
