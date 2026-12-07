@@ -145,7 +145,7 @@ class NodeContext:
                  results: dict[str, Result], backend=None, rng: random.Random | None = None,
                  viewport: tuple[int, int] | None = None, memory: dict | None = None,
                  item=None, run_child=None, previous_frame: Frame | None = None, humanize=None,
-                 timer=None):
+                 timer=None, local_now=None):
         self.spec = spec
         self._frame = frame
         self.templates = templates
@@ -159,6 +159,7 @@ class NodeContext:
         self._run_child = run_child
         self.humanize = humanize                # the scenario's Humanize settings, if any
         self.timer = timer                      # this ref's timer (core.timer), if any
+        self.local_now = local_now              # wall-clock local time of this step, if known
         self.values = values if spec.kind is Kind.ACTION else _ReadOnlyValues(values, spec.id)
 
     @property

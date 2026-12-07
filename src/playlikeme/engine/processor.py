@@ -71,6 +71,10 @@ class EventProcessor:
 
     # -- conditions ---------------------------------------------------------
 
+    def _local_now(self):
+        local = getattr(self.clock, "local_now", None)
+        return local() if local is not None else None
+
     def run_node(self, ref: NodeRef, frame: Frame | None, results: dict[str, Result],
                  backend=None, item=None) -> Result:
         cls = resolve(ref.node, ref.major)
@@ -87,7 +91,8 @@ class EventProcessor:
                           memory=self._memory.setdefault(id(ref), {}),
                           item=item, run_child=run_child, previous_frame=self.previous_frame,
                           humanize=self.loaded.scenario.settings.humanize,
-                          timer=TimerSlot(self.timers, id(ref), self.clock.now_ms()))
+                          timer=TimerSlot(self.timers, id(ref), self.clock.now_ms()),
+                          local_now=self._local_now())
         start = perf_counter()
         try:
             result = cls().run(ctx, self.loaded.params_for(ref))
