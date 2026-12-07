@@ -104,7 +104,9 @@ class Runner:
         self._this_frame: Frame | None = None
         self._swap = None              # a version waiting for a safe point
         self._swapped = False          # applied since the last report
-        self._swap_note: str | None = None  # trace entry owed by a swap made off the step thread
+        # Trace entry owed by a swap applied off the step thread. Only the latest is
+        # kept on purpose: a later swap replaces an earlier one, as in request_swap.
+        self._swap_note: str | None = None
         self._stepping = False
         self._listeners: list[Callable[[StepReport], None]] = []
 
@@ -230,10 +232,15 @@ class Runner:
 
     def _swap_at_arrival(self, state: str) -> None:
         """The safe point inside a step: the screen is identified and nothing is
-        expected, and no event of this step has run yet."""
+        expected, and no event of this step has run yet. Only for a version with
+        the same view: this step's frame was captured for the current one, so a
+        version with another view waits for the next step start, which fits the
+        view before it captures."""
         with self._control:
-            if (self._swap is not None and self._expect is None
-                    and state in self._swap.scenario.states):
+            new = self._swap.scenario if self._swap is not None else None
+            if (new is not None and self._expect is None and state in new.states
+                    and tuple(new.viewport) == tuple(self.scenario.viewport)
+                    and new.scale == self.scenario.scale):
                 self._apply_swap()
 
     def _apply_swap(self, trace: bool = True) -> None:

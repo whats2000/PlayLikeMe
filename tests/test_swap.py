@@ -191,3 +191,36 @@ def test_swap_defers_when_arrival_state_is_not_in_the_new_version(tmp_path):
     assert arrived.fired == ["pick_row_1"]          # the old version still runs here
     nxt = runner.step()                              # arrival at result: in both versions
     assert nxt.state == "result" and nxt.swapped and runner.loaded is new
+
+
+class FittingToy(ToyBackend):
+    """A toy that records each view fix with the number of captures before it."""
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.fits = []
+
+    def fix_view(self, w, h, scale):
+        self.fits.append((self.captures, w, h))
+        return True
+
+
+def test_swap_with_another_view_waits_for_the_next_step_start(tmp_path):
+    def wider(doc):
+        doc["viewport"] = [doc["viewport"][0] + 10, doc["viewport"][1]]
+
+    clock = FakeClock()
+    old = version(tmp_path / "v1", "toy")
+    backend = FittingToy(clock, start="menu")
+    runner = Runner(old, backend, clock, mode=Mode.SAFE, seed=1)
+    assert runner.step().fired == ["start"] and runner.status is RunStatus.EXPECTING
+    new = version(tmp_path / "v2", "toy-v2", edit=wider)
+    runner.request_swap(new)
+    arrived = runner.step()
+    # This frame was captured for the old view: the new version may not act on it.
+    assert arrived.state == "list" and not arrived.swapped and runner.pending_swap
+    assert runner.loaded is old
+    captures = backend.captures
+    after = runner.step()
+    assert after.swapped and runner.loaded is new
+    vw, vh = new.scenario.viewport
+    assert backend.fits[-1] == (captures, vw, vh)  # fitted before this step's capture
