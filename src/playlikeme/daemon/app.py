@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The ASGI app. Routes are mounted here; every request passes LocalOnly."""
-from typing import Any
+from typing import TYPE_CHECKING
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -13,14 +13,18 @@ from starlette.routing import Route
 from playlikeme.authoring.core import Authoring
 from playlikeme.daemon.security import LocalOnly
 
+if TYPE_CHECKING:
+    from playlikeme.daemon.bus import Bus
+    from playlikeme.daemon.host import RunnerHost
+
 
 async def _ping(request):
     return JSONResponse({"ok": True})
 
 
 def create_app(auth: Authoring, token: str, port: int,
-               host_runner: Any = None,  # a RunnerHost (Task 3)
-               bus: Any = None) -> Starlette:  # a Bus (Task 3)
+               host_runner: "RunnerHost | None" = None,
+               bus: "Bus | None" = None) -> Starlette:
     app = Starlette(
         routes=[Route("/api/ping", _ping)],
         middleware=[Middleware(LocalOnly, token=token, port=port)],
