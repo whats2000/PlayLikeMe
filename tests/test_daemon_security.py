@@ -21,7 +21,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 # Later tasks append their routes here.
-GUARDED_PATHS = ["/api/ping", "/api/status", "/frames/incident/b1/3"]
+GUARDED_PATHS = ["/api/ping", "/api/status", "/frames/incident/b1/3", "/ws"]
 
 
 @pytest.fixture
@@ -38,6 +38,9 @@ def client(app):
 
 @pytest.mark.parametrize("path", GUARDED_PATHS)
 def test_foreign_host_origin_token_refused_everywhere(client, path):
+    if path == "/ws":
+        _ws_refused_everywhere(client)
+        return
     r = client.get(path, headers={**AUTH, "Host": f"evil.test:{PORT}"})
     assert r.status_code == 421 and r.json() == {"error": "wrong host"}
     r = client.get(path, headers={**AUTH, "Origin": "http://evil.test"})
@@ -49,6 +52,21 @@ def test_foreign_host_origin_token_refused_everywhere(client, path):
     assert client.get(path, headers=AUTH).status_code == 200
     r = client.get(path, headers={**AUTH, "Origin": f"http://localhost:{PORT}"})
     assert r.status_code == 200
+
+
+def _ws_refused_everywhere(client):
+    """A websocket is refused before accept, by close code 1008, on each check."""
+    host = {"Host": f"127.0.0.1:{PORT}"}
+    for headers in ({**AUTH, "Host": f"evil.test:{PORT}"}, {**AUTH, **host, "Origin": "http://evil.test"},
+                    host, {**host, "Authorization": "Bearer wrong"}):
+        with pytest.raises(WebSocketDisconnect) as e:
+            with client.websocket_connect("/ws", headers=headers):
+                pass
+        assert e.value.code == 1008
+    for url, headers in (("/ws", AUTH), (f"/ws?token={TOKEN}", {}),
+                         ("/ws", {**AUTH, "Origin": f"http://localhost:{PORT}"})):
+        with client.websocket_connect(url, headers={**host, **headers}) as ws:
+            assert ws.receive_json()["type"] == "snapshot"
 
 
 def test_ping_body(client):
@@ -71,7 +89,7 @@ def test_query_token_only_where_allowed(app):
         await ws.send_text("hi")
         await ws.close()
 
-    app.router.routes.append(WebSocketRoute("/ws", ws_ok))
+    app.router.routes.insert(0, WebSocketRoute("/ws", ws_ok))
     app.router.routes.insert(0, Route("/frames/x", _ok))
     c = TestClient(app, base_url=BASE)
     assert c.get("/frames/x?token=" + TOKEN).status_code == 200
@@ -89,7 +107,7 @@ def test_websocket_refused_with_1008(app):
         await ws.send_text("hi")
         await ws.close()
 
-    app.router.routes.append(WebSocketRoute("/ws", ws_ok))
+    app.router.routes.insert(0, WebSocketRoute("/ws", ws_ok))
     c = TestClient(app, base_url=BASE)
     for url, headers in [
         ("/ws", {"Host": f"127.0.0.1:{PORT}"}),
@@ -121,7 +139,7 @@ def _with_page(app):
     app.router.routes.append(Route("/", page))
     app.router.routes.insert(0, Route("/frames/x", frames, methods=["GET", "POST"]))
     app.router.routes.append(Route("/wsx", page))
-    app.router.routes.append(WebSocketRoute("/ws", ws_ok))
+    app.router.routes.insert(0, WebSocketRoute("/ws", ws_ok))
     return TestClient(app, base_url=BASE, follow_redirects=False)
 
 
