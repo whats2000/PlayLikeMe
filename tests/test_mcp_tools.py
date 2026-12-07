@@ -1,0 +1,159 @@
+# PlayLikeMe - MCP server
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The MCP tools: plain functions over the authoring core."""
+import json
+import logging
+
+import anyio
+import cv2
+import numpy as np
+import pytest
+from mcp.server.fastmcp.exceptions import ToolError
+
+from fixtures.toy import BUTTONS, render
+from fixtures.workspace import toy_workspace
+from playlikeme.authoring.core import Authoring
+from playlikeme.authoring.drafts import Author
+from playlikeme.clock import FakeClock
+from playlikeme.imageio import write_image
+from playlikeme.mcp import tools
+from playlikeme.mcp.server import build_mcp
+from playlikeme.store.feedback import add_feedback
+from playlikeme.store.git import StoreBroken
+from playlikeme.store.samples import Mark
+
+from test_authoring_drafts import yaml_with
+
+TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
+         "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff"}
+
+
+@pytest.fixture
+def auth(tmp_path):
+    return Authoring(toy_workspace(tmp_path), FakeClock())
+
+
+def _text(items) -> str:
+    return "\n".join(i["text"] for i in items if i["type"] == "text")
+
+
+def _images(items) -> list[np.ndarray]:
+    return [cv2.imdecode(np.frombuffer(i["png"], np.uint8), cv2.IMREAD_COLOR)
+            for i in items if i["type"] == "image"]
+
+
+def _bundle(auth, name="b1", frames=1, size=None, info=None):
+    d = auth.ws.incidents_dir / name
+    d.mkdir(parents=True)
+    (d / "incident.json").write_text(json.dumps({"scenario_id": "toy", **(info or {})}), encoding="utf-8")
+    shots = []
+    for seq in range(1, frames + 1):
+        img = render("list", row_values=(seq, 73, 40))
+        if size is not None:
+            img = cv2.resize(img, size, interpolation=cv2.INTER_NEAREST)
+        write_image(d / "frames" / f"{seq:06d}.png", img)
+        shots.append(img)
+    return d, shots
+
+
+def test_incident_images_are_capped(auth):
+    d, shots = _bundle(auth, frames=6, size=(3840, 2160),
+                       info={"reason": "the list never showed", "expected": "result"})
+    box = (1000, 500, 200, 100)
+    add_feedback(d, "the go button is here", [Mark("incident/b1/3", box, "should_match", "go")],
+                 "author", "2026-12-08T10:00:00")
+    items = tools.get_incident(auth, "b1")
+    images = _images(items)
+    assert 1 <= len(images) <= 3
+    assert all(max(img.shape[:2]) <= 1280 for img in images)
+    x, y, w, h = box
+    assert np.array_equal(images[0], shots[2][y - 32:y + h + 32, x - 32:x + w + 32])
+    text = _text(items)
+    for seq in range(1, 7):
+        assert f"incident/b1/{seq}" in text
+    assert "the list never showed" in text and "the go button is here" in text
+    assert "[1000, 500, 200, 100] on incident/b1/3" in text
+
+
+def test_incident_without_marks_shows_whole_frames_newest_first(auth):
+    _, shots = _bundle(auth, frames=2, size=(3840, 2160))
+    images = _images(tools.get_incident(auth, "b1"))
+    assert [img.shape[:2] for img in images] == [(720, 1280), (720, 1280)]
+    newest = cv2.resize(shots[1], (1280, 720), interpolation=cv2.INTER_AREA)
+    assert np.array_equal(images[0], newest)
+
+
+def test_get_frame_is_capped_and_cropped(auth):
+    _bundle(auth, frames=1, size=(3840, 2160))
+    [item] = tools.get_frame(auth, "incident/b1/1")
+    assert max(_images([item])[0].shape[:2]) == 1280
+    [crop] = _images(tools.get_frame(auth, "incident/b1/1", [10, 20, 30, 40]))
+    assert crop.shape[:2] == (40, 30)
+    with pytest.raises(ToolError, match="that frame is no longer kept"):
+        tools.get_frame(auth, "incident/b1/9")
+    with pytest.raises(ToolError, match="box must be four whole numbers"):
+        tools.get_frame(auth, "incident/b1/1", [1, 2])
+
+
+def test_get_handoffs_marks_seen_and_shows_prompt(auth):
+    auth.handoff(None, "older note", [], prompt="first prompt")
+    auth.handoff(None, "the note", [], context={"view": "graph", "frame": "run/toy-0001/f1"},
+                 prompt="Look at the graph")
+    text = _text(tools.get_handoffs(auth))
+    assert text.index("Look at the graph") < text.index("the note") < text.index("first prompt")
+    assert "run/toy-0001/f1" in text
+    assert [h.state for h in auth.handoffs(mark_seen=False)] == ["seen", "seen"]
+
+
+def test_get_handoffs_lists_marks_as_boxes(auth):
+    _bundle(auth)
+    go = BUTTONS["list"]["go0"]
+    auth.handoff("b1", "see the button", [Mark("incident/b1/1", (go.x, go.y, go.w, go.h), "should_match", "go")])
+    text = _text(tools.get_handoffs(auth))
+    assert f"[{go.x}, {go.y}, {go.w}, {go.h}] on incident/b1/1" in text and "incident b1" in text
+
+
+def test_propose_change_runs_verify_and_names_agent(auth):
+    text = _text(tools.propose_change(auth, "toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "tune",
+                                      agent_name="claude-code"))
+    assert "draft/1" in text and "verify" in text.lower()
+    d = auth.draft("toy", "draft/1")
+    assert d.author == Author("agent", "claude-code")
+    assert d.verify is not None
+
+
+def test_reply_handoff_and_verify(auth):
+    hid = auth.handoff(None, "hi", [])
+    assert _text(tools.reply_handoff(auth, hid, "done")) == "ok"
+    assert auth.handoffs(mark_seen=False)[0].reply == "done"
+    auth.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "tune", Author("agent", "a"))
+    assert "samples" in _text(tools.verify(auth, "toy", "draft/1"))
+
+
+def test_read_tools_answer_text(auth):
+    assert "toy" in _text(tools.list_scenarios(auth))
+    assert "toy" in _text(tools.get_status(auth))
+    scen = _text(tools.get_scenario(auth, "toy"))
+    assert scen.index("graph") < scen.index("schema_version")
+
+
+def test_errors_are_one_sentence(auth, monkeypatch, caplog):
+    with pytest.raises(ToolError, match="^no incident nope$"):
+        tools.get_incident(auth, "nope")
+    with pytest.raises(ToolError, match="^no step 5 in run toy-0001$"):
+        tools.get_step(auth, "toy-0001", 5)
+
+    def broken():
+        raise StoreBroken("git cat-file exploded at /secret/path")
+    monkeypatch.setattr(auth, "status", broken)
+    with caplog.at_level(logging.ERROR), pytest.raises(ToolError, match="^the scenario store failed$"):
+        tools.get_status(auth)
+    assert "exploded" in caplog.text
+
+
+def test_mcp_has_no_live_tools(auth):
+    names = {t.name for t in anyio.run(build_mcp(auth).list_tools)}
+    assert names == TABLE
+    assert not any(w in n for n in names for w in ("go_live", "pin", "run", "replay", "click", "input"))

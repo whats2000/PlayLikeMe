@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The ASGI app. Routes are mounted here; every request passes LocalOnly."""
+import contextlib
 from typing import TYPE_CHECKING
 
 from starlette.applications import Starlette
@@ -14,6 +15,7 @@ from starlette.routing import Route
 from playlikeme.authoring.core import Authoring
 from playlikeme.daemon import api, frames, ws
 from playlikeme.daemon.security import LocalOnly
+from playlikeme.mcp.server import build_mcp
 
 if TYPE_CHECKING:
     from playlikeme.daemon.bus import Bus
@@ -27,10 +29,21 @@ async def _ping(request):
 def create_app(auth: Authoring, token: str, port: int,
                host_runner: "RunnerHost | None" = None,
                bus: "Bus | None" = None, ws_ping_s: float = 20.0) -> Starlette:
+    mcp = build_mcp(auth)
+    # The SDK's app serves its one route at /mcp; an ASGI endpoint sees the path unchanged.
+    mcp_app = mcp.streamable_http_app()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        async with mcp.session_manager.run():
+            yield
+
     app = Starlette(
-        routes=[Route("/api/ping", _ping), *api.routes(), *frames.routes(), *ws.routes()],
+        routes=[Route("/api/ping", _ping), *api.routes(), *frames.routes(), *ws.routes(),
+                Route("/mcp", mcp_app)],
         middleware=[Middleware(LocalOnly, token=token, port=port)],
         exception_handlers={HTTPException: api.http_error},
+        lifespan=lifespan,
     )
     app.state.auth = auth
     app.state.token = token

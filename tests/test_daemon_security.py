@@ -21,7 +21,12 @@ BASE = f"http://127.0.0.1:{PORT}"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 # Later tasks append their routes here.
-GUARDED_PATHS = ["/api/ping", "/api/status", "/frames/incident/b1/3", "/ws"]
+GUARDED_PATHS = ["/api/ping", "/api/status", "/frames/incident/b1/3", "/ws", "/mcp"]
+# An MCP request the server answers 200: the client's first message.
+MCP_INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "t", "version": "1"}}}
+MCP_ACCEPT = {"Accept": "application/json, text/event-stream"}
 
 
 @pytest.fixture
@@ -33,7 +38,14 @@ def app(tmp_path):
 
 @pytest.fixture
 def client(app):
-    return TestClient(app, base_url=BASE)
+    with TestClient(app, base_url=BASE) as c:  # runs the lifespan: the MCP session manager
+        yield c
+
+
+def _allowed(client, path, headers):
+    if path == "/mcp":
+        return client.post(path, headers={**headers, **MCP_ACCEPT}, json=MCP_INIT)
+    return client.get(path, headers=headers)
 
 
 @pytest.mark.parametrize("path", GUARDED_PATHS)
@@ -49,8 +61,8 @@ def test_foreign_host_origin_token_refused_everywhere(client, path):
     assert r.status_code == 401 and r.json() == {"error": "token required"}
     r = client.get(path, headers={"Authorization": "Bearer wrong"})
     assert r.status_code == 401
-    assert client.get(path, headers=AUTH).status_code == 200
-    r = client.get(path, headers={**AUTH, "Origin": f"http://localhost:{PORT}"})
+    assert _allowed(client, path, AUTH).status_code == 200
+    r = _allowed(client, path, {**AUTH, "Origin": f"http://localhost:{PORT}"})
     assert r.status_code == 200
 
 
