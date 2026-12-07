@@ -1,0 +1,269 @@
+# UI data contract
+
+`GET /api/ui/run?scenario=<id>&run=<run|latest>` answers one JSON document
+with everything one panel screen needs: the scenario's structure, one run's
+steps, the version state and the names of the scenario's memory. The panel
+ports against this contract, not against data baked into a demo page.
+
+- `scenario` is required. An unknown scenario is 404.
+- `run` is a run id of that scenario, or `latest` (the default). A run of
+  another scenario, or one that does not exist, is 404. With `latest` and no
+  runs yet, `run` is `null`.
+- Errors are `{"error": "<one sentence>"}`, as everywhere in the API.
+- The request needs the token, like every `/api` route (the panel page's
+  cookie does).
+
+Every field below is always present. Where the engine does not record a
+value, the field is `null`, and the field is listed under [Gaps](#gaps).
+Nothing is filled in by guessing.
+
+## Times
+
+`t_ms`, `start_ms` and `end_ms` are the engine's clock, in milliseconds. It
+is monotonic and its zero is arbitrary: show differences, never clock times.
+A replay keeps time with a fake clock that advances one frame interval per
+frame, so a replay's times are **synthetic**: they say in what order things
+happened, not how long they took. `run.clock` says which kind a run has.
+
+## Fields
+
+The field column is the path in the document. `[]` is a list; a path under it
+describes each element. `{}` is a map whose keys are data (state names, event
+ids, memory keys); its values are described in the row. A test reads this
+table and checks it against the served document both ways, so a field added
+to one and not the other fails the build.
+
+| field | type | source |
+|---|---|---|
+| `scenario` | object | the version the run last ran (`auth.scenario` at `v<n>`), else the live version |
+| `scenario.id` | string | the scenario's id |
+| `scenario.name` | string | the scenario file's `name` |
+| `scenario.ref` | string | `v<n>` of the version described, or `live` when the run's version is unknown |
+| `scenario.version` | int or null | the version number described; null when the run's version is not a known version |
+| `scenario.viewport[]` | [int, int] | the recorded view size, device pixels |
+| `scenario.states[]` | list | the states, in file order |
+| `scenario.states[].id` | string | the state's key |
+| `scenario.states[].title` | null | **gap**: the file has no display name for a state |
+| `scenario.states[].sketch` | null | **gap**: the file has no picture of a state |
+| `scenario.states[].identify[]` | list of nodes | the nodes that identify the state (all must hold) |
+| `scenario.states[].identify[].node` | string | node type, e.g. `core.match` |
+| `scenario.states[].identify[].params{}` | map | the node's parameters, as written |
+| `scenario.states[].identify[].template` | string or null | `params.template` when it is a string, else null |
+| `scenario.states[].identify[].as` | string or null | the name the node's result is kept under |
+| `scenario.states[].identify[].irreversible` | bool | the node is marked irreversible |
+| `scenario.states[].perceive[]` | list of nodes | nodes read once per step in this state |
+| `scenario.states[].perceive[].node` | string | as above |
+| `scenario.states[].perceive[].params{}` | map | as above |
+| `scenario.states[].perceive[].template` | string or null | as above |
+| `scenario.states[].perceive[].as` | string or null | as above |
+| `scenario.states[].perceive[].irreversible` | bool | as above |
+| `scenario.states[].events[]` | list of events | the state's events, in priority order (first that holds wins) |
+| `scenario.states[].events[].id` | string | the event's id |
+| `scenario.states[].events[].title` | null | **gap**: the file has no display name for an event |
+| `scenario.states[].events[].type` | string | `screen` or `trigger` |
+| `scenario.states[].events[].operator` | string | `and` or `or` over the conditions |
+| `scenario.states[].events[].enabled` | bool | the event is switched on |
+| `scenario.states[].events[].cooldown_ms` | int | minimum time between two firings |
+| `scenario.states[].events[].conditions[]` | list of nodes | the event's conditions, in order |
+| `scenario.states[].events[].conditions[].node` | string | as for nodes above |
+| `scenario.states[].events[].conditions[].params{}` | map | as above |
+| `scenario.states[].events[].conditions[].template` | string or null | as above |
+| `scenario.states[].events[].conditions[].as` | string or null | as above |
+| `scenario.states[].events[].conditions[].irreversible` | bool | as above |
+| `scenario.states[].events[].actions[]` | list of nodes | the event's actions, in order |
+| `scenario.states[].events[].actions[].node` | string | as above |
+| `scenario.states[].events[].actions[].params{}` | map | as above |
+| `scenario.states[].events[].actions[].template` | string or null | as above |
+| `scenario.states[].events[].actions[].as` | string or null | as above |
+| `scenario.states[].events[].actions[].irreversible` | bool | as above |
+| `scenario.states[].events[].expect` | object or null | the state the event leads to; null when it stays |
+| `scenario.states[].events[].expect.state` | string | the target state |
+| `scenario.states[].events[].expect.timeout_ms` | int | how long the target may take to appear |
+| `scenario.states[].events[].expect.on_timeout` | string | `pause` or `continue` |
+| `scenario.global_events[]` | list of events | events checked before every state's own; same shape as a state's events |
+| `scenario.global_events[].id` | string | as above |
+| `scenario.global_events[].title` | null | **gap**, as above |
+| `scenario.global_events[].type` | string | as above |
+| `scenario.global_events[].operator` | string | as above |
+| `scenario.global_events[].enabled` | bool | as above |
+| `scenario.global_events[].cooldown_ms` | int | as above |
+| `scenario.global_events[].conditions[]` | list of nodes | as above |
+| `scenario.global_events[].conditions[].node` | string | as above |
+| `scenario.global_events[].conditions[].params{}` | map | as above |
+| `scenario.global_events[].conditions[].template` | string or null | as above |
+| `scenario.global_events[].conditions[].as` | string or null | as above |
+| `scenario.global_events[].conditions[].irreversible` | bool | as above |
+| `scenario.global_events[].actions[]` | list of nodes | as above |
+| `scenario.global_events[].actions[].node` | string | as above |
+| `scenario.global_events[].actions[].params{}` | map | as above |
+| `scenario.global_events[].actions[].template` | string or null | as above |
+| `scenario.global_events[].actions[].as` | string or null | as above |
+| `scenario.global_events[].actions[].irreversible` | bool | as above |
+| `scenario.global_events[].expect` | object or null | as above |
+| `scenario.global_events[].expect.state` | string | as above |
+| `scenario.global_events[].expect.timeout_ms` | int | as above |
+| `scenario.global_events[].expect.on_timeout` | string | as above |
+| `scenario.on_unknown[]` | list of events | recovery events tried on a screen no state matches; same shape |
+| `scenario.on_unknown[].id` | string | as above |
+| `scenario.on_unknown[].title` | null | **gap**, as above |
+| `scenario.on_unknown[].type` | string | as above |
+| `scenario.on_unknown[].operator` | string | as above |
+| `scenario.on_unknown[].enabled` | bool | as above |
+| `scenario.on_unknown[].cooldown_ms` | int | as above |
+| `scenario.on_unknown[].conditions[]` | list of nodes | as above |
+| `scenario.on_unknown[].conditions[].node` | string | as above |
+| `scenario.on_unknown[].conditions[].params{}` | map | as above |
+| `scenario.on_unknown[].conditions[].template` | string or null | as above |
+| `scenario.on_unknown[].conditions[].as` | string or null | as above |
+| `scenario.on_unknown[].conditions[].irreversible` | bool | as above |
+| `scenario.on_unknown[].actions[]` | list of nodes | as above |
+| `scenario.on_unknown[].actions[].node` | string | as above |
+| `scenario.on_unknown[].actions[].params{}` | map | as above |
+| `scenario.on_unknown[].actions[].template` | string or null | as above |
+| `scenario.on_unknown[].actions[].as` | string or null | as above |
+| `scenario.on_unknown[].actions[].irreversible` | bool | as above |
+| `scenario.on_unknown[].expect` | object or null | as above |
+| `scenario.on_unknown[].expect.state` | string | as above |
+| `scenario.on_unknown[].expect.timeout_ms` | int | as above |
+| `scenario.on_unknown[].expect.on_timeout` | string | as above |
+| `scenario.edges[]` | list | one per state event with an `expect` (`ScenarioView.edges`) |
+| `scenario.edges[].from` | string | the state the event belongs to |
+| `scenario.edges[].event` | string | the event's id |
+| `scenario.edges[].to` | string | the expected state |
+| `scenario.counters[]` | list | declared counters |
+| `scenario.counters[].name` | string | the counter's name |
+| `scenario.counters[].default` | number | its starting value |
+| `scenario.flags[]` | list | declared flags |
+| `scenario.flags[].name` | string | the flag's name |
+| `scenario.flags[].default` | bool | its starting value |
+| `scenario.collections[]` | list | declared collections |
+| `scenario.collections[].name` | string | the collection's name |
+| `run` | object or null | the run named, or the latest; null when the scenario has no runs |
+| `run.id` | string | the run id, `<scenario>-<number>` |
+| `run.scenario` | string | the scenario id |
+| `run.kind` | string or null | `replay` or `live` while this daemon hosts the run; null for a run from an earlier daemon (**gap**: the log does not record it) |
+| `run.mode` | string or null | `observe`, `safe` or `live` while hosted; null otherwise (**gap**, as `kind`) |
+| `run.clock` | string or null | `synthetic` for a replay, `engine` for a live run, null when `kind` is null. See [Times](#times) |
+| `run.wall_start` | null | **gap**: the run log records no wall-clock time |
+| `run.start_ms` | int or null | the first step's `t_ms`; null when the run has no steps yet |
+| `run.end_ms` | int or null | the last step's `t_ms`; null when the run has no steps yet |
+| `run.duration_ms` | int | `end_ms - start_ms`, 0 without steps |
+| `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise the last step's status; null without steps |
+| `run.reason` | string or null | why the run stopped, paused or failed, while hosted; null otherwise (**gap**: the log does not record a stop reason) |
+| `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs the same `seq` again while it waits |
+| `run.steps[].seq` | int | the step number |
+| `run.steps[].t_ms` | int | engine time of the step, see [Times](#times) |
+| `run.steps[].state` | string or null | the identified state; null when no state matched |
+| `run.steps[].fired[]` | list of strings | ids of the events that acted on this step. An observe run acts on nothing, so this is empty there; what would have fired is in `rules` |
+| `run.steps[].refused[]` | list of [string, string] | `[event id, reason]` for events whose actions were refused (safe mode) |
+| `run.steps[].status` | string | `running`, `expecting`, `paused`, `yielded`, `held` or `stopped` |
+| `run.steps[].pause` | object or null | why the run paused on this step |
+| `run.steps[].pause.kind` | string | the incident kind, e.g. `unknown_state` |
+| `run.steps[].pause.reason` | string | one sentence |
+| `run.steps[].frame` | string or null | frame ref `run/<run>/<frame id>` for `/frames`; only steps that fired, refused, paused or changed state keep a frame, the rest are null |
+| `run.steps[].version` | int or null | the scenario version the step ran; null when it is not a known version |
+| `run.steps[].rules[]` | list | the engine's decision record: every event it considered on this step |
+| `run.steps[].rules[].event_id` | string | the event |
+| `run.steps[].rules[].kind` | string | `screen` or `trigger` |
+| `run.steps[].rules[].outcome` | string | `fired`, `blocked`, `not_reached`, `cooling`, `disabled` or `error` (`fired` also in observe mode, where nothing acts) |
+| `run.steps[].rules[].blocker` | int or null | index of the condition that stopped the event |
+| `run.steps[].rules[].conditions[]` | list | each condition the engine checked, in order |
+| `run.steps[].rules[].conditions[].index` | int | its index in the event |
+| `run.steps[].rules[].conditions[].node` | string | node type |
+| `run.steps[].rules[].conditions[].as` | string or null | the result name |
+| `run.steps[].rules[].conditions[].check` | string | `true`, `false`, `unknown` or `not_reached` |
+| `run.steps[].rules[].conditions[].value` | string or null | the result's value, as text cut to 80 characters |
+| `run.steps[].rules[].conditions[].score` | number or null | the first evidence's score |
+| `run.steps[].rules[].conditions[].bar` | number or null | the score it had to reach |
+| `run.steps[].rules[].conditions[].region[]` | [x, y, w, h] or null | where the first evidence was found, in frame pixels |
+| `run.steps[].memory{}` | number | counters, flags and collection sizes after the step, keyed as in `memory_names[].key`; flags are 0 or 1 |
+| `run.steps[].reads` | null | **gap**: per-row and per-item reads are not logged; only a condition's cut `value` is |
+| `run.steps[].identify` | null | **gap**: identify scores per state (how close each state came) are not logged |
+| `run.dwell_ms{}` | int | time spent in each state: every scenario state (0 if never reached), plus any other state the steps name. Time on step *i* counts from its `t_ms` to the next step's |
+| `run.unknown_ms` | int | time on steps whose state is null. `sum(dwell_ms) + unknown_ms == duration_ms` |
+| `run.incidents[]` | list | incident bundles this run wrote that are still kept |
+| `run.incidents[].id` | string | the bundle id, for `GET /api/incidents/{id}` |
+| `run.incidents[].seq` | int | the step it paused on |
+| `run.incidents[].kind` | string | the incident kind |
+| `run.incidents[].reason` | string | one sentence |
+| `run.incidents[].mode` | string or null | the run mode when it happened |
+| `run.incidents[].recovered` | bool | a later step of this run ran again (`running` or `expecting`) |
+| `runs[]` | list of strings | every run id of this scenario, oldest first |
+| `versions` | object | `auth.live_state` and `auth.pending` |
+| `versions.live` | int | the version running, else the latest |
+| `versions.going_live` | int or null | a version waiting for the runner's next safe point |
+| `versions.pinned` | int or null | the version pinned, if any |
+| `versions.pending` | int | drafts of this scenario waiting for the author |
+| `versions.history[]` | list | `auth.versions`, oldest first |
+| `versions.history[].n` | int | version number |
+| `versions.history[].author` | object | who made it |
+| `versions.history[].author.kind` | string | `author` or `agent` |
+| `versions.history[].author.name` | string | their name |
+| `versions.history[].reason` | string | why it was made |
+| `versions.history[].draft` | int or null | the draft it came from |
+| `versions.history[].at` | string or null | when, ISO 8601 |
+| `memory_names[]` | list | one per memory value, in the order counters, flags, collections |
+| `memory_names[].key` | string | the key in `run.steps[].memory`: the counter's name, `flag.<name>` or `collection.<name>.count` |
+| `memory_names[].name` | string | the declared name |
+| `memory_names[].kind` | string | `counter`, `flag` or `collection` |
+| `memory_names[].default` | number | starting value (a flag's is 0 or 1, a collection's is 0) |
+| `memory_names[].display` | null | **gap**: the file has no display name for memory |
+
+## What the approved demo reads, and where it comes from
+
+The approved panel demo reads the following. Each item is served by this
+document, served by another route, or a gap.
+
+| the demo reads | source |
+|---|---|
+| state list, order, which state is current | `scenario.states[]`, `run.steps[].state` |
+| a display name per state and per event | gap: `title` is null; show the id |
+| a small sketch per state | gap: `sketch` is null; the real frame is at `run.steps[].frame` |
+| identify detectors per state, negated ones | `scenario.states[].identify[]` (a negation is a node's own parameter) |
+| events per state in priority order, trigger vs screen, conditions, actions, target | `scenario.states[].events[]` |
+| events that apply on every screen, and recovery on unknown screens | `scenario.global_events[]`, `scenario.on_unknown[]` |
+| edges between states, and counts per edge | `scenario.edges[]`; counts are counted from `run.steps[].rules[]` (outcome `fired`) or `fired[]` |
+| a label per condition (requirement and what was seen) | node type and `params{}`; seen value from `rules[].conditions[].value` and `check` |
+| which condition blocked each event on a step | `run.steps[].rules[].blocker` and `conditions[].check` |
+| detector scores and thresholds, boxes on the frame | `rules[].conditions[].score`, `bar`, `region[]` |
+| per-row reads on a list screen | gap: `run.steps[].reads` is null |
+| how close each state came on an unknown screen | gap: `run.steps[].identify` is null |
+| step number, time, timeline | `run.steps[].seq`, `t_ms`, `run.start_ms`, `run.end_ms` |
+| clock time of day for a step | gap: `run.wall_start` is null; replay times are synthetic |
+| spans where the run waited for the user | steps with `status` `yielded` or `held` |
+| fired and refused events per step | `run.steps[].fired[]`, `refused[]` |
+| waiting for an expected state | `run.steps[].status` `expecting` |
+| memory values after each step, and their names | `run.steps[].memory{}`, `memory_names[]` |
+| dwell per state and share of the run | `run.dwell_ms{}`, `run.unknown_ms`, `run.duration_ms` |
+| run status, stop reason | `run.status`, `run.reason` (null for an unhosted run) |
+| unknown-screen marks on the timeline, stuck count, recovered or not | `run.incidents[]` and steps with `state` null |
+| the frame the bot saw on a step | `run.steps[].frame` through `GET /frames/<ref>` (null on uneventful steps) |
+| incident detail: frames, evidence, trace, feedback | `GET /api/incidents/{id}` |
+| live version, going live, pinned, pending count | `versions` |
+| version history | `versions.history[]` |
+| per-version change lines and before/after pictures | gap here: a draft's verify result (`GET /api/scenarios/{id}/drafts`) holds the replay comparison |
+| items waiting for review | `GET /api/pending` |
+| samples marked on a template | `GET /api/scenarios/{id}/samples/{template}` |
+| other runs to pick from | `runs[]`, then `?run=<id>` |
+| live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending` |
+
+## Gaps
+
+These fields are `null` because the engine does not record the value. Plan 5
+treats each as a deviation from the demo, not as data to fake.
+
+- `scenario.states[].title`, `scenario.*events[].title`, `memory_names[].display`:
+  the scenario file has no display names.
+- `scenario.states[].sketch`: the scenario file has no picture of a state.
+- `run.wall_start`: the run log records engine time only.
+- `run.kind`, `run.mode`, `run.clock`: known only while this daemon hosts the
+  run; the log does not record them.
+- `run.reason`: known only while hosted; the log does not record a stop reason.
+- `run.steps[].reads`: per-row and per-item reads are not logged.
+- `run.steps[].identify`: identify scores per state are not logged.
+- `run.steps[].frame`: kept only on steps that fired, refused, paused or
+  changed state, and pruned with the run's frame store.
+- `run.incidents[]`: a bundle records no run id. It is matched to the run on
+  its step, kind and pause time (within 10 s after); bundles pruned by
+  `incidents_keep` are gone. Two replays of the same frames write identical
+  bundles at identical synthetic times, so either run may list both.

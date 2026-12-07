@@ -238,7 +238,7 @@ def test_no_commit_ids_in_api(api):
     paths = ["/api/status", "/api/scenarios/toy?ref=live", "/api/scenarios/toy?ref=v1",
              "/api/scenarios/toy?ref=draft/2", "/api/scenarios/toy/versions", "/api/scenarios/toy/drafts",
              f"/api/runs/{rid}/steps/0", "/api/incidents/b1", "/api/scenarios/toy/samples/go",
-             "/api/pending", "/api/handoffs"]
+             "/api/pending", "/api/handoffs", "/api/ui/run?scenario=toy"]
     for path in paths:
         r = api.get(path)
         assert r.status_code == 200, (path, r.text)

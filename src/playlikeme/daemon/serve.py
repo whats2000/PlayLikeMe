@@ -219,9 +219,10 @@ def _log_to(workspace: Path) -> Callable[[], None]:
 
 
 def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None] = print,
-        started: Callable[[object], None] | None = None) -> int:
+        started: Callable[[object], None] | None = None, ui_dir: Path | None = None) -> int:
     """Serve until Ctrl+C or ``server.should_exit``. `started` receives the uvicorn
-    server once it exists. Returns the exit status."""
+    server once it exists. `ui_dir` (a dev option) is served at / in place of the
+    placeholder page. Returns the exit status."""
     import uvicorn
     from playlikeme.authoring.core import Authoring
     from playlikeme.clock import SystemClock
@@ -232,6 +233,9 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
     workspace = Path(workspace)
     if shutil.which("git") is None:
         out(NO_GIT)
+        return 1
+    if ui_dir is not None and not Path(ui_dir).is_dir():
+        out(f"no folder {ui_dir}")
         return 1
     workspace.mkdir(parents=True, exist_ok=True)
     try:
@@ -251,7 +255,7 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
         auth = Authoring(workspace, SystemClock())
         bus = Bus()
         host = RunnerHost(auth, bus, SystemClock, backend_factory)
-        app = create_app(auth, held.token, port, host, bus)  # fresh per start: its lifespan runs once
+        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir)  # fresh per start: its lifespan runs once
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", log_config=None))
         out(f"PlayLikeMe at http://127.0.0.1:{port}/?token={held.token}")
         out(f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {held.path})")

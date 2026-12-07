@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from playlikeme.authoring.drafts import Author
+from playlikeme.daemon import uidata
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.wire import to_json
 from playlikeme.store.samples import Mark
@@ -228,6 +229,21 @@ async def samples(request):
     return to_json(await run_in_threadpool(_auth(request).samples, sid, template))
 
 
+async def ui_run(request):
+    """One run in the shape the panel needs: docs/ui-data-contract.md."""
+    sid = request.query_params.get("scenario")
+    if not sid:
+        raise ApiError(400, "missing scenario")
+    sid = await _scenario(request, sid)
+    host = request.app.state.host_runner
+    hosted = await run_in_threadpool(host.runs) if host is not None else []
+    try:
+        return await run_in_threadpool(uidata.ui_run, _auth(request), sid,
+                                       request.query_params.get("run", "latest"), hosted)
+    except uidata.NoSuchRun as e:
+        raise ApiError(404, _one_line(e)) from None
+
+
 async def pending(request):
     return to_json(await run_in_threadpool(_auth(request).pending))
 
@@ -348,6 +364,7 @@ def routes() -> list[Route]:
         _route("/api/scenarios/{id}/samples/{template:path}", samples),
         _route("/api/runs/{run}/steps/{seq:int}", step),
         _route("/api/incidents/{id}", incident),
+        _route("/api/ui/run", ui_run),
         _route("/api/pending", pending),
         _route("/api/handoffs", handoffs),
         _route("/api/handoffs", handoff, post),

@@ -60,6 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=47615)
     serve.add_argument("--chrome-port", type=int, default=DEFAULT_PORT,
                        help="the debug Chrome that runs attach to")
+    serve.add_argument("--ui-dir", type=Path, default=None,
+                       help="dev: serve this folder at / instead of the placeholder page")
     return parser
 
 
@@ -272,4 +274,4 @@ def _serve(args) -> int:
     from playlikeme.backends.cdp import chrome
     from playlikeme.daemon import serve
     workspace = args.workspace or chrome.user_data_dir() / "PlayLikeMe"
-    return serve.run(workspace, args.port, args.chrome_port)
+    return serve.run(workspace, args.port, args.chrome_port, ui_dir=args.ui_dir)
