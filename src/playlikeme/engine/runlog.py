@@ -14,14 +14,22 @@ class RunLog:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        glue = False
+        if self.path.is_file() and self.path.stat().st_size:
+            with self.path.open("rb") as f:
+                f.seek(-1, 2)
+                glue = f.read(1) != b"\n"
         self._f = self.path.open("a", encoding="utf-8")
+        if glue:  # a crash left a partial line: keep it apart from the next record
+            self._f.write("\n")
+            self._f.flush()
 
     def append(self, report, t_ms: int, frame_id: str | None) -> None:
         pause = None
         if report.pause is not None:
             try:
                 reason = report.pause.text("en")
-            except Exception:
+            except (KeyError, IndexError, ValueError):
                 reason = report.pause.key
             pause = {"kind": str(report.pause.kind), "reason": reason}
         line = {
@@ -45,9 +53,9 @@ class RunLog:
     def read(path: Path) -> Iterator[dict]:
         with Path(path).open(encoding="utf-8") as f:
             for text in f:
-                if not text.endswith("\n"):
-                    return  # a trailing partial line from a crash
                 try:
-                    yield json.loads(text)
+                    rec = json.loads(text)
                 except json.JSONDecodeError:
-                    return
+                    continue  # a partial line left by a crash
+                if isinstance(rec, dict):
+                    yield rec

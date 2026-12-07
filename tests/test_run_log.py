@@ -26,7 +26,7 @@ def test_every_step_is_one_line(tmp_path):
     lines, _, _ = make(tmp_path, 20)
     assert len(lines) == 20
     seqs = [ln["seq"] for ln in lines]
-    assert seqs == sorted(seqs)
+    assert all(a < b for a, b in zip(seqs, seqs[1:]))
     assert {"t_ms", "seq", "state", "fired", "refused", "status", "pause", "frame",
             "decisions"} <= set(lines[0])
 
@@ -61,3 +61,25 @@ def test_log_survives_reopen(tmp_path):
     assert [g["seq"] for g in got] == [3, 4]
     assert got[0]["refused"] == [["b", "why"]] and got[0]["t_ms"] == 120
     assert got[1]["frame"] == "abc" and got[1]["pause"] is None
+
+
+def test_reopen_after_partial_line_keeps_later_lines(tmp_path):
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "y.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, "a"), 10, None)
+    log.close()
+    with p.open("a") as f:
+        f.write('{"seq": 2, "par')
+    log = RunLog(p)
+    log.append(StepReport(3, "a"), 30, None)
+    log.append(StepReport(4, "a"), 40, None)
+    log.close()
+    assert [g["seq"] for g in RunLog.read(p)] == [1, 3, 4]
+
+
+def test_state_change_step_carries_a_frame(tmp_path):
+    lines, _, store = make(tmp_path, 3, Mode.OBSERVE)
+    assert not lines[0]["fired"] and lines[0]["frame"]
+    assert store.path(lines[0]["frame"]) is not None
+    assert lines[1]["frame"] is None  # same state, nothing decided

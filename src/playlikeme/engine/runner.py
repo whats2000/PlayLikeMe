@@ -166,7 +166,8 @@ class Runner:
         report = self._step_core()
         if self.run_log is not None:
             self._log(report)
-        self._prev_state = report.state
+        if report.state is not None:
+            self._prev_state = report.state
         return report
 
     def _log(self, report: StepReport) -> None:
@@ -181,7 +182,7 @@ class Runner:
                                error=str(e))
         try:
             self.run_log.append(report, self.clock.now_ms(), frame_id)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             self.trace.add(self.clock.now_ms(), report.seq, self.state, "run_log_failed",
                            error=str(e))
 
