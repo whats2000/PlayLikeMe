@@ -26,6 +26,7 @@ import random
 from dataclasses import dataclass, field
 from time import perf_counter
 
+from playlikeme.engine.decisions import Check, EventRecord, condition_record, not_reached
 from playlikeme.engine.timers import Timers, TimerSlot
 from playlikeme.engine.trace import Trace
 from playlikeme.frame import Frame
@@ -68,6 +69,7 @@ class EventProcessor:
         self.timers = Timers()
         self.timers.start(self._timer_refs(), clock.now_ms())   # as Klick'r: when processing starts
         self.evidence: list = []  # every node's evidence since the runner last cleared it
+        self.decisions: list[EventRecord] = []  # every select's events, cleared like evidence
 
     # -- conditions ---------------------------------------------------------
 
@@ -120,35 +122,50 @@ class EventProcessor:
             results[ref.as_] = self.run_node(ref, frame, results)
         return results
 
-    def evaluate(self, event: Event, frame: Frame, seed: dict[str, Result] | None = None
-                 ) -> tuple[Verdict, dict[str, Result]]:
+    def evaluate(self, event: Event, frame: Frame, seed: dict[str, Result] | None = None,
+                 record: list | None = None) -> tuple[Verdict, dict[str, Result]]:
         """Conditions only. AND: all TRUE, except a perception FALSE that a later
         condition reads (see evaluate_refs). OR: any TRUE. UNKNOWN is never TRUE."""
-        return self.evaluate_refs(event.conditions, frame, event.operator, seed)
+        return self.evaluate_refs(event.conditions, frame, event.operator, seed, record)
 
     def evaluate_refs(self, refs: list[NodeRef], frame: Frame, operator: str = "and",
-                      seed: dict[str, Result] | None = None) -> tuple[Verdict, dict[str, Result]]:
+                      seed: dict[str, Result] | None = None, record: list | None = None
+                      ) -> tuple[Verdict, dict[str, Result]]:
         """A perception node's FALSE ("no item qualifies") ends an AND chain like
         any FALSE, unless a later condition in the same list reads that result
         (result.<as>): then the chain goes on and that condition decides.
-        UNKNOWN always ends the chain."""
+        UNKNOWN always ends the chain.
+
+        With record, one ConditionRecord per ref is appended: those that ran with
+        their verdict, the rest as NOT_REACHED."""
         results: dict[str, Result] = dict(seed or {})
         unknown = False
+        verdict: Verdict | None = None
         for i, ref in enumerate(refs):
             r = self.run_node(ref, frame, results)
             results[ref.as_ or f"_{i}"] = r
+            if record is not None:
+                record.append(condition_record(i, ref.node, ref.as_, r))
             if operator == "and" and r.verdict is not Verdict.TRUE:
                 perception = resolve(ref.node, ref.major).spec.kind is Kind.PERCEPTION
                 if perception and r.verdict is Verdict.FALSE and self._read_later(refs, i):
                     continue
-                return r.verdict, results
+                verdict = r.verdict
+                break
             if operator == "or":
                 if r.verdict is Verdict.TRUE:
-                    return Verdict.TRUE, results
+                    verdict = Verdict.TRUE
+                    break
                 unknown = unknown or r.verdict is Verdict.UNKNOWN
-        if operator == "and":
-            return Verdict.TRUE, results
-        return (Verdict.UNKNOWN if unknown else Verdict.FALSE), results
+        if verdict is None:
+            if operator == "and":
+                verdict = Verdict.TRUE
+            else:
+                verdict = Verdict.UNKNOWN if unknown else Verdict.FALSE
+        if record is not None:
+            for i in range(len(record), len(refs)):
+                record.append(not_reached(i, refs[i].node, refs[i].as_))
+        return verdict, results
 
     def _read_later(self, refs: list[NodeRef], i: int) -> bool:
         """Whether a condition after refs[i] reads its result."""
@@ -172,16 +189,40 @@ class EventProcessor:
         for kind in ("trigger", "screen"):
             if type not in (None, kind):
                 continue
+            done = False   # a screen event fired and ended the list
             for event in events:
-                if event.type != kind or not event.enabled or self.cooling(event):
+                if event.type != kind:
                     continue
-                verdict, results = self.evaluate(event, frame, seed)
+                if done:
+                    self.decisions.append(EventRecord(event.id, kind, "not_reached"))
+                    continue
+                if not event.enabled:
+                    self.decisions.append(EventRecord(event.id, kind, "disabled"))
+                    continue
+                if self.cooling(event):
+                    self.decisions.append(EventRecord(event.id, kind, "cooling"))
+                    continue
+                record: list = []
+                verdict, results = self.evaluate(event, frame, seed, record)
+                self.decisions.append(self._event_record(event, kind, verdict, record))
                 if verdict is not Verdict.TRUE:
                     continue
                 firings.append(Firing(event.id, event, results, self.is_irreversible(event)))
                 if kind == "screen" and not event.keep_detecting:
-                    break
+                    done = True
         return firings
+
+    @staticmethod
+    def _event_record(event: Event, kind: str, verdict: Verdict, record: list) -> EventRecord:
+        """An AND chain is blocked by the last condition that ran; an OR has no
+        single blocker (none of its conditions held)."""
+        if verdict is Verdict.TRUE:
+            return EventRecord(event.id, kind, "fired", None, tuple(record))
+        blocker = None
+        if event.operator == "and":
+            reached = [c.index for c in record if c.check is not Check.NOT_REACHED]
+            blocker = reached[-1] if reached else None
+        return EventRecord(event.id, kind, "blocked", blocker, tuple(record))
 
     def cooling(self, event: Event) -> bool:
         last = self._last_fired.get(event.id)
