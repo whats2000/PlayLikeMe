@@ -282,6 +282,13 @@ class Authoring:
                 queue.mark_seen([h.id for h in items if h.state == "new"])
             return items
 
+    def mark_handoffs_seen(self, ids: list[int]) -> None:
+        """Mark these handoffs seen, if they are still new; others keep their state."""
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            want = set(ids)
+            queue.mark_seen([h.id for h in queue.items() if h.id in want and h.state == "new"])
+
     def reply_handoff(self, id: int, text: str) -> None:
         with self._lock:
             queue = HandoffQueue(self.ws.queue_file)
@@ -526,7 +533,7 @@ class Authoring:
                 self._frames_after(info.get("scenario_id", ""), seqs[-1] if seqs else None, kind, pause_ms),
                 evidence, list(info.get("trace") or []), info.get("scenario_version", ""),
                 self._version_number(info.get("scenario_id", ""), info.get("scenario_version")),
-                dict(info.get("nodes") or {}), read_feedback(d))
+                dict(info.get("nodes") or {}), read_feedback(d), info.get("mode"))
 
     def scenario(self, id: str, ref: str = "live") -> ScenarioView:
         with self._lock:

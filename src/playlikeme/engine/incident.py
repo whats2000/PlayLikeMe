@@ -87,7 +87,7 @@ def write_incident(dir: Path, *, scenario, pause: Pause, mode, state: str | None
         elif region is not None:
             region = region.model_dump() if hasattr(region, "model_dump") else str(region)
         row = {"node": e.node, "region": region,
-               "score": e.score, "note": e.note, "crop": None}
+               "score": e.score, "bar": e.bar, "note": e.note, "crop": None}
         if e.crop is not None and e.crop.size:
             name = f"{i:03d}-{e.node}.png"
             write_image(out / "evidence" / name, e.crop)

@@ -40,6 +40,8 @@ def build_mcp(auth: Authoring) -> FastMCP:
         return _content(await anyio.to_thread.run_sync(partial(fn, auth, *args)))
 
     tool = mcp.tool(structured_output=False)
+    # Arguments are typed loosely (a list, an int or its text) and checked in `tools`, so a
+    # wrong value fails in one sentence rather than a validation dump.
 
     @tool
     async def list_scenarios():
@@ -57,36 +59,37 @@ def build_mcp(auth: Authoring) -> FastMCP:
         return await call(tools.get_scenario, id)
 
     @tool
-    async def get_step(run: str, seq: int):
+    async def get_step(run: str, seq: int | str):
         """One step of a run: each rule in order, its conditions with value and bar, the
         first blocker, the rule that fired, and memory."""
         return await call(tools.get_step, run, seq)
 
     @tool
     async def get_incident(id: str):
-        """Why a run paused: reason, expected state, scores against bars, versions, the
-        author's feedback with marks as boxes, then up to 3 images cropped to the marks."""
+        """Why a run paused: reason, mode, expected state, versions and node versions, scores
+        against bars, the last trace steps, the author's feedback with marks as boxes, then up
+        to 3 images: crops around marks and evidence (at most 1280 px), else whole frames (960 px)."""
         return await call(tools.get_incident, id)
 
     @tool
-    async def get_frame(ref: str, box: list[int] | None = None):
+    async def get_frame(ref: str, box: list | None = None):
         """One frame by ref (run/<run>/<frame> or incident/<id>/<seq>), optionally cropped to
-        box [x, y, w, h], at most 1280 px on its long side."""
+        box [x, y, w, h]. A crop is at most 1280 px on its long side, a whole frame 960 px."""
         return await call(tools.get_frame, ref, box)
 
     @tool
-    async def get_samples(scenario: str, template: str, limit: int = 8):
+    async def get_samples(scenario: str, template: str, limit: int | str = 8):
         """A template's labelled samples with their scores, and up to `limit` crops."""
         return await call(tools.get_samples, scenario, template, limit)
 
     @tool
-    async def get_handoffs():
-        """What the author handed over, newest first: each prompt, note, marks and context.
-        Marks them seen."""
-        return await call(tools.get_handoffs)
+    async def get_handoffs(include_answered: bool = False):
+        """What the author handed over, newest first (at most 20): each prompt, note, marks and
+        context. Only open ones unless include_answered. Marks the ones shown as seen."""
+        return await call(tools.get_handoffs, include_answered)
 
     @tool
-    async def propose_change(scenario: str, patch: dict[str, str | dict[str, str] | None], reason: str,
+    async def propose_change(scenario: str, patch: dict, reason: str,
                              ctx: Context, incident: str | None = None):
         """Propose a draft: patch maps a scenario file path to its new text, {"base64": ...}
         for binary content, or null to delete it. Verify runs right after. The author decides
@@ -99,7 +102,7 @@ def build_mcp(auth: Authoring) -> FastMCP:
         return await call(tools.verify, scenario, draft)
 
     @tool
-    async def reply_handoff(id: int, text: str):
+    async def reply_handoff(id: int | str, text: str):
         """Answer a handoff in words."""
         return await call(tools.reply_handoff, id, text)
 
