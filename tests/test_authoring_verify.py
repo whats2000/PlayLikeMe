@@ -276,3 +276,45 @@ def test_added_condition_can_be_proven(tmp_path):
         r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(edit)}, "r", AGENT))
         assert r.proven is True, (at, r.why_not)
         assert "removed" not in r.why_not
+
+
+def _count_go(d, k=1, before=0):
+    """Wrap the go match in `count_true(checks: k go matches) as n` + `compare result.n >= 1`,
+    with `before` extra plain conditions inserted ahead of it."""
+    import copy
+    for ev in d["states"]["list"]["events"]:
+        m = ev["conditions"][2]
+        chk = {"node": "core.match", "params": copy.deepcopy(m["params"])}
+        ev["conditions"].insert(2, {"node": "core.count_true", "as": "n",
+                                    "params": {"checks": [copy.deepcopy(chk) for _ in range(k)]}})
+        ev["conditions"].insert(3, {"node": "core.compare", "params": {"left": "result.n", "op": ">=", "right": 1}})
+        for _ in range(before):
+            ev["conditions"].insert(0, {"node": "core.compare", "params": {"left": 1, "op": ">=", "right": 0}})
+
+
+def test_added_match_inside_a_counting_node_is_not_proven(tmp_path):
+    a = _setup(tmp_path)
+    a.go_live("toy", a.propose("toy", {"toy.yaml": _doc_yaml(_count_go)}, "r", AGENT))
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(lambda d: _count_go(d, 2))}, "r", AGENT),
+                 since=2)
+    assert not r.proven and "changes verify cannot check:" in r.why_not
+    assert "states.list.events.pick_row_0.conditions[2].params.checks" in r.why_not
+
+
+def test_template_swap_in_place_is_not_a_removal(tmp_path):
+    a = _setup(tmp_path)
+
+    def swap(d):
+        for ev in d["states"]["list"]["events"]:
+            ev["conditions"][2]["params"]["template"] = "close"
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(swap)}, "r", AGENT))
+    assert not r.proven and "removed" not in r.why_not
+    assert "no samples for the templates this draft uses: close" in r.why_not
+
+
+def test_inserting_before_a_counting_node_is_not_a_removal(tmp_path):
+    a = _setup(tmp_path)
+    a.go_live("toy", a.propose("toy", {"toy.yaml": _doc_yaml(_count_go)}, "r", AGENT))
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(lambda d: _count_go(d, before=1))},
+                                  "r", AGENT), since=2)
+    assert "removed" not in r.why_not

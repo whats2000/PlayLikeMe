@@ -237,13 +237,16 @@ class Authoring:
 
     # -- handoffs ---------------------------------------------------------
     def handoff(self, incident: str | None, note: str, marks: list[Mark], context: dict | None = None,
-                prompt: str | None = None) -> int:
-        """Queue a note for the coding agent. `incident=None` is a free message: it names no
-        incident, so it cannot carry marks (a mark is stored under the incident's scenario)."""
+                prompt: str | None = None, scenario: str | None = None) -> int:
+        """Queue a note for the coding agent. `incident=None` is a free message; its marks are
+        stored under `scenario`, which it then needs. With an incident, the incident's scenario
+        is used and `scenario` is ignored."""
         with self._lock:
             if incident is None:
-                if marks:
-                    raise StoreError("a message without an incident cannot carry marks")
+                if marks and scenario is None:
+                    raise StoreError("marks need a scenario when no incident is given")
+                if scenario is not None:
+                    self._check_scenario(scenario)
             else:
                 info = self.ws.incidents_dir / incident / "incident.json"
                 if not info.is_file():
@@ -251,9 +254,9 @@ class Authoring:
                 scenario = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
                 if marks and scenario not in self.ws.scenario_ids():
                     raise StoreError(f"incident {incident} names no scenario of this workspace")
-                checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
-                for m, image in checked:
-                    self._store_mark(scenario, m, image, "author")
+            checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
+            for m, image in checked:
+                self._store_mark(scenario, m, image, "author")
             added = self.clock.local_now().isoformat(timespec="seconds")
             if incident is not None:
                 add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added)
