@@ -104,6 +104,7 @@ class Runner:
         self._this_frame: Frame | None = None
         self._swap = None              # a version waiting for a safe point
         self._swapped = False          # applied since the last report
+        self._swap_note: str | None = None  # trace entry owed by a swap made off the step thread
         self._stepping = False
         self._listeners: list[Callable[[StepReport], None]] = []
 
@@ -147,7 +148,7 @@ class Runner:
             self._swap = loaded
             if (self.status in (RunStatus.PAUSED, RunStatus.HELD, RunStatus.STOPPED)
                     and not self._stepping):
-                self._apply_swap()
+                self._apply_swap(trace=False)  # Trace is written by the stepping thread only
 
     @property
     def pending_swap(self) -> bool:
@@ -156,11 +157,13 @@ class Runner:
 
     def subscribe(self, fn: Callable[[StepReport], None]) -> Callable[[], None]:
         """Call `fn` with every step's report; returns a function that unsubscribes."""
-        self._listeners.append(fn)
+        with self._control:
+            self._listeners.append(fn)
 
         def unsubscribe() -> None:
-            if fn in self._listeners:
-                self._listeners.remove(fn)
+            with self._control:
+                if fn in self._listeners:
+                    self._listeners.remove(fn)
         return unsubscribe
 
     def halted(self) -> bool:
@@ -195,21 +198,26 @@ class Runner:
         self._this_frame = None
         with self._control:
             halted = self.status in (RunStatus.PAUSED, RunStatus.HELD, RunStatus.STOPPED)
+            if self._swap_note is not None:
+                self.trace.add(self.clock.now_ms(), self._seq(), self.state, "swapped",
+                               scenario=self._swap_note)
+                self._swap_note = None
             if self._swap is not None and (self._expect is None or halted):
                 self._apply_swap()
-            swapped, self._swapped = self._swapped, False
             self._stepping = True
         try:
             report = self._step_core()
         finally:
             with self._control:
                 self._stepping = False
-        report.swapped = swapped
+                report_swapped, self._swapped = self._swapped, False
+                listeners = list(self._listeners)
+        report.swapped = report_swapped
         if self.run_log is not None:
             self._log(report)
         if report.state is not None:
             self._prev_state = report.state
-        for fn in list(self._listeners):
+        for fn in listeners:
             try:
                 fn(report)
             except Exception as e:  # a listener must never stop a run
@@ -217,8 +225,19 @@ class Runner:
                                error=f"{type(e).__name__}: {e}")
         return report
 
-    def _apply_swap(self) -> None:
-        """Replace the scenario between steps (the caller holds the control lock).
+    def _seq(self) -> int:
+        return self._last_seq if self._last_seq is not None else -1
+
+    def _swap_at_arrival(self, state: str) -> None:
+        """The safe point inside a step: the screen is identified and nothing is
+        expected, and no event of this step has run yet."""
+        with self._control:
+            if (self._swap is not None and self._expect is None
+                    and state in self._swap.scenario.states):
+                self._apply_swap()
+
+    def _apply_swap(self, trace: bool = True) -> None:
+        """Replace the scenario at a safe point (the caller holds the control lock).
         Counters, collections and flags declared in both versions keep their
         values; cooldowns of events in both versions carry over. Timers and
         node memory are keyed by node and start afresh."""
@@ -243,10 +262,13 @@ class Runner:
                 pass
         processor = EventProcessor(loaded, values, self.clock, old.rng, self.trace)
         processor.previous_frame = old.previous_frame
+        processor.state = old.state
+        # This step's records so far (interrupts, identification) stay with its report.
+        processor.evidence, processor.decisions = old.evidence, old.decisions
         ids = {e.id for e in scenario.global_events} | {e.id for e in scenario.on_unknown}
         for st in scenario.states.values():
             ids |= {e.id for e in st.events}
-        processor._last_fired = {k: v for k, v in old._last_fired.items() if k in ids}
+        processor.keep_cooldowns({k: v for k, v in old.last_fired().items() if k in ids})
         old.timers.stop()
         if self.status is RunStatus.STOPPED:
             processor.timers.stop()
@@ -257,8 +279,11 @@ class Runner:
         if self.state not in scenario.states:
             self.state = None
         self._swapped = True
-        self.trace.add(self.clock.now_ms(), self._last_seq if self._last_seq is not None else -1,
-                       self.state, "swapped", scenario=scenario.id)
+        if trace:
+            self.trace.add(self.clock.now_ms(), self._seq(), self.state, "swapped",
+                           scenario=scenario.id)
+        else:
+            self._swap_note = scenario.id
 
     def _log(self, report: StepReport) -> None:
         frame_id = None
@@ -387,6 +412,9 @@ class Runner:
             else:
                 report.status = self.status
                 return report
+
+        if state is not None:
+            self._swap_at_arrival(state)
 
         if state is None and now < self._hold_until:
             # Input is held (delay_after_ms): nothing could have dismissed this
