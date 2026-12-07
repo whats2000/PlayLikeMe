@@ -1,0 +1,190 @@
+# PlayLikeMe - store
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""One git repo per scenario. Drafts are written with plumbing only, so the
+working tree always equals the live version on main."""
+import io
+import os
+import shutil
+import tarfile
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from playlikeme.scenario.load import load_scenario
+from playlikeme.store.git import Git, StoreError
+
+TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident")
+
+
+@dataclass(frozen=True)
+class Version:
+    n: int
+    commit: str
+    author_kind: str
+    author_name: str
+    reason: str
+    load_version: str | None
+    draft: int | None
+
+
+def _message(subject: str, trailers: dict[str, str]) -> bytes:
+    lines = [subject.replace("\n", " ").strip() or "update", ""]
+    for k, v in trailers.items():
+        lines.append(f"{k}: {' '.join(str(v).split())}")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def _parse_trailers(message: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    _, _, body = message.partition("\n\n")
+    for line in body.splitlines():
+        k, sep, v = line.partition(": ")
+        if sep and k in TRAILER_KEYS:
+            out[k] = v
+    return out
+
+
+class ScenarioRepo:
+    def __init__(self, dir: Path, git: Git):
+        self.dir = Path(dir)
+        self.id = self.dir.name
+        self.git = git
+
+    @classmethod
+    def open(cls, dir: Path, git: Git) -> "ScenarioRepo":
+        repo = cls(dir, git)
+        if not (repo.dir / ".git").exists():
+            repo._import()
+        return repo
+
+    def _g(self, *args: str, **kw) -> bytes:
+        return self.git.run(self.dir, *args, **kw)
+
+    def _s(self, *args: str, **kw) -> str:
+        return self._g(*args, **kw).decode("utf-8").strip()
+
+    def _import(self) -> None:
+        self._g("init", "-b", "main")
+        self._g("config", "core.autocrlf", "false")
+        self._g("config", "commit.gpgsign", "false")
+        trailers = {"Author-Kind": "author", "Reason": "imported"}
+        try:
+            trailers["Load-Version"] = load_scenario(self.dir / self.scenario_file()).version
+        except Exception:
+            pass  # import never validates
+        self._g("add", "-A")
+        tree = self._s("write-tree")
+        commit = self._s("commit-tree", tree, "-F", "-",
+                         input=_message("Import scenario", trailers))
+        self._g("update-ref", "refs/heads/main", commit)
+        self._g("reset", "--hard", "main")
+
+    def scenario_file(self) -> str:
+        found = sorted(p.name for p in self.dir.glob("*.yaml") if p.is_file())
+        if not found:
+            raise StoreError(f"{self.id}: no scenario .yaml file at the top level")
+        if len(found) > 1:
+            raise StoreError(f"{self.id}: more than one scenario file: " + ", ".join(found))
+        return found[0]
+
+    def head(self) -> str:
+        return self._s("rev-parse", "refs/heads/main")
+
+    def versions(self) -> list[Version]:
+        out = []
+        commits = self._s("rev-list", "--first-parent", "--reverse", "refs/heads/main").split()
+        for n, c in enumerate(commits, 1):
+            t = self.trailers(c)
+            draft = t.get("Draft")
+            out.append(Version(n, c, t.get("Author-Kind", ""), t.get("Author-Name", ""),
+                               t.get("Reason", ""), t.get("Load-Version"),
+                               int(draft) if draft and draft.isdigit() else None))
+        return out
+
+    def write_commit(self, files: dict[str, bytes | None], base: str,
+                     trailers: dict[str, str], subject: str) -> str:
+        fd, idx = tempfile.mkstemp(prefix="plm-index-")
+        os.close(fd)
+        os.unlink(idx)  # git creates it
+        env = {"GIT_INDEX_FILE": idx}
+        try:
+            self._g("read-tree", base, env=env)
+            for path, data in files.items():
+                if data is None:
+                    self._g("update-index", "--force-remove", "--", path, env=env)
+                else:
+                    sha = self._s("hash-object", "-w", "--stdin", input=data, env=env)
+                    self._g("update-index", "--add", "--cacheinfo", f"100644,{sha},{path}", env=env)
+            tree = self._s("write-tree", env=env)
+        finally:
+            if os.path.exists(idx):
+                os.unlink(idx)
+        return self._s("commit-tree", tree, "-p", base, "-F", "-",
+                       input=_message(subject, trailers))
+
+    def set_ref(self, name: str, commit: str) -> None:
+        self._g("update-ref", name, commit)
+
+    def refs(self, prefix: str) -> dict[str, str]:
+        out = {}
+        for line in self._s("for-each-ref", "--format=%(refname) %(objectname)", prefix).splitlines():
+            name, _, sha = line.partition(" ")
+            out[name] = sha
+        return out
+
+    def tree(self, commit: str) -> str:
+        return self._s("rev-parse", f"{commit}^{{tree}}")
+
+    def _commit_message(self, commit: str) -> str:
+        raw = self._g("cat-file", "commit", commit).decode("utf-8")
+        return raw.partition("\n\n")[2]
+
+    def trailers(self, commit: str) -> dict[str, str]:
+        return _parse_trailers("\n\n" + self._commit_message(commit))
+
+    def export(self, commit: str, dest: Path) -> Path:
+        dest = Path(dest)
+        if dest.is_dir():
+            return dest
+        data = self._g("archive", "--format=tar", commit)
+        tmp = dest.with_name(dest.name + ".tmp")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        with tarfile.open(fileobj=io.BytesIO(data)) as tf:
+            tf.extractall(tmp, filter="data")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(tmp, dest)
+        except OSError:
+            shutil.rmtree(tmp, ignore_errors=True)  # lost a race to another export
+            if not dest.is_dir():
+                raise
+        return dest
+
+    def dirty(self) -> list[str]:
+        out = self._g("status", "--porcelain", "-z").decode("utf-8")
+        paths = []
+        parts = out.split("\0")
+        i = 0
+        while i < len(parts):
+            e = parts[i]
+            i += 1
+            if len(e) > 3:
+                paths.append(e[3:])
+                if e[0] in "RC":
+                    i += 1  # the source path follows
+        return paths
+
+    def advance_main(self, commit: str) -> None:
+        head = self.head()
+        parents = self._s("rev-list", "--parents", "-n", "1", commit).split()[1:]
+        if parents == [head]:
+            new = commit
+        else:
+            body = self._commit_message(commit)
+            new = self._s("commit-tree", self.tree(commit), "-p", head, "-F", "-",
+                          input=body.encode("utf-8"))
+        self._g("update-ref", "refs/heads/main", new)
+        self._g("reset", "--hard", "main")
