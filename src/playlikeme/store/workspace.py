@@ -7,8 +7,14 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from playlikeme.engine.frames import FrameStore
 from playlikeme.engine.runlog import RunLog
+from playlikeme.imageio import read_image
+
+_RUN_REF = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/(?P<fid>[0-9a-f]{16})")
+_INCIDENT_REF = re.compile(r"incident/(?P<bundle>[A-Za-z0-9][\w.-]*)/(?P<seq>\d{1,9})")
 
 
 @dataclass
@@ -64,6 +70,17 @@ class Workspace:
             return names
         pat = re.compile(re.escape(scenario) + r"-\d{4,}")
         return [n for n in names if pat.fullmatch(n)]
+
+    def frame(self, ref: str) -> np.ndarray | None:
+        """The frame a ref names (`run/<run>/<frame id>` or `incident/<bundle>/<seq>`).
+        A malformed ref is a ValueError; a frame that is gone is None."""
+        if m := _RUN_REF.fullmatch(ref):
+            path = self.runs_dir / m["run"] / "frames" / f"{m['fid']}.png"
+        elif m := _INCIDENT_REF.fullmatch(ref):
+            path = self.incidents_dir / m["bundle"] / "frames" / f"{int(m['seq']):06d}.png"
+        else:
+            raise ValueError(f"not a frame ref: {ref!r}")
+        return read_image(path) if path.is_file() else None
 
     def new_run(self, scenario: str, max_bytes: int = 200_000_000,
                 keep_recent: int = 50) -> Run:

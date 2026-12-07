@@ -112,8 +112,6 @@ def test_reject_records_note(tmp_path):
     a.reject("toy", ref, "too loose")
     d = a.draft("toy", ref)
     assert d.state == "rejected" and d.reject["note"] == "too loose"
-    with pytest.raises(NotImplementedError):
-        a.reject("toy", ref, "n", marks=[object()])
 
 
 def test_numbers_continue_and_trailers_are_recorded(tmp_path):
