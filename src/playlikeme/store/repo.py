@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from playlikeme.scenario.load import load_scenario
@@ -28,6 +29,21 @@ class Version:
     reason: str
     load_version: str | None
     draft: int | None
+    at: str | None = None  # when it was made, ISO 8601 with its UTC offset
+
+
+def _when(header: str) -> str | None:
+    """The committer time of a raw commit header, as ISO 8601."""
+    for line in header.splitlines():
+        if line.startswith("committer "):
+            try:
+                ts, tz = line.rsplit(" ", 2)[1:]
+                sign = -1 if tz[0] == "-" else 1
+                offset = timedelta(hours=int(tz[1:3]), minutes=int(tz[3:5])) * sign
+                return datetime.fromtimestamp(int(ts), timezone(offset)).isoformat()
+            except (ValueError, IndexError):
+                return None
+    return None
 
 
 def _message(subject: str, trailers: dict[str, str]) -> bytes:
@@ -111,11 +127,12 @@ class ScenarioRepo:
         out = []
         commits = self._s("rev-list", "--first-parent", "--reverse", "refs/heads/main").split()
         for n, c in enumerate(commits, 1):
-            t = self.trailers(c)
+            header, _, message = self._g("cat-file", "commit", c).decode("utf-8").partition("\n\n")
+            t = _parse_trailers("\n\n" + message)
             draft = t.get("Draft")
             out.append(Version(n, c, t.get("Author-Kind", ""), t.get("Author-Name", ""),
                                t.get("Reason", ""), t.get("Load-Version"),
-                               int(draft) if draft and draft.isdigit() else None))
+                               int(draft) if draft and draft.isdigit() else None, _when(header)))
         return out
 
     def write_commit(self, files: dict[str, bytes | None], base: str,

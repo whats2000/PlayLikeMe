@@ -166,3 +166,36 @@ def test_free_message_with_marks_needs_a_scenario(tmp_path):
         with pytest.raises(StoreError):
             a.handoff(None, "n", [_mark()], scenario=scenario)
     assert not a.ws.queue_file.exists() and not a.ws.samples_dir("toy").exists()
+
+
+def test_handoff_records_its_scenario(tmp_path):
+    a = _a(tmp_path)
+    a.handoff("b1", "about the incident", [])
+    a.handoff(None, "free, about toy", [], scenario="toy")
+    a.handoff(None, "free, about nothing", [])
+    assert [h.scenario for h in a.handoffs(mark_seen=False)] == [None, "toy", "toy"]
+    old = HandoffQueue(tmp_path / "old" / "h.jsonl")
+    old.path.parent.mkdir()
+    old.path.write_text(json.dumps({"op": "add", "id": 1, "incident": "b1", "note": "n", "marks": [],
+                                    "added": "t"}) + "\n", encoding="utf-8")
+    assert old.items()[0].scenario is None
+
+
+def test_handoff_scenario_must_match_its_incident(tmp_path):
+    from playlikeme.store.git import StoreError
+    a = _a(tmp_path)
+    with pytest.raises(StoreError, match="^incident b1 is about toy, not other$"):
+        a.handoff("b1", "n", [_mark()], scenario="other")
+    assert not a.ws.queue_file.exists() and not a.ws.samples_dir("toy").exists()
+    a.handoff("b1", "n", [], scenario="toy")
+    assert a.handoffs(mark_seen=False)[0].scenario == "toy"
+
+
+def test_handoff_context_is_bounded(tmp_path):
+    from playlikeme.store.git import StoreError
+    a = _a(tmp_path)
+    with pytest.raises(StoreError, match="^the context is over 256 KB$"):
+        a.handoff(None, "n", [], context={"blob": "x" * (256 * 1024)})
+    assert not a.ws.queue_file.exists()
+    a.handoff(None, "n", [], context={"blob": "x" * (200 * 1024)})
+    assert len(a.handoffs(mark_seen=False)) == 1

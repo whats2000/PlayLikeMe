@@ -19,7 +19,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 # Later tasks append their routes here.
-GUARDED_PATHS = ["/api/ping"]
+GUARDED_PATHS = ["/api/ping", "/api/status"]
 
 
 @pytest.fixture
