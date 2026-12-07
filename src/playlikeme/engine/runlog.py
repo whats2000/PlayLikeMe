@@ -24,7 +24,8 @@ class RunLog:
             self._f.write("\n")
             self._f.flush()
 
-    def append(self, report, t_ms: int, frame_id: str | None) -> None:
+    def append(self, report, t_ms: int, frame_id: str | None, values: dict | None = None,
+               version: str | None = None) -> None:
         pause = None
         if report.pause is not None:
             try:
@@ -43,6 +44,8 @@ class RunLog:
             "frame": frame_id,
             "decisions": [to_json(r) for r in report.decisions],
             "swapped": report.swapped,
+            "values": values,
+            "version": version,
         }
         self._f.write(json.dumps(line, ensure_ascii=False) + "\n")
         self._f.flush()

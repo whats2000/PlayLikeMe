@@ -128,3 +128,17 @@ def test_an_unknown_spell_stores_one_frame(tmp_path):
     lines = list(RunLog.read(tmp_path / "run.jsonl"))
     assert [ln["state"] for ln in lines] == [None] * 3
     assert sum(1 for ln in lines if ln["frame"]) == 1
+
+
+def test_run_log_carries_values_and_version(tmp_path):
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "v.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, "a"), 10, None)
+    log.append(StepReport(2, "a"), 20, None, {"n": 2.0}, "abc123")
+    log.close()
+    first, second = list(RunLog.read(p))
+    assert first["values"] is None and first["version"] is None
+    assert second["values"] == {"n": 2.0} and second["version"] == "abc123"
+    lines, _, _ = make(tmp_path / "toy", 5)
+    assert all(isinstance(ln["values"], dict) and ln["version"] for ln in lines)
