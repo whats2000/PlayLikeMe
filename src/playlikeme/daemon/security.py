@@ -6,9 +6,12 @@
 Origin (a page in the user's browser) and a missing or wrong token."""
 import hmac
 import json
+from http.cookies import CookieError, SimpleCookie
 from urllib.parse import parse_qs
 
-_QUERY_TOKEN_PREFIXES = ("/ws", "/frames")
+
+def _query_token_path(path: str) -> bool:
+    return path == "/ws" or path.startswith("/frames/")
 
 
 class LocalOnly:
@@ -17,6 +20,7 @@ class LocalOnly:
         self.token = token
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+        self.cookie_name = f"plm_token_{port}"
 
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
@@ -25,6 +29,9 @@ class LocalOnly:
         refusal = self._refusal(scope)
         if refusal is None:
             await self.app(scope, receive, send)
+            return
+        if refusal == "handoff":
+            await self._handoff(send)
             return
         status, message = refusal
         if scope["type"] == "websocket":
@@ -39,26 +46,56 @@ class LocalOnly:
         await send({"type": "http.response.body", "body": body})
 
     def _refusal(self, scope):
+        raw = scope["headers"]
         headers = {k.decode("latin-1").lower(): v.decode("latin-1")
-                   for k, v in scope["headers"]}
-        if headers.get("host", "").lower() not in self.hosts:
+                   for k, v in raw}
+        hosts = [v for k, v in raw if k.lower() == b"host"]
+        if len(hosts) != 1 or hosts[0].decode("latin-1").lower() not in self.hosts:
             return 421, "wrong host"
         origin = headers.get("origin")
         if origin is not None and origin.lower() not in self.origins:
             return 403, "wrong origin"
-        if not self._token_ok(scope, headers):
+        query = self._query_token(scope)
+        if (scope["type"] == "http" and scope["path"] == "/"
+                and scope["method"] in ("GET", "HEAD") and query is not None):
+            return "handoff" if self._same(query) else (401, "token required")
+        if not self._token_ok(scope, headers, query):
             return 401, "token required"
         return None
 
-    def _token_ok(self, scope, headers) -> bool:
-        given = None
+    def _same(self, given: str) -> bool:
+        return hmac.compare_digest(given.encode(), self.token.encode())
+
+    @staticmethod
+    def _query_token(scope):
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        values = query.get("token")
+        return values[0] if values else None
+
+    def _cookie_token(self, headers):
+        try:
+            jar = SimpleCookie(headers.get("cookie", ""))
+        except CookieError:
+            return None
+        morsel = jar.get(self.cookie_name)
+        return morsel.value if morsel else None
+
+    def _token_ok(self, scope, headers, query) -> bool:
+        candidates = []
         auth = headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
-            given = auth[7:].strip()
-        elif scope["path"].startswith(_QUERY_TOKEN_PREFIXES):
-            query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
-            values = query.get("token")
-            given = values[0] if values else None
-        if given is None:
-            return False
-        return hmac.compare_digest(given.encode(), self.token.encode())
+            candidates.append(auth[7:].strip())
+        candidates.append(self._cookie_token(headers))
+        if (_query_token_path(scope["path"])
+                and scope.get("method", "GET") == "GET"):
+            candidates.append(query)
+        return any(c is not None and self._same(c) for c in candidates)
+
+    async def _handoff(self, send):
+        cookie = (f"{self.cookie_name}={self.token}; HttpOnly; "
+                  "SameSite=Strict; Path=/")
+        await send({"type": "http.response.start", "status": 303,
+                    "headers": [(b"location", b"/"),
+                                (b"set-cookie", cookie.encode()),
+                                (b"content-length", b"0")]})
+        await send({"type": "http.response.body", "body": b""})
