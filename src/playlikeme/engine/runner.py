@@ -86,6 +86,7 @@ class Runner:
         self._hold_until = 0  # no input before this time (an event's delay_after_ms)
         self._recoveries = 0  # on_unknown events run during this unknown spell
         self._samples_saved = 0
+        self._needs_fit = True        # lock the tab to the recorded view first
         self._sample_times: dict[str, int] = {}
         self.activity = activity or NoActivity()
         self._warned_no_activity = False
@@ -114,6 +115,8 @@ class Runner:
         """Continue after a hold or an incident pause; the screen is identified again."""
         with self._control:
             if self.status in (RunStatus.HELD, RunStatus.PAUSED, RunStatus.YIELDED):
+                if self.pause is not None and self.pause.kind is IncidentKind.VIEWPORT_MISMATCH:
+                    self._needs_fit = True       # continuing locks the view again
                 self.status, self.pause, self._expect = RunStatus.RUNNING, None, None
                 self._unknown_since, self._recoveries = None, 0
                 self._last_new_ms = self.clock.now_ms()
@@ -193,6 +196,20 @@ class Runner:
     # -- one step -----------------------------------------------------------
 
     def _step(self, report: StepReport) -> StepReport:
+        if self._needs_fit and hasattr(self.backend, "fix_view"):
+            self._needs_fit = False
+            vw, vh = self.scenario.viewport
+            try:
+                fitted = self.backend.fix_view(vw, vh, self.scenario.scale)
+            except BackendError:
+                fitted = False
+            self.trace.add(self.clock.now_ms(), report.seq, self.state, "fix_view",
+                           size=f"{vw}x{vh}", scale=self.scenario.scale, ok=fitted)
+            if not fitted:
+                # Without a declared scale the lock used today's density, which may
+                # not be the one the scenario was made at, or draw its size at all.
+                key = "pause.viewport_unfit" if self.scenario.scale else "pause.viewport_unfit_no_scale"
+                return self._pause(report, IncidentKind.VIEWPORT_MISMATCH, key, w=vw, h=vh)
         try:
             frame = self.backend.capture()
         except BackendError as e:

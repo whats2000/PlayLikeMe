@@ -117,7 +117,8 @@ class Scenario(_Strict):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]*$")
     name: str
     requires: str | None = None
-    viewport: tuple[PositiveInt, PositiveInt]
+    viewport: tuple[PositiveInt, PositiveInt]          # the recorded view, device pixels
+    scale: float | None = Field(None, gt=0, le=8)      # the pixel density it was recorded at
     templates: str = "templates"
     counters: list[Counter] = []
     collections: list[CollectionDecl] = []

@@ -53,6 +53,7 @@ class CdpBackend:
         self.seq = -1
         self._sleep = sleep
         self.pointer: Point | None = None   # where this backend last put the pointer
+        self.window_note = ""                          # why the window could not show the whole game
 
     # -- connection ---------------------------------------------------------
 
@@ -64,7 +65,13 @@ class CdpBackend:
 
     def detach(self) -> None:
         if self._t is not None:
+            if "Emulation.setDeviceMetricsOverride" in self._session:
+                try:
+                    self._t.call("Emulation.clearDeviceMetricsOverride")   # lift the lock
+                except BackendError:
+                    pass
             self._t.close()
+        self._session.clear()
         self._t, self._ws_url, self._ctx = None, None, None
 
     def _connect(self):
@@ -147,6 +154,61 @@ class CdpBackend:
         self.dpr = dpr
         self.seq += 1
         return Frame(img, self.clock.now_ms(), self.seq)
+
+    # -- the recorded view ------------------------------------------------
+
+    def page_px(self) -> tuple[int, int]:
+        """The page size in device pixels, as frames will be captured."""
+        _, w, h, dpr = self._read_probe()
+        return round(w * dpr), round(h * dpr)
+
+    def fix_view(self, width: int, height: int, scale: float | None = None) -> bool:
+        """Lock the tab to the recorded view: width x height device px drawn at the
+        recorded pixel density (the current one when none was recorded). The
+        lock holds while this backend is connected and is replayed after a
+        reconnect; detach lifts it."""
+        density = scale or self._read_probe()[3]
+        css_w, css_h = round(width / density), round(height / density)
+        if "Emulation.setDeviceMetricsOverride" in self._session:
+            self._session.pop("Emulation.setDeviceMetricsOverride")
+            self._call("Emulation.clearDeviceMetricsOverride")   # measure the real window, unlocked
+        self._show_whole_view(css_w, css_h)
+        self.call("Emulation.setDeviceMetricsOverride", width=css_w, height=css_h,
+                  deviceScaleFactor=density, mobile=False)
+        return self.page_px() == (width, height)
+
+    def _geometry(self) -> tuple[float, float, float, float]:
+        """innerWidth, innerHeight, outerWidth, outerHeight (CSS px / DIP), unlocked."""
+        r = self._call("Runtime.evaluate", expression="[innerWidth, innerHeight, outerWidth, outerHeight]",
+                       returnByValue=True, contextId=self._world())
+        iw, ih, ow, oh = r["result"]["value"]
+        return float(iw), float(ih), float(ow), float(oh)
+
+    def _show_whole_view(self, css_w: int, css_h: int) -> None:
+        """Best effort, before locking: size the window so its page area holds the
+        whole view and the player sees the whole game. The frame (window minus
+        page) is measured each time, and checked again after sizing, because bars
+        can come and go. The window may extend past the screen; failing here
+        never fails the lock."""
+        self.window_note = ""
+        try:
+            got = self._call("Browser.getWindowForTarget")
+            window_id = got["windowId"]
+            if got["bounds"].get("windowState", "normal") != "normal":
+                self._call("Browser.setWindowBounds", windowId=window_id, bounds={"windowState": "normal"})
+                self._sleep(0.5)
+            for _ in range(3):
+                iw, ih, ow, oh = self._geometry()
+                if iw >= css_w and ih >= css_h and iw - css_w < 2 and ih - css_h < 2:
+                    return
+                self._call("Browser.setWindowBounds", windowId=window_id, bounds={
+                    "width": round(css_w + ow - iw), "height": round(css_h + oh - ih)})
+                self._sleep(0.3)
+            iw, ih, _, _ = self._geometry()
+            if iw < css_w or ih < css_h:
+                self.window_note = f"the window shows {iw:g}x{ih:g} of the {css_w}x{css_h} game view"
+        except (BackendError, KeyError, TypeError, ValueError):
+            self.window_note = "the window could not be resized to show the whole game"
 
     def health(self) -> Health:
         try:
