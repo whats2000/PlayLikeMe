@@ -3,9 +3,14 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The WebSocket stream: a snapshot, then every bus item, never a poll."""
+import socket
 import threading
+import time
 
+import anyio
+import httpx
 import pytest
+import uvicorn
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -69,20 +74,20 @@ def test_ws_refused_without_token(rig):
 
 
 def test_ws_disconnect_releases_subscription(rig):
-    assert len(rig.bus._subs) == 0
+    assert rig.bus.subscriber_count() == 0
     with rig.client.websocket_connect(WS, headers=HOST) as ws:
         ws.receive_json()
-        assert len(rig.bus._subs) == 1
+        assert rig.bus.subscriber_count() == 1
     # The server side unwinds just after the client closes; wait on the bus, not the clock.
     deadline_hit = threading.Event()
     timer = threading.Timer(WAIT_S, deadline_hit.set)
     timer.start()
     try:
-        while rig.bus._subs and not deadline_hit.is_set():
+        while rig.bus.subscriber_count() and not deadline_hit.is_set():
             deadline_hit.wait(0.01)
     finally:
         timer.cancel()
-    assert len(rig.bus._subs) == 0
+    assert rig.bus.subscriber_count() == 0
 
 
 def test_ws_pings_when_quiet(tmp_path):
@@ -146,3 +151,130 @@ def test_ws_go_live_at_safe_point_pushes_live_and_pending(tmp_path):
             backend.permits.release()
     finally:
         r.host.shutdown()
+
+
+def test_ws_snapshot_status_survives_a_swapped_step_without_scenario(rig):
+    with rig.client.websocket_connect(WS, headers=HOST) as ws:
+        ws.receive_json()
+        rig.bus.publish({"type": "step", "run": "x", "seq": 1, "swapped": True})
+        assert next_item(ws)["type"] == "step"
+        rig.bus.publish({"type": "pending", "count": 5})
+        assert next_item(ws) == {"type": "pending", "count": 5}
+
+
+def test_ws_real_overflow_sends_a_gap_before_the_next_item(tmp_path, monkeypatch):
+    r = Rig(tmp_path)
+    try:
+        real = r.bus.subscribe
+        monkeypatch.setattr(r.bus, "subscribe", lambda maxsize=256: real(1))
+        entered, release, pending = threading.Event(), threading.Event(), r.auth.pending
+
+        def slow_pending():
+            entered.set()
+            assert release.wait(WAIT_S)
+            return pending()
+
+        monkeypatch.setattr(r.auth, "pending", slow_pending)
+        with r.client.websocket_connect(WS, headers=HOST) as ws:
+            assert entered.wait(WAIT_S)  # subscribed, snapshot not yet sent
+            for seq in range(3):
+                r.bus.publish({"type": "step", "scenario": "toy", "run": "x", "seq": seq,
+                               "swapped": False})
+            release.set()
+            assert ws.receive_json()["type"] == "snapshot"
+            assert ws.receive_json() == {"type": "gap", "dropped": 2}
+            assert ws.receive_json()["seq"] == 2
+    finally:
+        r.host.shutdown()
+
+
+def _scope(app, ping=True):
+    return {"type": "websocket", "path": "/ws", "raw_path": b"/ws",
+            "query_string": f"token={TOKEN}".encode(), "headers": [(b"host", f"127.0.0.1:{PORT}".encode())],
+            "client": ("127.0.0.1", 1), "server": ("127.0.0.1", PORT), "scheme": "ws",
+            "root_path": "", "subprotocols": [], "app": app}
+
+
+def _silent_client(app, on_send=None):
+    """An ASGI websocket client that never sends a disconnect."""
+    async def run():
+        first = [True]
+
+        async def receive():
+            if first[0]:
+                first[0] = False
+                return {"type": "websocket.connect"}
+            await anyio.sleep(3600)
+
+        async def send(msg):
+            if on_send:
+                on_send(msg)
+        await app(_scope(app), receive, send)
+    return run
+
+
+def test_ws_client_vanishing_mid_send_raises_nothing(tmp_path):
+    bus = Bus()
+    app = create_app(Authoring(toy_workspace(tmp_path), FakeClock()), TOKEN, PORT, None, bus, ws_ping_s=0.02)
+    sent = []
+
+    def on_send(msg):
+        sent.append(msg["type"])
+        if len(sent) >= 3:  # accept, snapshot, then the connection resets
+            raise OSError("connection reset")
+
+    async def main():
+        with anyio.fail_after(WAIT_S):
+            await _silent_client(app, on_send)()
+
+    anyio.run(main)  # an escaping exception (group) fails the test here
+    assert bus.subscriber_count() == 0
+
+
+def test_ws_readers_do_not_starve_api_calls(tmp_path):
+    bus = Bus()
+    app = create_app(Authoring(toy_workspace(tmp_path), FakeClock()), TOKEN, PORT, None, bus, ws_ping_s=5.0)
+    n = 45  # past anyio's default pool of 40 threads
+
+    async def main():
+        ready = [anyio.Event() for _ in range(n)]
+        async with anyio.create_task_group() as tg:
+            for ev in ready:
+                tg.start_soon(_silent_client(app, lambda m, ev=ev: ev.set()
+                                             if m["type"] == "websocket.send" else None))
+            with anyio.fail_after(WAIT_S):
+                for ev in ready:
+                    await ev.wait()
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url=BASE) as c:
+                t0 = time.perf_counter()
+                resp = await c.get("/api/status", headers=AUTH)
+                took = time.perf_counter() - t0
+            tg.cancel_scope.cancel()
+        return resp.status_code, took
+
+    code, took = anyio.run(main)
+    assert code == 200 and took < 1.0, took  # it was ~ping_s behind the readers before
+    assert bus.subscriber_count() == 0
+
+
+def test_ws_over_a_real_socket(tmp_path):
+    from websockets.sync.client import connect
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen()
+    port = sock.getsockname()[1]
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    app = create_app(auth, TOKEN, port, None, Bus())
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+    t = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
+    t.start()
+    try:
+        with connect(f"ws://127.0.0.1:{port}/ws?token={TOKEN}", open_timeout=WAIT_S) as ws:
+            import json
+            assert json.loads(ws.recv(timeout=WAIT_S))["type"] == "snapshot"
+    finally:
+        server.should_exit = True
+        t.join(WAIT_S)
+        sock.close()
+    assert not t.is_alive()
