@@ -199,3 +199,13 @@ def test_handoff_context_is_bounded(tmp_path):
     assert not a.ws.queue_file.exists()
     a.handoff(None, "n", [], context={"blob": "x" * (200 * 1024)})
     assert len(a.handoffs(mark_seen=False)) == 1
+
+
+def test_handoff_context_is_measured_as_stored(tmp_path):
+    from playlikeme.store.git import StoreError
+    a = _a(tmp_path)
+    a.handoff(None, "n", [], context={"text": "\u00e9" * (100 * 1024)})  # 200 KB as UTF-8
+    assert len(a.handoffs(mark_seen=False)) == 1
+    with pytest.raises(StoreError, match="^the context is not JSON$"):
+        a.handoff(None, "n", [], context={"x": object()})
+    assert len(a.handoffs(mark_seen=False)) == 1

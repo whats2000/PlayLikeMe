@@ -242,8 +242,13 @@ class Authoring:
         """Queue a note for the coding agent. `incident=None` is a free message; its marks are
         stored under `scenario`, which it then needs. With an incident, the incident's scenario
         is used; a `scenario` given beside it must be the same one. The handoff records it."""
-        if context is not None and len(json.dumps(context).encode("utf-8")) > _CONTEXT_MAX:
-            raise StoreError("the context is over 256 KB")
+        if context is not None:
+            try:
+                size = len(json.dumps(context, ensure_ascii=False).encode("utf-8"))  # as the queue stores it
+            except (TypeError, ValueError):
+                raise StoreError("the context is not JSON") from None
+            if size > _CONTEXT_MAX:
+                raise StoreError("the context is over 256 KB")
         with self._lock:
             if incident is None:
                 if marks and scenario is None:

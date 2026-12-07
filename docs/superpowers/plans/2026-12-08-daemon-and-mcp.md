@@ -39,9 +39,9 @@ The branch `feat/daemon-mcp` is stacked on `feat/store-authoring`. Task 1 lands 
   - the token check: header `Authorization: Bearer <token>`, or query `?token=` for `/ws` and `/frames`. Compare with `hmac.compare_digest`.
 - **Token and lock file.** The token is 32 url-safe bytes from `secrets`. It is written with the port and pid to `<workspace>/daemon.json`, with file mode 0600 where the OS supports it.
 - **Default port** `47615`. Override with `--port`.
-- **No git words and no commit ids reach a client.** Responses never contain a sha, a branch, a ref or the word "commit". `Version.commit` is never serialized. A test scans every route's JSON for `[0-9a-f]{40}`.
+- **No git words and no commit ids reach a client.** Responses never contain a sha, a branch, a ref or the word "commit". `Version.commit` is never serialized. A test scans every route's JSON for `[0-9a-f]{40}`. The one exception: a missing git (`GitMissing`) is a setup problem the author must fix, so the API answers 503 `{"error": "PlayLikeMe needs git to keep scenario versions; install git and restart"}`.
 - **The agent never makes anything live.** MCP has no `go_live`, `pin`, `unpin`, run control or game input. Only the API does, which is the author's.
-- **Errors are one plain sentence.** A `StoreError` and its subclasses become HTTP 4xx `{"error": "<message>"}`. Anything else becomes 500 `{"error": "internal error"}` and is logged with its traceback to the daemon log. MCP tools raise `ToolError` with the same sentence.
+- **Errors are one plain sentence.** A `StoreError` and its subclasses become HTTP 4xx `{"error": "<message>"}`. The store's internal failures (`StoreBroken`, raised by the git wrapper) are 500 `{"error": "the scenario store failed"}`, logged with their traceback. Anything else becomes 500 `{"error": "internal error"}` and is logged with its traceback to the daemon log. MCP tools raise `ToolError` with the same sentence.
 - **A runner is never blocked by a client.** Bus subscribers get bounded queues that drop the oldest item.
 - **Generic only.** No real game in code, tests or docs. Tests use the toy fixtures and `ReplayBackend`. Never drive a real game to test.
 - **Behaviour unchanged.** `tests/test_corpus.py` is untouched. `playlikeme check/replay/run` behave as today.
