@@ -188,7 +188,7 @@ Each step lands as its own PR with tests. The game is never driven to test.
 
 ## Plans
 1. Engine observability, which also covers build-order steps 1–2: [plans/2026-12-07-engine-observability.md](../plans/2026-12-07-engine-observability.md).
-2. Store and authoring core.
+2. Store and authoring core: [plans/2026-12-07-store-and-authoring-core.md](../plans/2026-12-07-store-and-authoring-core.md).
 3. Daemon and MCP server.
 4. Claude Code plugin.
 5. Panel port, carrying the UI acceptance list from the demo review.
