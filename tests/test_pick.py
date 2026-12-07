@@ -196,28 +196,34 @@ def test_a_failed_clause_disqualifies_even_when_another_is_unread():
 
 
 def test_guard_counts_only_the_labelled_items():
-    cards = [item_with(label="top0", bonus=None), item_with(label="low0", bonus=None),
-             item_with(label="low1", bonus=150)]
-    guarded = pick_on(cards, rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"])
-    assert guarded.verdict is Verdict.UNKNOWN          # the unread top card might be better
-    cards[0] = item_with(label="top0", bonus=140)
-    r = pick_on(cards, rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"])
+    """guard_by names the field that holds an item's label; here it is `slot`."""
+    cards = [item_with(slot="top0", bonus=None), item_with(slot="low0", bonus=None),
+             item_with(slot="low1", bonus=150)]
+    guard = dict(rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"], guard_by="slot")
+    assert pick_on(cards, **guard).verdict is Verdict.UNKNOWN   # the unread top card might be better
+    cards[0] = item_with(slot="top0", bonus=140)
+    r = pick_on(cards, **guard)
     assert r.verdict is Verdict.TRUE and r.value.fields["bonus"].value == 150   # unread low0 does not block
 
 
 def test_guard_counts_an_item_whose_label_is_unread():
     """An item whose label was not read might be a guarded one: it is not
     decided to be unguarded from a missing reading."""
-    cards = [item_with(label=None, bonus=None), item_with(label="low1", bonus=150)]
-    r = pick_on(cards, rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"])
+    cards = [item_with(slot=None, bonus=None), item_with(slot="low1", bonus=150)]
+    r = pick_on(cards, rank_by="bonus", refuse_when_unknown_below=160, guard_labels=["top0"], guard_by="slot")
     assert r.verdict is Verdict.UNKNOWN
 
 
-def test_guard_labels_need_the_guard_and_name_the_label_field():
+def test_guard_labels_need_the_guard_and_the_field_they_are_read_from():
     from pydantic import ValidationError
     from playlikeme.nodes.registry import resolve
     params = resolve("core.pick", 1).spec.params
     with pytest.raises(ValidationError, match="guard_labels needs refuse_when_unknown_below"):
-        params(items="result.l", rank_by="bonus", guard_labels=["top0"])
-    p = params(items="result.l", rank_by="bonus", refuse_when_unknown_below=1, guard_labels=["top0"])
-    assert "label" in p.fields_used()
+        params(items="result.l", rank_by="bonus", guard_labels=["top0"], guard_by="slot")
+    with pytest.raises(ValidationError, match="guard_labels and guard_by go together"):
+        params(items="result.l", rank_by="bonus", refuse_when_unknown_below=1, guard_labels=["top0"])
+    with pytest.raises(ValidationError, match="guard_labels and guard_by go together"):
+        params(items="result.l", rank_by="bonus", refuse_when_unknown_below=1, guard_by="slot")
+    p = params(items="result.l", rank_by="bonus", refuse_when_unknown_below=1,
+               guard_labels=["top0"], guard_by="slot")
+    assert "slot" in p.fields_used() and "label" not in p.fields_used()
