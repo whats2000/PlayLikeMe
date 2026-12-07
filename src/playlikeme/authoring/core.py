@@ -147,6 +147,10 @@ class Authoring:
         base = repo.parent_version(commit) or len(repo.versions())
         f = self._draft_file(scenario, n)
         meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+        if meta.get("state") == "going_live":
+            pending = self._runtime(scenario).pending
+            if pending is None or pending.draft != n:
+                meta["state"] = self._settle(scenario, n)
         return Draft(n, ref, Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),
                      t.get("Reason", ""), t.get("Incident"), base,
                      meta.get("state", "pending"), meta.get("verify"), meta.get("reject"))
@@ -190,6 +194,13 @@ class Authoring:
         meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
         _write_json(f, {"verify": None, "reject": None, **meta, "state": state})
 
+    def _settle(self, scenario: str, n: int) -> str:
+        """A going_live draft nothing is waiting for: main holds it, or has moved past it."""
+        vs = self.versions(scenario)
+        state = "live" if vs and vs[-1].draft == n else "superseded"
+        self._set_draft_state(scenario, n, state)
+        return state
+
     def _runtime(self, scenario: str) -> _Runtime:
         return self._runtimes.setdefault(scenario, _Runtime())
 
@@ -210,8 +221,12 @@ class Authoring:
         def detach() -> None:
             unsubscribe()
             with self._lock:
-                if self._runtime(scenario).runner is runner:
+                rt = self._runtime(scenario)
+                if rt.runner is runner:
+                    pending = rt.pending
                     self._runtimes[scenario] = _Runtime()
+                    if pending is not None and pending.draft is not None:
+                        self.draft(scenario, f"draft/{pending.draft}")  # main holds it: settles
         return detach
 
     def _applied_if_pending(self, scenario: str, runner) -> None:
@@ -230,13 +245,17 @@ class Authoring:
             n = int(m.group(1))
             if self.draft(scenario, ref).state == "rejected":
                 raise StoreError(f"{ref} was rejected")
+            if (vs := repo.versions()) and vs[-1].draft == n:
+                raise StoreError(f"{ref} is already live")
             return self._commit_of(scenario, ref), n
         if m := re.fullmatch(r"v(\d+)", ref):
             n = int(m.group(1))
             old = self._commit_of(scenario, ref)
             if n == len(repo.versions()):
                 raise StoreError(f"v{n} is already live")
-            return repo.write_commit({}, old, {"Author-Kind": "author", "Reason": f"rollback to v{n}"},
+            loaded = load_scenario(self._scenario_file(self._export(scenario, old)))
+            return repo.write_commit({}, old, {"Author-Kind": "author", "Reason": f"rollback to v{n}",
+                                               "Load-Version": loaded.version},
                                      f"Roll back to v{n}"), None
         raise StoreError(f"cannot go live with {ref}")
 
@@ -268,6 +287,8 @@ class Authoring:
             rt.pending = _Pending(number, draft, loaded)
             if draft is not None:
                 self._set_draft_state(scenario, draft, "going_live")
+        # Narrow race, accepted: a step may apply an earlier pending swap between the
+        # lock release above and this call; that draft then stays `superseded`.
         runner.request_swap(loaded)  # outside the lock: the listener takes it
         with self._lock:
             if runner.loaded is loaded:
