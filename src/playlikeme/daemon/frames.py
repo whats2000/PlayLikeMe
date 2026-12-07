@@ -5,6 +5,7 @@
 """Frames and crops served by reference. `encode` is the one PNG encoder: the
 HTTP route and the MCP tools both use it."""
 import hashlib
+import logging
 
 import cv2
 import numpy as np
@@ -12,13 +13,22 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-_CACHE = "private, max-age=31536000, immutable"
+log = logging.getLogger(__name__)
+
+# A run frame id is content-addressed, so its bytes never change. An incident
+# bundle name is reused after pruning, so its URL may later mean other bytes.
+_IMMUTABLE = "private, max-age=31536000, immutable"
+_REVALIDATE = "private, no-cache"
 
 
 def encode(img: np.ndarray, box: tuple[int, int, int, int] | None = None,
            max_side: int | None = None, pad: int = 0) -> bytes:
     """PNG bytes of `img`: cropped to `box` (x, y, w, h; grown by `pad`, clipped
     to the frame), then downscaled so the long side is at most `max_side`."""
+    if max_side is not None and max_side <= 0:
+        raise ValueError("max_side must be positive")
+    if pad < 0:
+        raise ValueError("pad must not be negative")
     if box is not None:
         h, w = img.shape[:2]
         x, y, bw, bh = box
@@ -60,8 +70,8 @@ async def _frame(request) -> Response:
             if len(parts) != 4:
                 raise ValueError("box must be x,y,w,h")
             box = tuple(_int_query(p, "box") for p in parts)
-            if box[2] <= 0 or box[3] <= 0 or box[0] < 0 or box[1] < 0:
-                raise ValueError("box must be x,y,w,h inside the frame")
+            if box[2] <= 0 or box[3] <= 0:
+                raise ValueError("box must have a positive width and height")
         max_side = None
         if "max" in q:
             max_side = _int_query(q["max"], "max")
@@ -69,16 +79,22 @@ async def _frame(request) -> Response:
                 raise ValueError("max must be a positive number")
         try:
             img = await run_in_threadpool(request.app.state.auth.ws.frame, ref)
-        except ValueError:
-            raise ValueError("that is not a frame reference") from None
+        except ValueError as e:
+            if str(e).startswith("not a frame ref"):
+                raise ValueError("that is not a frame reference") from None
+            log.error("a kept frame could not be decoded: %s", ref, exc_info=e)
+            return JSONResponse({"error": "that frame could not be read"}, status_code=500)
         if img is None:
             return JSONResponse({"error": "that frame is no longer kept"}, status_code=404)
         body = await run_in_threadpool(encode, img, box, max_side)
     except ValueError as e:
         return _bad(str(e))
     etag = '"' + hashlib.sha256(body).hexdigest()[:24] + '"'
-    return Response(body, media_type="image/png",
-                    headers={"Cache-Control": _CACHE, "ETag": etag})
+    headers = {"Cache-Control": _IMMUTABLE if ref.startswith("run/") else _REVALIDATE,
+               "ETag": etag}
+    if etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="image/png", headers=headers)
 
 
 def routes() -> list[Route]:
