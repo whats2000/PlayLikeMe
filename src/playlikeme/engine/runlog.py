@@ -1,0 +1,53 @@
+# PlayLikeMe - run log
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""One JSON line per runner step, so a run can be replayed afterwards."""
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+from playlikeme.engine.decisions import to_json
+
+
+class RunLog:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._f = self.path.open("a", encoding="utf-8")
+
+    def append(self, report, t_ms: int, frame_id: str | None) -> None:
+        pause = None
+        if report.pause is not None:
+            try:
+                reason = report.pause.text("en")
+            except Exception:
+                reason = report.pause.key
+            pause = {"kind": str(report.pause.kind), "reason": reason}
+        line = {
+            "t_ms": t_ms,
+            "seq": report.seq,
+            "state": report.state,
+            "fired": list(report.fired),
+            "refused": [list(r) for r in report.refused],
+            "status": str(report.status),
+            "pause": pause,
+            "frame": frame_id,
+            "decisions": [to_json(r) for r in report.decisions],
+        }
+        self._f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        self._f.flush()
+
+    def close(self) -> None:
+        self._f.close()
+
+    @staticmethod
+    def read(path: Path) -> Iterator[dict]:
+        with Path(path).open(encoding="utf-8") as f:
+            for text in f:
+                if not text.endswith("\n"):
+                    return  # a trailing partial line from a crash
+                try:
+                    yield json.loads(text)
+                except json.JSONDecodeError:
+                    return

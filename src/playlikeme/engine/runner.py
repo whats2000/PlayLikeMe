@@ -63,7 +63,8 @@ _UNCHANGED = 1.0  # mean absolute pixel difference below which two frames are th
 
 class Runner:
     def __init__(self, loaded, backend, clock, mode: Mode = Mode.LIVE,
-                 incidents_dir: Path | None = None, seed: int = 0, activity=None):
+                 incidents_dir: Path | None = None, seed: int = 0, activity=None,
+                 run_log=None, frame_store=None):
         self.loaded = loaded
         self.scenario = loaded.scenario
         self.backend = backend
@@ -95,6 +96,10 @@ class Runner:
         self._control = threading.Lock()
         self._held_reason = ""
         self.stop_reason = ""
+        self.run_log = run_log
+        self.frame_store = frame_store
+        self._prev_state: str | None = None
+        self._this_frame: Frame | None = None
 
     # -- public -------------------------------------------------------------
 
@@ -157,6 +162,30 @@ class Runner:
     # -- stepping -----------------------------------------------------------
 
     def step(self) -> StepReport:
+        self._this_frame = None
+        report = self._step_core()
+        if self.run_log is not None:
+            self._log(report)
+        self._prev_state = report.state
+        return report
+
+    def _log(self, report: StepReport) -> None:
+        frame_id = None
+        if (self.frame_store is not None and self._this_frame is not None
+                and (report.fired or report.refused or report.pause
+                     or report.state != self._prev_state)):
+            try:
+                frame_id = self.frame_store.put(self._this_frame)
+            except (OSError, ValueError) as e:
+                self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
+                               error=str(e))
+        try:
+            self.run_log.append(report, self.clock.now_ms(), frame_id)
+        except OSError as e:
+            self.trace.add(self.clock.now_ms(), report.seq, self.state, "run_log_failed",
+                           error=str(e))
+
+    def _step_core(self) -> StepReport:
         seq = self._last_seq if self._last_seq is not None else -1
         if self.status is RunStatus.PAUSED:
             return StepReport(seq, None, status=RunStatus.PAUSED, pause=self.pause)
@@ -232,6 +261,7 @@ class Runner:
         self.frames.append(frame)
         # Nodes compare against the previous step's frame (not re-verification frames).
         self.processor.previous_frame, self._step_frame = self._step_frame, frame
+        self._this_frame = frame
         if not self._viewport_ok(frame):
             w, h = frame.size
             vw, vh = self.scenario.viewport

@@ -1,0 +1,63 @@
+# PlayLikeMe - tests for the run log, on the toy world
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+from fixtures.toy import ToyBackend, write_toy_scenario
+from playlikeme.clock import FakeClock
+from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.runner import Mode, Runner
+from playlikeme.scenario.load import load_scenario
+
+
+def make(tmp_path, steps, mode=Mode.LIVE):
+    clock = FakeClock()
+    loaded = load_scenario(write_toy_scenario(tmp_path))
+    log = RunLog(tmp_path / "run.jsonl")
+    store = FrameStore(tmp_path / "frames")
+    runner = Runner(loaded, ToyBackend(clock, start="list"), clock, mode=mode,
+                    seed=1, run_log=log, frame_store=store)
+    reports = [runner.step() for _ in range(steps)]
+    log.close()
+    return list(RunLog.read(tmp_path / "run.jsonl")), reports, store
+
+
+def test_every_step_is_one_line(tmp_path):
+    lines, _, _ = make(tmp_path, 20)
+    assert len(lines) == 20
+    seqs = [ln["seq"] for ln in lines]
+    assert seqs == sorted(seqs)
+    assert {"t_ms", "seq", "state", "fired", "refused", "status", "pause", "frame",
+            "decisions"} <= set(lines[0])
+
+
+def test_decision_steps_carry_a_frame(tmp_path):
+    lines, _, store = make(tmp_path, 20)
+    fired = [ln for ln in lines if ln["fired"]]
+    assert fired
+    for ln in fired:
+        assert ln["frame"] and store.path(ln["frame"]) is not None
+
+
+def test_idle_steps_have_no_frame(tmp_path):
+    lines, _, _ = make(tmp_path, 20, Mode.OBSERVE)
+    idle = [ln for ln in lines if not ln["fired"] and not ln["refused"]
+            and not ln["pause"] and ln["frame"] is None]
+    assert idle
+
+
+def test_log_survives_reopen(tmp_path):
+    p = tmp_path / "x.jsonl"
+    log = RunLog(p)
+    from playlikeme.engine.runner import StepReport
+    log.append(StepReport(3, "list", fired=["a"], refused=[("b", "why")]), 120, None)
+    log.close()
+    log2 = RunLog(p)
+    log2.append(StepReport(4, None), 130, "abc")
+    log2.close()
+    with p.open("a") as f:
+        f.write('{"partial"')
+    got = list(RunLog.read(p))
+    assert [g["seq"] for g in got] == [3, 4]
+    assert got[0]["refused"] == [["b", "why"]] and got[0]["t_ms"] == 120
+    assert got[1]["frame"] == "abc" and got[1]["pause"] is None
