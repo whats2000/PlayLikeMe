@@ -15,6 +15,8 @@ import numpy as np
 
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
 from playlikeme.authoring.live import LiveState, Pinned, _Pending, _Runtime
+from playlikeme.authoring.verify import VerifyResult, to_json
+from playlikeme.authoring.verify import verify as run_verify
 from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, SampleView, ScenarioStatus,
                                         ScenarioView, StepView)
 from playlikeme.engine.runlog import RunLog
@@ -502,3 +504,16 @@ class Authoring:
             items = [PendingItem(sid, d) for sid in self.scenario_ids() for d in self.drafts(sid)
                      if d.state in ("pending", "going_live")]
             return sorted(items, key=lambda i: i.draft.n, reverse=True)
+
+    # -- verify -------------------------------------------------------------
+    def verify(self, scenario: str, ref: str, since: int | None = None, max_frames: int = 200) -> VerifyResult:
+        """Replay the author's samples and the recorded frames through `ref` and the live
+        version. Stores the result on the draft; never runs a game, never goes live."""
+        with self._lock:
+            draft = self.draft(scenario, ref)
+            if since is None:
+                since = self.pinned(scenario) or 1
+            result = run_verify(self, scenario, ref, since, max_frames)
+            _write_json(self._draft_file(scenario, draft.n),
+                        {"state": draft.state, "verify": to_json(result), "reject": draft.reject})
+            return result
