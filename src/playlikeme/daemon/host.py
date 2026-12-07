@@ -5,26 +5,46 @@
 """Runs scenarios and replays on worker threads, one active run per scenario,
 and fans their steps out on the bus. A run that raises ends as ``error``;
 the host and the other runs carry on."""
+import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 from playlikeme.authoring.core import Authoring
+from playlikeme.backends.replay import ReplayBackend
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
 from playlikeme.engine.activity import default_activity
 from playlikeme.engine.runner import Mode, RunStatus, Runner
+from playlikeme.imageio import read_image
 from playlikeme.store.git import StoreError
+
+log = logging.getLogger(__name__)
 
 _POLL_S = 0.25  # as cli._run: how often a yielded, held or paused run looks again
 _WAITING = (RunStatus.YIELDED, RunStatus.HELD, RunStatus.PAUSED)
+_PNG = b"\x89PNG\r\n\x1a\n"
 
 
-def _one_line(e: BaseException) -> str:
-    lines = str(e).strip().splitlines()
-    return lines[0] if lines else type(e).__name__
+def _one_line(text: str, fallback: str = "") -> str:
+    lines = str(text).strip().splitlines()
+    return lines[0] if lines else fallback
+
+
+class _PngFrames(Sequence):
+    """A folder's PNGs, decoded one at a time as the replay reaches them."""
+    def __init__(self, files: list[Path]):
+        self._files = files
+
+    def __len__(self) -> int:
+        return len(self._files)
+
+    def __getitem__(self, i) -> np.ndarray:
+        return read_image(self._files[i])
 
 
 @dataclass
@@ -33,7 +53,7 @@ class _Hosted:
     scenario: str
     kind: str                 # "live" or "replay"
     mode: str
-    runner: Runner
+    runner: Runner | None     # dropped, with the backend, once the run has ended
     backend: object
     log: object
     max_steps: int | None
@@ -41,6 +61,8 @@ class _Hosted:
     reason: str = ""
     wake: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
+    detach: Callable[[], None] | None = None
+    abandoned: bool = False   # shutdown gave up waiting for it
 
 
 class RunnerHost:
@@ -52,50 +74,75 @@ class RunnerHost:
         self.backend_factory = backend_factory
         self._lock = threading.Lock()
         self._runs: dict[str, _Hosted] = {}
-        self._active: set[str] = set()  # scenarios with a run that has not ended
+        self._active: dict[str, _Hosted | None] = {}  # scenario -> its unfinished run
+        self._closed = False
 
     # -- starting -----------------------------------------------------------
 
     def _reserve(self, scenario: str) -> None:
         with self._lock:
+            if self._closed:
+                raise StoreError("the daemon is shutting down")
             if scenario in self._active:
+                h = self._active[scenario]
+                if h is not None and h.status == "paused":
+                    raise StoreError(f"{scenario} is paused; resume or stop it")
                 raise StoreError(f"{scenario} is already running")
-            self._active.add(scenario)
+            self._active[scenario] = None
 
     def _release(self, scenario: str) -> None:
         with self._lock:
-            self._active.discard(scenario)
+            self._active.pop(scenario, None)
 
     def start(self, scenario: str, target: str, mode: str = "live") -> str:
-        """Run the live version of `scenario` on `target` until stopped."""
+        """Run the live version of `scenario` on `target` until stopped. The
+        runner keeps time with `clock_factory()`; the backend has its own clock."""
+        try:
+            mode = Mode(mode)
+        except ValueError:
+            raise StoreError(f"unknown mode {mode}") from None
         self._reserve(scenario)
         try:
             loaded = self.auth.load_live(scenario)
             clock = self.clock_factory()
             backend = self.backend_factory(target)
             run = self.auth.ws.new_run(scenario)
-            runner = Runner(loaded, backend, clock, mode=Mode(mode),
+            runner = Runner(loaded, backend, clock, mode=mode,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
                             frame_store=run.frames, activity=default_activity())
-            h = _Hosted(run.id, scenario, "live", str(Mode(mode)), runner, backend, run.log, None)
+            h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None)
             return self._launch(h, target)
         except BaseException:
             self._release(scenario)
             raise
 
+    @staticmethod
+    def _png_files(frames_dir: Path) -> list[Path]:
+        d = Path(frames_dir)
+        if not d.is_dir():
+            raise StoreError(f"no folder {frames_dir}")
+        files = sorted(d.glob("*.png"))
+        if not files:
+            raise StoreError(f"no PNG frames in {frames_dir}")
+        for f in files:  # the header only: frames are decoded as the replay reaches them
+            try:
+                with f.open("rb") as fh:
+                    head = fh.read(len(_PNG))
+            except OSError:
+                raise StoreError(f"{f.name} could not be read") from None
+            if head != _PNG:
+                raise StoreError(f"{f.name} is not a PNG image")
+        return files
+
     def replay(self, scenario: str, frames_dir: Path, interval_ms: int = 100) -> str:
         """Run the live version of `scenario`, observing only, over the PNGs in
         `frames_dir` in name order, as a normal run with its log and frames."""
-        from playlikeme.backends.replay import ReplayBackend
-        from playlikeme.imageio import read_image
         self._reserve(scenario)
         try:
-            files = sorted(Path(frames_dir).glob("*.png"))
-            if not files:
-                raise StoreError(f"no PNG frames in {frames_dir}")
+            files = self._png_files(frames_dir)
             loaded = self.auth.load_live(scenario)
             clock = FakeClock()
-            backend = ReplayBackend([read_image(f) for f in files], clock, interval_ms)
+            backend = ReplayBackend(_PngFrames(files), clock, interval_ms)
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=Mode.OBSERVE,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
@@ -108,14 +155,15 @@ class RunnerHost:
             raise
 
     def _launch(self, h: _Hosted, target: str | None) -> str:
-        # Stays attached after the run ends, so status keeps showing the last run;
-        # the next run of this scenario attaches in its place.
-        self.auth.attach(h.scenario, h.runner, h.run)
+        h.detach = self.auth.attach(h.scenario, h.runner, h.run)
         unsubscribe = h.runner.subscribe(self._listener(h))
         h.thread = threading.Thread(target=self._work, args=(h, target, unsubscribe),
                                     name=f"playlikeme-run-{h.run}", daemon=True)
         with self._lock:
+            if self._closed:
+                raise StoreError("the daemon is shutting down")
             self._runs[h.run] = h
+            self._active[h.scenario] = h
         h.thread.start()
         return h.run
 
@@ -145,18 +193,23 @@ class RunnerHost:
         self.bus.publish({"type": "run", "scenario": h.scenario, "run": h.run,
                           "status": status, "reason": reason})
 
-    def _waiting(self, h: _Hosted, r) -> tuple[str, str]:
+    @staticmethod
+    def _waiting(runner: Runner, r) -> tuple[str, str]:
         if r.status is RunStatus.YIELDED:
-            return "yielded", h.runner.yield_reason()
-        if r.status is RunStatus.PAUSED and r.pause is not None:
+            return "yielded", runner.yield_reason()
+        if r.status is RunStatus.PAUSED:
+            if r.pause is None:
+                return "paused", ""
             try:
-                return "held", r.pause.text("en")
+                text = r.pause.text("en")
             except (KeyError, IndexError, ValueError):  # as RunLog: a bad template keeps its key
-                return "held", r.pause.key
+                text = r.pause.key
+            return "paused", _one_line(text, r.pause.key)
         return "held", ""
 
     def _work(self, h: _Hosted, target: str | None, unsubscribe: Callable[[], None]) -> None:
-        """Mirrors cli._run: waiting steps do not count, a stop ends the run."""
+        """Mirrors cli._run: waiting steps do not count, a stop ends the run. Unlike
+        the CLI, an engine pause keeps the run, so the author can fix it and resume."""
         runner, final = h.runner, ("stopped", "")
         try:
             self._set(h, "running")
@@ -169,7 +222,7 @@ class RunnerHost:
                     final = ("stopped", r.stop_reason)
                     break
                 if r.status in _WAITING:
-                    self._set(h, *self._waiting(h, r))
+                    self._set(h, *self._waiting(runner, r))
                     h.wake.wait(_POLL_S)
                     h.wake.clear()
                     continue
@@ -179,44 +232,57 @@ class RunnerHost:
                 runner.stop("end of frames")
                 final = ("stopped", "end of frames")
         except Exception as e:
-            final = ("error", _one_line(e))
+            log.exception("run %s failed", h.run)
+            final = ("error", _one_line(str(e), type(e).__name__))
             try:
                 runner.stop(final[1])
             except Exception:
-                pass
+                log.exception("run %s: stopping after the failure failed", h.run)
         finally:
             unsubscribe()
-            for close in (h.log.close, h.backend.detach):
+            # Detaching settles a go-live the last step left pending; Authoring
+            # keeps the run id, so status and incidents still name this run.
+            for what, close in (("detach", h.detach), ("close the log", h.log.close),
+                                ("detach the backend", h.backend.detach)):
                 try:
                     close()
                 except Exception:
-                    pass
-            self._release(h.scenario)
-            self._set(h, *final)
+                    log.exception("run %s: could not %s", h.run, what)
+            with self._lock:
+                h.runner = h.backend = h.detach = h.log = None
+                if self._active.get(h.scenario) is h:
+                    del self._active[h.scenario]
+                abandoned = h.abandoned
+            if not abandoned:
+                self._set(h, *final)
 
     # -- control ------------------------------------------------------------
 
-    def _get(self, run: str) -> _Hosted:
+    def _runner(self, run: str) -> tuple[_Hosted, Runner | None]:
         with self._lock:
             h = self._runs.get(run)
-        if h is None:
-            raise StoreError(f"no run {run}")
-        return h
+            if h is None:
+                raise StoreError(f"no run {run}")
+            return h, h.runner
 
     def hold(self, run: str) -> None:
-        h = self._get(run)
-        h.runner.hold()
-        h.wake.set()
+        """Hold a running run; a paused or ended one is left as it is."""
+        h, runner = self._runner(run)
+        if runner is not None:
+            runner.hold()
+            h.wake.set()
 
     def resume(self, run: str) -> None:
-        h = self._get(run)
-        h.runner.resume()
-        h.wake.set()
+        h, runner = self._runner(run)
+        if runner is not None:
+            runner.resume()
+            h.wake.set()
 
     def stop(self, run: str) -> None:
-        h = self._get(run)
-        h.runner.stop("stopped by the author")
-        h.wake.set()
+        h, runner = self._runner(run)
+        if runner is not None:
+            runner.stop("stopped by the author")
+            h.wake.set()
 
     def runs(self) -> list[dict]:
         with self._lock:
@@ -224,14 +290,21 @@ class RunnerHost:
                      "status": h.status, "reason": h.reason} for h in self._runs.values()]
 
     def shutdown(self, timeout_s: float = 5) -> None:
-        """Stop every run and wait up to `timeout_s` in all for their threads."""
+        """Stop every run and wait up to `timeout_s` in all for their threads. A run
+        still going at the deadline is marked ``error``; no new run starts after this."""
         with self._lock:
-            hosted = list(self._runs.values())
-        for h in hosted:
-            if h.thread is not None and h.thread.is_alive():
-                h.runner.stop("daemon shutting down")
+            self._closed = True
+            hosted = [(h, h.runner) for h in self._runs.values()]
+        for h, runner in hosted:
+            if runner is not None:
+                runner.stop("daemon shutting down")
                 h.wake.set()
         deadline = time.monotonic() + timeout_s
-        for h in hosted:
-            if h.thread is not None:
+        for h, _ in hosted:
+            if h.thread is not None and h.thread.ident is not None:
                 h.thread.join(max(0.0, deadline - time.monotonic()))
+        for h, _ in hosted:
+            if h.thread is not None and h.thread.is_alive():
+                with self._lock:
+                    h.abandoned = True
+                self._set(h, "error", "did not stop in time")

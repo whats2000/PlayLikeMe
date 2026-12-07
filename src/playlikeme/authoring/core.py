@@ -339,6 +339,8 @@ class Authoring:
             with self._lock:
                 if self._runtime(scenario).runner is runner:
                     self._release(scenario)
+                    # The runner is let go; status and incidents still name its run.
+                    self._runtime(scenario).run_id = run_id
         return detach
 
     def _release(self, scenario: str) -> None:
