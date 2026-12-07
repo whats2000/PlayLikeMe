@@ -383,7 +383,13 @@ The approved demos were judged on data baked into the page. A real scenario can 
 - [ ] **Step 4: Run them, then the full suite and pyflakes.**
 - [ ] **Step 5: Commit**: `"Serve one real run in the shape the panel needs, and let a local UI read it"`.
 - [ ] **Step 6 (outside the repo, after the commit; the controller does it):**
-  1. Point the local demo copy (`.claude/demo/`) at `/api/ui/run` through a small adapter that is never committed.
+  1. Point the local demo copy (`.claude/demo/`) at the real daemon through a small adapter that is never committed:
+     - read `/api/ui/run`;
+     - subscribe to `/ws`, so the graph glow, the current step, the timeline and the status update live while a run steps;
+     - wire ▶/⏸ and stop to `POST /api/runs`, `/hold`, `/resume` and `/stop`, so the author can start a real run on their game tab from the page and pause or stop it;
+     - pick a recording folder to replay.
+
+     Controls that still only exist in the demo (propose, go live, marks, the agent entry) show a "demo only" state, so nothing looks real that isn't.
   2. Start `playlikeme serve --ui-dir .claude/demo`.
   3. Load the author's real scenario and replay one of the author's recordings.
   4. Hand the result to the author to check. Their check on real data is the acceptance gate for plan 5. Record every demo-vs-real difference found as a plan 5 item.
