@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """``playlikeme serve``: one local daemon for the panel and the agent."""
+import contextlib
 import json
 import logging
 import logging.handlers
@@ -43,10 +44,15 @@ def _pid_alive(pid: int) -> bool:
         import ctypes
         from ctypes import wintypes
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle.restype = wintypes.BOOL
         handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
-            return False
+            return ctypes.get_last_error() == 5  # access denied: it exists, it is not ours
         try:
             code = wintypes.DWORD()
             return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259
@@ -84,28 +90,62 @@ class Lock:
             self.path.unlink(missing_ok=True)
 
 
+MUTEX_NAME = "daemon.lock"
+MUTEX_WAIT_S = 5.0
+MUTEX_STALE_S = 10.0
+
+
+@contextlib.contextmanager
+def _mutex(workspace: Path):
+    """Exclusive for the check-and-replace: a file made with O_EXCL, held for milliseconds."""
+    path = workspace / MUTEX_NAME
+    deadline = time.monotonic() + MUTEX_WAIT_S
+    while True:
+        try:
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            break
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > MUTEX_STALE_S:
+                    path.unlink(missing_ok=True)  # a crashed starter left it
+                    continue
+            except OSError:
+                continue
+            if time.monotonic() > deadline:
+                raise AlreadyRunning("another PlayLikeMe daemon is starting in this workspace") from None
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def lock(workspace: Path, port: int) -> Lock:
-    path = Path(workspace) / LOCK_NAME
-    try:
-        held = json.loads(path.read_text(encoding="utf-8"))
-        old_port, pid, old_token = held["port"], held["pid"], held["token"]
-    except (OSError, ValueError, KeyError, TypeError):
-        pass  # missing or unreadable: nothing is held
-    else:
-        if _pid_alive(pid) and _answers(old_port, old_token):
-            raise AlreadyRunning(f"http://127.0.0.1:{old_port}/")
-    token = secrets.token_urlsafe(32)
-    pid = os.getpid()
-    started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + f".{pid}.tmp")
-    tmp.write_text(json.dumps({"port": port, "pid": pid, "token": token, "started": started}),
-                   encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)  # a no-op for the group and others bits on Windows
-    except OSError:
-        pass
-    os.replace(tmp, path)
+    workspace = Path(workspace)
+    workspace.mkdir(parents=True, exist_ok=True)
+    path = workspace / LOCK_NAME
+    with _mutex(workspace):
+        try:
+            held = json.loads(path.read_text(encoding="utf-8"))
+            old_port, pid, old_token = held["port"], held["pid"], held["token"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # missing or unreadable: nothing is held
+        else:
+            if _pid_alive(pid) and _answers(old_port, old_token):
+                raise AlreadyRunning(f"http://127.0.0.1:{old_port}/")
+        token = secrets.token_urlsafe(32)
+        pid = os.getpid()
+        started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        tmp = path.with_name(f"{path.name}.{pid}.tmp")
+        tmp.unlink(missing_ok=True)
+        try:
+            # Created private from the start: the token is never readable by others.
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"port": port, "pid": pid, "token": token, "started": started}))
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
     return Lock(path, port, pid, token)
 
 
@@ -122,18 +162,23 @@ def _bind(port: int) -> socket.socket:
     return sock
 
 
+_LOGGERS = ("playlikeme", "uvicorn", "uvicorn.error")
+
+
 def _log_to(workspace: Path) -> Callable[[], None]:
     handler = logging.handlers.RotatingFileHandler(
         Path(workspace) / LOG_NAME, maxBytes=LOG_BYTES, backupCount=LOG_FILES, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    logger = logging.getLogger("playlikeme")
-    old_level = logger.level
-    logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
+    loggers = [logging.getLogger(n) for n in _LOGGERS]
+    old_level = loggers[0].level
+    for logger in loggers:
+        logger.addHandler(handler)
+    loggers[0].setLevel(logging.INFO)
 
     def undo() -> None:
-        logger.removeHandler(handler)
-        logger.setLevel(old_level)
+        for logger in loggers:
+            logger.removeHandler(handler)
+        loggers[0].setLevel(old_level)
         handler.close()
     return undo
 
@@ -165,9 +210,10 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
         held.release()
         out(str(e))
         return 1
-    undo_log = _log_to(workspace)
+    undo_log = None
     host = None
     try:
+        undo_log = _log_to(workspace)
         def backend_factory(target: str):
             from playlikeme.backends.cdp.backend import CdpBackend  # the host attaches it
             return CdpBackend(SystemClock(), port=chrome_port)
@@ -193,4 +239,5 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
         finally:
             sock.close()
             held.release()
-            undo_log()
+            if undo_log is not None:
+                undo_log()
