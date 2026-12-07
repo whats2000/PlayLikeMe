@@ -36,7 +36,7 @@ class ConditionRecord:
 class EventRecord:
     event_id: str
     kind: str                       # "trigger" | "screen"
-    outcome: str                    # "fired" | "blocked" | "not_reached" | "cooling" | "disabled"
+    outcome: str                    # "fired" | "blocked" | "not_reached" | "cooling" | "disabled" | "error"
     blocker: int | None = None      # index of the condition that ended the chain
     conditions: tuple[ConditionRecord, ...] = ()
 

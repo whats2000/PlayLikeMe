@@ -94,3 +94,37 @@ def test_read_survives_a_cut_multibyte_character(tmp_path):
     with p.open("ab") as f:
         f.write('{"seq": 2, "reason": "'.encode() + "暫".encode("utf-8")[:2])
     assert [g["seq"] for g in RunLog.read(p)] == [1]
+
+
+def _runner(tmp_path, start, store=None, **kw):
+    clock = FakeClock()
+    loaded = load_scenario(write_toy_scenario(tmp_path))
+    log = RunLog(tmp_path / "run.jsonl")
+    return Runner(loaded, ToyBackend(clock, start=start), clock, mode=Mode.OBSERVE, seed=1,
+                  run_log=log, frame_store=store or FrameStore(tmp_path / "frames"), **kw), log
+
+
+def test_frame_store_failure_of_any_kind_does_not_escape_step(tmp_path):
+    class Broken(FrameStore):
+        def put(self, frame):
+            raise RuntimeError("cv2.error stand-in")
+    runner, log = _runner(tmp_path, "list", Broken(tmp_path / "f"))
+    seen = []
+    runner.subscribe(seen.append)
+    report = runner.step()
+    log.close()
+    assert report is not None and len(seen) == 1
+    (line,) = list(RunLog.read(tmp_path / "run.jsonl"))
+    assert line["frame"] is None
+    failed = [e for e in runner.trace.entries() if e.kind == "frame_store_failed"]
+    assert failed and "RuntimeError: cv2.error stand-in" in failed[0].detail["error"]
+
+
+def test_an_unknown_spell_stores_one_frame(tmp_path):
+    runner, log = _runner(tmp_path, "blank")
+    for _ in range(3):
+        runner.step()
+    log.close()
+    lines = list(RunLog.read(tmp_path / "run.jsonl"))
+    assert [ln["state"] for ln in lines] == [None] * 3
+    assert sum(1 for ln in lines if ln["frame"]) == 1
