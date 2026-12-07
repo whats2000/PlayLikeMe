@@ -13,6 +13,11 @@ IDENTITY = {
 }
 
 
+# Inherited from a hook or another tool, these would point git at a different repo.
+_STRAY = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+          "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"}
+
+
 class StoreError(Exception):
     pass
 
@@ -33,7 +38,10 @@ class Git:
 
     def run(self, repo: Path, *args: str, input: bytes | None = None,
             env: dict | None = None) -> bytes:
-        full = {**os.environ, **IDENTITY, **(env or {})}
+        full = {k: v for k, v in os.environ.items() if k not in _STRAY}
+        full.update(IDENTITY)
+        full["GIT_CONFIG_NOSYSTEM"] = "1"
+        full.update(env or {})
         try:
             p = subprocess.run([self.exe, *args], cwd=str(repo), input=input,
                                capture_output=True, env=full)
