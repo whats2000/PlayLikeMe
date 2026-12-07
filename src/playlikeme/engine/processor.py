@@ -71,6 +71,14 @@ class EventProcessor:
         self.evidence: list = []  # every node's evidence since the runner last cleared it
         self.decisions: list[EventRecord] = []  # every select's events, cleared like evidence
 
+    def last_fired(self) -> dict[str, int]:
+        """When each event last fired (engine ms), for cooldowns."""
+        return dict(self._last_fired)
+
+    def keep_cooldowns(self, last_fired: dict[str, int]) -> None:
+        """Carry another processor's firing times over, e.g. across a scenario swap."""
+        self._last_fired.update(last_fired)
+
     # -- conditions ---------------------------------------------------------
 
     def _local_now(self):

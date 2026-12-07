@@ -9,8 +9,10 @@ from playlikeme.engine.runner import Mode, RunStatus, Runner
 from playlikeme.scenario.load import load_scenario
 
 
-def version(dir, id_, counters=(), collections=(), flags=()):
+def version(dir, id_, counters=(), collections=(), flags=(), edit=None):
     doc = toy_doc()
+    if edit:
+        edit(doc)
     doc["id"] = id_
     doc["counters"] = [{"name": n, "default": 0} for n in counters]
     doc["collections"] = [{"name": n} for n in collections]
@@ -51,16 +53,16 @@ def test_swap_waits_for_pending_expect(tmp_path):
     runner, _ = make(tmp_path, start="menu", mode=Mode.SAFE)
     report = runner.step()
     assert report.fired == ["start"] and runner.status is RunStatus.EXPECTING
-    new = version(tmp_path / "v2", "toy-v2")
+    new = version(tmp_path / "v2", "toy-v2", edit=renamed_picks)
     runner.request_swap(new)
-    old_processor = runner.processor
+    # The expect resolves on the step that identifies `list`; the swap lands
+    # there, after the arrival and before any of the step's events.
     arrived = runner.step()
-    # The step that identifies `list` resolves the expect under the old version.
-    assert arrived.state == "list" and not arrived.swapped
-    assert runner.processor is old_processor and runner.pending_swap
+    assert arrived.state == "list" and arrived.swapped
+    assert runner.loaded is new and not runner.pending_swap
     assert runner.status is RunStatus.RUNNING
-    after = runner.step()
-    assert after.swapped and runner.loaded is new and not runner.pending_swap
+    assert [r[0] for r in arrived.refused] == ["v2_pick_row_0"]
+    assert not runner.step().swapped
 
 
 def test_swap_never_lands_while_expecting(tmp_path):
@@ -97,11 +99,11 @@ def test_swap_keeps_shared_values(tmp_path):
 def test_swap_keeps_cooldowns_of_shared_events(tmp_path):
     runner, _ = make(tmp_path, start="menu")
     runner.step()
-    fired_at = runner.processor._last_fired["start"]
+    fired_at = runner.processor.last_fired()["start"]
     runner.step()  # arrive at list
     runner.request_swap(version(tmp_path / "v2", "toy-v2"))
     runner.step()
-    assert runner.processor._last_fired.get("start") == fired_at
+    assert runner.processor.last_fired().get("start") == fired_at
 
 
 def test_swap_when_stopped_applies_immediately(tmp_path):
@@ -111,8 +113,10 @@ def test_swap_when_stopped_applies_immediately(tmp_path):
     new = version(tmp_path / "v2", "toy-v2")
     runner.request_swap(new)
     assert runner.loaded is new and not runner.pending_swap
+    assert not swaps(runner)  # the trace is written by the stepping thread
     report = runner.step()
     assert report.status is RunStatus.STOPPED and report.swapped
+    assert [e.detail["scenario"] for e in swaps(runner)] == ["toy-v2"]
 
 
 def test_swap_when_held_applies_immediately(tmp_path):
@@ -148,3 +152,42 @@ def test_run_log_marks_the_swap(tmp_path):
     runner.step()
     log.close()
     assert [ln["swapped"] for ln in RunLog.read(tmp_path / "run.jsonl")] == [False, True, False]
+
+
+def renamed_picks(doc):
+    """v2: its own pick ids, and a lower bar so row 0 (12) is the one picked."""
+    for i, ev in enumerate(doc["states"]["list"]["events"]):
+        ev["id"] = f"v2_pick_row_{i}"
+        ev["conditions"][1]["params"]["right"] = 10
+
+
+def test_swap_lands_on_the_arrival_step_live(tmp_path):
+    runner, _ = make(tmp_path, start="menu")
+    assert runner.step().fired == ["start"] and runner.status is RunStatus.EXPECTING
+    new = version(tmp_path / "v2", "toy-v2", edit=renamed_picks)
+    runner.request_swap(new)
+    arrived = runner.step()
+    assert arrived.state == "list" and arrived.swapped
+    assert runner.loaded is new and not runner.pending_swap
+    # The arrival step's events are the new version's.
+    assert arrived.fired == ["v2_pick_row_0"]
+    ids = {d.event_id for d in arrived.decisions}
+    assert "v2_pick_row_0" in ids and not ids & {"pick_row_0", "pick_row_1", "pick_row_2"}
+    assert runner.backend.chosen_row == 0
+    assert [e.detail["scenario"] for e in swaps(runner)] == ["toy-v2"]
+
+
+def test_swap_defers_when_arrival_state_is_not_in_the_new_version(tmp_path):
+    def no_list(doc):
+        doc["states"]["menu"]["events"][0]["expect"]["state"] = "result"
+        del doc["states"]["list"]
+
+    runner, _ = make(tmp_path, start="menu")
+    runner.step()
+    new = version(tmp_path / "v2", "toy-v2", edit=no_list)
+    runner.request_swap(new)
+    arrived = runner.step()
+    assert arrived.state == "list" and not arrived.swapped and runner.pending_swap
+    assert arrived.fired == ["pick_row_1"]          # the old version still runs here
+    nxt = runner.step()                              # arrival at result: in both versions
+    assert nxt.state == "result" and nxt.swapped and runner.loaded is new
