@@ -185,3 +185,33 @@ def test_draft_that_crashes_on_a_frame_is_reported(tmp_path, monkeypatch):
     assert r.frames_identified == 0 and len(r.changed) == 2
     assert all(c.draft == ("<error: RuntimeError>", []) and c.live[0] in ("list", "result")
                for c in r.changed)
+
+
+def _png(img) -> bytes:
+    ok, buf = cv2.imencode(".png", img)
+    return buf.tobytes()
+
+
+GO0_WHERE = "states.list.events.pick_row_0.conditions[2]"
+
+
+def test_added_template_variant_counts_as_a_change(tmp_path):
+    a = _setup(tmp_path, look_alike=False)
+    crop = render("result")[OK.y:OK.y + OK.h, OK.x:OK.x + OK.w]  # the look-alike, cut as a variant
+    r = a.verify("toy", a.propose("toy", {"templates/go.v2.png": _png(crop)}, "r", AGENT))
+    assert not r.proven and f"no look-alikes for go ({GO0_WHERE})" in r.why_not
+
+
+def test_replaced_template_image_counts_as_a_change(tmp_path):
+    a = _setup(tmp_path, look_alike=False)
+    crop = render("result")[OK.y:OK.y + OK.h, OK.x:OK.x + OK.w]
+    r = a.verify("toy", a.propose("toy", {"templates/go.png": _png(crop)}, "r", AGENT))
+    assert not r.proven and f"no look-alikes for go ({GO0_WHERE})" in r.why_not
+
+
+def test_good_recut_with_look_alike_samples_stays_proven(tmp_path):
+    a = _setup(tmp_path)
+    crop = render("list")[BUTTONS["list"]["go1"].y:BUTTONS["list"]["go1"].y + GO0.h,
+                          BUTTONS["list"]["go1"].x:BUTTONS["list"]["go1"].x + GO0.w]
+    r = a.verify("toy", a.propose("toy", {"templates/go.v2.png": _png(crop)}, "r", AGENT))
+    assert r.proven and r.why_not == "" and not r.look_alike_hits and not r.missed

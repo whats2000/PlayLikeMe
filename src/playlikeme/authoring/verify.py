@@ -203,14 +203,27 @@ def _thresholds(before, after):
                 out.append(ThresholdChange(where, p.template, f, was, getattr(p, f)))
     for where, q in old.items():
         if where not in new:
-            out.extend(ThresholdChange(where, q.template, f, getattr(q, f), None) for f in _FIELDS)
+            out.extend(ThresholdChange(where, q.template, f, getattr(q, f), None)
+                       for f in _FIELDS if getattr(q, f) is not None)
+    return out
+
+
+def _images(loaded, params) -> list[tuple[str, bytes]]:
+    """The template files a match resolves to (its own and its look-alikes'): name and bytes.
+    Only match templates are covered; glyph folders belong to nodes verify does not replay."""
+    out = []
+    for name in [params.template, *params.lookalikes]:
+        out.extend((p.relative_to(loaded.templates.root).as_posix(), p.read_bytes())
+                   for p in loaded.templates.files(name))
     return out
 
 
 def _changed_refs(before, after) -> list[tuple[str, str]]:
-    """(where, template) of every match ref that is new or whose validated params differ."""
-    old = {w: p.model_dump() for w, _, p in _matches(before)}
-    return [(w, p.template) for w, _, p in _matches(after) if old.get(w) != p.model_dump()]
+    """(where, template) of every match ref that is new, whose validated params differ, or
+    whose template files were added, removed or re-cut."""
+    old = {w: (p.model_dump(), _images(before, p)) for w, _, p in _matches(before)}
+    return [(w, p.template) for w, _, p in _matches(after)
+            if old.get(w) != (p.model_dump(), _images(after, p))]
 
 
 def verify(auth, scenario: str, ref: str, since: int, max_frames: int) -> VerifyResult:
