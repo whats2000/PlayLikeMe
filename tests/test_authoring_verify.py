@@ -26,9 +26,17 @@ def _box(r):
     return (r.x, r.y, r.w, r.h)
 
 
+def _incident_json(a, bundle, scenario):
+    import json
+    d = a.ws.incidents_dir / bundle
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "incident.json").write_text(json.dumps({"scenario_id": scenario}), encoding="utf-8")
+
+
 def _setup(tmp_path, samples=True, look_alike=True):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
     frames = a.ws.incidents_dir / BUNDLE / "frames"
+    _incident_json(a, BUNDLE, "toy")
     write_image(frames / "000003.png", render("list"))
     write_image(frames / "000004.png", render("result"))
     if samples:
@@ -215,3 +223,42 @@ def test_good_recut_with_look_alike_samples_stays_proven(tmp_path):
                           BUTTONS["list"]["go1"].x:BUTTONS["list"]["go1"].x + GO0.w]
     r = a.verify("toy", a.propose("toy", {"templates/go.v2.png": _png(crop)}, "r", AGENT))
     assert r.proven and r.why_not == "" and not r.look_alike_hits and not r.missed
+
+
+# -- final review fixes -------------------------------------------------------
+
+def test_change_outside_match_params_is_not_proven(tmp_path):
+    a = _setup(tmp_path)
+
+    def edit(d):
+        for ev in d["states"]["list"]["events"]:
+            ev["conditions"][1]["params"]["right"] = 99999
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(edit)}, "r", AGENT))
+    assert not r.proven and "changes verify cannot check:" in r.why_not
+    assert "states.list.events.pick_row_0.conditions[1].params.right" in r.why_not
+
+
+def test_removed_match_ref_is_not_proven_and_named(tmp_path):
+    a = _setup(tmp_path)
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(lambda d: d.update(global_events=[]))},
+                                  "r", AGENT))
+    assert not r.proven and "changes verify cannot check:" in r.why_not
+    assert "removed global_events.close_popup.conditions[0]" in r.why_not
+
+
+def test_glyph_file_change_is_not_proven(tmp_path):
+    from fixtures.toy import ROW_BG, digit_exemplar
+    a = _setup(tmp_path)
+    img = digit_exemplar("5", 2, bg=ROW_BG)
+    img[0:2, 0:2] = 255
+    r = a.verify("toy", a.propose("toy", {"templates/digits/5.png": _png(img)}, "r", AGENT))
+    assert not r.proven and "changes verify cannot check: templates/digits/5.png" in r.why_not
+
+
+def test_frames_of_a_scenario_sharing_the_prefix_are_not_replayed(tmp_path):
+    a = _setup(tmp_path)
+    other = "toy-2-000001-y"
+    _incident_json(a, other, "toy-2")
+    write_image(a.ws.incidents_dir / other / "frames" / "000001.png", render("menu"))
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT))
+    assert r.frames_checked == 2 and r.proven

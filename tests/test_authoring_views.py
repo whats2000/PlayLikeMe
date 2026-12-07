@@ -161,11 +161,10 @@ def test_frames_after_ignores_another_run_with_the_same_seq(tmp_path):
     a, run, bundle = _incident(tmp_path, resume_steps=12)
     mine = a.incident(bundle.name).frames_after
     assert mine
-    decoy = _decoy(a, run, 1_000_000)
+    _decoy(a, run, 1_000_000)
     assert a.incident(bundle.name).frames_after == []
     a._runtime("toy").run_id = run.id
     assert a.incident(bundle.name).frames_after == mine
-    assert decoy
 
 
 def test_frames_after_ignores_other_scenarios_runs(tmp_path):
@@ -206,3 +205,12 @@ def test_samples_one_unreadable_frame_scores_none_only_for_its_row(tmp_path):
     second.sample.frame_file.write_bytes(b"not a png")
     first, second = a.samples("toy", "go")
     assert first.score >= 0.9 and second.score is None
+
+
+@pytest.mark.parametrize("shift,found", [(-500, False), (0, True), (5_000, True), (10_000, True),
+                                         (10_001, False)])
+def test_frames_after_window_is_after_the_pause_only(tmp_path, shift, found):
+    # The log line is stamped after the bundle's pause entry, never before it.
+    a, run, bundle = _incident(tmp_path, resume_steps=12)
+    _decoy(a, run, shift)
+    assert bool(a.incident(bundle.name).frames_after) is found

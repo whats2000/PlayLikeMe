@@ -3,8 +3,11 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Verify a draft: the author's samples and recorded frames, draft against live."""
+import json
+import os
 import random
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from playlikeme.clock import FakeClock
 from playlikeme.backends.replay import ReplayBackend
@@ -159,13 +162,22 @@ def _check_samples(auth, scenario, loaded):
     return checks, skipped
 
 
+def _incident_scenario(bundle) -> str | None:
+    """The scenario an incident bundle names; its folder name is not proof (`toy-2-…` starts with `toy-`)."""
+    try:
+        info = json.loads((bundle / "incident.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return info.get("scenario_id") if isinstance(info, dict) else None
+
+
 def _frame_refs(auth, scenario, limit):
     """The newest `limit` frames: this scenario's incident frames and the run-log frames still kept."""
     found: dict[str, float] = {}
     inc = auth.ws.incidents_dir
     if inc.is_dir():
         for b in inc.iterdir():
-            if b.is_dir() and b.name.startswith(f"{scenario}-") and (b / "frames").is_dir():
+            if b.is_dir() and _incident_scenario(b) == scenario and (b / "frames").is_dir():
                 for p in (b / "frames").glob("*.png"):
                     if p.stem.isdigit():
                         found[f"incident/{b.name}/{int(p.stem)}"] = p.stat().st_mtime
@@ -226,6 +238,65 @@ def _changed_refs(before, after) -> list[tuple[str, str]]:
             if old.get(w) != (p.model_dump(), _images(after, p))]
 
 
+def _masked(node):
+    """The scenario dump with every core.match ref's params blanked: what is left is what
+    sample replay cannot vouch for."""
+    if isinstance(node, dict):
+        return {k: _masked(v) for k, v in node.items()
+                if not (k == "params" and node.get("node") == "core.match")}
+    if isinstance(node, list):
+        return [_masked(v) for v in node]
+    return node
+
+
+def _diff(a, b, where=""):
+    """Where two dumps differ, named like the refs (`states.list.events.<id>.conditions[1]`)."""
+    def at(key):
+        return f"{where}.{key}" if where else str(key)
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in list(a) + [k for k in b if k not in a]:
+            if k not in a or k not in b:
+                yield at(k)
+            else:
+                yield from _diff(a[k], b[k], at(k))
+    elif isinstance(a, list) and isinstance(b, list):
+        keyed = all(isinstance(x, dict) and "id" in x for x in a + b)
+        if keyed:
+            yield from _diff({x["id"]: x for x in a}, {x["id"]: x for x in b}, where)
+        elif len(a) != len(b):
+            yield where
+        else:
+            for i, (x, y) in enumerate(zip(a, b)):
+                yield from _diff(x, y, f"{where}[{i}]")
+    elif a != b:
+        yield where
+
+
+def _files(root) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def _unchecked(before, after) -> list[str]:
+    """What differs between two versions that sample replay cannot check: anything in the
+    scenario besides core.match params, removed match refs, and every file that is neither
+    the scenario file nor a match template (glyph folders included)."""
+    def dump(loaded):
+        return _masked(loaded.scenario.model_dump(by_alias=True, exclude_defaults=True))
+    out = list(_diff(dump(before), dump(after)))
+    kept = {w for w, _, _ in _matches(after)}
+    out += [f"removed {w}" for w, _, _ in _matches(before) if w not in kept]
+    covered = {Path(os.path.relpath(f, loaded.root)).as_posix()
+               for loaded in (before, after) for _, _, p in _matches(loaded)
+               for name in [p.template, *p.lookalikes] for f in loaded.templates.files(name)}
+    old, new = _files(before.root), _files(after.root)
+    for path in sorted(set(old) | set(new)):
+        if old.get(path) == new.get(path) or ("/" not in path and path.endswith(".yaml")):
+            continue
+        if path not in covered:
+            out.append(path)
+    return out
+
+
 def verify(auth, scenario: str, ref: str, since: int, max_frames: int) -> VerifyResult:
     draft = auth.load(scenario, ref)
     live = auth.load(scenario, "live")
@@ -261,6 +332,10 @@ def verify(auth, scenario: str, ref: str, since: int, max_frames: int) -> Verify
             why.append(f"no should-match samples for {template} ({where})")
         elif labels and "look_alike" not in labels:
             why.append(f"no look-alikes for {template} ({where})")
+    # A changed frame is informational: a fix is expected to change what the incident frame does.
+    if unchecked := _unchecked(live, draft):
+        more = f" and {len(unchecked) - 10} more" if len(unchecked) > 10 else ""
+        why.append("changes verify cannot check: " + ", ".join(unchecked[:10]) + more)
     if missed:
         why.append(f"{len(missed)} should-match samples missed")
     if hits:

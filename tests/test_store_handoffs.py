@@ -107,3 +107,31 @@ def test_feedback_keeps_marks_as_boxes(tmp_path):
                                   "label": "should_match", "template": "go"}]
     assert (b / "frames" / "000003.png").read_bytes() == before
     assert [p.name for p in (b / "frames").iterdir()] == ["000003.png"]
+
+
+def test_mark_refuses_unknown_scenario(tmp_path):
+    from playlikeme.store.git import StoreError
+    a = _a(tmp_path)
+    with pytest.raises(StoreError, match="no scenario"):
+        a.mark("../x", _mark())
+    assert not (tmp_path / "ws" / "x").exists()
+    with pytest.raises(StoreError, match="no scenario"):
+        a.mark("nope", _mark())
+    assert not (tmp_path / "ws" / "samples" / "nope").exists()
+
+
+def test_mark_refuses_unknown_source(tmp_path):
+    a = _a(tmp_path)
+    with pytest.raises(ValueError, match="source"):
+        a.mark("toy", _mark(), source="bogus")
+    assert not (tmp_path / "ws" / "samples" / "toy").exists()
+    assert a.mark("toy", _mark(), source="agent").source == "agent"
+
+
+def test_scenario_paths_refuse_unknown_scenarios(tmp_path):
+    from playlikeme.store.git import StoreError
+    a = _a(tmp_path)
+    for call in (lambda: a.unpin("../x"), lambda: a.samples("../x", "go"), lambda: a.pin("../x", 1)):
+        with pytest.raises(StoreError, match="no scenario"):
+            call()
+    assert not (tmp_path / "ws" / "x.json").exists() and not (tmp_path / "ws" / "x").exists()
