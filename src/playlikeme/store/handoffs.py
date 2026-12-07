@@ -1,0 +1,86 @@
+# PlayLikeMe - store
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The queue of incidents handed to the coding agent."""
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Literal
+
+from playlikeme.engine.runlog import RunLog
+from playlikeme.store.git import StoreError
+from playlikeme.store.samples import Mark
+
+
+class UnknownIncident(StoreError):
+    pass
+
+
+@dataclass(frozen=True)
+class Handoff:
+    id: int
+    incident: str
+    note: str
+    marks: list[Mark]
+    state: Literal["new", "seen", "answered"]
+    added: str
+    reply: str | None
+    draft: str | None
+
+
+class HandoffQueue:
+    """Append-only op lines ("add", "seen", "answer"), folded on read."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def _ops(self) -> list[dict]:
+        return list(RunLog.read(self.path)) if self.path.is_file() else []
+
+    def _append(self, op: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        glue = False
+        if self.path.is_file() and self.path.stat().st_size:
+            with self.path.open("rb") as f:
+                f.seek(-1, 2)
+                glue = f.read(1) != b"\n"
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(("\n" if glue else "") + json.dumps(op, ensure_ascii=False) + "\n")
+
+    def add(self, incident: str, note: str, marks: list[Mark], added: str) -> int:
+        id = 1 + sum(1 for o in self._ops() if o.get("op") == "add")
+        self._append({"op": "add", "id": id, "incident": incident, "note": note,
+                      "marks": [{**asdict(m), "box": list(m.box)} for m in marks], "added": added})
+        return id
+
+    def items(self) -> list[Handoff]:
+        rows: dict[int, dict] = {}
+        for o in self._ops():
+            kind, ids = o.get("op"), o.get("ids", [o.get("id")])
+            if kind == "add":
+                rows[o["id"]] = {**o, "state": "new", "reply": None, "draft": None}
+                continue
+            for i in ids:
+                r = rows.get(i)
+                if r is None:
+                    continue
+                if kind == "seen" and r["state"] == "new":
+                    r["state"] = "seen"
+                elif kind == "answer":
+                    r["state"] = "answered"
+                    if o.get("text") is not None:
+                        r["reply"] = o["text"]
+                    if o.get("draft") is not None:
+                        r["draft"] = o["draft"]
+        return [Handoff(r["id"], r["incident"], r["note"],
+                        [Mark(m["frame"], tuple(m["box"]), m["label"], m["template"]) for m in r["marks"]],
+                        r["state"], r["added"], r["reply"], r["draft"])
+                for r in sorted(rows.values(), key=lambda r: -r["id"])]
+
+    def mark_seen(self, ids: list[int]) -> None:
+        if ids:
+            self._append({"op": "seen", "ids": list(ids)})
+
+    def answer(self, id: int, text: str | None, draft: str | None) -> None:
+        self._append({"op": "answer", "id": id, "text": text, "draft": draft})
