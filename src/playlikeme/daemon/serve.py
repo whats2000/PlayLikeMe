@@ -1,0 +1,196 @@
+# PlayLikeMe - daemon
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""``playlikeme serve``: one local daemon for the panel and the agent."""
+import json
+import logging
+import logging.handlers
+import os
+import secrets
+import shutil
+import socket
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+
+from playlikeme.daemon.errors import NO_GIT
+
+LOCK_NAME = "daemon.json"
+LOG_NAME = "daemon.log"
+PING_TIMEOUT_S = 1.0
+LOG_BYTES, LOG_FILES = 5 * 1024 * 1024, 3
+
+
+class AlreadyRunning(Exception):
+    def __init__(self, url: str):
+        super().__init__(f"PlayLikeMe is already running at {url}")
+        self.url = url
+
+
+class PortBusy(Exception):
+    pass
+
+
+def _pid_alive(pid: int) -> bool:
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if sys.platform == "win32":
+        # os.kill(pid, 0) would send CTRL_C_EVENT there, so ask the process table.
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD()
+            return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _answers(port: int, token: str) -> bool:
+    try:
+        r = httpx.get(f"http://127.0.0.1:{port}/api/ping", timeout=PING_TIMEOUT_S,
+                      headers={"Authorization": f"Bearer {token}"})
+    except httpx.HTTPError:
+        return False
+    return r.status_code == 200
+
+
+class Lock:
+    def __init__(self, path: Path, port: int, pid: int, token: str):
+        self.path, self.port, self.pid, self.token = path, port, pid, token
+
+    def release(self) -> None:
+        """Remove the file only if it is still ours (same pid and token)."""
+        try:
+            held = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(held, dict) and held.get("pid") == self.pid and held.get("token") == self.token:
+            self.path.unlink(missing_ok=True)
+
+
+def lock(workspace: Path, port: int) -> Lock:
+    path = Path(workspace) / LOCK_NAME
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+        old_port, pid, old_token = held["port"], held["pid"], held["token"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # missing or unreadable: nothing is held
+    else:
+        if _pid_alive(pid) and _answers(old_port, old_token):
+            raise AlreadyRunning(f"http://127.0.0.1:{old_port}/")
+    token = secrets.token_urlsafe(32)
+    pid = os.getpid()
+    started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{pid}.tmp")
+    tmp.write_text(json.dumps({"port": port, "pid": pid, "token": token, "started": started}),
+                   encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)  # a no-op for the group and others bits on Windows
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return Lock(path, port, pid, token)
+
+
+def _bind(port: int) -> socket.socket:
+    sock = socket.socket()
+    try:
+        if os.name != "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
+        sock.listen()
+    except OSError:
+        sock.close()
+        raise PortBusy(f"port {port} is in use; pick another with --port") from None
+    return sock
+
+
+def _log_to(workspace: Path) -> Callable[[], None]:
+    handler = logging.handlers.RotatingFileHandler(
+        Path(workspace) / LOG_NAME, maxBytes=LOG_BYTES, backupCount=LOG_FILES, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logger = logging.getLogger("playlikeme")
+    old_level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+
+    def undo() -> None:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
+        handler.close()
+    return undo
+
+
+def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None] = print,
+        started: Callable[[object], None] | None = None) -> int:
+    """Serve until Ctrl+C or ``server.should_exit``. `started` receives the uvicorn
+    server once it exists. Returns the exit status."""
+    import uvicorn
+    from playlikeme.authoring.core import Authoring
+    from playlikeme.clock import SystemClock
+    from playlikeme.daemon.app import create_app
+    from playlikeme.daemon.bus import Bus
+    from playlikeme.daemon.host import RunnerHost
+
+    workspace = Path(workspace)
+    if shutil.which("git") is None:
+        out(NO_GIT)
+        return 1
+    workspace.mkdir(parents=True, exist_ok=True)
+    try:
+        held = lock(workspace, port)
+    except AlreadyRunning as e:
+        out(str(e))
+        return 1
+    try:
+        sock = _bind(port)
+    except PortBusy as e:
+        held.release()
+        out(str(e))
+        return 1
+    undo_log = _log_to(workspace)
+    host = None
+    try:
+        def backend_factory(target: str):
+            from playlikeme.backends.cdp.backend import CdpBackend  # the host attaches it
+            return CdpBackend(SystemClock(), port=chrome_port)
+
+        auth = Authoring(workspace, SystemClock())
+        bus = Bus()
+        host = RunnerHost(auth, bus, SystemClock, backend_factory)
+        app = create_app(auth, held.token, port, host, bus)  # fresh per start: its lifespan runs once
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", log_config=None))
+        out(f"PlayLikeMe at http://127.0.0.1:{port}/?token={held.token}")
+        out(f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {held.path})")
+        if started is not None:
+            started(server)
+        try:
+            server.run(sockets=[sock])
+        except KeyboardInterrupt:
+            pass
+        return 0
+    finally:
+        try:
+            if host is not None:
+                host.shutdown()
+        finally:
+            sock.close()
+            held.release()
+            undo_log()

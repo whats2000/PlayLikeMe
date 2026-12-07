@@ -148,7 +148,7 @@ def _with_page(app):
         await ws.send_text("hi")
         await ws.close()
 
-    app.router.routes.append(Route("/", page))
+    app.router.routes.insert(0, Route("/", page))  # ahead of the real home page
     app.router.routes.insert(0, Route("/frames/x", frames, methods=["GET", "POST"]))
     app.router.routes.append(Route("/wsx", page))
     app.router.routes.insert(0, WebSocketRoute("/ws", ws_ok))
