@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
-from playlikeme.authoring.live import LiveState, Pinned, _Pending, _Runtime
+from playlikeme.authoring.live import LiveState, _Pending, _Runtime
 from playlikeme.authoring.verify import VerifyResult, to_json
 from playlikeme.authoring.verify import verify as run_verify
 from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, SampleView, ScenarioStatus,
@@ -236,20 +236,28 @@ class Authoring:
                         {"state": "rejected", "verify": d.verify, "reject": {"note": note}})
 
     # -- handoffs ---------------------------------------------------------
-    def handoff(self, incident: str, note: str, marks: list[Mark]) -> int:
+    def handoff(self, incident: str | None, note: str, marks: list[Mark], context: dict | None = None,
+                prompt: str | None = None) -> int:
+        """Queue a note for the coding agent. `incident=None` is a free message: it names no
+        incident, so it cannot carry marks (a mark is stored under the incident's scenario)."""
         with self._lock:
-            info = self.ws.incidents_dir / incident / "incident.json"
-            if not info.is_file():
-                raise UnknownIncident(f"no incident {incident}")
-            scenario = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
-            if marks and scenario not in self.ws.scenario_ids():
-                raise StoreError(f"incident {incident} names no scenario of this workspace")
-            checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
-            for m, image in checked:
-                self._store_mark(scenario, m, image, "author")
+            if incident is None:
+                if marks:
+                    raise StoreError("a message without an incident cannot carry marks")
+            else:
+                info = self.ws.incidents_dir / incident / "incident.json"
+                if not info.is_file():
+                    raise UnknownIncident(f"no incident {incident}")
+                scenario = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
+                if marks and scenario not in self.ws.scenario_ids():
+                    raise StoreError(f"incident {incident} names no scenario of this workspace")
+                checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
+                for m, image in checked:
+                    self._store_mark(scenario, m, image, "author")
             added = self.clock.local_now().isoformat(timespec="seconds")
-            add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added)
-            return HandoffQueue(self.ws.queue_file).add(incident, note, list(marks), added)
+            if incident is not None:
+                add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added)
+            return HandoffQueue(self.ws.queue_file).add(incident, note, list(marks), added, context, prompt)
 
     def handoffs(self, mark_seen: bool = True) -> list[Handoff]:
         with self._lock:
@@ -372,12 +380,10 @@ class Authoring:
 
     def go_live(self, scenario: str, ref: str) -> LiveState:
         """Make `ref` (draft/<n> or v<n>) the live version. A running runner
-        switches at its next safe point; a halted or absent one at once."""
+        switches at its next safe point; a halted or absent one at once. A pin moves to
+        the new version: going live is the author choosing what to hold."""
         with self._lock:
             repo = self._repo(scenario)
-            pinned = self.pinned(scenario)
-            if pinned is not None and ref != f"v{pinned}":
-                raise Pinned(f"unpin v{pinned} first")
             if paths := repo.dirty():
                 raise DirtyRepo(paths)
             commit, draft = self._target_commit(scenario, ref)
@@ -385,6 +391,8 @@ class Authoring:
             loaded = load_scenario(self._scenario_file(export))
             repo.advance_main(commit)
             number = len(repo.versions())
+            if self.pinned(scenario) is not None:
+                _write_json(self.ws.state_file(scenario), {**self._state(scenario), "pinned": number})
             rt = self._runtime(scenario)
             if rt.pending is not None and rt.pending.draft is not None:
                 if self.draft(scenario, f"draft/{rt.pending.draft}").state == "going_live":
@@ -555,7 +563,9 @@ class Authoring:
         # The replay takes seconds and reads only immutable versions: outside the lock.
         result = run_verify(self, scenario, ref, since, max_frames)
         with self._lock:
-            draft = self.draft(scenario, ref)  # re-read: it may have gone live or been rejected meanwhile
-            _write_json(self._draft_file(scenario, n),
-                        {"state": draft.state, "verify": to_json(result), "reject": draft.reject})
+            # Only the verify field: the stored state may have changed meanwhile, and the state
+            # draft() reads is computed (a stored `live` reads `superseded` once replaced).
+            f = self._draft_file(scenario, n)
+            meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+            _write_json(f, {"state": "pending", "reject": None, **meta, "verify": to_json(result)})
             return result

@@ -161,7 +161,7 @@ agent's `reply_handoff` and `propose_change` move forward.
 - A safe point is: after the current step's actions and any `expect` have settled, never inside an
   irreversible step or a running `expect`.
 - If the scenario is not running, the switch is immediate.
-- Pinning blocks automatic switches; going live on another version while pinned asks to unpin first.
+- Pinning blocks automatic switches; going live while pinned moves the pin to the new version.
 - The panel shows "上線 v8 中…（等安全點）" and then "已上線 v8 ✓".
 
 ## Engine changes needed

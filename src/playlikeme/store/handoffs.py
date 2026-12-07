@@ -20,13 +20,15 @@ class UnknownIncident(StoreError):
 @dataclass(frozen=True)
 class Handoff:
     id: int
-    incident: str
+    incident: str | None       # None: a free message, not about one incident
     note: str
     marks: list[Mark]
     state: Literal["new", "seen", "answered"]
     added: str
     reply: str | None
     draft: str | None
+    context: dict | None = None
+    prompt: str | None = None
 
 
 class HandoffQueue:
@@ -48,10 +50,12 @@ class HandoffQueue:
         with self.path.open("a", encoding="utf-8") as f:
             f.write(("\n" if glue else "") + json.dumps(op, ensure_ascii=False) + "\n")
 
-    def add(self, incident: str, note: str, marks: list[Mark], added: str) -> int:
+    def add(self, incident: str | None, note: str, marks: list[Mark], added: str,
+            context: dict | None = None, prompt: str | None = None) -> int:
         id = 1 + sum(1 for o in self._ops() if o.get("op") == "add")
         self._append({"op": "add", "id": id, "incident": incident, "note": note,
-                      "marks": [{**asdict(m), "box": list(m.box)} for m in marks], "added": added})
+                      "marks": [{**asdict(m), "box": list(m.box)} for m in marks], "added": added,
+                      "context": context, "prompt": prompt})
         return id
 
     def items(self) -> list[Handoff]:
@@ -75,7 +79,7 @@ class HandoffQueue:
                         r["draft"] = o["draft"]
         return [Handoff(r["id"], r["incident"], r["note"],
                         [Mark(m["frame"], tuple(m["box"]), m["label"], m["template"]) for m in r["marks"]],
-                        r["state"], r["added"], r["reply"], r["draft"])
+                        r["state"], r["added"], r["reply"], r["draft"], r.get("context"), r.get("prompt"))
                 for r in sorted(rows.values(), key=lambda r: -r["id"])]
 
     def mark_seen(self, ids: list[int]) -> None:

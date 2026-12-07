@@ -262,3 +262,17 @@ def test_frames_of_a_scenario_sharing_the_prefix_are_not_replayed(tmp_path):
     write_image(a.ws.incidents_dir / other / "frames" / "000001.png", render("menu"))
     r = a.verify("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT))
     assert r.frames_checked == 2 and r.proven
+
+
+def test_added_condition_can_be_proven(tmp_path):
+    import copy
+    for at in (None, 0):
+        a = _setup(tmp_path / str(at))
+
+        def edit(d):
+            for ev in d["states"]["list"]["events"]:
+                extra = {**copy.deepcopy(ev["conditions"][2]), "as": "go2"}
+                ev["conditions"].insert(len(ev["conditions"]) if at is None else at, extra)
+        r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(edit)}, "r", AGENT))
+        assert r.proven is True, (at, r.why_not)
+        assert "removed" not in r.why_not
