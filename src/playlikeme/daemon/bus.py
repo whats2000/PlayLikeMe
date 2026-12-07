@@ -68,6 +68,10 @@ class Bus:
             self._subs.append(s)
         return s
 
+    def subscriber_count(self) -> int:
+        with self._lock:
+            return len(self._subs)
+
     def _remove(self, s: Subscription) -> None:
         with self._lock:
             if s in self._subs:

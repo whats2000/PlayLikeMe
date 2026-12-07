@@ -11,7 +11,7 @@ import logging
 import anyio
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import WebSocketRoute
-from starlette.websockets import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from playlikeme.daemon import api
 from playlikeme.daemon.bus import Bus
@@ -28,7 +28,7 @@ async def _snapshot(ws: WebSocket) -> dict:
             "pending": len(await run_in_threadpool(auth.pending)), "live": live}
 
 
-async def _after_swap(ws: WebSocket, scenario: str) -> None:
+async def _after_swap(ws: WebSocket, scenario: str) -> bool:
     """A go-live that waited for a safe point was applied on the step thread,
     which only published the step. Tell this client what it became."""
     auth = ws.app.state.auth
@@ -37,24 +37,41 @@ async def _after_swap(ws: WebSocket, scenario: str) -> None:
         count = len(await run_in_threadpool(auth.pending))
     except Exception:
         log.exception("could not read the live state of %s after a swap", scenario)
-        return
-    await _send(ws, {"type": "live", "scenario": scenario, **to_json(state)})
-    await _send(ws, {"type": "pending", "count": count})
+        return True
+    return (await _send(ws, {"type": "live", "scenario": scenario, **to_json(state)})
+            and await _send(ws, {"type": "pending", "count": count}))
 
 
-async def _send(ws: WebSocket, item: dict) -> None:
-    await ws.send_text(json.dumps(item))
+async def _send(ws: WebSocket, item: dict) -> bool:
+    """False once the client is gone. Only a send that fails is read as 'gone':
+    a bug elsewhere must not look like a closed tab."""
+    try:
+        await ws.send_text(json.dumps(item))
+    except (WebSocketDisconnect, OSError):
+        return False
+    except RuntimeError:  # starlette: a send after the socket closed
+        if ws.application_state is WebSocketState.CONNECTED:
+            raise
+        return False
+    return True
 
 
 async def _pump(ws: WebSocket, sub, ping_s: float) -> None:
+    """Returns when the client is gone. Its worker threads use a limiter of
+    their own, so readers never queue behind (or in front of) API calls."""
+    limiter = anyio.CapacityLimiter(1)
     while True:
-        item = await anyio.to_thread.run_sync(sub.get, ping_s, abandon_on_cancel=True)
+        item = await anyio.to_thread.run_sync(sub.get, ping_s, abandon_on_cancel=True, limiter=limiter)
         if item is None:
-            await _send(ws, {"type": "ping"})
+            if not await _send(ws, {"type": "ping"}):
+                return
             continue
-        await _send(ws, item)
-        if item.get("type") == "step" and item.get("swapped"):
-            await _after_swap(ws, item["scenario"])
+        if not await _send(ws, item):
+            return
+        scenario = item.get("scenario")
+        if item.get("type") == "step" and item.get("swapped") and scenario is not None:
+            if not await _after_swap(ws, scenario):
+                return
 
 
 async def _watch(ws: WebSocket, scope: anyio.CancelScope) -> None:
@@ -69,12 +86,12 @@ async def stream(ws: WebSocket) -> None:
     bus = ws.app.state.bus or Bus()
     sub = bus.subscribe()  # before the snapshot, so nothing between them is lost
     try:
-        await _send(ws, await _snapshot(ws))
+        if not await _send(ws, await _snapshot(ws)):
+            return
         async with anyio.create_task_group() as tg:
             tg.start_soon(_watch, ws, tg.cancel_scope)
             await _pump(ws, sub, ws.app.state.ws_ping_s)
-    except (WebSocketDisconnect, RuntimeError):
-        pass  # the client went away mid-send
+            tg.cancel_scope.cancel()
     finally:
         sub.close()
 
