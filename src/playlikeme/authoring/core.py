@@ -19,6 +19,8 @@ from playlikeme.nodes.templates import TemplateStore
 from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
 from playlikeme.store.git import DirtyRepo, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
+from playlikeme.store.feedback import add_feedback
+from playlikeme.store.handoffs import Handoff, HandoffQueue, UnknownIncident
 from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
 from playlikeme.store.workspace import Workspace
 
@@ -138,6 +140,11 @@ class Authoring:
                 shutil.rmtree(dest, ignore_errors=True)
             repo.set_draft(n, final)
             _write_json(self._draft_file(scenario, n), {"state": "pending", "verify": None, "reject": None})
+            if incident:
+                queue = HandoffQueue(self.ws.queue_file)
+                open_ = [h for h in queue.items() if h.incident == incident and h.state != "answered"]
+                if open_:
+                    queue.answer(open_[0].id, None, f"draft/{n}")
             return f"draft/{n}"
 
     def draft(self, scenario: str, ref: str) -> Draft:
@@ -198,6 +205,37 @@ class Authoring:
                 self._store_mark(scenario, m, image, "author")
             _write_json(self._draft_file(scenario, d.n),
                         {"state": "rejected", "verify": d.verify, "reject": {"note": note}})
+
+    # -- handoffs ---------------------------------------------------------
+    def handoff(self, incident: str, note: str, marks: list[Mark]) -> int:
+        with self._lock:
+            info = self.ws.incidents_dir / incident / "incident.json"
+            if not info.is_file():
+                raise UnknownIncident(f"no incident {incident}")
+            scenario = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
+            if marks and scenario not in self.ws.scenario_ids():
+                raise StoreError(f"incident {incident} names no scenario of this workspace")
+            checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
+            for m, image in checked:
+                self._store_mark(scenario, m, image, "author")
+            added = self.clock.local_now().isoformat(timespec="seconds")
+            add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added)
+            return HandoffQueue(self.ws.queue_file).add(incident, note, list(marks), added)
+
+    def handoffs(self, mark_seen: bool = True) -> list[Handoff]:
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            items = queue.items()
+            if mark_seen:
+                queue.mark_seen([h.id for h in items if h.state == "new"])
+            return items
+
+    def reply_handoff(self, id: int, text: str) -> None:
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            if not any(h.id == id for h in queue.items()):
+                raise StoreError(f"no handoff {id}")
+            queue.answer(id, text, None)
 
     # -- pinning ----------------------------------------------------------
     def _state(self, scenario: str) -> dict:
