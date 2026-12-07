@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
 from playlikeme.authoring.core import Authoring
@@ -26,6 +26,11 @@ async def _ping(request):
     return JSONResponse({"ok": True})
 
 
+async def _home(request):
+    # Until the panel replaces it. The cookie hand-off for /?token= is done by LocalOnly.
+    return PlainTextResponse("PlayLikeMe is running. The panel arrives in a later version.")
+
+
 def create_app(auth: Authoring, token: str, port: int,
                host_runner: "RunnerHost | None" = None,
                bus: "Bus | None" = None, ws_ping_s: float = 20.0) -> Starlette:
@@ -39,7 +44,7 @@ def create_app(auth: Authoring, token: str, port: int,
             yield
 
     app = Starlette(
-        routes=[Route("/api/ping", _ping), *api.routes(), *frames.routes(), *ws.routes(),
+        routes=[Route("/", _home), Route("/api/ping", _ping), *api.routes(), *frames.routes(), *ws.routes(),
                 Route("/mcp", mcp_app)],
         middleware=[Middleware(LocalOnly, token=token, port=port)],
         exception_handlers={HTTPException: api.http_error},
