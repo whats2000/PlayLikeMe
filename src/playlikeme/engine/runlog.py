@@ -51,11 +51,11 @@ class RunLog:
 
     @staticmethod
     def read(path: Path) -> Iterator[dict]:
-        with Path(path).open(encoding="utf-8") as f:
-            for text in f:
+        with Path(path).open("rb") as f:
+            for raw in f:
                 try:
-                    rec = json.loads(text)
-                except json.JSONDecodeError:
+                    rec = json.loads(raw.decode("utf-8"))
+                except ValueError:  # UnicodeDecodeError and JSONDecodeError
                     continue  # a partial line left by a crash
                 if isinstance(rec, dict):
                     yield rec
