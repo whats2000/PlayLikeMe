@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Step frames kept on disk by content id, within a byte budget."""
 import hashlib
+import os
 from pathlib import Path
 
 import cv2
@@ -33,7 +34,9 @@ class FrameStore:
         fid = hashlib.sha1(data).hexdigest()[:16]
         target = self.dir / f"{fid}.png"
         if not target.is_file():
-            target.write_bytes(data)
+            tmp = self.dir / f"{fid}.png.tmp"
+            tmp.write_bytes(data)
+            os.replace(tmp, target)
         if fid in self._order:
             self._order.remove(fid)
         self._order.append(fid)
@@ -49,14 +52,24 @@ class FrameStore:
         return read_image(p) if p is not None else None
 
     def _prune(self) -> None:
-        sizes = {p.stem: p.stat().st_size for p in self.dir.glob("*.png")}
-        total = sum(sizes.values())
+        sizes: dict[str, tuple[int, float]] = {}
+        for p in self.dir.glob("*.png"):
+            try:
+                st = p.stat()
+            except FileNotFoundError:
+                continue
+            sizes[p.stem] = (st.st_size, st.st_mtime)
+        total = sum(sz for sz, _ in sizes.values())
         protected = set(self._order[-self.keep_recent:]) if self.keep_recent > 0 else set()
-        for fid in list(self._order):
+        tracked = set(self._order)
+        untracked = sorted((f for f in sizes if f not in tracked),
+                           key=lambda f: sizes[f][1])
+        for fid in untracked + list(self._order):
             if total <= self.max_bytes:
                 break
             if fid in protected:
                 continue
-            total -= sizes.get(fid, 0)
+            total -= sizes.get(fid, (0, 0))[0]
             (self.dir / f"{fid}.png").unlink(missing_ok=True)
-            self._order.remove(fid)
+            if fid in tracked:
+                self._order.remove(fid)

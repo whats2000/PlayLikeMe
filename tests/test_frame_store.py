@@ -46,3 +46,25 @@ def test_missing_id_is_none(tmp_path):
     store = FrameStore(tmp_path)
     assert store.path("deadbeefdeadbeef") is None
     assert store.get("deadbeefdeadbeef") is None
+
+
+def test_protected_frames_survive_a_tiny_budget(tmp_path):
+    probe = FrameStore(tmp_path / "probe")
+    size = probe.path(probe.put(_frame(0))).stat().st_size
+    store = FrameStore(tmp_path / "s", max_bytes=size, keep_recent=3)
+    ids = [store.put(_frame(i)) for i in range(1, 7)]
+    assert all(store.get(i) is not None for i in ids[-3:])
+    assert all(store.get(i) is None for i in ids[:3])
+    total = sum(p.stat().st_size for p in (tmp_path / "s").glob("*.png"))
+    assert total > size
+
+
+def test_untracked_files_are_pruned_first(tmp_path):
+    d = tmp_path / "s"
+    d.mkdir()
+    stray = d / "0123456789abcdef.png"
+    stray.write_bytes(b"x" * 100_000)
+    store = FrameStore(d, max_bytes=50_000, keep_recent=2)
+    store._order.clear()  # simulate a file this store never tracked
+    store.put(_frame(1))
+    assert not stray.exists()
