@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from playlikeme.authoring.core import Authoring
-from playlikeme.daemon import api, frames
+from playlikeme.daemon import api, frames, ws
 from playlikeme.daemon.security import LocalOnly
 
 if TYPE_CHECKING:
@@ -26,9 +26,9 @@ async def _ping(request):
 
 def create_app(auth: Authoring, token: str, port: int,
                host_runner: "RunnerHost | None" = None,
-               bus: "Bus | None" = None) -> Starlette:
+               bus: "Bus | None" = None, ws_ping_s: float = 20.0) -> Starlette:
     app = Starlette(
-        routes=[Route("/api/ping", _ping), *api.routes(), *frames.routes()],
+        routes=[Route("/api/ping", _ping), *api.routes(), *frames.routes(), *ws.routes()],
         middleware=[Middleware(LocalOnly, token=token, port=port)],
         exception_handlers={HTTPException: api.http_error},
     )
@@ -37,4 +37,5 @@ def create_app(auth: Authoring, token: str, port: int,
     app.state.port = port
     app.state.host_runner = host_runner
     app.state.bus = bus
+    app.state.ws_ping_s = ws_ping_s
     return app
