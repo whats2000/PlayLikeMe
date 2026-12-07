@@ -241,24 +241,49 @@ def _changed_refs(before, after) -> list[tuple[str, str]]:
 
 
 def _masked(node):
-    """The scenario dump without its core.match refs: dropped from lists (so adding one
-    shifts nothing), params blanked where one is held by name. What is left is what sample
-    replay cannot vouch for."""
-    def is_match(v):
-        return isinstance(v, dict) and v.get("node") == "core.match"
+    """The scenario dump with every core.match ref's params blanked."""
     if isinstance(node, dict):
         return {k: _masked(v) for k, v in node.items()
                 if not (k == "params" and node.get("node") == "core.match")}
     if isinstance(node, list):
-        return [_masked(v) for v in node if not is_match(v)]
+        return [_masked(v) for v in node]
     return node
 
 
+def _plain(dump):
+    """`dump` without the core.match refs of its plain AND lists (identify, perceive and each
+    event's conditions), so adding or moving one shifts nothing. Child lists keep theirs: a
+    count of checks is a node's output. What is left is what sample replay cannot vouch for."""
+    def drop(refs):
+        return [r for r in refs if not (isinstance(r, dict) and r.get("node") == "core.match")]
+
+    def events(evs):
+        return [{**ev, "conditions": drop(ev["conditions"])} if "conditions" in ev else ev for ev in evs]
+    out = dict(dump)
+    states = {}
+    for name, st in dump.get("states", {}).items():
+        st = dict(st)
+        for k in ("identify", "perceive"):
+            if k in st:
+                st[k] = drop(st[k])
+        if "events" in st:
+            st["events"] = events(st["events"])
+        states[name] = st
+    if "states" in dump:
+        out["states"] = states
+    for k in ("global_events", "on_unknown"):
+        if k in dump:
+            out[k] = events(dump[k])
+    return _masked(out)
+
+
 def _removed(before, after) -> list[str]:
-    """Match refs of `before` that `after` lacks, by (list they sit in, template, name):
-    a ref that only moved within its list is not removed."""
-    def key(where, ref, params):
-        return re.sub(r"\[\d+\]$", "", where), params.template, ref.as_
+    """Match refs of `before` that `after` lacks, by (list they sit in, name). The top-level
+    list's index is dropped from the path, so a ref - or the parent holding it - that only
+    moved within its list is not removed; a template swapped in place is a changed ref."""
+    def key(where, ref, _params):
+        path = re.sub(r"\[\d+\]", "", where, count=1)
+        return re.sub(r"\[\d+\]$", "", path), ref.as_
     left = Counter(key(*m) for m in _matches(after))
     out = []
     for m in _matches(before):
@@ -302,7 +327,7 @@ def _unchecked(before, after) -> list[str]:
     scenario besides core.match params, removed match refs, and every file that is neither
     the scenario file nor a match template (glyph folders included)."""
     def dump(loaded):
-        return _masked(loaded.scenario.model_dump(by_alias=True, exclude_defaults=True))
+        return _plain(loaded.scenario.model_dump(by_alias=True, exclude_defaults=True))
     out = list(_diff(dump(before), dump(after))) + _removed(before, after)
     covered = {Path(os.path.relpath(f, loaded.root)).as_posix()
                for loaded in (before, after) for _, _, p in _matches(loaded)

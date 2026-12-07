@@ -151,9 +151,18 @@ def test_handoff_free_message_with_context(tmp_path):
     assert (h.incident, h.context, h.prompt) == ("b1", None, None)
 
 
-def test_free_message_refuses_marks(tmp_path):
+def test_free_message_with_scenario_stores_marks(tmp_path):
+    a = _a(tmp_path)
+    hid = a.handoff(None, "look", [_mark()], scenario="toy")
+    [h] = a.handoffs(mark_seen=False)
+    assert (h.id, h.incident, h.marks) == (hid, None, [_mark()])
+    assert [v.sample.label for v in a.samples("toy", "go")] == ["should_match"]
+
+
+def test_free_message_with_marks_needs_a_scenario(tmp_path):
     from playlikeme.store.git import StoreError
     a = _a(tmp_path)
-    with pytest.raises(StoreError, match="^a message without an incident cannot carry marks$"):
-        a.handoff(None, "n", [_mark()])
+    for scenario in (None, "nope"):
+        with pytest.raises(StoreError):
+            a.handoff(None, "n", [_mark()], scenario=scenario)
     assert not a.ws.queue_file.exists() and not a.ws.samples_dir("toy").exists()

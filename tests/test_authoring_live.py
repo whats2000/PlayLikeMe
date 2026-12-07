@@ -314,3 +314,15 @@ def test_verify_keeps_stored_state(tmp_path):
     a.verify("toy", d1)
     meta = json.loads(a._draft_file("toy", 1).read_text(encoding="utf-8"))
     assert meta["state"] == "live" and meta["verify"] is not None
+
+
+def test_go_live_while_pinned_with_runner_moves_pin_at_safe_point(tmp_path):
+    a, runner = setup(tmp_path)
+    a.attach("toy", runner)
+    ref = propose(a)
+    runner.step()
+    a.pin("toy", 1)
+    st = a.go_live("toy", ref)
+    assert (st.live, st.going_live, a.pinned("toy")) == (1, 2, 2)
+    assert runner.step().swapped
+    assert a.pinned("toy") == a.live_state("toy").live == 2
