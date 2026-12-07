@@ -178,3 +178,105 @@ def test_busy_port_is_one_sentence_and_leaves_no_lock(tmp_path, capsys):
         assert main(["serve", "--workspace", str(ws), "--port", str(port)]) == 1
     assert f"port {port}" in capsys.readouterr().out
     assert not (ws / "daemon.json").exists()
+
+
+class FileBackedStub:
+    """Answers /api/ping for whichever token daemon.json currently records for its port."""
+    def __init__(self, workspace, port):
+        path = workspace / "daemon.json"
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                try:
+                    held = json.loads(path.read_text())
+                    ok = (held["port"] == port and self.path == "/api/ping"
+                          and self.headers.get("Authorization") == f"Bearer {held['token']}")
+                except (OSError, ValueError, KeyError):
+                    ok = False
+                self.send_response(200 if ok else 401)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        self.server = http.server.HTTPServer(("127.0.0.1", port), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *a):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(WAIT_S)
+
+
+@pytest.mark.parametrize("same_port", [False, True])
+def test_concurrent_locks_have_exactly_one_winner(tmp_path, same_port):
+    p1 = free_port()
+    p2 = p1 if same_port else free_port()
+    results, barrier = [], threading.Barrier(2)
+
+    def attempt(port):
+        barrier.wait()
+        try:
+            results.append(serve.lock(tmp_path, port))
+        except serve.AlreadyRunning as e:
+            results.append(e)
+
+    ports = [p1] if same_port else [p1, p2]
+    stubs = [FileBackedStub(tmp_path, p) for p in ports]
+    for s in stubs:
+        s.__enter__()
+    try:
+        ts = [threading.Thread(target=attempt, args=(p,)) for p in (p1, p2)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(WAIT_S)
+    finally:
+        for s in stubs:
+            s.__exit__()
+    winners = [r for r in results if isinstance(r, serve.Lock)]
+    losers = [r for r in results if isinstance(r, serve.AlreadyRunning)]
+    assert len(winners) == 1 and len(losers) == 1
+    held = json.loads((tmp_path / "daemon.json").read_text())
+    assert held["token"] == winners[0].token and held["port"] == winners[0].port
+    assert not (tmp_path / "daemon.lock").exists()
+
+
+def test_failed_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    def boom(*a):
+        raise OSError("disk full")
+    monkeypatch.setattr(serve.os, "replace", boom)
+    with pytest.raises(OSError):
+        serve.lock(tmp_path, free_port())
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_failing_log_open_still_releases_lock_and_port(tmp_path, monkeypatch):
+    ws = toy_workspace(tmp_path)
+    port = free_port()
+
+    def boom(workspace):
+        raise OSError("no log")
+    monkeypatch.setattr(serve, "_log_to", boom)
+    with pytest.raises(OSError):
+        serve.run(ws, port, 1, out=lambda s: None)
+    assert not (ws / "daemon.json").exists()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", port))
+
+
+def test_log_reaches_uvicorn_loggers(tmp_path):
+    import logging
+    undo = serve._log_to(tmp_path)
+    try:
+        logging.getLogger("uvicorn.error").error("server broke")
+        for h in logging.getLogger("uvicorn.error").handlers:
+            h.flush()
+    finally:
+        undo()
+    assert "server broke" in (tmp_path / "daemon.log").read_text(encoding="utf-8")
+    assert not logging.getLogger("uvicorn.error").handlers
