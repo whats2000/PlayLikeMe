@@ -155,3 +155,46 @@ def test_cut_glyphs_reads_back_run_labels_as_one_text(tmp_path, capsys):
                "--field", "bonus", "--out", "cut", "--text", "+|1|6|0|%"])
     assert rc == 0, capsys.readouterr().out
     assert sorted(p.name[0] for p in (tmp_path / "templates" / "cut").glob("*.png")) == sorted("+160%")
+
+
+def _cut_args(tmp_path, *extra):
+    scen = write_list_scenario(tmp_path)
+    frame = tmp_path / "cards.png"
+    if not frame.exists():
+        write_image(frame, render_cards(sample_cards()))
+    return ["cut-glyphs", str(scen), str(frame), "--state", "grid", "--items", "read",
+            "--field", "bonus", "--out", "cut", *extra]
+
+
+@pytest.mark.parametrize("label", ["+1/0%", "+1:0%", "+1\\0%", "+1?0%"])
+def test_cut_glyphs_refuses_labels_that_cannot_name_a_file(tmp_path, capsys, label):
+    """A glyph is stored under its character's file name: one that cannot be a
+    file name (or would leave the folder) is refused before anything is written."""
+    assert main(_cut_args(tmp_path, "--text", label)) == 1
+    assert "file name" in capsys.readouterr().out
+    assert list(tmp_path.rglob("*_cards_*.png")) == []
+
+
+def test_cut_glyphs_removes_its_files_when_reading_back_fails(tmp_path, capsys, monkeypatch):
+    import playlikeme.glyph_cut as gc
+
+    def broken(*a, **k):
+        raise RuntimeError("reader crashed")
+    monkeypatch.setattr(gc, "read_back", broken)
+    assert main(_cut_args(tmp_path, "--text", "+160%")) == 1
+    assert "reader crashed" in capsys.readouterr().out
+    assert list((tmp_path / "templates" / "cut").glob("*.png")) == []
+
+
+def test_cut_glyphs_names_an_unknown_state(tmp_path, capsys):
+    args = _cut_args(tmp_path, "--text", "+160%")
+    args[args.index("--state") + 1] = "nowhere"
+    assert main(args) == 1
+    assert "nowhere" in capsys.readouterr().out
+
+
+def test_cut_glyphs_names_a_missing_frame(tmp_path, capsys):
+    args = _cut_args(tmp_path, "--text", "+160%")
+    args[2] = str(tmp_path / "missing.png")
+    assert main(args) == 1
+    assert "missing.png" in capsys.readouterr().out

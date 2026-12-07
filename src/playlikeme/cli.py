@@ -113,6 +113,10 @@ def _replay(args) -> int:
     return 0
 
 
+# Characters Windows or POSIX will not take in a file name, or that leave the folder.
+_NOT_IN_FILE_NAMES = set('/\\:*?"<>|') | {chr(c) for c in range(32)}
+
+
 def _cut_glyphs(args) -> int:
     from playlikeme.glyph_cut import GlyphCutError, cut_glyphs, read_back, read_items, source_image
     from playlikeme.imageio import read_image, write_image
@@ -131,8 +135,15 @@ def _cut_glyphs(args) -> int:
                 cuts += [(i, j, ch, img) for j, (ch, img) in enumerate(cut_glyphs(pixels, text))]
             except GlyphCutError as e:
                 raise GlyphCutError(f"item {i}: {e}") from None
+        bad = sorted({ch for _, _, ch, _ in cuts if ch in _NOT_IN_FILE_NAMES})
+        if bad:
+            raise GlyphCutError(f"{' '.join(map(repr, bad))} cannot start a file name, "
+                                "and a glyph is stored under its character")
         out = loaded.templates.inside(args.out)
-    except (ScenarioError, GlyphCutError, ValueError) as e:
+    except KeyError as e:
+        print(f"error: no {e.args[0]!r} in the scenario")
+        return 1
+    except (ScenarioError, GlyphCutError, ValueError, OSError) as e:
         print(f"error: {e}")
         return 1
     paths = [out / f"{ch}_{args.frame.stem}_{i}_{j}.png" for i, j, ch, _ in cuts]
@@ -140,12 +151,18 @@ def _cut_glyphs(args) -> int:
     if taken:
         print(f"error: already cut: {', '.join(taken)}")
         return 1
-    for p, (_, _, _, img) in zip(paths, cuts):
-        write_image(p, img)
-    # A label can match the glyph count and still be wrong (swapped characters, a
-    # speck taken for a glyph): keep the cut only if every labelled item reads back.
-    image = read_image(args.frame)
-    readings = read_back(loaded, image, args.state, args.items, args.field, args.out)
+    try:
+        for p, (_, _, _, img) in zip(paths, cuts):
+            write_image(p, img)
+        # A label can match the glyph count and still be wrong (swapped characters, a
+        # speck taken for a glyph): keep the cut only if every labelled item reads back.
+        image = read_image(args.frame)
+        readings = read_back(loaded, image, args.state, args.items, args.field, args.out)
+    except Exception as e:
+        for p in paths:
+            p.unlink(missing_ok=True)
+        print(f"error: reading back failed ({type(e).__name__}: {e}); nothing was kept")
+        return 1
     for i, text in enumerate(args.text):
         if text == "-":
             continue
