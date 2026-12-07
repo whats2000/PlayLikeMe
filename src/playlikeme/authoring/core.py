@@ -428,18 +428,20 @@ class Authoring:
                             list(line.get("fired") or []), line.get("values"),
                             f"run/{run}/{frame}" if frame else None)
 
-    def _frames_after(self, bundle: str, seq: int | None, kind: str) -> list[str]:
-        if seq is None:
+    def _frames_after(self, scenario: str, seq: int | None, kind: str, at_ms: int | None) -> list[str]:
+        """Frames the scenario's attached run logged after this incident's pause. The bundle
+        records no run id, so the pause line is matched on seq, kind and time (within 1 s of
+        the bundle's own pause entry); a run that merely shares a seq does not match."""
+        rt = self._runtimes.get(scenario)
+        if seq is None or at_ms is None or rt is None or not rt.run_id:
             return []
-        for rt in self._runtimes.values():
-            if not rt.run_id:
-                continue
-            lines = self._log_lines(rt.run_id)
-            at = next((i for i, ln in enumerate(lines)
-                       if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind), None)
-            if at is not None:
-                return [f"run/{rt.run_id}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
-        return []
+        lines = self._log_lines(rt.run_id)
+        at = next((i for i, ln in enumerate(lines)
+                   if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind
+                   and abs(ln.get("t_ms", -10**9) - at_ms) <= 1000), None)
+        if at is None:
+            return []
+        return [f"run/{rt.run_id}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
 
     def incident(self, id: str) -> IncidentView:
         with self._lock:
@@ -452,10 +454,11 @@ class Authoring:
             seqs = sorted(int(p.stem) for p in (d / "frames").glob("*.png") if p.stem.isdigit()) \
                 if (d / "frames").is_dir() else []
             kind = info.get("kind", "")
+            pause_ms = next((e["t_ms"] for e in reversed(info.get("trace") or []) if e.get("kind") == "pause"), None)
             return IncidentView(
                 id, kind, info.get("reason", ""), info.get("state"), info.get("expected"),
                 [f"incident/{id}/{s}" for s in seqs],
-                self._frames_after(id, seqs[-1] if seqs else None, kind),
+                self._frames_after(info.get("scenario_id", ""), seqs[-1] if seqs else None, kind, pause_ms),
                 evidence, list(info.get("trace") or []), info.get("scenario_version", ""),
                 self._version_number(info.get("scenario_id", ""), info.get("scenario_version")),
                 dict(info.get("nodes") or {}), read_feedback(d))
@@ -477,18 +480,20 @@ class Authoring:
                 return []
             try:
                 templates = self.load_live(scenario).templates.get(template)
-            except (FileNotFoundError, ValueError):
+            except Exception:  # whatever stops the live scenario loading: no scores, samples still listed
                 templates = None
             out = []
             for s in found:
                 score = None
                 if templates is not None:
-                    image = read_image(s.frame_file)
-                    x, y, w, h = s.box
-                    x0, y0 = max(0, x - 8), max(0, y - 8)
-                    area = image[y0:y + h + 8, x0:x + w + 8]
-                    best = best_match(area, templates)
-                    score = None if isinstance(best, str) else best[0]
+                    try:
+                        image = read_image(s.frame_file)
+                        x, y, w, h = s.box
+                        x0, y0 = max(0, x - 8), max(0, y - 8)
+                        best = best_match(image[y0:y + h + 8, x0:x + w + 8], templates)
+                        score = None if isinstance(best, str) else best[0]
+                    except Exception:  # an unreadable frame costs only its own score
+                        score = None
                 out.append(SampleView(s, score))
             return out
 

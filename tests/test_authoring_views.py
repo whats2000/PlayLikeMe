@@ -142,3 +142,67 @@ def test_pending_lists_drafts_not_rejected(tmp_path):
     assert [(i.scenario, i.draft.ref) for i in items] == [("toy", r3), ("toy", r1)]
     a.go_live("toy", r1)
     assert [i.draft.ref for i in a.pending()] == [r3]
+
+
+def _decoy(a, run, shift, name="toy-0099", scenario="toy"):
+    """A run log with the same seqs and pause kind as `run`, at other times."""
+    import json
+    d = a.ws.runs_dir / name
+    d.mkdir(parents=True)
+    lines = [json.loads(x) for x in (run.dir / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
+        for ln in lines:
+            f.write(json.dumps({**ln, "t_ms": ln["t_ms"] + shift, "frame": "ab" * 8 if ln["frame"] else None}) + "\n")
+    a._runtime(scenario).run_id = name
+    return name
+
+
+def test_frames_after_ignores_another_run_with_the_same_seq(tmp_path):
+    a, run, bundle = _incident(tmp_path, resume_steps=12)
+    mine = a.incident(bundle.name).frames_after
+    assert mine
+    decoy = _decoy(a, run, 1_000_000)
+    assert a.incident(bundle.name).frames_after == []
+    a._runtime("toy").run_id = run.id
+    assert a.incident(bundle.name).frames_after == mine
+    assert decoy
+
+
+def test_frames_after_ignores_other_scenarios_runs(tmp_path):
+    a, run, bundle = _incident(tmp_path, resume_steps=12)
+    mine = a.incident(bundle.name).frames_after
+    a._runtimes.clear()
+    _decoy(a, run, 0, name="other-0001", scenario="other")  # same times, but not this scenario's
+    assert a.incident(bundle.name).frames_after == []
+    a._runtime("toy").run_id = run.id
+    assert a.incident(bundle.name).frames_after == mine
+
+
+def _marked(tmp_path):
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    from playlikeme.imageio import write_image
+    write_image(a.ws.incidents_dir / "b1" / "frames" / "000003.png", render("list"))
+    a.mark("toy", Mark("incident/b1/3", BOX, "should_match", "go"))
+    return a
+
+
+def test_samples_scores_none_when_the_scenario_will_not_load(tmp_path, monkeypatch):
+    from playlikeme.scenario.load import ScenarioError
+    a = _marked(tmp_path)
+
+    def broken(_):
+        raise ScenarioError("broken")
+    monkeypatch.setattr(a, "load_live", broken)
+    [sv] = a.samples("toy", "go")
+    assert sv.score is None and sv.sample.label == "should_match"
+
+
+def test_samples_one_unreadable_frame_scores_none_only_for_its_row(tmp_path):
+    a = _marked(tmp_path)
+    from playlikeme.imageio import write_image
+    write_image(a.ws.incidents_dir / "b1" / "frames" / "000004.png", render("list", row_values=(1, 2, 3)))
+    a.mark("toy", Mark("incident/b1/4", BOX, "look_alike", "go"))
+    first, second = a.samples("toy", "go")
+    second.sample.frame_file.write_bytes(b"not a png")
+    first, second = a.samples("toy", "go")
+    assert first.score >= 0.9 and second.score is None
