@@ -13,7 +13,7 @@ from pathlib import Path
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
 from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
 from playlikeme.store.git import Git, StoreError
-from playlikeme.store.repo import ScenarioRepo, Version, _posix
+from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.workspace import Workspace
 
 _DRAFT_REF = re.compile(r"draft/(\d+)")
@@ -21,7 +21,7 @@ _DRAFT_REF = re.compile(r"draft/(\d+)")
 
 def _check_path(raw: str) -> str:
     try:
-        path = _posix(raw)
+        path = posix_path(raw)
     except StoreError as e:
         raise ProposeError(str(e)) from None
     if not path or path.lower().startswith(".git"):
@@ -70,7 +70,7 @@ class Authoring:
                 raise StoreError(f"{scenario} has no version {ref}")
             return vs[n - 1].commit
         if _DRAFT_REF.fullmatch(ref):
-            found = repo.refs(f"refs/heads/{ref}").get(f"refs/heads/{ref}")
+            found = repo.draft_commit(int(ref.split("/")[1]))
             if found is None:
                 raise StoreError(f"{scenario} has no {ref}")
             return found
@@ -95,11 +95,7 @@ class Authoring:
         return self.ws.drafts_dir(scenario) / f"{n}.json"
 
     def _draft_numbers(self, scenario: str) -> list[int]:
-        out = []
-        for name in self._repo(scenario).refs("refs/heads/draft"):
-            if m := _DRAFT_REF.fullmatch(name.removeprefix("refs/heads/")):
-                out.append(int(m.group(1)))
-        return sorted(out)
+        return self._repo(scenario).draft_numbers()
 
     def propose(self, scenario: str, patch: Patch, reason: str, author: Author,
                 incident: str | None = None) -> str:
@@ -123,15 +119,17 @@ class Authoring:
             try:
                 root = repo.export(commit, dest)
                 loaded = load_scenario(self._scenario_file(root))
-            except ScenarioError as e:
+            except BaseException as e:
                 shutil.rmtree(dest, ignore_errors=True)
-                raise ProposeError(str(e)) from None
+                if isinstance(e, ScenarioError):
+                    raise ProposeError(str(e)) from None
+                raise
             final = repo.write_commit({}, base, {**trailers, "Load-Version": loaded.version}, reason)
             if not (self.ws.cache_dir(scenario) / final).exists():
                 os.replace(dest, self.ws.cache_dir(scenario) / final)  # same tree, new commit
             else:
                 shutil.rmtree(dest, ignore_errors=True)
-            repo.set_ref(f"refs/heads/draft/{n}", final)
+            repo.set_draft(n, final)
             _write_json(self._draft_file(scenario, n), {"state": "pending", "verify": None, "reject": None})
             return f"draft/{n}"
 
@@ -143,8 +141,7 @@ class Authoring:
         repo = self._repo(scenario)
         commit = self._commit_of(scenario, ref)
         t = repo.trailers(commit)
-        parent = repo._s("rev-parse", f"{commit}^")
-        base = next((v.n for v in repo.versions() if v.commit == parent), len(repo.versions()))
+        base = repo.parent_version(commit) or len(repo.versions())
         f = self._draft_file(scenario, n)
         meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
         return Draft(n, ref, Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),

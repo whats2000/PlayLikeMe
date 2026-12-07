@@ -36,7 +36,8 @@ def _message(subject: str, trailers: dict[str, str]) -> bytes:
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def _posix(path: str) -> str:
+def posix_path(path: str) -> str:
+    """A repo-relative POSIX path, or StoreError if it points outside."""
     p = path.replace("\\", "/")
     parts = p.split("/")
     if p.startswith("/") or ".." in parts or (parts[0].endswith(":") and len(parts[0]) == 2) or not p:
@@ -125,7 +126,7 @@ class ScenarioRepo:
         try:
             self._g("read-tree", base, env=env)
             for raw, data in files.items():
-                path = _posix(raw)
+                path = posix_path(raw)
                 if data is None:
                     self._g("update-index", "--force-remove", "--", path, env=env)
                 else:
@@ -190,6 +191,22 @@ class ScenarioRepo:
                 if e[0] in "RC":
                     i += 1  # the source path follows
         return paths
+
+    def parent_version(self, commit: str) -> int | None:
+        """The version number of the commit's first parent, if it is on main."""
+        parent = self._s("rev-parse", f"{commit}^")
+        return next((v.n for v in self.versions() if v.commit == parent), None)
+
+    def set_draft(self, n: int, commit: str) -> None:
+        self.set_ref(f"refs/heads/draft/{n}", commit)
+
+    def draft_commit(self, n: int) -> str | None:
+        return self.refs(f"refs/heads/draft/{n}").get(f"refs/heads/draft/{n}")
+
+    def draft_numbers(self) -> list[int]:
+        prefix = "refs/heads/draft/"
+        return sorted(int(name[len(prefix):]) for name in self.refs(prefix)
+                      if name[len(prefix):].isdigit())
 
     def advance_main(self, commit: str) -> None:
         head = self.head()

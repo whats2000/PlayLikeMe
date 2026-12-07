@@ -37,12 +37,33 @@ def test_propose_makes_a_pending_draft(tmp_path):
     assert a.load("toy", ref).scenario.id == "toy" and len(a.versions("toy")) == 1
 
 
+def _cache_entries(tmp_path):
+    d = tmp_path / "ws" / "cache" / "toy"
+    return sorted(p.name for p in d.iterdir()) if d.is_dir() else []
+
+
 def test_bad_patch_leaves_no_draft(tmp_path):
     a = _a(tmp_path)
+    head, before = a._repo("toy").head(), _cache_entries(tmp_path)
     with pytest.raises(ProposeError, match="template nope not found"):
         a.propose("toy", {"toy.yaml": yaml_with(go_template="nope")}, "r", AGENT)
     assert a.drafts("toy") == []
+    assert len(a.versions("toy")) == 1 and a._repo("toy").head() == head
+    assert _cache_entries(tmp_path) == before
     assert a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "r", AGENT) == "draft/1"
+
+
+def test_unexpected_load_failure_leaves_no_cache_or_draft(tmp_path, monkeypatch):
+    a = _a(tmp_path)
+    before = _cache_entries(tmp_path)
+
+    def boom(path):
+        raise RuntimeError("disk on fire")
+    monkeypatch.setattr("playlikeme.authoring.core.load_scenario", boom)
+    with pytest.raises(RuntimeError):
+        a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "r", AGENT)
+    assert a.drafts("toy") == [] and _cache_entries(tmp_path) == before
+    assert len(a.versions("toy")) == 1
 
 
 @pytest.mark.parametrize("path", ["../x", "/x", ".git/config", "a/../x", ".GIT/config"])
@@ -103,7 +124,7 @@ def test_numbers_continue_and_trailers_are_recorded(tmp_path):
     assert a.draft("toy", r1).incident == "inc-3" and a.draft("toy", r2).incident is None
     assert [d.n for d in a.drafts("toy")] == [1, 2]
     assert a.scenario_ids() == ["toy"]
-    t = a._repo("toy").trailers(a._repo("toy").refs("refs/heads/draft")["refs/heads/draft/1"])
+    t = a._repo("toy").trailers(a._repo("toy").draft_commit(1))
     assert t["Draft"] == "1" and t["Load-Version"] and t["Incident"] == "inc-3"
 
 
