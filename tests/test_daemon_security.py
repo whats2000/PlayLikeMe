@@ -8,10 +8,12 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from fixtures.toy import render
 from fixtures.workspace import toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.app import create_app
+from playlikeme.imageio import write_image
 
 PORT = 47615
 TOKEN = "t0ken-for-tests"
@@ -19,12 +21,14 @@ BASE = f"http://127.0.0.1:{PORT}"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 # Later tasks append their routes here.
-GUARDED_PATHS = ["/api/ping", "/api/status"]
+GUARDED_PATHS = ["/api/ping", "/api/status", "/frames/incident/b1/3"]
 
 
 @pytest.fixture
 def app(tmp_path):
-    return create_app(Authoring(toy_workspace(tmp_path), FakeClock()), TOKEN, PORT)
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    write_image(auth.ws.incidents_dir / "b1" / "frames" / "000003.png", render("list"))
+    return create_app(auth, TOKEN, PORT)
 
 
 @pytest.fixture
@@ -68,7 +72,7 @@ def test_query_token_only_where_allowed(app):
         await ws.close()
 
     app.router.routes.append(WebSocketRoute("/ws", ws_ok))
-    app.router.routes.append(Route("/frames/x", _ok))
+    app.router.routes.insert(0, Route("/frames/x", _ok))
     c = TestClient(app, base_url=BASE)
     assert c.get("/frames/x?token=" + TOKEN).status_code == 200
     assert c.get("/frames/x?token=bad").status_code == 401
@@ -115,7 +119,7 @@ def _with_page(app):
         await ws.close()
 
     app.router.routes.append(Route("/", page))
-    app.router.routes.append(Route("/frames/x", frames, methods=["GET", "POST"]))
+    app.router.routes.insert(0, Route("/frames/x", frames, methods=["GET", "POST"]))
     app.router.routes.append(Route("/wsx", page))
     app.router.routes.append(WebSocketRoute("/ws", ws_ok))
     return TestClient(app, base_url=BASE, follow_redirects=False)
