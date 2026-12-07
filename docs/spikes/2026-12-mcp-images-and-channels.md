@@ -10,6 +10,12 @@ Question: can a local daemon's MCP server hand a coding agent a screenshot
 targets 1.x (`mcp<2`, tested with 1.30.0). Decide which line the daemon uses
 before writing it. `mcp` is NOT a project dependency; use `uv run --with`.
 
+**Not a pattern to copy.** The probe's session capture (wrapping
+`request_handlers[ListToolsRequest]`) and its `claude/channel` capability patch
+(replacing `create_initialization_options`) use private SDK internals
+(`_mcp_server`, `request_handlers`). The daemon must NOT do this; it must use
+the public APIs of whichever `mcp` line it picks.
+
 ## What the self-test proved (server side, via the SDK client)
 
 Run: `uv run --with "mcp<2" python spike/mcp_probe/selftest.py`
