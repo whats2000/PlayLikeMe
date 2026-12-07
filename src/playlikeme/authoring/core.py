@@ -11,6 +11,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
+import cv2
 import numpy as np
 
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
@@ -32,6 +33,11 @@ from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
 from playlikeme.store.workspace import Workspace
 
 _DRAFT_REF = re.compile(r"draft/(\d+)")
+_SOURCES = ("auto", "author", "agent")
+# Names Windows cannot hold; the store refuses them on every platform, so a scenario
+# written anywhere checks out anywhere.
+_BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
+_RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", re.IGNORECASE)
 
 
 def _check_path(raw: str) -> str:
@@ -41,6 +47,9 @@ def _check_path(raw: str) -> str:
         raise ProposeError(str(e)) from None
     if not path or path.lower().startswith(".git"):
         raise ProposeError(f"not a path inside the scenario: {raw}")
+    for part in path.split("/"):
+        if _BAD_CHARS.search(part) or part[-1] in ". " or _RESERVED.fullmatch(part):
+            raise ProposeError(f"not a valid file name: {raw}")
     return path
 
 
@@ -63,6 +72,10 @@ class Authoring:
     # -- reading ----------------------------------------------------------
     def scenario_ids(self) -> list[str]:
         return self.ws.scenario_ids()
+
+    def _check_scenario(self, scenario: str) -> None:
+        if scenario not in self.ws.scenario_ids():
+            raise StoreError(f"no scenario {scenario}")
 
     def _repo(self, scenario: str) -> ScenarioRepo:
         with self._lock:
@@ -169,6 +182,12 @@ class Authoring:
             pending = self._runtime(scenario).pending
             if pending is None or pending.draft != n:
                 meta["state"] = self._settle(scenario, n)
+        elif meta.get("state") == "live":
+            # Stored when it went live; a later version or a rollback replaces it without
+            # rewriting every older draft, so `live` holds only while its version runs.
+            vs, live = repo.versions(), self.live_state(scenario).live
+            if not (1 <= live <= len(vs) and vs[live - 1].draft == n):
+                meta["state"] = "superseded"
         return Draft(n, ref, Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),
                      t.get("Reason", ""), t.get("Incident"), base,
                      meta.get("state", "pending"), meta.get("verify"), meta.get("reject"))
@@ -199,6 +218,9 @@ class Authoring:
 
     def mark(self, scenario: str, mark: Mark, source: str = "author") -> Sample:
         with self._lock:
+            self._check_scenario(scenario)
+            if source not in _SOURCES:
+                raise ValueError(f"unknown source {source!r}")
             image = self.check_mark(mark)
             return self._store_mark(scenario, mark, image, source)
 
@@ -257,6 +279,7 @@ class Authoring:
 
     def unpin(self, scenario: str) -> None:
         with self._lock:
+            self._check_scenario(scenario)
             st = self._state(scenario)
             st.pop("pinned", None)
             _write_json(self.ws.state_file(scenario), st)
@@ -285,25 +308,34 @@ class Authoring:
         with self._lock:
             rt = self._runtime(scenario)
             vs = self.versions(scenario)
+            if rt.runner is not None and rt.runner is not runner:
+                self._release(scenario)  # the old runner will never apply its pending swap
+                rt = self._runtime(scenario)
             rt.runner, rt.run_id = runner, run_id
             rt.running = next((v.n for v in reversed(vs) if v.load_version == runner.loaded.version), len(vs))
 
         def listener(report) -> None:
+            # Runs on the runner's step thread: an ordinary step must never wait for
+            # the lock (a verify or a go-live may hold it for seconds).
+            if not report.swapped:
+                return
             with self._lock:
-                if report.swapped:
-                    self._applied_if_pending(scenario, runner)
+                self._applied_if_pending(scenario, runner)
         unsubscribe = runner.subscribe(listener)
 
         def detach() -> None:
             unsubscribe()
             with self._lock:
-                rt = self._runtime(scenario)
-                if rt.runner is runner:
-                    pending = rt.pending
-                    self._runtimes[scenario] = _Runtime()
-                    if pending is not None and pending.draft is not None:
-                        self.draft(scenario, f"draft/{pending.draft}")  # main holds it: settles
+                if self._runtime(scenario).runner is runner:
+                    self._release(scenario)
         return detach
+
+    def _release(self, scenario: str) -> None:
+        """Forget the attached runner; a go-live it was waiting for settles (main holds it)."""
+        pending = self._runtime(scenario).pending
+        self._runtimes[scenario] = _Runtime()
+        if pending is not None and pending.draft is not None:
+            self.draft(scenario, f"draft/{pending.draft}")
 
     def _applied_if_pending(self, scenario: str, runner) -> None:
         rt = self._runtime(scenario)
@@ -319,8 +351,11 @@ class Authoring:
         repo = self._repo(scenario)
         if m := _DRAFT_REF.fullmatch(ref):
             n = int(m.group(1))
-            if self.draft(scenario, ref).state == "rejected":
+            state = self.draft(scenario, ref).state
+            if state == "rejected":
                 raise StoreError(f"{ref} was rejected")
+            if state == "going_live":
+                raise StoreError(f"{ref} is going live")
             if (vs := repo.versions()) and vs[-1].draft == n:
                 raise StoreError(f"{ref} is already live")
             return self._commit_of(scenario, ref), n
@@ -432,15 +467,18 @@ class Authoring:
 
     def _frames_after(self, scenario: str, seq: int | None, kind: str, at_ms: int | None) -> list[str]:
         """Frames the scenario's attached run logged after this incident's pause. The bundle
-        records no run id, so the pause line is matched on seq, kind and time (within 1 s of
-        the bundle's own pause entry); a run that merely shares a seq does not match."""
+        records no run id, so the pause line is matched on seq, kind and time; a run that
+        merely shares a seq does not match. The window is one-sided, 0 to 10 s after the
+        bundle's own pause entry: both are stamped from the runner's one monotonic clock in
+        the same step, and the log line is written after the bundle (the gap is the incident
+        write and its prune I/O), so it is never earlier."""
         rt = self._runtimes.get(scenario)
         if seq is None or at_ms is None or rt is None or not rt.run_id:
             return []
         lines = self._log_lines(rt.run_id)
         at = next((i for i, ln in enumerate(lines)
                    if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind
-                   and abs(ln.get("t_ms", -10**9) - at_ms) <= 1000), None)
+                   and 0 <= ln.get("t_ms", -10**9) - at_ms <= 10_000), None)
         if at is None:
             return []
         return [f"run/{rt.run_id}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
@@ -477,12 +515,13 @@ class Authoring:
 
     def samples(self, scenario: str, template: str) -> list[SampleView]:
         with self._lock:
+            self._check_scenario(scenario)
             found = SampleSet(self.ws.samples_dir(scenario) / template).list()
             if not found:
                 return []
             try:
                 templates = self.load_live(scenario).templates.get(template)
-            except Exception:  # whatever stops the live scenario loading: no scores, samples still listed
+            except (StoreError, ScenarioError, OSError):  # live will not load: no scores, samples still listed
                 templates = None
             out = []
             for s in found:
@@ -494,7 +533,7 @@ class Authoring:
                         x0, y0 = max(0, x - 8), max(0, y - 8)
                         best = best_match(image[y0:y + h + 8, x0:x + w + 8], templates)
                         score = None if isinstance(best, str) else best[0]
-                    except Exception:  # an unreadable frame costs only its own score
+                    except (OSError, ValueError, cv2.error):  # an unreadable or odd frame costs only its own score
                         score = None
                 out.append(SampleView(s, score))
             return out
@@ -510,10 +549,13 @@ class Authoring:
         """Replay the author's samples and the recorded frames through `ref` and the live
         version. Stores the result on the draft; never runs a game, never goes live."""
         with self._lock:
-            draft = self.draft(scenario, ref)
+            n = self.draft(scenario, ref).n
             if since is None:
                 since = self.pinned(scenario) or 1
-            result = run_verify(self, scenario, ref, since, max_frames)
-            _write_json(self._draft_file(scenario, draft.n),
+        # The replay takes seconds and reads only immutable versions: outside the lock.
+        result = run_verify(self, scenario, ref, since, max_frames)
+        with self._lock:
+            draft = self.draft(scenario, ref)  # re-read: it may have gone live or been rejected meanwhile
+            _write_json(self._draft_file(scenario, n),
                         {"state": draft.state, "verify": to_json(result), "reject": draft.reject})
             return result

@@ -173,3 +173,130 @@ def test_going_live_twice_with_the_same_draft_is_refused(tmp_path):
     with pytest.raises(StoreError, match="already live"):
         a.go_live("toy", ref)
     assert len(a.versions("toy")) == 2
+
+
+# -- final review fixes -------------------------------------------------------
+
+def _step_in_thread(runner):
+    import threading
+    done = threading.Event()
+
+    def work():
+        runner.step()
+        done.set()
+    threading.Thread(target=work, daemon=True).start()
+    return done
+
+
+def test_step_does_not_wait_for_the_authoring_lock(tmp_path):
+    import threading
+    a, runner = setup(tmp_path)
+    a.attach("toy", runner)
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with a._lock:
+            held.set()
+            release.wait(10)
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    assert held.wait(5)
+    try:
+        assert _step_in_thread(runner).wait(5), "a step waited for the authoring lock"
+    finally:
+        release.set()
+        holder.join(5)
+
+
+def test_verify_replays_outside_the_lock(tmp_path, monkeypatch):
+    import threading
+    from playlikeme.authoring import core
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    ref = propose(a)
+    real, got = core.run_verify, []
+
+    def replay(*args, **kw):
+        t = threading.Thread(target=lambda: got.append(a._lock.acquire(timeout=5) and (a._lock.release() or True)))
+        t.start()
+        t.join(10)
+        return real(*args, **kw)
+    monkeypatch.setattr(core, "run_verify", replay)
+    a.verify("toy", ref)
+    assert got == [True]
+    assert a.draft("toy", ref).verify is not None
+
+
+def test_failed_tree_update_leaves_nothing_live(tmp_path, monkeypatch):
+    from playlikeme.store.git import Git, StoreError
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    ref = propose(a)
+    before = toy_yaml(tmp_path)
+    real, failed = Git.run, []
+
+    def run(self, repo, *args, **kw):
+        if not failed and (args[0] == "reset" or (args[0] == "read-tree" and "-u" in args)):
+            failed.append(args)
+            raise StoreError(f"git {args[0]} failed: error: unable to unlink old 'toy.yaml'")
+        return real(self, repo, *args, **kw)
+    monkeypatch.setattr(Git, "run", run)
+    with pytest.raises(StoreError) as e:
+        a.go_live("toy", ref)
+    assert len(a.versions("toy")) == 1 and a.live_state("toy").live == 1
+    msg = str(e.value).lower()
+    assert "git" not in msg and "reset" not in msg and "commit" not in msg
+    assert a.draft("toy", ref).state == "pending"
+    assert a._repo("toy").dirty() == [] and toy_yaml(tmp_path) == before
+    assert a.go_live("toy", ref).live == 2 and toy_yaml(tmp_path) == yaml_with(0.85)
+
+
+def test_older_live_draft_reads_superseded(tmp_path):
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    a.go_live("toy", d1)
+    a.go_live("toy", d2)
+    assert (a.draft("toy", d1).state, a.draft("toy", d2).state) == ("superseded", "live")
+
+
+def test_rollback_supersedes_live_drafts(tmp_path):
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    a.go_live("toy", d1)
+    a.go_live("toy", d2)
+    a.go_live("toy", "v1")
+    assert (a.draft("toy", d1).state, a.draft("toy", d2).state) == ("superseded", "superseded")
+
+
+def test_attaching_another_runner_settles_a_pending_go_live(tmp_path):
+    clock = FakeClock()
+    a, runner = setup(tmp_path)
+    a.attach("toy", runner)
+    ref = propose(a)
+    runner.step()
+    assert a.go_live("toy", ref).going_live == 2
+    other = Runner(a.load_live("toy"), ToyBackend(clock, start="menu"), clock, mode=Mode.OBSERVE, seed=1)
+    a.attach("toy", other)
+    assert a.draft("toy", ref).state == "live"
+    st = a.live_state("toy")
+    assert (st.live, st.going_live) == (2, None)
+    assert a.go_live("toy", propose(a, 0.8)).going_live == 3
+
+
+def test_go_live_on_a_going_live_draft_says_going_live(tmp_path):
+    from playlikeme.store.git import StoreError
+    a, runner = setup(tmp_path)
+    a.attach("toy", runner)
+    ref = propose(a)
+    runner.step()
+    a.go_live("toy", ref)
+    with pytest.raises(StoreError, match=f"^{ref} is going live$"):
+        a.go_live("toy", ref)
+
+
+def test_rejected_draft_cannot_go_live(tmp_path):
+    from playlikeme.store.git import StoreError
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    ref = propose(a)
+    a.reject("toy", ref, "no")
+    with pytest.raises(StoreError, match="rejected"):
+        a.go_live("toy", ref)
+    assert len(a.versions("toy")) == 1 and a.draft("toy", ref).state == "rejected"

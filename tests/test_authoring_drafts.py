@@ -141,3 +141,18 @@ def test_draft_commit_carries_the_patch(tmp_path):
     repo = a._repo("toy")
     assert repo.tree(repo.draft_commit(1)) != repo.tree(repo.head())
     assert "threshold: 0.85" in repo.export(a._commit_of("toy", ref), tmp_path / "x").joinpath("toy.yaml").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", ["C:x.txt", "notes:1.txt", "aux.txt", "AUX", "dir/con.png", "foo.",
+                                  "foo ", "bad?.txt", "a<b", "com1.png", "lpt9"])
+def test_windows_invalid_file_names_refused_in_plain_words(tmp_path, path):
+    a = _a(tmp_path)
+    with pytest.raises(StoreError) as e:
+        a.propose("toy", {path: "x"}, "r", AGENT)
+    assert str(e.value) == f"not a valid file name: {path}" and isinstance(e.value, ProposeError)
+    assert a.drafts("toy") == []
+
+
+def test_ordinary_names_still_allowed(tmp_path):
+    a = _a(tmp_path)
+    assert a.propose("toy", {"notes/aux-file.txt": "x", "console.md": "y", "a.b.c": "z"}, "r", AGENT) == "draft/1"

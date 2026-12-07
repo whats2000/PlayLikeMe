@@ -217,5 +217,15 @@ class ScenarioRepo:
             body = self._commit_message(commit)
             new = self._s("commit-tree", self.tree(commit), "-p", head, "-F", "-",
                           input=body.encode("utf-8"))
-        self._g("update-ref", "refs/heads/main", new)
-        self._g("reset", "--hard", "main")
+        # The files on disk first, the version second: if the files cannot be written (one
+        # held open by another program), main has not moved and the tree is put back.
+        try:
+            self._g("read-tree", "-u", "--reset", new)
+        except StoreError:
+            try:
+                self._g("read-tree", "-u", "--reset", head)
+            except StoreError:
+                pass  # left as it was; the next go-live reports what is out of step
+            raise StoreError("could not write the scenario's files (is one open in another program?); "
+                             "nothing went live") from None
+        self._g("update-ref", "refs/heads/main", new, head)
