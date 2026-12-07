@@ -45,7 +45,7 @@ def test_run_frame_png(env):
     r = client.get("/frames/" + ref, headers=AUTH)
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert r.headers["cache-control"] == "private, max-age=31536000, immutable"
-    assert r.headers["etag"]
+    assert r.headers["etag"].startswith('"')
     assert np.array_equal(_png(r), IMG)
 
 
@@ -117,3 +117,49 @@ def test_encode_helper():
     assert cv2.imdecode(np.frombuffer(out, np.uint8), cv2.IMREAD_COLOR).shape[:2] == (20, 20)
     out = frames_mod.encode(IMG, max_side=50)
     assert max(cv2.imdecode(np.frombuffer(out, np.uint8), cv2.IMREAD_COLOR).shape[:2]) == 50
+
+
+def test_incident_ref_is_not_immutable(env):
+    client, ref = env
+    r = client.get("/frames/incident/b1/3", headers=AUTH)
+    assert r.headers["cache-control"] == "private, no-cache"
+    assert client.get("/frames/" + ref, headers=AUTH).headers["cache-control"].endswith("immutable")
+
+
+@pytest.mark.parametrize("path", ["incident/b1/3", None])
+def test_if_none_match_gives_304(env, path):
+    client, ref = env
+    url = "/frames/" + (path or ref)
+    first = client.get(url, headers=AUTH)
+    r = client.get(url, headers={**AUTH, "If-None-Match": first.headers["etag"]})
+    assert r.status_code == 304 and r.content == b""
+    assert r.headers["etag"] == first.headers["etag"]
+    r = client.get(url, headers={**AUTH, "If-None-Match": '"other"'})
+    assert r.status_code == 200 and r.content == first.content
+
+
+def test_negative_box_origin_is_clipped(env):
+    client, ref = env
+    r = client.get("/frames/" + ref + "?box=-10,-10,30,40", headers=AUTH)
+    assert r.status_code == 200 and _png(r).shape[:2] == (30, 20)
+    assert client.get("/frames/" + ref + "?box=-50,0,30,40", headers=AUTH).status_code == 400
+    assert client.get("/frames/" + ref + "?box=1,1,0,5", headers=AUTH).status_code == 400
+
+
+def test_encode_rejects_bad_numbers():
+    for kw in ({"max_side": 0}, {"max_side": -3}, {"pad": -1}):
+        with pytest.raises(ValueError):
+            frames_mod.encode(IMG, **kw)
+
+
+def test_bad_token_on_real_frame_route(env):
+    client, _ = env
+    assert client.get("/frames/incident/b1/3?token=bad").status_code == 401
+
+
+def test_unreadable_frame_is_a_sentence(env):
+    client, _ = env
+    bad = client.app.state.auth.ws.incidents_dir / "b1" / "frames" / "000004.png"
+    bad.write_bytes(b"not a png")
+    r = client.get("/frames/incident/b1/4", headers=AUTH)
+    assert r.status_code == 500 and r.json() == {"error": "that frame could not be read"}
