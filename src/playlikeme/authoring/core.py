@@ -11,11 +11,15 @@ import threading
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
 from playlikeme.authoring.live import LiveState, Pinned, _Pending, _Runtime
+from playlikeme.nodes.templates import TemplateStore
 from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
 from playlikeme.store.git import DirtyRepo, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
+from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
 from playlikeme.store.workspace import Workspace
 
 _DRAFT_REF = re.compile(r"draft/(\d+)")
@@ -158,13 +162,40 @@ class Authoring:
     def drafts(self, scenario: str) -> list[Draft]:
         return [self.draft(scenario, f"draft/{n}") for n in self._draft_numbers(scenario)]
 
+    # -- marks ------------------------------------------------------------
+    def check_mark(self, mark: Mark) -> np.ndarray:
+        """The frame the mark names, once the mark is known to be sound. Touches no disk."""
+        if mark.label not in LABELS:
+            raise ValueError(f"unknown label {mark.label!r}")
+        root = self.ws.root / "samples"
+        if not mark.template or TemplateStore(root).inside(mark.template).resolve() == root.resolve():
+            raise ValueError(f"not a template name: {mark.template!r}")
+        image = self.ws.frame(mark.frame)
+        if image is None:
+            raise FrameGone(f"{mark.frame} is no longer kept")
+        x, y, w, h = mark.box
+        ih, iw = image.shape[:2]
+        if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > iw or y + h > ih:
+            raise ValueError(f"box {tuple(mark.box)} does not fit the {iw}x{ih} frame")
+        return image
+
+    def _store_mark(self, scenario: str, mark: Mark, image: np.ndarray, source: str) -> Sample:
+        added = self.clock.local_now().isoformat(timespec="seconds")
+        return SampleSet(self.ws.samples_dir(scenario) / mark.template).add(image, mark, source, added)
+
+    def mark(self, scenario: str, mark: Mark, source: str = "author") -> Sample:
+        with self._lock:
+            image = self.check_mark(mark)
+            return self._store_mark(scenario, mark, image, source)
+
     def reject(self, scenario: str, ref: str, note: str, marks=()) -> None:
-        if marks:
-            raise NotImplementedError("marks are stored from the review task on")
         with self._lock:
             d = self.draft(scenario, ref)
             if d.state != "pending":
                 raise StoreError(f"{ref} is {d.state}, not pending")
+            checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
+            for m, image in checked:
+                self._store_mark(scenario, m, image, "author")
             _write_json(self._draft_file(scenario, d.n),
                         {"state": "rejected", "verify": d.verify, "reject": {"note": note}})
 
