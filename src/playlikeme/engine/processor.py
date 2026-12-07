@@ -211,7 +211,15 @@ class EventProcessor:
                     self.decisions.append(EventRecord(event.id, kind, "cooling"))
                     continue
                 record: list = []
-                verdict, results = self.evaluate(event, frame, seed, record)
+                try:
+                    verdict, results = self.evaluate(event, frame, seed, record)
+                except BaseException:
+                    # The event that failed stays in the step's decisions.
+                    for i in range(len(record), len(event.conditions)):
+                        ref = event.conditions[i]
+                        record.append(not_reached(i, ref.node, ref.as_))
+                    self.decisions.append(EventRecord(event.id, kind, "error", None, tuple(record)))
+                    raise
                 self.decisions.append(self._event_record(event, kind, verdict, record))
                 if verdict is not Verdict.TRUE:
                     continue

@@ -63,6 +63,9 @@ _FRAMES_KEPT = 5
 _UNCHANGED = 1.0  # mean absolute pixel difference below which two frames are the same
 
 
+_UNKNOWN = "<unknown>"   # the logged state of an unidentified screen
+
+
 class Runner:
     def __init__(self, loaded, backend, clock, mode: Mode = Mode.LIVE,
                  incidents_dir: Path | None = None, seed: int = 0, activity=None,
@@ -212,13 +215,17 @@ class Runner:
         finally:
             with self._control:
                 self._stepping = False
-                report_swapped, self._swapped = self._swapped, False
-                listeners = list(self._listeners)
+        with self._control:
+            # Cleared only once a report carries it: a step that crashed keeps it.
+            report_swapped, self._swapped = self._swapped, False
+            listeners = list(self._listeners)
         report.swapped = report_swapped
         if self.run_log is not None:
             self._log(report)
         if report.state is not None:
             self._prev_state = report.state
+        elif self._this_frame is not None:
+            self._prev_state = _UNKNOWN
         for fn in listeners:
             try:
                 fn(report)
@@ -232,7 +239,8 @@ class Runner:
 
     def _swap_at_arrival(self, state: str) -> None:
         """The safe point inside a step: the screen is identified and nothing is
-        expected, and no event of this step has run yet. Only for a version with
+        expected, and no state event or perception of this step has run yet (global
+        trigger events may already have, on the old version). Only for a version with
         the same view: this step's frame was captured for the current one, so a
         version with another view waits for the next step start, which fits the
         view before it captures."""
@@ -293,15 +301,18 @@ class Runner:
             self._swap_note = scenario.id
 
     def _log(self, report: StepReport) -> None:
+        """Arrival-step reports (swapped) may carry decisions of global events
+        evaluated on the old version. Screen events skipped during a hold, pause
+        or yield are absent from decisions, not marked not_reached."""
         frame_id = None
         if (self.frame_store is not None and self._this_frame is not None
                 and (report.fired or report.refused or report.pause
-                     or report.state != self._prev_state)):
+                     or (report.state or _UNKNOWN) != self._prev_state)):
             try:
                 frame_id = self.frame_store.put(self._this_frame)
-            except (OSError, ValueError) as e:
+            except Exception as e:  # cv2.error and the like: the step already acted
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
-                               error=str(e))
+                               error=f"{type(e).__name__}: {e}")
         try:
             self.run_log.append(report, self.clock.now_ms(), frame_id)
         except Exception as e:  # logging must never stop a run

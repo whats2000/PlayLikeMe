@@ -214,3 +214,32 @@ def test_safe_mode_pauses_after_repeated_refusals(toy):
     assert refusals.count(("pick_row_1", "safe mode")) == runner.scenario.limits.stuck_repeats
     assert len({last.pause.text(lang) for lang in LANGS}) == 4
     assert backend.chosen_row is None
+
+
+def test_node_error_event_is_in_the_paused_report(toy, tmp_path):
+    doc = toy_doc()
+    doc["states"]["menu"]["events"].insert(0, {"id": "bad", "conditions": [
+        {"node": "local.test_fixed", "params": {"verdict": "true"}}, {"node": "local.test_raise"},
+        {"node": "local.test_fixed", "params": {"verdict": "true"}}]})
+    runner, _, _ = toy(doc)
+    runner.incidents_dir = tmp_path / "inc"
+    report = runner.run(5)[-1]
+    assert report.pause.kind is IncidentKind.NODE_ERROR
+    (bad,) = [d for d in report.decisions if d.event_id == "bad"]
+    assert bad.outcome == "error"
+    assert [c.check.value for c in bad.conditions] == ["true", "not_reached", "not_reached"]
+
+
+def test_swapped_flag_survives_a_crashing_step(toy, tmp_path, monkeypatch):
+    runner, _, _ = toy(mode=Mode.OBSERVE)
+    runner.step()
+    runner.request_swap(load_scenario(write_toy_scenario(tmp_path / "v2", toy_doc())))
+    real = runner._step_core
+
+    def boom():
+        raise RuntimeError("crash")
+    monkeypatch.setattr(runner, "_step_core", boom)
+    with pytest.raises(RuntimeError):
+        runner.step()
+    monkeypatch.setattr(runner, "_step_core", real)
+    assert runner.step().swapped
