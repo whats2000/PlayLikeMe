@@ -4,7 +4,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """GET /api/ui/run: one run in the shape the panel needs, checked against
 docs/ui-data-contract.md; and --ui-dir, a local UI served behind the token."""
+import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,7 @@ from playlikeme.cli import build_parser
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.app import create_app
 from playlikeme.daemon.host import RunnerHost
+from playlikeme.engine.runlog import RunLog
 
 from test_daemon_api import Api, AUTH, BASE, PORT, TOKEN
 from test_daemon_host import ended, frames, wait_for
@@ -197,3 +200,112 @@ def test_serve_refuses_a_missing_ui_dir(tmp_path):
     assert out == [f"no folder {tmp_path / 'nope'}"]
     assert not (tmp_path / "ws" / "daemon.json").exists()
 
+
+
+# -- fix round 1 ---------------------------------------------------------------
+
+def rich_api(tmp_path) -> Api:
+    a = Api(tmp_path / "a")
+    a.auth = Authoring(toy_workspace(tmp_path / "b", rich_doc()), FakeClock())
+    a.host = RunnerHost(a.auth, a.bus, FakeClock, a.host.backend_factory)
+    a.client = TestClient(create_app(a.auth, TOKEN, PORT, a.host, a.bus), base_url=BASE)
+    return a
+
+
+def _replay_until_paused(a: Api, frames_dir) -> str:
+    sub = a.bus.subscribe(maxsize=10_000)
+    rid = a.post("/api/runs/replay", {"scenario": "toy", "frames_dir": str(frames_dir)}).json()["run"]
+    wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid and it["status"] == "paused")
+    assert a.post(f"/api/runs/{rid}/stop").status_code == 200
+    wait_for(sub, ended(rid))
+    return rid
+
+
+def test_incidents_match_their_own_run(tmp_path):
+    """Every replay's clock starts at 0: two replays that pause on the same seq and kind
+    would look alike by time. The bundle records its run, so each run lists its own."""
+    a = rich_api(tmp_path)
+    blank4 = ("blank",) * 4
+    try:
+        one = _replay_until_paused(a, frames(tmp_path, 8, "f1", ("menu", "list", "result") + blank4 + ("menu",)))
+        two = _replay_until_paused(a, frames(tmp_path, 8, "f2", ("list", "result", "menu") + blank4 + ("list",)))
+        first = a.get(f"/api/ui/run?scenario=toy&run={one}").json()["run"]["incidents"]
+        second = a.get(f"/api/ui/run?scenario=toy&run={two}").json()["run"]["incidents"]
+        assert len(first) == 1 and len(second) == 1 and first[0]["id"] != second[0]["id"]
+        assert first[0]["seq"] == second[0]["seq"] and first[0]["kind"] == second[0]["kind"]
+        info = a.auth.ws.incidents_dir / second[0]["id"] / "incident.json"
+        assert json.loads(info.read_text(encoding="utf-8"))["run"] == two
+        # A bundle written before runs were recorded still matches by its pause line.
+        old = json.loads(info.read_text(encoding="utf-8"))
+        del old["run"]
+        info.write_text(json.dumps(old), encoding="utf-8")
+        again = a.get(f"/api/ui/run?scenario=toy&run={two}").json()["run"]["incidents"]
+        assert [i["id"] for i in again] == [second[0]["id"]]
+    finally:
+        a.host.shutdown()
+
+
+N_STEPS = 9000
+
+
+def _decisions() -> list[dict]:
+    cond = {"node": "core.match", "as": "x", "check": "false", "value": "None", "score": 0.41,
+            "bar": 0.8, "region": [10, 20, 30, 40]}
+    return [{"event_id": f"event_{e}", "kind": "screen", "outcome": "blocked", "blocker": 0,
+             "conditions": [dict(cond, index=i) for i in range(3)]} for e in range(10)]
+
+
+def _long_run(auth: Authoring) -> str:
+    """A 9000-step log, as a long real run writes it: mostly steps where nothing happens."""
+    rid = "toy-0001"
+    d = auth.ws.runs_dir / rid
+    d.mkdir(parents=True)
+    decisions = _decisions()
+    states = ("menu", "list", "result")
+    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
+        for i in range(N_STEPS):
+            state = states[(i // 100) % 3]
+            fired = ["event_0"] if i % 250 == 0 else []
+            f.write(json.dumps({"t_ms": 100 * i, "seq": i, "state": state, "fired": fired, "refused": [],
+                                "status": "running", "pause": None, "frame": None, "decisions": decisions,
+                                "swapped": False, "values": {}, "version": None}) + "\n")
+    for k in range(30):   # a full incidents folder, none of them this run's
+        b = auth.ws.incidents_dir / f"toy-{k:06d}-stuck"
+        b.mkdir(parents=True)
+        (b / "incident.json").write_text(json.dumps({
+            "kind": "stuck", "reason": "r", "mode": "observe", "scenario_id": "toy", "run": "toy-0099",
+            "trace": [{"t_ms": 0, "seq": k, "kind": "pause"}]}), encoding="utf-8")
+    return rid
+
+
+def test_long_run_is_compact_and_read_once(api, monkeypatch):
+    rid = _long_run(api.auth)
+    reads = []
+    real = RunLog.read
+
+    def counting(path):
+        reads.append(path)
+        return real(path)
+    monkeypatch.setattr(RunLog, "read", staticmethod(counting))
+    started = time.perf_counter()
+    r = api.get(f"/api/ui/run?scenario=toy&run={rid}")
+    took = time.perf_counter() - started
+    assert r.status_code == 200, r.text
+    assert len(r.content) < 5_000_000, len(r.content)
+    assert took < 3, took
+    assert len(reads) == 1
+    run = r.json()["run"]
+    assert len(run["steps"]) == N_STEPS and run["incidents"] == []
+    # Full rules only where something happened; the rest come from /api/runs/{run}/steps/{seq}.
+    eventful = [s["seq"] for s in run["steps"] if s["rules"] is not None]
+    assert 0 in eventful and 100 in eventful and 250 in eventful and 1 not in eventful
+    assert all(s["swapped"] is False for s in run["steps"])
+    # Not hosted here, and its log does not end stopped: not shown as running.
+    assert run["status"] is None and run["reason"] == "not running in this daemon"
+
+
+def test_daemon_paths_ignore_case_in_ui_dir(tmp_path):
+    client = TestClient(_ui_app(tmp_path), base_url=BASE)
+    for path in ("/API/other", "/Api/status", "/FRAMES/x", "/MCP"):
+        r = client.get(path, headers=AUTH)
+        assert r.status_code == 404 and r.json() == {"error": "not found"}, path

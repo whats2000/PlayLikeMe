@@ -48,7 +48,7 @@ class _Ui:
         if scope["type"] != "http":   # a websocket to a file: refused, not a crash
             await WebSocketClose()(scope, receive, send)
             return
-        path = scope["path"]
+        path = scope["path"].lower()   # Windows finds api/x for /API/x
         if any(path == p or path.startswith(p + "/") for p in _OWN):
             raise HTTPException(404)
         await self.files(scope, receive, send)

@@ -5,17 +5,25 @@
 """One run in the shape the panel needs, built from the authoring views and the
 run log. The shape is docs/ui-data-contract.md; a value the engine does not
 record is null there, never guessed."""
+import json
 import re
 
 from playlikeme.authoring.core import Authoring
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.runlog import RunLog
 from playlikeme.scenario.schema import Event, NodeRef, Scenario
-from playlikeme.store.handoffs import UnknownIncident
 
 _RUN_ID = re.compile(r"[A-Za-z0-9][\w.-]*")
 _AFTER_PAUSE_MS = 10_000   # as Authoring._frames_after: the log line follows the bundle's pause
 _RAN = ("running", "expecting")
+NOT_HERE = "not running in this daemon"
+
+
+def _eventful(ln: dict, prev: dict | None) -> bool:
+    """A step whose full decision record is served inline; the others' records come
+    from GET /api/runs/{run}/steps/{seq} when the panel opens them."""
+    return (prev is None or bool(ln.get("fired") or ln.get("refused") or ln.get("pause") or ln.get("swapped"))
+            or ln.get("state") != prev.get("state"))
 
 
 class NoSuchRun(LookupError):
@@ -72,29 +80,46 @@ def _run_ids(auth: Authoring, sid: str) -> list[str]:
     return sorted(auth.ws.runs(sid), key=lambda r: int(r.rsplit("-", 1)[1]))
 
 
-def _incidents(auth: Authoring, sid: str, lines: list[dict]) -> list[dict]:
-    """The kept bundles this run wrote. A bundle records no run id, so it is matched
-    on its pause line: same seq and kind, logged 0 to 10 s after the bundle's pause."""
+def _bundle(path) -> dict | None:
+    """A bundle's incident.json, read directly: no view, no store call."""
+    try:
+        info = json.loads((path / "incident.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return info if isinstance(info, dict) else None
+
+
+def _incidents(auth: Authoring, sid: str, rid: str, lines: list[dict]) -> list[dict]:
+    """The kept bundles this run wrote. A bundle records its run id; an older one does
+    not, and is matched on its pause line: same seq and kind, logged 0 to 10 s after
+    the bundle's pause (which another replay paused on the same step also matches)."""
     d = auth.ws.incidents_dir
     if not d.is_dir():
         return []
-    name = re.compile(re.escape(sid) + r"-\d{6}-[a-z_]+(-\d+)?")
+    name = re.compile(re.escape(sid) + r"-(\d{6})-[a-z_]+(-\d+)?")
     out = []
-    for bundle in sorted(p.name for p in d.iterdir() if p.is_dir() and name.fullmatch(p.name)):
-        try:
-            view = auth.incident(bundle)
-        except UnknownIncident:
+    for path in sorted((p for p in d.iterdir() if p.is_dir()), key=lambda p: p.name):
+        m = name.fullmatch(path.name)
+        info = _bundle(path) if m else None
+        if info is None or ("run" in info and info["run"] != rid):
             continue
-        seq = int(view.frames[-1].rsplit("/", 1)[1]) if view.frames else None
-        at = next((e.get("t_ms") for e in reversed(view.trace) if e.get("kind") == "pause"), None)
-        if seq is None or at is None:
-            continue
+        seq, kind = int(m.group(1)), info.get("kind", "")
+        if "run" in info:   # this run's own bundle: its pause line needs no time window
+            in_window = None
+        else:
+            trace = info.get("trace") if isinstance(info.get("trace"), list) else []
+            at = next((e.get("t_ms") for e in reversed(trace)
+                       if isinstance(e, dict) and e.get("kind") == "pause"), None)
+            if at is None:
+                continue
+            in_window = lambda ln, at=at: 0 <= ln.get("t_ms", -10**9) - at <= _AFTER_PAUSE_MS  # noqa: E731
         hit = next((i for i, ln in enumerate(lines)
-                    if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == view.kind
-                    and 0 <= ln.get("t_ms", -10**9) - at <= _AFTER_PAUSE_MS), None)
+                    if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind
+                    and (in_window is None or in_window(ln))), None)
         if hit is None:
             continue
-        out.append({"id": view.id, "seq": seq, "kind": view.kind, "reason": view.reason, "mode": view.mode,
+        out.append({"id": path.name, "seq": seq, "kind": kind, "reason": info.get("reason", ""),
+                    "mode": info.get("mode"),
                     "recovered": any(ln.get("status") in _RAN for ln in lines[hit + 1:])})
     return out
 
@@ -107,9 +132,10 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
         "status": ln.get("status"), "pause": ln.get("pause"),
         "frame": f"run/{rid}/{ln['frame']}" if ln.get("frame") else None,
         "version": numbers.get(ln.get("version")),
-        "rules": list(ln.get("decisions") or []), "memory": ln.get("values"),
-        "reads": None, "identify": None,
-    } for ln in lines]
+        "swapped": bool(ln.get("swapped")),
+        "rules": list(ln.get("decisions") or []) if _eventful(ln, prev) else None,
+        "memory": ln.get("values"), "reads": None, "identify": None, "lookalikes": None,
+    } for prev, ln in zip([None] + lines, lines)]
     dwell = {s["id"]: 0 for s in scenario["states"]}
     unknown = 0
     for a, b in zip(lines, lines[1:]):
@@ -121,15 +147,17 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
     start = lines[0]["t_ms"] if lines else None
     end = lines[-1]["t_ms"] if lines else None
     kind = hosted["kind"] if hosted else None
+    # Not hosted here: only a logged stop is known; anything else is not running now.
+    status = "stopped" if lines and lines[-1].get("status") == "stopped" else None
     return {
         "id": rid, "scenario": sid, "kind": kind, "mode": hosted["mode"] if hosted else None,
         "clock": {"replay": "synthetic", "live": "engine"}.get(kind),
         "wall_start": None, "start_ms": start, "end_ms": end,
         "duration_ms": (end - start) if lines else 0,
-        "status": hosted["status"] if hosted else (lines[-1].get("status") if lines else None),
-        "reason": (hosted["reason"] or None) if hosted else None,
+        "status": hosted["status"] if hosted else status,
+        "reason": (hosted["reason"] or None) if hosted else (None if status else NOT_HERE),
         "steps": steps, "dwell_ms": dwell, "unknown_ms": unknown,
-        "incidents": _incidents(auth, sid, lines),
+        "incidents": _incidents(auth, sid, rid, lines),
     }
 
 

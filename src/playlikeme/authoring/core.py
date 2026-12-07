@@ -497,15 +497,19 @@ class Authoring:
                             list(line.get("fired") or []), line.get("values"),
                             f"run/{run}/{frame}" if frame else None)
 
-    def _frames_after(self, scenario: str, seq: int | None, kind: str, at_ms: int | None) -> list[str]:
-        """Frames the scenario's attached run logged after this incident's pause. The bundle
-        records no run id, so the pause line is matched on seq, kind and time; a run that
+    def _frames_after(self, scenario: str, seq: int | None, kind: str, at_ms: int | None,
+                      run: str | None = None) -> list[str]:
+        """Frames the scenario's attached run logged after this incident's pause. A bundle
+        that records its run belongs to that run only. An older bundle records no run id,
+        so the pause line is matched on seq, kind and time; a run that
         merely shares a seq does not match. The window is one-sided, 0 to 10 s after the
         bundle's own pause entry: both are stamped from the runner's one monotonic clock in
         the same step, and the log line is written after the bundle (the gap is the incident
         write and its prune I/O), so it is never earlier."""
         rt = self._runtimes.get(scenario)
         if seq is None or at_ms is None or rt is None or not rt.run_id:
+            return []
+        if run is not None and run != rt.run_id:
             return []
         lines = self._log_lines(rt.run_id)
         at = next((i for i, ln in enumerate(lines)
@@ -530,7 +534,8 @@ class Authoring:
             return IncidentView(
                 id, kind, info.get("reason", ""), info.get("state"), info.get("expected"),
                 [f"incident/{id}/{s}" for s in seqs],
-                self._frames_after(info.get("scenario_id", ""), seqs[-1] if seqs else None, kind, pause_ms),
+                self._frames_after(info.get("scenario_id", ""), seqs[-1] if seqs else None, kind, pause_ms,
+                                   info.get("run")),
                 evidence, list(info.get("trace") or []), info.get("scenario_version", ""),
                 self._version_number(info.get("scenario_id", ""), info.get("scenario_version")),
                 dict(info.get("nodes") or {}), read_feedback(d), info.get("mode"))

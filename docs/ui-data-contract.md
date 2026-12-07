@@ -148,8 +148,8 @@ to one and not the other fails the build.
 | `run.start_ms` | int or null | the first step's `t_ms`; null when the run has no steps yet |
 | `run.end_ms` | int or null | the last step's `t_ms`; null when the run has no steps yet |
 | `run.duration_ms` | int | `end_ms - start_ms`, 0 without steps |
-| `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise the last step's status; null without steps |
-| `run.reason` | string or null | why the run stopped, paused or failed, while hosted; null otherwise (**gap**: the log does not record a stop reason) |
+| `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise `stopped` when the last step is `stopped`, else null (the run is not running in this daemon) |
+| `run.reason` | string or null | why the run stopped, paused or failed, while hosted; `not running in this daemon` when `status` is null; otherwise null (**gap**: the log does not record a stop reason) |
 | `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs the same `seq` again while it waits |
 | `run.steps[].seq` | int | the step number |
 | `run.steps[].t_ms` | int | engine time of the step, see [Times](#times) |
@@ -161,8 +161,9 @@ to one and not the other fails the build.
 | `run.steps[].pause.kind` | string | the incident kind, e.g. `unknown_state` |
 | `run.steps[].pause.reason` | string | one sentence |
 | `run.steps[].frame` | string or null | frame ref `run/<run>/<frame id>` for `/frames`; only steps that fired, refused, paused or changed state keep a frame, the rest are null |
+| `run.steps[].swapped` | bool | a new scenario version took over at the start of this step |
 | `run.steps[].version` | int or null | the scenario version the step ran; null when it is not a known version |
-| `run.steps[].rules[]` | list | the engine's decision record: every event it considered on this step |
+| `run.steps[].rules[]` | list or null | the engine's decision record: every event it considered on this step. Served only on eventful steps (the first step, and steps that fired, refused, paused, changed state or swapped); null on the others, whose record `GET /api/runs/{run}/steps/{seq}` serves on demand |
 | `run.steps[].rules[].event_id` | string | the event |
 | `run.steps[].rules[].kind` | string | `screen` or `trigger` |
 | `run.steps[].rules[].outcome` | string | `fired`, `blocked`, `not_reached`, `cooling`, `disabled` or `error` (`fired` also in observe mode, where nothing acts) |
@@ -179,9 +180,10 @@ to one and not the other fails the build.
 | `run.steps[].memory{}` | number | counters, flags and collection sizes after the step, keyed as in `memory_names[].key`; flags are 0 or 1 |
 | `run.steps[].reads` | null | **gap**: per-row and per-item reads are not logged; only a condition's cut `value` is |
 | `run.steps[].identify` | null | **gap**: identify scores per state (how close each state came) are not logged |
+| `run.steps[].lookalikes` | null | **gap**: a detector's look-alike comparison is not logged: the look-alike template, its score and box, the margin the true template must win by, the labels of the pair, and the ranking of true against look-alike |
 | `run.dwell_ms{}` | int | time spent in each state: every scenario state (0 if never reached), plus any other state the steps name. Time on step *i* counts from its `t_ms` to the next step's |
 | `run.unknown_ms` | int | time on steps whose state is null. `sum(dwell_ms) + unknown_ms == duration_ms` |
-| `run.incidents[]` | list | incident bundles this run wrote that are still kept |
+| `run.incidents[]` | list | incident bundles this run wrote that are still kept: those that record this run's id; a bundle from before runs were recorded is matched on its pause line (see [Gaps](#gaps)) |
 | `run.incidents[].id` | string | the bundle id, for `GET /api/incidents/{id}` |
 | `run.incidents[].seq` | int | the step it paused on |
 | `run.incidents[].kind` | string | the incident kind |
@@ -224,7 +226,8 @@ document, served by another route, or a gap.
 | events that apply on every screen, and recovery on unknown screens | `scenario.global_events[]`, `scenario.on_unknown[]` |
 | edges between states, and counts per edge | `scenario.edges[]`; counts are counted from `run.steps[].rules[]` (outcome `fired`) or `fired[]` |
 | a label per condition (requirement and what was seen) | node type and `params{}`; seen value from `rules[].conditions[].value` and `check` |
-| which condition blocked each event on a step | `run.steps[].rules[].blocker` and `conditions[].check` |
+| which condition blocked each event on a step | `run.steps[].rules[].blocker` and `conditions[].check` (eventful steps; others through `GET /api/runs/{run}/steps/{seq}`) |
+| a detector's look-alike comparison (look-alike template, score, box, margin, labels, true vs look-alike ranking) | gap: `run.steps[].lookalikes` is null |
 | detector scores and thresholds, boxes on the frame | `rules[].conditions[].score`, `bar`, `region[]` |
 | per-row reads on a list screen | gap: `run.steps[].reads` is null |
 | how close each state came on an unknown screen | gap: `run.steps[].identify` is null |
@@ -241,7 +244,7 @@ document, served by another route, or a gap.
 | incident detail: frames, evidence, trace, feedback | `GET /api/incidents/{id}` |
 | live version, going live, pinned, pending count | `versions` |
 | version history | `versions.history[]` |
-| per-version change lines and before/after pictures | gap here: a draft's verify result (`GET /api/scenarios/{id}/drafts`) holds the replay comparison |
+| per-version change lines (each history entry's diff lines) and before/after pictures | gap here: `versions.history[]` has only `reason`; a draft's verify result (`GET /api/scenarios/{id}/drafts`) holds the replay comparison |
 | items waiting for review | `GET /api/pending` |
 | samples marked on a template | `GET /api/scenarios/{id}/samples/{template}` |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
@@ -261,9 +264,15 @@ treats each as a deviation from the demo, not as data to fake.
 - `run.reason`: known only while hosted; the log does not record a stop reason.
 - `run.steps[].reads`: per-row and per-item reads are not logged.
 - `run.steps[].identify`: identify scores per state are not logged.
+- `run.steps[].lookalikes`: a detector's look-alike comparison (the look-alike
+  template, its score and box, the required margin, the pair's labels, and the
+  ranking of true against look-alike) is not logged.
+- `versions.history[]`: a version's diff lines (what changed, line by line)
+  and before/after pictures are not served; only its `reason`.
 - `run.steps[].frame`: kept only on steps that fired, refused, paused or
   changed state, and pruned with the run's frame store.
-- `run.incidents[]`: a bundle records no run id. It is matched to the run on
-  its step, kind and pause time (within 10 s after); bundles pruned by
-  `incidents_keep` are gone. Two replays of the same frames write identical
-  bundles at identical synthetic times, so either run may list both.
+- `run.incidents[]`: a bundle records the id of the run that wrote it, and is
+  listed for that run only. A bundle written before runs were recorded has no
+  id; it is matched on its step, kind and pause time (its log line within 10 s
+  after), which can attach it to another replay that paused on the same step
+  (every replay's clock starts at 0). Bundles pruned by `incidents_keep` are gone.
