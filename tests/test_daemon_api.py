@@ -5,6 +5,7 @@
 """The JSON API over the authoring core and the runner host."""
 import base64
 import json
+import logging
 import re
 import threading
 
@@ -132,14 +133,70 @@ def test_store_error_is_a_sentence(api):
         assert word not in body["error"]
 
 
-def test_git_failure_is_not_shown(api, monkeypatch):
-    from playlikeme.store.git import StoreError
+def test_store_plumbing_failure_is_generic_and_logged(api, monkeypatch, caplog):
+    from playlikeme.store.git import StoreBroken
 
     def broken(*a, **kw):
-        raise StoreError("git rev-list failed: fatal: bad object " + "a" * 40)
+        raise StoreBroken("git rev-list failed: fatal: bad object " + "a" * 40)
     monkeypatch.setattr(api.auth, "versions", broken)
+    with caplog.at_level(logging.ERROR, logger="playlikeme.daemon.api"):
+        r = api.get("/api/scenarios/toy/versions")
+    assert r.status_code == 500 and r.json() == {"error": "the scenario store failed"}
+    rec = next(rec for rec in caplog.records if rec.name == "playlikeme.daemon.api")
+    assert rec.exc_info and "bad object" in str(rec.exc_info[1])
+
+
+def test_store_wrapper_raises_store_broken(tmp_path):
+    from playlikeme.store.git import Git, StoreBroken
+    with pytest.raises(StoreBroken):
+        Git().run(tmp_path, "rev-parse", "refs/heads/nope")
+
+
+def test_user_errors_with_store_words_stay_sentences(api):
+    r = api.post("/api/scenarios/toy/go-live", {"ref": "commit"})
+    assert r.status_code == 400 and r.json() == {"error": "cannot go live with commit"}
+    r = api.post("/api/scenarios/toy/drafts", {"patch": {"../commit.txt": {"text": "x"}}, "reason": "x"})
+    assert r.status_code == 400 and r.json() == {"error": "not a path inside the scenario: ../commit.txt"}
+    r = api.get("/api/scenarios/branchy/versions")
+    assert r.status_code == 404 and r.json() == {"error": "no scenario branchy"}
+
+
+def test_git_missing_says_how_to_fix_it(api, monkeypatch):
+    from playlikeme.store.git import GitMissing
+
+    def missing(*a, **kw):
+        raise GitMissing("git is not installed or not on PATH")
+    monkeypatch.setattr(api.auth, "versions", missing)
     r = api.get("/api/scenarios/toy/versions")
-    assert r.status_code == 500 and "git" not in r.text and not SHA.search(r.text)
+    assert r.status_code == 503
+    assert r.json() == {"error": "PlayLikeMe needs git to keep scenario versions; install git and restart"}
+
+
+def test_run_mode_is_required(api):
+    r = api.post("/api/runs", {"scenario": "toy", "target": "tab"})
+    assert r.status_code == 400 and r.json() == {"error": "mode is required: live or observe"}
+    assert api.host.runs() == []
+
+
+def test_missing_draft_is_404(api):
+    assert api.post("/api/scenarios/toy/drafts/9/verify").status_code == 404
+    r = api.post("/api/scenarios/toy/drafts/9/reject", {"note": "no", "marks": []})
+    assert r.status_code == 404 and r.json() == {"error": "toy has no draft/9"}
+
+
+class BrokenBus(Bus):
+    def publish(self, item):
+        raise RuntimeError("bus is down")
+
+
+def test_publish_failure_does_not_fail_the_change(tmp_path, caplog):
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    client = TestClient(create_app(auth, TOKEN, PORT, None, BrokenBus()), base_url=BASE)
+    with caplog.at_level(logging.ERROR, logger="playlikeme.daemon.api"):
+        r = client.post("/api/scenarios/toy/pin", headers=AUTH, json={"version": 1})
+    assert r.status_code == 200 and r.json()["pinned"] == 1
+    assert auth.pinned("toy") == 1
+    assert any("bus is down" in str(rec.exc_info[1]) for rec in caplog.records if rec.exc_info)
 
 
 def test_bad_body_is_a_sentence(api):
@@ -149,17 +206,35 @@ def test_bad_body_is_a_sentence(api):
     assert r.status_code == 400 and r.json() == {"error": "missing field ref"}
 
 
+def _clean(text, what):
+    assert not SHA.search(text), what
+    assert '"commit"' not in text, what
+
+
 def test_no_commit_ids_in_api(api):
+    sub = api.bus.subscribe(maxsize=10_000)
     frame = api.bundle()
-    assert api.post("/api/scenarios/toy/go-live", {"ref": api.propose()}).status_code == 200
-    api.propose(0.8)
-    assert api.post("/api/marks", {"scenario": "toy", "frame": frame, "box": BOX,
-                                   "label": "should_match", "template": "go"}).status_code == 200
-    assert api.post("/api/handoffs", {"incident": "b1", "note": "n", "marks": []}).status_code == 200
-    sub = api.bus.subscribe()
+    posts = [("/api/scenarios/toy/drafts", {"patch": {"toy.yaml": {"text": yaml_with(go_threshold=0.85)}},
+                                            "reason": "tune"}),
+             ("/api/scenarios/toy/drafts/1/verify", {}),
+             ("/api/scenarios/toy/go-live", {"ref": "draft/1"}),
+             ("/api/scenarios/toy/pin", {"version": 2}),
+             ("/api/scenarios/toy/unpin", {}),
+             ("/api/scenarios/toy/drafts", {"patch": {"toy.yaml": {"text": yaml_with(go_threshold=0.8)}},
+                                            "reason": "tune"}),
+             ("/api/marks", {"scenario": "toy", "frame": frame, "box": BOX,
+                             "label": "should_match", "template": "go"}),
+             ("/api/handoffs", {"incident": "b1", "note": "n", "marks": []})]
+    for path, body in posts:
+        r = api.post(path, body)
+        assert r.status_code == 200, (path, r.text)
+        _clean(r.text, path)
     rid = api.post("/api/runs/replay", {"scenario": "toy",
                                         "frames_dir": str(frames(api.tmp_path, 3))}).json()["run"]
-    wait_for(sub, ended(rid))
+    _, seen = wait_for(sub, ended(rid))
+    assert {it["type"] for it in seen} >= {"pending", "live", "run", "step"}
+    for item in seen:
+        _clean(json.dumps(item), item)
     paths = ["/api/status", "/api/scenarios/toy?ref=live", "/api/scenarios/toy?ref=v1",
              "/api/scenarios/toy?ref=draft/2", "/api/scenarios/toy/versions", "/api/scenarios/toy/drafts",
              f"/api/runs/{rid}/steps/0", "/api/incidents/b1", "/api/scenarios/toy/samples/go",
@@ -168,8 +243,7 @@ def test_no_commit_ids_in_api(api):
         r = api.get(path)
         assert r.status_code == 200, (path, r.text)
         assert r.json(), path
-        assert not SHA.search(r.text), path
-        assert '"commit"' not in r.text, path
+        _clean(r.text, path)
 
 
 def test_replay_route_starts_a_run(api):

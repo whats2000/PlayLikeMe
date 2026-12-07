@@ -9,7 +9,6 @@ import base64
 import binascii
 import json
 import logging
-import re
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
@@ -20,15 +19,14 @@ from starlette.routing import Route
 from playlikeme.authoring.drafts import Author
 from playlikeme.daemon.wire import to_json
 from playlikeme.scenario.load import ScenarioError
-from playlikeme.store.git import DirtyRepo, StoreError
+from playlikeme.store.git import DirtyRepo, GitMissing, StoreBroken, StoreError
 from playlikeme.store.handoffs import UnknownIncident
 from playlikeme.store.samples import Mark
 
 log = logging.getLogger(__name__)
 
 PANEL = Author("author", "panel")
-# A store message naming the version store's own machinery is not shown.
-_INTERNAL = re.compile(r"[0-9a-f]{40}|\bgit\b|commit|refs/|\bbranch", re.IGNORECASE)
+_NO_GIT = "PlayLikeMe needs git to keep scenario versions; install git and restart"
 
 
 class ApiError(Exception):
@@ -51,12 +49,13 @@ def _error(e: Exception) -> JSONResponse:
     if isinstance(e, DirtyRepo):
         return JSONResponse({"error": "the scenario folder has unsaved edits in: " + ", ".join(e.paths)},
                             status_code=409)
-    if isinstance(e, (StoreError, ScenarioError)):
-        message = _one_line(e)
-        if message and not _INTERNAL.search(message):
-            return JSONResponse({"error": message}, status_code=400)
-        log.error("the scenario store failed: %s", e)
+    if isinstance(e, GitMissing):  # a setup problem the author must fix: the one git word shown
+        return JSONResponse({"error": _NO_GIT}, status_code=503)
+    if isinstance(e, StoreBroken):  # the store's own plumbing: never shown, always logged
+        log.error("the scenario store failed", exc_info=e)
         return JSONResponse({"error": "the scenario store failed"}, status_code=500)
+    if isinstance(e, (StoreError, ScenarioError)):
+        return JSONResponse({"error": _one_line(e) or "the scenario store refused that"}, status_code=400)
     log.error("internal error", exc_info=e)
     return JSONResponse({"error": "internal error"}, status_code=500)
 
@@ -167,17 +166,36 @@ async def _checked(fn, *args, **kw):
 
 # -- bus items ---------------------------------------------------------------
 
+# The change is already made when these run: a failure here is logged, never the response.
+
 async def _publish_live(request, sid: str) -> None:
     bus = request.app.state.bus
-    if bus is not None:
+    if bus is None:
+        return
+    try:
         state = await run_in_threadpool(_auth(request).live_state, sid)
         bus.publish({"type": "live", "scenario": sid, **to_json(state)})
+    except Exception:
+        log.exception("could not publish the live state of %s", sid)
 
 
 async def _publish_pending(request) -> None:
     bus = request.app.state.bus
-    if bus is not None:
+    if bus is None:
+        return
+    try:
         bus.publish({"type": "pending", "count": len(await run_in_threadpool(_auth(request).pending))})
+    except Exception:
+        log.exception("could not publish the pending count")
+
+
+async def _draft(request, sid: str) -> str:
+    """The draft ref the path names, or 404."""
+    n = request.path_params["n"]
+    drafts = await run_in_threadpool(_auth(request).drafts, sid)
+    if not any(d.n == n for d in drafts):
+        raise ApiError(404, f"{sid} has no draft/{n}")
+    return f"draft/{n}"
 
 
 # -- reading -----------------------------------------------------------------
@@ -252,7 +270,7 @@ async def propose(request):
 
 async def verify(request):
     sid = await _scenario(request)
-    result = await run_in_threadpool(_auth(request).verify, sid, f"draft/{request.path_params['n']}")
+    result = await run_in_threadpool(_auth(request).verify, sid, await _draft(request, sid))
     await _publish_pending(request)
     return to_json(result)
 
@@ -267,8 +285,9 @@ async def go_live(request):
 
 async def reject(request):
     sid, body = await _scenario(request), await _body(request)
+    ref = await _draft(request, sid)
     note, marks = _field(body, "note", str), _marks(body)
-    await _checked(_auth(request).reject, sid, f"draft/{request.path_params['n']}", note, marks)
+    await _checked(_auth(request).reject, sid, ref, note, marks)
     await _publish_pending(request)
     return {"ok": True}
 
@@ -308,8 +327,10 @@ async def start_run(request):
     body = await _body(request)
     host = _host(request)
     sid = await _scenario(request, _field(body, "scenario", str))
-    run = await run_in_threadpool(host.start, sid, _field(body, "target", str),
-                                  _field(body, "mode", str, "live"))
+    mode = body.get("mode")
+    if not isinstance(mode, str) or not mode:  # no silent default: live mode sends input
+        raise ApiError(400, "mode is required: live or observe")
+    run = await run_in_threadpool(host.start, sid, _field(body, "target", str), mode)
     return {"run": run}
 
 

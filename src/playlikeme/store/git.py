@@ -26,6 +26,10 @@ class GitMissing(StoreError):
     pass
 
 
+class StoreBroken(StoreError):
+    """The store's own machinery failed: not something the caller asked wrongly."""
+
+
 class DirtyRepo(StoreError):
     def __init__(self, paths: list[str]):
         self.paths = list(paths)
@@ -49,5 +53,5 @@ class Git:
             raise GitMissing("git is not installed or not on PATH") from None
         if p.returncode != 0:
             msg = p.stderr.decode("utf-8", "replace").strip()
-            raise StoreError(f"git {args[0]} failed: {msg}")
+            raise StoreBroken(f"git {args[0]} failed: {msg}")
         return p.stdout
