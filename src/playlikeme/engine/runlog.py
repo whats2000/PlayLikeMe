@@ -42,6 +42,7 @@ class RunLog:
             "pause": pause,
             "frame": frame_id,
             "decisions": [to_json(r) for r in report.decisions],
+            "swapped": bool(getattr(report, "swapped", False)),
         }
         self._f.write(json.dumps(line, ensure_ascii=False) + "\n")
         self._f.flush()
