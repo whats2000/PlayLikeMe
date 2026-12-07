@@ -314,7 +314,8 @@ class Runner:
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
                                error=f"{type(e).__name__}: {e}")
         try:
-            self.run_log.append(report, self.clock.now_ms(), frame_id)
+            self.run_log.append(report, self.clock.now_ms(), frame_id,
+                               self.values.snapshot(), self.loaded.version)
         except Exception as e:  # logging must never stop a run
             self.trace.add(self.clock.now_ms(), report.seq, self.state, "run_log_failed",
                            error=f"{type(e).__name__}: {e}")

@@ -15,11 +15,16 @@ import numpy as np
 
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
 from playlikeme.authoring.live import LiveState, Pinned, _Pending, _Runtime
+from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, SampleView, ScenarioStatus,
+                                        ScenarioView, StepView)
+from playlikeme.engine.runlog import RunLog
+from playlikeme.imageio import read_image
+from playlikeme.nodes.core.match import best_match
 from playlikeme.nodes.templates import TemplateStore
 from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
 from playlikeme.store.git import DirtyRepo, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
-from playlikeme.store.feedback import add_feedback
+from playlikeme.store.feedback import add_feedback, read_feedback
 from playlikeme.store.handoffs import Handoff, HandoffQueue, UnknownIncident
 from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
 from playlikeme.store.workspace import Workspace
@@ -372,3 +377,123 @@ class Authoring:
 
     def load_live(self, scenario: str) -> LoadedScenario:
         return self.load(scenario, "live")
+
+    # -- read side ----------------------------------------------------------
+    def _log_lines(self, run: str) -> list[dict]:
+        f = self.ws.runs_dir / run / "log.jsonl"
+        return list(RunLog.read(f)) if f.is_file() else []
+
+    def _version_number(self, scenario: str, load_version: str | None) -> int | None:
+        if not load_version or scenario not in self.ws.scenario_ids():
+            return None
+        return next((v.n for v in reversed(self.versions(scenario)) if v.load_version == load_version), None)
+
+    @staticmethod
+    def _summary(lines: list[dict]) -> RunSummary | None:
+        if not lines:
+            return None
+        dwell: dict[str, int] = {}
+        for a, b in zip(lines, lines[1:]):
+            if a.get("state"):
+                dwell[a["state"]] = dwell.get(a["state"], 0) + max(0, b["t_ms"] - a["t_ms"])
+        stops = sum(1 for prev, ln in zip([None] + lines, lines)
+                    if ln.get("pause") and not (prev and prev.get("pause")))
+        return RunSummary(lines[-1]["t_ms"] - lines[0]["t_ms"], stops, dwell)
+
+    def status(self) -> list[ScenarioStatus]:
+        with self._lock:
+            out = []
+            for sid in self.scenario_ids():
+                rt = self._runtime(sid)
+                lines = self._log_lines(rt.run_id) if rt.run_id else []
+                decided = next((ln for ln in reversed(lines) if ln.get("decisions")), None)
+                last = lines[-1] if lines else None
+                out.append(ScenarioStatus(
+                    sid, self.live_state(sid), rt.run_id if lines or rt.run_id else None,
+                    last.get("status") if last else None, last.get("state") if last else None,
+                    list(decided["decisions"]) if decided else [], self._summary(lines)))
+            return out
+
+    def step(self, run: str, seq: int) -> StepView | None:
+        with self._lock:
+            if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
+                return None
+            line = next((ln for ln in self._log_lines(run) if ln.get("seq") == seq), None)
+            if line is None:
+                return None
+            m = re.fullmatch(r"(.+)-\d+", run)
+            version = self._version_number(m.group(1), line.get("version")) if m else None
+            frame = line.get("frame")
+            return StepView(run, seq, line.get("state"), version, list(line.get("decisions") or []),
+                            list(line.get("fired") or []), line.get("values"),
+                            f"run/{run}/{frame}" if frame else None)
+
+    def _frames_after(self, bundle: str, seq: int | None, kind: str) -> list[str]:
+        if seq is None:
+            return []
+        for rt in self._runtimes.values():
+            if not rt.run_id:
+                continue
+            lines = self._log_lines(rt.run_id)
+            at = next((i for i, ln in enumerate(lines)
+                       if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind), None)
+            if at is not None:
+                return [f"run/{rt.run_id}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
+        return []
+
+    def incident(self, id: str) -> IncidentView:
+        with self._lock:
+            d = self.ws.incidents_dir / id
+            if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", id) or not (d / "incident.json").is_file():
+                raise UnknownIncident(f"no incident {id}")
+            info = json.loads((d / "incident.json").read_text(encoding="utf-8"))
+            ev = d / "evidence.json"
+            evidence = json.loads(ev.read_text(encoding="utf-8")) if ev.is_file() else []
+            seqs = sorted(int(p.stem) for p in (d / "frames").glob("*.png") if p.stem.isdigit()) \
+                if (d / "frames").is_dir() else []
+            kind = info.get("kind", "")
+            return IncidentView(
+                id, kind, info.get("reason", ""), info.get("state"), info.get("expected"),
+                [f"incident/{id}/{s}" for s in seqs],
+                self._frames_after(id, seqs[-1] if seqs else None, kind),
+                evidence, list(info.get("trace") or []), info.get("scenario_version", ""),
+                self._version_number(info.get("scenario_id", ""), info.get("scenario_version")),
+                dict(info.get("nodes") or {}), read_feedback(d))
+
+    def scenario(self, id: str, ref: str = "live") -> ScenarioView:
+        with self._lock:
+            root = self._export(id, self._commit_of(id, ref))
+            loaded = load_scenario(self._scenario_file(root))
+            s = loaded.scenario
+            edges = [(name, e.id, e.expect.state) for name, st in s.states.items()
+                     for e in st.events if e.expect is not None]
+            return ScenarioView(id, ref, self._scenario_file(root).read_text(encoding="utf-8"),
+                                s.model_dump(by_alias=True, exclude_defaults=True), edges)
+
+    def samples(self, scenario: str, template: str) -> list[SampleView]:
+        with self._lock:
+            found = SampleSet(self.ws.samples_dir(scenario) / template).list()
+            if not found:
+                return []
+            try:
+                templates = self.load_live(scenario).templates.get(template)
+            except (FileNotFoundError, ValueError):
+                templates = None
+            out = []
+            for s in found:
+                score = None
+                if templates is not None:
+                    image = read_image(s.frame_file)
+                    x, y, w, h = s.box
+                    x0, y0 = max(0, x - 8), max(0, y - 8)
+                    area = image[y0:y + h + 8, x0:x + w + 8]
+                    best = best_match(area, templates)
+                    score = None if isinstance(best, str) else best[0]
+                out.append(SampleView(s, score))
+            return out
+
+    def pending(self) -> list[PendingItem]:
+        with self._lock:
+            items = [PendingItem(sid, d) for sid in self.scenario_ids() for d in self.drafts(sid)
+                     if d.state in ("pending", "going_live")]
+            return sorted(items, key=lambda i: i.draft.n, reverse=True)
