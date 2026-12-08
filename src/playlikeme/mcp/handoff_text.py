@@ -134,7 +134,9 @@ def render(auth, h) -> tuple[str, list[tuple[str, tuple]]]:
                 base = w[0] if w else d.get("event_id")
                 for c in d.get("conditions") or []:
                     score = f" {c['score']:.2f}/{c['bar']}" if c.get("score") is not None and c.get("bar") is not None else ""
-                    checked.append(f"{base}.conditions[{c.get('index')}]{score} {c.get('check')}")
+                    i = c.get("index")
+                    human = f" (condition {i + 1})" if isinstance(i, int) else ""   # the panel counts from 1
+                    checked.append(f"{base}.conditions[{i}]{human}{score} {c.get('check')}")
             if checked:
                 out.append("rules checked: " + " · ".join(checked))
     else:

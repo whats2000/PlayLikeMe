@@ -76,6 +76,7 @@ def test_handoff_reads_as_one_fixed_format_with_checks_and_images(auth):
     assert f"① box on frame run/{RID}/{FID}" in text and "這個就是 list 的標誌" in text
     assert "② step #1" in text and "這裡不該是過場" in text
     assert "expecting list after start (fired #0), 0.7s of 2.0s" in text
+    assert "## The step" in text
     assert f'identify_frame("toy", "run/{RID}/{FID}")' in text
     images = [cv2.imdecode(np.frombuffer(i["png"], np.uint8), cv2.IMREAD_COLOR) for i in out if i["type"] == "image"]
     assert len(images) == 2                                  # the screenshot, then the crop at mark 1
@@ -117,3 +118,10 @@ def test_handoff_list_says_whether_a_screenshot_came_with_it(tmp_path):
         assert got == {"with": True, "without": False}
     finally:
         a.host.shutdown()
+
+
+def test_rules_checked_carry_the_human_condition_number(auth):
+    ctx = {**_context(), "seq": 0, "pins": []}
+    auth.handoff(None, "why did it fire", [], ctx, None, "toy")
+    text = tools.get_handoffs(auth)[0]["text"]
+    assert "states.menu.events.start.conditions[0] (condition 1) 0.97/0.8 true" in text
