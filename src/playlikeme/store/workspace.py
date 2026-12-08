@@ -3,7 +3,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The workspace layout on disk."""
+import json
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,8 +13,12 @@ import numpy as np
 
 from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore
 from playlikeme.engine.runlog import RunLog
+from playlikeme.store.handoffs import HandoffQueue
 from playlikeme.imageio import read_image
 
+RUNS_KEEP = 5   # default: runs kept per scenario (workspace.json, "runs_keep")
+_RUN_IN_TEXT = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/")
+_RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
 _RUN_REF = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/(?P<fid>[0-9a-f]{16})")
 _INCIDENT_REF = re.compile(r"incident/(?P<bundle>[A-Za-z0-9][\w.-]*)/(?P<seq>\d{1,9})")
 
@@ -56,6 +62,18 @@ class Workspace:
 
     def cache_dir(self, scenario: str) -> Path:
         return self.root / "cache" / scenario
+
+    @property
+    def runs_keep(self) -> int:
+        """How many runs of each scenario are kept: `runs_keep` in workspace.json at the
+        workspace root. Missing or not a whole number: 5. Below 1: clamped to 1."""
+        try:
+            v = json.loads((self.root / "workspace.json").read_text(encoding="utf-8"))["runs_keep"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return RUNS_KEEP
+        if isinstance(v, bool) or not isinstance(v, int):
+            return RUNS_KEEP
+        return max(1, v)
 
     def scenario_ids(self) -> list[str]:
         if not self.scenarios_dir.is_dir():
@@ -150,3 +168,44 @@ class Workspace:
         streaks(lambda ln: not ln.get("state") and ln.get("status") in ("running", "expecting"))
         streaks(settle_only)
         store.finalize(recent, pinned)
+
+    def _runs_pending_handoffs_need(self) -> set[str]:
+        """Runs a handoff that is still pending points at: by a mark's frame ref, by a
+        ref in its note, context or prompt, or by the run its incident came from."""
+        need: set[str] = set()
+        try:
+            items = HandoffQueue(self.queue_file).items()
+        except (OSError, ValueError, KeyError):
+            return need
+        for h in items:
+            if h.state not in ("new", "seen"):
+                continue
+            text = " ".join([h.note or "", h.prompt or "", json.dumps(h.context, default=str),
+                             *(m.frame for m in h.marks)])
+            need |= {m["run"] for m in _RUN_IN_TEXT.finditer(text)}
+            if h.incident and _INCIDENT_REF.fullmatch(f"incident/{h.incident}/0"):
+                try:
+                    info = json.loads((self.incidents_dir / h.incident / "incident.json")
+                                      .read_text(encoding="utf-8"))
+                    if isinstance(info.get("run"), str):
+                        need.add(info["run"])
+                except (OSError, ValueError, AttributeError):
+                    pass
+        return need
+
+    def prune_runs(self, scenario: str | None = None, skip=(), leaving: int = 0) -> None:
+        """Delete the oldest runs (log and frames) beyond the newest `runs_keep` of each
+        scenario (of `scenario` only, when given), by run number. Never a run in `skip`
+        (in progress) nor one a pending handoff names. `leaving` makes room for runs
+        about to start."""
+        keep = max(0, self.runs_keep - leaving)
+        protected = set(skip) | self._runs_pending_handoffs_need()
+        by_scenario: dict[str, list[tuple[int, str]]] = {}
+        for rid in self.runs(scenario):
+            if m := _RUN_NAME.fullmatch(rid):
+                by_scenario.setdefault(m["scenario"], []).append((int(m["n"]), rid))
+        for runs in by_scenario.values():
+            runs.sort()
+            for _, rid in runs[:max(0, len(runs) - keep)]:
+                if rid not in protected:
+                    shutil.rmtree(self.runs_dir / rid, ignore_errors=True)

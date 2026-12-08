@@ -86,11 +86,12 @@ class RunnerHost:
         self._closed = False
         self._finish_old()   # runs of earlier sessions: nothing of this one is running yet
 
-    def _finish_old(self, scenario: str | None = None) -> None:
+    def _finish_old(self, scenario: str | None = None, leaving: int = 0) -> None:
         """End-of-run frame cleanup for runs not in progress here."""
         with self._lock:
             live = {h.run for h in self._runs.values() if h.runner is not None}
         try:
+            self.auth.ws.prune_runs(scenario, skip=live, leaving=leaving)
             self.auth.ws.finish_runs(scenario, skip=live)
         except Exception:
             log.exception("could not clean the frames of earlier runs")
@@ -124,7 +125,7 @@ class RunnerHost:
             loaded = self.auth.load_live(scenario)
             clock = self.clock_factory()
             backend = self.backend_factory(target)
-            self._finish_old(scenario)
+            self._finish_old(scenario, leaving=1)
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=mode,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
@@ -162,7 +163,7 @@ class RunnerHost:
             loaded = self.auth.load_live(scenario)
             clock = FakeClock()
             backend = ReplayBackend(_PngFrames(files), clock, interval_ms)
-            self._finish_old(scenario)
+            self._finish_old(scenario, leaving=1)
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=Mode.OBSERVE,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
