@@ -305,17 +305,10 @@ def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
              if h.state != "withdrawn" and (include_answered or h.state != "answered")]
     items = sorted(items, key=lambda h: h.id, reverse=True)[:MAX_HANDOFFS]
     auth.mark_handoffs_seen([h.id for h in items])
-    blocks, images = [], []
+    blocks = []
     for h in items:
         if handoff_text.is_pointed(h.context):
-            text, specs = handoff_text.render(auth, h)
-            blocks.append(text)
-            for _, spec in specs:
-                try:
-                    images.append(_image(handoff_text.image_bytes(h, spec, lambda r: _frame(auth, r), _encode,
-                                                                    auth.handoff_shot)))
-                except ToolError:   # a frame pruned since: the text still names it
-                    continue
+            blocks.append(handoff_text.render(auth, h))
             continue
         about = f"incident {h.incident}" if h.incident else "a free message"
         lines = [f"handoff {h.id} ({h.state}, {h.added}) about {about}"
@@ -332,7 +325,21 @@ def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
         if h.draft:
             lines.append(f"answered by {h.draft}")
         blocks.append("\n".join(lines))
-    return [_text("\n\n".join(blocks) or "no open handoffs")] + images
+    return [_text("\n\n".join(blocks) or "no open handoffs")]
+
+
+@_errors
+def get_handoff_image(auth: Authoring, id: int | str, which: str) -> list[dict]:
+    """One image a handoff lists: "screenshot" or "mark <n>"."""
+    hid = _whole(id, "id")
+    h = next((x for x in auth.handoffs(mark_seen=False) if x.id == hid), None)
+    if h is None:
+        raise ToolError(f"no handoff {hid}")
+    found = handoff_text.images(h).get(str(which).strip())
+    if found is None:
+        raise ToolError(f'no image "{which}" in handoff {hid}')
+    return [_image(handoff_text.image_bytes(h, found[1], lambda r: _frame(auth, r), _encode,
+                                            auth.handoff_shot))]
 
 
 # -- authoring -----------------------------------------------------------------

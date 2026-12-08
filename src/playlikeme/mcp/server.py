@@ -101,6 +101,12 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
         return await call(tools.get_handoffs, include_answered)
 
     @tool
+    async def get_handoff_image(id: int | str, which: str):
+        """One image a handoff lists under "Images": "screenshot" (the panel with the marks
+        drawn) or "mark <n>" (that mark's crop). Read only the ones you need."""
+        return await call(tools.get_handoff_image, id, which)
+
+    @tool
     async def propose_change(scenario: str, patch: dict, reason: str,
                              ctx: Context, incident: str | None = None):
         """Propose a draft: patch maps a scenario file path to its new text, {"base64": ...}
