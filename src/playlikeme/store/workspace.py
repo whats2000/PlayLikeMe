@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore
 from playlikeme.engine.runlog import RunLog
 from playlikeme.imageio import read_image
 
@@ -108,20 +108,45 @@ class Workspace:
         if not (d / "frames").is_dir():
             return
         store = FrameStore(d / "frames")
-        if store.has_record:
+        lines = list(RunLog.read(d / "log.jsonl")) if (d / "log.jsonl").is_file() else []
+        if store.has_record and (store.version >= RULE_VERSION or not lines):
             store.finalize()
             return
-        lines = [ln for ln in RunLog.read(d / "log.jsonl")] if (d / "log.jsonl").is_file() else []
+        # No record, or one made under an older rule: read the log.
+        store.pinned.clear()
+        store.state_recent.clear()
         recent: dict[str, list[str]] = {}
-        pinned: set[str] = set()
         with_frame = [i for i, ln in enumerate(lines) if ln.get("frame")]
         for i in with_frame:
-            ids = recent.setdefault(lines[i].get("state") or "", [])
-            ids.append(lines[i]["frame"])
-        recent.pop("", None)   # an unidentified screen is not a state
+            if lines[i].get("state"):   # an unidentified screen is not a state
+                recent.setdefault(lines[i]["state"], []).append(lines[i]["frame"])
+        pinned: set[str] = set()
+
+        def pin_from(first: int, last: int) -> None:
+            """Ten frames before line `first`, those of lines first..last, ten after."""
+            before = [lines[i]["frame"] for i in with_frame if i < first]
+            during = [lines[i]["frame"] for i in with_frame if first <= i <= last]
+            after = [lines[i]["frame"] for i in with_frame if i > last]
+            pinned.update(before[-10:] + during + after[:10])
+
+        def streaks(on) -> None:
+            run_start = None
+            for k in range(len(lines) + 1):
+                hit = k < len(lines) and on(lines[k])
+                if hit and run_start is None:
+                    run_start = k
+                elif not hit and run_start is not None:
+                    if lines[k - 1]["t_ms"] - lines[run_start]["t_ms"] > STREAK_MS:
+                        pin_from(run_start, k - 1)
+                    run_start = None
+
+        def settle_only(ln) -> bool:
+            r = ln.get("refused") or []
+            return bool(r) and all(x[1] == "did not settle" for x in r)
+
         for k, ln in enumerate(lines):
-            if ln.get("pause") or ln.get("refused") or not ln.get("state"):
-                before = [lines[i]["frame"] for i in with_frame if i <= k]
-                after = [lines[i]["frame"] for i in with_frame if i > k]
-                pinned |= set(before[-11:]) | set(after[:10])
+            if ln.get("pause") or any(x[1] != "did not settle" for x in ln.get("refused") or []):
+                pin_from(k, k)
+        streaks(lambda ln: not ln.get("state") and ln.get("status") in ("running", "expecting"))
+        streaks(settle_only)
         store.finalize(recent, pinned)

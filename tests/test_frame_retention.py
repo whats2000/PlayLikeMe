@@ -101,3 +101,22 @@ def test_byte_budget_remains_a_backstop_for_pins(tmp_path):
         store.flag(fid)
     total = sum(p.stat().st_size for p in (tmp_path / "s").glob("*.png"))
     assert total <= 4 * size * 1.1 + 2 * size
+
+
+def test_flag_since_a_mark_pins_the_streak_from_its_start(tmp_path):
+    store = FrameStore(tmp_path, keep_recent=50)
+    ids = [store.put(_frame(i)) for i in range(30)]
+    token = store.mark()
+    ids += [store.put(_frame(i)) for i in range(30, 45)]
+    store.flag(ids[-1], since=token)
+    assert set(ids[20:45]) == store.pinned      # ten before the streak, and the streak itself
+
+
+def test_the_record_carries_a_rule_version(tmp_path):
+    from playlikeme.engine.frames import RULE_VERSION
+    store = FrameStore(tmp_path)
+    store.flag(store.put(_frame(1)))
+    assert json.loads((tmp_path / "pins.json").read_text(encoding="utf-8"))["version"] == RULE_VERSION
+    assert FrameStore(tmp_path).version == RULE_VERSION
+    (tmp_path / "pins.json").write_text('{"pinned": [], "state_recent": {}}', encoding="utf-8")
+    assert FrameStore(tmp_path).version < RULE_VERSION

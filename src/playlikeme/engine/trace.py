@@ -17,9 +17,10 @@ class TraceEntry:
 
 
 # Entries that say something went wrong or looked wrong (a refusal or a pause has
-# its own entry and its own signal in the runner).
+# its own entry and its own signal in the runner; an unknown screen counts only
+# as a long streak, so unknown_while_holding is not here).
 WARNING_KINDS = frozenset({
-    "no_activity_signal", "timeout_continue", "unknown_while_holding", "listener_failed",
+    "no_activity_signal", "timeout_continue", "listener_failed",
     "frame_store_failed", "run_log_failed", "samples_failed", "incident_failed",
 })
 
