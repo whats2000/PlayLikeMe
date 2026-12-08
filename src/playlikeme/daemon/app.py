@@ -7,6 +7,7 @@ import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import anyio
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
@@ -51,23 +52,63 @@ class _Ui:
         path = scope["path"].lower()   # Windows finds api/x for /API/x
         if any(path == p or path.startswith(p + "/") for p in _OWN):
             raise HTTPException(404)
-        await self.files(scope, receive, send)
+
+        async def fresh(message):
+            # A folder being edited: a plain reload must get today's files.
+            if message["type"] == "http.response.start":
+                message["headers"] = [(k, v) for k, v in message.get("headers", [])
+                                      if k.lower() != b"cache-control"] + [(b"cache-control", b"no-cache")]
+            await send(message)
+        await self.files(scope, receive, fresh)
+
+
+def _fingerprint(directory: Path) -> tuple:
+    """What changes when any file in the folder is added, removed or rewritten."""
+    out = []
+    for p in sorted(directory.rglob("*")):
+        if p.is_file() and "__pycache__" not in p.parts:
+            try:
+                st = p.stat()
+            except OSError:   # removed while listing
+                continue
+            out.append((str(p.relative_to(directory)), st.st_size, st.st_mtime_ns))
+    return tuple(out)
+
+
+async def _announce_ui_changes(directory: Path, bus, poll_s: float, settle_s: float) -> None:
+    """Publish one {"type": "ui_changed"} once the folder has stopped changing for
+    `settle_s`, so the open panel reloads after a whole edit, not halfway."""
+    last = await anyio.to_thread.run_sync(_fingerprint, directory)
+    changed_at = None
+    while True:
+        await anyio.sleep(poll_s)
+        now = await anyio.to_thread.run_sync(_fingerprint, directory)
+        if now != last:
+            last, changed_at = now, anyio.current_time()
+        elif changed_at is not None and anyio.current_time() - changed_at >= settle_s:
+            changed_at = None
+            bus.publish({"type": "ui_changed"})
 
 
 def create_app(auth: Authoring, token: str, port: int,
                host_runner: "RunnerHost | None" = None,
                bus: "Bus | None" = None, ws_ping_s: float = 20.0,
-               ui_dir: Path | None = None) -> Starlette:
+               ui_dir: Path | None = None, ui_poll_s: float = 0.5, ui_settle_s: float = 1.0) -> Starlette:
     """`ui_dir` (a dev option) serves that folder at / in place of the placeholder,
-    behind the same guard; its routes come last, so the daemon's own win."""
+    behind the same guard; its routes come last, so the daemon's own win. Its
+    files are never cached, and a change to them is announced on the bus as
+    {"type": "ui_changed"} once the folder settles, so the open panel reloads."""
     mcp = build_mcp(auth, bus)
     # The SDK's app serves its one route at /mcp; an ASGI endpoint sees the path unchanged.
     mcp_app = mcp.streamable_http_app()
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        async with mcp.session_manager.run():
+        async with mcp.session_manager.run(), anyio.create_task_group() as tg:
+            if ui_dir is not None and bus is not None:
+                tg.start_soon(_announce_ui_changes, Path(ui_dir), bus, ui_poll_s, ui_settle_s)
             yield
+            tg.cancel_scope.cancel()
 
     home = [Route("/", _home)] if ui_dir is None else []
     ui = [Mount("/", app=_Ui(Path(ui_dir)))] if ui_dir is not None else []
