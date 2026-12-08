@@ -24,6 +24,15 @@ PINS_FILE = "pins.json"
 _AROUND = 10   # frames pinned before and after an anomaly
 _PER_STATE = 10   # latest frames kept per state
 
+# An unknown screen, or an event that does not settle, is an anomaly only once the
+# streak lasts longer than this. Measured on a real run: normal transitions peaked
+# at about 1.9 s (longest unknown streak 1.84 s, longest settle 1.94 s).
+STREAK_MS = 5000
+
+# Bumped when the rule for what counts as an anomaly changes: runs finalized under
+# an older rule are re-finalized from their log.
+RULE_VERSION = 2
+
 
 class FrameStore:
     def __init__(self, dir: Path, max_bytes: int = 200_000_000,
@@ -34,7 +43,10 @@ class FrameStore:
         self.keep_recent = keep_recent
         self.pinned: set[str] = set()
         self.state_recent: dict[str, list[str]] = {}
+        self.version = 0
         self.has_record = self._load()
+        self._count = 0                   # frames put this session
+        self._seqno: dict[str, int] = {}  # frame id -> the count at its latest put
         self._after = 0   # frames still to pin after the latest anomaly
         # Oldest first. Files from an earlier session have no recorded order,
         # so they start in mtime order and this session's puts follow them.
@@ -51,16 +63,19 @@ class FrameStore:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return False
         self.pinned, self.state_recent = pinned, last
+        v = raw.get("version", 1)
+        self.version = v if isinstance(v, int) else 1
         return True
 
     def _save(self) -> None:
         tmp = self.dir / f"{PINS_FILE}.tmp"
         try:
             tmp.write_text(json.dumps({"pinned": sorted(self.pinned),
-                                       "state_recent": self.state_recent}, ensure_ascii=False),
+                                       "state_recent": self.state_recent,
+                                       "version": RULE_VERSION}, ensure_ascii=False),
                            encoding="utf-8")
             os.replace(tmp, self.dir / PINS_FILE)
-            self.has_record = True
+            self.has_record, self.version = True, RULE_VERSION
         except OSError:
             tmp.unlink(missing_ok=True)   # keeping frames is best effort; the run goes on
 
@@ -80,6 +95,8 @@ class FrameStore:
         if fid in self._order:
             self._order.remove(fid)
         self._order.append(fid)
+        self._count += 1
+        self._seqno[fid] = self._count
         changed = False
         if state is not None:
             seen = self.state_recent.setdefault(state, [])
@@ -99,15 +116,27 @@ class FrameStore:
             self._save()
         return fid
 
-    def flag(self, current: str | None = None) -> None:
+    def mark(self) -> int:
+        """A token for the present: pass it as `since` to `flag` to pin from here on."""
+        return self._count
+
+    def flag(self, current: str | None = None, since: int | None = None) -> None:
         """An anomaly happened on the step whose frame is `current` (None: that
         step kept none). Pin that frame, the ten kept before it, and the ten
-        kept after."""
-        if current in self._order:
+        kept after. With `since` (from `mark`), a streak began then: pin every
+        frame kept since, and the ten before it."""
+        if since is not None:
+            start = next((i for i, f in enumerate(self._order)
+                          if self._seqno.get(f, 0) > since), len(self._order))
+            before = self._order[max(0, start - _AROUND):start]
+            current = None
+            during = self._order[start:]
+        elif current in self._order:
             before = self._order[:self._order.index(current)][-_AROUND:]
+            during = []
         else:
-            current, before = None, self._order[-_AROUND:]
-        new = set(before) | ({current} if current else set())
+            current, before, during = None, self._order[-_AROUND:], []
+        new = set(before) | set(during) | ({current} if current else set())
         self._after = _AROUND
         if not new <= self.pinned:
             self.pinned |= new

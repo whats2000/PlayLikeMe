@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from playlikeme.backends.base import BackendError
+from playlikeme.engine.frames import STREAK_MS
 from playlikeme.engine.humanize import delay
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.activity import NoActivity
@@ -115,6 +116,8 @@ class Runner:
         self._step_fid: str | None = None   # the frame id this step's log line carries
         self._near_miss = False             # a near-miss sample was saved this step
         self._warnings_seen = 0
+        self._step_mark = 0                     # the frame store's mark before this step
+        self._streaks: dict[str, tuple[int, int]] = {}  # name -> (start ms, store mark)
         self._listeners: list[Callable[[StepReport], None]] = []
 
     # -- public -------------------------------------------------------------
@@ -206,6 +209,8 @@ class Runner:
     def step(self) -> StepReport:
         self._this_frame = None
         self._step_fid, self._near_miss = None, False
+        if self.frame_store is not None and hasattr(self.frame_store, "mark"):
+            self._step_mark = self.frame_store.mark()
         with self._control:
             halted = self.status in (RunStatus.PAUSED, RunStatus.HELD, RunStatus.STOPPED)
             if self._swap_note is not None:
@@ -240,19 +245,40 @@ class Runner:
         self._flag_anomaly(report)
         return report
 
+    def _streak(self, name: str, on: bool) -> int | None:
+        """Track a run of steps for which `on` holds. None until it has lasted longer
+        than STREAK_MS; then the store mark from before its first step."""
+        if not on:
+            self._streaks.pop(name, None)
+            return None
+        start, mark = self._streaks.setdefault(name, (self.clock.now_ms(), self._step_mark))
+        return mark if self.clock.now_ms() - start > STREAK_MS else None
+
     def _flag_anomaly(self, report: StepReport) -> None:
         """Pin the frames around a step that went wrong: a pause (which also writes
-        an incident), an unidentified screen, a refused event, a saved near-miss
-        sample, or a warning in the trace. A step merely yielded to the user is none."""
+        an incident), a refusal for any reason but not settling, a saved near-miss
+        sample, or a warning in the trace. An unidentified screen and a "did not
+        settle" refusal count only once the streak has outlasted STREAK_MS, and then
+        the frames pinned run from before the streak's first step through the step
+        that flags (every later step of the streak flags again, so the pins extend
+        to ten after the streak's end). A step merely yielded to the user is none."""
         warned = self.trace.warnings != self._warnings_seen
         self._warnings_seen = self.trace.warnings
-        if self.frame_store is None or not (
-                report.pause is not None or report.incident is not None
-                or (report.state is None and self._this_frame is not None)
-                or report.refused or self._near_miss or warned):
+        if self.frame_store is None:
+            return
+        seen = self._this_frame is not None   # steps that captured nothing leave streaks as they are
+        marks = []
+        if seen:
+            unknown = report.state is None
+            settle = bool(report.refused) and all(why == "did not settle" for _, why in report.refused)
+            marks = [self._streak("unknown", unknown), self._streak("settle", settle)]
+        marks = [m for m in marks if m is not None]
+        other = any(why != "did not settle" for _, why in report.refused)
+        if not (report.pause is not None or report.incident is not None or other
+                or self._near_miss or warned or marks):
             return
         try:
-            self.frame_store.flag(self._step_fid)
+            self.frame_store.flag(self._step_fid, since=min(marks) if marks else None)
         except Exception as e:  # keeping frames must never stop a run
             self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
                            error=f"{type(e).__name__}: {e}")

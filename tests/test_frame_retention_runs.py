@@ -165,3 +165,62 @@ def test_routes_degrade_to_no_frame_when_a_frame_was_cleaned(tmp_path):
         assert run.status_code == 200
     finally:
         api.host.shutdown()
+
+
+def _log_run(ws, name, rows):
+    """rows: (t_ms, state, refused, status). Every row keeps a frame."""
+    run = ws.new_run(name, keep_recent=0)
+    with (run.dir / "log.jsonl").open("w", encoding="utf-8") as f:
+        for i, (t, state, refused, status) in enumerate(rows):
+            fid = run.frames.put(_frame(i + 5000))
+            f.write(json.dumps({"t_ms": t, "seq": i, "state": state, "fired": [], "refused": refused,
+                                "status": status, "pause": None, "frame": fid}) + "\n")
+    (run.dir / "frames" / "pins.json").unlink(missing_ok=True)
+    return run
+
+
+def _kept_after(ws, run):
+    ws.finish_runs()
+    return len(list((run.dir / "frames").glob("*.png")))
+
+
+def test_rebuild_ignores_a_brief_unknown_streak(tmp_path):
+    ws = Workspace(tmp_path)
+    rows = [(i * 100, "a", [], "running") for i in range(40)]
+    rows += [(4000 + i * 100, None, [], "running") for i in range(19)]
+    rows += [(6000 + i * 100, "a", [], "running") for i in range(40)]
+    run = _log_run(ws, "toy", rows)
+    assert _kept_after(ws, run) == 10        # nothing pinned: the latest ten of "a"
+
+
+def test_rebuild_pins_a_long_unknown_streak(tmp_path):
+    ws = Workspace(tmp_path)
+    rows = [(i * 100, "a", [], "running") for i in range(40)]
+    rows += [(4000 + i * 100, None, [], "running") for i in range(52)]
+    rows += [(9200 + i * 100, "a", [], "running") for i in range(40)]
+    run = _log_run(ws, "toy", rows)
+    # ten before, the 52-step streak, ten after, and the latest ten of "a"
+    assert _kept_after(ws, run) == 10 + 52 + 10 + 10
+
+
+def test_rebuild_ignores_brief_settle_refusals_but_not_other_refusals(tmp_path):
+    ws = Workspace(tmp_path)
+    settle = [["e", "did not settle"]]
+    rows = [(i * 100, "a", settle if 10 <= i < 20 else [], "running") for i in range(60)]
+    run = _log_run(ws, "toy", rows)
+    assert _kept_after(ws, run) == 10
+    ws2 = Workspace(tmp_path / "two")
+    rows = [(i * 100, "a", [["e", "screen changed"]] if i == 30 else [], "running") for i in range(60)]
+    run2 = _log_run(ws2, "toy", rows)
+    assert _kept_after(ws2, run2) == 31       # ten before, itself, ten after, and the latest ten (50-59)
+
+
+def test_a_run_finalized_under_the_old_rule_is_refinalized(tmp_path):
+    ws = Workspace(tmp_path)
+    rows = [(i * 100, "a", [["e", "did not settle"]] if i % 2 else [], "running") for i in range(60)]
+    run = _log_run(ws, "toy", rows)
+    ids = [json.loads(ln)["frame"] for ln in (run.dir / "log.jsonl").read_text().splitlines()]
+    (run.dir / "frames" / "pins.json").write_text(
+        json.dumps({"pinned": ids, "state_recent": {"a": ids[-10:]}}), encoding="utf-8")   # old rule: no version
+    assert _kept_after(ws, run) == 10
+    assert json.loads((run.dir / "frames" / "pins.json").read_text())["version"] >= 2
