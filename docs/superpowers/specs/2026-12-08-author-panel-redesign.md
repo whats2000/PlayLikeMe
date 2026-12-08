@@ -173,8 +173,9 @@ way a properties panel works in both reference apps.
   chain on the current frame (R5) and shows the new output beside the old.
 - Pattern nodes are single nodes with an expand toggle (R9).
 - Bypass (disable) and delete follow ComfyUI's node menu (R8).
-- Add a node by double-clicking empty space (search, R3) or by drawing a box
-  on the frame in the inspector (R3).
+- Add a node from the canvas menu (right-click on empty space, then search,
+  R3) or by drawing a box on the frame in the inspector (R3). Double-click on
+  empty space fits the view (see Review corrections).
 
 ## Inspector
 
