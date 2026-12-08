@@ -164,6 +164,22 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
     }
 
 
+def state_frames(auth: Authoring, sid: str, max_runs: int = 20) -> dict[str, dict]:
+    """Each state's latest frame still kept, across the newest `max_runs` runs: what the
+    panel shows on a state the current run has not reached yet."""
+    found: dict[str, dict] = {}
+    for rid in reversed(_run_ids(auth, sid)[-max_runs:]):
+        f = auth.ws.runs_dir / rid / "log.jsonl"
+        if not f.is_file():
+            continue
+        for ln in reversed(list(RunLog.read(f))):
+            state, fid = ln.get("state"), ln.get("frame")
+            if (state and fid and state not in found
+                    and (auth.ws.runs_dir / rid / "frames" / f"{fid}.png").is_file()):
+                found[state] = {"frame": f"run/{rid}/{fid}", "run": rid, "seq": ln.get("seq")}
+    return found
+
+
 def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict]) -> dict:
     """The document for `run` (an id or "latest") of scenario `sid`."""
     runs = _run_ids(auth, sid)
