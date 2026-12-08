@@ -174,7 +174,7 @@ def test_cli_waits_while_yielded(tmp_path, monkeypatch, capsys):
     path = write_toy_scenario(tmp_path)
     assert cli.main(["run", str(path), "--target", "x", "--max-steps", "1"]) == 0
     out = capsys.readouterr().out
-    assert out.count("You are using the computer") == 1 and len(slept) == 3
+    assert out.count("the scenario waits until") == 1 and len(slept) == 3
 
 
 # --- I6: retrying after an irreversible action is an explicit choice --------
