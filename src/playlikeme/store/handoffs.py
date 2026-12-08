@@ -30,6 +30,7 @@ class Handoff:
     context: dict | None = None
     prompt: str | None = None
     scenario: str | None = None  # the incident's, or the one a free message names
+    shot: Path | None = None     # the panel screenshot sent with it, if any
 
 
 class HandoffQueue:
@@ -85,8 +86,15 @@ class HandoffQueue:
         return [Handoff(r["id"], r["incident"], r["note"],
                         [Mark(m["frame"], tuple(m["box"]), m["label"], m["template"]) for m in r["marks"]],
                         r["state"], r["added"], r["reply"], r["draft"], r.get("context"), r.get("prompt"),
-                        r.get("scenario"))
+                        r.get("scenario"), self._shot(r["id"]))
                 for r in sorted(rows.values(), key=lambda r: -r["id"])]
+
+    def shot_path(self, id: int) -> Path:
+        return self.path.parent / "shots" / f"{id}.png"
+
+    def _shot(self, id: int) -> Path | None:
+        path = self.shot_path(id)
+        return path if path.is_file() else None
 
     def mark_seen(self, ids: list[int]) -> None:
         if ids:

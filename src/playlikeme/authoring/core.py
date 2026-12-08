@@ -34,6 +34,8 @@ from playlikeme.store.workspace import Workspace
 
 _DRAFT_REF = re.compile(r"draft/(\d+)")
 _SOURCES = ("auto", "author", "agent")
+_PNG = bytes.fromhex("89504e470d0a1a0a")  # the PNG signature
+_SHOT_MAX = 8 * 1024 * 1024  # bytes of PNG a handoff's screenshot may be
 _CONTEXT_MAX = 256 * 1024  # bytes of JSON a handoff's context may hold
 # Names Windows cannot hold; the store refuses them on every platform, so a scenario
 # written anywhere checks out anywhere.
@@ -238,10 +240,16 @@ class Authoring:
 
     # -- handoffs ---------------------------------------------------------
     def handoff(self, incident: str | None, note: str, marks: list[Mark], context: dict | None = None,
-                prompt: str | None = None, scenario: str | None = None) -> int:
+                prompt: str | None = None, scenario: str | None = None,
+                screenshot: bytes | None = None) -> int:
         """Queue a note for the coding agent. `incident=None` is a free message; its marks are
         stored under `scenario`, which it then needs. With an incident, the incident's scenario
         is used; a `scenario` given beside it must be the same one. The handoff records it."""
+        if screenshot is not None:
+            if not screenshot.startswith(_PNG):
+                raise StoreError("the screenshot is not a PNG")
+            if len(screenshot) > _SHOT_MAX:
+                raise StoreError("the screenshot is over 8 MB")
         if context is not None:
             try:
                 size = len(json.dumps(context, ensure_ascii=False).encode("utf-8"))  # as the queue stores it
@@ -271,8 +279,14 @@ class Authoring:
             added = self.clock.local_now().isoformat(timespec="seconds")
             if incident is not None:
                 add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added)
-            return HandoffQueue(self.ws.queue_file).add(incident, note, list(marks), added, context, prompt,
+            queue = HandoffQueue(self.ws.queue_file)
+            hid = queue.add(incident, note, list(marks), added, context, prompt,
                                                         scenario)
+            if screenshot is not None:
+                shot = queue.shot_path(hid)
+                shot.parent.mkdir(parents=True, exist_ok=True)
+                shot.write_bytes(screenshot)
+            return hid
 
     def handoffs(self, mark_seen: bool = True) -> list[Handoff]:
         with self._lock:

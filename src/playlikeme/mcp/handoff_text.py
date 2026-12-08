@@ -1,0 +1,165 @@
+# PlayLikeMe - MCP server
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A handoff made by pointing at things in the panel, written for the agent in one
+fixed format: the author's words first, then the numbered marks with their exact
+refs, where the author was, the step around it, the attached images, the calls
+that check it, and the rules the agent works under."""
+from playlikeme.engine.runlog import RunLog
+
+MAX_IMAGES = 3
+CROP_PAD = 16
+_CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
+_RULES = ("Fix only through propose_change (a draft); the author decides go-live.\n"
+          "Sample labels only as a proposal for the author to confirm.\n"
+          "Never drive the game; work from frames and replays.")
+
+
+def is_pointed(context) -> bool:
+    """A handoff made with the panel's marks, not an older free-form one."""
+    return isinstance(context, dict) and isinstance(context.get("run"), str) and "seq" in context
+
+
+def _n(i: int) -> str:
+    return _CIRCLED[i - 1] if 1 <= i <= len(_CIRCLED) else f"({i})"
+
+
+def _s(ms) -> str:
+    return f"{ms / 1000:.1f}s"
+
+
+def _pin_line(pin: dict) -> tuple[str, dict | None]:
+    t = pin.get("target") if isinstance(pin.get("target"), dict) else {}
+    n = _n(int(pin.get("n") or 0))
+    if t.get("kind") == "frame" and isinstance(t.get("frame"), str):
+        box = t.get("box")
+        where = f"box on frame {t['frame']}, frame px {list(box)}" if box else f"frame {t['frame']}"
+        return f"{n} {where}", (t if box else None)
+    return f"{n} {t.get('kind', 'place')} {t.get('ref', '')}".rstrip(), None
+
+
+def _lines(auth, run: str) -> list[dict]:
+    f = auth.ws.runs_dir / run / "log.jsonl"
+    return list(RunLog.read(f)) if f.is_file() else []
+
+
+def _event_where(scenario, state: str | None, event_id: str) -> tuple[str, object] | None:
+    if state in scenario.states:
+        for e in scenario.states[state].events:
+            if e.id == event_id:
+                return f"states.{state}.events.{e.id}", e
+    for group in ("global_events", "on_unknown"):
+        for e in getattr(scenario, group):
+            if e.id == event_id:
+                return f"{group}.{e.id}", e
+    for name, st in scenario.states.items():
+        for e in st.events:
+            if e.id == event_id:
+                return f"states.{name}.events.{e.id}", e
+    return None
+
+
+def _kept(run: str, ln: dict | None) -> str | None:
+    return f"run/{run}/{ln['frame']}" if ln and ln.get("frame") else None
+
+
+def render(auth, h) -> tuple[str, list[tuple[str, tuple]]]:
+    """(the text, [(what each image is, how to get its bytes)]); see image_bytes."""
+    ctx = h.context
+    run, seq, sid = ctx["run"], ctx.get("seq"), h.scenario
+    loaded = auth.load_live(sid) if sid else None
+    scen = loaded.scenario if loaded else None
+    out = [f"# Handoff {h.id} · {sid or '-'} · {h.added}", "", "## What the author said",
+           (h.note or h.prompt or "(nothing typed)").strip()]
+
+    pins = [p for p in ctx.get("pins") or [] if isinstance(p, dict)]
+    images: list[tuple[str, object]] = []
+    if pins:
+        out += ["", "## Marks (on the attached screenshot)"]
+        for p in pins:
+            line, box_target = _pin_line(p)
+            out.append(line)
+            if p.get("text"):
+                out.append(f'   "{p["text"]}"')
+            if box_target is not None:
+                images.append((f"crop of {box_target['frame']} at mark {_n(int(p.get('n') or 0))} (+{CROP_PAD} px)",
+                               ("crop", box_target["frame"], box_target["box"])))
+
+    view = ctx.get("view") if isinstance(ctx.get("view"), dict) else {}
+    where = " · ".join(f"{k} {v}" for k, v in view.items())
+    lines = _lines(auth, run)
+    stop = next((ln.get("stop") for ln in reversed(lines) if ln.get("status") == "stopped"), None)
+    out += ["", "## Where the author was", where or "(not recorded)",
+            f"run {run}" + (f" (stopped: {stop})" if stop else "")]
+    if sid:
+        live = auth.live_state(sid)
+        pending = sum(1 for p in auth.pending() if p.scenario == sid)
+        out[-1] += f" · scenario {sid} v{live.live}" + (f" · {pending} pending draft(s)" if pending else "")
+
+    current = None
+    at = next((i for i, ln in enumerate(lines) if ln.get("seq") == seq), None)
+    if at is not None:
+        ln = lines[at]
+        t0 = lines[0]["t_ms"]
+        status = ln.get("status")
+        if status == "expecting" and scen is not None:
+            for back in range(at, -1, -1):
+                prev = lines[back]
+                hit = next((w for e in prev.get("fired") or []
+                            if (w := _event_where(scen, prev.get("state"), e)) and w[1].expect), None)
+                if hit:
+                    exp = hit[1].expect
+                    status = (f"expecting {exp.state} after {hit[1].id} (fired #{prev['seq']}), "
+                              f"{_s(ln['t_ms'] - prev['t_ms'])} of {_s(exp.timeout_ms)}")
+                    break
+        current = _kept(run, ln) or next((_kept(run, x) for x in reversed(lines[:at]) if x.get("frame")), None)
+        before = next((_kept(run, x) for x in reversed(lines[:at]) if x.get("frame")
+                       and _kept(run, x) != current), None)
+        after = next((_kept(run, x) for x in lines[at + 1:] if x.get("frame")), None)
+        out += ["", "## The step",
+                f"#{seq}  t={_s(ln['t_ms'] - t0)}  state: {ln.get('state') or 'none'}  status: {status}",
+                "frames: " + " · ".join(f"{k} {v}" for k, v in
+                                        (("current", current), ("before", before), ("after", after)) if v)]
+        if scen is not None:
+            ids = []
+            for name, st in scen.states.items():
+                tpl = [getattr(loaded.params_for(r), "template", None) for r in st.identify]
+                tpl = [t for t in tpl if isinstance(t, str)]
+                ids.append(f"{name} ← {', '.join(tpl) or st.identify[0].node if st.identify else '-'}")
+            out.append("identify: " + " · ".join(ids))
+            checked = []
+            for d in ln.get("decisions") or []:
+                w = _event_where(scen, ln.get("state"), d.get("event_id", ""))
+                base = w[0] if w else d.get("event_id")
+                for c in d.get("conditions") or []:
+                    score = f" {c['score']:.2f}/{c['bar']}" if c.get("score") is not None and c.get("bar") is not None else ""
+                    checked.append(f"{base}.conditions[{c.get('index')}]{score} {c.get('check')}")
+            if checked:
+                out.append("rules checked: " + " · ".join(checked))
+    else:
+        out += ["", "## The step", f"step {seq} is not in run {run}'s log"]
+
+    if h.shot:
+        images.insert(0, ("the panel screenshot with the marks", ("shot",)))
+    images = images[:MAX_IMAGES]
+    out += ["", "## Attached images"] + ([f"{i}. {what}" for i, (what, _) in enumerate(images, 1)] or ["none"])
+
+    checks = []
+    if current and sid:
+        checks.append(f'identify_frame("{sid}", "{current}")')
+    for p in pins:
+        _, t = _pin_line(p)
+        if t is not None:
+            checks.append(f'get_frame("{t["frame"]}", box={list(t["box"])})')
+    if checks:
+        out += ["", "## To check it yourself"] + checks
+    out += ["", "## Rules", _RULES]
+    return "\n".join(out), images
+
+
+def image_bytes(h, spec, frame_of, encode) -> bytes:
+    if spec[0] == "shot":
+        return h.shot.read_bytes()
+    _, ref, box = spec
+    return encode(frame_of(ref), tuple(box), None, CROP_PAD)
