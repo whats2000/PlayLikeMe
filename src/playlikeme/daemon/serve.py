@@ -36,6 +36,11 @@ class PortBusy(Exception):
     pass
 
 
+class WorkspaceUnwritable(Exception):
+    def __init__(self, workspace: Path):
+        super().__init__(f"PlayLikeMe cannot write to the workspace {workspace}")
+
+
 def _pid_alive(pid: int) -> bool:
     if not isinstance(pid, int) or pid <= 0:
         return False
@@ -110,18 +115,20 @@ def _mutex(workspace: Path):
         try:
             os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
             break
-        except (FileExistsError, PermissionError):
-            # PermissionError: Windows refuses a file still being deleted (an antivirus
-            # scan keeps it open); it is gone in a moment, so wait as for a held one.
+        except FileExistsError:
             try:
                 if time.time() - path.stat().st_mtime > MUTEX_STALE_S:
                     _clear_stale(path)
-                    continue
             except OSError:
-                continue
+                pass   # gone meanwhile: try again, within the deadline like every retry
             if time.monotonic() > deadline:
                 raise AlreadyRunning(None, _BUSY) from None
-            time.sleep(0.02)
+        except PermissionError:
+            # Windows refuses a file still being deleted (an antivirus scan keeps it
+            # open) for a moment; a refusal that lasts is a folder we may not write.
+            if time.monotonic() > deadline:
+                raise WorkspaceUnwritable(workspace) from None
+        time.sleep(0.02)
     try:
         yield
     finally:
@@ -139,7 +146,7 @@ class Lock:
         try:
             with _mutex(self.path.parent):
                 self._unlink_if_ours()
-        except AlreadyRunning:
+        except (AlreadyRunning, WorkspaceUnwritable):
             self._unlink_if_ours()  # the mutex is wedged: still clean up
 
     def _unlink_if_ours(self) -> None:
@@ -155,13 +162,15 @@ def _create_private(path: Path, text: str, deadline: float) -> None:
     """Write `text` to a new file only we can read (O_EXCL, 0600). A file the OS is
     still deleting (PermissionError on Windows) is retried until `deadline`."""
     while True:
-        path.unlink(missing_ok=True)
         try:
+            path.unlink(missing_ok=True)
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             break
         except (FileExistsError, PermissionError):
+            # A file still being deleted clears in a moment; one that does not is a
+            # folder we may not write (our own temp name: no other daemon makes it).
             if time.monotonic() > deadline:
-                raise AlreadyRunning(None, _BUSY) from None
+                raise WorkspaceUnwritable(path.parent) from None
             time.sleep(0.02)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
@@ -311,7 +320,7 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
     workspace.mkdir(parents=True, exist_ok=True)
     try:
         held = lock(workspace, port)
-    except (AlreadyRunning, PortBusy) as e:
+    except (AlreadyRunning, PortBusy, WorkspaceUnwritable) as e:
         out(str(e))
         return 1
     sock = held.sock
