@@ -49,6 +49,10 @@ status bar, explanations and shortcuts only in hover tooltips.
   of the edge it docks to, a detail unfolds from the row that was clicked,
   and closing plays it in reverse. Motion from an unexpected origin is
   worse than none. 120-200 ms ease-out; none under reduced motion.
+- Look at the UI before designing its motion. Only when the markup alone
+  tells you the layout and what triggers the change may you skip the
+  screenshot; otherwise take one of the start and end states first, find
+  the element the user acts on, and design the motion between them.
 - Then review the screen with these questions and fix every answer:
   - Does every interaction behave as the user expects, with sensible
     motion, and can the user adjust the layout (resize, collapse, move)?
