@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from playlikeme.authoring import tools
 from playlikeme.authoring.drafts import Author
 from playlikeme.daemon import uidata
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
@@ -254,6 +255,37 @@ async def state_frames(request):
     return await run_in_threadpool(uidata.state_frames, _auth(request), sid)
 
 
+async def _tool(request, fn, *args):
+    try:
+        return await run_in_threadpool(fn, _auth(request), *args)
+    except tools.FrameGone as e:
+        raise ApiError(404, _one_line(e)) from None
+
+
+async def identify_frame(request):
+    """Every state's identify conditions on a frame: docs/ui-data-contract.md."""
+    body = await _body(request)
+    sid = await _scenario(request)
+    return await _tool(request, tools.identify, sid, _field(body, "frame", str))
+
+
+async def test_node(request):
+    body = await _body(request)
+    sid = await _scenario(request)
+    params = body.get("params")
+    if params is not None and not isinstance(params, dict):
+        raise ApiError(400, "params must be a map of parameter names to values")
+    return await _tool(request, tools.test_node, sid, _field(body, "frame", str),
+                       _field(body, "where", str), params)
+
+
+async def cut_template(request):
+    body = await _body(request)
+    sid = await _scenario(request)
+    return await _tool(request, tools.cut, sid, _field(body, "frame", str), body.get("box"),
+                       _field(body, "template", str))
+
+
 async def pending(request):
     return to_json(await run_in_threadpool(_auth(request).pending))
 
@@ -382,6 +414,9 @@ def routes() -> list[Route]:
         _route("/api/scenarios/{id}/pin", pin, post),
         _route("/api/scenarios/{id}/unpin", unpin, post),
         _route("/api/scenarios/{id}/state-frames", state_frames),
+        _route("/api/scenarios/{id}/identify", identify_frame, post),
+        _route("/api/scenarios/{id}/test", test_node, post),
+        _route("/api/scenarios/{id}/cut", cut_template, post),
         _route("/api/scenarios/{id}/samples/{template:path}", samples),
         _route("/api/runs/{run}/steps/{seq:int}", step),
         _route("/api/incidents/{id}", incident),

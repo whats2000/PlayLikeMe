@@ -28,7 +28,8 @@ from playlikeme.store.samples import Mark
 from test_authoring_drafts import yaml_with
 
 TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
-         "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff"}
+         "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
+         "identify_frame", "test_node", "cut_template"}
 
 
 @pytest.fixture
@@ -218,3 +219,21 @@ def test_handoffs_hide_answered_and_cap_at_twenty(auth):
     states = {h.id: h.state for h in auth.handoffs(mark_seen=False)}
     assert states[ids[0]] == "new" and states[ids[21]] == "seen"  # only what was shown is seen
     assert "note 22" in _text(tools.get_handoffs(auth, include_answered=True))
+
+
+def test_identify_test_and_cut_answer_as_the_run_scores(auth):
+    _bundle(auth)
+    frame = "incident/b1/1"
+    ident = _text(tools.identify_frame(auth, "toy", frame))
+    assert "list: true" in ident and "states.list.identify[0]" in ident
+    tested = _text(tools.test_node(auth, "toy", frame, "states.list.identify[0]"))
+    assert "states.list.identify[0]" in tested and "true" in tested
+    b = BUTTONS["list"]["go0"]
+    out = tools.cut_template(auth, "toy", frame, [b.x, b.y, b.w, b.h], "go")
+    [img] = _images(out)
+    assert img.shape[:2] == (b.h, b.w)
+    patch = json.loads(_text(out).split("patch: ", 1)[1].splitlines()[0])
+    assert list(patch) == ["templates/go.v2.png"]
+    assert "proposed draft/" in _text(tools.propose_change(auth, "toy", patch, "re-cut go"))
+    with pytest.raises(ToolError, match="is no longer kept$"):
+        tools.identify_frame(auth, "toy", "incident/b1/9")

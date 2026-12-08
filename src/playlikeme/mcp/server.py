@@ -118,6 +118,27 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
         return out
 
     @tool
+    async def identify_frame(scenario: str, frame: str):
+        """Score a frame (a ref from get_step, get_incident or get_frame) against every state's
+        identify conditions, exactly as a run does: which states hold, each score against its bar."""
+        return await call(tools.identify_frame, scenario, frame)
+
+    @tool
+    async def test_node(scenario: str, frame: str, where: str, params: dict | None = None):
+        """Run one condition on a frame as a run does, after the conditions it reads. where is
+        states.<s>.identify[i], states.<s>.perceive[i], states.<s>.events.<e>.conditions[i],
+        global_events.<e>.conditions[i] or on_unknown.<e>.conditions[i]; params override that
+        condition's parameters for this call only (to try a threshold or region)."""
+        return await call(tools.test_node, scenario, frame, where, params)
+
+    @tool
+    async def cut_template(scenario: str, frame: str, box: list, template: str):
+        """Cut box [x, y, w, h] (frame pixels) from a frame as the next file of a template
+        (<name>.png, or <name>.vN.png beside the existing ones), with its search region. Writes
+        nothing: pass the returned patch to propose_change."""
+        return await call(tools.cut_template, scenario, frame, box, template)
+
+    @tool
     async def reply_handoff(id: int | str, text: str):
         """Answer a handoff in words."""
         return await call(tools.reply_handoff, id, text)
