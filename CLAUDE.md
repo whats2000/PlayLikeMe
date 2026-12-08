@@ -17,6 +17,12 @@ against those first, the demo second. Where a demo leaves out or contradicts
 the SRS, the SRS wins: the gap goes back to the board as a demo built to the
 SRS, never into the code as a silent simplification.
 
+Everything serves the goal in vision.md. What the owner says is of two
+kinds: method suggestions, which are input, not a spec; and UI/UX feedback,
+which names a real problem to fix while the fix is yours to design. When you
+see a way that serves the goal better, propose it with the reason instead of
+following a suggestion as written.
+
 ## Panel UI: minimal first
 
 Text that a model reads easily tires a person. Design for how people scan.
