@@ -67,6 +67,12 @@ class _Hosted:
     title: str | None = None  # the attached tab's title; None for a replay
 
 
+def _activity(backend):
+    """The backend's own notion of the user being in the way, else the computer's."""
+    own = getattr(backend, "user_activity", None)
+    return own() if callable(own) else default_activity()
+
+
 class RunnerHost:
     def __init__(self, auth: Authoring, bus: Bus, clock_factory: Callable[[], object],
                  backend_factory: Callable[[str], object]):
@@ -111,7 +117,7 @@ class RunnerHost:
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=mode,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
-                            frame_store=run.frames, activity=default_activity())
+                            frame_store=run.frames, activity=_activity(backend))
             h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None)
             return self._launch(h, target)
         except BaseException:

@@ -352,3 +352,24 @@ def test_setup_errors_are_one_sentence(tmp_path):
         host.replay("toy", bad)
     assert host.replay("toy", frames(tmp_path, 2, name="good"))  # nothing stayed reserved
     host.shutdown()
+
+
+class TabUserBackend(ReplayBackend):
+    """A backend that watches its own tab: here the user is always in it."""
+
+    def user_activity(self):
+        from playlikeme.engine.activity import FakeActivity
+        return FakeActivity(idle=0)
+
+
+def test_live_run_yields_to_the_user_in_its_tab_not_the_computer(tmp_path, monkeypatch):
+    import playlikeme.daemon.host as host_mod
+    from playlikeme.engine.activity import FakeActivity
+    monkeypatch.setattr(host_mod, "default_activity", lambda: FakeActivity(idle=10**9))
+    auth, bus, host = make(tmp_path, lambda target: TabUserBackend([render("menu")], FakeClock()))
+    sub = bus.subscribe(maxsize=10_000)
+    try:
+        rid = host.start("toy", "toy", "live")
+        wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid and it["status"] == "yielded")
+    finally:
+        host.shutdown()

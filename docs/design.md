@@ -298,13 +298,19 @@ one. This is why hand editing has to be as easy as in Klick'r.
 
 ### The user comes first
 
-Whenever the user moves the real mouse or types, the running scenario yields
-at once: it finishes no new gesture and pauses at a safe point, and the panel
-says why. It resumes after the user has been idle for one minute (a setting),
-re-identifying the screen first, as after any preemption. Idleness is read
-from the operating system's last-input time, which the browser backend's
-own input does not touch, so the scenario never mistakes itself for the
-user.
+Whenever the user takes control of what the scenario drives, the running
+scenario yields at once: it finishes no new gesture and pauses at a safe
+point, and the panel says why. It resumes after the user has left it alone
+for one minute (a setting), re-identifying the screen first, as after any
+preemption.
+
+What counts as taking control depends on the backend. A backend that
+shares the real pointer (a native window) yields to any real mouse or key
+input. The browser backend drives its own tab, so it yields only to input
+made while that tab's window is in front; the user working in another
+program does not stop it. Input is read from the operating system's
+last-input time, which the browser backend's own input does not touch, so
+the scenario never mistakes itself for the user.
 
 ### Humanised input is configurable
 

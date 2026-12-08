@@ -186,7 +186,7 @@ class Runner:
             self.status = status
 
     def yield_reason(self, lang: str = "en") -> str:
-        return t("pause.user_active", lang).format(
+        return t(getattr(self.activity, "reason_key", "pause.user_active"), lang).format(
             seconds=f"{self.scenario.settings.resume_after_idle_ms / 1000:g}")
 
     def _user_active(self) -> bool:

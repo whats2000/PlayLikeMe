@@ -133,6 +133,7 @@
   "pause.unknown_after_recovery": "遊戲顯示了這個腳本不認得的畫面，嘗試復原 {count} 次後仍未回到認得的畫面。",
   "pause.unknown_state": "遊戲顯示了這個腳本不認得的畫面。",
   "pause.user_active": "你正在使用電腦；腳本會等到你閒置 {seconds} 秒後再繼續。",
+  "pause.user_in_tab": "你正在操作遊戲分頁；腳本會等你停止操作 {seconds} 秒後再繼續。",
   "pause.viewport_mismatch": "遊戲畫面是 {w}x{h}，但腳本是在 {vw}x{vh} 下製作的。按繼續會把畫面調回去。",
   "pause.viewport_unfit": "無法把遊戲畫面設定成腳本製作時的 {w}x{h}。",
   "pause.viewport_unfit_no_scale": "無法把遊戲畫面設定成腳本製作時的 {w}x{h}。腳本沒有寫 scale，所以用了目前的像素密度；請加上製作時的 scale。",
