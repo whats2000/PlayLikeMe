@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The FastMCP server over `tools`. Registers exactly the tools in `tools`; there
 is no tool that makes a version live, pins, runs or sends input. Public SDK API only."""
+import logging
 from functools import partial
 
 import anyio
@@ -12,6 +13,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from playlikeme.authoring.core import Authoring
 from playlikeme.mcp import tools
+
+log = logging.getLogger(__name__)
 
 # LocalOnly guards every request by port and token first; the SDK's own check is kept
 # on as a second line, for loopback hosts on any port.
@@ -32,12 +35,21 @@ def _agent_name(ctx: Context) -> str:
     return name or "agent"
 
 
-def build_mcp(auth: Authoring) -> FastMCP:
+def build_mcp(auth: Authoring, bus=None) -> FastMCP:
+    """`bus`, when given, hears the pending count after the agent proposes or verifies."""
     mcp = FastMCP("playlikeme", transport_security=_LOOPBACK)
 
     async def call(fn, *args) -> list:
         # The authoring core blocks (git, disk, replay): off the event loop.
         return _content(await anyio.to_thread.run_sync(partial(fn, auth, *args)))
+
+    async def publish_pending() -> None:
+        if bus is None:
+            return
+        try:  # the draft is made: a failure here is logged, never the tool's answer
+            bus.publish({"type": "pending", "count": len(await anyio.to_thread.run_sync(auth.pending))})
+        except Exception:
+            log.exception("could not publish the pending count")
 
     tool = mcp.tool(structured_output=False)
     # Arguments are typed loosely (a list, an int or its text) and checked in `tools`, so a
@@ -79,7 +91,7 @@ def build_mcp(auth: Authoring) -> FastMCP:
 
     @tool
     async def get_samples(scenario: str, template: str, limit: int | str = 8):
-        """A template's labelled samples with their scores, and up to `limit` crops."""
+        """A template's labelled samples with their scores, and up to `limit` crops (at most 16)."""
         return await call(tools.get_samples, scenario, template, limit)
 
     @tool
@@ -94,12 +106,16 @@ def build_mcp(auth: Authoring) -> FastMCP:
         """Propose a draft: patch maps a scenario file path to its new text, {"base64": ...}
         for binary content, or null to delete it. Verify runs right after. The author decides
         whether a draft goes live."""
-        return await call(tools.propose_change, scenario, patch, reason, incident, _agent_name(ctx))
+        out = await call(tools.propose_change, scenario, patch, reason, incident, _agent_name(ctx))
+        await publish_pending()
+        return out
 
     @tool
     async def verify(scenario: str, draft: str):
         """Replay the author's samples and recorded frames through a draft (draft/<n>)."""
-        return await call(tools.verify, scenario, draft)
+        out = await call(tools.verify, scenario, draft)
+        await publish_pending()
+        return out
 
     @tool
     async def reply_handoff(id: int | str, text: str):

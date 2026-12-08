@@ -94,10 +94,23 @@ def test_incident_view_maps_version_and_feedback(tmp_path):
     assert ref in a.incident(bundle.name).frames
 
 
-def test_incident_frames_after_empty_without_attached_run(tmp_path):
+def _unrecorded(bundle):
+    """Drop the bundle's run id, as a bundle written before runs were recorded."""
+    import json
+    info = json.loads((bundle / "incident.json").read_text(encoding="utf-8"))
+    info.pop("run")
+    (bundle / "incident.json").write_text(json.dumps(info), encoding="utf-8")
+
+
+def test_incident_frames_after_without_attached_run(tmp_path):
+    # A bundle that records its run reads that run's log, attached or not; an older
+    # one can be matched only against the attached run.
     a, run, bundle = _incident(tmp_path, resume_steps=12)
-    assert a.incident(bundle.name).frames_after
+    mine = a.incident(bundle.name).frames_after
+    assert mine
     a._runtimes.clear()
+    assert a.incident(bundle.name).frames_after == mine
+    _unrecorded(bundle)
     assert a.incident(bundle.name).frames_after == []
 
 
@@ -159,6 +172,7 @@ def _decoy(a, run, shift, name="toy-0099", scenario="toy"):
 
 def test_frames_after_ignores_another_run_with_the_same_seq(tmp_path):
     a, run, bundle = _incident(tmp_path, resume_steps=12)
+    _unrecorded(bundle)
     mine = a.incident(bundle.name).frames_after
     assert mine
     _decoy(a, run, 1_000_000)
@@ -169,6 +183,7 @@ def test_frames_after_ignores_another_run_with_the_same_seq(tmp_path):
 
 def test_frames_after_ignores_other_scenarios_runs(tmp_path):
     a, run, bundle = _incident(tmp_path, resume_steps=12)
+    _unrecorded(bundle)
     mine = a.incident(bundle.name).frames_after
     a._runtimes.clear()
     _decoy(a, run, 0, name="other-0001", scenario="other")  # same times, but not this scenario's
@@ -223,5 +238,7 @@ def test_frames_after_window_is_after_the_pause_only(tmp_path, shift, found):
 
 def test_frames_after_a_bundle_with_its_run_belongs_to_that_run_only(tmp_path):
     a, run, bundle = _incident(tmp_path, resume_steps=12)
+    mine = a.incident(bundle.name).frames_after
     _decoy(a, run, 0)   # same seqs, kinds and times: only the recorded run tells them apart
-    assert a.incident(bundle.name).frames_after == []
+    assert a.incident(bundle.name).frames_after == mine and mine
+    assert all(r.startswith(f"run/{run.id}/") for r in mine)

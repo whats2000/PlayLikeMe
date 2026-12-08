@@ -12,6 +12,7 @@ import secrets
 import shutil
 import socket
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -19,14 +20,15 @@ from pathlib import Path
 from playlikeme.daemon.errors import NO_GIT
 
 LOCK_NAME = "daemon.json"
+TOKEN_NAME = "token"
 LOG_NAME = "daemon.log"
 PING_TIMEOUT_S = 1.0
 LOG_BYTES, LOG_FILES = 5 * 1024 * 1024, 3
 
 
 class AlreadyRunning(Exception):
-    def __init__(self, url: str):
-        super().__init__(f"PlayLikeMe is already running at {url}")
+    def __init__(self, url: str | None, message: str | None = None):
+        super().__init__(message or f"PlayLikeMe is already running at {url}")
         self.url = url
 
 
@@ -108,7 +110,9 @@ def _mutex(workspace: Path):
         try:
             os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError):
+            # PermissionError: Windows refuses a file still being deleted (an antivirus
+            # scan keeps it open); it is gone in a moment, so wait as for a held one.
             try:
                 if time.time() - path.stat().st_mtime > MUTEX_STALE_S:
                     _clear_stale(path)
@@ -116,7 +120,7 @@ def _mutex(workspace: Path):
             except OSError:
                 continue
             if time.monotonic() > deadline:
-                raise AlreadyRunning(_BUSY) from None
+                raise AlreadyRunning(None, _BUSY) from None
             time.sleep(0.02)
     try:
         yield
@@ -145,6 +149,42 @@ class Lock:
             return
         if isinstance(held, dict) and held.get("pid") == self.pid and held.get("token") == self.token:
             self.path.unlink(missing_ok=True)
+
+
+def _create_private(path: Path, text: str, deadline: float) -> None:
+    """Write `text` to a new file only we can read (O_EXCL, 0600). A file the OS is
+    still deleting (PermissionError on Windows) is retried until `deadline`."""
+    while True:
+        path.unlink(missing_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except (FileExistsError, PermissionError):
+            if time.monotonic() > deadline:
+                raise AlreadyRunning(None, _BUSY) from None
+            time.sleep(0.02)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _token(workspace: Path, deadline: float) -> str:
+    """The workspace's token, kept in `token` across starts so the agent's MCP config
+    keeps working; deleting the file makes a new one. Called under the mutex."""
+    path = workspace / TOKEN_NAME
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        token = ""
+    if len(token) >= 32 and token.isascii() and token.isprintable() and " " not in token:
+        return token
+    token = secrets.token_urlsafe(32)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        _create_private(tmp, token + "\n", deadline)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return token
 
 
 def _bind(port: int) -> socket.socket:
@@ -178,16 +218,15 @@ def lock(workspace: Path, port: int) -> Lock:
                 raise AlreadyRunning(f"http://127.0.0.1:{old_port}/")
         sock = _bind(port)
         try:
-            token = secrets.token_urlsafe(32)
+            deadline = time.monotonic() + MUTEX_WAIT_S
+            token = _token(workspace, deadline)
             pid = os.getpid()
             started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
             tmp = path.with_name(f"{path.name}.{pid}.tmp")
-            tmp.unlink(missing_ok=True)
             try:
                 # Created private from the start: the token is never readable by others.
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(json.dumps({"port": port, "pid": pid, "token": token, "started": started}))
+                _create_private(tmp, json.dumps({"port": port, "pid": pid, "token": token,
+                                                 "started": started}), deadline)
                 os.replace(tmp, path)
             finally:
                 tmp.unlink(missing_ok=True)
@@ -195,6 +234,38 @@ def lock(workspace: Path, port: int) -> Lock:
             sock.close()
             raise
     return Lock(path, port, pid, token, sock)
+
+
+GRACE_S = 2  # how long open connections (an agent's MCP session, the panel's socket) get to close
+
+
+def _server_class():
+    import uvicorn   # here, as in run: only `serve` pays for it
+
+    class _Server(uvicorn.Server):
+        """Stops every run the moment an exit is asked for (Ctrl+C or should_exit),
+        on its own thread, before uvicorn waits for connections to close."""
+        def __init__(self, config, stop_runs: Callable[[], None]):
+            super().__init__(config)
+            self._stop_runs = stop_runs
+            self._stopping = threading.RLock()   # handle_exit runs as a signal handler
+            self._stop_thread: threading.Thread | None = None
+
+        def stop_runs(self) -> None:
+            with self._stopping:
+                if self._stop_thread is None:
+                    self._stop_thread = threading.Thread(target=self._stop_runs, daemon=True,
+                                                         name="playlikeme-stop-runs")
+                    self._stop_thread.start()
+
+        def handle_exit(self, sig, frame) -> None:
+            super().handle_exit(sig, frame)
+            self.stop_runs()
+
+        async def shutdown(self, sockets=None) -> None:
+            self.stop_runs()   # should_exit set directly: the main loop noticed it
+            await super().shutdown(sockets)
+    return _Server
 
 
 _LOGGERS = ("playlikeme", "uvicorn")  # uvicorn.error propagates to uvicorn
@@ -256,9 +327,11 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
         bus = Bus()
         host = RunnerHost(auth, bus, SystemClock, backend_factory)
         app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir)  # fresh per start: its lifespan runs once
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", log_config=None))
+        server = _server_class()(
+            uvicorn.Config(app, log_level="warning", log_config=None,
+                           timeout_graceful_shutdown=GRACE_S), host.shutdown)
         out(f"PlayLikeMe at http://127.0.0.1:{port}/?token={held.token}")
-        out(f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {held.path})")
+        out(f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {workspace / TOKEN_NAME})")
         if started is not None:
             started(server)
         try:

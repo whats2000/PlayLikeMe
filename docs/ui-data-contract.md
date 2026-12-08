@@ -150,7 +150,7 @@ to one and not the other fails the build.
 | `run.duration_ms` | int | `end_ms - start_ms`, 0 without steps |
 | `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise `stopped` when the last step is `stopped`, else null (the run is not running in this daemon) |
 | `run.reason` | string or null | why the run stopped, paused or failed, while hosted; `not running in this daemon` when `status` is null; otherwise null (**gap**: the log does not record a stop reason) |
-| `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs the same `seq` again while it waits |
+| `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs one line when its wait begins (a run from an older daemon may repeat that line while it waits); the next line ends the wait |
 | `run.steps[].seq` | int | the step number |
 | `run.steps[].t_ms` | int | engine time of the step, see [Times](#times) |
 | `run.steps[].state` | string or null | the identified state; null when no state matched |
@@ -181,8 +181,9 @@ to one and not the other fails the build.
 | `run.steps[].reads` | null | **gap**: per-row and per-item reads are not logged; only a condition's cut `value` is |
 | `run.steps[].identify` | null | **gap**: identify scores per state (how close each state came) are not logged |
 | `run.steps[].lookalikes` | null | **gap**: a detector's look-alike comparison is not logged: the look-alike template, its score and box, the margin the true template must win by, the labels of the pair, and the ranking of true against look-alike |
-| `run.dwell_ms{}` | int | time spent in each state: every scenario state (0 if never reached), plus any other state the steps name. Time on step *i* counts from its `t_ms` to the next step's |
-| `run.unknown_ms` | int | time on steps whose state is null. `sum(dwell_ms) + unknown_ms == duration_ms` |
+| `run.dwell_ms{}` | int | time spent in each state: every scenario state (0 if never reached), plus any other state the steps name. Time on step *i* counts from its `t_ms` to the next step's. Waiting steps do not count here |
+| `run.unknown_ms` | int | time on steps whose state is null and that were not waiting (an unknown screen) |
+| `run.waiting_ms` | int | time on `held`, `paused` and `yielded` steps, whatever their state. `sum(dwell_ms) + unknown_ms + waiting_ms == duration_ms` |
 | `run.incidents[]` | list | incident bundles this run wrote that are still kept: those that record this run's id; a bundle from before runs were recorded is matched on its pause line (see [Gaps](#gaps)) |
 | `run.incidents[].id` | string | the bundle id, for `GET /api/incidents/{id}` |
 | `run.incidents[].seq` | int | the step it paused on |
@@ -237,15 +238,17 @@ document, served by another route, or a gap.
 | fired and refused events per step | `run.steps[].fired[]`, `refused[]` |
 | waiting for an expected state | `run.steps[].status` `expecting` |
 | memory values after each step, and their names | `run.steps[].memory{}`, `memory_names[]` |
-| dwell per state and share of the run | `run.dwell_ms{}`, `run.unknown_ms`, `run.duration_ms` |
+| dwell per state and share of the run | `run.dwell_ms{}`, `run.unknown_ms`, `run.waiting_ms`, `run.duration_ms` |
 | run status, stop reason | `run.status`, `run.reason` (null for an unhosted run) |
-| unknown-screen marks on the timeline, stuck count, recovered or not | `run.incidents[]` and steps with `state` null |
+| unknown-screen marks on the timeline, stuck count, recovered or not | `run.incidents[]` and steps with `state` null and `status` `running` (a waiting step has no state; it is not an unknown screen) |
 | the frame the bot saw on a step | `run.steps[].frame` through `GET /frames/<ref>` (null on uneventful steps) |
 | incident detail: frames, evidence, trace, feedback | `GET /api/incidents/{id}` |
 | live version, going live, pinned, pending count | `versions` |
 | version history | `versions.history[]` |
 | per-version change lines (each history entry's diff lines) and before/after pictures | gap here: `versions.history[]` has only `reason`; a draft's verify result (`GET /api/scenarios/{id}/drafts`) holds the replay comparison |
 | items waiting for review | `GET /api/pending` |
+| take back a note handed to the agent (the undo beside "handed to the agent") | `POST /api/handoffs/{id}/withdraw`: the handoff's state becomes `withdrawn` (`GET /api/handoffs`), the agent no longer sees it, and `/ws` sends `pending`. An answered handoff cannot be withdrawn |
+| which tab a live run drives | `title` on `/ws` items `run` and on `GET /api/status` entries: the attached tab's title (null for a replay or a run not hosted here) |
 | samples marked on a template | `GET /api/scenarios/{id}/samples/{template}` |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
 | live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending` |

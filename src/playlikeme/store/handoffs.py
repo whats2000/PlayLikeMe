@@ -23,7 +23,7 @@ class Handoff:
     incident: str | None       # None: a free message, not about one incident
     note: str
     marks: list[Mark]
-    state: Literal["new", "seen", "answered"]
+    state: Literal["new", "seen", "answered", "withdrawn"]
     added: str
     reply: str | None
     draft: str | None
@@ -33,7 +33,8 @@ class Handoff:
 
 
 class HandoffQueue:
-    """Append-only op lines ("add", "seen", "answer"), folded on read."""
+    """Append-only op lines ("add", "seen", "answer", "withdraw"), folded on read.
+    A withdrawn handoff stays withdrawn: a later seen or answer does not change it."""
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -69,10 +70,12 @@ class HandoffQueue:
                 continue
             for i in ids:
                 r = rows.get(i)
-                if r is None:
+                if r is None or r["state"] == "withdrawn":
                     continue
                 if kind == "seen" and r["state"] == "new":
                     r["state"] = "seen"
+                elif kind == "withdraw":
+                    r["state"] = "withdrawn"
                 elif kind == "answer":
                     r["state"] = "answered"
                     if o.get("text") is not None:
@@ -88,6 +91,9 @@ class HandoffQueue:
     def mark_seen(self, ids: list[int]) -> None:
         if ids:
             self._append({"op": "seen", "ids": list(ids)})
+
+    def withdraw(self, id: int) -> None:
+        self._append({"op": "withdraw", "id": id})
 
     def answer(self, id: int, text: str | None, draft: str | None) -> None:
         self._append({"op": "answer", "id": id, "text": text, "draft": draft})

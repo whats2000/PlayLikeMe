@@ -20,11 +20,14 @@ from playlikeme.authoring.drafts import Author
 from playlikeme.daemon import uidata
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.wire import to_json
+from playlikeme.engine.runner import Mode
 from playlikeme.store.samples import Mark
 
 log = logging.getLogger(__name__)
 
 PANEL = Author("author", "panel")
+_MODES = [str(m) for m in Mode]
+MODE_REQUIRED = f"mode is required: {', '.join(_MODES[:-1])} or {_MODES[-1]}"
 
 
 class ApiError(Exception):
@@ -192,6 +195,7 @@ async def status(request):
         # The host knows a run's status as it is (an error, a pause); the log only its last step.
         item["run_status"] = hosted["status"] if hosted else st.run_status
         item["reason"] = (hosted["reason"] or None) if hosted else None
+        item["title"] = hosted.get("title") if hosted else None   # the tab a live run drives
         out.append(item)
     return out
 
@@ -317,6 +321,16 @@ async def handoff(request):
     return {"id": hid}
 
 
+async def withdraw_handoff(request):
+    """The author takes back a handoff the agent has not answered."""
+    hid = request.path_params["id"]
+    if not any(h.id == hid for h in await run_in_threadpool(_auth(request).handoffs, mark_seen=False)):
+        raise ApiError(404, f"no handoff {hid}")
+    await run_in_threadpool(_auth(request).withdraw_handoff, hid)
+    await _publish_pending(request)
+    return {"ok": True}
+
+
 # -- runs --------------------------------------------------------------------
 
 async def start_run(request):
@@ -325,7 +339,7 @@ async def start_run(request):
     sid = await _scenario(request, _field(body, "scenario", str))
     mode = body.get("mode")
     if not isinstance(mode, str) or not mode:  # no silent default: live mode sends input
-        raise ApiError(400, "mode is required: live or observe")
+        raise ApiError(400, MODE_REQUIRED)
     run = await run_in_threadpool(host.start, sid, _field(body, "target", str), mode)
     return {"run": run}
 
@@ -368,6 +382,7 @@ def routes() -> list[Route]:
         _route("/api/pending", pending),
         _route("/api/handoffs", handoffs),
         _route("/api/handoffs", handoff, post),
+        _route("/api/handoffs/{id:int}/withdraw", withdraw_handoff, post),
         _route("/api/marks", mark, post),
         _route("/api/runs", start_run, post),
         _route("/api/runs/replay", replay_run, post),

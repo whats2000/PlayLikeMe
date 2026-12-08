@@ -174,7 +174,7 @@ def test_git_missing_says_how_to_fix_it(api, monkeypatch):
 
 def test_run_mode_is_required(api):
     r = api.post("/api/runs", {"scenario": "toy", "target": "tab"})
-    assert r.status_code == 400 and r.json() == {"error": "mode is required: live or observe"}
+    assert r.status_code == 400 and r.json() == {"error": "mode is required: observe, safe or live"}
     assert api.host.runs() == []
 
 

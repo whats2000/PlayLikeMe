@@ -103,6 +103,7 @@ class Runner:
         self.stop_reason = ""
         self.run_log = run_log
         self.frame_store = frame_store
+        self._logged_wait: tuple | None = None   # the waiting span the log last wrote
         self._prev_state: str | None = None
         self._this_frame: Frame | None = None
         self._swap = None              # a version waiting for a safe point
@@ -303,7 +304,18 @@ class Runner:
     def _log(self, report: StepReport) -> None:
         """Arrival-step reports (swapped) may carry decisions of global events
         evaluated on the old version. Screen events skipped during a hold, pause
-        or yield are absent from decisions, not marked not_reached."""
+        or yield are absent from decisions, not marked not_reached. A held, paused
+        or yielded run is polled while it waits: only the first line of each waiting
+        span is written (the next line, running or stopped, ends it), so a long
+        wait is two lines, not one per poll."""
+        if report.status in (RunStatus.HELD, RunStatus.PAUSED, RunStatus.YIELDED) and not report.swapped:
+            span = (report.status, None if report.pause is None else (str(report.pause.kind), report.pause.key),
+                    report.stop_reason)
+            if span == self._logged_wait:
+                return
+            self._logged_wait = span
+        else:
+            self._logged_wait = None
         frame_id = None
         if (self.frame_store is not None and self._this_frame is not None
                 and (report.fired or report.refused or report.pause
