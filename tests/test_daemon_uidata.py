@@ -326,6 +326,16 @@ def _run_with(auth: Authoring, rid: str, steps: list[tuple[str | None, str | Non
                 write_image(d / "frames" / f"{fid}.png", render("menu"))
 
 
+def test_ui_run_says_per_step_whether_its_frame_is_still_kept(api):
+    _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("list", "aaaaaaaaaaaaaaa2", False),
+                                     ("list", None, False), ("result", "aaaaaaaaaaaaaaa3", True)])
+    steps = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"]
+    # A ref whose file was pruned is not kept, so the panel never asks /frames for it.
+    assert [s["frame_kept"] for s in steps] == [True, False, False, True]
+    assert api.get(f"/frames/{steps[0]['frame']}").status_code == 200
+    assert api.get(f"/frames/{steps[1]['frame']}").status_code == 404
+
+
 def test_state_frames_name_each_states_latest_kept_frame(api):
     _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("list", "aaaaaaaaaaaaaaa2", True),
                                      ("result", "aaaaaaaaaaaaaaa3", True)])
