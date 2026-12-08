@@ -17,12 +17,18 @@ from fixtures.workspace import toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.clock import FakeClock
 from playlikeme.imageio import write_image
+from mcp.server.fastmcp.exceptions import ToolError
+
 from playlikeme.mcp import tools
 
 from test_daemon_api import Api
 
 RID = "toy-0001"
 FID = "aaaaaaaaaaaaaaa2"
+
+
+def _imgs(items):
+    return [cv2.imdecode(np.frombuffer(i["png"], np.uint8), cv2.IMREAD_COLOR) for i in items if i["type"] == "image"]
 
 
 def _png(img) -> bytes:
@@ -70,7 +76,7 @@ def test_handoff_reads_as_one_fixed_format_with_checks_and_images(auth):
     out = tools.get_handoffs(auth)
     text = "\n".join(i["text"] for i in out if i["type"] == "text")
     heads = ["## What the author said", "## Marks", "## Where the author was", "## The step",
-             "## Attached images", "## To check it yourself", "## Rules"]
+             "## Images (read the ones you need)", "## To check it yourself", "## Rules"]
     assert [text.index(h) for h in heads] == sorted(text.index(h) for h in heads)
     assert "第 1 步應該已經是 list 了" in text
     assert f"① box on frame run/{RID}/{FID}" in text and "這個就是 list 的標誌" in text
@@ -78,11 +84,14 @@ def test_handoff_reads_as_one_fixed_format_with_checks_and_images(auth):
     assert "expecting list after start (fired #0), 0.7s of 2.0s" in text
     assert "## The step" in text
     assert f'identify_frame("toy", "run/{RID}/{FID}")' in text
-    images = [cv2.imdecode(np.frombuffer(i["png"], np.uint8), cv2.IMREAD_COLOR) for i in out if i["type"] == "image"]
-    assert len(images) == 2                                  # the screenshot, then the crop at mark 1
-    assert images[0].shape == shot.shape
+    # Images are listed, not pushed: the agent reads the ones it needs.
+    assert not [i for i in out if i["type"] == "image"]
+    assert 'get_handoff_image(1, "screenshot")' in text and 'get_handoff_image(1, "mark 1")' in text
+    [shot_img] = _imgs(tools.get_handoff_image(auth, 1, "screenshot"))
+    assert shot_img.shape == shot.shape
+    [crop] = _imgs(tools.get_handoff_image(auth, 1, "mark 1"))
     b = BUTTONS["list"]["go0"]
-    assert images[1].shape[:2] == (b.h + 32, b.w + 32)
+    assert crop.shape[:2] == (b.h + 32, b.w + 32)
 
 
 def test_old_handoffs_still_read(auth):
@@ -125,3 +134,18 @@ def test_rules_checked_carry_the_human_condition_number(auth):
     auth.handoff(None, "why did it fire", [], ctx, None, "toy")
     text = tools.get_handoffs(auth)[0]["text"]
     assert "states.menu.events.start.conditions[0] (condition 1) 0.97/0.8 true" in text
+
+
+def test_every_mark_has_an_image_the_agent_can_read(auth):
+    shot = render("list")
+    pins = _context()["pins"][:1] + [
+        {"n": n, "text": f"thing {n}", "target": {"kind": "node", "ref": f"states.s{n}", "screen_box": [10 * n, 20, 100, 50]}}
+        for n in range(2, 8)]
+    auth.handoff(None, "look", [], {**_context(), "pins": pins}, None, "toy", screenshot=_png(shot))
+    text = "\n".join(i["text"] for i in tools.get_handoffs(auth) if i["type"] == "text")
+    for n in range(1, 8):                                     # no cap: every mark is listed
+        assert f'get_handoff_image(1, "mark {n}")' in text
+    [crop] = _imgs(tools.get_handoff_image(auth, 1, "mark 2"))
+    assert crop.shape[:2] == (50 + 32, 100 + 32)              # cut from the screenshot
+    with pytest.raises(ToolError, match="no image"):
+        tools.get_handoff_image(auth, 1, "mark 9")

@@ -6,9 +6,12 @@
 fixed format: the author's words first, then the numbered marks with their exact
 refs, where the author was, the step around it, the attached images, the calls
 that check it, and the rules the agent works under."""
+import cv2
+import numpy as np
+
 from playlikeme.engine.runlog import RunLog
 
-MAX_IMAGES = 3
+CROP_SIDE = 640    # the long side of a mark's crop
 CROP_PAD = 16
 _CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 _RULES = ("Fix only through propose_change (a draft); the author decides go-live.\n"
@@ -64,8 +67,32 @@ def _kept(run: str, ln: dict | None) -> str | None:
     return f"run/{run}/{ln['frame']}" if ln and ln.get("frame") else None
 
 
-def render(auth, h) -> tuple[str, list[tuple[str, tuple]]]:
-    """(the text, [(what each image is, how to get its bytes)]); see image_bytes."""
+def images(h) -> dict[str, tuple[str, tuple]]:
+    """Every image the agent may read for handoff `h`, by name ("screenshot",
+    "mark <n>"): (what it shows, how to get its bytes). None is sent unasked;
+    the agent reads the ones it needs with get_handoff_image."""
+    out: dict[str, tuple[str, tuple]] = {}
+    if h.shot:
+        out["screenshot"] = ("the panel screenshot with the marks drawn", ("shot",))
+    ctx = h.context if isinstance(h.context, dict) else {}
+    for p in ctx.get("pins") or []:
+        if not isinstance(p, dict):
+            continue
+        n = int(p.get("n") or 0)
+        _, box_target = _pin_line(p)
+        t = p.get("target") if isinstance(p.get("target"), dict) else {}
+        if box_target is not None:
+            out[f"mark {n}"] = (f"crop of {box_target['frame']} at mark {_n(n)} (+{CROP_PAD} px)",
+                                ("crop", box_target["frame"], box_target["box"]))
+        elif h.shot and _is_box(t.get("screen_box")):
+            # A mark on a panel element: the element as the author saw it.
+            out[f"mark {n}"] = (f"crop of the screenshot at mark {_n(n)} (+{CROP_PAD} px)",
+                                ("shotcrop", list(t["screen_box"])))
+    return out
+
+
+def render(auth, h) -> str:
+    """The handoff written for the agent."""
     ctx = h.context
     run, seq, sid = ctx["run"], ctx.get("seq"), h.scenario
     loaded = auth.load_live(sid) if sid else None
@@ -74,7 +101,6 @@ def render(auth, h) -> tuple[str, list[tuple[str, tuple]]]:
            (h.note or h.prompt or "(nothing typed)").strip()]
 
     pins = [p for p in ctx.get("pins") or [] if isinstance(p, dict)]
-    images: list[tuple[str, object]] = []
     if pins:
         out += ["", "## Marks (on the attached screenshot)"]
         for p in pins:
@@ -82,9 +108,6 @@ def render(auth, h) -> tuple[str, list[tuple[str, tuple]]]:
             out.append(line)
             if p.get("text"):
                 out.append(f'   "{p["text"]}"')
-            if box_target is not None:
-                images.append((f"crop of {box_target['frame']} at mark {_n(int(p.get('n') or 0))} (+{CROP_PAD} px)",
-                               ("crop", box_target["frame"], box_target["box"])))
 
     view = ctx.get("view") if isinstance(ctx.get("view"), dict) else {}
     where = " · ".join(f"{k} {v}" for k, v in view.items())
@@ -142,10 +165,9 @@ def render(auth, h) -> tuple[str, list[tuple[str, tuple]]]:
     else:
         out += ["", "## The step", f"step {seq} is not in run {run}'s log"]
 
-    if h.shot:
-        images.insert(0, ("the panel screenshot with the marks", ("shot",)))
-    images = images[:MAX_IMAGES]
-    out += ["", "## Attached images"] + ([f"{i}. {what}" for i, (what, _) in enumerate(images, 1)] or ["none"])
+    imgs = images(h)
+    out += ["", "## Images (read the ones you need)"] + (
+        [f'get_handoff_image({h.id}, "{name}") - {what}' for name, (what, _) in imgs.items()] or ["none"])
 
     checks = []
     if current and sid:
@@ -157,11 +179,19 @@ def render(auth, h) -> tuple[str, list[tuple[str, tuple]]]:
     if checks:
         out += ["", "## To check it yourself"] + checks
     out += ["", "## Rules", _RULES]
-    return "\n".join(out), images
+    return "\n".join(out)
+
+
+def _is_box(box) -> bool:
+    return (isinstance(box, list) and len(box) == 4
+            and all(isinstance(v, int) and not isinstance(v, bool) for v in box) and box[2] > 0 and box[3] > 0)
 
 
 def image_bytes(h, spec, frame_of, encode, shot_of) -> bytes:
     if spec[0] == "shot":
         return shot_of(h.id)
+    if spec[0] == "shotcrop":
+        img = cv2.imdecode(np.frombuffer(shot_of(h.id), np.uint8), cv2.IMREAD_COLOR)
+        return encode(img, tuple(spec[1]), CROP_SIDE, CROP_PAD)
     _, ref, box = spec
-    return encode(frame_of(ref), tuple(box), None, CROP_PAD)
+    return encode(frame_of(ref), tuple(box), CROP_SIDE, CROP_PAD)
