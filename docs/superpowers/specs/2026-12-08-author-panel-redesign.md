@@ -1,0 +1,226 @@
+# Author panel redesign
+
+Status: draft, 2026-12-08. Replaces the panel section of
+[2026-12-07-author-panel-mcp.md](2026-12-07-author-panel-mcp.md) §6 as the
+design to build. The daemon, store and MCP parts of that spec stand.
+
+## Why
+
+The first panel was a port of board demos: a fixed 700 x 756 monitor with a
+state graph, a rule list and a timeline. It met the demos and missed the
+SRS. It had no node editor, no second level, no previews on nodes, no
+health strip and no RWD. Its parts did not behave the way their looks
+promise: the graph could not be dragged, the details could not be resized,
+the pointer did not follow its node, and nothing animated.
+
+This design starts from the SRS and from the reference apps' behaviour.
+
+## Sources (the requirements)
+
+| Id | Requirement | SRS |
+|---|---|---|
+| R1 | ComfyUI-style editor: nodes on a canvas, typed connections, parameters as widgets, every node shows its output | design "The editor" |
+| R2 | Two levels: the state graph; inside a state, its events as node wiring frame -> preprocess -> detect -> decide -> act | design "The editor" |
+| R3 | Add a node from a searchable menu on the canvas, or by drawing a box on the frame (Match, wired and tested on the spot); reading a number the same way | design "The editor" |
+| R4 | Preprocess nodes (crop, grayscale, colour mask, threshold, scale, blur, invert) with image previews | design "The editor" |
+| R5 | Changing a widget re-runs the chain on the current frame at once | design "The editor" |
+| R6 | Live view: the latest output on every node, the fired path lit, while running or replaying | design "The editor" |
+| R7 | Test any node, event or state on the live frame or a recording frame | design "Tools, not AI" |
+| R8 | Reorder, disable, delete nodes, events and states; undo through version history | design "The editor" |
+| R9 | Pattern nodes are single nodes with widgets, expandable to their wiring | design "The editor" |
+| R10 | Tools: Capture, Cut, Test, Suggest threshold (margin shown, warn when thin), Verify | design "Tools, not AI" |
+| R11 | One write path: every edit is a draft version marked User or Agent; each side sees the other's edits live | design "One write path" |
+| R12 | One status per scenario, always with its reason (Running, Waiting with target and limit, Suspended, Queued, Paused by whom, Needs you, Stopped/Failed with incident) | design "Live status" |
+| R13 | Scenario detail: graph with the current node lit and the last transitions trailing; latest frame with the deciding boxes and scores against the bar; next expected state and its timeout; live event log | design "Views" |
+| R14 | Health strip, always visible: daemon connection, last-frame age per target, daemon version, graph version | design "Views" |
+| R15 | Pushed updates; on disconnect the whole panel greys out with the last update time | design "Staying honest" |
+| R16 | Frame age past a threshold becomes an alert; score drift as a small trend per detector; disk vs daemon version mismatch as a banner | design "Staying honest" |
+| R17 | Stuck: lane red, reason in one sentence, incident, Debug with agent | vision "When a scenario gets stuck" |
+| R18 | Versions: compare, roll back, pin; run record per version | design "Version history" |
+| R19 | Handoffs carry complete context; one-click prompt only on an error view | panel spec "Notifying the agent" |
+| R20 | RWD from 400 px to full width; light and dark; UI strings through translation files | panel spec §6, CLAUDE.md |
+| R21 | Minimal text, VS Code density, explanations on hover, clicks by frequency | CLAUDE.md "Panel UI" |
+
+## References and the behaviour they promise
+
+### ComfyUI (the canvas)
+
+- Canvas: dotted grid; wheel zooms at the pointer; drag empty space (or
+  Space + drag) pans; zoom limits; `.` fits the selection or everything.
+- Selection: click selects; Ctrl/Shift + click adds; Ctrl + drag on empty
+  space draws a selection box; Ctrl+A selects all; Esc clears.
+- Nodes: drag the title to move (the whole selection moves); drag the
+  bottom-right corner to resize; the dot left of the title collapses the
+  node to its title bar; title bar colour per category; a badge for state
+  (running, error, bypassed, pinned).
+- Execution: the running node gets an outline and a progress line; executed
+  nodes show their output preview under their widgets; an error outlines
+  the node red with the message.
+- Slots and links: coloured by type; drag from an output to an input links
+  them; dropping a link on empty space opens the search filtered to
+  compatible nodes; hovering a link shows its type; a midpoint dot on each
+  link opens its menu.
+- Add: double-click empty space opens a fuzzy node search; right-click
+  opens the context menu (add node by category, add group).
+- Node menu (right-click, and a floating toolbox over a selection): mode
+  (always, bypass, mute), colour, pin, collapse, clone, delete, properties.
+- Groups: a titled, coloured frame; dragging the title moves its nodes.
+- Subgraphs: a node that holds a graph; entering it shows a breadcrumb.
+- Undo/redo (Ctrl+Z, Ctrl+Y), copy/paste, Delete.
+- Canvas controls in a corner: zoom out, zoom %, zoom in, fit, minimap.
+
+### VS Code (the chrome)
+
+- Split panes: a sash between panes; drag to resize, double-click to
+  restore, the size is remembered; a pane can be maximised and restored.
+- Status bar at the bottom: short words and icons; hover explains.
+- Tooltips carry explanations and shortcuts; icons carry actions.
+- Panels open and close with a short slide; focus moves with them.
+
+## Layout
+
+```
++---------------------------------------------------------------+
+| ● daily ▾  Running · shop → click item 1        v1 ▾  ▶ ⏸ ■ ⟲ 💬 |  title bar
++---------------------------------------------------------------+
+| daily › shop                                    [ - 100% + ⤢ ] |  breadcrumb + canvas controls
+|                                                               |
+|            canvas (level 1 states, or level 2 wiring)         |
+|                                                               |
++==================== sash (drag, double-click) ================+
+| inspector: what is selected (frame + boxes, widgets, test,    |  bottom when narrow,
+| incident, versions)                                           |  right when >= 1000 px
++---------------------------------------------------------------+
+| ⏵ timeline ───────────●────────── 1:23  ⓘ log                  |
++---------------------------------------------------------------+
+| ● connected · frame 0.3s · daemon 0.1.0 · v1                  |  health strip
++---------------------------------------------------------------+
+```
+
+- **Title bar**: scenario switcher, the status sentence with its reason
+  (R12), the version chip (pending drafts inside, R18), run controls, agent.
+- **Canvas** fills the rest. Level 1 shows the state graph; double-click a
+  state (or its ⤵) enters level 2 and the breadcrumb shows `scenario ›
+  state`; Backspace or the breadcrumb goes back.
+- **Inspector** shows the selection. It docks at the bottom below 1000 px
+  and on the right from 1000 px; a sash resizes it; it can be closed (the
+  canvas takes the space) and maximised.
+- **Timeline** scrubs the run (live or replay); the event log opens above it.
+- **Health strip** is always visible (R14); on disconnect the whole panel
+  greys out and the strip shows the last update time (R15).
+
+There is no pointer from the inspector to a node. The inspector's header
+names the selection and the selected node carries the selection ring, the
+way a properties panel works in both reference apps.
+
+## Level 1: the state graph
+
+- Each state is a node. Title: state name and dwell time. Body: the last
+  frame seen in that state (the preview). Footer: dwell share. Badge:
+  incident (red), recovered (green).
+- Each event that changes state is an output slot on its state node,
+  wired to the target state; a wire's tooltip names the event and how often
+  it fired. Events that keep the state are listed in the node, not wired.
+- Global events and unknown-screen recovery sit in a group, `Any time`.
+- The current state is lit, and the last few transitions trail behind it
+  (fading wires).
+- Auto layout on first open; any node the author moves keeps its place
+  (stored per scenario in the panel's local settings, not in the
+  scenario). Fit and Reset layout are in the canvas controls.
+
+## Level 2: a state's events as wiring
+
+- One group per event, stacked in priority order; the group title shows the
+  priority number, the event id, and its verdict at the current step
+  (fired, blocked at condition i, not reached, cooling, disabled).
+  Dragging a group above another reorders priority (a draft edit, R8, R11).
+- Inside a group, left to right: `Frame` -> preprocess nodes -> detector
+  nodes (match, find all, read glyphs) -> condition nodes (compare, counter,
+  flag) -> `Decide` -> action nodes (click, wheel, drag, key) -> `Expect`
+  (the next state and its timeout).
+- Every node shows its output for the current step (R1, R6): preprocess,
+  the processed crop; detectors, the crop with the box, the score against
+  the bar and the margin; readers, the value; conditions, the verdict chip;
+  actions, where they will click. A node not evaluated this step shows its
+  last output, dimmed, with its age.
+- Widgets are the node's params (template and variant, region, bar,
+  colour range...). Changing one marks the node as a draft, re-runs the
+  chain on the current frame (R5) and shows the new output beside the old.
+- Pattern nodes are single nodes with an expand toggle (R9).
+- Bypass (disable) and delete follow ComfyUI's node menu (R8).
+- Add a node by double-clicking empty space (search, R3) or by drawing a box
+  on the frame in the inspector (R3).
+
+## Inspector
+
+The selection decides what it shows:
+
+| Selection | Shows |
+|---|---|
+| A state (level 1) | Latest frame in that state with the deciding boxes and scores (R13); next expected state and its timeout; rule verdicts as a compact list |
+| A group (level 2) | The event: its verdict sentence, conditions and actions, Test event |
+| A node | Its widgets, its large preview, Test node, Suggest threshold with the margin on samples (R10) |
+| An incident | The incident: reason, frames before and after, Debug with agent (R17, R19) |
+| Nothing | The run: status with reason, counters and flags (memory), recent incidents |
+
+The frame viewer inside the inspector zooms with the wheel and pans by
+dragging, like the canvas, and draws new boxes in mark mode.
+
+## Expectations checklist (built, or stated why not)
+
+Canvas
+- wheel zoom at the pointer; pan by dragging empty space or Space + drag; `.` fits
+- zoom controls with the current percentage; fit; minimap toggle
+- click selects; Ctrl/Shift + click adds; Ctrl + drag box-selects; Esc clears
+- drag a node by its title to move the selection; wires follow; positions are kept
+- collapse a node to its title; resize a node from its corner
+- hover a node: name and dwell; hover a wire: event and count
+- double-click a state enters it; breadcrumb and Backspace go back; the view of each level is kept
+- right-click: node menu or canvas menu; keyboard Delete, Ctrl+Z, Ctrl+Y (editing phase)
+
+Inspector and split
+- the sash resizes; double-click restores; the size is kept; arrow keys move a focused sash
+- docks bottom below 1000 px, right from 1000 px; close and maximise
+- header icons are the same size and aligned on one baseline; every icon has a tooltip
+- frame viewer: wheel zoom, drag pan, fit; boxes stay aligned with the image at any zoom
+
+Timeline and log
+- drag and click scrub; arrow keys step; hover shows the time and state under the pointer
+- the event log opens above the timeline and follows the run unless scrolled
+
+Live and honest
+- status sentence always has its reason; Waiting shows target, elapsed and limit
+- the health strip is always visible; a disconnect greys the panel with the last update time
+- a stuck run turns the status red with its reason and offers Debug with agent
+
+Motion (all 120-200 ms ease-out; none with reduced motion)
+- inspector open, close, dock change; group and node collapse; level enter and leave (zoom into the
+  state node, then cross-fade); selection ring; the fired path lighting; status changes
+
+## What the backend still needs
+
+| Need | For | Today |
+|---|---|---|
+| Per-node outputs per step (processed crops, boxes, values) | R1, R6 | Step records carry condition results with region and score, not preprocess images |
+| Run a node or an event on a frame with changed params | R5, R7 | MCP has match and verify tools; no panel endpoint for a node with edited params |
+| Edit operations as drafts (set param, add or remove node, reorder events, bypass) | R8, R11 | Drafts exist as whole-YAML proposals |
+| Cut, Suggest threshold endpoints | R3, R10 | Tools exist for the agent; no panel endpoints |
+| Health: last frame age, daemon version, disk vs running version | R14, R16 | Partly in status |
+| Event log stream | R13 | Steps over /ws; no log lines |
+
+## Phases
+
+1. **View**: both canvas levels, live view on existing step data, inspector,
+   timeline, health strip, every interaction in the checklist that does not
+   edit. Built on the real daemon and a real scenario, not on sample data.
+2. **Edit**: draft edit operations, widgets that write, Test, Cut, Suggest
+   threshold, add node by search and by box. Needs the backend rows above.
+
+## Verification
+
+- At 400, 600, 750, 1000 and 1200 px, light and dark, on a real scenario
+  and a replayed recording.
+- A scripted check walks the expectations checklist (drag, zoom, sash,
+  collapse, enter and leave a level, scrub, disconnect) and fails on any
+  miss, any sideways scroll and any console error.
+- Simulated users who have not seen the design do tasks without hints.
