@@ -121,3 +121,7 @@ Klick'r code carry only the first two lines and the SPDX line. Keep
 - Displays may be scaled: screen capture and input must be DPI-aware.
 - A long-running process keeps the code it loaded: restart it after changing
   code, before testing.
+- Whatever creates a temporary folder (a test, a script, an agent's
+  workspace copy or recording) deletes it when done, also on Windows where
+  a just-closed browser still holds its files. Leftovers once filled the
+  disk with 20 GB.

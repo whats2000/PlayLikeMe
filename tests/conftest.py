@@ -82,7 +82,13 @@ def chrome():
         proc.wait(10)
     except Exception:  # noqa: BLE001
         proc.kill()
-    shutil.rmtree(profile, ignore_errors=True)
+    # Chrome's child processes keep profile files open for a moment after the
+    # parent exits; on Windows a single rmtree then leaves the folder behind.
+    for _ in range(50):
+        shutil.rmtree(profile, ignore_errors=True)
+        if not Path(profile).exists():
+            break
+        time.sleep(0.2)
 
 
 PAGES = Path(__file__).parent / "pages"
