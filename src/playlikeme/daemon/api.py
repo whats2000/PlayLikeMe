@@ -353,9 +353,16 @@ async def mark(request):
 async def handoff(request):
     body = await _body(request)
     context = _field(body, "context", dict, None)
+    shot = _field(body, "screenshot", str, None)
+    if shot is not None:
+        try:
+            shot = base64.b64decode(shot, validate=True)
+        except (binascii.Error, ValueError):
+            raise ApiError(400, "the screenshot is not valid base64") from None
     hid = await _checked(_auth(request).handoff, _field(body, "incident", str, None),
                          _field(body, "note", str), _marks(body), context,
-                         _field(body, "prompt", str, None), _field(body, "scenario", str, None))
+                         _field(body, "prompt", str, None), _field(body, "scenario", str, None),
+                         screenshot=shot)
     return {"id": hid}
 
 

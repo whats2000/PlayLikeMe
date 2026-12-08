@@ -17,6 +17,7 @@ import logging
 from mcp.server.fastmcp.exceptions import ToolError
 
 from playlikeme.authoring import tools as authoring_tools
+from playlikeme.mcp import handoff_text
 from playlikeme.authoring.core import Authoring
 from playlikeme.authoring.drafts import Author
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
@@ -304,8 +305,17 @@ def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
              if h.state != "withdrawn" and (include_answered or h.state != "answered")]
     items = sorted(items, key=lambda h: h.id, reverse=True)[:MAX_HANDOFFS]
     auth.mark_handoffs_seen([h.id for h in items])
-    blocks = []
+    blocks, images = [], []
     for h in items:
+        if handoff_text.is_pointed(h.context):
+            text, specs = handoff_text.render(auth, h)
+            blocks.append(text)
+            for _, spec in specs:
+                try:
+                    images.append(_image(handoff_text.image_bytes(h, spec, lambda r: _frame(auth, r), _encode)))
+                except ToolError:   # a frame pruned since: the text still names it
+                    continue
+            continue
         about = f"incident {h.incident}" if h.incident else "a free message"
         lines = [f"handoff {h.id} ({h.state}, {h.added}) about {about}"
                  + (f" in {h.scenario}" if h.scenario else "")]
@@ -321,7 +331,7 @@ def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
         if h.draft:
             lines.append(f"answered by {h.draft}")
         blocks.append("\n".join(lines))
-    return [_text("\n\n".join(blocks) or "no open handoffs")]
+    return [_text("\n\n".join(blocks) or "no open handoffs")] + images
 
 
 # -- authoring -----------------------------------------------------------------

@@ -171,6 +171,18 @@ composes the repair prompt itself (what failed, expected vs seen, frames and mar
 ask and its limits) and sends it with no typing; additions go in the agent's chat afterwards.
 Everywhere else the intent is unknown, so the author types: the chat icon opens an empty composer.
 
+A handoff made by pointing at things in the panel carries, in its context, the
+`run` and `seq` the author was on, the `view` (level, selection, dock, zoom)
+and the numbered `pins` (each a target with its exact ref, or a frame ref and
+frame-pixel box, and the author's words), plus the panel screenshot with the
+marks drawn (PNG, at most 8 MB). `get_handoffs` writes such a handoff in one
+fixed format, in this order: what the author said; the marks; where the author
+was; the step (status, with what it was expecting, elapsed against the limit;
+current, before and after frames; identify templates; the rules checked with
+their paths, scores and bars); the attached images (the screenshot, then a crop
+per box mark, at most 3); calls to check it with (`identify_frame`,
+`get_frame`); and the rules the agent works under.
+
 The panel never promises timing ("通常 1 分鐘內" is not shown). It shows the queue state that the
 agent's `reply_handoff` and `propose_change` move forward.
 
