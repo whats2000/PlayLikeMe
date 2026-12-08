@@ -18,6 +18,8 @@ from starlette.routing import Route
 
 from playlikeme.authoring import tools
 from playlikeme.authoring.drafts import Author
+from playlikeme.backends.cdp import chrome
+from playlikeme.backends.cdp.transport import CdpError
 from playlikeme.daemon import uidata
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.wire import to_json
@@ -389,6 +391,16 @@ async def start_run(request):
     return {"run": run}
 
 
+async def targets(request):
+    """The debug Chrome's page tabs a run can target: [{id, title, url}]."""
+    try:
+        found = await run_in_threadpool(chrome.list_targets, request.app.state.chrome_port)
+    except CdpError as e:
+        raise ApiError(503, _one_line(e)) from None
+    return [{"id": t.get("id", ""), "title": t.get("title", ""), "url": t.get("url", "")}
+            for t in found if t.get("type") == "page"]
+
+
 async def replay_run(request):
     body = await _body(request)
     host = _host(request)
@@ -433,6 +445,7 @@ def routes() -> list[Route]:
         _route("/api/handoffs", handoff, post),
         _route("/api/handoffs/{id:int}/withdraw", withdraw_handoff, post),
         _route("/api/marks", mark, post),
+        _route("/api/targets", targets),
         _route("/api/runs", start_run, post),
         _route("/api/runs/replay", replay_run, post),
         _route("/api/runs/{run}/hold", _control("hold"), post),
