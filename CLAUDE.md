@@ -42,6 +42,13 @@ status bar, explanations and shortcuts only in hover tooltips.
   what follows what (a pointer tied to the item it belongs to), what
   animates on open, close and change, and what each key does. Build every
   expectation or record why not. A screen that only looks right is not done.
+- Every change on screen is animated; a jump cut feels broken. Each
+  animation starts where the user expects the thing to come from (the
+  element they acted on, or where it lives) and ends where it will stay:
+  a dot that is selected grows into its node in place, a panel slides out
+  of the edge it docks to, a detail unfolds from the row that was clicked,
+  and closing plays it in reverse. Motion from an unexpected origin is
+  worse than none. 120-200 ms ease-out; none under reduced motion.
 - Then review the screen with these questions and fix every answer:
   - Does every interaction behave as the user expects, with sensible
     motion, and can the user adjust the layout (resize, collapse, move)?
