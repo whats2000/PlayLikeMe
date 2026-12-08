@@ -91,3 +91,37 @@ class Workspace:
         d.mkdir(parents=True)
         return Run(rid, d, RunLog(d / "log.jsonl"),
                    FrameStore(d / "frames", max_bytes, keep_recent))
+
+    def finish_runs(self, scenario: str | None = None, skip=()) -> None:
+        """End-of-run cleanup for every run of `scenario` (all runs when None) except
+        those in `skip` (runs in progress): only pinned frames and the latest frames
+        of each state stay. A run that never recorded its pins is read from its log."""
+        for rid in self.runs(scenario):
+            if rid not in skip:
+                try:
+                    self._finish_run(rid)
+                except OSError:
+                    pass   # a file in use stays; the next cleanup gets it
+
+    def _finish_run(self, rid: str) -> None:
+        d = self.runs_dir / rid
+        if not (d / "frames").is_dir():
+            return
+        store = FrameStore(d / "frames")
+        if store.has_record:
+            store.finalize()
+            return
+        lines = [ln for ln in RunLog.read(d / "log.jsonl")] if (d / "log.jsonl").is_file() else []
+        recent: dict[str, list[str]] = {}
+        pinned: set[str] = set()
+        with_frame = [i for i, ln in enumerate(lines) if ln.get("frame")]
+        for i in with_frame:
+            ids = recent.setdefault(lines[i].get("state") or "", [])
+            ids.append(lines[i]["frame"])
+        recent.pop("", None)   # an unidentified screen is not a state
+        for k, ln in enumerate(lines):
+            if ln.get("pause") or ln.get("refused") or not ln.get("state"):
+                before = [lines[i]["frame"] for i in with_frame if i <= k]
+                after = [lines[i]["frame"] for i in with_frame if i > k]
+                pinned |= set(before[-11:]) | set(after[:10])
+        store.finalize(recent, pinned)

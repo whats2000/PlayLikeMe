@@ -112,6 +112,9 @@ class Runner:
         # kept on purpose: a later swap replaces an earlier one, as in request_swap.
         self._swap_note: str | None = None
         self._stepping = False
+        self._step_fid: str | None = None   # the frame id this step's log line carries
+        self._near_miss = False             # a near-miss sample was saved this step
+        self._warnings_seen = 0
         self._listeners: list[Callable[[StepReport], None]] = []
 
     # -- public -------------------------------------------------------------
@@ -202,6 +205,7 @@ class Runner:
 
     def step(self) -> StepReport:
         self._this_frame = None
+        self._step_fid, self._near_miss = None, False
         with self._control:
             halted = self.status in (RunStatus.PAUSED, RunStatus.HELD, RunStatus.STOPPED)
             if self._swap_note is not None:
@@ -233,7 +237,25 @@ class Runner:
             except Exception as e:  # a listener must never stop a run
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "listener_failed",
                                error=f"{type(e).__name__}: {e}")
+        self._flag_anomaly(report)
         return report
+
+    def _flag_anomaly(self, report: StepReport) -> None:
+        """Pin the frames around a step that went wrong: a pause (which also writes
+        an incident), an unidentified screen, a refused event, a saved near-miss
+        sample, or a warning in the trace. A step merely yielded to the user is none."""
+        warned = self.trace.warnings != self._warnings_seen
+        self._warnings_seen = self.trace.warnings
+        if self.frame_store is None or not (
+                report.pause is not None or report.incident is not None
+                or (report.state is None and self._this_frame is not None)
+                or report.refused or self._near_miss or warned):
+            return
+        try:
+            self.frame_store.flag(self._step_fid)
+        except Exception as e:  # keeping frames must never stop a run
+            self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
+                           error=f"{type(e).__name__}: {e}")
 
     def _seq(self) -> int:
         return self._last_seq if self._last_seq is not None else -1
@@ -321,10 +343,11 @@ class Runner:
                 and (report.fired or report.refused or report.pause
                      or (report.state or _UNKNOWN) != self._prev_state)):
             try:
-                frame_id = self.frame_store.put(self._this_frame)
+                frame_id = self.frame_store.put(self._this_frame, report.state)
             except Exception as e:  # cv2.error and the like: the step already acted
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
                                error=f"{type(e).__name__}: {e}")
+        self._step_fid = frame_id
         try:
             self.run_log.append(report, self.clock.now_ms(), frame_id,
                                self.values.snapshot(), self.loaded.version)
@@ -367,6 +390,7 @@ class Runner:
                                      self.clock.now_ms(), self._samples_saved,
                                      last=self._sample_times, per_node_ms=s.per_node_ms)
             if saved:
+                self._near_miss = True
                 self._samples_saved += saved
                 prune(folder, s.keep)
         except OSError as e:
