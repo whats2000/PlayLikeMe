@@ -42,6 +42,14 @@ status bar, explanations and shortcuts only in hover tooltips.
   what follows what (a pointer tied to the item it belongs to), what
   animates on open, close and change, and what each key does. Build every
   expectation or record why not. A screen that only looks right is not done.
+- Then review the screen with these questions and fix every answer:
+  - Does every interaction behave as the user expects, with sensible
+    motion, and can the user adjust the layout (resize, collapse, move)?
+  - Where is the screen unreasonable: misaligned, pointing at the wrong
+    thing, sized or placed against its use?
+  - Is anything used often but reached through too many clicks?
+  - Does anything show more information than the moment needs?
+  - Is anything rarely used but shown at rest instead of folded away?
 
 ## Stay backward compatible
 
