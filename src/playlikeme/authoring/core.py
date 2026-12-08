@@ -163,7 +163,7 @@ class Authoring:
             _write_json(self._draft_file(scenario, n), {"state": "pending", "verify": None, "reject": None})
             if incident:
                 queue = HandoffQueue(self.ws.queue_file)
-                open_ = [h for h in queue.items() if h.incident == incident and h.state != "answered"]
+                open_ = [h for h in queue.items() if h.incident == incident and h.state in ("new", "seen")]
                 if open_:
                     queue.answer(open_[0].id, None, f"draft/{n}")
             return f"draft/{n}"
@@ -289,12 +289,27 @@ class Authoring:
             want = set(ids)
             queue.mark_seen([h.id for h in queue.items() if h.id in want and h.state == "new"])
 
+    def _handoff_item(self, queue: HandoffQueue, id: int) -> Handoff:
+        found = next((h for h in queue.items() if h.id == id), None)
+        if found is None:
+            raise StoreError(f"no handoff {id}")
+        if found.state == "withdrawn":
+            raise StoreError(f"handoff {id} was withdrawn")
+        return found
+
     def reply_handoff(self, id: int, text: str) -> None:
         with self._lock:
             queue = HandoffQueue(self.ws.queue_file)
-            if not any(h.id == id for h in queue.items()):
-                raise StoreError(f"no handoff {id}")
+            self._handoff_item(queue, id)
             queue.answer(id, text, None)
+
+    def withdraw_handoff(self, id: int) -> None:
+        """Take back a handoff the agent has not answered; the agent no longer sees it."""
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            if self._handoff_item(queue, id).state == "answered":
+                raise StoreError(f"handoff {id} is already answered")
+            queue.withdraw(id)
 
     # -- pinning ----------------------------------------------------------
     def _state(self, scenario: str) -> dict:
@@ -499,25 +514,26 @@ class Authoring:
 
     def _frames_after(self, scenario: str, seq: int | None, kind: str, at_ms: int | None,
                       run: str | None = None) -> list[str]:
-        """Frames the scenario's attached run logged after this incident's pause. A bundle
-        that records its run belongs to that run only. An older bundle records no run id,
+        """Frames the bundle's run logged after this incident's pause. A bundle that
+        records its run belongs to that run only, attached or not. An older bundle records no run id,
         so the pause line is matched on seq, kind and time; a run that
         merely shares a seq does not match. The window is one-sided, 0 to 10 s after the
         bundle's own pause entry: both are stamped from the runner's one monotonic clock in
         the same step, and the log line is written after the bundle (the gap is the incident
         write and its prune I/O), so it is never earlier."""
-        rt = self._runtimes.get(scenario)
-        if seq is None or at_ms is None or rt is None or not rt.run_id:
+        if run is None:   # an older bundle: only the attached run can be matched by time
+            rt = self._runtimes.get(scenario)
+            run = rt.run_id if rt is not None else None
+        if (seq is None or at_ms is None or not isinstance(run, str)
+                or not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run)):
             return []
-        if run is not None and run != rt.run_id:
-            return []
-        lines = self._log_lines(rt.run_id)
+        lines = self._log_lines(run)
         at = next((i for i, ln in enumerate(lines)
                    if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind
                    and 0 <= ln.get("t_ms", -10**9) - at_ms <= 10_000), None)
         if at is None:
             return []
-        return [f"run/{rt.run_id}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
+        return [f"run/{run}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
 
     def incident(self, id: str) -> IncidentView:
         with self._lock:

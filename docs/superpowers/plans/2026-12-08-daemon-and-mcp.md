@@ -37,7 +37,7 @@ The branch `feat/daemon-mcp` is stacked on `feat/store-authoring`. Task 1 lands 
   - the `Host` check: `127.0.0.1:<port>` or `localhost:<port>`;
   - the `Origin` check: absent, or `http://127.0.0.1:<port>` / `http://localhost:<port>`;
   - the token check: header `Authorization: Bearer <token>`, or query `?token=` for `/ws` and `/frames`. Compare with `hmac.compare_digest`.
-- **Token and lock file.** The token is 32 url-safe bytes from `secrets`. It is written with the port and pid to `<workspace>/daemon.json`, with file mode 0600 where the OS supports it.
+- **Token and lock file.** The token is 32 url-safe bytes from `secrets`, kept in `<workspace>/token` (created 0600 with O_EXCL where the OS supports modes) and reused on every start, so the plugin's MCP config keeps working without hand edits; deleting the file rotates it. `<workspace>/daemon.json` repeats it with the port and pid, with file mode 0600 where the OS supports it.
 - **Default port** `47615`. Override with `--port`.
 - **No git words and no commit ids reach a client.** Responses never contain a sha, a branch, a ref or the word "commit". `Version.commit` is never serialized. A test scans every route's JSON for `[0-9a-f]{40}`. The one exception: a missing git (`GitMissing`) is a setup problem the author must fix, so the API answers 503 `{"error": "PlayLikeMe needs git to keep scenario versions; install git and restart"}`.
 - **The agent never makes anything live.** MCP has no `go_live`, `pin`, `unpin`, run control or game input. Only the API does, which is the author's.
@@ -345,7 +345,7 @@ src/playlikeme/mcp/
 
 - [ ] **Step 1: Write the failing tests**
   - `test_second_serve_refuses`: lock once, keep it held with a stub ping server, and lock again. Expect `AlreadyRunning` naming the URL. The CLI prints one sentence and returns 1.
-  - `test_stale_lock_is_replaced`: write a `daemon.json` with a dead pid. `lock()` succeeds with a new token.
+  - `test_stale_lock_is_replaced`: write a `daemon.json` with a dead pid. `lock()` succeeds and writes a new `daemon.json` with the workspace's token (the token file's, not the stale file's; a new one only when no token file exists).
   - `test_serve_starts_and_stops`: run the `serve` main in a thread on an ephemeral port with a toy workspace. Expect `/api/ping` to return 200 with the token. Then trigger shutdown; `daemon.json` is gone.
   - `test_token_file_mode` (skipped on Windows).
 - [ ] **Step 2: Run them.** Expected: FAIL.

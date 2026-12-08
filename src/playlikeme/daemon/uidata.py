@@ -16,6 +16,7 @@ from playlikeme.scenario.schema import Event, NodeRef, Scenario
 _RUN_ID = re.compile(r"[A-Za-z0-9][\w.-]*")
 _AFTER_PAUSE_MS = 10_000   # as Authoring._frames_after: the log line follows the bundle's pause
 _RAN = ("running", "expecting")
+_WAITED = ("held", "paused", "yielded")
 NOT_HERE = "not running in this daemon"
 
 
@@ -137,10 +138,12 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
         "memory": ln.get("values"), "reads": None, "identify": None, "lookalikes": None,
     } for prev, ln in zip([None] + lines, lines)]
     dwell = {s["id"]: 0 for s in scenario["states"]}
-    unknown = 0
+    unknown = waiting = 0
     for a, b in zip(lines, lines[1:]):
         gap = max(0, b["t_ms"] - a["t_ms"])
-        if a.get("state"):
+        if a.get("status") in _WAITED:   # the run waited for the author or the user
+            waiting += gap
+        elif a.get("state"):
             dwell[a["state"]] = dwell.get(a["state"], 0) + gap
         else:
             unknown += gap
@@ -156,7 +159,7 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
         "duration_ms": (end - start) if lines else 0,
         "status": hosted["status"] if hosted else status,
         "reason": (hosted["reason"] or None) if hosted else (None if status else NOT_HERE),
-        "steps": steps, "dwell_ms": dwell, "unknown_ms": unknown,
+        "steps": steps, "dwell_ms": dwell, "unknown_ms": unknown, "waiting_ms": waiting,
         "incidents": _incidents(auth, sid, rid, lines),
     }
 

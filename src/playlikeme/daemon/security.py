@@ -7,7 +7,7 @@ Origin (a page in the user's browser) and a missing or wrong token."""
 import hmac
 import json
 from http.cookies import CookieError, SimpleCookie
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, parse_qsl, urlencode
 
 
 def _query_token_path(path: str) -> bool:
@@ -31,7 +31,7 @@ class LocalOnly:
             await self.app(scope, receive, send)
             return
         if refusal == "handoff":
-            await self._handoff(send)
+            await self._handoff(scope, send)
             return
         status, message = refusal
         if scope["type"] == "websocket":
@@ -91,11 +91,16 @@ class LocalOnly:
             candidates.append(query)
         return any(c is not None and self._same(c) for c in candidates)
 
-    async def _handoff(self, send):
+    async def _handoff(self, scope, send):
+        """Trade ?token= for the cookie; the page's other parameters (which run to
+        show, say) stay in the URL, the token does not."""
         cookie = (f"{self.cookie_name}={self.token}; HttpOnly; "
                   "SameSite=Strict; Path=/")
+        kept = [(k, v) for k, v in parse_qsl(scope.get("query_string", b"").decode("latin-1"),
+                                             keep_blank_values=True) if k != "token"]
+        location = "/" + ("?" + urlencode(kept) if kept else "")
         await send({"type": "http.response.start", "status": 303,
-                    "headers": [(b"location", b"/"),
+                    "headers": [(b"location", location.encode("latin-1")),
                                 (b"set-cookie", cookie.encode()),
                                 (b"content-length", b"0")]})
         await send({"type": "http.response.body", "body": b""})

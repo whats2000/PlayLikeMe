@@ -60,7 +60,7 @@ def create_app(auth: Authoring, token: str, port: int,
                ui_dir: Path | None = None) -> Starlette:
     """`ui_dir` (a dev option) serves that folder at / in place of the placeholder,
     behind the same guard; its routes come last, so the daemon's own win."""
-    mcp = build_mcp(auth)
+    mcp = build_mcp(auth, bus)
     # The SDK's app serves its one route at /mcp; an ASGI endpoint sees the path unchanged.
     mcp_app = mcp.streamable_http_app()
 

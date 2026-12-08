@@ -167,7 +167,7 @@ def test_serve_starts_and_stops(tmp_path):
     assert not t.is_alive() and box["rc"] == 0
     assert not (ws / "daemon.json").exists()
     assert out == [f"PlayLikeMe at http://127.0.0.1:{port}/?token={token}",
-                   f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {ws / 'daemon.json'})"]
+                   f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {ws / 'token'})"]
     assert (ws / "daemon.log").exists()
 
 

@@ -18,6 +18,7 @@ from playlikeme.authoring.core import Authoring
 from playlikeme.backends.replay import ReplayBackend
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
+from playlikeme.daemon.wire import to_json
 from playlikeme.engine.activity import default_activity
 from playlikeme.engine.runner import Mode, RunStatus, Runner
 from playlikeme.imageio import read_image
@@ -63,6 +64,7 @@ class _Hosted:
     thread: threading.Thread | None = None
     detach: Callable[[], None] | None = None
     abandoned: bool = False   # shutdown gave up waiting for it
+    title: str | None = None  # the attached tab's title; None for a replay
 
 
 class RunnerHost:
@@ -172,9 +174,9 @@ class RunnerHost:
 
         def listener(report) -> None:
             # On the step thread: it only publishes. A held, paused or yielded
-            # step repeats the last seq and is not news.
+            # step repeats the last seq and is not news; a swap is, whatever its seq.
             nonlocal last
-            if report.seq <= last:
+            if report.seq <= last and not report.swapped:
                 return
             last = report.seq
             self.bus.publish({"type": "step", "scenario": h.scenario, "run": h.run,
@@ -185,13 +187,23 @@ class RunnerHost:
 
     # -- the worker ---------------------------------------------------------
 
-    def _set(self, h: _Hosted, status: str, reason: str = "") -> None:
+    def _set(self, h: _Hosted, status: str, reason: str = "", force: bool = False) -> None:
         with self._lock:
-            if (h.status, h.reason) == (status, reason):
+            if (h.status, h.reason) == (status, reason) and not force:
                 return
             h.status, h.reason = status, reason
         self.bus.publish({"type": "run", "scenario": h.scenario, "run": h.run,
-                          "status": status, "reason": reason})
+                          "status": status, "reason": reason, "title": h.title})
+
+    def _publish_live(self, scenario: str) -> None:
+        """A go-live the run left waiting has settled: the panel's live and pending
+        views change. On the worker thread, which may wait for the authoring lock."""
+        try:
+            state = self.auth.live_state(scenario)
+            self.bus.publish({"type": "live", "scenario": scenario, **to_json(state)})
+            self.bus.publish({"type": "pending", "count": len(self.auth.pending())})
+        except Exception:
+            log.exception("could not publish the live state of %s", scenario)
 
     @staticmethod
     def _waiting(runner: Runner, r) -> tuple[str, str]:
@@ -212,9 +224,12 @@ class RunnerHost:
         the CLI, an engine pause keeps the run, so the author can fix it and resume."""
         runner, final = h.runner, ("stopped", "")
         try:
-            self._set(h, "running")
             if target is not None:
                 h.backend.attach(target)
+                title = getattr(h.backend, "title", None)
+                with self._lock:
+                    h.title = title if isinstance(title, str) else None
+                self._set(h, "running", force=True)   # now naming the tab it drives
             steps = 0
             while h.max_steps is None or steps < h.max_steps:
                 r = runner.step()
@@ -240,6 +255,11 @@ class RunnerHost:
                 log.exception("run %s: stopping after the failure failed", h.run)
         finally:
             unsubscribe()
+            try:
+                going_live = self.auth.live_state(h.scenario).going_live is not None
+            except Exception:
+                log.exception("run %s: could not read the live state", h.run)
+                going_live = False
             # Detaching settles a go-live the last step left pending; Authoring
             # keeps the run id, so status and incidents still name this run.
             for what, close in (("detach", h.detach), ("close the log", h.log.close),
@@ -253,6 +273,8 @@ class RunnerHost:
                 if self._active.get(h.scenario) is h:
                     del self._active[h.scenario]
                 abandoned = h.abandoned
+            if going_live:
+                self._publish_live(h.scenario)
             if not abandoned:
                 self._set(h, *final)
 
@@ -287,7 +309,8 @@ class RunnerHost:
     def runs(self) -> list[dict]:
         with self._lock:
             return [{"run": h.run, "scenario": h.scenario, "kind": h.kind, "mode": h.mode,
-                     "status": h.status, "reason": h.reason} for h in self._runs.values()]
+                     "status": h.status, "reason": h.reason, "title": h.title}
+                    for h in self._runs.values()]
 
     def shutdown(self, timeout_s: float = 5) -> None:
         """Stop every run and wait up to `timeout_s` in all for their threads. A run

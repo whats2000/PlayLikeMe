@@ -32,6 +32,8 @@ MARK_PAD = 32          # context kept around a marked or evidence box
 THUMB_SIDE = 256       # the long side of a sample thumbnail
 TRACE_LINES = 10       # trace entries shown before an incident's pause
 MAX_HANDOFFS = 20      # handoffs shown at once, newest first
+MAX_SAMPLES = 16       # sample crops in one get_samples result
+CONTEXT_TEXT = 4096    # bytes of a handoff's context shown; the rest is cut
 
 
 def _errors(fn):
@@ -53,6 +55,14 @@ def _text(text: str) -> dict:
 
 def _image(png: bytes) -> dict:
     return {"type": "image", "png": png}
+
+
+def _cut(text: str, max_bytes: int) -> str:
+    """`text` cut to at most `max_bytes` UTF-8 bytes, marked when it was cut."""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode("utf-8", errors="ignore") + " (truncated)"
 
 
 def _dump(value) -> str:
@@ -272,7 +282,7 @@ def get_frame(auth: Authoring, ref: str, box=None) -> list[dict]:
 
 @_errors
 def get_samples(auth: Authoring, scenario: str, template: str, limit: int | str = 8) -> list[dict]:
-    limit = _whole(limit, "limit")
+    limit = min(_whole(limit, "limit"), MAX_SAMPLES)
     views = auth.samples(scenario, template)
     lines, images = [], []
     for v in views:
@@ -289,7 +299,8 @@ def get_samples(auth: Authoring, scenario: str, template: str, limit: int | str 
 def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
     """The newest 20 handoffs still open (new or seen), or answered ones too. Marks
     the ones shown as seen; the others keep their state."""
-    items = [h for h in auth.handoffs(mark_seen=False) if include_answered or h.state != "answered"]
+    items = [h for h in auth.handoffs(mark_seen=False)
+             if h.state != "withdrawn" and (include_answered or h.state != "answered")]
     items = sorted(items, key=lambda h: h.id, reverse=True)[:MAX_HANDOFFS]
     auth.mark_handoffs_seen([h.id for h in items])
     blocks = []
@@ -303,7 +314,7 @@ def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
         for m in h.marks:
             lines.append(f"  mark {m.label} {m.template}: box {list(m.box)} on {m.frame}")
         if h.context is not None:
-            lines.append("context: " + json.dumps(h.context, ensure_ascii=False))
+            lines.append("context: " + _cut(json.dumps(h.context, ensure_ascii=False), CONTEXT_TEXT))
         if h.reply:
             lines.append(f"reply: {h.reply}")
         if h.draft:

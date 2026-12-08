@@ -41,7 +41,7 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 
 ## 🖥️ Local daemon
 
-`playlikeme serve` starts one local daemon that the panel and an agent share. It listens on `127.0.0.1` only (default port 47615, `--port` to change) and keeps its state in a workspace folder (`--workspace`). It prints a panel URL that carries a session token (exchanged for a cookie; the same token is the MCP bearer) and the MCP address; it is also in `daemon.json` in the workspace. A second `serve` on the same workspace refuses and names the running address. Stop it with Ctrl+C. It needs git installed.
+`playlikeme serve` starts one local daemon that the panel and an agent share. It listens on `127.0.0.1` only (default port 47615, `--port` to change) and keeps its state in a workspace folder (`--workspace`). It prints a panel URL that carries a session token (exchanged for a cookie; the same token is the MCP bearer) and the MCP address; the token is kept in `token` in the workspace and stays the same across starts, so an agent's MCP config keeps working (delete the file to get a new token on the next start). A second `serve` on the same workspace refuses and names the running address. Stop it with Ctrl+C. It needs git installed.
 
 ## 👥 Who it's for
 
