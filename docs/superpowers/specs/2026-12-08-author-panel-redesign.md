@@ -99,9 +99,9 @@ This design starts from the SRS and from the reference apps' behaviour.
 
 - **Title bar**: scenario switcher, the status sentence with its reason
   (R12), the version chip (pending drafts inside, R18), run controls, agent.
-- **Canvas** fills the rest. Level 1 shows the state graph; double-click a
-  state (or its ⤵) enters level 2 and the breadcrumb shows `scenario ›
-  state`; Backspace or the breadcrumb goes back.
+- **Canvas** fills the rest. Level 1 shows the state graph; a state's ⤵
+  enters level 2 and the breadcrumb shows `scenario › state`; Backspace or
+  the breadcrumb goes back.
 - **Inspector** shows the selection. It docks at the bottom below 1000 px
   and on the right from 1000 px; a sash resizes it; it can be closed (the
   canvas takes the space) and maximised.
@@ -118,8 +118,12 @@ This design starts from the SRS and from the reference apps' behaviour.
 - The most frequent task is "why did this step decide that": scrubbing the
   timeline to a step makes the inspector show that step's deciding rule and
   its evidence boxes, with no further click.
-- Level 2 is entered by double-click, the ⤵ on a state node, or Enter on a
-  focused node.
+- Level 2 is entered by the ⤵ on a state node's title (one click, as
+  ComfyUI enters a subgraph), Enter on a selected state, or 進入 in the
+  inspector header. Double-click on a node does not enter: it would make
+  every single click wait to tell the two apart, and litegraph reserves it
+  for renaming, which the editing phase needs. Double-click on empty canvas
+  fits the view.
 - At level 2 only the nodes evaluated at the current step show a large
   preview; the others show one line (score or verdict) and expand on click.
 - The health strip at rest is a dot and the last-frame age; versions are in
@@ -196,7 +200,7 @@ Canvas
 - drag a node by its title to move the selection; wires follow; positions are kept
 - collapse a node to its title; resize a node from its corner
 - hover a node: name and dwell; hover a wire: event and count
-- double-click a state enters it; breadcrumb and Backspace go back; the view of each level is kept
+- ⤵, Enter or the inspector's 進入 enters a state; a click acts at once; a drag is never a click; breadcrumb and Backspace go back; the view of each level is kept
 - right-click: node menu or canvas menu; keyboard Delete, Ctrl+Z, Ctrl+Y (editing phase)
 
 Inspector and split
