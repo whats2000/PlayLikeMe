@@ -116,24 +116,26 @@ def test_exit_with_an_open_mcp_session_stops_runs_and_the_server(tmp_path, monke
     assert {r["status"] for r in host.runs()} == {"stopped"}
 
 
-def test_handle_exit_stops_runs_at_once(monkeypatch):
+def test_handle_exit_stops_runs_at_once():
     import uvicorn
-    # uvicorn's own handle_exit is stubbed: called for real in this process it leaves a
-    # later in-process MCP session hanging after initialize (seen on Windows, 3.14).
-    monkeypatch.setattr(uvicorn.Server, "handle_exit",
-                        lambda self, sig, frame: setattr(self, "should_exit", True))
+    from sse_starlette.sse import AppStatus
     calls = []
     server = serve._server_class()(uvicorn.Config(lambda *a: None, log_config=None),
                                    lambda: calls.append("stop"))
-    server.handle_exit(2, None)
-    deadline = time.monotonic() + WAIT_S
-    while not calls:
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
-    assert server.should_exit and calls == ["stop"]
-    server.handle_exit(2, None)
-    time.sleep(0.05)
-    assert calls == ["stop"]   # once
+    try:
+        server.handle_exit(2, None)   # uvicorn's own, as sse_starlette patches it
+        deadline = time.monotonic() + WAIT_S
+        while not calls:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert server.should_exit and calls == ["stop"]
+        server.handle_exit(2, None)
+        time.sleep(0.05)
+        assert calls == ["stop"]   # once
+    finally:
+        # sse_starlette's patched handle_exit sets this process-wide flag; left set, every
+        # later in-process MCP stream in this test session closes at once and hangs its client.
+        AppStatus.should_exit = False
 
 
 # -- 2. a waiting run logs its span once, and /api/ui/run counts it as waiting --
@@ -250,7 +252,7 @@ def test_mcp_propose_and_verify_publish_pending(tmp_path):
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
     bus = Bus()
     sub = bus.subscribe(maxsize=10_000)
-    server = uvicorn.Server(uvicorn.Config(create_app(auth, TOKEN, port, None, bus), log_level="warning",
+    server = uvicorn.Server(uvicorn.Config(create_app(auth, TOKEN, port, None, bus), log_level="warning", log_config=None,
                                            timeout_graceful_shutdown=2))
     t = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
     t.start()
@@ -535,3 +537,59 @@ def test_incident_of_an_earlier_run_has_frames_after(tmp_path):
     view = auth.incident(bundle)
     assert view.frames_after and all(f.startswith(f"run/{first}/") for f in view.frames_after)
     host.shutdown()
+
+
+# -- residual: a workspace that refuses files fails in one sentence, never spins --
+
+def test_a_workspace_that_refuses_files_is_one_sentence_not_a_hang(tmp_path, monkeypatch):
+    real_open = os.open
+
+    def refused(path, flags, *a):
+        if str(path).endswith(serve.MUTEX_NAME):
+            raise PermissionError(13, "access denied")
+        return real_open(path, flags, *a)
+    monkeypatch.setattr(serve.os, "open", refused)
+    monkeypatch.setattr(serve, "MUTEX_WAIT_S", 0.5)
+    box = {}
+
+    def target():
+        try:
+            serve.lock(tmp_path, free_port())
+        except Exception as e:
+            box["error"] = e
+    t = threading.Thread(target=target, daemon=True)
+    started = time.monotonic()
+    t.start()
+    t.join(0.5 + 1)
+    assert not t.is_alive(), "lock() spins on a refused workspace"
+    assert time.monotonic() - started < 1.5
+    assert str(box["error"]) == f"PlayLikeMe cannot write to the workspace {tmp_path}"
+
+
+def test_a_refused_lock_file_is_one_sentence(tmp_path, monkeypatch):
+    real_open = os.open
+
+    def refused(path, flags, *a):
+        if str(path).endswith(".tmp"):
+            raise PermissionError(13, "access denied")
+        return real_open(path, flags, *a)
+    monkeypatch.setattr(serve.os, "open", refused)
+    monkeypatch.setattr(serve, "MUTEX_WAIT_S", 0.3)
+    with pytest.raises(serve.WorkspaceUnwritable, match=r"^PlayLikeMe cannot write to the workspace "):
+        serve.lock(tmp_path, free_port())
+    assert not (tmp_path / serve.MUTEX_NAME).exists()
+
+
+def test_serve_prints_the_unwritable_sentence(tmp_path, monkeypatch):
+    ws = toy_workspace(tmp_path)
+    real_open = os.open
+
+    def refused(path, flags, *a):
+        if str(path).endswith(serve.MUTEX_NAME):
+            raise PermissionError(13, "access denied")
+        return real_open(path, flags, *a)
+    monkeypatch.setattr(serve.os, "open", refused)
+    monkeypatch.setattr(serve, "MUTEX_WAIT_S", 0.2)
+    out = []
+    assert serve.run(ws, free_port(), 1, out=out.append) == 1
+    assert out == [f"PlayLikeMe cannot write to the workspace {ws}"]
