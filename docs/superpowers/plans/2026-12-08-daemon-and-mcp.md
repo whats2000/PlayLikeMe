@@ -214,6 +214,7 @@ src/playlikeme/mcp/
 | POST `/api/marks` `{scenario, frame, box, label, template}` | `auth.mark` |
 | POST `/api/handoffs` `{incident?, note, marks, context?, prompt?}` | `auth.handoff` |
 | POST `/api/runs` `{scenario, target, mode}` | `host.start` |
+| GET `/api/targets` | the debug Chrome's page tabs `[{id, title, url}]` (`[]` when none); 503 `{error}` when its port is unreachable |
 | POST `/api/runs/replay` `{scenario, frames_dir}` | `host.replay` |
 | POST `/api/runs/{run}/hold` and `/resume` and `/stop` | `host` |
 
