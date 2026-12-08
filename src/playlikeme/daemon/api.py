@@ -248,6 +248,12 @@ async def ui_run(request):
         raise ApiError(404, _one_line(e)) from None
 
 
+async def state_frames(request):
+    """Each state's latest kept frame over recent runs: docs/ui-data-contract.md."""
+    sid = await _scenario(request)
+    return await run_in_threadpool(uidata.state_frames, _auth(request), sid)
+
+
 async def pending(request):
     return to_json(await run_in_threadpool(_auth(request).pending))
 
@@ -375,6 +381,7 @@ def routes() -> list[Route]:
         _route("/api/scenarios/{id}/go-live", go_live, post),
         _route("/api/scenarios/{id}/pin", pin, post),
         _route("/api/scenarios/{id}/unpin", unpin, post),
+        _route("/api/scenarios/{id}/state-frames", state_frames),
         _route("/api/scenarios/{id}/samples/{template:path}", samples),
         _route("/api/runs/{run}/steps/{seq:int}", step),
         _route("/api/incidents/{id}", incident),

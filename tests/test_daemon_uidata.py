@@ -309,3 +309,40 @@ def test_daemon_paths_ignore_case_in_ui_dir(tmp_path):
     for path in ("/API/other", "/Api/status", "/FRAMES/x", "/MCP"):
         r = client.get(path, headers=AUTH)
         assert r.status_code == 404 and r.json() == {"error": "not found"}, path
+
+
+def _run_with(auth: Authoring, rid: str, steps: list[tuple[str | None, str | None, bool]]) -> None:
+    """A run log of (state, frame id, keep the frame file) steps."""
+    from fixtures.toy import render
+    from playlikeme.imageio import write_image
+    d = auth.ws.runs_dir / rid
+    (d / "frames").mkdir(parents=True)
+    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
+        for i, (state, fid, keep) in enumerate(steps):
+            f.write(json.dumps({"t_ms": 100 * i, "seq": i, "state": state, "fired": [], "refused": [],
+                                "status": "running", "pause": None, "frame": fid, "decisions": [],
+                                "swapped": False, "values": {}, "version": None}) + "\n")
+            if fid and keep:
+                write_image(d / "frames" / f"{fid}.png", render("menu"))
+
+
+def test_state_frames_name_each_states_latest_kept_frame(api):
+    _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("list", "aaaaaaaaaaaaaaa2", True),
+                                     ("result", "aaaaaaaaaaaaaaa3", True)])
+    _run_with(api.auth, "toy-0002", [("list", "bbbbbbbbbbbbbbb1", True), ("list", None, False),
+                                     ("result", "bbbbbbbbbbbbbbb2", False), (None, "bbbbbbbbbbbbbbb3", True)])
+    r = api.get("/api/scenarios/toy/state-frames")
+    assert r.status_code == 200, r.text
+    got = r.json()
+    # The newest run wins; a frame whose file is gone does not count; unknown screens are not a state.
+    assert got == {
+        "menu": {"frame": "run/toy-0001/aaaaaaaaaaaaaaa1", "run": "toy-0001", "seq": 0},
+        "list": {"frame": "run/toy-0002/bbbbbbbbbbbbbbb1", "run": "toy-0002", "seq": 0},
+        "result": {"frame": "run/toy-0001/aaaaaaaaaaaaaaa3", "run": "toy-0001", "seq": 2},
+    }
+    assert api.get(f"/frames/{got['list']['frame']}").status_code == 200
+    assert api.get("/api/scenarios/nope/state-frames").status_code == 404
+
+
+def test_state_frames_empty_without_runs(api):
+    assert api.get("/api/scenarios/toy/state-frames").json() == {}

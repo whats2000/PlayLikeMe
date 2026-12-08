@@ -212,6 +212,15 @@ to one and not the other fails the build.
 | `memory_names[].default` | number | starting value (a flag's is 0 or 1, a collection's is 0) |
 | `memory_names[].display` | null | **gap**: the file has no display name for memory |
 
+## State frames
+
+`GET /api/scenarios/{id}/state-frames` names, for each state, its latest
+frame still kept across the scenario's 20 newest runs, so a state the current
+run has not reached still shows what it looks like. The response maps a state
+id to `frame` (a `/frames/` ref), `run` and `seq`. States never seen in a
+kept frame are absent; unknown screens are not states. A recording's frame
+per state is a later source (recordings arrive with milestone 2).
+
 ## What the approved demo reads, and where it comes from
 
 The approved panel demo reads the following. Each item is served by this
