@@ -119,12 +119,15 @@ def test_cli_port_matches_backend_default():
     assert CLI_PORT == DEFAULT_PORT
 
 
-def test_run_uses_the_real_idle_signal(toy_path, monkeypatch):
+def test_run_yields_only_to_the_user_in_the_target_window(toy_path, monkeypatch):
+    # Same signal as a daemon run: watching the panel or working in another
+    # window must not hold the run back.
     from playlikeme.backends.cdp.backend import CdpBackend
     from playlikeme.engine import activity as activity_mod
     from playlikeme.engine.runner import Runner
     marker = activity_mod.FakeActivity(idle=123)
-    monkeypatch.setattr(activity_mod, "default_activity", lambda: marker)
+    monkeypatch.setattr(activity_mod, "default_activity", lambda: activity_mod.FakeActivity(idle=0))
+    monkeypatch.setattr(CdpBackend, "user_activity", lambda self: marker)
     monkeypatch.setattr(CdpBackend, "attach", lambda self, target: None)
     monkeypatch.setattr(CdpBackend, "detach", lambda self: None)
     seen = {}

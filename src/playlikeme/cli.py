@@ -243,9 +243,8 @@ def _run(args) -> int:
             return 1
         if args.mode == "live":
             print(f"live mode sends input to {backend.title}")
-        from playlikeme.engine import activity
         runner = Runner(loaded, backend, clock, mode=Mode(args.mode), incidents_dir=args.incidents,
-                        activity=activity.default_activity())
+                        activity=backend.user_activity())
         steps, waiting = 0, False
         while args.max_steps is None or steps < args.max_steps:
             r = runner.step()
