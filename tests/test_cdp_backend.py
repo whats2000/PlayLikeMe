@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 import base64
+import sys
 
 import cv2
 import pytest
@@ -305,3 +306,9 @@ def test_session_settings_replayed_after_reconnect(backend):
     n = sum(1 for m, _ in b.fake.calls if m == "Emulation.setDeviceMetricsOverride")
     b.capture()
     assert sum(1 for m, _ in b.fake.calls if m == "Emulation.setDeviceMetricsOverride") == n + 1
+
+
+def test_cdp_backend_yields_only_to_its_own_window(backend):
+    from playlikeme.engine.activity import ForegroundActivity, NoActivity
+    a = backend().user_activity()
+    assert isinstance(a, ForegroundActivity if sys.platform == "win32" else NoActivity)
