@@ -84,6 +84,16 @@ class RunnerHost:
         self._runs: dict[str, _Hosted] = {}
         self._active: dict[str, _Hosted | None] = {}  # scenario -> its unfinished run
         self._closed = False
+        self._finish_old()   # runs of earlier sessions: nothing of this one is running yet
+
+    def _finish_old(self, scenario: str | None = None) -> None:
+        """End-of-run frame cleanup for runs not in progress here."""
+        with self._lock:
+            live = {h.run for h in self._runs.values() if h.runner is not None}
+        try:
+            self.auth.ws.finish_runs(scenario, skip=live)
+        except Exception:
+            log.exception("could not clean the frames of earlier runs")
 
     # -- starting -----------------------------------------------------------
 
@@ -114,6 +124,7 @@ class RunnerHost:
             loaded = self.auth.load_live(scenario)
             clock = self.clock_factory()
             backend = self.backend_factory(target)
+            self._finish_old(scenario)
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=mode,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
@@ -151,6 +162,7 @@ class RunnerHost:
             loaded = self.auth.load_live(scenario)
             clock = FakeClock()
             backend = ReplayBackend(_PngFrames(files), clock, interval_ms)
+            self._finish_old(scenario)
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=Mode.OBSERVE,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
@@ -268,7 +280,10 @@ class RunnerHost:
                 going_live = False
             # Detaching settles a go-live the last step left pending; Authoring
             # keeps the run id, so status and incidents still name this run.
+            frames = getattr(runner, "frame_store", None)
             for what, close in (("detach", h.detach), ("close the log", h.log.close),
+                                ("keep only the frames that matter",
+                                 frames.finalize if frames is not None else (lambda: None)),
                                 ("detach the backend", h.backend.detach)):
                 try:
                     close()

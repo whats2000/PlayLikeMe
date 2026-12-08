@@ -2,9 +2,16 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Step frames kept on disk by content id, within a byte budget."""
+"""Step frames kept on disk by content id.
+
+Ordinary frames form a rolling window (the newest `keep_recent`); older ones are
+deleted at once. Frames around an anomaly are pinned and kept, as are the
+latest ten seen in each state. A byte budget remains as a final backstop. When a run
+ends, only the pinned frames and the latest ten of each state stay."""
 import hashlib
+import json
 import os
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import cv2
@@ -12,6 +19,10 @@ import numpy as np
 
 from playlikeme.frame import Frame
 from playlikeme.imageio import read_image
+
+PINS_FILE = "pins.json"
+_AROUND = 10   # frames pinned before and after an anomaly
+_PER_STATE = 10   # latest frames kept per state
 
 
 class FrameStore:
@@ -21,12 +32,41 @@ class FrameStore:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.max_bytes = max_bytes
         self.keep_recent = keep_recent
+        self.pinned: set[str] = set()
+        self.state_recent: dict[str, list[str]] = {}
+        self.has_record = self._load()
+        self._after = 0   # frames still to pin after the latest anomaly
         # Oldest first. Files from an earlier session have no recorded order,
         # so they start in mtime order and this session's puts follow them.
         existing = sorted(self.dir.glob("*.png"), key=lambda p: p.stat().st_mtime)
         self._order: list[str] = [p.stem for p in existing]
 
-    def put(self, frame: Frame) -> str:
+    # -- the record of what to keep ------------------------------------------
+
+    def _load(self) -> bool:
+        try:
+            raw = json.loads((self.dir / PINS_FILE).read_text(encoding="utf-8"))
+            pinned = {str(i) for i in raw["pinned"]}
+            last = {str(k): [str(i) for i in v] for k, v in raw["state_recent"].items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False
+        self.pinned, self.state_recent = pinned, last
+        return True
+
+    def _save(self) -> None:
+        tmp = self.dir / f"{PINS_FILE}.tmp"
+        try:
+            tmp.write_text(json.dumps({"pinned": sorted(self.pinned),
+                                       "state_recent": self.state_recent}, ensure_ascii=False),
+                           encoding="utf-8")
+            os.replace(tmp, self.dir / PINS_FILE)
+            self.has_record = True
+        except OSError:
+            tmp.unlink(missing_ok=True)   # keeping frames is best effort; the run goes on
+
+    # -- putting and pinning -------------------------------------------------
+
+    def put(self, frame: Frame, state: str | None = None) -> str:
         ok, buf = cv2.imencode(".png", frame.image)
         if not ok:
             raise ValueError("could not encode frame")
@@ -40,8 +80,64 @@ class FrameStore:
         if fid in self._order:
             self._order.remove(fid)
         self._order.append(fid)
+        changed = False
+        if state is not None:
+            seen = self.state_recent.setdefault(state, [])
+            if not seen or seen[-1] != fid:
+                if fid in seen:
+                    seen.remove(fid)
+                seen.append(fid)
+                del seen[:-_PER_STATE]
+                changed = True
+        if self._after > 0:
+            self._after -= 1
+            if fid not in self.pinned:
+                self.pinned.add(fid)
+                changed = True
         self._prune()
+        if changed:
+            self._save()
         return fid
+
+    def flag(self, current: str | None = None) -> None:
+        """An anomaly happened on the step whose frame is `current` (None: that
+        step kept none). Pin that frame, the ten kept before it, and the ten
+        kept after."""
+        if current in self._order:
+            before = self._order[:self._order.index(current)][-_AROUND:]
+        else:
+            current, before = None, self._order[-_AROUND:]
+        new = set(before) | ({current} if current else set())
+        self._after = _AROUND
+        if not new <= self.pinned:
+            self.pinned |= new
+            self._save()
+
+    def _recent_ids(self) -> set[str]:
+        return {f for ids in self.state_recent.values() for f in ids}
+
+    def finalize(self, state_recent: Mapping[str, list[str]] | None = None,
+                 pinned: Iterable[str] = ()) -> None:
+        """The run is over: delete every frame but the pinned ones and the last
+        of each state. `state_recent` and `pinned` add what a run that kept no
+        record of its own (an older one) is known by from elsewhere."""
+        for s, ids in (state_recent or {}).items():
+            self.state_recent.setdefault(s, list(ids)[-_PER_STATE:])
+        self.pinned |= set(pinned)
+        keep = self.pinned | self._recent_ids()
+        for p in self.dir.glob("*.png"):
+            if p.stem not in keep:
+                p.unlink(missing_ok=True)
+        for p in self.dir.glob("*.tmp"):
+            p.unlink(missing_ok=True)
+        self._order = [f for f in self._order if f in keep]
+        self.pinned = {f for f in self.pinned if (self.dir / f"{f}.png").is_file()}
+        self.state_recent = {s: [f for f in ids if (self.dir / f"{f}.png").is_file()]
+                             for s, ids in self.state_recent.items()}
+        self._after = 0
+        self._save()
+
+    # -- reading -------------------------------------------------------------
 
     def path(self, id: str) -> Path | None:
         p = self.dir / f"{id}.png"
@@ -51,7 +147,15 @@ class FrameStore:
         p = self.path(id)
         return read_image(p) if p is not None else None
 
+    # -- pruning -------------------------------------------------------------
+
     def _prune(self) -> None:
+        recent = set(self._order[-self.keep_recent:]) if self.keep_recent > 0 else set()
+        spared = recent | self.pinned | self._recent_ids()
+        if self.keep_recent > 0:   # the rolling window: older ordinary frames go at once
+            for fid in [f for f in self._order if f not in spared]:
+                (self.dir / f"{fid}.png").unlink(missing_ok=True)
+                self._order.remove(fid)
         sizes: dict[str, tuple[int, float]] = {}
         for p in self.dir.glob("*.png"):
             try:
@@ -60,16 +164,24 @@ class FrameStore:
                 continue
             sizes[p.stem] = (st.st_size, st.st_mtime)
         total = sum(sz for sz, _ in sizes.values())
-        protected = set(self._order[-self.keep_recent:]) if self.keep_recent > 0 else set()
+        if total <= self.max_bytes:
+            return
+        # The byte budget is a hard backstop: unpinned first, then pins, oldest
+        # first, never the recent window.
         tracked = set(self._order)
-        untracked = sorted((f for f in sizes if f not in tracked),
-                           key=lambda f: sizes[f][1])
-        for fid in untracked + list(self._order):
+        untracked = sorted((f for f in sizes if f not in tracked), key=lambda f: sizes[f][1])
+        keepers = self.pinned | self._recent_ids()
+        order = untracked + [f for f in self._order if f not in keepers] \
+            + [f for f in self._order if f in keepers]
+        for fid in order:
             if total <= self.max_bytes:
                 break
-            if fid in protected:
+            if fid in recent:
                 continue
             total -= sizes.get(fid, (0, 0))[0]
             (self.dir / f"{fid}.png").unlink(missing_ok=True)
             if fid in tracked:
                 self._order.remove(fid)
+            self.pinned.discard(fid)
+            self.state_recent = {s: [f for f in ids if f != fid]
+                                 for s, ids in self.state_recent.items()}

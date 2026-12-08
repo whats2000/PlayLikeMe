@@ -106,7 +106,7 @@ def _runner(tmp_path, start, store=None, **kw):
 
 def test_frame_store_failure_of_any_kind_does_not_escape_step(tmp_path):
     class Broken(FrameStore):
-        def put(self, frame):
+        def put(self, frame, state=None):
             raise RuntimeError("cv2.error stand-in")
     runner, log = _runner(tmp_path, "list", Broken(tmp_path / "f"))
     seen = []
