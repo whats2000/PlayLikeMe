@@ -16,6 +16,7 @@ import logging
 
 from mcp.server.fastmcp.exceptions import ToolError
 
+from playlikeme.authoring import tools as authoring_tools
 from playlikeme.authoring.core import Authoring
 from playlikeme.authoring.drafts import Author
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
@@ -381,3 +382,35 @@ def verify(auth: Authoring, scenario: str, draft: str) -> list[dict]:
 def reply_handoff(auth: Authoring, id: int | str, text: str) -> list[dict]:
     auth.reply_handoff(_whole(id, "id"), text)
     return [_text("ok")]
+
+
+def _rec_line(r: dict) -> str:
+    score = f" {_num(r['score'])}/{_num(r['bar'])}" if r.get("score") is not None else ""
+    value = f" value {r['value']}" if r.get("value") is not None and r.get("score") is None else ""
+    box = f" at {r['region']}" if r.get("region") else ""
+    return f"  {r['where']} {r['node']}: {r['check']}{score}{value}{box}"
+
+
+@_errors
+def identify_frame(auth: Authoring, scenario: str, frame: str) -> list[dict]:
+    lines = []
+    for s in authoring_tools.identify(auth, scenario, frame):
+        lines.append(f"{s['state']}: {s['check']}")
+        lines += [_rec_line(r) for r in s["conditions"]]
+    return [_text("\n".join(lines))]
+
+
+@_errors
+def test_node(auth: Authoring, scenario: str, frame: str, where: str, params: dict | None = None) -> list[dict]:
+    rows = authoring_tools.test_node(auth, scenario, frame, where, params)
+    return [_text("\n".join(_rec_line(r) for r in rows))]
+
+
+@_errors
+def cut_template(auth: Authoring, scenario: str, frame: str, box, template: str) -> list[dict]:
+    c = authoring_tools.cut(auth, scenario, frame, list(_box(box)), template)
+    patch = json.dumps({c["file"]: {"base64": c["png"]}})
+    return [_image(base64.b64decode(c["png"])),
+            _text(f"cut {c['template']} as {c['file']} from {frame} box {c['box']}; "
+                  f"search region {c['region']}\npatch: {patch}\n"
+                  "Pass that patch to propose_change (with any region change) to make it a draft.")]

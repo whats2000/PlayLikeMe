@@ -221,6 +221,26 @@ id to `frame` (a `/frames/` ref), `run` and `seq`. States never seen in a
 kept frame are absent; unknown screens are not states. A recording's frame
 per state is a later source (recordings arrive with milestone 2).
 
+## Tools
+
+Deterministic tools the panel and the agent share; they run the run's own node
+code, so a score they report is the score a run gets. Each takes a `frame` ref
+(`run/<run>/<frame>` or `incident/<bundle>/<seq>`); a frame no longer kept is 404.
+
+- `POST /api/scenarios/{id}/identify` `{frame}`: one entry per state, `state`,
+  `check` and its identify `conditions`.
+- `POST /api/scenarios/{id}/test` `{frame, where, params?}`: the condition at
+  `where` (`states.<s>.identify[i]`, `states.<s>.perceive[i]`,
+  `states.<s>.events.<e>.conditions[i]`, `global_events.<e>.conditions[i]` or
+  `on_unknown.<e>.conditions[i]`) and the conditions before it; `params`
+  override its parameters for that call only.
+- `POST /api/scenarios/{id}/cut` `{frame, box, template}`: `file` (the
+  template's next file), `box`, `region` (the box grown by 8 px) and `png`
+  (base64). Nothing is written; propose it as a draft.
+
+Each condition entry has `where`, `index`, `node`, `as_`, `check`, `value`,
+`score`, `bar` and `region`, as the run log writes them.
+
 ## What the approved demo reads, and where it comes from
 
 The approved panel demo reads the following. Each item is served by this

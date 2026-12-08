@@ -227,9 +227,9 @@ Motion (all 120-200 ms ease-out; none with reduced motion)
 | Need | For | Today |
 |---|---|---|
 | Per-node outputs per step (processed crops, boxes, values) | R1, R6 | Step records carry condition results with region and score, not preprocess images |
-| Run a node or an event on a frame with changed params | R5, R7 | MCP has match and verify tools; no panel endpoint for a node with edited params |
+| Run a node or an event on a frame with changed params | R5, R7 | `POST /api/scenarios/{id}/test` and `/identify`, and MCP `test_node`, `identify_frame`: one condition at a time; a whole event or state still to come |
 | Edit operations as drafts (set param, add or remove node, reorder events, bypass) | R8, R11 | Drafts exist as whole-YAML proposals |
-| Cut, Suggest threshold endpoints | R3, R10 | Tools exist for the agent; no panel endpoints |
+| Cut, Suggest threshold endpoints | R3, R10 | Cut done (`POST /api/scenarios/{id}/cut`, MCP `cut_template`, writes nothing: a draft makes it live); Suggest threshold still to come |
 | Health: last frame age, daemon version, disk vs running version | R14, R16 | Partly in status |
 | Event log stream | R13 | Steps over /ws; no log lines |
 

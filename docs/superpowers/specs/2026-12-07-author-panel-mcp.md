@@ -99,6 +99,9 @@ over the authoring core:
 | `propose_change(scenario, patch, reason, incident?)` | draft id |
 | `verify(draft)` | results summary |
 | `reply_handoff(id, text)` | records the agent's answer; the panel shows it |
+| `identify_frame(scenario, frame)` | every state's identify conditions on a frame, scored as a run scores them |
+| `test_node(scenario, frame, where, params?)` | one condition run on a frame (after the ones it reads), params overridden for that call |
+| `cut_template(scenario, frame, box, template)` | the exact crop as the template's next file, its search region and a patch for `propose_change`; writes nothing |
 
 - Deliberately absent: `go_live`, `pin`, input to the game. The agent never drives the game and
   never makes anything live.
