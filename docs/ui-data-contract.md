@@ -149,7 +149,7 @@ to one and not the other fails the build.
 | `run.end_ms` | int or null | the last step's `t_ms`; null when the run has no steps yet |
 | `run.duration_ms` | int | `end_ms - start_ms`, 0 without steps |
 | `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise `stopped` when the last step is `stopped`, else null (the run is not running in this daemon) |
-| `run.reason` | string or null | why the run stopped, paused or failed, while hosted; `not running in this daemon` when `status` is null; otherwise null (**gap**: the log does not record a stop reason) |
+| `run.reason` | string or null | why the run stopped, paused or failed, while hosted; for an unhosted run the stop reason its log recorded (null for logs written before it was recorded); `not running in this daemon` when `status` is null |
 | `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs one line when its wait begins (a run from an older daemon may repeat that line while it waits); the next line ends the wait |
 | `run.steps[].seq` | int | the step number |
 | `run.steps[].t_ms` | int | engine time of the step, see [Times](#times) |
@@ -248,7 +248,7 @@ document, served by another route, or a gap.
 | waiting for an expected state | `run.steps[].status` `expecting` |
 | memory values after each step, and their names | `run.steps[].memory{}`, `memory_names[]` |
 | dwell per state and share of the run | `run.dwell_ms{}`, `run.unknown_ms`, `run.waiting_ms`, `run.duration_ms` |
-| run status, stop reason | `run.status`, `run.reason` (null for an unhosted run) |
+| run status, stop reason | `run.status`, `run.reason` (from the log for an unhosted run) |
 | unknown-screen marks on the timeline, stuck count, recovered or not | `run.incidents[]` and steps with `state` null and `status` `running` (a waiting step has no state; it is not an unknown screen) |
 | the frame the bot saw on a step | `run.steps[].frame` through `GET /frames/<ref>` (null on uneventful steps) |
 | incident detail: frames, evidence, trace, feedback | `GET /api/incidents/{id}` |
@@ -273,7 +273,6 @@ treats each as a deviation from the demo, not as data to fake.
 - `run.wall_start`: the run log records engine time only.
 - `run.kind`, `run.mode`, `run.clock`: known only while this daemon hosts the
   run; the log does not record them.
-- `run.reason`: known only while hosted; the log does not record a stop reason.
 - `run.steps[].reads`: per-row and per-item reads are not logged.
 - `run.steps[].identify`: identify scores per state are not logged.
 - `run.steps[].lookalikes`: a detector's look-alike comparison (the look-alike

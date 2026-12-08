@@ -41,6 +41,7 @@ class RunLog:
             "refused": [list(r) for r in report.refused],
             "status": str(report.status),
             "pause": pause,
+            "stop": getattr(report, "stop_reason", "") or None,
             "frame": frame_id,
             "decisions": [to_json(r) for r in report.decisions],
             "swapped": report.swapped,

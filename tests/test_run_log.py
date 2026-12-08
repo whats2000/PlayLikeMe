@@ -142,3 +142,13 @@ def test_run_log_carries_values_and_version(tmp_path):
     assert second["values"] == {"n": 2.0} and second["version"] == "abc123"
     lines, _, _ = make(tmp_path / "toy", 5)
     assert all(isinstance(ln["values"], dict) and ln["version"] for ln in lines)
+
+
+def test_stop_line_keeps_its_reason(tmp_path):
+    from playlikeme.engine.runner import RunStatus, StepReport
+    log = RunLog(tmp_path / "log.jsonl")
+    log.append(StepReport(1, "a"), 10, None)
+    log.append(StepReport(2, "a", status=RunStatus.STOPPED, stop_reason="the daily count is used up"), 20, None)
+    log.close()
+    first, last = list(RunLog.read(tmp_path / "log.jsonl"))
+    assert first["stop"] is None and last["stop"] == "the daily count is used up"
