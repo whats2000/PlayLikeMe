@@ -356,3 +356,33 @@ def test_a_logged_stop_shows_its_reason_without_the_host(api):
         {**last, "seq": 1, "status": "stopped", "stop": "the daily count is used up"}) + "\n", encoding="utf-8")
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
     assert run["status"] == "stopped" and run["reason"] == "the daily count is used up"
+
+
+def test_ui_files_are_never_cached(tmp_path):
+    client = TestClient(_ui_app(tmp_path), base_url=BASE)
+    for path in ("/", "/app.js"):
+        r = client.get(path, headers=AUTH)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+
+
+def test_a_changed_ui_folder_is_announced_once_it_settles(tmp_path):
+    from playlikeme.daemon.bus import Bus
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "index.html").write_text("<p>v1</p>", encoding="utf-8")
+    bus = Bus()
+    app = create_app(Authoring(toy_workspace(tmp_path), FakeClock()), TOKEN, PORT, bus=bus, ui_dir=ui,
+                     ui_poll_s=0.05, ui_settle_s=0.3)
+    sub = bus.subscribe(maxsize=100)
+    with TestClient(app, base_url=BASE):
+        time.sleep(0.3)
+        assert all(sub.get(timeout=0.05) is None for _ in range(3))   # nothing changed yet
+        for i in range(4):                                         # a burst of edits
+            (ui / "app.js").write_text(f"console.log({i})", encoding="utf-8")
+            time.sleep(0.08)
+        seen, deadline = [], time.monotonic() + 5
+        while time.monotonic() < deadline:
+            item = sub.get(timeout=0.1)
+            if item is not None:
+                seen.append(item)
+        assert [i for i in seen if i.get("type") == "ui_changed"] == [{"type": "ui_changed"}]
