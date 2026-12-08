@@ -161,6 +161,7 @@ to one and not the other fails the build.
 | `run.steps[].pause.kind` | string | the incident kind, e.g. `unknown_state` |
 | `run.steps[].pause.reason` | string | one sentence |
 | `run.steps[].frame` | string or null | frame ref `run/<run>/<frame id>` for `/frames`; only steps that fired, refused, paused or changed state keep a frame, the rest are null |
+| `run.steps[].frame_kept` | bool | the step's frame file still exists; false when the step has no frame or its file was pruned, so the panel never asks `/frames` for a frame that is gone |
 | `run.steps[].swapped` | bool | a new scenario version took over at the start of this step |
 | `run.steps[].version` | int or null | the scenario version the step ran; null when it is not a known version |
 | `run.steps[].rules[]` | list or null | the engine's decision record: every event it considered on this step. Served only on eventful steps (the first step, and steps that fired, refused, paused, changed state or swapped); null on the others, whose record `GET /api/runs/{run}/steps/{seq}` serves on demand |
@@ -301,7 +302,8 @@ treats each as a deviation from the demo, not as data to fake.
 - `versions.history[]`: a version's diff lines (what changed, line by line)
   and before/after pictures are not served; only its `reason`.
 - `run.steps[].frame`: kept only on steps that fired, refused, paused or
-  changed state, and pruned with the run's frame store.
+  changed state, and pruned with the run's frame store; `frame_kept` says
+  whether the file is still there.
 - `run.incidents[]`: a bundle records the id of the run that wrote it, and is
   listed for that run only. A bundle written before runs were recorded has no
   id; it is matched on its step, kind and pause time (its log line within 10 s

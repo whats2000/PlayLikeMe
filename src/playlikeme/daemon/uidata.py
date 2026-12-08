@@ -127,11 +127,13 @@ def _incidents(auth: Authoring, sid: str, rid: str, lines: list[dict]) -> list[d
 
 def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | None,
          numbers: dict[str, int], scenario: dict) -> dict:
+    frames_dir = auth.ws.runs_dir / rid / "frames"
     steps = [{
         "seq": ln.get("seq"), "t_ms": ln.get("t_ms"), "state": ln.get("state"),
         "fired": list(ln.get("fired") or []), "refused": [list(r) for r in ln.get("refused") or []],
         "status": ln.get("status"), "pause": ln.get("pause"),
         "frame": f"run/{rid}/{ln['frame']}" if ln.get("frame") else None,
+        "frame_kept": bool(ln.get("frame")) and (frames_dir / f"{ln['frame']}.png").is_file(),
         "version": numbers.get(ln.get("version")),
         "swapped": bool(ln.get("swapped")),
         "rules": list(ln.get("decisions") or []) if _eventful(ln, prev) else None,
