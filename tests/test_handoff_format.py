@@ -102,3 +102,18 @@ def test_api_takes_a_png_screenshot_and_refuses_anything_else(tmp_path):
             assert r.status_code == 400 and set(r.json()) == {"error"}, bad
     finally:
         a.host.shutdown()
+
+
+def test_handoff_list_says_whether_a_screenshot_came_with_it(tmp_path):
+    a = Api(tmp_path)
+    try:
+        _run(a.auth)
+        good = base64.b64encode(_png(render("list"))).decode()
+        a.post("/api/handoffs", {"note": "with", "scenario": "toy", "context": _context(), "screenshot": good})
+        a.post("/api/handoffs", {"note": "without", "scenario": "toy"})
+        r = a.get("/api/handoffs")
+        assert r.status_code == 200, r.text
+        got = {h["note"]: h["shot"] for h in r.json()}
+        assert got == {"with": True, "without": False}
+    finally:
+        a.host.shutdown()

@@ -288,6 +288,12 @@ class Authoring:
                 shot.write_bytes(screenshot)
             return hid
 
+    def handoff_shot(self, id: int) -> bytes | None:
+        """The panel screenshot handoff `id` came with, if any."""
+        with self._lock:
+            path = HandoffQueue(self.ws.queue_file).shot_path(id)
+            return path.read_bytes() if path.is_file() else None
+
     def handoffs(self, mark_seen: bool = True) -> list[Handoff]:
         with self._lock:
             queue = HandoffQueue(self.ws.queue_file)
