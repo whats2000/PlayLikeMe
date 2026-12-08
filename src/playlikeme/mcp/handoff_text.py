@@ -158,8 +158,8 @@ def render(auth, h) -> tuple[str, list[tuple[str, tuple]]]:
     return "\n".join(out), images
 
 
-def image_bytes(h, spec, frame_of, encode) -> bytes:
+def image_bytes(h, spec, frame_of, encode, shot_of) -> bytes:
     if spec[0] == "shot":
-        return h.shot.read_bytes()
+        return shot_of(h.id)
     _, ref, box = spec
     return encode(frame_of(ref), tuple(box), None, CROP_PAD)

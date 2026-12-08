@@ -30,7 +30,7 @@ class Handoff:
     context: dict | None = None
     prompt: str | None = None
     scenario: str | None = None  # the incident's, or the one a free message names
-    shot: Path | None = None     # the panel screenshot sent with it, if any
+    shot: bool = False           # a panel screenshot came with it (read it with shot_path)
 
 
 class HandoffQueue:
@@ -92,9 +92,8 @@ class HandoffQueue:
     def shot_path(self, id: int) -> Path:
         return self.path.parent / "shots" / f"{id}.png"
 
-    def _shot(self, id: int) -> Path | None:
-        path = self.shot_path(id)
-        return path if path.is_file() else None
+    def _shot(self, id: int) -> bool:
+        return self.shot_path(id).is_file()
 
     def mark_seen(self, ids: list[int]) -> None:
         if ids:

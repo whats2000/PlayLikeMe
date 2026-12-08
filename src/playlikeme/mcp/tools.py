@@ -312,7 +312,8 @@ def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
             blocks.append(text)
             for _, spec in specs:
                 try:
-                    images.append(_image(handoff_text.image_bytes(h, spec, lambda r: _frame(auth, r), _encode)))
+                    images.append(_image(handoff_text.image_bytes(h, spec, lambda r: _frame(auth, r), _encode,
+                                                                    auth.handoff_shot)))
                 except ToolError:   # a frame pruned since: the text still names it
                     continue
             continue
