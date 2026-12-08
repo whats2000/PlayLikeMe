@@ -149,3 +149,39 @@ def test_every_mark_has_an_image_the_agent_can_read(auth):
     assert crop.shape[:2] == (50 + 32, 100 + 32)              # cut from the screenshot
     with pytest.raises(ToolError, match="no image"):
         tools.get_handoff_image(auth, 1, "mark 9")
+
+
+NOTE = "這個 [[mark 1]] 就是 list 的標誌，所以\n[[mark 2]] 不該是過場"
+
+
+def test_a_mention_in_the_note_reads_in_place_as_what_it_points_at(auth):
+    shot = render("list")
+    auth.handoff(None, NOTE, [], _context(), None, "toy", screenshot=_png(shot))
+    text = "\n".join(i["text"] for i in tools.get_handoffs(auth) if i["type"] == "text")
+    b = BUTTONS["list"]["go0"]
+    said = text.split("## What the author said")[1].split("\n## ")[0]
+    # Each mention becomes @imageN (what it points at; how to see it), the author's words stay around it.
+    assert (f'這個 @image1 (box on frame run/{RID}/{FID}, frame px {[b.x, b.y, b.w, b.h]}; '
+            f'get_handoff_image(1, "mark 1")) 就是 list 的標誌') in said
+    assert '@image2 (step #1) 不該是過場' in said
+    assert "[[mark" not in text
+    assert "## Marks" not in text                                # every mark was mentioned, none is listed twice
+
+
+def test_a_mark_the_note_does_not_mention_is_still_listed(auth):
+    auth.handoff(None, "only [[mark 1]] here", [], _context(), None, "toy", screenshot=_png(render("list")))
+    text = tools.get_handoffs(auth)[0]["text"]
+    rest = text.split("## Marks not mentioned")[1].split("\n## ")[0]
+    assert "@image2 (step #1)" in rest and "@image1" not in rest
+
+
+def test_a_mention_of_a_mark_that_does_not_exist_is_left_as_typed(auth):
+    auth.handoff(None, "what is [[mark 9]]", [], _context(), None, "toy")
+    assert "what is [[mark 9]]" in tools.get_handoffs(auth)[0]["text"]
+
+
+def test_a_point_on_a_frame_says_where(auth):
+    ctx = {**_context(), "pins": [{"n": 1, "target": {"kind": "frame", "frame": f"run/{RID}/{FID}", "at": [12, 34]}}]}
+    auth.handoff(None, "see [[mark 1]]", [], ctx, None, "toy")
+    text = tools.get_handoffs(auth)[0]["text"]
+    assert f"@image1 (point on frame run/{RID}/{FID} at [12, 34])" in text

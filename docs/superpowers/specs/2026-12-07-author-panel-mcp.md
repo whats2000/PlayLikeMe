@@ -174,19 +174,30 @@ composes the repair prompt itself (what failed, expected vs seen, frames and mar
 ask and its limits) and sends it with no typing; additions go in the agent's chat afterwards.
 Everywhere else the intent is unknown, so the author types: the chat icon opens an empty composer.
 
-A handoff made by pointing at things in the panel carries, in its context, the
-`run` and `seq` the author was on, the `view` (level, selection, dock, zoom)
-and the numbered `pins` (each a target with its exact ref, or a frame ref and
-frame-pixel box, and the author's words; a mark on a panel element also carries `screen_box`, its place in the screenshot), plus the panel screenshot with the
-marks drawn (PNG, at most 8 MB). `get_handoffs` writes such a handoff in one
-fixed format, in this order: what the author said; the marks; where the author
-was; the step (status, with what it was expecting, elapsed against the limit;
-current, before and after frames; identify templates; the rules checked with
-their paths, scores and bars); the images it may read (the screenshot, and one crop per mark: from
-the frame for a box on a frame, from the screenshot for a panel element); calls to check it with
-(`identify_frame`, `get_frame`); and the rules the agent works under. No image is sent unasked:
-the text lists every one, with no cap, and the agent reads only the ones it needs with
-`get_handoff_image(id, "screenshot" | "mark <n>")`. The panel's 預覽 shows them to the author.
+A handoff made by pointing at things in the panel works like a chat mention.
+Each thing the author clicks (or boxes, by dragging) becomes a numbered mark, and
+the panel writes a line for it in the author's text, `@圖片1 <what the author says
+about it>`; the mention is atomic and can be dragged, and Backspace on it removes
+the mark too, as does clicking the marked thing again. The text is sent with
+`[[mark N]]` in place of each mention. The context carries the `run` and `seq` the
+author was on, the `view` (level, selection, dock, zoom) and the numbered `pins`
+(each a target with its exact ref, or a frame ref and frame-pixel box or point; a
+mark on a panel element also carries `screen_box`, its place in the screenshot),
+plus the panel screenshot with the marks drawn (PNG, at most 8 MB).
+
+`get_handoffs` writes it in one fixed format, in this order: what the author said,
+with each `[[mark N]]` replaced in place by what it points at and how to see it
+(`@image1 (box on frame run/..., frame px [x, y, w, h]; get_handoff_image(12,
+"mark 1"))`; a mark the words do not mention is listed after them, and a handoff
+whose words mention none lists its marks as before); where the author was; the step
+(status, with what it was expecting, elapsed against the limit; current, before and
+after frames; identify templates; the rules checked with their paths, scores and
+bars); the images it may read (the screenshot, and one crop per mark: from the frame
+for a box on a frame, from the screenshot for a panel element); calls to check it
+with (`identify_frame`, `get_frame`); and the rules the agent works under. No image
+is sent unasked: the text lists every one, with no cap, and the agent reads only the
+ones it needs with `get_handoff_image(id, "screenshot" | "mark <n>")`. The panel's
+預覽 shows the same text, and the images as small pictures for the author only.
 
 The panel never promises timing ("通常 1 分鐘內" is not shown). It shows the queue state that the
 agent's `reply_handoff` and `propose_change` move forward.
