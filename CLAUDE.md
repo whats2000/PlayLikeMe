@@ -53,6 +53,12 @@ status bar, explanations and shortcuts only in hover tooltips.
   tells you the layout and what triggers the change may you skip the
   screenshot; otherwise take one of the start and end states first, find
   the element the user acts on, and design the motion between them.
+- Before a screen reaches the owner, someone who did not build it hunts for
+  bugs in it: every control crossed with every state (collapsed, selected,
+  each level, each dock, each width, zoom, live updates, offline, reload,
+  interrupted animations, keyboard only), driven with real input and
+  screenshotted before, during and after. The builder's own checks only
+  cover what the builder thought of.
 - Then review the screen with these questions and fix every answer:
   - Does every interaction behave as the user expects, with sensible
     motion, and can the user adjust the layout (resize, collapse, move)?
