@@ -158,7 +158,8 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
         "wall_start": None, "start_ms": start, "end_ms": end,
         "duration_ms": (end - start) if lines else 0,
         "status": hosted["status"] if hosted else status,
-        "reason": (hosted["reason"] or None) if hosted else (None if status else NOT_HERE),
+        "reason": (hosted["reason"] or None) if hosted else (
+            (lines[-1].get("stop") or None) if status else NOT_HERE),
         "steps": steps, "dwell_ms": dwell, "unknown_ms": unknown, "waiting_ms": waiting,
         "incidents": _incidents(auth, sid, rid, lines),
     }

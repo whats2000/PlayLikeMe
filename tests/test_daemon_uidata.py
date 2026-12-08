@@ -346,3 +346,13 @@ def test_state_frames_name_each_states_latest_kept_frame(api):
 
 def test_state_frames_empty_without_runs(api):
     assert api.get("/api/scenarios/toy/state-frames").json() == {}
+
+
+def test_a_logged_stop_shows_its_reason_without_the_host(api):
+    _run_with(api.auth, "toy-0001", [("menu", None, False)])
+    f = api.auth.ws.runs_dir / "toy-0001" / "log.jsonl"
+    last = json.loads(f.read_text(encoding="utf-8").splitlines()[-1])
+    f.write_text(f.read_text(encoding="utf-8") + json.dumps(
+        {**last, "seq": 1, "status": "stopped", "stop": "the daily count is used up"}) + "\n", encoding="utf-8")
+    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
+    assert run["status"] == "stopped" and run["reason"] == "the daily count is used up"
