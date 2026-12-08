@@ -7,6 +7,36 @@ instructions) and players (who only use the released app). Before adding a
 feature, name which of them it is for; see "Who it is for" in
 [docs/design.md](docs/design.md).
 
+## The SRS is the target
+
+[docs/vision.md](docs/vision.md), [docs/design.md](docs/design.md) and the
+specs in `docs/superpowers/specs/` are the requirements. A demo on the review
+board shows a proposed look; it never narrows them. Before building or
+porting a screen, list the SRS lines it implements and check the result
+against those first, the demo second. Where a demo leaves out or contradicts
+the SRS, the SRS wins: the gap goes back to the board as a demo built to the
+SRS, never into the code as a silent simplification.
+
+## Panel UI: minimal first
+
+Text that a model reads easily tires a person. Design for how people scan.
+VS Code's own chrome is the reference: icons in toolbars, short words in the
+status bar, explanations and shortcuts only in hover tooltips.
+
+- Labels say only what a thing is. How-to, consequences and shortcuts go in
+  a tooltip that also shows on keyboard focus. Inline text is kept only for
+  state the user must see without hovering (an error, a result).
+- Words are allowed, not banned: drop one only where the icon or legend is
+  unmistakable, otherwise use one or two key words.
+- Icon-only for frequent, view-only or reversible actions; icon plus the
+  fewest words for actions that change what runs, styled apart from view
+  buttons. No confirm dialog: a toast with undo.
+- Budget clicks by frequency. A frequent task is one click on the thing
+  itself, never "open, then press an action". A rare task stays hidden,
+  one step away, not shown at rest.
+- Before showing a screen, audit every inline word: keep it with a reason,
+  turn it into an icon, move it to hover, or drop it.
+
 ## Stay backward compatible
 
 Scenarios, `.plm` packages, the MCP tools, the backend interface and the

@@ -124,11 +124,13 @@ Shipped in the repo under `integrations/claude-code/`. Installed with the author
 - **Channel (optional, see below)**.
 
 ### 6. Panel
-- A web app served by the daemon. The look and flows are the ones approved on the demo board:
-  one interface, state graph with dwell bars, rule table, memory, timeline, a version chip that holds
-  everything pending, anchored feedback with marks.
-- It is built from the demo's structure. The demo already proves the layout and data shapes
-  (`run.json`). The stack is decided when porting (see "Open decisions").
+- A web app served by the daemon. Its requirements are design.md's "The editor" and "Live status":
+  a ComfyUI-style canvas (pan, zoom, draggable nodes) at two levels, the state graph and inside each
+  state its events as node wiring with typed connections, widgets and a preview on every node, plus
+  the live view, timeline, version chip and anchored feedback with marks.
+- Approved board demos give the look of the parts they show (state graph with dwell bars, memory,
+  timeline, version chip, marks). They never narrow the requirements above; a part no demo covers
+  is designed to the SRS on the board first. The stack is decided when porting (see "Open decisions").
 - Responsive (RWD). The demo is fixed-size; the shipped panel must reflow from 400 px to full width.
 
 ## Notifying the agent ("交給代理")
@@ -151,6 +153,20 @@ because each layer has different guarantees (checked against Claude Code's docs,
 5. **Other agents:** `AGENTS.md` tells them to call `get_handoffs` at the start of each turn. Where a
    vendor offers its own push or hook mechanism, a matching integration can be added under
    `integrations/<vendor>/` without touching the daemon.
+
+Every handoff carries complete context as structured, fetchable references, not only a screenshot,
+so the agent knows exactly what the author is looking at: frame refs with step seq, time, size and
+role (current, before, after); boxes in frame pixels (marks with label and target template, search
+region, best match); the rule path (`states.<s>.events.<e>.conditions[i]`) with the params and bar
+in force; template and exact variant file; scenario id with running, pending and pinned versions;
+mode (live, or replay with run and seq); the opened sample; recorded viewport size and density;
+local time; incident and handoff ids with earlier drafts and their rejection notes; and the panel
+selection. Each attached item is shown as a chip the author can inspect and remove.
+
+A one-click prompt exists only while the author views an error ("Agent 修正問題 ➤"): the panel
+composes the repair prompt itself (what failed, expected vs seen, frames and marks, versions, the
+ask and its limits) and sends it with no typing; additions go in the agent's chat afterwards.
+Everywhere else the intent is unknown, so the author types: the chat icon opens an empty composer.
 
 The panel never promises timing ("通常 1 分鐘內" is not shown). It shows the queue state that the
 agent's `reply_handoff` and `propose_change` move forward.
