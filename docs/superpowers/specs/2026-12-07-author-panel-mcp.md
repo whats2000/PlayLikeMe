@@ -103,8 +103,10 @@ over the authoring core:
 | `test_node(scenario, frame, where, params?)` | one condition run on a frame (after the ones it reads), params overridden for that call |
 | `cut_template(scenario, frame, box, template)` | the exact crop as the template's next file, its search region and a patch for `propose_change`; writes nothing |
 
-- Deliberately absent: `go_live`, `pin`, input to the game. The agent never drives the game and
-  never makes anything live.
+- Deliberately absent: `go_live`, `pin`, direct input to the game. The agent never makes anything
+  live and never drives the game to debug. Running a finished scenario as a tool
+  (`run_scenario`, `get_run_output`) arrives with milestone 2b, within the permissions its author
+  sets per scenario (design.md, Agent runs).
 - Images: Claude Code shows PNG tool results inline, but large outputs are capped (MCP output token
   limit). So tools return a few frames, cropped to the region that matters, with full frames available
   by id.

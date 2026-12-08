@@ -15,8 +15,20 @@ scenario can be shared, and a player who never touches any of this imports
 it and runs it. When the Runner meets a screen it does not expect, it stops
 and reports, and the agent helps fix the graph.
 
-Fits: UI- and menu-driven loops (dailies, collecting, idle and grinding loops).
-Does not fit: real-time action, 3D camera control, reflex-based combat.
+Fits: UI- and menu-driven loops (dailies, collecting, idle and grinding loops),
+and business processes in software that can only be driven through its
+screen (reading values out of a system, entering rows of data into a form).
+Does not fit: real-time action, 3D camera control, reflex-based combat; and
+software whose API or page structure can be read directly, where a tool
+that reads it is more robust (a selector node is a possible later addition).
+
+The same scenario serves two kinds of run. A person or a schedule runs it to
+do the work; an agent or another program runs it as a function, passing
+inputs and getting outputs (see Inputs, outputs and data tables, and Agent
+runs). Either way the graph decides: a run calls AI only where the author
+placed an AI node (see Conditions beyond one image), so its cost and its
+variance are confined to those nodes and everything else behaves the same
+every time.
 
 ## Who it is for
 
@@ -47,7 +59,8 @@ Consequences that run through the rest of this document:
   cannot judge them.
 - **The agent works for authors and developers, never silently for
   players.** A player's run never calls an AI service unless the player
-  turned live correction on with their own key.
+  turned live correction on with their own key. An agent may start runs of
+  a scenario only within the permissions its author set (see Agent runs).
 - **Two sets of agent instructions.** The repo's CLAUDE.md is for the agent
   developing the platform. Authors also clone the repo, but their agent works
   in a separate authoring workspace with its own instructions (see Author
@@ -245,7 +258,7 @@ backend can be added later without touching the rest:
 |---|---|
 | Discover / attach / detach | List candidate targets (tabs, windows), bind one, release it |
 | Capture | Return a frame plus the viewport geometry it was taken at |
-| Input | Move, click, drag, wheel, key; gestures are atomic and always release what they press |
+| Input | Move, click, drag, wheel, key, type text; gestures are atomic and always release what they press |
 | Geometry | Map between frame pixels and input coordinates, including DPI |
 | Health | Report whether the target is alive, visible and rendering |
 | Capabilities | `background_input`, `needs_focus`, `survives_minimise`, `parallel_safe` |
@@ -530,6 +543,9 @@ Frames contain account names, chat and IDs.
 - The verification set holds only template-sized crops, and the export
   screen shows every crop for the author to approve or drop.
 - Local paths, window titles and personal settings are stripped.
+- Input values, data tables and run outputs are user data: they stay in the
+  user's data directory and are never part of a package. Secret inputs are
+  never stored at all.
 
 ### Importing
 
@@ -594,6 +610,35 @@ and with conditions an agent can build that a person would not.
   between scenarios and packages, versioned on their own.
 - **Counters and variables**: named, created on first use. Each is marked as
   surviving a suspension or not.
+- **Inputs and outputs**: what a run is given and what it gives back (see
+  below).
+
+### Inputs, outputs and data tables
+
+A scenario can be run like a function.
+
+- **Inputs** are declared with a type (text, number, choice, secret) and an
+  optional default; a run supplies them as a form (player mode), as
+  arguments (API, MCP) or from a schedule. Conditions and actions read them
+  as `input.<name>`.
+- **A data table** is an input of rows (from a CSV or from the caller). The
+  scenario names the state where a row starts and the event that commits
+  it; the run walks the rows one at a time, reading the current one as
+  `row.<column>`.
+- **Per-row state.** Each row is pending, done, failed (with the reason) or
+  skipped, kept in the run. A row is done only once its commit is
+  re-verified on fresh frames, the same check irreversible actions get
+  (`settle_ms`). A stopped run started again with the same table skips the
+  done rows, so no row is entered twice.
+- **Type text** is an action: a constant, an input or a row field, typed key
+  by key with humanised timing; clearing a field first is a parameter.
+- **Secret inputs** (passwords, tokens) are never written to logs, run
+  records, incidents or handoffs; the author marks the screen regions where
+  they appear, and those regions are blanked in every kept frame.
+- **Outputs** are declared as names bound to memory (`counter.x`,
+  `collection.y`, `flag.z`) or to values read in a state, and per row for a
+  data table. A run ends with a result: the outputs, each row's state, and
+  the stop reason, served as JSON or CSV by the API and the MCP.
 
 ### Conditions beyond one image
 
@@ -610,6 +655,7 @@ scenario feel smart need more, and these are what the agent composes:
 | Compare | Values against constants, counters, or each other |
 | Remember | Keep a value across frames or states, with a freshness limit |
 | Preprocess | Crop, grayscale, colour mask, threshold, scale, blur or invert the frame before a detector; the detector's templates go through the same steps |
+| Ask AI | Send a crop, read values or inputs to a model the author configures, with an output schema; the answer is validated against the schema and returned as a typed value with its confidence, and an invalid, unsure or timed-out answer is unknown. Every call is logged with its input and output; a run has a call and cost budget; secrets are never sent. The graph decides what follows, as for any condition |
 
 Every primitive returns a value *and* its confidence. A decision built on a
 low-confidence read is refused, not guessed (lessons 1 and 7).
@@ -776,7 +822,25 @@ Reads the incident bundle, proposes a fix as a new draft version, verifies
 it on the recordings and past incidents, and waits for approval
 (see Alerts).
 
-### 3. Live correction (future work, not in the first milestones)
+### 3. Agent runs (using a finished scenario, through MCP)
+
+An agent may run a scenario as a tool: `run_scenario(scenario, inputs,
+mode)` starts it, `get_run_output(run)` returns its result. This is for
+using a finished scenario, for example to read values out of a system or to
+enter a table of rows; debugging still works only from bundles and replays.
+
+- **The author sets the permissions per scenario**: which modes an agent may
+  start (replay, observe, safe, live) and whether irreversible actions are
+  allowed. The default is replay and observe only.
+- **Every agent-started run is visible** in the panel as started by the
+  agent, with its inputs (secrets hidden), and the author can hold or stop
+  it like any run. The user-first rule applies unchanged.
+- **The graph decides, not the agent.** The agent chooses what to run and
+  with which inputs; once started, the run is the same deterministic graph
+  a person would start, and stops with a readable reason when it cannot go
+  on.
+
+### 4. Live correction (future work, not in the first milestones)
 
 When the Runner meets an Unknown state or a timeout, it can call an AI API
 instead of only pausing:
