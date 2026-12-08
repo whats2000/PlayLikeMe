@@ -36,6 +36,12 @@ status bar, explanations and shortcuts only in hover tooltips.
   one step away, not shown at rest.
 - Before showing a screen, audit every inline word: keep it with a reason,
   turn it into an icon, move it to hover, or drop it.
+- After designing any screen, list what a user will expect it to do, from
+  the reference app (ComfyUI for the canvas, VS Code for the chrome) and
+  from how its parts look: what can be dragged, resized, zoomed, reordered,
+  what follows what (a pointer tied to the item it belongs to), what
+  animates on open, close and change, and what each key does. Build every
+  expectation or record why not. A screen that only looks right is not done.
 
 ## Stay backward compatible
 
