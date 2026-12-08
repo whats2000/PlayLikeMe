@@ -109,6 +109,27 @@ This design starts from the SRS and from the reference apps' behaviour.
 - **Health strip** is always visible (R14); on disconnect the whole panel
   greys out and the strip shows the last update time (R15).
 
+### Review corrections (the five questions in CLAUDE.md)
+
+- Title bar at 750 px and below: the status is an icon and two or three
+  words; the full reason is in its tooltip. Nothing wraps.
+- Level 1 draws one wire per pair of states, with a count; its tooltip
+  lists the events. No bundles of parallel wires.
+- The most frequent task is "why did this step decide that": scrubbing the
+  timeline to a step makes the inspector show that step's deciding rule and
+  its evidence boxes, with no further click.
+- Level 2 is entered by double-click, the ⤵ on a state node, or Enter on a
+  focused node.
+- At level 2 only the nodes evaluated at the current step show a large
+  preview; the others show one line (score or verdict) and expand on click.
+- The health strip at rest is a dot and the last-frame age; versions are in
+  its tooltip; the whole strip shows only on a mismatch or a disconnect.
+- The event log is folded by default; a count beside the timeline lights
+  on warnings and errors.
+- Minimap and Reset layout sit under ⋯ in the canvas controls.
+- The `Any time` group folds to its title when none of its events fired at
+  the current step and unfolds when one does.
+
 There is no pointer from the inspector to a node. The inspector's header
 names the selection and the selected node carries the selection ring, the
 way a properties panel works in both reference apps.
