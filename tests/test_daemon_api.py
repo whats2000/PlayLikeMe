@@ -325,3 +325,59 @@ def test_path_escape_refused(api):
                  "/api/incidents/..%2Fx"):
         r = api.get(path)
         assert r.status_code == 404 and set(r.json()) == {"error"}, path
+
+
+# -- debug Chrome tabs ---------------------------------------------------------
+
+def _targets(monkeypatch, result):
+    """Fake the debug Chrome's tab listing; record the port it was asked about."""
+    from playlikeme.backends.cdp import chrome
+    asked = []
+
+    def listing(port):
+        asked.append(port)
+        if isinstance(result, Exception):
+            raise result
+        return result
+    monkeypatch.setattr(chrome, "list_targets", listing)
+    return asked
+
+
+def test_targets_lists_page_tabs_on_the_daemons_chrome_port(tmp_path, monkeypatch):
+    asked = _targets(monkeypatch, [
+        {"id": "A1", "type": "page", "title": "Example Game", "url": "https://example.test/play",
+         "webSocketDebuggerUrl": "ws://127.0.0.1:9444/devtools/page/A1"},
+        {"id": "W1", "type": "service_worker", "title": "sw", "url": "https://example.test/sw.js"},
+        {"id": "B2", "type": "page", "title": "New Tab", "url": "chrome://newtab/"},
+    ])
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    client = TestClient(create_app(auth, TOKEN, PORT, chrome_port=9444), base_url=BASE)
+    r = client.get("/api/targets", headers=AUTH)
+    assert r.status_code == 200, r.text
+    assert r.json() == [{"id": "A1", "title": "Example Game", "url": "https://example.test/play"},
+                        {"id": "B2", "title": "New Tab", "url": "chrome://newtab/"}]
+    assert asked == [9444]
+
+
+def test_targets_default_to_the_cli_chrome_port(api, monkeypatch):
+    from playlikeme.backends.cdp import chrome
+    asked = _targets(monkeypatch, [])
+    assert api.get("/api/targets").json() == []
+    assert asked == [chrome.DEFAULT_PORT]
+
+
+def test_targets_without_a_debug_chrome_is_a_sentence(api, monkeypatch):
+    from playlikeme.backends.cdp.transport import CdpError
+    _targets(monkeypatch, CdpError("no Chrome on debug port 9333; start one with: playlikeme chrome "
+                                   "(connection refused)"))
+    r = api.get("/api/targets")
+    assert r.status_code == 503
+    assert r.json() == {"error": "no Chrome on debug port 9333; start one with: playlikeme chrome "
+                                 "(connection refused)"}
+
+
+def test_targets_need_the_token(api, monkeypatch):
+    asked = _targets(monkeypatch, [])
+    r = api.client.get("/api/targets")
+    assert r.status_code in (401, 403)
+    assert asked == []

@@ -335,7 +335,9 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
         auth = Authoring(workspace, SystemClock())
         bus = Bus()
         host = RunnerHost(auth, bus, SystemClock, backend_factory)
-        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir)  # fresh per start: its lifespan runs once
+        # fresh per start: its lifespan runs once
+        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir,
+                         chrome_port=chrome_port)
         server = _server_class()(
             uvicorn.Config(app, log_level="warning", log_config=None,
                            timeout_graceful_shutdown=GRACE_S), host.shutdown)
