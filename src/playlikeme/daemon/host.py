@@ -75,8 +75,11 @@ def _activity(backend):
 
 class RunnerHost:
     def __init__(self, auth: Authoring, bus: Bus, clock_factory: Callable[[], object],
-                 backend_factory: Callable[[str], object]):
+                 backend_factory: Callable[[str], object], janitor=None):
         self.auth = auth
+        self.janitor = janitor   # frame cleanup runs on its thread when given, else on the caller's
+        if janitor is not None:
+            auth.ws.janitor = janitor
         self.bus = bus
         self.clock_factory = clock_factory
         self.backend_factory = backend_factory
@@ -87,14 +90,27 @@ class RunnerHost:
         self._finish_old()   # runs of earlier sessions: nothing of this one is running yet
 
     def _finish_old(self, scenario: str | None = None, leaving: int = 0) -> None:
-        """End-of-run frame cleanup for runs not in progress here."""
-        with self._lock:
-            live = {h.run for h in self._runs.values() if h.runner is not None}
-        try:
-            self.auth.ws.prune_runs(scenario, skip=live, leaving=leaving)
-            self.auth.ws.finish_runs(scenario, skip=live)
-        except Exception:
-            log.exception("could not clean the frames of earlier runs")
+        """End-of-run frame cleanup for runs not in progress here. With a janitor it is
+        queued and this returns at once: only the runs that exist now are cleaned, and
+        those in progress when the job runs are skipped, so a run that starts meanwhile
+        is never touched."""
+        known = set(self.auth.ws.runs(scenario))
+
+        def job() -> None:
+            with self._lock:
+                live = {h.run for h in self._runs.values() if h.runner is not None}
+            began = set(self.auth.ws.runs(scenario)) - known   # runs that started since: room was made for them
+            skip = live | began
+            try:
+                self.auth.ws.prune_runs(scenario, skip=skip, leaving=max(0, leaving - len(began)))
+                self.auth.ws.finish_runs(scenario, skip=skip)
+            except Exception:
+                log.exception("could not clean the frames of earlier runs")
+
+        if self.janitor is None:
+            job()
+        else:
+            self.janitor.submit(job)
 
     # -- starting -----------------------------------------------------------
 
@@ -353,3 +369,5 @@ class RunnerHost:
                 with self._lock:
                     h.abandoned = True
                 self._set(h, "error", "did not stop in time")
+        if self.janitor is not None:   # finish what is queued, give up on the rest: the next start redoes it
+            self.janitor.close(3.0)

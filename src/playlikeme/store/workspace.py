@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore
+from playlikeme.engine.ranges import build_ranges
 from playlikeme.engine.runlog import RunLog
 from playlikeme.store.handoffs import HandoffQueue
 from playlikeme.imageio import read_image
@@ -32,8 +33,9 @@ class Run:
 
 
 class Workspace:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, janitor=None):
         self.root = Path(root)
+        self.janitor = janitor   # a store.janitor.Janitor: frame cleanup then runs off the caller's thread
 
     @property
     def scenarios_dir(self) -> Path:
@@ -108,7 +110,7 @@ class Workspace:
         d = self.runs_dir / rid
         d.mkdir(parents=True)
         return Run(rid, d, RunLog(d / "log.jsonl"),
-                   FrameStore(d / "frames", max_bytes, keep_recent))
+                   FrameStore(d / "frames", max_bytes, keep_recent, self.janitor))
 
     def finish_runs(self, scenario: str | None = None, skip=()) -> None:
         """End-of-run cleanup for every run of `scenario` (all runs when None) except
@@ -125,8 +127,10 @@ class Workspace:
         d = self.runs_dir / rid
         if not (d / "frames").is_dir():
             return
-        store = FrameStore(d / "frames")
+        store = FrameStore(d / "frames")   # runs on whatever thread the caller chose (the host: the janitor)
         lines = list(RunLog.read(d / "log.jsonl")) if (d / "log.jsonl").is_file() else []
+        on_disk = {p.stem for p in (d / "frames").glob("*.png")}
+        store.ranges = build_ranges(lines, on_disk)   # the index is rebuilt from the log and the files
         if store.has_record and (store.version >= RULE_VERSION or not lines):
             store.finalize()
             return

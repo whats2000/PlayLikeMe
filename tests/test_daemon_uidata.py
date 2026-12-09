@@ -326,16 +326,6 @@ def _run_with(auth: Authoring, rid: str, steps: list[tuple[str | None, str | Non
                 write_image(d / "frames" / f"{fid}.png", render("menu"))
 
 
-def test_ui_run_says_per_step_whether_its_frame_is_still_kept(api):
-    _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("list", "aaaaaaaaaaaaaaa2", False),
-                                     ("list", None, False), ("result", "aaaaaaaaaaaaaaa3", True)])
-    steps = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"]
-    # A ref whose file was pruned is not kept, so the panel never asks /frames for it.
-    assert [s["frame_kept"] for s in steps] == [True, False, False, True]
-    assert api.get(f"/frames/{steps[0]['frame']}").status_code == 200
-    assert api.get(f"/frames/{steps[1]['frame']}").status_code == 404
-
-
 def test_state_frames_name_each_states_latest_kept_frame(api):
     _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("list", "aaaaaaaaaaaaaaa2", True),
                                      ("result", "aaaaaaaaaaaaaaa3", True)])
@@ -396,3 +386,49 @@ def test_a_changed_ui_folder_is_announced_once_it_settles(tmp_path):
             if item is not None:
                 seen.append(item)
         assert [i for i in seen if i.get("type") == "ui_changed"] == [{"type": "ui_changed"}]
+
+
+def _ranges_file(auth, rid):
+    return auth.ws.runs_dir / rid / "frames" / "ranges.json"
+
+
+def test_ui_run_serves_the_ranges_of_steps_that_still_show_a_frame(api):
+    # step 2 has no frame of its own and follows a deleted one; step 3 shows its own kept frame
+    _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("list", "aaaaaaaaaaaaaaa2", False),
+                                     ("list", None, False), ("result", "aaaaaaaaaaaaaaa3", True),
+                                     ("result", None, False)])
+    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
+    assert run["frame_ranges"] == [[0, 0, True], [1, 2, False], [3, 4, True]]
+    assert "frame_kept" not in run["steps"][0]
+    assert api.get(f"/frames/{run['steps'][0]['frame']}").status_code == 200
+    assert api.get(f"/frames/{run['steps'][1]['frame']}").status_code == 404
+    assert _ranges_file(api.auth, "toy-0001").is_file()        # rebuilt from the log and written for next time
+
+
+def test_steps_before_the_first_frame_are_cleared(api):
+    _run_with(api.auth, "toy-0001", [(None, None, False), ("menu", None, False), ("menu", "aaaaaaaaaaaaaaa1", True)])
+    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
+    assert run["frame_ranges"] == [[0, 1, False], [2, 2, True]]
+
+
+def test_a_stored_index_is_used_and_a_live_runs_new_steps_extend_it(api):
+    _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("menu", None, False),
+                                     ("list", "aaaaaaaaaaaaaaa2", True), ("list", None, False)])
+    f = _ranges_file(api.auth, "toy-0001")
+    f.write_text(json.dumps({"n": 2, "ranges": [[0, 1, True]]}), encoding="utf-8")   # written two steps ago
+    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
+    assert run["frame_ranges"] == [[0, 3, True]]
+    f.write_text(json.dumps({"n": 2, "ranges": [[0, 1, False]]}), encoding="utf-8")   # what it says, it says
+    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
+    assert run["frame_ranges"] == [[0, 1, False], [2, 3, True]]
+
+
+def test_a_long_run_is_served_without_a_stat_per_step(api, monkeypatch):
+    lines = [(None, "%016x" % i if i % 61 == 0 else None, False) for i in range(21387)]
+    _run_with(api.auth, "toy-0001", lines)
+    calls = []
+    real = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: (calls.append(self), real(self))[1])
+    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
+    assert run["frame_ranges"] == [[0, 21386, False]]
+    assert len([c for c in calls if "runs" in c.parts]) < 5

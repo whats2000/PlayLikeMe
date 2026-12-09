@@ -375,8 +375,10 @@ class Runner:
                                error=f"{type(e).__name__}: {e}")
         self._step_fid = frame_id
         try:
-            self.run_log.append(report, self.clock.now_ms(), frame_id,
-                               self.values.snapshot(), self.loaded.version)
+            idx = self.run_log.append(report, self.clock.now_ms(), frame_id,
+                                      self.values.snapshot(), self.loaded.version)
+            if self.frame_store is not None and isinstance(idx, int):
+                self.frame_store.step(idx, frame_id)   # which steps still show a frame
         except Exception as e:  # logging must never stop a run
             self.trace.add(self.clock.now_ms(), report.seq, self.state, "run_log_failed",
                            error=f"{type(e).__name__}: {e}")

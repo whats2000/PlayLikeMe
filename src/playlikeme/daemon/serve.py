@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from playlikeme.daemon.errors import NO_GIT
+from playlikeme.store.janitor import Janitor
 
 LOCK_NAME = "daemon.json"
 TOKEN_NAME = "token"
@@ -334,7 +335,7 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
 
         auth = Authoring(workspace, SystemClock())
         bus = Bus()
-        host = RunnerHost(auth, bus, SystemClock, backend_factory)
+        host = RunnerHost(auth, bus, SystemClock, backend_factory, janitor=Janitor())
         # fresh per start: its lifespan runs once
         app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir,
                          chrome_port=chrome_port)
