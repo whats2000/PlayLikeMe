@@ -10,7 +10,7 @@ import re
 
 from playlikeme.authoring.core import Authoring
 from playlikeme.daemon.wire import to_json
-from playlikeme.engine.frames import RANGES_FILE
+from playlikeme.engine.frames import RANGES_FILE, RANGES_VERSION
 from playlikeme.engine.ranges import build_ranges
 from playlikeme.engine.runlog import RunLog
 from playlikeme.scenario.schema import Event, NodeRef, Scenario
@@ -128,20 +128,22 @@ def _incidents(auth: Authoring, sid: str, rid: str, lines: list[dict]) -> list[d
 
 
 def _frame_ranges(auth: Authoring, rid: str, lines: list[dict]) -> list[list]:
-    """`[first step, last step, kept]` over every step: the stored index (written by the frame
-    store as it deletes), extended over steps logged since it was written, which keep the state
-    of the last range unless they carry a frame of their own. Missing, or longer than the log
-    (not this log's): rebuilt from the log and the files, and stored."""
+    """`[first step, last step, state]` over every step, state true (kept), false (cleared) or
+    null (never had a frame): the stored index (written by the frame store as it deletes),
+    extended over steps logged since it was written, which keep the state of the last range
+    unless they carry a frame of their own. Missing, written under an older rule (no `v`, when
+    steps before the first frame read cleared), or longer than the log (not this log's):
+    rebuilt from the log and the files, and stored."""
     d = auth.ws.runs_dir / rid / "frames"
     stored = None
     try:
         doc = json.loads((d / RANGES_FILE).read_text(encoding="utf-8"))
         n, rs = doc["n"], doc["ranges"]
-        if (isinstance(n, int) and 0 <= n <= len(lines) and isinstance(rs, list)
+        if (doc.get("v") == RANGES_VERSION and isinstance(n, int) and 0 <= n <= len(lines) and isinstance(rs, list)
                 and all(isinstance(r, list) and len(r) == 3 for r in rs)
                 and (n == 0 or (rs and rs[0][0] == 0 and rs[-1][1] == n - 1))):
             stored = (n, [list(r) for r in rs])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     if stored is None:
         if not d.is_dir():
@@ -149,7 +151,7 @@ def _frame_ranges(auth: Authoring, rid: str, lines: list[dict]) -> list[list]:
         out = build_ranges(lines, {p.stem for p in d.glob("*.png")}).ranges()
         try:
             tmp = d / f"{RANGES_FILE}.tmp"
-            tmp.write_text(json.dumps({"n": len(lines), "ranges": out}), encoding="utf-8")
+            tmp.write_text(json.dumps({"v": RANGES_VERSION, "n": len(lines), "ranges": out}), encoding="utf-8")
             tmp.replace(d / RANGES_FILE)
         except OSError:
             pass
@@ -157,7 +159,7 @@ def _frame_ranges(auth: Authoring, rid: str, lines: list[dict]) -> list[list]:
     n, out = stored
     for i in range(n, len(lines)):
         fid = lines[i].get("frame")
-        kept = (d / f"{fid}.png").is_file() if fid else (out[-1][2] if out else False)
+        kept = (d / f"{fid}.png").is_file() if fid else (out[-1][2] if out else None)
         if out and out[-1][2] is kept and out[-1][1] == i - 1:
             out[-1][1] = i
         else:
