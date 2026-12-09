@@ -47,8 +47,8 @@ WAIT_S = 10
 class _Recorded(RunnerHost):
     made: list = []
 
-    def __init__(self, auth, bus, clock_factory, backend_factory):
-        super().__init__(auth, bus, clock_factory, endless_backend)
+    def __init__(self, auth, bus, clock_factory, backend_factory, janitor=None):
+        super().__init__(auth, bus, clock_factory, endless_backend, janitor=janitor)
         _Recorded.made.append(self)
 
 

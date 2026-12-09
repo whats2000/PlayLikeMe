@@ -224,3 +224,64 @@ def test_a_run_finalized_under_the_old_rule_is_refinalized(tmp_path):
         json.dumps({"pinned": ids, "state_recent": {"a": ids[-10:]}}), encoding="utf-8")   # old rule: no version
     assert _kept_after(ws, run) == 10
     assert json.loads((run.dir / "frames" / "pins.json").read_text())["version"] >= 2
+
+
+def test_the_host_does_not_wait_for_old_run_cleanup(tmp_path):
+    import threading
+    from playlikeme.store.janitor import Janitor
+    root = toy_workspace(tmp_path)
+    auth = Authoring(root, FakeClock())
+    gate = threading.Event()
+    calls = []
+    auth.ws.prune_runs = lambda *a, **k: (calls.append("prune"), gate.wait(10))
+    auth.ws.finish_runs = lambda *a, **k: calls.append("finish")
+    jan = Janitor()
+    host = RunnerHost(auth, Bus(), FakeClock, lambda t: None, janitor=jan)   # returns while pruning is stuck
+    host._finish_old("toy", leaving=1)                                        # so does a new run's cleanup
+    assert not gate.is_set() and "finish" not in calls
+    gate.set()
+    assert jan.drain(10)
+    assert calls.count("prune") == 2 and calls.count("finish") == 2
+    host.shutdown()
+
+
+def test_cleanup_asked_for_earlier_leaves_a_run_that_began_since_alone(tmp_path):
+    import threading
+    from playlikeme.store.janitor import Janitor
+    root = toy_workspace(tmp_path)
+    auth = Authoring(root, FakeClock())
+    old = _legacy_run(auth.ws, "toy-0001", ["a"] * 30)
+    jan = Janitor()
+    gate = threading.Event()
+    jan.submit(gate.wait)                         # the worker is busy: the cleanup waits its turn
+    host = RunnerHost(auth, Bus(), FakeClock, lambda t: None, janitor=jan)
+    host._finish_old("toy", leaving=1)
+    new = _legacy_run(auth.ws, "toy-0002", ["a"] * 30)    # a run starts meanwhile (and is not hosted yet)
+    gate.set()
+    assert jan.drain(10)
+    assert _png_count(auth.ws, "toy-0001") == 10          # the old run was cleaned
+    assert _png_count(auth.ws, "toy-0002") == 30          # the new one was not
+    host.shutdown()
+
+
+def test_a_run_ends_without_waiting_for_its_frames_to_be_deleted(tmp_path):
+    import threading
+    from playlikeme.store.janitor import Janitor
+    jan = Janitor()
+    root = toy_workspace(tmp_path)
+    auth = Authoring(root, FakeClock())
+    host = RunnerHost(auth, Bus(), FakeClock, lambda t: None, janitor=jan)
+    run = auth.ws.new_run("toy", keep_recent=0)
+    assert run.frames.janitor is jan
+    ids = []
+    for i in range(20):
+        ids.append(run.frames.put(_frame(i)))
+        run.frames.step(i, ids[-1])
+    gate = threading.Event()
+    jan.submit(gate.wait)
+    run.frames.finalize()                                  # returns while the deletion is still queued
+    assert _png_count(auth.ws, run.id) == 20
+    gate.set()
+    assert jan.drain(10)
+    assert _png_count(auth.ws, run.id) == 0
+    host.shutdown()

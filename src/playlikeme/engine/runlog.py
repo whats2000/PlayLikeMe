@@ -15,17 +15,22 @@ class RunLog:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         glue = False
+        self.count = 0   # lines in the file: the number of the next one
         if self.path.is_file() and self.path.stat().st_size:
             with self.path.open("rb") as f:
                 f.seek(-1, 2)
                 glue = f.read(1) != b"\n"
+        if self.path.is_file():
+            with self.path.open("rb") as f:
+                self.count = sum(1 for raw in f if raw.strip())
         self._f = self.path.open("a", encoding="utf-8")
         if glue:  # a crash left a partial line: keep it apart from the next record
             self._f.write("\n")
             self._f.flush()
 
     def append(self, report, t_ms: int, frame_id: str | None, values: dict | None = None,
-               version: str | None = None) -> None:
+               version: str | None = None) -> int:
+        """Write the step's line; returns its number in the log (0 for the first)."""
         pause = None
         if report.pause is not None:
             try:
@@ -50,6 +55,8 @@ class RunLog:
         }
         self._f.write(json.dumps(line, ensure_ascii=False) + "\n")
         self._f.flush()
+        self.count += 1
+        return self.count - 1
 
     def close(self) -> None:
         self._f.close()

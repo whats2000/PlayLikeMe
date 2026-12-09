@@ -150,6 +150,7 @@ to one and not the other fails the build.
 | `run.duration_ms` | int | `end_ms - start_ms`, 0 without steps |
 | `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise `stopped` when the last step is `stopped`, else null (the run is not running in this daemon) |
 | `run.reason` | string or null | why the run stopped, paused or failed, while hosted; for an unhosted run the stop reason its log recorded (null for logs written before it was recorded); `not running in this daemon` when `status` is null |
+| `run.frame_ranges[]` | list of [int, int, bool] | `[first step, last step, kept]` ranges, in order, covering every step of `run.steps` (positions in that list, inclusive). A step shows its own frame, else the nearest earlier step's; `kept` is true while that frame's file exists. Steps before the first frame show none, so they are `false`. The frame store records it as it deletes frames (`frames/ranges.json` beside the frames, written before a file is deleted, so it errs towards cleared); a missing or stale one is rebuilt from the log and the files. The panel finds a step's range by binary search and never asks `/frames` for a step in a `false` range |
 | `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs one line when its wait begins (a run from an older daemon may repeat that line while it waits); the next line ends the wait |
 | `run.steps[].seq` | int | the step number |
 | `run.steps[].t_ms` | int | engine time of the step, see [Times](#times) |
@@ -161,7 +162,6 @@ to one and not the other fails the build.
 | `run.steps[].pause.kind` | string | the incident kind, e.g. `unknown_state` |
 | `run.steps[].pause.reason` | string | one sentence |
 | `run.steps[].frame` | string or null | frame ref `run/<run>/<frame id>` for `/frames`; only steps that fired, refused, paused or changed state keep a frame, the rest are null |
-| `run.steps[].frame_kept` | bool | the step's frame file still exists; false when the step has no frame or its file was pruned, so the panel never asks `/frames` for a frame that is gone |
 | `run.steps[].swapped` | bool | a new scenario version took over at the start of this step |
 | `run.steps[].version` | int or null | the scenario version the step ran; null when it is not a known version |
 | `run.steps[].rules[]` | list or null | the engine's decision record: every event it considered on this step. Served only on eventful steps (the first step, and steps that fired, refused, paused, changed state or swapped); null on the others, whose record `GET /api/runs/{run}/steps/{seq}` serves on demand |
@@ -302,8 +302,8 @@ treats each as a deviation from the demo, not as data to fake.
 - `versions.history[]`: a version's diff lines (what changed, line by line)
   and before/after pictures are not served; only its `reason`.
 - `run.steps[].frame`: kept only on steps that fired, refused, paused or
-  changed state, and pruned with the run's frame store; `frame_kept` says
-  whether the file is still there.
+  changed state, and pruned with the run's frame store; `run.frame_ranges` says
+  which steps still show a frame (their own or the nearest earlier one).
 - `run.incidents[]`: a bundle records the id of the run that wrote it, and is
   listed for that run only. A bundle written before runs were recorded has no
   id; it is matched on its step, kind and pause time (its log line within 10 s
