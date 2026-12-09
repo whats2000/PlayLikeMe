@@ -124,6 +124,13 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
         return out
 
     @tool
+    async def get_draft_changes(scenario: str, draft: str):
+        """What a draft (draft/<n>) changes against the live version, in reading order: the same
+        list the author sees when reviewing it, with the lines before and after, and the kept
+        frames that decide differently once it has been verified."""
+        return await call(tools.get_draft_changes, scenario, draft)
+
+    @tool
     async def identify_frame(scenario: str, frame: str):
         """Score a frame (a ref from get_step, get_incident or get_frame) against every state's
         identify conditions, exactly as a run does: which states hold, each score against its bar."""

@@ -78,6 +78,38 @@ def _mentions(h, note: str, pins: list[dict], imgs: dict) -> tuple[str, list[str
     return said, [_mention(h, p, imgs) for n, p in by_n.items() if n not in used]
 
 
+def _review_lines(r) -> list[str]:
+    """What the author is reviewing: a draft against live, where in it, what changed. [] when
+    the context holds no (usable) review."""
+    if not isinstance(r, dict) or not isinstance(r.get("draft"), int) or isinstance(r.get("draft"), bool):
+        return []
+    out = ["", f"## Reviewing draft {r['draft']} (against live v{r.get('live_version', '?')})"]
+    if r.get("title"):
+        out.append(f"title: {r['title']}")
+    if r.get("why"):
+        out.append(f"why: {r['why']}")
+    v = r.get("verify") if isinstance(r.get("verify"), dict) else None
+    out.append(f"verification: {v.get('checked', 0)} kept frames checked, {v.get('changed', 0)} decisions differ"
+               if v else "verification: not run yet")
+    p = r.get("progress") if isinstance(r.get("progress"), dict) else {}
+    if p.get("of"):
+        at = f"change {p['at']} of {p['of']}" if p.get("at") else f"{p['of']} changes"
+        out.append(f"progress: {at} · {p.get('seen', 0)} of {p['of']} seen")
+    c = r.get("change") if isinstance(r.get("change"), dict) else None
+    if c:
+        out.append(f"current change {c.get('n', '?')}: {c.get('place', '')} · {c.get('label', '')}: "
+                   f"{c.get('before')} -> {c.get('after')}")
+        if c.get("path"):
+            out.append(f"path: {c['path']}")
+        for row in c.get("raw") or []:
+            if isinstance(row, list) and len(row) == 2:
+                out.append(f"   {row[0]}{row[1]}")
+    else:
+        out.append("No change is selected; all changes:")
+        out += [str(x) for x in r.get("all") or [] if isinstance(x, str)] if isinstance(r.get("all"), list) else []
+    return out
+
+
 def _lines(auth, run: str) -> list[dict]:
     f = auth.ws.runs_dir / run / "log.jsonl"
     return list(RunLog.read(f)) if f.is_file() else []
@@ -163,6 +195,8 @@ def render(auth, h) -> str:
         live = auth.live_state(sid)
         pending = sum(1 for p in auth.pending() if p.scenario == sid)
         out[-1] += f" · scenario {sid} v{live.live}" + (f" · {pending} pending draft(s)" if pending else "")
+
+    out += _review_lines(ctx.get("review"))
 
     current = None
     at = next((i for i, ln in enumerate(lines) if ln.get("seq") == seq), None)

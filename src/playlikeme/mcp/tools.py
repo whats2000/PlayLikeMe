@@ -397,6 +397,31 @@ def verify(auth: Authoring, scenario: str, draft: str) -> list[dict]:
 
 
 @_errors
+def get_draft_changes(auth: Authoring, scenario: str, draft: str) -> list[dict]:
+    """The list the author sees when reviewing a draft: what it changes against the live version."""
+    doc = auth.draft_changes(scenario, draft, "en")
+    out = [f"{doc['ref']} against live v{doc['against']['version']}"
+           + (" (made from an older version: going live also undoes what changed since)" if doc["stale"] else ""),
+           f"title: {doc['title']}"]
+    if doc["why"]:
+        out.append(f"why: {doc['why']}")
+    v = doc["verify"]
+    out.append(f"verification: {v['checked']} kept frames checked, {v['changed']} decisions differ" if v
+               else "verification: not verified yet (verify runs it)")
+    out.append(f"{len(doc['changes'])} changes in: {', '.join(doc['places']) or 'nothing'}")
+    for c in doc["changes"]:
+        out.append(f"{c['n']}. {c['summary']['text']}  [{c['path']}]")
+        for kind, text in c["raw"]["lines"]:
+            out.append(f"     {kind}{text}")
+        if c["hits"]:
+            out.append("     decides differently on " + ", ".join(h["frame"] for h in c["hits"]))
+    if doc["unattributed"]:
+        out.append("frames that decide differently with no change to explain them: "
+                   + ", ".join(h["frame"] for h in doc["unattributed"]))
+    return [_text("\n".join(out))]
+
+
+@_errors
 def reply_handoff(auth: Authoring, id: int | str, text: str) -> list[dict]:
     auth.reply_handoff(_whole(id, "id"), text)
     return [_text("ok")]

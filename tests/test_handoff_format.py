@@ -185,3 +185,44 @@ def test_a_point_on_a_frame_says_where(auth):
     auth.handoff(None, "see [[mark 1]]", [], ctx, None, "toy")
     text = tools.get_handoffs(auth)[0]["text"]
     assert f"@image1 (point on frame run/{RID}/{FID} at [12, 34])" in text
+
+
+def _review(**over):
+    r = {"draft": 2, "ref": "draft/2", "live_version": 3, "title": "Tune the go button", "why": "it misses at night",
+         "verify": {"checked": 40, "changed": 2}, "progress": {"at": 2, "of": 3, "seen": 2},
+         "change": {"n": 2, "place": "state \"list\" · event \"pick\"", "label": "Match bar", "before": "0.9",
+                    "after": "0.85", "path": "states.list.events.pick.conditions[2]",
+                    "raw": [[" ", "params:"], ["-", "  threshold: 0.9"], ["+", "  threshold: 0.85"]]},
+         "all": ["1. scenario setting wait 8 -> 60", "2. Match bar 0.9 -> 0.85", "3. new event again"]}
+    return r | over
+
+
+def _handed(auth, review):
+    ctx = _context() | ({"review": review} if review is not None else {})
+    auth.handoff(None, "look", [], ctx, None, "toy")
+    return tools.get_handoffs(auth)[0]["text"]
+
+
+def test_render_names_the_draft_under_review(auth):
+    text = _handed(auth, _review())
+    assert "## Reviewing draft 2 (against live v3)" in text
+    assert text.index("## Where the author was") < text.index("## Reviewing draft 2") < text.index("## The step")
+    for part in ("Tune the go button", "it misses at night", "40 kept frames", "2 decisions differ", "change 2 of 3",
+                 "2 of 3 seen", "states.list.events.pick.conditions[2]", "0.9 -> 0.85", "-  threshold: 0.9",
+                 "+  threshold: 0.85"):
+        assert part in text, part
+
+
+def test_render_without_review_context_is_unchanged(auth):
+    assert "Reviewing" not in _handed(auth, None)
+
+
+def test_render_lists_all_changes_when_none_is_current(auth):
+    text = _handed(auth, _review(change=None, progress={"at": None, "of": 3, "seen": 0}))
+    assert "No change is selected" in text and "1. scenario setting wait 8 -> 60" in text and "3. new event again" in text
+    assert "states.list.events.pick" not in text
+
+
+def test_review_context_is_optional_and_malformed_is_ignored(auth):
+    for bad in ("nope", {"draft": "x"}, {"draft": 2, "change": 5, "all": "x", "verify": []}):
+        assert "## Rules" in _handed(auth, bad)
