@@ -217,6 +217,17 @@ async def drafts(request):
     return to_json(await run_in_threadpool(_auth(request).drafts, await _scenario(request)))
 
 
+async def draft_changes(request):
+    """What a draft changes against the live version: docs/ui-data-contract.md, Draft changes."""
+    sid = await _scenario(request)
+    ref = await _draft(request, sid)
+    try:
+        return await run_in_threadpool(_auth(request).draft_changes, sid, ref,
+                                       request.query_params.get("lang", "en"))
+    except ValueError as e:
+        raise ApiError(400, _one_line(e)) from None
+
+
 async def step(request):
     run, seq = request.path_params["run"], request.path_params["seq"]
     found = await run_in_threadpool(_auth(request).step, run, seq)
@@ -332,6 +343,14 @@ async def reject(request):
     return {"ok": True}
 
 
+async def restore(request):
+    """Take a rejected or superseded draft back to pending (the undo of a reject or a go-live)."""
+    sid = await _scenario(request)
+    await run_in_threadpool(_auth(request).restore, sid, await _draft(request, sid))
+    await _publish_pending(request)
+    return {"ok": True}
+
+
 async def pin(request):
     sid, body = await _scenario(request), await _body(request)
     await run_in_threadpool(_auth(request).pin, sid, _field(body, "version", int))
@@ -428,7 +447,9 @@ def routes() -> list[Route]:
         _route("/api/scenarios/{id}/drafts", drafts),
         _route("/api/scenarios/{id}/drafts", propose, post),
         _route("/api/scenarios/{id}/drafts/{n:int}/verify", verify, post),
+        _route("/api/scenarios/{id}/drafts/{n:int}/changes", draft_changes),
         _route("/api/scenarios/{id}/drafts/{n:int}/reject", reject, post),
+        _route("/api/scenarios/{id}/drafts/{n:int}/restore", restore, post),
         _route("/api/scenarios/{id}/go-live", go_live, post),
         _route("/api/scenarios/{id}/pin", pin, post),
         _route("/api/scenarios/{id}/unpin", unpin, post),

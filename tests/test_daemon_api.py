@@ -381,3 +381,58 @@ def test_targets_need_the_token(api, monkeypatch):
     r = api.client.get("/api/targets")
     assert r.status_code in (401, 403)
     assert asked == []
+
+
+def test_changes_route_shape_matches_the_contract(api):
+    ref = api.propose(0.8)
+    r = api.get("/api/scenarios/toy/drafts/1/changes?lang=zh-TW")
+    assert r.status_code == 200, r.text
+    doc = r.json()
+    assert (doc["draft"], doc["ref"], doc["stale"], doc["against"]) == (1, ref, False, {"ref": "live", "version": 1})
+    assert doc["title"] == "tune" and doc["why"] is None and doc["verify"] is None and doc["places"] == ["list"]
+    c = doc["changes"][0]
+    assert c["n"] == 1 and c["kind"] == "changed" and c["scope"] == "node" and c["hits"] is None
+    assert c["fields"][0]["label"] == "比對門檻" and "0.8" in c["summary"]["text"]
+
+
+def test_changes_route_404_for_unknown_draft_and_400_for_language(api):
+    api.propose()
+    assert api.get("/api/scenarios/toy/drafts/9/changes").status_code == 404
+    r = api.get("/api/scenarios/toy/drafts/1/changes?lang=xx")
+    assert r.status_code == 400 and "language" in r.json()["error"]
+    assert api.get("/api/scenarios/toy/drafts/1/changes").json()["changes"][0]["summary"]["text"].startswith("Image visible")
+
+
+def test_changes_route_needs_the_token(api):
+    api.propose()
+    assert api.client.get("/api/scenarios/toy/drafts/1/changes").status_code == 401
+    assert api.client.post("/api/scenarios/toy/drafts/1/restore", json={}).status_code == 401
+
+
+def test_restore_route_returns_ok_and_publishes_pending(api):
+    api.propose()
+    sub = api.bus.subscribe()
+    assert api.post("/api/scenarios/toy/drafts/1/reject", {"note": ""}).status_code == 200
+    wait_for(sub, lambda it: it["type"] == "pending" and it["count"] == 0)
+    r = api.post("/api/scenarios/toy/drafts/1/restore")
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    wait_for(sub, lambda it: it["type"] == "pending" and it["count"] == 1)
+    assert [d["state"] for d in api.get("/api/scenarios/toy/drafts").json()] == ["pending"]
+
+
+def test_restore_route_refuses_a_pending_draft_and_unknown_draft(api):
+    api.propose()
+    r = api.post("/api/scenarios/toy/drafts/1/restore")
+    assert r.status_code >= 400 and "pending" in r.json()["error"]
+    assert api.post("/api/scenarios/toy/drafts/7/restore").status_code == 404
+
+
+def test_go_live_then_rollback_then_restore_flow(api):
+    api.propose()
+    assert api.post("/api/scenarios/toy/go-live", {"ref": "draft/1"}).status_code == 200
+    assert api.post("/api/scenarios/toy/go-live", {"ref": "v1"}).status_code == 200
+    states = lambda: [d["state"] for d in api.get("/api/scenarios/toy/drafts").json()]  # noqa: E731
+    assert states() == ["superseded"]
+    assert api.post("/api/scenarios/toy/drafts/1/restore").status_code == 200
+    assert states() == ["pending"]
+    assert len(api.get("/api/scenarios/toy/versions").json()) == 3  # history only grows

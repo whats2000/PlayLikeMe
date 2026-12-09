@@ -283,6 +283,45 @@ document, served by another route, or a gap.
 | other runs to pick from | `runs[]`, then `?run=<id>` |
 | live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending` |
 
+## Draft changes
+
+`GET /api/scenarios/{id}/drafts/{n}/changes?lang=en|zh-TW|zh-CN|ja` (default `en`; another
+language is a 400) answers what draft `n` changes against the live version, for the panel
+and for agents (the MCP tool `get_draft_changes` reads the same list). A draft publishes its
+whole tree, so the list is `diff(live, draft)`, not `diff(draft's base, draft)`.
+
+| field | meaning |
+|---|---|
+| `draft`, `ref`, `author{kind,name}`, `state` | the draft |
+| `title`, `why` | the first line of the draft's `reason`; the rest of it, or null |
+| `against{ref:"live",version}` | the version compared against |
+| `base_version`, `stale` | `stale` when the draft was made from an older version than live: going live also undoes what the newer versions changed, and the list shows those reversals |
+| `places[]` | where the changes are: state ids, `global`, `unknown`, `scenario` |
+| `verify` | null if never verified, else `{checked, identified, changed, proven, why_not}` (kept frames replayed, not full coverage) |
+| `unattributed[]` | frames that decide differently and that no change explains |
+| `changes[]` | one per changed object, in reading order (states, global events, unknown-screen events, scenario settings, template files) |
+
+One change: `n`, `kind` (`changed|new|removed`), `scope` (`scenario|state|event|node|template`),
+`lane` (`state|global|unknown|null`), `state`, `event`, `node{list,index,type,as}`, `path`
+(named like `test_node`'s `where`), `place` (text), `fields[{name,label,before,after}]`
+(a node with several changed parameters is one change), `before`/`after` (set when there is
+exactly one field), `summary{key,args,text,consequence}`, `raw{path,lines[[" "|"-"|"+",text]],truncated}`,
+`files[]` (template files a node reads that also changed), `uses[]` (template scope: the nodes
+that read the file), `glyph`, and `hits` (null = never verified; `[]` = none differ; else
+`{frame, run, seq}` or `{frame, incident, seq}`).
+
+`POST /api/scenarios/{id}/drafts/{n}/restore` takes a rejected or superseded draft back to
+`pending` (the undo of a reject or of a go-live; versions are never removed, so the undo of a
+go-live is a rollback version plus this). It publishes the `pending` bus item.
+
+The panel also puts `review` in a handoff's `context` while a draft is reviewed (`draft`,
+`ref`, `live_version`, `title`, `why`, `verify{checked,changed}`, `progress{at,of,seen}`,
+`change`, `all[]`); the handoff text then has a "Reviewing draft" section.
+
+Gaps: a hit means the frame, replayed alone, decides differently; effects that need earlier
+steps (counters, cooldowns, expects) are not attributed, and only frames still kept are
+checked.
+
 ## Gaps
 
 These fields are `null` because the engine does not record the value. Plan 5
