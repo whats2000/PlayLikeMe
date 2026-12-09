@@ -29,7 +29,7 @@ from test_authoring_drafts import yaml_with
 
 TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
          "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
-         "identify_frame", "test_node", "cut_template", "get_handoff_image"}
+         "identify_frame", "test_node", "cut_template", "get_handoff_image", "get_draft_changes"}
 
 
 @pytest.fixture
@@ -237,3 +237,16 @@ def test_identify_test_and_cut_answer_as_the_run_scores(auth):
     assert "proposed draft/" in _text(tools.propose_change(auth, "toy", patch, "re-cut go"))
     with pytest.raises(ToolError, match="is no longer kept$"):
         tools.identify_frame(auth, "toy", "incident/b1/9")
+
+
+def test_get_draft_changes_reads_the_list_the_author_sees(auth):
+    ref = auth.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "Tune it\nbecause it misses", Author("agent", "bot"))
+    text = _text(tools.get_draft_changes(auth, "toy", ref))
+    assert "draft/1 against live v1" in text and "Tune it" in text and "because it misses" in text
+    assert "1. " in text and "3. " in text and "states.list.events.pick_row_0.conditions[2]" in text
+    assert "not verified" in text
+
+
+def test_get_draft_changes_refuses_a_missing_draft(auth):
+    with pytest.raises(ToolError):
+        tools.get_draft_changes(auth, "toy", "draft/9")
