@@ -408,17 +408,32 @@ def test_ui_run_serves_the_ranges_of_steps_that_still_show_a_frame(api):
 def test_steps_before_the_first_frame_are_cleared(api):
     _run_with(api.auth, "toy-0001", [(None, None, False), ("menu", None, False), ("menu", "aaaaaaaaaaaaaaa1", True)])
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
-    assert run["frame_ranges"] == [[0, 1, False], [2, 2, True]]
+    assert run["frame_ranges"] == [[0, 1, None], [2, 2, True]]    # null: the run had no frame yet, nothing was cleared
+
+
+def test_a_run_with_no_frames_at_all_has_none_throughout(api):
+    _run_with(api.auth, "toy-0001", [("menu", None, False), ("list", None, False)])
+    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
+    assert run["frame_ranges"] == [[0, 1, None]]
+
+
+def test_an_index_written_before_the_third_state_is_rebuilt(api):
+    _run_with(api.auth, "toy-0001", [(None, None, False), ("menu", "aaaaaaaaaaaaaaa1", True)])
+    f = _ranges_file(api.auth, "toy-0001")
+    f.write_text(json.dumps({"n": 2, "ranges": [[0, 0, False], [1, 1, True]]}), encoding="utf-8")   # no "v": the old rule
+    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
+    assert run["frame_ranges"] == [[0, 0, None], [1, 1, True]]
+    assert json.loads(f.read_text(encoding="utf-8"))["v"] == 2
 
 
 def test_a_stored_index_is_used_and_a_live_runs_new_steps_extend_it(api):
     _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("menu", None, False),
                                      ("list", "aaaaaaaaaaaaaaa2", True), ("list", None, False)])
     f = _ranges_file(api.auth, "toy-0001")
-    f.write_text(json.dumps({"n": 2, "ranges": [[0, 1, True]]}), encoding="utf-8")   # written two steps ago
+    f.write_text(json.dumps({"v": 2, "n": 2, "ranges": [[0, 1, True]]}), encoding="utf-8")   # written two steps ago
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
     assert run["frame_ranges"] == [[0, 3, True]]
-    f.write_text(json.dumps({"n": 2, "ranges": [[0, 1, False]]}), encoding="utf-8")   # what it says, it says
+    f.write_text(json.dumps({"v": 2, "n": 2, "ranges": [[0, 1, False]]}), encoding="utf-8")   # what it says, it says
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
     assert run["frame_ranges"] == [[0, 1, False], [2, 3, True]]
 

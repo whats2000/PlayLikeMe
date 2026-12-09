@@ -24,6 +24,7 @@ from playlikeme.imageio import read_image
 
 PINS_FILE = "pins.json"
 RANGES_FILE = "ranges.json"   # which steps still show a frame (see engine/ranges.py)
+RANGES_VERSION = 2   # 2: a range's state is true (kept), false (cleared) or null (never had a frame)
 _AROUND = 10   # frames pinned before and after an anomaly
 _PER_STATE = 10   # latest frames kept per state
 
@@ -159,7 +160,7 @@ class FrameStore:
         with self._cv:
             batch = set(self._doomed)
             sweep, self._sweep = self._sweep, None
-        doc = json.dumps({"n": self.ranges.n, "ranges": self.ranges.ranges()})
+        doc = json.dumps({"v": RANGES_VERSION, "n": self.ranges.n, "ranges": self.ranges.ranges()})
         tmp = self.dir / f"{RANGES_FILE}.tmp"
         try:
             tmp.write_text(doc, encoding="utf-8")

@@ -2,8 +2,9 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A step shows its own frame, else the nearest earlier step's; steps before the first
-frame show none. The retention code records which step ranges still have that frame,
+"""A step shows its own frame, else the nearest earlier step's. A range is kept (True),
+cleared (False: its frame existed and was deleted) or never had a frame (None: steps
+before the run's first saved frame, or a run with no frames at all). The retention code records which step ranges still have that frame,
 so the panel never derives it over tens of thousands of steps. The index is written
 before any file it names is deleted (it errs towards 'cleared')."""
 import json
@@ -31,13 +32,27 @@ def test_a_frameless_step_inherits_the_nearest_earlier_frame_and_the_first_ones_
     r = FrameRanges()
     for i, f in enumerate([None, None, "a", None, None, "b", None, "c"]):
         r.add(i, f)
-    assert r.ranges() == [[0, 1, False], [2, 7, True]]    # adjacent kept ranges merge
+    assert r.ranges() == [[0, 1, None], [2, 7, True]]    # adjacent kept ranges merge
     r.gone("a")
-    assert r.ranges() == [[0, 4, False], [5, 7, True]]
+    assert r.ranges() == [[0, 1, None], [2, 4, False], [5, 7, True]]
     r.gone("c")
     r.gone("b")
-    assert r.ranges() == [[0, 7, False]]
+    assert r.ranges() == [[0, 1, None], [2, 7, False]]    # cleared never turns into never-had
     assert r.n == 8
+
+
+def test_a_run_that_never_kept_a_frame_is_never_had_throughout():
+    r = FrameRanges()
+    for i in range(4):
+        r.add(i, None)
+    assert r.ranges() == [[0, 3, None]]
+    assert FrameRanges().ranges() == []
+    assert build_ranges([{"frame": None}] * 3, ()).ranges() == [[0, 2, None]]
+
+
+def test_a_frame_that_is_already_gone_when_the_index_is_built_reads_cleared_not_never_had():
+    lines = [{"frame": None}, {"frame": "a"}, {"frame": None}]
+    assert build_ranges(lines, ()).ranges() == [[0, 0, None], [1, 2, False]]
 
 
 def test_a_frame_shared_by_two_steps_clears_both():
@@ -76,7 +91,7 @@ def test_twenty_thousand_steps_with_few_frames_make_few_ranges():
 
 def test_build_from_a_log_and_the_files_that_exist():
     lines = [{"frame": None}, {"frame": "a"}, {"frame": None}, {"frame": "b"}, {"frame": None}]
-    assert build_ranges(lines, {"b"}).ranges() == [[0, 2, False], [3, 4, True]]
+    assert build_ranges(lines, {"b"}).ranges() == [[0, 0, None], [1, 2, False], [3, 4, True]]
     assert build_ranges([], set()).ranges() == []
 
 
