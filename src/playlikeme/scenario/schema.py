@@ -64,12 +64,18 @@ class Samples(_Strict):
     per_node_ms: int = Field(1000, ge=0)   # at most one sample per node this often
 
 
+class FrameKeep(_Strict):
+    around_blocking: int = Field(10, ge=0)   # frames kept before and after a step that held up the run
+    around_warning: int = Field(0, ge=0)     # before and after a warning that did not (0: only that step's frame)
+
+
 class Settings(_Strict):
     humanize: Humanize = Humanize()
     resume_after_idle_ms: int = Field(60000, ge=0)   # the user's own setting
     max_recovery_attempts: int = Field(3, ge=0)      # on_unknown events per unknown spell
     samples: Samples = Samples()
     incidents_keep: int = Field(30, ge=1)
+    frames: FrameKeep = FrameKeep()
 
 
 class Event(_Strict):

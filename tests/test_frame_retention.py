@@ -120,3 +120,42 @@ def test_the_record_carries_a_rule_version(tmp_path):
     assert FrameStore(tmp_path).version == RULE_VERSION
     (tmp_path / "pins.json").write_text('{"pinned": [], "state_recent": {}}', encoding="utf-8")
     assert FrameStore(tmp_path).version < RULE_VERSION
+
+
+def test_a_warning_with_around_zero_pins_only_its_own_frame(tmp_path):
+    store = FrameStore(tmp_path, keep_recent=50)
+    ids = [store.put(_frame(i)) for i in range(25)]
+    store.keep_recent = 3
+    store.flag(ids[-1], around=0)
+    ids += [store.put(_frame(i)) for i in range(25, 50)]
+    assert _kept(store) == {ids[24]} | set(ids[-3:])
+
+
+def test_around_sets_the_count_before_and_after(tmp_path):
+    store = FrameStore(tmp_path, keep_recent=50)
+    ids = [store.put(_frame(i)) for i in range(25)]
+    store.keep_recent = 3
+    store.flag(ids[-1], around=3)
+    ids += [store.put(_frame(i)) for i in range(25, 50)]
+    assert _kept(store) == set(ids[21:28]) | set(ids[-3:])
+
+
+def test_a_later_flag_cannot_shorten_pending_after_pins(tmp_path):
+    store = FrameStore(tmp_path, keep_recent=50)
+    ids = [store.put(_frame(i)) for i in range(25)]
+    store.keep_recent = 3
+    store.flag(ids[-1])                        # ten after, still pending
+    ids.append(store.put(_frame(25)))
+    store.flag(ids[-1], around=0)              # a warning meanwhile: keeps the longer wait
+    ids += [store.put(_frame(i)) for i in range(26, 50)]
+    assert set(ids[25:35]) <= _kept(store) and ids[35] not in _kept(store)
+
+
+def test_a_longer_later_flag_extends_pending_after_pins(tmp_path):
+    store = FrameStore(tmp_path, keep_recent=50)
+    ids = [store.put(_frame(i)) for i in range(25)]
+    store.keep_recent = 3
+    store.flag(ids[-1], around=1)
+    store.flag(ids[-1], around=4)
+    ids += [store.put(_frame(i)) for i in range(25, 50)]
+    assert set(ids[25:29]) <= _kept(store) and ids[29] not in _kept(store)

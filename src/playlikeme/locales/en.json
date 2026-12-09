@@ -214,6 +214,8 @@
   "setting.settings.max_recovery_attempts": "Recovery attempts per unknown spell",
   "setting.settings.samples.dir": "Near-miss crop folder",
   "setting.settings.samples.near_miss": "Near-miss margin",
+  "setting.settings.frames.around_blocking": "Frames kept around a blocking anomaly",
+  "setting.settings.frames.around_warning": "Frames kept around a warning",
   "setting.settings.samples.keep": "Near-miss crops kept",
   "setting.settings.samples.per_node_ms": "Time between crops of one node (ms)",
   "setting.settings.incidents_keep": "Incidents kept"
