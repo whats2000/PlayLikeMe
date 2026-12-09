@@ -43,6 +43,15 @@ _BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
 _RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", re.IGNORECASE)
 
 
+def _one_line(reason: str) -> str:
+    """A commit trailer is one line: a line break travels as a marker and comes back in draft()."""
+    return " ⏎ ".join(x.strip() for x in reason.strip().splitlines())
+
+
+def _unflatten(reason: str) -> str:
+    return re.sub(r"\s*⏎\s*", "\n", reason)
+
+
 def _check_path(raw: str) -> str:
     try:
         path = posix_path(raw)
@@ -140,7 +149,9 @@ class Authoring:
                 raise ProposeError("the change changes nothing")
             base = repo.head()
             n = max(self._draft_numbers(scenario), default=0) + 1
-            trailers = {"Author-Kind": author.kind, "Author-Name": author.name, "Reason": reason}
+            # a commit trailer is one line: a line break travels as ⏎ and comes back in draft()
+            trailers = {"Author-Kind": author.kind, "Author-Name": author.name,
+                        "Reason": _one_line(reason)}
             if incident:
                 trailers["Incident"] = incident
             trailers["Draft"] = str(n)
@@ -192,7 +203,7 @@ class Authoring:
             if not (1 <= live <= len(vs) and vs[live - 1].draft == n):
                 meta["state"] = "superseded"
         return Draft(n, ref, Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),
-                     t.get("Reason", ""), t.get("Incident"), base,
+                     _unflatten(t.get("Reason", "")), t.get("Incident"), base,
                      meta.get("state", "pending"), meta.get("verify"), meta.get("reject"))
 
     def drafts(self, scenario: str) -> list[Draft]:
@@ -237,6 +248,24 @@ class Authoring:
                 self._store_mark(scenario, m, image, "author")
             _write_json(self._draft_file(scenario, d.n),
                         {"state": "rejected", "verify": d.verify, "reject": {"note": note}})
+
+    def restore(self, scenario: str, ref: str) -> None:
+        """Take a rejected or superseded draft back to pending (the undo of a reject or of a
+        go-live). History only grows: a go-live stays in the version list."""
+        with self._lock:
+            d = self.draft(scenario, ref)
+            if d.state not in ("rejected", "superseded"):
+                raise StoreError(f"{ref} is {d.state}, not rejected or superseded")
+            f = self._draft_file(scenario, d.n)
+            meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+            _write_json(f, {"verify": None, **meta, "state": "pending", "reject": None})
+
+    def draft_changes(self, scenario: str, ref: str, lang: str = "en") -> dict:
+        """What `ref` changes against the live version: docs/ui-data-contract.md, Draft changes."""
+        from playlikeme.authoring.changes import document
+        if not _DRAFT_REF.fullmatch(ref):
+            raise StoreError(f"not a draft ref: {ref}")
+        return document(self, scenario, ref, lang)
 
     # -- handoffs ---------------------------------------------------------
     def handoff(self, incident: str | None, note: str, marks: list[Mark], context: dict | None = None,
