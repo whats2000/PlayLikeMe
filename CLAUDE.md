@@ -18,44 +18,22 @@ instead of following a suggestion as written.
 
 ## Demo first, then port
 
-- Every change to how the panel looks or is operated, the owner's requests
-  included, is first a working demo on the review board, one ticket per
-  function, and reaches the panel only after approval.
-- The demo is the reference: a new demo builds on the approved demos before
-  it, the live page is built from the demos, and where live differs, QA fails
-  and live is fixed.
-- A demo shows its function completely, including every effect on what
-  exists (each control, key, state or motion it touches or alters), listed
-  in the ticket. Only what it does not touch may be simplified.
-- A screen built without demos leaves the owner nothing to judge it by: it
-  gets its demos, function by function, before anything else on it changes.
+Every change to how the panel looks or is operated follows the
+demo-review-flow skill (demo-review-skills plugin), and its UI principles
+apply to every demo and every port. This project adds:
+
+- The owner's requests included: each is a demo on the review board, one
+  ticket per function, before the panel changes.
+- Demos live under `.claude/`. They are never served as the product,
+  copied into `src/` or patched as if they were ship code.
+- Ship code: TypeScript on the front-end framework the owner chooses, in
+  the repo, built, tested, committed. `shipped` on the board means it is in
+  that committed build.
 
 ## Panel UI
 
-Reference apps: ComfyUI for the canvas, VS Code for the chrome.
-
-- Minimal first: labels say what a thing is; how-to, consequences and
-  shortcuts go in tooltips (also on focus). Inline text only for state that
-  must be seen (errors, results). Audit every inline word before showing.
-- Icon only for frequent, view-only or reversible actions; icon plus fewest
-  words, styled apart, for actions that change what runs. No confirm dialogs:
-  a toast with undo.
-- A frequent task is one click on the thing itself; a rare one is folded one
-  step away.
-- List what a user expects each screen to do (drag, resize, zoom, reorder,
-  what follows what, keys, motion) and build each or record why not.
-- Every change animates, 120-200 ms ease-out, none under reduced motion,
-  starting where the user expects (the element acted on, or the edge a panel
-  docks to) and reversing on close. Wrong-origin motion is worse than none.
-  Look at a screenshot of the start and end states before designing motion,
-  unless the markup alone settles the layout and trigger.
-- Before the owner sees a screen, someone who did not build it hunts bugs:
-  every control against every state (selection, level, dock, width, zoom,
-  live, offline, reload, interrupted animation, keyboard only), with real
-  input and screenshots. Then answer and fix: does every interaction behave
-  as expected and can the layout be adjusted; what is misaligned or
-  misplaced; what frequent thing takes too many clicks; what shows more than
-  the moment needs; what rare thing is not folded away?
+Reference apps: ComfyUI for the canvas, VS Code for the chrome. The UI
+rules themselves are the plugin's UI principles.
 
 ## Contracts and code
 
