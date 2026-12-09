@@ -6,8 +6,13 @@
 
 Ordinary frames form a rolling window (the newest `keep_recent`); older ones are
 deleted at once. Frames around an anomaly are pinned and kept, as are the
-latest ten seen in each state. A byte budget remains as a final backstop. When a run
-ends, only the pinned frames and the latest ten of each state stay."""
+latest ten seen in each state. Anomalies are of two classes. One that held up the
+run (a pause, an incident, an unknown or unsettled screen that outlasts STREAK_MS)
+pins its step's frame plus `around_blocking` frames before and after (default 10).
+A warning that did not hold up the run pins its step's frame plus `around_warning`
+before and after (default 0: only that frame). Both counts are scenario settings.
+A byte budget remains as a final backstop. When a run ends, only the pinned frames
+and the latest ten of each state stay."""
 import hashlib
 import json
 import os
@@ -25,7 +30,7 @@ from playlikeme.imageio import read_image
 PINS_FILE = "pins.json"
 RANGES_FILE = "ranges.json"   # which steps still show a frame (see engine/ranges.py)
 RANGES_VERSION = 2   # 2: a range's state is true (kept), false (cleared) or null (never had a frame)
-_AROUND = 10   # frames pinned before and after an anomaly
+_AROUND = 10   # frames pinned before and after an anomaly, unless the caller says otherwise
 _PER_STATE = 10   # latest frames kept per state
 
 # An unknown screen, or an event that does not settle, is an anomaly only once the
@@ -35,6 +40,9 @@ STREAK_MS = 5000
 
 # Bumped when the rule for what counts as an anomaly changes: runs finalized under
 # an older rule are re-finalized from their log.
+# Not bumped for the two-class frame counts (`flag`'s `around`): that rule applies
+# to new runs only, so a finished run is never re-finalized and none of its kept
+# frames are deleted.
 RULE_VERSION = 2
 
 
@@ -203,24 +211,26 @@ class FrameStore:
         """A token for the present: pass it as `since` to `flag` to pin from here on."""
         return self._count
 
-    def flag(self, current: str | None = None, since: int | None = None) -> None:
+    def flag(self, current: str | None = None, since: int | None = None,
+             around: int = _AROUND) -> None:
         """An anomaly happened on the step whose frame is `current` (None: that
-        step kept none). Pin that frame, the ten kept before it, and the ten
-        kept after. With `since` (from `mark`), a streak began then: pin every
-        frame kept since, and the ten before it."""
+        step kept none). Pin that frame, the `around` kept before it, and the
+        `around` kept after (0: only that frame). With `since` (from `mark`), a
+        streak began then: pin every frame kept since, and the `around` before it.
+        If the after-pins of an earlier flag are still pending, the larger count wins."""
         if since is not None:
             start = next((i for i, f in enumerate(self._order)
                           if self._seqno.get(f, 0) > since), len(self._order))
-            before = self._order[max(0, start - _AROUND):start]
+            before = self._order[max(0, start - around):start] if around else []
             current = None
             during = self._order[start:]
         elif current in self._order:
-            before = self._order[:self._order.index(current)][-_AROUND:]
+            before = self._order[:self._order.index(current)][-around:] if around else []
             during = []
         else:
-            current, before, during = None, self._order[-_AROUND:], []
+            current, before, during = None, (self._order[-around:] if around else []), []
         new = set(before) | set(during) | ({current} if current else set())
-        self._after = _AROUND
+        self._after = max(self._after, around)
         if not new <= self.pinned:
             self.pinned |= new
             self._save()

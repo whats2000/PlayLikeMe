@@ -255,13 +255,20 @@ class Runner:
         return mark if self.clock.now_ms() - start > STREAK_MS else None
 
     def _flag_anomaly(self, report: StepReport) -> None:
-        """Pin the frames around a step that went wrong: a pause (which also writes
-        an incident), a refusal for any reason but not settling, a saved near-miss
-        sample, or a warning in the trace. An unidentified screen and a "did not
-        settle" refusal count only once the streak has outlasted STREAK_MS, and then
-        the frames pinned run from before the streak's first step through the step
-        that flags (every later step of the streak flags again, so the pins extend
-        to ten after the streak's end). A step merely yielded to the user is none."""
+        """Pin the frames around a step that went wrong, by class.
+
+        Blocking (held up the run): a pause (which also writes an incident), an
+        incident, or an unidentified screen or a "did not settle" refusal that has
+        outlasted STREAK_MS. Pins the step's frame plus `settings.frames.around_blocking`
+        before and after. For a streak the frames pinned run from before the streak's
+        first step through the step that flags (every later step of the streak flags
+        again, so the pins extend to the count after the streak's end).
+
+        Warning (did not hold up the run): a refusal for any reason but not settling,
+        a saved near-miss sample, or a warning in the trace. Pins the step's frame plus
+        `settings.frames.around_warning` before and after (default 0: only that frame).
+
+        A step that is both is blocking. A step merely yielded to the user is none."""
         warned = self.trace.warnings != self._warnings_seen
         self._warnings_seen = self.trace.warnings
         if self.frame_store is None:
@@ -274,11 +281,14 @@ class Runner:
             marks = [self._streak("unknown", unknown), self._streak("settle", settle)]
         marks = [m for m in marks if m is not None]
         other = any(why != "did not settle" for _, why in report.refused)
-        if not (report.pause is not None or report.incident is not None or other
-                or self._near_miss or warned or marks):
+        blocking = report.pause is not None or report.incident is not None or bool(marks)
+        if not (blocking or other or self._near_miss or warned):
             return
+        keep = self.scenario.settings.frames
+        around = keep.around_blocking if blocking else keep.around_warning
         try:
-            self.frame_store.flag(self._step_fid, since=min(marks) if marks else None)
+            self.frame_store.flag(self._step_fid, since=min(marks) if marks else None,
+                                  around=around)
         except Exception as e:  # keeping frames must never stop a run
             self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
                            error=f"{type(e).__name__}: {e}")

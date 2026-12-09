@@ -214,6 +214,8 @@
   "setting.settings.max_recovery_attempts": "每次未知画面的恢复尝试次数",
   "setting.settings.samples.dir": "差一点的截图文件夹",
   "setting.settings.samples.near_miss": "差一点的范围",
+  "setting.settings.frames.around_blocking": "影响运行的异常前后保留的帧数",
+  "setting.settings.frames.around_warning": "警告前后保留的帧数",
   "setting.settings.samples.keep": "保留的截图数量",
   "setting.settings.samples.per_node_ms": "同一节点两次截图的间隔（毫秒）",
   "setting.settings.incidents_keep": "保留的事件记录数"

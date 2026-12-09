@@ -214,6 +214,8 @@
   "setting.settings.max_recovery_attempts": "未知画面ごとの回復試行回数",
   "setting.settings.samples.dir": "ニアミス切り抜きの保存先",
   "setting.settings.samples.near_miss": "ニアミスの範囲",
+  "setting.settings.frames.around_blocking": "停止を伴う異常の前後に残すフレーム数",
+  "setting.settings.frames.around_warning": "警告の前後に残すフレーム数",
   "setting.settings.samples.keep": "保存する切り抜きの数",
   "setting.settings.samples.per_node_ms": "同じノードの切り抜き間隔（ms）",
   "setting.settings.incidents_keep": "保存するインシデント数"

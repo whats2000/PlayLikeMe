@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 import pytest
+from pydantic import ValidationError
 
 from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
 from playlikeme.clock import FakeClock
@@ -12,6 +13,7 @@ from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.frames import STREAK_MS
 from playlikeme.engine.runner import Mode, Runner, RunStatus, StepReport
 from playlikeme.scenario.load import load_scenario
+from playlikeme.scenario.schema import FrameKeep, Settings
 from test_samples import make as make_sampling, sample_doc
 
 
@@ -21,24 +23,28 @@ class Spy(FrameStore):
         self.flags: list[str | None] = []
         self.sinces: list[int | None] = []
         self.states: list[str | None] = []
+        self.arounds: list[int] = []
 
     def put(self, frame, state=None):
         self.states.append(state)
         return super().put(frame, state)
 
-    def flag(self, current=None, since=None):
+    def flag(self, current=None, since=None, around=10):
         self.flags.append(current)
         self.sinces.append(since)
-        super().flag(current, since)
+        self.arounds.append(around)
+        super().flag(current, since, around)
 
 
 @pytest.fixture
 def build(tmp_path):
-    def make(start="menu", mode=Mode.LIVE, grace_ms=None, **kw):
+    def make(start="menu", mode=Mode.LIVE, grace_ms=None, frames=None, **kw):
         clock = FakeClock()
         doc = toy_doc()
         if grace_ms:
             doc.setdefault("limits", {})["unknown_grace_ms"] = grace_ms
+        if frames is not None:
+            doc.setdefault("settings", {})["frames"] = frames
         loaded = load_scenario(write_toy_scenario(tmp_path, doc))
         store = Spy(tmp_path / "frames")
         runner = Runner(loaded, ToyBackend(clock, start=start), clock, mode=mode, seed=1,
@@ -160,3 +166,101 @@ def test_the_anomaly_frame_itself_is_pinned(build):
     runner, store = build(start="blank")
     runner.run(100)
     assert store.flags[0] in store.pinned
+
+
+# -- how many frames each class of anomaly keeps --------------------------------
+
+def _kept(store):
+    return {p.stem for p in store.dir.glob("*.png")}
+
+
+def _frames(n, start=0):
+    import numpy as np
+    from playlikeme.frame import Frame
+    out = []
+    for i in range(start, start + n):
+        rng = np.random.default_rng(i)
+        out.append(Frame(image=rng.integers(0, 256, (16, 16, 3), dtype=np.uint8), t_ms=0, seq=i))
+    return out
+
+
+def _flag_at_25th_frame(runner, store, report):
+    """Twenty-five frames kept, the report arrives on the last one, then twenty-five more."""
+    store.keep_recent = 50   # nothing pruned yet; the window narrows after the flag
+    ids = [store.put(f) for f in _frames(25)]
+    runner._this_frame, runner._step_fid = object(), ids[-1]
+    runner._flag_anomaly(report)
+    store.keep_recent = 3
+    ids += [store.put(f) for f in _frames(25, 25)]
+    return ids
+
+
+def test_a_warning_keeps_only_its_own_frame_by_default(build):
+    runner, store = build()
+    ids = _flag_at_25th_frame(runner, store, StepReport(1, "menu", refused=[("e", "screen changed")]))
+    assert store.arounds == [0]
+    assert _kept(store) == {ids[24]} | set(ids[-3:])
+
+
+def test_a_pause_keeps_ten_before_and_after_by_default(build):
+    runner, store = build()
+    ids = _flag_at_25th_frame(runner, store, StepReport(1, "menu", pause="stuck"))
+    assert store.arounds == [10]
+    assert _kept(store) == set(ids[14:35]) | set(ids[-3:])
+
+
+def test_an_incident_keeps_ten_before_and_after_by_default(build):
+    runner, store = build()
+    ids = _flag_at_25th_frame(runner, store, StepReport(1, "menu", incident="i1"))
+    assert _kept(store) == set(ids[14:35]) | set(ids[-3:])
+
+
+def test_a_settle_streak_is_blocking(build):
+    runner, store = build()
+    ids = [store.put(f) for f in _frames(25)]
+    for _ in range(STREAK_MS // 100 + 2):
+        runner.clock.advance(100)
+        runner._this_frame, runner._step_fid = object(), ids[-1]
+        runner._flag_anomaly(StepReport(1, "menu", refused=[("e", "did not settle")]))
+    assert store.arounds and set(store.arounds) == {10}
+    assert any(s is not None for s in store.sinces)
+
+
+def test_around_warning_widens_what_a_warning_keeps(build):
+    runner, store = build(frames={"around_warning": 3})
+    ids = _flag_at_25th_frame(runner, store, StepReport(1, "menu", refused=[("e", "screen changed")]))
+    assert _kept(store) == set(ids[21:28]) | set(ids[-3:])
+
+
+def test_around_blocking_zero_keeps_only_the_step_frame(build):
+    runner, store = build(frames={"around_blocking": 0})
+    ids = _flag_at_25th_frame(runner, store, StepReport(1, "menu", pause="stuck"))
+    assert _kept(store) == {ids[24]} | set(ids[-3:])
+
+
+def test_a_step_both_blocking_and_a_warning_is_blocking(build):
+    runner, store = build()
+    report = StepReport(1, "menu", pause="stuck", refused=[("e", "screen changed")])
+    ids = _flag_at_25th_frame(runner, store, report)
+    assert store.arounds == [10]
+    assert _kept(store) == set(ids[14:35]) | set(ids[-3:])
+
+
+def test_a_near_miss_and_a_trace_warning_are_warnings(build):
+    runner, store = build(mode=Mode.OBSERVE)
+    runner._near_miss = True
+    runner._this_frame = object()
+    runner._flag_anomaly(StepReport(1, "menu"))
+    runner._near_miss = False
+    runner.trace.add(0, 1, "menu", "samples_failed", error="disk full")
+    runner._flag_anomaly(StepReport(2, "menu"))
+    assert store.arounds == [0, 0]
+
+
+def test_frame_keep_defaults_and_validation():
+    s = Settings()
+    assert (s.frames.around_blocking, s.frames.around_warning) == (10, 0)
+    with pytest.raises(ValidationError):
+        FrameKeep(around_blocking=-1)
+    with pytest.raises(ValidationError):
+        FrameKeep(around_warning=-1)
