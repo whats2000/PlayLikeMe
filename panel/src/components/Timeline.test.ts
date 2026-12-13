@@ -2,11 +2,15 @@ import { createTestingPinia } from '@pinia/testing'
 import { mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { FrameRange, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
 import { useRun } from '../stores/run'
 import Timeline from './Timeline.vue'
+import TimelineBands from './TimelineBands.vue'
+
+const mounted: { unmount(): void }[] = []
 
 function make(run: Partial<{ doc: UiRun | null; index: number; follow: boolean }>) {
   const errors = vi.spyOn(console, 'error')
@@ -15,6 +19,7 @@ function make(run: Partial<{ doc: UiRun | null; index: number; follow: boolean }
     attachTo: document.body,
     global: { plugins: [createTestingPinia({ createSpy: vi.fn, stubActions: false, initialState: { run } }), i18n, PrimeVue] },
   })
+  mounted.push(w)
   return { w, r: useRun(), errors, warns }
 }
 
@@ -28,9 +33,27 @@ beforeEach(() => {
   i18n.global.locale.value = 'en'
 })
 afterEach(() => {
+  // unmounted, so no earlier instance's window key listener answers this test's keys
+  for (const w of mounted.splice(0)) w.unmount()
   document.body.innerHTML = ''
   vi.restoreAllMocks()
 })
+
+/** Count the renders of the band layer from now on. */
+function countRenders(w: ReturnType<typeof make>['w']) {
+  const inst = w.findComponent(TimelineBands).vm.$ as unknown as { render: (...a: unknown[]) => unknown }
+  const counter = { n: 0 }
+  const render = inst.render
+  inst.render = function (this: unknown, ...a: unknown[]) {
+    counter.n++
+    return render.apply(this, a)
+  }
+  return counter
+}
+
+function sized(el: Element, width = 800) {
+  el.getBoundingClientRect = () => ({ left: 0, top: 100, right: width, bottom: 124, width, height: 24, x: 0, y: 100, toJSON() {} }) as DOMRect
+}
 
 describe('Timeline', () => {
   it('timeline renders empty for a null run', () => {
@@ -83,5 +106,44 @@ describe('Timeline', () => {
     await live.trigger('click')
     expect([r.index, r.follow]).toEqual([7, true])
     expect(w.get('.tl-live').classes()).toContain('ghost')
+  })
+
+  it('hovering and scrubbing do not re-render the band layer; a live step does', async () => {
+    const { w, r } = make({ doc: withRanges([[0, 1, null], [2, 3, false], [4, 7, true]]), index: 7, follow: true })
+    const track = w.get('[role=slider]')
+    sized(track.element)
+    const renders = countRenders(w)
+    for (const x of [50, 150, 300, 450, 600]) await track.trigger('pointermove', { clientX: x, clientY: 110 })
+    expect(w.find('.tl-hov').exists()).toBe(true)
+    await track.trigger('keydown', { key: 'ArrowLeft' })
+    await track.trigger('keydown', { key: 'Home' })
+    expect(r.index).toBe(0)
+    expect(renders.n).toBe(0)
+    r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 7, t_ms: 800, state: 'menu', status: 'running', fired: [], swapped: false, frame: 'run/toy-0001/x' })
+    await nextTick()
+    expect(renders.n).toBe(1)
+    expect(w.get('[role=slider]').attributes('aria-valuemax')).toBe('8')
+  })
+
+  it('← → step from anywhere inside the canvas region, not from other controls', async () => {
+    const { r } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
+    const region = document.createElement('div')
+    region.dataset.region = 'canvas'
+    region.tabIndex = -1
+    const inner = document.createElement('button')
+    region.appendChild(inner)
+    const field = document.createElement('input')
+    document.body.append(region, field)
+    const press = (el: HTMLElement, key: string) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    inner.focus()
+    press(inner, 'ArrowRight')
+    expect(r.index).toBe(4)
+    region.focus()
+    press(region, 'ArrowLeft')
+    expect(r.index).toBe(3)
+    field.focus()
+    press(field, 'ArrowRight')
+    expect(r.index).toBe(3)
   })
 })

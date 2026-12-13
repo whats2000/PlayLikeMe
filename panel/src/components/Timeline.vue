@@ -9,6 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { frameStateAt } from '../domain/frameRanges'
 import { bands, formatDuration, indexAt, positions, stateHue } from '../domain/timelineBands'
 import { useRun } from '../stores/run'
+import TimelineBands from './TimelineBands.vue'
 
 const props = defineProps<{
   /** which steps the log filter keeps; the others are dimmed (null: no filter) */
@@ -35,14 +36,6 @@ const t0 = computed(() => run.doc?.run?.start_ms ?? steps.value[0]?.t_ms ?? 0)
 
 const pct = (f: number) => `${f * 100}%`
 const mid = (j: number) => (pos.value[j] + pos.value[j + 1]) / 2
-
-const KEPT = { y: 6, h: 12 }
-const THIN = { y: 10, h: 4 }
-function fill(state: string | null): string {
-  if (state == null) return 'var(--warn)'
-  const h = hueOf.value.get(state)
-  return h == null ? 'var(--border-strong)' : `hsl(${h} var(--state-s) var(--state-l))`
-}
 
 /** a thin line where the state changes between two known states; shorter over thin stretches,
  * none inside a stretch that never had a frame */
@@ -188,12 +181,13 @@ function onFocus(): void {
   if (!dragging.value && focusVisible(track.value)) requestAnimationFrame(keyTip)
 }
 
-// The same keys work from the canvas or with nothing focused; a text field, the sash or any
+// The same keys work from anywhere in the canvas region or with nothing focused; a text field, the sash or any
 // other control keeps its own arrow keys.
 function onWindowKey(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
   const el = document.activeElement
-  const free = !el || el === document.body || (el as HTMLElement).dataset?.region === 'canvas'
+  // inside the canvas region (the graph canvas and its parts) the keys step the run too
+  const free = !el || el === document.body || !!el.closest?.('[data-region="canvas"]')
   if (free && stepKey(e.key)) e.preventDefault()
 }
 
@@ -224,40 +218,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
       @focus="onFocus"
       @blur="hideTip"
     >
-      <svg v-if="n" class="tl-svg" aria-hidden="true">
-        <template v-for="b in view.bands" :key="b.from">
-          <g
-            v-if="b.frame === 'none'"
-            class="tl-band"
-            data-frame="none"
-            :data-dim="b.dim || undefined"
-          >
-            <line :x1="pct(pos[b.from])" :x2="pct(pos[b.to + 1])" :y1="THIN.y + 0.5" :y2="THIN.y + 0.5" />
-            <line :x1="pct(pos[b.from])" :x2="pct(pos[b.to + 1])" :y1="THIN.y + THIN.h - 0.5" :y2="THIN.y + THIN.h - 0.5" />
-          </g>
-          <rect
-            v-else
-            class="tl-band"
-            :data-frame="b.frame"
-            :data-dim="b.dim || undefined"
-            :x="pct(pos[b.from])"
-            :width="pct(pos[b.to + 1] - pos[b.from])"
-            :y="b.frame === 'kept' ? KEPT.y : THIN.y"
-            :height="b.frame === 'kept' ? KEPT.h : THIN.h"
-            :style="{ fill: fill(b.state) }"
-          />
-        </template>
-        <rect
-          v-for="(c, k) in changes"
-          :key="k"
-          class="tl-change"
-          :x="pct(c.x)"
-          :y="c.inset"
-          width="1"
-          :height="24 - 2 * c.inset"
-        />
-      </svg>
-      <i v-for="j in view.ticks" :key="j" class="tl-tick" :style="{ left: pct(mid(j)) }" />
+      <TimelineBands
+        v-if="n"
+        :bands="view.bands"
+        :pos="pos"
+        :changes="changes"
+        :ticks="view.ticks"
+        :hues="hueOf"
+      />
       <i v-if="hoverX != null" class="tl-hov" :style="{ left: `${hoverX}px` }" />
       <div v-if="n" class="tl-cur" :style="{ left: pct(mid(run.index)) }" />
     </div>
@@ -328,43 +296,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 }
 .tl-track:focus-visible {
   outline: 2px solid var(--accent);
-}
-.tl-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 4px;
-}
-.tl-band {
-  transition: opacity var(--motion) ease-out;
-}
-/* never had a frame: no fill, no state colour, a dashed grey line above and below */
-.tl-band[data-frame='none'] line {
-  stroke: var(--muted);
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-}
-/* the log filter dims what it rejects (thin stretches less, or they would vanish) */
-.tl-band[data-dim][data-frame='kept'] {
-  opacity: 0.16;
-}
-.tl-band[data-dim]:not([data-frame='kept']) {
-  opacity: 0.32;
-}
-.tl-change {
-  fill: var(--fg);
-}
-.tl-tick {
-  position: absolute;
-  top: 0;
-  width: 3px;
-  height: 9px;
-  margin-left: -1.5px;
-  border-radius: 1px;
-  background: var(--danger);
-  pointer-events: none;
 }
 .tl-hov {
   position: absolute;
