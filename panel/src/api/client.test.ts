@@ -1,0 +1,47 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, ApiError, frameUrl } from './client'
+
+function stub(status: number, body: unknown) {
+  const fn = vi.fn(async () => new Response(JSON.stringify(body), { status }))
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('api client', () => {
+  it('maps an error body to ApiError', async () => {
+    stub(404, { error: 'no scenario x' })
+    await expect(api.uiRun('x')).rejects.toMatchObject({ status: 404, message: 'no scenario x' })
+    await expect(api.uiRun('x')).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it('sends the cookie and encodes the query', async () => {
+    const fn = stub(200, [])
+    await api.step('toy-0001', 3)
+    expect(fn).toHaveBeenCalledWith('/api/runs/toy-0001/steps/3', expect.objectContaining({ credentials: 'same-origin' }))
+  })
+
+  it('posts a JSON body', async () => {
+    const fn = stub(200, { run: 'toy-0003' })
+    await api.startRun({ scenario: 'toy', target: 't1', mode: 'safe' })
+    const [url, init] = fn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/runs')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({ scenario: 'toy', target: 't1', mode: 'safe' })
+  })
+
+  it('step answers the rules list', async () => {
+    stub(200, { run: 'r', seq: 1, state: null, version: 1, rules: [{ event_id: 'e' }] })
+    expect(await api.step('r', 1)).toEqual([{ event_id: 'e' }])
+  })
+
+  it('reports an unreadable error body by status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { status: 502 })))
+    await expect(api.health()).rejects.toMatchObject({ status: 502 })
+  })
+
+  it('frameUrl prefixes /frames/', () => {
+    expect(frameUrl('run/toy-0001/f1')).toBe('/frames/run/toy-0001/f1')
+  })
+})

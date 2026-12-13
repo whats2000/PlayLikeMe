@@ -1,0 +1,293 @@
+// The UI data contract (docs/ui-data-contract.md) as types: one field per row of its table.
+// A `null` that the contract calls a gap is typed `null`, not `T | null`.
+
+export type MemoryName = {
+  key: string
+  name: string
+  kind: 'counter' | 'flag' | 'collection'
+  default: number
+  display: null
+}
+
+export interface UiNode {
+  node: string
+  params: Record<string, unknown>
+  template: string | null
+  as: string | null
+  irreversible: boolean
+}
+
+export interface UiExpect {
+  state: string
+  timeout_ms: number
+  on_timeout: 'pause' | 'continue'
+}
+
+export interface UiEvent {
+  id: string
+  title: null
+  type: 'screen' | 'trigger'
+  operator: 'and' | 'or'
+  enabled: boolean
+  cooldown_ms: number
+  conditions: UiNode[]
+  actions: UiNode[]
+  expect: UiExpect | null
+}
+
+export interface UiState {
+  id: string
+  title: null
+  sketch: null
+  identify: UiNode[]
+  perceive: UiNode[]
+  events: UiEvent[]
+}
+
+export interface UiScenario {
+  id: string
+  name: string
+  ref: string
+  version: number | null
+  viewport: [number, number]
+  states: UiState[]
+  global_events: UiEvent[]
+  on_unknown: UiEvent[]
+  edges: { from: string; event: string; to: string }[]
+  counters: { name: string; default: number }[]
+  flags: { name: string; default: boolean }[]
+  collections: { name: string }[]
+}
+
+export type StepStatus = 'running' | 'expecting' | 'paused' | 'yielded' | 'held' | 'stopped'
+export type RunStatus = 'running' | 'held' | 'yielded' | 'paused' | 'stopped' | 'error'
+export type Check = 'true' | 'false' | 'unknown' | 'not_reached'
+export type Outcome = 'fired' | 'blocked' | 'not_reached' | 'cooling' | 'disabled' | 'error'
+
+export interface UiCondition {
+  index: number
+  node: string
+  as: string | null
+  check: Check
+  value: string | null
+  score: number | null
+  bar: number | null
+  region: [number, number, number, number] | null
+}
+
+export interface UiRule {
+  event_id: string
+  kind: 'screen' | 'trigger'
+  outcome: Outcome
+  blocker: number | null
+  conditions: UiCondition[]
+}
+
+export interface UiStep {
+  seq: number
+  t_ms: number
+  state: string | null
+  fired: string[]
+  refused: [string, string][]
+  status: StepStatus
+  pause: { kind: string; reason: string } | null
+  frame: string | null
+  swapped: boolean
+  version: number | null
+  /** null on uneventful steps: `api.step(run, seq)` serves the record on demand. */
+  rules: UiRule[] | null
+  memory: Record<string, number>
+  reads: null
+  identify: null
+  lookalikes: null
+}
+
+/** `[first step, last step, state]` over positions in `run.steps`, inclusive. `true`: the frame is
+ * kept; `false`: it was cleared; `null`: the step never had a frame. */
+export type FrameRange = [number, number, boolean | null]
+
+export interface UiIncident {
+  id: string
+  seq: number
+  kind: string
+  reason: string
+  mode: string | null
+  recovered: boolean
+}
+
+export interface UiRunInfo {
+  id: string
+  scenario: string
+  kind: 'replay' | 'live' | null
+  mode: 'observe' | 'safe' | 'live' | null
+  clock: 'synthetic' | 'engine' | null
+  wall_start: null
+  start_ms: number | null
+  end_ms: number | null
+  duration_ms: number
+  status: RunStatus | null
+  reason: string | null
+  frame_ranges: FrameRange[]
+  steps: UiStep[]
+  dwell_ms: Record<string, number>
+  unknown_ms: number
+  waiting_ms: number
+  incidents: UiIncident[]
+}
+
+export interface VersionEntry {
+  n: number
+  author: { kind: 'author' | 'agent'; name: string }
+  reason: string
+  draft: number | null
+  at: string | null
+}
+
+export interface Versions {
+  live: number
+  going_live: number | null
+  pinned: number | null
+  pending: number
+  history: VersionEntry[]
+}
+
+export interface UiRun {
+  scenario: UiScenario
+  run: UiRunInfo | null
+  runs: string[]
+  versions: Versions
+  memory_names: MemoryName[]
+}
+
+// -- other routes -------------------------------------------------------------
+
+/** `GET /api/scenarios/{id}/state-frames`: state id to its latest kept frame. */
+export type StateFrames = Record<string, { frame: string; run: string; seq: number }>
+
+export interface LiveState {
+  live: number
+  going_live: number | null
+  pinned: number | null
+}
+
+export interface ScenarioStatus {
+  id: string
+  live: LiveState
+  run: string | null
+  run_status: string | null
+  state: string | null
+  last_decisions: Record<string, unknown>[]
+  summary: Record<string, unknown> | null
+  reason: string | null
+  /** The attached tab's title for a live run, else null. */
+  title: string | null
+}
+
+export interface Mark {
+  frame: string
+  box: [number, number, number, number]
+  label: string
+  template: string
+}
+
+export interface DraftSummary {
+  n: number
+  ref: string
+  author: { kind: 'author' | 'agent'; name: string }
+  reason: string
+  incident: string | null
+  base_version: number
+  state: 'pending' | 'going_live' | 'live' | 'superseded' | 'rejected'
+  verify: Record<string, unknown> | null
+  reject: Record<string, unknown> | null
+}
+
+export type ChangeLang = 'en' | 'zh-TW' | 'zh-CN' | 'ja'
+
+export type ChangeHit =
+  | { frame: string; run: string; seq: number }
+  | { frame: string; incident: string; seq: number }
+
+export interface DraftChange {
+  n: number
+  kind: 'changed' | 'new' | 'removed'
+  scope: 'scenario' | 'state' | 'event' | 'node' | 'template'
+  lane: 'state' | 'global' | 'unknown' | null
+  state: string | null
+  event: string | null
+  node: { list: string; index: number; type: string; as: string | null } | null
+  path: string
+  place: string
+  fields: { name: string; label: string; before: unknown; after: unknown }[]
+  before?: unknown
+  after?: unknown
+  summary: { key: string; args: Record<string, unknown>; text: string; consequence: string | null }
+  raw: { path: string; lines: [' ' | '-' | '+', string][]; truncated: boolean }
+  files: string[]
+  uses: string[]
+  glyph: string
+  /** null: never verified; []: none differ. */
+  hits: ChangeHit[] | null
+}
+
+export interface DraftChanges {
+  draft: number
+  ref: string
+  author: { kind: 'author' | 'agent'; name: string }
+  state: string
+  title: string
+  why: string | null
+  against: { ref: 'live'; version: number }
+  base_version: number
+  stale: boolean
+  places: string[]
+  verify: { checked: number; identified: number; changed: number; proven: boolean; why_not: string | null } | null
+  unattributed: ChangeHit[]
+  changes: DraftChange[]
+}
+
+export interface Incident {
+  id: string
+  kind: string
+  reason: string
+  state: string | null
+  expected: string | null
+  frames: string[]
+  frames_after: string[]
+  evidence: Record<string, unknown>[]
+  trace: Record<string, unknown>[]
+  scenario_version: string
+  version: number | null
+  nodes: Record<string, string>
+  feedback: Record<string, unknown>[]
+  mode: string | null
+}
+
+export interface Target {
+  id: string
+  title: string
+  url: string
+}
+
+export type RunMode = 'observe' | 'safe' | 'live'
+
+export interface StartRunBody {
+  scenario: string
+  target: string
+  mode: RunMode
+}
+
+export interface HandoffBody {
+  note: string
+  incident?: string
+  scenario?: string
+  marks?: Mark[]
+  context?: Record<string, unknown>
+  prompt?: string
+  /** base64 of a PNG. */
+  screenshot?: string
+}
+
+export interface GoLiveBody {
+  ref: string
+}

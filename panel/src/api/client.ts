@@ -1,0 +1,74 @@
+// The panel's calls to the daemon's JSON API (src/playlikeme/daemon/api.py). The session cookie
+// set by `/?token=` rides on every call (`credentials: 'same-origin'`).
+import type {
+  ChangeLang, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Incident, LiveState, Mark,
+  ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun,
+} from './contract'
+import { parseUiRun } from './parse'
+
+export class ApiError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+export const frameUrl = (ref: string): string => '/frames/' + ref
+
+async function call<T>(method: 'GET' | 'POST', url: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin' }
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  const res = await fetch(url, init)
+  const text = await res.text()
+  let data: unknown
+  try { data = text ? JSON.parse(text) : null } catch { data = undefined }
+  if (!res.ok) {
+    const message = (data as { error?: unknown } | null | undefined)?.error
+    throw new ApiError(res.status, typeof message === 'string' ? message : `${res.status} ${res.statusText}`.trim())
+  }
+  return data as T
+}
+
+const get = <T>(url: string) => call<T>('GET', url)
+const post = <T>(url: string, body: unknown = {}) => call<T>('POST', url, body)
+const enc = encodeURIComponent
+const scn = (id: string) => `/api/scenarios/${enc(id)}`
+
+export const api = {
+  /** One run of a scenario in the contract's shape; `run` is an id or `latest`. */
+  async uiRun(scenario: string, run?: string): Promise<UiRun> {
+    const q = new URLSearchParams({ scenario })
+    if (run) q.set('run', run)
+    return parseUiRun(await get(`/api/ui/run?${q}`))
+  },
+  status: () => get<ScenarioStatus[]>('/api/status'),
+  /** The engine's decision record of one step, for steps whose `rules` the document left null. */
+  async step(run: string, seq: number): Promise<UiRule[]> {
+    return (await get<{ rules: UiRule[] }>(`/api/runs/${enc(run)}/steps/${seq}`)).rules
+  },
+  stateFrames: (id: string) => get<StateFrames>(`${scn(id)}/state-frames`),
+  incident: (id: string) => get<Incident>(`/api/incidents/${enc(id)}`),
+  drafts: (id: string) => get<DraftSummary[]>(`${scn(id)}/drafts`),
+  draftChanges: (id: string, n: number, lang: ChangeLang = 'en') =>
+    get<DraftChanges>(`${scn(id)}/drafts/${n}/changes?lang=${lang}`),
+  goLive: (id: string, body: GoLiveBody) => post<LiveState>(`${scn(id)}/go-live`, body),
+  /** `note` is required by the daemon. */
+  reject: (id: string, n: number, note: string, marks: Mark[] = []) =>
+    post<{ ok: true }>(`${scn(id)}/drafts/${n}/reject`, { note, marks }),
+  restore: (id: string, n: number) => post<{ ok: true }>(`${scn(id)}/drafts/${n}/restore`),
+  pin: (id: string, version: number) => post<LiveState>(`${scn(id)}/pin`, { version }),
+  unpin: (id: string) => post<LiveState>(`${scn(id)}/unpin`),
+  targets: () => get<Target[]>('/api/targets'),
+  startRun: (body: StartRunBody) => post<{ run: string }>('/api/runs', body),
+  stop: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/stop`),
+  hold: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/hold`),
+  resume: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/resume`),
+  handoff: (body: HandoffBody) => post<{ id: number }>('/api/handoffs', body),
+  withdrawHandoff: (id: number) => post<{ ok: true }>(`/api/handoffs/${id}/withdraw`),
+  health: () => get<unknown>('/api/ping'),
+}

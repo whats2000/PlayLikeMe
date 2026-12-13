@@ -10,6 +10,9 @@ is started on it as a subprocess:
 
     uv run python e2e/fixture.py --port 47690 --workspace e2e/.ws
 
+`--dump DIR` builds the workspace, writes the served `/api/ui/run?scenario=toy`
+document of run 1 to `DIR/toy-run.json` and exits (the checked-in contract fixture).
+
 Scenario `toy`:
   run 1  menu, list, result, menu, blank x4: pauses on an unknown screen
          (an incident), then is stopped.
@@ -17,6 +20,7 @@ Scenario `toy`:
   draft  one pending draft raising the `menu` identify bar to 0.9.
 """
 import argparse
+import json
 import os
 import shutil
 import stat
@@ -71,7 +75,7 @@ def _wait(sub, pred) -> None:
     raise SystemExit("fixture: a replay did not reach the expected state in time")
 
 
-def build_workspace(workspace: Path) -> None:
+def build_workspace(workspace: Path, dump: Path | None = None) -> None:
     if workspace.exists():
         _rmtree(workspace)
     scratch = Path(tempfile.mkdtemp(prefix="plm-e2e-"))   # frames only; outside the repo
@@ -107,6 +111,13 @@ def build_workspace(workspace: Path) -> None:
             "patch": {"toy.yaml": {"text": yaml.safe_dump(raised, sort_keys=False)}},
             "reason": "raise the menu identify bar to 0.9"})
         assert r.status_code == 200, r.text
+
+        if dump is not None:
+            r = client.get("/api/ui/run", headers=headers, params={"scenario": "toy", "run": one})
+            assert r.status_code == 200, r.text
+            dump.mkdir(parents=True, exist_ok=True)
+            (dump / "toy-run.json").write_text(
+                json.dumps(r.json(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     finally:
         host.shutdown()
         _rmtree(scratch)
@@ -114,10 +125,16 @@ def build_workspace(workspace: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--port", type=int)
     ap.add_argument("--workspace", type=Path, required=True)
+    ap.add_argument("--dump", type=Path, help="write toy-run.json (run 1) to this directory and exit; serves nothing")
     args = ap.parse_args()
     workspace = args.workspace.resolve()
+    if args.dump is not None:
+        build_workspace(workspace, args.dump.resolve())
+        return 0
+    if args.port is None:
+        ap.error("--port is required unless --dump is given")
     build_workspace(workspace)
     # This interpreter runs the daemon itself (no `uv run` wrapper), so the process
     # the fixture terminates is the one holding the port.
