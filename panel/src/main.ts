@@ -1,4 +1,4 @@
-import Aura from '@primeuix/themes/aura'
+import Aura from '@primevue/themes/aura'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import { createApp } from 'vue'

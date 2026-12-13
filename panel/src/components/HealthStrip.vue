@@ -4,6 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { useConnection } from '../stores/connection'
 
 const { t, locale } = useI18n()
+const tipId = 'health-tip'
+const tipShown = ref(false)
+const focusVisible = (el: EventTarget | null) => {
+  try { return (el as Element).matches(':focus-visible') } catch { return true }
+}
+const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown.value = true }
 const conn = useConnection()
 
 // One tick a second keeps every "N s" on this strip current.
@@ -17,11 +23,11 @@ const offline = computed(() => conn.state === 'offline')
 const full = computed(() => offline.value || conn.mismatch)
 const age = computed(() => (conn.lastStepAt == null ? null : secondsSince(conn.lastStepAt)))
 const lastTime = computed(() =>
-  new Date(conn.lastUpdateAt).toLocaleTimeString(locale.value, { hour12: false }))
+  conn.lastUpdateAt == null ? t('health.never') : new Date(conn.lastUpdateAt).toLocaleTimeString(locale.value, { hour12: false }))
 
 const banner = computed(() =>
   offline.value
-    ? t('health.bannerOffline', { time: lastTime.value, n: secondsSince(conn.lastUpdateAt) })
+    ? t('health.bannerOffline', { time: lastTime.value, n: (conn.lastUpdateAt == null ? 0 : secondsSince(conn.lastUpdateAt)) })
     : t('health.bannerMismatch', { daemon: conn.versions.daemon, disk: conn.versions.disk }))
 
 const tip = computed(() => {
@@ -33,20 +39,35 @@ const tip = computed(() => {
   ]
   return lines.join('\n')
 })
+// One stable announcement per state change; the ticking text is never in a live region.
+const announce = computed(() =>
+  offline.value ? t('health.announceOffline') : conn.mismatch ? t('health.bannerMismatch', { daemon: conn.versions.daemon, disk: conn.versions.disk }) : '')
 const tone = computed(() => (offline.value ? 'off' : conn.mismatch ? 'warn' : conn.state === 'connecting' ? 'wait' : 'ok'))
 </script>
 
 <template>
   <div class="health" :data-tone="tone">
-    <div class="hs" tabindex="0" role="status" :title="tip" :aria-label="tip">
+    <div class="sr-only" role="status">{{ announce }}</div>
+    <div
+      class="hs"
+      tabindex="0"
+      :aria-label="t('region.health')"
+      :aria-describedby="tipShown ? tipId : undefined"
+      @mouseenter="tipShown = true"
+      @mouseleave="tipShown = false"
+      @focus="onFocus"
+      @blur="tipShown = false"
+      @keydown.esc="tipShown = false"
+    >
+      <div v-if="tipShown" :id="tipId" class="hs-tip" role="tooltip">{{ tip }}</div>
       <span class="hs-dot" aria-hidden="true" />
       <span v-if="offline" class="hs-tx">{{ t('health.offline') }}</span>
       <span v-else-if="age != null" class="hs-tx">{{ t('health.age', { n: age }) }}</span>
     </div>
     <div class="banw" :class="{ on: full }">
-      <div class="hs-ban" :class="{ on: full, off: offline }" :inert="full ? undefined : true" role="status">
+      <div class="hs-ban" :class="{ on: full, off: offline }" :inert="full ? undefined : true">
         <span class="hs-dot" aria-hidden="true" />
-        <span class="hs-more">{{ banner }}</span>
+        <span class="hs-more" aria-live="off">{{ banner }}</span>
         <span v-if="offline" class="hs-r">{{ t('health.reconnecting') }}</span>
       </div>
     </div>
@@ -150,5 +171,33 @@ const tone = computed(() => (offline.value ? 'off' : conn.mismatch ? 'warn' : co
 }
 [data-tone='wait'] .hs-dot {
   background: var(--muted);
+}
+.hs {
+  position: relative;
+}
+.hs:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.hs-tip {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 10;
+  white-space: pre;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--bg);
+  background: var(--fg);
+  pointer-events: none;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 </style>

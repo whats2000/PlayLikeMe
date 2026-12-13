@@ -46,3 +46,14 @@ test('a dropped socket goes offline and a restored one comes back', async ({ pag
   sock.restore()
   await expect(page.locator('html')).not.toHaveClass(/is-offline/, { timeout: 8000 })
 })
+
+test('no licence notice is shown, and keyboard focus shows the versions', async ({ page }) => {
+  await openPanel(page, { width: 750, theme: 'light' })
+  await expect(page.locator('[data-region="health"] .hs')).toBeVisible()
+  await page.waitForTimeout(500)
+  await expect(page.getByText(/licen[sc]e/i)).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  const tip = page.getByRole('tooltip')
+  await expect(tip).toBeVisible()
+  await expect(tip).toContainText(/daemon v/)
+})

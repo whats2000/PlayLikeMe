@@ -7,11 +7,12 @@ import { connectSocket, type SocketHandle } from '../api/socket'
 export type ConnState = 'connecting' | 'online' | 'offline'
 export type WsType = 'snapshot' | 'step' | 'run' | 'live' | 'pending' | 'ui_changed'
 export type WsItem = { type: string; [k: string]: unknown }
+export const HEALTH_POLL_MS = 5000
 type Handler = (item: WsItem) => void
 
 export const useConnection = defineStore('connection', () => {
   const state = ref<ConnState>('connecting')
-  const lastUpdateAt = ref(Date.now())
+  const lastUpdateAt = ref<number | null>(null)
   const lastStepAt = ref<number | null>(null)
   const daemon = ref<string | null>(null)
   const disk = ref<string | null>(null)
@@ -44,9 +45,17 @@ export const useConnection = defineStore('connection', () => {
     return () => { set.delete(handler) }
   }
 
+  let healthSeq = 0
+  let healthTimer: ReturnType<typeof setInterval> | undefined
+  const onFocus = () => { if (handle) void refreshHealth() }
+
+  // The disk version moves while the daemon keeps running, so it is re-read, not pushed:
+  // an out-of-order answer, or one after stop(), is dropped.
   async function refreshHealth(): Promise<void> {
+    const seq = ++healthSeq
     try {
       const h = await api.health()
+      if (seq !== healthSeq || !handle) return
       daemon.value = h.version
       disk.value = h.disk_version
     } catch { /* the socket decides online or offline; a missed health read keeps the last versions */ }
@@ -77,7 +86,9 @@ export const useConnection = defineStore('connection', () => {
         location.reload()
         break
     }
-    for (const h of handlers.get(item.type) ?? []) h(item)
+    for (const h of handlers.get(item.type) ?? []) {
+      try { h(item) } catch (e) { console.error(e) }
+    }
   }
 
   function start(): void {
@@ -87,11 +98,16 @@ export const useConnection = defineStore('connection', () => {
       onClose: () => setState('offline'),
     })
     void refreshHealth()
+    healthTimer = setInterval(() => { if (state.value === 'online') void refreshHealth() }, HEALTH_POLL_MS)
+    window.addEventListener('focus', onFocus)
   }
 
   function stop(): void {
     handle?.close()
     handle = null
+    healthSeq++
+    clearInterval(healthTimer)
+    window.removeEventListener('focus', onFocus)
   }
 
   function selectScenario(id: string | null): void {

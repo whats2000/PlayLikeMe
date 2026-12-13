@@ -16,6 +16,8 @@
     "bannerOffline": "切断 · 最終更新 {time}（{n} 秒前）",
     "bannerMismatch": "バージョン不一致: 実行中 v{daemon}、ディスク上 v{disk}",
     "reconnecting": "再接続中…",
-    "offline": "オフライン"
+    "offline": "オフライン",
+    "announceOffline": "切断されました",
+    "never": "なし"
   }
 }

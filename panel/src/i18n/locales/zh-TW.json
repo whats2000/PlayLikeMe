@@ -16,6 +16,8 @@
     "bannerOffline": "已斷線 · 最後更新 {time}（{n} 秒前）",
     "bannerMismatch": "版本不符：執行中 v{daemon}，磁碟上 v{disk}",
     "reconnecting": "重新連線中…",
-    "offline": "離線"
+    "offline": "離線",
+    "announceOffline": "已斷線",
+    "never": "尚無"
   }
 }

@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useConnection } from './connection'
+import { HEALTH_POLL_MS, useConnection } from './connection'
 
 class FakeWS {
   static all: FakeWS[] = []
@@ -14,8 +14,8 @@ class FakeWS {
   static last() { return FakeWS.all[FakeWS.all.length - 1]! }
 }
 
-const snap = (pending: number, live = 3) => ({
-  type: 'snapshot', status: [], pending, live: { toy: { live, going_live: null, pinned: null } },
+const snap = (pending: number, live = 3, id = 'toy') => ({
+  type: 'snapshot', status: [{ id }], pending, live: { [id]: { live, going_live: null, pinned: null } },
 })
 
 function stubHealth(version = '0.1.0', disk_version: string | null = '0.1.0') {
@@ -45,10 +45,11 @@ describe('connection store', () => {
     FakeWS.last().close()
     await vi.advanceTimersByTimeAsync(500)
     expect(FakeWS.all).toHaveLength(2)
-    FakeWS.last().emit(snap(5, 4))
+    FakeWS.last().emit(snap(5, 4, 'other'))
     expect(c.pending).toBe(5)
     expect(c.versions.scenario).toBe(4)
-    expect(c.live.toy!.live).toBe(4)
+    expect(Object.keys(c.live)).toEqual(['other'])
+    expect(c.status.map((x) => x.id)).toEqual(['other'])
   })
 
   it('goes offline on close and online on snapshot', async () => {
@@ -117,6 +118,70 @@ describe('connection store', () => {
     c.start()
     FakeWS.last().emit({ type: 'ui_changed' })
     expect(reload).toHaveBeenCalled()
+  })
+
+  it('lastUpdateAt starts null', () => {
+    const c = useConnection()
+    c.start()
+    expect(c.lastUpdateAt).toBeNull()
+    FakeWS.last().emit(snap(0))
+    expect(c.lastUpdateAt).not.toBeNull()
+  })
+
+  it('one throwing handler does not skip the others', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const c = useConnection()
+    c.start()
+    const ok = vi.fn()
+    c.on('pending', () => { throw new Error('boom') })
+    c.on('pending', ok)
+    FakeWS.last().emit({ type: 'pending', count: 1 })
+    expect(ok).toHaveBeenCalled()
+    err.mockRestore()
+  })
+
+  it('a disk version change while online becomes a mismatch without a reconnect', async () => {
+    const c = useConnection()
+    c.start()
+    FakeWS.last().emit(snap(0))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(c.mismatch).toBe(false)
+    stubHealth('0.1.0', '0.3.0')
+    await vi.advanceTimersByTimeAsync(HEALTH_POLL_MS)
+    expect(c.mismatch).toBe(true)
+    expect(FakeWS.all).toHaveLength(1)
+  })
+
+  it('re-reads health when the window regains focus', async () => {
+    const c = useConnection()
+    c.start()
+    FakeWS.last().emit(snap(0))
+    await vi.advanceTimersByTimeAsync(0)
+    stubHealth('0.1.0', '0.4.0')
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(c.mismatch).toBe(true)
+  })
+
+  it('drops an out-of-order health answer and any answer after stop()', async () => {
+    let release!: (r: Response) => void
+    const first = new Promise<Response>((r) => { release = r })
+    const fn = vi.fn()
+      .mockReturnValueOnce(first)
+      .mockResolvedValue(new Response(JSON.stringify({ version: '0.1.0', disk_version: '0.1.0' })))
+    vi.stubGlobal('fetch', fn)
+    const c = useConnection()
+    c.start() // slow call #1
+    FakeWS.last().emit(snap(0)) // call #2 answers first: in sync
+    await vi.advanceTimersByTimeAsync(0)
+    release(new Response(JSON.stringify({ version: '0.1.0', disk_version: '9.9.9' })))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(c.mismatch).toBe(false)
+    stubHealth('0.1.0', '0.5.0')
+    const p = vi.advanceTimersByTimeAsync(HEALTH_POLL_MS - 1)
+    c.stop()
+    await p
+    expect(c.mismatch).toBe(false)
   })
 
   it('builds the socket url from the page', () => {
