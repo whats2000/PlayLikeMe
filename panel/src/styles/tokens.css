@@ -13,6 +13,11 @@
   --side: #f6f8fa;
   --border: #d0d7de;
   --border-strong: #afb8c1;
+  --past: #3f6fb5;
+  --track: #e8ebef;
+  /* state colours: hue per state, saturation and lightness per theme */
+  --state-s: 45%;
+  --state-l: 68%;
   color-scheme: light;
 }
 
@@ -28,6 +33,10 @@
   --side: #1c1f24;
   --border: #30363d;
   --border-strong: #484f58;
+  --past: #7aa6e6;
+  --track: #2a2f36;
+  --state-s: 35%;
+  --state-l: 42%;
   color-scheme: dark;
 }
 

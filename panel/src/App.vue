@@ -6,14 +6,18 @@ import { useI18n } from 'vue-i18n'
 import HealthStrip from './components/HealthStrip.vue'
 import InspectorPane from './components/InspectorPane.vue'
 import Sash from './components/Sash.vue'
+import Timeline from './components/Timeline.vue'
 import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
 import { useConnection } from './stores/connection'
 import { clampTo, DEFAULT_SIZES, inspectorBounds, useLayout } from './stores/layout'
+import { useRun } from './stores/run'
 
 const { t } = useI18n()
 const conn = useConnection()
 const layout = useLayout()
+const run = useRun()
+let offStep: (() => void) | undefined
 
 const work = ref<HTMLElement | null>(null)
 const insp = ref<HTMLElement | null>(null)
@@ -114,6 +118,8 @@ function onKey(e: KeyboardEvent) {
 
 onMounted(() => {
   conn.start()
+  offStep = conn.on('step', run.stepItem)
+  void run.start()
   onResize()
   measure()
   window.addEventListener('resize', onResize)
@@ -126,6 +132,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   conn.stop()
+  offStep?.()
   clearTimeout(unmaxTimer)
   offEsc()
   ro?.disconnect()
@@ -137,7 +144,7 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :class="{ past: run.past }">
     <div class="region tb" data-region="titlebar" :aria-label="t('region.titlebar')">
       <Button
         v-tooltip.bottom="inspTip"
@@ -186,7 +193,7 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
         <InspectorPane :area="work" />
       </section>
     </div>
-    <div class="region" data-region="timeline" :aria-label="t('region.timeline')" />
+    <Timeline class="region" data-region="timeline" :aria-label="t('region.timeline')" />
     <HealthStrip data-region="health" :aria-label="t('region.health')" />
   </div>
 </template>
@@ -315,6 +322,18 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
 .work.unmaxing .cv {
   min-width: 0;
   min-height: 0;
+}
+
+/* Looking back at an earlier step: the panel is tinted a little blue (the timeline tints itself). */
+.cv,
+.insp > .ii {
+  transition: background-color var(--motion) ease-out;
+}
+.shell.past .cv {
+  background-color: color-mix(in srgb, var(--past) 6%, var(--bg));
+}
+.shell.past .insp > .ii {
+  background-color: color-mix(in srgb, var(--past) 5%, var(--side));
 }
 
 /* Offline: the whole panel greys out; the health strip stays in colour. */

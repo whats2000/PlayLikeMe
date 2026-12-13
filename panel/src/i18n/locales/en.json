@@ -54,5 +54,21 @@
     "inspector": "Inspector size",
     "frame": "Frame height",
     "log": "Event log height"
+  },
+  "timeline": {
+    "pos": "#{s} · {i}/{n} steps",
+    "empty": "No run",
+    "tip": "Drag or click to jump to a step",
+    "keys": "←/→ steps · Home first · End live",
+    "unknown": "unknown screen",
+    "incident": "incident",
+    "cleared": "cleared",
+    "none": "no frame",
+    "live": "Back to live",
+    "liveTip": "Back to live · follow the run",
+    "releaseLive": "Release: back to live",
+    "following": "live: following the newest step",
+    "since": "{d} since start",
+    "back": "looking back: End returns to live"
   }
 }

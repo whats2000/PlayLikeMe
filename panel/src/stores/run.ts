@@ -1,0 +1,123 @@
+// The run being looked at: its document, the step the panel stands on, and whether that step
+// follows the live tail.
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import { api } from '../api/client'
+import type { StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
+import type { WsItem } from './connection'
+
+export const useRun = defineStore('run', () => {
+  const doc = ref<UiRun | null>(null)
+  /** the current step (a position in `run.steps`) */
+  const index = ref(0)
+  /** true: the index tracks the newest step as steps arrive */
+  const follow = ref(true)
+  const error = ref<string | null>(null)
+
+  const steps = computed<UiStep[]>(() => doc.value?.run?.steps ?? [])
+  const last = computed(() => Math.max(0, steps.value.length - 1))
+  /** looking back: not following and not on the newest step */
+  const past = computed(() => !follow.value && steps.value.length > 0 && index.value < last.value)
+
+  // Rules of uneventful steps, fetched on demand; keyed by run and seq, one request each.
+  let rules = new Map<string, Promise<UiRule[] | null>>()
+  let loadSeq = 0
+
+  async function load(scenario: string, run?: string): Promise<void> {
+    const seq = ++loadSeq
+    try {
+      const d = await api.uiRun(scenario, run)
+      if (seq !== loadSeq) return
+      doc.value = d
+      rules = new Map()
+      error.value = null
+      follow.value = true
+      index.value = Math.max(0, (d.run?.steps.length ?? 0) - 1)
+    } catch (e) {
+      if (seq === loadSeq) error.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  /** The run named by `?scenario=&run=`, else the first scenario's latest run. */
+  async function start(search: string = typeof location === 'undefined' ? '' : location.search): Promise<void> {
+    const q = new URLSearchParams(search)
+    const scenario = q.get('scenario')
+    if (scenario) return load(scenario, q.get('run') ?? 'latest')
+    try {
+      const first = (await api.status())[0]
+      if (first) await load(first.id, 'latest')
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  const clamp = (i: number) => Math.min(last.value, Math.max(0, Math.round(i)))
+
+  function select(i: number): void {
+    index.value = clamp(i)
+    follow.value = false
+  }
+  function step(delta: number): void {
+    select(index.value + delta)
+  }
+  function home(): void {
+    select(0)
+  }
+  function end(): void {
+    index.value = last.value
+    follow.value = true
+  }
+  const goLive = end
+
+  function rulesAt(i: number): Promise<UiRule[] | null> {
+    const run = doc.value?.run
+    const s = run?.steps[i]
+    if (!run || !s) return Promise.resolve(null)
+    if (s.rules) return Promise.resolve(s.rules)
+    const key = `${run.id}:${s.seq}`
+    let p = rules.get(key)
+    if (!p) {
+      const cache = rules
+      p = api.step(run.id, s.seq).catch(() => {
+        cache.delete(key) // not cached: the next ask tries again
+        return null
+      })
+      cache.set(key, p)
+    }
+    return p
+  }
+
+  /** A `step` item from the socket: appended to the run it belongs to. The item carries no time,
+   * frame, rules or memory, so the new step repeats the last step's time and memory, has no frame
+   * of its own and keeps the state of the last frame range (as the daemon extends a stored index). */
+  function stepItem(item: WsItem): void {
+    const run = doc.value?.run
+    if (!run || item.run !== run.id || typeof item.seq !== 'number') return
+    const prev = run.steps.at(-1)
+    if (prev && item.seq <= prev.seq && !item.swapped) return
+    const n = run.steps.length
+    run.steps.push({
+      seq: item.seq,
+      t_ms: prev?.t_ms ?? 0,
+      state: typeof item.state === 'string' ? item.state : null,
+      fired: Array.isArray(item.fired) ? (item.fired as string[]) : [],
+      refused: [],
+      status: (item.status as StepStatus) ?? 'running',
+      pause: null,
+      frame: null,
+      swapped: Boolean(item.swapped),
+      version: null,
+      rules: null,
+      memory: { ...(prev?.memory ?? {}) },
+      reads: null,
+      identify: null,
+      lookalikes: null,
+    })
+    const tail = run.frame_ranges.at(-1)
+    if (tail && tail[1] === n - 1) tail[1] = n
+    else run.frame_ranges.push([n, n, null])
+    if (follow.value) index.value = n
+  }
+
+  return { doc, index, follow, error, steps, last, past, load, start, select, step, home, end, goLive, rulesAt, stepItem }
+})

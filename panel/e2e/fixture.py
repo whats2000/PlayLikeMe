@@ -16,7 +16,11 @@ document of run 1 to `DIR/toy-run.json` and exits (the checked-in contract fixtu
 Scenario `toy`:
   run 1  menu, list, result, menu, blank x4: pauses on an unknown screen
          (an incident), then is stopped.
-  run 2  menu, list, result, menu: ends stopped.
+  run 2  menu, list, result, menu: ends stopped. Then aged so its timeline has all three
+         frame states: its first step's capture is dropped from the log (the step comes
+         before the run's first saved frame: never had one), the `list` step's frame file is
+         deleted (cleared), and the stored range index is removed so the daemon rebuilds it
+         from the log and the files: [[0, 0, null], [1, 1, false], [2, last, true]].
   draft  one pending draft raising the `menu` identify bar to 0.9.
 """
 import argparse
@@ -98,6 +102,7 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
             return lambda it: it["type"] == "run" and it["run"] == rid and it["status"] != "running"
 
         sub = bus.subscribe(maxsize=10_000)
+        two = None
         one = replay(frames(scratch, 8, "run1", ("menu", "list", "result", "menu") + ("blank",) * 4))
         _wait(sub, lambda it: it["type"] == "run" and it["run"] == one and it["status"] == "paused")
         assert client.post(f"/api/runs/{one}/stop", headers=headers, json={}).status_code == 200
@@ -121,6 +126,24 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
     finally:
         host.shutdown()
         _rmtree(scratch)
+    if two is not None:
+        _age(workspace / "runs" / two)
+
+
+def _age(run_dir: Path) -> None:
+    """Run 2 with a step that never had a frame and one whose frame was cleared (see the module doc)."""
+    log = run_dir / "log.jsonl"
+    lines = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert lines[0]["frame"] and lines[1]["state"] == "list" and lines[1]["frame"], lines[:2]
+    used = {ln["frame"] for ln in lines[1:] if ln.get("frame")}
+    first = lines[0]["frame"]
+    lines[0]["frame"] = None
+    log.write_text("".join(json.dumps(ln) + "\n" for ln in lines), encoding="utf-8")
+    frames_dir = run_dir / "frames"
+    (frames_dir / f"{lines[1]['frame']}.png").unlink()
+    if first not in used:
+        (frames_dir / f"{first}.png").unlink(missing_ok=True)
+    (frames_dir / "ranges.json").unlink(missing_ok=True)
 
 
 def main() -> int:

@@ -54,5 +54,21 @@
     "inspector": "詳細面板大小",
     "frame": "畫面高度",
     "log": "事件紀錄高度"
+  },
+  "timeline": {
+    "pos": "#{s} · {i}/{n} 步",
+    "empty": "尚無執行",
+    "tip": "拖曳或點一下跳到該步",
+    "keys": "←/→ 換步 · Home 第一步 · End 回到即時",
+    "unknown": "未知畫面",
+    "incident": "事故",
+    "cleared": "已清除",
+    "none": "沒有畫面",
+    "live": "回到即時",
+    "liveTip": "回到即時 · 跟著執行走",
+    "releaseLive": "放開：回到即時",
+    "following": "即時：跟著最新一步",
+    "since": "開始後 {d}",
+    "back": "回看中：End 回到即時"
   }
 }

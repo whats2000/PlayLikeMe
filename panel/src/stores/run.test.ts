@@ -1,0 +1,126 @@
+import { createTestingPinia } from '@pinia/testing'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import { api } from '../api/client'
+import type { UiRun } from '../api/contract'
+import { useRun } from './run'
+
+const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
+
+beforeEach(() => {
+  createTestingPinia({ createSpy: vi.fn, stubActions: false })
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('run store', () => {
+  it('load reads the run and stands on its last step, following', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    expect(uiRun).toHaveBeenCalledWith('toy', 'toy-0001')
+    expect(r.doc?.run?.id).toBe('toy-0001')
+    expect(r.index).toBe(7)
+    expect(r.follow).toBe(true)
+  })
+
+  it('a slower earlier load does not overwrite a later one', async () => {
+    let first!: (d: UiRun) => void
+    const other = doc()
+    other.run!.id = 'toy-0002'
+    vi.spyOn(api, 'uiRun')
+      .mockImplementationOnce(() => new Promise((res) => { first = res }))
+      .mockResolvedValueOnce(other)
+    const r = useRun()
+    const a = r.load('toy', 'toy-0001')
+    await r.load('toy', 'toy-0002')
+    first(doc())
+    await a
+    expect(r.doc?.run?.id).toBe('toy-0002')
+  })
+
+  it('select, step, home, end and goLive move the index; only the ends follow', () => {
+    const r = useRun()
+    r.doc = doc()
+    r.index = 7
+    r.select(3)
+    expect([r.index, r.follow]).toEqual([3, false])
+    r.step(1)
+    expect(r.index).toBe(4)
+    r.step(-10)
+    expect(r.index).toBe(0)
+    r.step(99)
+    expect([r.index, r.follow]).toEqual([7, false])
+    r.home()
+    expect([r.index, r.follow]).toEqual([0, false])
+    r.end()
+    expect([r.index, r.follow]).toEqual([7, true])
+    r.select(2)
+    r.goLive()
+    expect([r.index, r.follow]).toEqual([7, true])
+  })
+
+  it('step rules fetched once and cached', async () => {
+    const step = vi.spyOn(api, 'step').mockResolvedValue([])
+    const r = useRun()
+    r.doc = doc()
+    expect(r.doc.run!.steps[5].rules).toBeNull()
+    const [a, b] = await Promise.all([r.rulesAt(5), r.rulesAt(5)])
+    expect(await r.rulesAt(5)).toEqual([])
+    expect(a).toEqual([])
+    expect(b).toEqual([])
+    expect(step).toHaveBeenCalledTimes(1)
+    expect(step).toHaveBeenCalledWith('toy-0001', 5)
+  })
+
+  it('rules the document carries are served without a fetch', async () => {
+    const step = vi.spyOn(api, 'step')
+    const r = useRun()
+    r.doc = doc()
+    expect(await r.rulesAt(0)).toBe(r.doc.run!.steps[0].rules)
+    expect(step).not.toHaveBeenCalled()
+  })
+
+  it('a failed rules fetch answers null and is tried again later', async () => {
+    const step = vi.spyOn(api, 'step').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([])
+    const r = useRun()
+    r.doc = doc()
+    expect(await r.rulesAt(5)).toBeNull()
+    expect(await r.rulesAt(5)).toEqual([])
+    expect(step).toHaveBeenCalledTimes(2)
+  })
+
+  it('stepItem appends a live step and the index follows the tail', () => {
+    const r = useRun()
+    r.doc = doc()
+    r.index = 7
+    r.follow = true
+    r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 7, state: 'menu', status: 'running', fired: ['start'], swapped: false })
+    const steps = r.doc.run!.steps
+    expect(steps).toHaveLength(9)
+    expect(steps[8]).toMatchObject({ seq: 7, state: 'menu', status: 'running', fired: ['start'], frame: null, rules: null })
+    expect(r.index).toBe(8)
+    // the new step keeps the state of the last range
+    expect(r.doc.run!.frame_ranges.at(-1)).toEqual([0, 8, true])
+  })
+
+  it('stepItem leaves a looked-back index alone and ignores other runs and repeats', () => {
+    const r = useRun()
+    r.doc = doc()
+    r.select(2)
+    r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 7, state: 'menu', status: 'running', fired: [], swapped: false })
+    expect(r.index).toBe(2)
+    r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 7, state: 'menu', status: 'running', fired: [], swapped: false })
+    r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0009', seq: 8, state: 'menu', status: 'running', fired: [], swapped: false })
+    expect(r.doc.run!.steps).toHaveLength(9)
+  })
+
+  it('start loads the query run, else the first scenario and its latest run', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    vi.spyOn(api, 'status').mockResolvedValue([{ id: 'toy' } as never])
+    const r = useRun()
+    await r.start('?scenario=toy&run=toy-0001')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    await r.start('')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'latest')
+  })
+})
