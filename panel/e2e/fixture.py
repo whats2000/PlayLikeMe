@@ -1,0 +1,142 @@
+# PlayLikeMe - panel e2e fixture
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Build the workspace the panel e2e runs on, then serve it.
+
+The workspace is made by driving the daemon app with Starlette's TestClient, so
+it holds real run logs, an incident and a pending draft; then the real daemon
+is started on it as a subprocess:
+
+    uv run python e2e/fixture.py --port 47690 --workspace e2e/.ws
+
+Scenario `toy`:
+  run 1  menu, list, result, menu, blank x4: pauses on an unknown screen
+         (an incident), then is stopped.
+  run 2  menu, list, result, menu: ends stopped.
+  draft  one pending draft raising the `menu` identify bar to 0.9.
+"""
+import argparse
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import yaml
+
+PANEL = Path(__file__).resolve().parents[1]
+REPO = PANEL.parent
+sys.path[:0] = [str(REPO / "tests"), str(REPO / "src")]
+
+from starlette.testclient import TestClient  # noqa: E402
+
+from fixtures.toy import toy_doc  # noqa: E402
+from fixtures.toy_frames import frames  # noqa: E402
+from fixtures.workspace import toy_workspace  # noqa: E402
+from playlikeme.authoring.core import Authoring  # noqa: E402
+from playlikeme.clock import FakeClock  # noqa: E402
+from playlikeme.daemon.app import create_app  # noqa: E402
+from playlikeme.daemon.bus import Bus  # noqa: E402
+from playlikeme.daemon.host import RunnerHost  # noqa: E402
+
+BUILD_PORT = 47691  # only the build-time app's host header; nothing listens on it
+BUILD_TOKEN = "e2e-build-token"
+CHROME_PORT = 59997
+WAIT_S = 20
+
+
+def _rmtree(path: Path) -> None:
+    """Git writes read-only object files, which Windows will not delete as they are."""
+    def unlock(func, name, _exc):
+        os.chmod(name, stat.S_IWRITE)
+        func(name)
+    shutil.rmtree(path, onexc=unlock)
+
+
+def _doc() -> dict:
+    doc = toy_doc()
+    doc["limits"] = {"unknown_grace_ms": 200}  # short enough for blank frames to pause the run
+    return doc
+
+
+def _wait(sub, pred) -> None:
+    deadline = time.monotonic() + WAIT_S
+    while (left := deadline - time.monotonic()) > 0:
+        item = sub.get(timeout=left)
+        if item is not None and pred(item):
+            return
+    raise SystemExit("fixture: a replay did not reach the expected state in time")
+
+
+def build_workspace(workspace: Path) -> None:
+    if workspace.exists():
+        _rmtree(workspace)
+    scratch = workspace.parent / (workspace.name + ".frames")
+    if scratch.exists():
+        _rmtree(scratch)
+    root = toy_workspace(scratch, _doc())   # <scratch>/ws, moved into place below
+    auth = Authoring(root, FakeClock())
+    bus = Bus()
+    host = RunnerHost(auth, bus, FakeClock, lambda target: None)
+    base = f"http://127.0.0.1:{BUILD_PORT}"
+    headers = {"Authorization": f"Bearer {BUILD_TOKEN}"}
+    client = TestClient(create_app(auth, BUILD_TOKEN, BUILD_PORT, host, bus), base_url=base)
+    try:
+        def replay(frames_dir) -> str:
+            r = client.post("/api/runs/replay", headers=headers,
+                            json={"scenario": "toy", "frames_dir": str(frames_dir)})
+            assert r.status_code == 200, r.text
+            return r.json()["run"]
+
+        def ended(rid):
+            return lambda it: it["type"] == "run" and it["run"] == rid and it["status"] != "running"
+
+        sub = bus.subscribe(maxsize=10_000)
+        one = replay(frames(scratch, 8, "run1", ("menu", "list", "result", "menu") + ("blank",) * 4))
+        _wait(sub, lambda it: it["type"] == "run" and it["run"] == one and it["status"] == "paused")
+        assert client.post(f"/api/runs/{one}/stop", headers=headers, json={}).status_code == 200
+        _wait(sub, ended(one))
+        two = replay(frames(scratch, 4, "run2", ("menu", "list", "result", "menu")))
+        _wait(sub, ended(two))
+
+        raised = _doc()
+        raised["states"]["menu"]["identify"][0]["params"]["threshold"] = 0.9
+        r = client.post("/api/scenarios/toy/drafts", headers=headers, json={
+            "patch": {"toy.yaml": {"text": yaml.safe_dump(raised, sort_keys=False)}},
+            "reason": "raise the menu identify bar to 0.9"})
+        assert r.status_code == 200, r.text
+    finally:
+        host.shutdown()
+    shutil.move(str(root), str(workspace))
+    _rmtree(scratch)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--workspace", type=Path, required=True)
+    args = ap.parse_args()
+    workspace = args.workspace.resolve()
+    build_workspace(workspace)
+    cmd = ["uv", "run", "playlikeme", "serve", "--workspace", str(workspace),
+           "--ui-dir", str(PANEL / "dist"), "--port", str(args.port),
+           "--chrome-port", str(CHROME_PORT)]
+    child = subprocess.Popen(cmd, cwd=REPO)
+    try:
+        return child.wait()
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

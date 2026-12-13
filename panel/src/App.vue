@@ -17,4 +17,8 @@ const regions = ['titlebar', 'canvas', 'inspector', 'timeline', 'health'] as con
   flex-direction: column;
   height: 100%;
 }
+
+[data-region='titlebar'] {
+  min-height: 2.5rem;
+}
 </style>

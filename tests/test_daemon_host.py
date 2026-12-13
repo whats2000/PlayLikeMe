@@ -12,6 +12,7 @@ import weakref
 import pytest
 
 from fixtures.toy import render, write_toy_scenario
+from fixtures.toy_frames import frames  # noqa: F401  (other tests import it from here)
 from fixtures.workspace import toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.backends.base import BackendError
@@ -19,17 +20,9 @@ from playlikeme.backends.replay import ReplayBackend
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
-from playlikeme.imageio import write_image
 from playlikeme.store.git import StoreError
 
 WAIT_S = 10  # generous: a timeout here is a failure, never a pacing device
-
-
-def frames(tmp_path, n, name="frames", screens=("menu", "list", "result")):
-    d = tmp_path / name
-    for i in range(n):
-        write_image(d / f"{i:04d}.png", render(screens[i % len(screens)]))
-    return d
 
 
 def endless_backend(target):
