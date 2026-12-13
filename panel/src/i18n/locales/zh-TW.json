@@ -5,5 +5,17 @@
     "inspector": "檢視器",
     "timeline": "時間軸",
     "health": "健康狀態"
+  },
+  "health": {
+    "ok": "已連線",
+    "connecting": "連線中",
+    "offlineTip": "和本機服務斷線，正在重連",
+    "age": "{n} 秒",
+    "last": "最後更新 {time}",
+    "versions": "daemon v{daemon} · 磁碟 v{disk} · 腳本 v{scenario}",
+    "bannerOffline": "已斷線 · 最後更新 {time}（{n} 秒前）",
+    "bannerMismatch": "版本不符：執行中 v{daemon}，磁碟上 v{disk}",
+    "reconnecting": "重新連線中…",
+    "offline": "離線"
   }
 }

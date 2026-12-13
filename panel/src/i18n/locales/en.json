@@ -5,5 +5,17 @@
     "inspector": "Inspector",
     "timeline": "Timeline",
     "health": "Health"
+  },
+  "health": {
+    "ok": "Connected",
+    "connecting": "Connecting",
+    "offlineTip": "Disconnected from the local service; reconnecting",
+    "age": "{n} s",
+    "last": "Last update {time}",
+    "versions": "daemon v{daemon} · disk v{disk} · scenario v{scenario}",
+    "bannerOffline": "Disconnected · last update {time} ({n} s ago)",
+    "bannerMismatch": "Version mismatch: running v{daemon}, on disk v{disk}",
+    "reconnecting": "Reconnecting…",
+    "offline": "Offline"
   }
 }

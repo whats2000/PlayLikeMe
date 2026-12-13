@@ -1,0 +1,106 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import { api } from '../api/client'
+import type { LiveState, ScenarioStatus } from '../api/contract'
+import { connectSocket, type SocketHandle } from '../api/socket'
+
+export type ConnState = 'connecting' | 'online' | 'offline'
+export type WsType = 'snapshot' | 'step' | 'run' | 'live' | 'pending' | 'ui_changed'
+export type WsItem = { type: string; [k: string]: unknown }
+type Handler = (item: WsItem) => void
+
+export const useConnection = defineStore('connection', () => {
+  const state = ref<ConnState>('connecting')
+  const lastUpdateAt = ref(Date.now())
+  const lastStepAt = ref<number | null>(null)
+  const daemon = ref<string | null>(null)
+  const disk = ref<string | null>(null)
+  const scenarioId = ref<string | null>(null)
+  // What the last snapshot (or later item) said; each reconnect's snapshot replaces all three.
+  const status = ref<ScenarioStatus[]>([])
+  const pending = ref(0)
+  const live = ref<Record<string, LiveState>>({})
+
+  const handlers = new Map<string, Set<Handler>>()
+  let handle: SocketHandle | null = null
+
+  const scenario = computed(() => {
+    const id = scenarioId.value ?? Object.keys(live.value)[0]
+    return id != null ? (live.value[id]?.live ?? null) : null
+  })
+  const versions = computed(() => ({ daemon: daemon.value, disk: disk.value, scenario: scenario.value }))
+  const mismatch = computed(() => disk.value != null && daemon.value != null && disk.value !== daemon.value)
+  const offline = computed(() => state.value === 'offline')
+
+  function setState(next: ConnState): void {
+    state.value = next
+    if (typeof document !== 'undefined') document.documentElement.classList.toggle('is-offline', next === 'offline')
+  }
+
+  function on(type: WsType, handler: Handler): () => void {
+    let set = handlers.get(type)
+    if (!set) handlers.set(type, (set = new Set()))
+    set.add(handler)
+    return () => { set.delete(handler) }
+  }
+
+  async function refreshHealth(): Promise<void> {
+    try {
+      const h = await api.health()
+      daemon.value = h.version
+      disk.value = h.disk_version
+    } catch { /* the socket decides online or offline; a missed health read keeps the last versions */ }
+  }
+
+  function receive(item: WsItem): void {
+    lastUpdateAt.value = Date.now()
+    switch (item.type) {
+      case 'snapshot':
+        status.value = (item.status as ScenarioStatus[]) ?? []
+        pending.value = (item.pending as number) ?? 0
+        live.value = (item.live as Record<string, LiveState>) ?? {}
+        setState('online')
+        void refreshHealth()
+        break
+      case 'step':
+        lastStepAt.value = Date.now()
+        break
+      case 'pending':
+        pending.value = (item.count as number) ?? 0
+        break
+      case 'live': {
+        const { type: _t, scenario: id, ...rest } = item
+        if (typeof id === 'string') live.value = { ...live.value, [id]: rest as unknown as LiveState }
+        break
+      }
+      case 'ui_changed':
+        location.reload()
+        break
+    }
+    for (const h of handlers.get(item.type) ?? []) h(item)
+  }
+
+  function start(): void {
+    if (handle) return
+    handle = connectSocket({
+      onMessage: receive,
+      onClose: () => setState('offline'),
+    })
+    void refreshHealth()
+  }
+
+  function stop(): void {
+    handle?.close()
+    handle = null
+  }
+
+  function selectScenario(id: string | null): void {
+    scenarioId.value = id
+  }
+
+  return {
+    state, lastUpdateAt, lastStepAt, daemon, disk, versions, mismatch, offline, status, pending, live,
+    on, start, stop, selectScenario,
+  }
+})
+
