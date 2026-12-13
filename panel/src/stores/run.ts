@@ -3,7 +3,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef } from 'vue'
 import { api } from '../api/client'
-import type { StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
+import type { RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
 import type { WsItem } from './connection'
 
 export const useRun = defineStore('run', () => {
@@ -126,5 +126,15 @@ export const useRun = defineStore('run', () => {
     if (follow.value) index.value = n
   }
 
-  return { doc, index, follow, error, steps, last, past, load, start, select, step, home, end, goLive, rulesAt, stepItem }
+  /** A `run` item from the socket: the run's status and reason moved (held, stopped, ...). The run
+   * object is replaced, not edited, so what reads its status sees the change; steps are shared. */
+  function runItem(item: WsItem): void {
+    const d = doc.value
+    if (!d?.run || item.run !== d.run.id) return
+    const status = item.status as RunStatus
+    const reason = typeof item.reason === 'string' && item.reason ? item.reason : null
+    doc.value = { ...d, run: { ...d.run, status, reason } }
+  }
+
+  return { doc, index, follow, error, steps, last, past, load, start, select, step, home, end, goLive, rulesAt, stepItem, runItem }
 })

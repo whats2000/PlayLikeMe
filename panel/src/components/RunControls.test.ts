@@ -1,0 +1,130 @@
+import { createTestingPinia } from '@pinia/testing'
+import { flushPromises, mount } from '@vue/test-utils'
+import PrimeVue from 'primevue/config'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import { api } from '../api/client'
+import type { RunStatus, UiRun } from '../api/contract'
+import { i18n } from '../i18n'
+import { useRun } from '../stores/run'
+import RunControls from './RunControls.vue'
+
+const mounted: { unmount(): void }[] = []
+
+function docWith(status: RunStatus | null, kind: 'live' | 'replay' | null = 'live'): UiRun {
+  const d = structuredClone(toy) as unknown as UiRun
+  d.run!.status = status
+  d.run!.kind = kind
+  return d
+}
+
+function make(doc: UiRun | null, conn: Record<string, unknown> = { state: 'online' }) {
+  const w = mount(RunControls, {
+    attachTo: document.body,
+    global: {
+      plugins: [createTestingPinia({ createSpy: vi.fn, stubActions: false, initialState: { run: { doc }, connection: conn } }), i18n, PrimeVue],
+    },
+  })
+  mounted.push(w)
+  return { w, r: useRun() }
+}
+const labels = (w: ReturnType<typeof make>['w']) => w.findAll('button').map((b) => b.attributes('data-a'))
+
+beforeEach(() => {
+  i18n.global.locale.value = 'en'
+  vi.spyOn(api, 'hold').mockResolvedValue({ ok: true })
+  vi.spyOn(api, 'resume').mockResolvedValue({ ok: true })
+  vi.spyOn(api, 'stop').mockResolvedValue({ ok: true })
+})
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  document.body.innerHTML = ''
+  vi.restoreAllMocks()
+})
+
+describe('RunControls', () => {
+  it('controls show play alone without a run', () => {
+    const { w } = make(null)
+    expect(labels(w)).toEqual(['start'])
+  })
+
+  it('a finished run shows play alone too', () => {
+    expect(labels(make(docWith('stopped')).w)).toEqual(['start'])
+  })
+
+  it('a running run shows stop on the left and pause on the right', async () => {
+    const { w } = make(docWith('running'))
+    expect(labels(w)).toEqual(['stop', 'hold'])
+    await w.find('[data-a="hold"]').trigger('click')
+    expect(api.hold).toHaveBeenCalledWith('toy-0001')
+  })
+
+  it('a held run shows resume where pause was', async () => {
+    const { w } = make(docWith('held'))
+    expect(labels(w)).toEqual(['stop', 'resume'])
+    await w.find('[data-a="resume"]').trigger('click')
+    expect(api.resume).toHaveBeenCalledWith('toy-0001')
+  })
+
+  it('stop calls api.stop', async () => {
+    const { w } = make(docWith('running'))
+    await w.find('[data-a="stop"]').trigger('click')
+    expect(api.stop).toHaveBeenCalledWith('toy-0001')
+  })
+
+  it('play emits open-run-start and calls nothing', async () => {
+    const { w } = make(null)
+    await w.find('[data-a="start"]').trigger('click')
+    expect(w.emitted('open-run-start')).toHaveLength(1)
+    expect(api.hold).not.toHaveBeenCalled()
+  })
+
+  it('offline disables all of them and says why', () => {
+    for (const doc of [docWith('running'), null]) {
+      const { w } = make(doc, { state: 'offline' })
+      const bs = w.findAll('button')
+      expect(bs.length).toBeGreaterThan(0)
+      for (const b of bs) {
+        expect(b.attributes('disabled')).toBeDefined()
+        expect(b.attributes('aria-label')).toMatch(/Disconnected/)
+      }
+    }
+  })
+
+  it('a click locks both buttons until the run answers, and a failure puts them back', async () => {
+    let fail!: (e: Error) => void
+    vi.spyOn(api, 'hold').mockImplementation(() => new Promise((_, rej) => { fail = rej }))
+    const { w } = make(docWith('running'))
+    const hold = w.find('[data-a="hold"]')
+    await hold.trigger('click')
+    expect(w.find('[data-a="stop"]').attributes('aria-disabled')).toBe('true')
+    expect(hold.attributes('aria-busy')).toBe('true')
+    await w.find('[data-a="stop"]').trigger('click')
+    expect(api.stop).not.toHaveBeenCalled()
+    fail(new Error('x'))
+    await flushPromises()
+    expect(hold.attributes('aria-busy')).toBeUndefined()
+  })
+
+  it('after a stop the focus stays in the same slot: the right button becomes play', async () => {
+    const { w, r } = make(docWith('running'))
+    const hold = w.find<HTMLButtonElement>('[data-a="hold"]')
+    hold.element.focus()
+    expect(document.activeElement).toBe(hold.element)
+    r.doc = { ...r.doc!, run: { ...r.doc!.run!, status: 'stopped' } }
+    await flushPromises()
+    expect(labels(w)).toEqual(['start'])
+    expect(document.activeElement).toBe(w.find('[data-a="start"]').element)
+  })
+
+  it('pause and resume swap in place: the same button keeps focus', async () => {
+    const { w, r } = make(docWith('running'))
+    const hold = w.find<HTMLButtonElement>('[data-a="hold"]')
+    hold.element.focus()
+    r.doc = { ...r.doc!, run: { ...r.doc!.run!, status: 'held' } }
+    await flushPromises()
+    const resume = w.find<HTMLButtonElement>('[data-a="resume"]')
+    expect(resume.element).toBe(hold.element)
+    expect(document.activeElement).toBe(resume.element)
+  })
+})

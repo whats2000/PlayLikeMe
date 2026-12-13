@@ -142,4 +142,18 @@ describe('run store', () => {
     await r.start('')
     expect(uiRun).toHaveBeenLastCalledWith('toy', 'latest')
   })
+
+  it('runItem swaps in the new status and reason, as a new object so readers notice', async () => {
+    vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const before = r.doc!.run
+    r.runItem({ type: 'run', scenario: 'toy', run: 'toy-0001', status: 'held', reason: 'by the author' })
+    expect(r.doc!.run).not.toBe(before)
+    expect(r.doc!.run).toMatchObject({ status: 'held', reason: 'by the author' })
+    expect(r.doc!.run!.steps).toBe(before!.steps)
+    const now = r.doc!.run
+    r.runItem({ type: 'run', scenario: 'toy', run: 'toy-0009', status: 'stopped', reason: '' })
+    expect(r.doc!.run).toBe(now)
+  })
 })

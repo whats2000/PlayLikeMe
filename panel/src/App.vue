@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import Button from 'primevue/button'
-import vTooltip from 'primevue/tooltip'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HealthStrip from './components/HealthStrip.vue'
 import InspectorPane from './components/InspectorPane.vue'
 import Sash from './components/Sash.vue'
+import TitleBar from './components/TitleBar.vue'
 import Timeline from './components/Timeline.vue'
 import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
@@ -18,6 +17,7 @@ const conn = useConnection()
 const layout = useLayout()
 const run = useRun()
 let offStep: (() => void) | undefined
+let offRun: (() => void) | undefined
 
 const work = ref<HTMLElement | null>(null)
 const insp = ref<HTMLElement | null>(null)
@@ -119,6 +119,7 @@ function onKey(e: KeyboardEvent) {
 onMounted(() => {
   conn.start()
   offStep = conn.on('step', run.stepItem)
+  offRun = conn.on('run', run.runItem)
   void run.start()
   onResize()
   measure()
@@ -133,6 +134,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   conn.stop()
   offStep?.()
+  offRun?.()
   clearTimeout(unmaxTimer)
   offEsc()
   ro?.disconnect()
@@ -140,30 +142,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
 })
 
-const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('inspector.show')))
 </script>
 
 <template>
   <div class="shell" :class="{ past: run.past }">
-    <div class="region tb" data-region="titlebar" :aria-label="t('region.titlebar')">
-      <Button
-        v-tooltip.bottom="inspTip"
-        class="tb-insp"
-        variant="text"
-        severity="secondary"
-        size="small"
-        :aria-label="inspTip"
-        :aria-pressed="layout.inspectorOpen"
-        @click="layout.toggle()"
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-          <path v-if="layout.dock === 'bottom'" d="M1.5 9.5h13" />
-          <path v-else-if="layout.dock === 'left'" d="M6 2.5v11" />
-          <path v-else d="M10 2.5v11" />
-        </svg>
-      </Button>
-    </div>
+    <TitleBar />
     <div
       ref="work"
       class="region work"
@@ -203,31 +186,6 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
   display: flex;
   flex-direction: column;
   height: 100%;
-}
-
-.tb {
-  min-height: 2.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 6px;
-  border-bottom: 1px solid var(--border);
-  background: var(--side);
-}
-.tb-insp[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--fg) 10%, transparent);
-}
-.tb-insp {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-}
-.tb svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
 }
 
 /* ---- canvas + sash + inspector ---- */

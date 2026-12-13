@@ -70,5 +70,34 @@
     "following": "live: following the newest step",
     "since": "{d} since start",
     "back": "looking back: End returns to live"
+  },
+  "status": {
+    "idle": "No run",
+    "starting": "Starting",
+    "running": "Running",
+    "waiting": "Waiting for",
+    "paused": "Needs you",
+    "held": "Paused",
+    "stopped": "Stopped",
+    "failed": "Failed",
+    "in": "in {s}",
+    "unknownScreen": "unknown screen",
+    "noRun": "No run yet in this scenario",
+    "timeout": "wait ran past its limit",
+    "noReason": "no reason logged",
+    "reasonEnd": "replay ended",
+    "reasonUser": "stopped by you",
+    "waitFull": "{e} / {l}",
+    "waitShort": "{e}/{l}s",
+    "waitTip": "Waiting for {s}: {e} elapsed, limit {l}"
+  },
+  "ctl": {
+    "hold": "Pause the run (can resume)",
+    "resume": "Resume the run",
+    "stop": "Stop the run",
+    "start": "Start a run",
+    "offline": "Disconnected: the service cannot take commands until it reconnects",
+    "busy": "Working…",
+    "group": "Run controls"
   }
 }

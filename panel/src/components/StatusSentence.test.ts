@@ -1,0 +1,86 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
+import { i18n } from '../i18n'
+import type { Status } from '../domain/status'
+import StatusSentence from './StatusSentence.vue'
+
+const mounted: { unmount(): void }[] = []
+function make(status: Status) {
+  const w = mount(StatusSentence, { attachTo: document.body, props: { status }, global: { plugins: [i18n] } })
+  mounted.push(w)
+  return w
+}
+beforeEach(() => { i18n.global.locale.value = 'en' })
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  document.body.innerHTML = ''
+})
+
+const wait = (elapsedMs: number): Status => ({ kind: 'waiting', reason: '', wait: { state: 'list', elapsedMs, limitMs: 10000 } })
+
+describe('StatusSentence', () => {
+  it('waiting reads the target in bold and the seconds in grey, to the 0.1 s', () => {
+    const w = make(wait(3200))
+    expect(w.find('.st-tx').text()).toBe('Waiting for list')
+    expect(w.find('.st-why').text()).toBe('· 3.2s / 10s')
+    expect(w.find('.st-sh').text()).toBe('3/10s')
+  })
+
+  it('the seconds follow the status live', async () => {
+    const w = make(wait(3200))
+    await w.setProps({ status: wait(3300) })
+    expect(w.find('.st-why').text()).toBe('· 3.3s / 10s')
+  })
+
+  it('a stopped run says why; the short form keeps only a short reason', () => {
+    const w = make({ kind: 'stopped', reason: 'stopped by the author' })
+    expect(w.find('.st-tx').text()).toBe('Stopped')
+    expect(w.find('.st-why').text()).toBe('· stopped by you')
+    expect(w.find('.st-sh').text()).toBe('')
+  })
+
+  it('a timed-out wait is failed and says the wait ran past its limit', () => {
+    const w = make({ kind: 'failed', reason: 'wait timed out', wait: { state: 'list', elapsedMs: 10000, limitMs: 10000 } })
+    expect(w.find('.st-tx').text()).toBe('Failed')
+    expect(w.find('.st-why').text()).toContain('past its limit')
+  })
+
+  it('running names the state', () => {
+    expect(make({ kind: 'running', reason: 'menu' }).find('.st-why').text()).toBe('· in menu')
+  })
+
+  it('no run says so', () => {
+    const w = make({ kind: 'idle', reason: '' })
+    expect(w.find('.st-tx').text()).toBe('No run')
+    expect(w.attributes('data-k')).toBe('idle')
+  })
+
+  it('the tooltip opens on focus, carries the full sentence and updates live', async () => {
+    const w = make(wait(3200))
+    expect(w.find('[role="tooltip"]').exists()).toBe(false)
+    w.element.focus()
+    await nextTick()
+    const tip = w.find('[role="tooltip"]')
+    expect(tip.text()).toBe('Waiting for list: 3.2s elapsed, limit 10s')
+    expect(w.attributes('aria-describedby')).toBe(tip.attributes('id'))
+    await w.setProps({ status: wait(3400) })
+    expect(w.find('[role="tooltip"]').text()).toContain('3.4s')
+    w.element.blur()
+    await nextTick()
+    expect(w.find('[role="tooltip"]').exists()).toBe(false)
+  })
+
+  it('a kind change keeps the old words until they have slid out', async () => {
+    const w = make({ kind: 'running', reason: 'menu' })
+    await w.setProps({ status: { kind: 'stopped', reason: '' } })
+    await nextTick()
+    expect(w.find('.st-tx').text()).toContain('Stopped')
+    expect(w.element.querySelectorAll('.stv').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('translates the words', () => {
+    i18n.global.locale.value = 'zh-TW'
+    expect(make(wait(3200)).find('.st-tx').text()).toBe('等待 list')
+  })
+})

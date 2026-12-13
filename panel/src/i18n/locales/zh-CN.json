@@ -70,5 +70,34 @@
     "following": "实时：跟随最新一步",
     "since": "开始后 {d}",
     "back": "回看中：End 回到实时"
+  },
+  "status": {
+    "idle": "尚无运行",
+    "starting": "启动中",
+    "running": "运行中",
+    "waiting": "等待",
+    "paused": "需要你",
+    "held": "已暂停",
+    "stopped": "已停止",
+    "failed": "失败",
+    "in": "在 {s}",
+    "unknownScreen": "未知画面",
+    "noRun": "这个场景还没运行过",
+    "timeout": "等待超过上限",
+    "noReason": "没有原因记录",
+    "reasonEnd": "回放结束",
+    "reasonUser": "你停止的",
+    "waitFull": "{e} / {l}",
+    "waitShort": "{e}/{l}s",
+    "waitTip": "等待 {s}：已过 {e}，上限 {l}"
+  },
+  "ctl": {
+    "hold": "暂停运行（可恢复）",
+    "resume": "继续运行",
+    "stop": "停止运行",
+    "start": "开始运行",
+    "offline": "已断线：服务收不到指令，重新连接后才能用",
+    "busy": "处理中…",
+    "group": "运行控制"
   }
 }

@@ -70,5 +70,34 @@
     "following": "即時：跟著最新一步",
     "since": "開始後 {d}",
     "back": "回看中：End 回到即時"
+  },
+  "status": {
+    "idle": "尚無執行",
+    "starting": "啟動中",
+    "running": "執行中",
+    "waiting": "等待",
+    "paused": "需要你",
+    "held": "已暫停",
+    "stopped": "已停止",
+    "failed": "失敗",
+    "in": "在 {s}",
+    "unknownScreen": "未知畫面",
+    "noRun": "這個情境還沒執行過",
+    "timeout": "等待超過上限",
+    "noReason": "沒有原因紀錄",
+    "reasonEnd": "重播結束",
+    "reasonUser": "你停止的",
+    "waitFull": "{e} / {l}",
+    "waitShort": "{e}/{l}s",
+    "waitTip": "等待 {s}：已過 {e}，上限 {l}"
+  },
+  "ctl": {
+    "hold": "暫停執行（可恢復）",
+    "resume": "繼續執行",
+    "stop": "停止執行",
+    "start": "開始執行",
+    "offline": "斷線中：服務收不到指令，重新連線後才能用",
+    "busy": "處理中…",
+    "group": "執行控制"
   }
 }

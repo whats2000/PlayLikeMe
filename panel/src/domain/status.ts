@@ -1,0 +1,73 @@
+// The one sentence the title bar says about the run: a kind, the reason behind it and, while
+// the run waits for a screen, what it waits for and how long it has.
+import type { ScenarioStatus, UiEvent, UiRunInfo, UiScenario, UiStep } from '../api/contract'
+
+export type StatusEntry = ScenarioStatus
+export type StatusKind = 'idle' | 'starting' | 'running' | 'waiting' | 'paused' | 'held' | 'stopped' | 'failed'
+
+export interface Status {
+  kind: StatusKind
+  /** raw data, not prose: the run's logged reason, a pause reason, or (running) the state id */
+  reason: string
+  wait?: { state: string; elapsedMs: number; limitMs: number }
+}
+
+export interface StatusInput {
+  entry: StatusEntry | null
+  run: UiRunInfo | null
+  lastStep: UiStep | null
+  scenario: UiScenario
+  /** `now` and `stepAt` are on one clock (ms): the caller adds the wall time since the step
+   * arrived to the step's own `t_ms` for a live run, and passes both equal for a recorded one */
+  now: number
+  stepAt: number
+}
+
+function findEvent(scenario: UiScenario, id: string): UiEvent | null {
+  for (const s of scenario.states) for (const e of s.events) if (e.id === id) return e
+  for (const e of scenario.global_events) if (e.id === id) return e
+  for (const e of scenario.on_unknown) if (e.id === id) return e
+  return null
+}
+
+export function statusOf(i: StatusInput): Status {
+  const { run, lastStep: step } = i
+  if (!run) {
+    return i.entry?.run && i.entry.run_status === 'running' ? { kind: 'starting', reason: '' } : { kind: 'idle', reason: '' }
+  }
+  const reason = run.reason ?? ''
+  switch (run.status) {
+    case 'running': {
+      if (!step) return { kind: 'starting', reason: '' }
+      if (step.status === 'expecting') {
+        const ex = step.fired.map((id) => findEvent(i.scenario, id)?.expect).find((x) => x)
+        if (ex) {
+          const elapsed = Math.max(0, i.now - i.stepAt)
+          const wait = { state: ex.state, elapsedMs: Math.min(elapsed, ex.timeout_ms), limitMs: ex.timeout_ms }
+          return elapsed > ex.timeout_ms
+            ? { kind: 'failed', reason: 'wait timed out', wait }
+            : { kind: 'waiting', reason: '', wait }
+        }
+      }
+      return { kind: 'running', reason: step.state ?? '' }
+    }
+    case 'held':
+    case 'yielded':
+      return { kind: 'held', reason }
+    case 'paused':
+      return { kind: 'paused', reason: step?.pause?.reason || reason }
+    case 'error':
+      return { kind: 'failed', reason }
+    default:
+      return { kind: 'stopped', reason }
+  }
+}
+
+/** The step that began the wait the newest step is part of: walking back over steps that are
+ * still expecting, the one that fired an event. Null if the newest step is not expecting. */
+export function waitBegan(steps: readonly UiStep[]): UiStep | null {
+  for (let j = steps.length - 1; j >= 0 && steps[j]!.status === 'expecting'; j--) {
+    if (steps[j]!.fired.length) return steps[j]!
+  }
+  return null
+}

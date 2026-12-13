@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import Button from 'primevue/button'
+import vTooltip from 'primevue/tooltip'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { api } from '../api/client'
+import { useConnection } from '../stores/connection'
+import { useRun } from '../stores/run'
+
+// ■ on the left, ⏸ / ▶ on the right while a run is hosted; a lone ▶ when there is none. The
+// right-hand button is one element throughout, so a pause that becomes a resume (or a stop that
+// leaves only ▶) keeps the keyboard focus where it was.
+const emit = defineEmits<{ 'open-run-start': [] }>()
+const { t } = useI18n()
+const conn = useConnection()
+const run = useRun()
+
+type Act = 'hold' | 'resume' | 'stop'
+const HOSTED = ['running', 'held', 'paused', 'yielded']
+const info = computed(() => run.doc?.run ?? null)
+const hosted = computed(() => !!info.value?.kind && HOSTED.includes(info.value.status ?? ''))
+const held = computed(() => hosted.value && info.value?.status !== 'running')
+const offline = computed(() => conn.state === 'offline')
+const main = computed<Act | 'start'>(() => (!hosted.value ? 'start' : held.value ? 'resume' : 'hold'))
+
+// One command at a time: until the run's status shows the result both buttons lock.
+const pending = ref<Act | null>(null)
+watch(() => [info.value?.id, info.value?.status], () => { pending.value = null })
+
+async function act(a: Act): Promise<void> {
+  const id = info.value?.id
+  if (!id || pending.value) return
+  pending.value = a
+  try {
+    await api[a](id)
+  } catch {
+    pending.value = null
+  }
+}
+function onMain(): void {
+  if (main.value === 'start') emit('open-run-start')
+  else void act(main.value)
+}
+
+const tip = (a: Act | 'start') => (offline.value ? t('ctl.offline') : pending.value === a ? t('ctl.busy') : t(`ctl.${a}`))
+
+// The stop button leaves when the run ends; if it had the focus, the lone ▶ takes it.
+const stopBtn = ref<{ $el: HTMLElement } | null>(null)
+const mainBtn = ref<{ $el: HTMLElement } | null>(null)
+watch(hosted, async (now) => {
+  if (now || document.activeElement !== stopBtn.value?.$el) return
+  await nextTick()
+  mainBtn.value?.$el.focus({ preventScroll: true })
+}, { flush: 'pre' })
+</script>
+
+<template>
+  <div class="rc" role="group" :aria-label="t('ctl.group')" :data-offline="offline || undefined">
+    <span v-if="hosted" v-tooltip.bottom="offline ? t('ctl.offline') : undefined" :tabindex="offline ? 0 : undefined" class="rc-w">
+      <Button
+        ref="stopBtn"
+        v-tooltip.bottom="offline ? undefined : tip('stop')"
+        class="rc-b"
+        variant="text"
+        severity="secondary"
+        size="small"
+        data-a="stop"
+        :disabled="offline"
+        :aria-disabled="pending ? 'true' : undefined"
+        :aria-busy="pending === 'stop' ? 'true' : undefined"
+        :aria-label="tip('stop')"
+        @click="act('stop')"
+      >
+        <i v-if="pending === 'stop'" class="rc-spin" aria-hidden="true" />
+        <svg v-else viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1" /></svg>
+      </Button>
+    </span>
+    <span v-tooltip.bottom="offline ? t('ctl.offline') : undefined" :tabindex="offline ? 0 : undefined" class="rc-w">
+      <Button
+        ref="mainBtn"
+        v-tooltip.bottom="offline ? undefined : tip(main)"
+        class="rc-b"
+        :class="{ 'rc-start': main === 'start' }"
+        variant="text"
+        severity="secondary"
+        size="small"
+        :data-a="main"
+        :disabled="offline"
+        :aria-disabled="pending ? 'true' : undefined"
+        :aria-busy="pending === main ? 'true' : undefined"
+        :aria-haspopup="main === 'start' ? 'dialog' : undefined"
+        :aria-label="tip(main)"
+        @click="onMain"
+      >
+        <i v-if="pending === main" class="rc-spin" aria-hidden="true" />
+        <svg v-else-if="main === 'hold'" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9M11 3.5v9" /></svg>
+        <svg v-else viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6l8-4.8z" /></svg>
+      </Button>
+    </span>
+  </div>
+</template>
+
+<style scoped>
+.rc {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.rc-w {
+  display: inline-flex;
+}
+.rc-b {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--fg);
+}
+.rc-b svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.rc-b[data-a='hold'] svg {
+  fill: none;
+}
+.rc-b[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.rc-b[aria-busy='true'] {
+  opacity: 1;
+}
+.rc-b:disabled {
+  opacity: 0.4;
+}
+.rc-spin {
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--fg) 25%, transparent);
+  border-top-color: var(--fg);
+  border-radius: 50%;
+  animation: rc-spin 0.8s linear infinite;
+}
+@keyframes rc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rc-spin {
+    animation: none;
+  }
+}
+</style>
