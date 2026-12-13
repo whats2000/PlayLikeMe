@@ -10,6 +10,9 @@
   --warn: #9a6700;
   --ok: #1a7f37;
   --review: #8250df;
+  --side: #f6f8fa;
+  --border: #d0d7de;
+  --border-strong: #afb8c1;
   color-scheme: light;
 }
 
@@ -22,6 +25,9 @@
   --warn: #d29922;
   --ok: #3fb950;
   --review: #bc8cff;
+  --side: #1c1f24;
+  --border: #30363d;
+  --border-strong: #484f58;
   color-scheme: dark;
 }
 

@@ -19,5 +19,30 @@
     "offline": "离线",
     "announceOffline": "已断线",
     "never": "暂无"
+  },
+  "inspector": {
+    "none": "未选择",
+    "close": "关闭 · Esc",
+    "max": "最大化（也可双击标头）",
+    "restore": "还原大小",
+    "dragTip": "拖动标头到左、右、下方停靠 · 当前：{c}{f}",
+    "left": "左",
+    "right": "右",
+    "bottom": "下",
+    "fallback": "；宽度不够，暂放下方",
+    "dropLeft": "停靠左边",
+    "dropRight": "停靠右边",
+    "dropBottom": "停靠下方",
+    "dropNarrow": "太窄：只能放下方",
+    "placeholder": "在画布上选择内容，这里就会显示它",
+    "show": "显示详细面板 · Esc 关闭",
+    "hide": "隐藏详细面板 · Esc 关闭"
+  },
+  "sash": {
+    "tip": "拖动调整大小 · 双击还原 · 聚焦后用方向键微调",
+    "aria": "拖动调整大小；方向键微调，Home 还原",
+    "inspector": "详细面板大小",
+    "frame": "画面高度",
+    "log": "事件记录高度"
   }
 }

@@ -19,5 +19,30 @@
     "offline": "Offline",
     "announceOffline": "Disconnected",
     "never": "never"
+  },
+  "inspector": {
+    "none": "Nothing selected",
+    "close": "Close · Esc",
+    "max": "Maximise (or double-click the header)",
+    "restore": "Restore size",
+    "dragTip": "Drag the header to dock left, right or bottom · now: {c}{f}",
+    "left": "left",
+    "right": "right",
+    "bottom": "bottom",
+    "fallback": "; too narrow, below for now",
+    "dropLeft": "Dock left",
+    "dropRight": "Dock right",
+    "dropBottom": "Dock bottom",
+    "dropNarrow": "Too narrow: bottom only",
+    "placeholder": "Select something on the canvas to see it here",
+    "show": "Show the inspector · Esc closes",
+    "hide": "Hide the inspector · Esc closes"
+  },
+  "sash": {
+    "tip": "Drag to resize · double-click to restore · arrow keys when focused",
+    "aria": "Drag to resize; arrow keys adjust, Home restores",
+    "inspector": "Inspector size",
+    "frame": "Frame height",
+    "log": "Event log height"
   }
 }
