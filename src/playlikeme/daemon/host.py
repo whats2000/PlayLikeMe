@@ -214,10 +214,12 @@ class RunnerHost:
             if report.seq <= last and not report.swapped:
                 return
             last = report.seq
+            # t_ms and frame are those of the step's run-log line (None if it wrote none)
             self.bus.publish({"type": "step", "scenario": h.scenario, "run": h.run,
-                              "seq": report.seq, "state": report.state,
+                              "seq": report.seq, "t_ms": report.t_ms, "state": report.state,
                               "status": str(report.status), "fired": list(report.fired),
-                              "swapped": bool(report.swapped)})
+                              "swapped": bool(report.swapped),
+                              "frame": f"run/{h.run}/{report.frame}" if report.frame else None})
         return listener
 
     # -- the worker ---------------------------------------------------------

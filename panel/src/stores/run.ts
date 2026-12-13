@@ -1,20 +1,23 @@
 // The run being looked at: its document, the step the panel stands on, and whether that step
 // follows the live tail.
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, triggerRef } from 'vue'
 import { api } from '../api/client'
 import type { StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
 import type { WsItem } from './connection'
 
 export const useRun = defineStore('run', () => {
-  const doc = ref<UiRun | null>(null)
+  // Shallow: a run can hold tens of thousands of steps, and nothing edits them in place except
+  // `stepItem`, which triggers the ref itself.
+  const doc = shallowRef<UiRun | null>(null)
   /** the current step (a position in `run.steps`) */
   const index = ref(0)
   /** true: the index tracks the newest step as steps arrive */
   const follow = ref(true)
   const error = ref<string | null>(null)
 
-  const steps = computed<UiStep[]>(() => doc.value?.run?.steps ?? [])
+  // A fresh array per change, so readers recompute when `stepItem` appends in place.
+  const steps = computed<UiStep[]>(() => doc.value?.run?.steps.slice() ?? [])
   const last = computed(() => Math.max(0, steps.value.length - 1))
   /** looking back: not following and not on the newest step */
   const past = computed(() => !follow.value && steps.value.length > 0 && index.value < last.value)
@@ -87,9 +90,11 @@ export const useRun = defineStore('run', () => {
     return p
   }
 
-  /** A `step` item from the socket: appended to the run it belongs to. The item carries no time,
-   * frame, rules or memory, so the new step repeats the last step's time and memory, has no frame
-   * of its own and keeps the state of the last frame range (as the daemon extends a stored index). */
+  /** A `step` item from the socket: appended to the run it belongs to. The item carries the time
+   * and frame ref of the step's run-log line (an older daemon sent neither: the step then lands
+   * 1 ms after the last one). It has no rules or memory, so `rules` is null (`rulesAt` fetches
+   * them) and the memory repeats the last step's. A step with a frame of its own is kept; one
+   * without keeps the state of the last frame range, as the daemon extends a stored index. */
   function stepItem(item: WsItem): void {
     const run = doc.value?.run
     if (!run || item.run !== run.id || typeof item.seq !== 'number') return
@@ -98,13 +103,13 @@ export const useRun = defineStore('run', () => {
     const n = run.steps.length
     run.steps.push({
       seq: item.seq,
-      t_ms: prev?.t_ms ?? 0,
+      t_ms: typeof item.t_ms === 'number' ? item.t_ms : (prev?.t_ms ?? 0) + (prev ? 1 : 0),
       state: typeof item.state === 'string' ? item.state : null,
       fired: Array.isArray(item.fired) ? (item.fired as string[]) : [],
       refused: [],
       status: (item.status as StepStatus) ?? 'running',
       pause: null,
-      frame: null,
+      frame: typeof item.frame === 'string' ? item.frame : null,
       swapped: Boolean(item.swapped),
       version: null,
       rules: null,
@@ -114,8 +119,10 @@ export const useRun = defineStore('run', () => {
       lookalikes: null,
     })
     const tail = run.frame_ranges.at(-1)
-    if (tail && tail[1] === n - 1) tail[1] = n
-    else run.frame_ranges.push([n, n, null])
+    const state = typeof item.frame === 'string' ? true : (tail?.[2] ?? null)
+    if (tail && tail[1] === n - 1 && tail[2] === state) tail[1] = n
+    else run.frame_ranges.push([n, n, state])
+    triggerRef(doc)
     if (follow.value) index.value = n
   }
 

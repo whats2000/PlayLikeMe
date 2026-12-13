@@ -103,6 +103,25 @@ describe('run store', () => {
     expect(r.doc.run!.frame_ranges.at(-1)).toEqual([0, 8, true])
   })
 
+  it('stepItem takes the time and frame the daemon logged; a framed step starts a kept range', () => {
+    const r = useRun()
+    const d = doc()
+    d.run!.frame_ranges = [[0, 7, false]]
+    r.doc = d
+    r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 7, t_ms: 800, state: 'menu', status: 'running', fired: [], swapped: false, frame: 'run/toy-0001/abc' })
+    r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 8, t_ms: 900, state: 'menu', status: 'running', fired: [], swapped: false, frame: null })
+    const steps = r.doc!.run!.steps
+    expect(steps.slice(8).map((s) => [s.t_ms, s.frame])).toEqual([[800, 'run/toy-0001/abc'], [900, null]])
+    expect(r.doc!.run!.frame_ranges).toEqual([[0, 7, false], [8, 9, true]])
+  })
+
+  it('an older daemon sends no time: the step lands just after the last one', () => {
+    const r = useRun()
+    r.doc = doc()
+    r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 7, state: 'menu', status: 'running', fired: [], swapped: false })
+    expect(r.doc!.run!.steps[8].t_ms).toBe(701)
+  })
+
   it('stepItem leaves a looked-back index alone and ignores other runs and repeats', () => {
     const r = useRun()
     r.doc = doc()

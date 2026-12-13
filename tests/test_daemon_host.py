@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The bus and the runner host: runs step on worker threads, clients never block them."""
 import gc
+import json
 import logging
 import threading
 import time
@@ -79,8 +80,30 @@ def test_bus_receives_steps_in_order(tmp_path):
     assert len(seqs) == 12
     assert all(a < b for a, b in zip(seqs, seqs[1:]))
     step = next(it for it in seen if it["type"] == "step")
-    assert set(step) == {"type", "scenario", "run", "seq", "state", "status", "fired", "swapped"}
+    assert set(step) == {"type", "scenario", "run", "seq", "t_ms", "state", "status", "fired", "swapped", "frame"}
     assert step["scenario"] == "toy" and step["state"] == "menu" and step["swapped"] is False
+    host.shutdown()
+
+
+def test_step_items_carry_the_logged_time_and_frame(tmp_path):
+    """A live client grows its timeline from the bus: each step item carries the time and
+    the frame ref of the run-log line for that seq."""
+    auth, bus, host = make(tmp_path)
+    sub = bus.subscribe()
+    rid = host.replay("toy", frames(tmp_path, 6))
+    _, seen = wait_for(sub, ended(rid))
+    items = {it["seq"]: it for it in seen if it["type"] == "step" and it["run"] == rid}
+    lines = [json.loads(ln) for ln in (auth.ws.runs_dir / rid / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+    by_seq = {}
+    for ln in lines:
+        by_seq.setdefault(ln["seq"], ln)
+    assert items and set(items) <= set(by_seq)
+    for seq, it in items.items():
+        ln = by_seq[seq]
+        assert it["t_ms"] == ln["t_ms"]
+        assert it["frame"] == (f"run/{rid}/{ln['frame']}" if ln["frame"] else None)
+    assert any(it["frame"] for it in items.values())
+    assert len({it["t_ms"] for it in items.values()}) == len(items)
     host.shutdown()
 
 

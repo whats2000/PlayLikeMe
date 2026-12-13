@@ -58,6 +58,8 @@ class StepReport:
     stop_reason: str = ""
     decisions: list[EventRecord] = field(default_factory=list)
     swapped: bool = False  # a new scenario version took over at the start of this step
+    t_ms: int | None = None    # the time its run-log line records (None: not logged)
+    frame: str | None = None   # the frame id its run-log line records
 
 
 _FRAMES_KEPT = 5
@@ -384,8 +386,9 @@ class Runner:
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
                                error=f"{type(e).__name__}: {e}")
         self._step_fid = frame_id
+        report.t_ms, report.frame = self.clock.now_ms(), frame_id   # what listeners publish
         try:
-            idx = self.run_log.append(report, self.clock.now_ms(), frame_id,
+            idx = self.run_log.append(report, report.t_ms, frame_id,
                                       self.values.snapshot(), self.loaded.version)
             if self.frame_store is not None and isinstance(idx, int):
                 self.frame_store.step(idx, frame_id)   # which steps still show a frame

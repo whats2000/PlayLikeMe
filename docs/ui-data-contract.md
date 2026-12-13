@@ -281,7 +281,7 @@ document, served by another route, or a gap.
 | which tab a live run drives | `title` on `/ws` items `run` and on `GET /api/status` entries: the attached tab's title (null for a replay or a run not hosted here) |
 | samples marked on a template | `GET /api/scenarios/{id}/samples/{template}` |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
-| live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending` |
+| live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `swapped` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
 
 ## Draft changes
 
