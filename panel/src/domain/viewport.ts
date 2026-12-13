@@ -44,6 +44,17 @@ export function snapNear(v: number, scale: number, grid = GRID): { v: number; li
   return Math.abs(v - g) <= limit ? { v: g, line: g } : { v, line: null }
 }
 
-/** How much larger than its base size a title is drawn at scale `s`: zoomed out it grows towards
- * about 10.6 screen px, zoomed in it returns to its own size. */
-export const titleScale = (s: number) => Math.min(2.6, Math.max(1, 10.6 / (13 * s)))
+/** The base title: 13 px text in a 30 px bar (graph units, at 100 %). */
+export const TITLE_PX = 13
+export const TITLE_H = 30
+/** The smallest title on screen, zoomed out. */
+const READABLE_PX = 10.6
+
+/** How much larger than its base size a title (and its bar) is drawn at scale `s`: zoomed out it
+ * keeps about 10.6 screen px, zoomed in it is its own size. In quarter steps, rounded up, so the
+ * layout that depends on it changes only now and then while zooming. */
+export const titleScale = (s: number) => Math.max(1, Math.ceil((READABLE_PX / (TITLE_PX * s)) * 4 - 1e-9) / 4)
+/** The title's size on screen at scale `s`. */
+export const titlePx = (s: number) => TITLE_PX * titleScale(s) * s
+/** The title bar's height (graph units) at scale `s`. */
+export const titleBarH = (s: number) => Math.round(TITLE_H * titleScale(s))

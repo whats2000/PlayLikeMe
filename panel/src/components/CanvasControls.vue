@@ -44,7 +44,13 @@ const offEsc = register(
   },
 )
 onBeforeUnmount(offEsc)
-defineExpose({ close: () => menu.value?.hide() })
+defineExpose({
+  isOpen: () => menuOpen.value,
+  close: () => {
+    menu.value?.hide()
+    menuOpen.value = false
+  },
+})
 </script>
 
 <template>

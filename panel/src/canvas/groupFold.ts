@@ -82,7 +82,9 @@ export function createGroupFold(o: FoldOptions): GroupFold {
       set(g, folded, true)
     },
     arrowHit(box, titleH, x, y, scale) {
-      return x >= box[0] && x <= box[0] + ARROW_W / scale && y >= box[1] && y <= box[1] + titleH
+      // the arrow grows with its title bar (base 30), and never gets narrower than 26 screen px
+      const w = Math.max(ARROW_W / scale, (ARROW_W * titleH) / 30)
+      return x >= box[0] && x <= box[0] + w && y >= box[1] && y <= box[1] + titleH
     },
     busy: () => runs.size > 0,
   }

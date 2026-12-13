@@ -37,6 +37,30 @@ describe('canvas store', () => {
     expect(JSON.parse(localStorage.getItem('plm.canvas.layout')!).toy['s:gone']).toBeUndefined()
   })
 
+  it('a saved size smaller than the node can be is raised to its minimum', () => {
+    localStorage.setItem(
+      'plm.canvas.layout',
+      JSON.stringify({ toy: { 's:menu': [0, 0, 40, 30], 's:list': [0, 0, 300, 90], 'e:close_popup': [0, 0, 60, 22] } }),
+    )
+    const p = useCanvas().positions(scn())
+    expect(p['s:menu'].size).toEqual([150, 100])
+    expect(p['s:list'].size).toEqual([300, 100])
+    expect(p['e:close_popup'].size).toEqual([140, 30])
+  })
+
+  it('folds of groups the scenario no longer has are forgotten', () => {
+    const c = useCanvas()
+    c.setFold('toy', 'g:any', true)
+    c.setFold('toy', 'g:maybe', false)
+    c.setFold('other', 'g:maybe', true)
+    c.keepFolds('toy', ['g:any'])
+    expect(c.foldOf('toy', 'g:any')).toBe(true)
+    expect(c.foldOf('toy', 'g:maybe')).toBeNull()
+    expect(c.foldOf('other', 'g:maybe')).toBe(true)
+    setActivePinia(createPinia())
+    expect(useCanvas().foldOf('toy', 'g:maybe')).toBeNull()
+  })
+
   it('a corrupt entry is ignored, the rest kept', () => {
     localStorage.setItem('plm.canvas.layout', JSON.stringify({ toy: { 's:menu': [1, 2], 's:list': ['x', 2], 's:result': [1, 2, -5, 3] } }))
     expect(useCanvas().positions(scn())).toEqual({ 's:menu': { pos: [1, 2] }, 's:result': { pos: [1, 2] } })

@@ -16,6 +16,11 @@ export interface Placed {
   size?: [number, number]
 }
 
+/** The smallest a state (`s:`) and an any-time lane (`e:`) can be sized. */
+export const STATE_MIN: [number, number] = [150, 100]
+export const LANE_MIN: [number, number] = [140, 30]
+const minOf = (key: string) => (key.startsWith('e:') ? LANE_MIN : STATE_MIN)
+
 const LAYOUT = 'canvas.layout'
 const FOLDS = 'canvas.folds'
 const MINI = 'canvas.minimap'
@@ -78,7 +83,8 @@ export const useCanvas = defineStore('canvas', () => {
         dropped = true
         continue
       }
-      out[k] = v.length >= 4 ? { pos: [v[0], v[1]], size: [v[2], v[3]] } : { pos: [v[0], v[1]] }
+      const m = minOf(k)
+      out[k] = v.length >= 4 ? { pos: [v[0], v[1]], size: [Math.max(m[0], v[2]), Math.max(m[1], v[3])] } : { pos: [v[0], v[1]] }
     }
     if (dropped) persist()
     return out
@@ -118,10 +124,18 @@ export const useCanvas = defineStore('canvas', () => {
     else folds[`${scenario}:${key}`] = v
     prefs.save(FOLDS, folds)
   }
+  /** Forget the scenario's folds of groups other than `keys` (groups it no longer has). */
+  function keepFolds(scenario: string, keys: string[]): void {
+    const keep = new Set(keys.map((k) => `${scenario}:${k}`))
+    const mine = Object.keys(folds).filter((k) => k.startsWith(`${scenario}:`) && !keep.has(k))
+    if (!mine.length) return
+    for (const k of mine) delete folds[k]
+    prefs.save(FOLDS, folds)
+  }
   /** `scenario:key` of every group the author folded */
   const collapsed = computed(() => new Set(Object.keys(folds).filter((k) => folds[k])))
 
   watch(minimap, (v) => prefs.save(MINI, v), { flush: 'sync' })
 
-  return { level, views, minimap, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, collapsed }
+  return { level, views, minimap, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, keepFolds, collapsed }
 })

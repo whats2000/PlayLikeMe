@@ -3,11 +3,12 @@
 // level, never resized by hand.
 import { env } from '../env'
 import type { Foldable } from '../groupFold'
-import { FONT, LGraphGroup, type LGraphNode } from '../lg'
-import { rr, titleFont } from './draw'
+import { FONT, LGraphGroup, LiteGraph, type LGraphNode } from '../lg'
+import { fitText, rr, titleFont } from './draw'
 
-export const GROUP_TITLE_H = 30
 export const GROUP_PAD = 10
+/** the title bar's height: a node's, which grows when zoomed out (setTitleK) */
+export const groupTitleH = () => LiteGraph.NODE_TITLE_HEIGHT
 
 export class FoldGroup extends LGraphGroup implements Foldable {
   key: string
@@ -17,12 +18,23 @@ export class FoldGroup extends LGraphGroup implements Foldable {
   members: LGraphNode[] = []
   /** a tint for the title (the run lit one of its members) */
   lit = false
+  /** the narrowest the box may be: its title at the current size (set by the level's layout) */
+  minW = 0
 
   constructor(title: string, key: string) {
     super(title)
     this.key = key
-    // litegraph's title hit area is font_size * 1.4: match the drawn title bar
-    this.font_size = GROUP_TITLE_H / 1.4
+    this.fitTitle()
+  }
+
+  /** litegraph's title hit area is font_size * 1.4: match the drawn title bar */
+  fitTitle(): void {
+    this.font_size = groupTitleH() / 1.4
+  }
+
+  /** the arrow's width as drawn (graph units) */
+  arrowW(): number {
+    return 9 * env.k
   }
 
   override isInResize(): boolean {
@@ -56,9 +68,12 @@ export class FoldGroup extends LGraphGroup implements Foldable {
     ctx.stroke()
     ctx.globalAlpha = 1
     // the arrow: ▾ open, ▸ folded, turning with the fold
-    const ax = x + 13
-    const ay = y + GROUP_TITLE_H / 2
+    const k = env.k
+    const th = groupTitleH()
+    const ax = x + 13 * k
+    const ay = y + th / 2
     ctx.translate(ax, ay)
+    ctx.scale(k, k)
     ctx.rotate((-Math.PI / 2) * this.k)
     ctx.fillStyle = P.sub
     ctx.beginPath()
@@ -70,12 +85,12 @@ export class FoldGroup extends LGraphGroup implements Foldable {
     ctx.restore()
     ctx.save()
     ctx.globalAlpha = 1
-    const fs = titleFont(ctx, this.title, w - 34)
+    const fs = titleFont()
     ctx.font = `600 ${fs}px ${FONT}`
     ctx.fillStyle = this.lit ? P.ok : P.text
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'left'
-    ctx.fillText(this.title, x + 26, y + GROUP_TITLE_H / 2 + 0.5)
+    ctx.fillText(fitText(ctx, this.title, w - 26 * k - 8), x + 26 * k, y + th / 2 + 0.5)
     ctx.restore()
   }
 }

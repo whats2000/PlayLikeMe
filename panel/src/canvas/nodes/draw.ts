@@ -1,7 +1,6 @@
 // Small drawing helpers shared by the level-1 nodes and the overlay.
 import { env } from '../env'
-import { FONT, LiteGraph } from '../lg'
-import { titleScale } from '../../domain/viewport'
+import { FONT } from '../lg'
 
 export function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath()
@@ -96,16 +95,10 @@ export function badgeGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, 
   ctx.restore()
 }
 
-/** The size a title is drawn at: larger when zoomed out so it stays readable, never more than the
- * bar holds nor wider than `room`. */
-export function titleFont(ctx: CanvasRenderingContext2D, title: string, room: number, base = 13): number {
-  let fs = base * titleScale(env.scale)
-  fs = Math.min(fs, 0.62 * LiteGraph.NODE_TITLE_HEIGHT)
-  ctx.font = `${base}px ${FONT}`
-  const w = ctx.measureText(title).width || 1
-  fs = Math.min(fs, (Math.max(1, room) / w) * base)
-  // never smaller than its own size: the node is made wide enough for the title at that size
-  return Math.max(base, fs)
+/** The size a title is drawn at: grown with its bar when zoomed out (env.k), so it stays readable.
+ * A title wider than its room is cut with an ellipsis (fitText), never shrunk. */
+export function titleFont(base = 13): number {
+  return base * env.k
 }
 
 /** `text` cut with an ellipsis to fit `w` in the current font. */

@@ -2,9 +2,10 @@
 // inside the any-time group. It says which lane it is in and how often it fired; it lights on a
 // step where it fired.
 import { env } from '../env'
-import { FONT, LGraphNode, MONO } from '../lg'
-import { rr, titleFont } from './draw'
+import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
+import { fitText, rr, titleFont } from './draw'
 import type { FoldGroup } from './FoldGroup'
+import { LANE_MIN } from '../../stores/canvas'
 import { resizeCorner } from './StateNode'
 
 export class LaneNode extends LGraphNode {
@@ -14,6 +15,8 @@ export class LaneNode extends LGraphNode {
   fg: FoldGroup | null = null
   count = 0
   firedNow = false
+  /** the title's font size as last drawn (graph units) */
+  drawnFs = 0
 
   constructor(title = '') {
     super(title, 'plm/lane')
@@ -31,7 +34,7 @@ export class LaneNode extends LGraphNode {
     return resizeCorner(this.boundingRect, x, y, env.scale)
   }
   override computeSize(out?: [number, number]): [number, number] {
-    const s: [number, number] = [140, 30]
+    const s: [number, number] = [LANE_MIN[0], LANE_MIN[1]]
     if (out) {
       out[0] = s[0]
       out[1] = s[1]
@@ -45,11 +48,12 @@ export class LaneNode extends LGraphNode {
   override onDrawTitleBox(): void {}
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
     ctx.save()
-    const fs = titleFont(ctx, this.title, size[0] - 20)
+    const fs = titleFont()
+    this.drawnFs = fs
     ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textBaseline = 'middle'
-    ctx.fillText(this.title, 10, -th / 2 + 0.5)
+    ctx.fillText(fitText(ctx, this.title, size[0] - 20), 10, -th / 2 + 0.5)
     ctx.restore()
   }
   override onDrawForeground(ctx: CanvasRenderingContext2D): void {
@@ -71,7 +75,8 @@ export class LaneNode extends LGraphNode {
     if (this.firedNow) {
       ctx.strokeStyle = env.pal.ok
       ctx.lineWidth = 2
-      rr(ctx, -1, -31, W + 2, H + 32, 9)
+      const th = LiteGraph.NODE_TITLE_HEIGHT
+      rr(ctx, -1, -th - 1, W + 2, H + th + 2, 9)
       ctx.stroke()
     }
     ctx.restore()

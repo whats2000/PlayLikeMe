@@ -60,6 +60,8 @@ type Words = (key: string, args?: Record<string, unknown>) => string
 export const env = {
   pal: LIGHT,
   scale: 1,
+  /** how much titles and their bars are grown (the view's titleScale, see setTitleK) */
+  k: 1,
   t: ((key: string) => key) as Words,
   /** a loaded frame image, or null while it loads or when it failed */
   img: (_ref: string): HTMLImageElement | null => null,
@@ -67,11 +69,11 @@ export const env = {
   failed: (_ref: string): boolean => false,
 }
 
-/** Frame images, loaded once; `onLoad` redraws the canvas. */
 /** Longest side asked of the daemon: a node is at most ~500 css px wide at the top zoom, and
  *  re-encoding full frames for every node is the daemon's heaviest work. */
 export const THUMB_MAX = 640
 
+/** Frame images, loaded once; `onLoad` redraws the canvas. */
 export function imageCache(onLoad: () => void) {
   const cache = new Map<string, { el: HTMLImageElement; ok: boolean; bad: boolean }>()
   function get(ref: string) {

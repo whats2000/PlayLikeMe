@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_SCALE, MIN_SCALE, fitView, lerpView, snapNear, titleScale, toGraph, zoomAbout } from './viewport'
+import { MAX_SCALE, MIN_SCALE, TITLE_H, fitView, lerpView, snapNear, titleBarH, titlePx, titleScale, toGraph, zoomAbout } from './viewport'
 
 describe('viewport', () => {
   it('zoomAbout keeps the graph point under the pivot', () => {
@@ -46,6 +46,28 @@ describe('viewport', () => {
     expect(titleScale(1)).toBe(1)
     expect(titleScale(2)).toBe(1)
     expect(titleScale(0.5)).toBeGreaterThan(1.5)
-    expect(titleScale(0.25)).toBeLessThanOrEqual(2.6)
+  })
+
+  it('titles stay at least 10 screen px at every zoom, and their own size from 100 % up', () => {
+    for (let s = MIN_SCALE; s <= MAX_SCALE + 1e-9; s += 0.01) expect(titlePx(s)).toBeGreaterThanOrEqual(10)
+    expect(titlePx(MIN_SCALE)).toBeLessThan(13)
+    for (const s of [1, 1.5, 2.5]) expect(titlePx(s)).toBeCloseTo(13 * s, 6)
+  })
+
+  it('titleScale moves in quarter steps and never grows while zooming in', () => {
+    let last = Infinity
+    for (let s = MIN_SCALE; s <= MAX_SCALE + 1e-9; s += 0.01) {
+      const k = titleScale(s)
+      expect(Math.round(k * 4)).toBeCloseTo(k * 4, 9)
+      expect(k).toBeLessThanOrEqual(last)
+      last = k
+    }
+  })
+
+  it('the title bar grows with the title', () => {
+    expect(titleBarH(1)).toBe(TITLE_H)
+    expect(titleBarH(0.25)).toBe(Math.round(TITLE_H * titleScale(0.25)))
+    // the bar on screen holds the title text with room around it
+    for (const s of [0.25, 0.4, 0.6, 1]) expect(titleBarH(s) * s).toBeGreaterThanOrEqual(titlePx(s) * 1.5)
   })
 })

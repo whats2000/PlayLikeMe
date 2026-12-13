@@ -6,23 +6,25 @@
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
-import type { StateFrames, UiRun, UiScenario } from '../api/contract'
+import type { UiRun, UiScenario } from '../api/contract'
 import Breadcrumb from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import { formatDuration } from '../domain/timelineBands'
 import { easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, zoomAbout, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
 import { useCanvas } from '../stores/canvas'
+import { useConnection } from '../stores/connection'
 import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
 import { refKey, useSelection, type Ref as SelRef } from '../stores/selection'
 import { env, imageCache, readPalette } from './env'
 import { autoFold, createGroupFold, FOLD_MS } from './groupFold'
+import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
 import { LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
+import { FoldGroup } from './nodes/FoldGroup'
 import { motionMs, scaled } from './motion'
 import { rr } from './nodes/draw'
-import { GROUP_TITLE_H } from './nodes/FoldGroup'
 import { LaneNode } from './nodes/LaneNode'
 import { STATE_MIN, StateNode } from './nodes/StateNode'
 
@@ -31,10 +33,12 @@ const run = useRun()
 const store = useCanvas()
 const sel = useSelection()
 const layout = useLayout()
+const conn = useConnection()
 
 const root = ref<HTMLDivElement | null>(null)
 const cv = ref<HTMLCanvasElement | null>(null)
 const miniEl = ref<HTMLCanvasElement | null>(null)
+const controls = ref<InstanceType<typeof CanvasControls> | null>(null)
 const zoom = ref(1)
 const tip = reactive({ text: '', x: 0, y: 0, on: false })
 const toast = reactive({ on: false, text: '' })
@@ -43,8 +47,8 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 let lgc: LGraphCanvas | null = null
 let g: L1.Level1Graph | null = null
-let frames: StateFrames = {}
-let framesFor = ''
+// the recorded frames of the scenario shown; a scenario switch starts from none
+const frames = createFramesLoader((id) => api.stateFrames(id), () => step())
 let structKey = ''
 let size = { w: 0, h: 0 }
 let shown = false
@@ -104,9 +108,17 @@ function tweenTo(to: View, ms = motionMs()): void {
 /** where the view is going: the end of a running animation, else where it is */
 const target = (): View => (tween ? tween.to : getView())
 
-function fitBox(box: readonly number[], animate: boolean, margin = 44): void {
+/** The view that fits `boxOf()`. Titles grow when zoomed out and the layout grows with them, so
+ * the box is measured again at the titles' size for that view until the two agree. */
+function fitTarget(boxOf: () => readonly number[], margin = 44): View {
+  let to = fitView(boxOf() as [number, number, number, number], size.w, size.h, margin)
+  for (let i = 0; i < 4 && L1.setTitleK(g, titleScale(to.s)); i++)
+    to = fitView(boxOf() as [number, number, number, number], size.w, size.h, margin)
+  return to
+}
+function fitBox(boxOf: () => readonly number[], animate: boolean, margin = 44): void {
   if (size.w < 60 || size.h < 60) return
-  const to = fitView(box as [number, number, number, number], size.w, size.h, margin)
+  const to = fitTarget(boxOf, margin)
   if (animate) tweenTo(to)
   else {
     tween = null
@@ -115,24 +127,27 @@ function fitBox(box: readonly number[], animate: boolean, margin = 44): void {
 }
 function fitAll(animate: boolean): void {
   if (!g) return
-  fitBox(L1.contentBox(g), animate)
+  const graph = g
+  fitBox(() => L1.contentBox(graph), animate)
 }
 /** `.`: just the selection when there is one, else everything */
 function fitSelOrAll(): void {
   const ns = selectedNodes()
   if (!ns.length || !g) return fitAll(true)
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
-  for (const n of ns) {
-    const r = L1.nodeRect(n)
-    x0 = Math.min(x0, r[0])
-    y0 = Math.min(y0, r[1])
-    x1 = Math.max(x1, r[0] + r[2])
-    y1 = Math.max(y1, r[1] + r[3])
-  }
-  fitBox([x0, y0, x1 - x0, y1 - y0], true, 40)
+  fitBox(() => {
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (const n of ns) {
+      const r = L1.nodeRect(n)
+      x0 = Math.min(x0, r[0])
+      y0 = Math.min(y0, r[1])
+      x1 = Math.max(x1, r[0] + r[2])
+      y1 = Math.max(y1, r[1] + r[3])
+    }
+    return [x0, y0, x1 - x0, y1 - y0]
+  }, true, 40)
 }
 /** − / +: x1.25 about the middle, animated; a click during the animation goes on from its end */
 function zoomBy(f: number): void {
@@ -179,8 +194,11 @@ function paint(): void {
 function rebuild(d: UiRun): void {
   if (!lgc) return
   const id = d.scenario.id
-  g = L1.build(d, frames, { positions: store.positions(d.scenario), fold: (k) => store.foldOf(id, k) })
+  frames.want(id)
+  g = L1.build(d, frames.get(id), { positions: store.positions(d.scenario), fold: (k) => store.foldOf(id, k) })
   structKey = keyOf(d.scenario)
+  // folds of groups the scenario no longer has are forgotten
+  store.keepFolds(id, g.groups1.map((gr) => gr.key))
   for (const gr of g.groups1) gr.title = t(gr.key === 'g:any' ? 'canvas.groupAny' : 'canvas.groupMaybe')
   lgc.setGraph(g)
   paint()
@@ -190,19 +208,6 @@ function rebuild(d: UiRun): void {
   if (size.w >= 60 && size.h >= 60) {
     fitAll(false)
     shown = true
-  }
-  if (framesFor !== id) loadFrames(id)
-}
-
-async function loadFrames(id: string): Promise<void> {
-  framesFor = id
-  try {
-    const f = await api.stateFrames(id)
-    if (framesFor !== id) return
-    frames = f
-    step()
-  } catch {
-    // the recorded frames are a nicety: without them unreached states show the placeholder
   }
 }
 
@@ -228,7 +233,9 @@ function step(): void {
   if (!g || !d) return
   const i = run.index
   const prev = lastIndex
-  L1.update(g, d, i, frames)
+  // a load that failed (offline) is asked again on the next step
+  frames.want(d.scenario.id)
+  L1.update(g, d, i, frames.get(d.scenario.id))
   applyFolds(prev >= 0 && prev !== i, prev >= 0)
   L1.relayout(g)
   L1.routeLinks(g)
@@ -439,6 +446,8 @@ function onFrame(ctx: CanvasRenderingContext2D): void {
     env.scale = s
     zoom.value = s
   }
+  // the title bars follow the zoom (not while a node is held or sliding: the layout would move it)
+  if (!drag && !sliding) L1.setTitleK(g, titleScale(s))
   const sig = g._nodes.map((n) => `${n.pos[0] | 0},${n.pos[1] | 0},${n.size[0] | 0},${n.size[1] | 0}`).join(';')
   if (sig !== posSig) {
     posSig = sig
@@ -457,7 +466,17 @@ function onFrame(ctx: CanvasRenderingContext2D): void {
 
 let picked: LGraphNode | null = null
 let syncing = false
+/** Never select what a folded group hides (Ctrl+A, a box, a fold after selecting), nor a group
+ * among other items: a selected group carries its members, hidden ones too, when the selection
+ * is dragged. */
+function dropHidden(): void {
+  if (!lgc) return
+  const many = lgc.selectedItems.size > 1
+  for (const it of [...lgc.selectedItems])
+    if ((it instanceof LGraphNode && isHidden(it)) || (it instanceof FoldGroup && many)) lgc.deselect(it)
+}
 function fromCanvas(): void {
+  dropHidden()
   const ns = selectedNodes()
   const refs = ns.map(refOf).filter((r): r is SelRef => !!r)
   syncing = true
@@ -474,7 +493,7 @@ watch(
     lgc.deselectAll()
     for (const n of g._nodes) {
       const r = refOf(n)
-      if (r && want.has(refKey(r))) lgc.select(n)
+      if (r && want.has(refKey(r)) && !isHidden(n)) lgc.select(n)
     }
     dirty()
   },
@@ -509,17 +528,34 @@ function onDownCapture(e: PointerEvent): void {
   if (!g || !lgc || e.target !== cv.value) return
   hideTip()
   focusNode = null
+  const swallow = () => {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    cv.value?.focus({ preventScroll: true })
+  }
+  // with the ⋯ menu open a click on the canvas only closes the menu
+  if (controls.value?.isOpen()) {
+    swallow()
+    controls.value.close()
+    return
+  }
+  dropHidden()
   const [gx, gy] = graphPoint(e)
   const s = getView().s
   if (e.button === 0 && !space)
-    for (const gr of g.groups1)
-      if (fold.arrowHit([gr.pos[0], gr.pos[1], gr.size[0], gr.size[1]], GROUP_TITLE_H, gx, gy, s)) {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        cv.value?.focus({ preventScroll: true })
+    for (const gr of g.groups1) {
+      if (fold.arrowHit([gr.pos[0], gr.pos[1], gr.size[0], gr.size[1]], TH(), gx, gy, s)) {
+        swallow()
         fold.toggle(gr)
         return
       }
+      // a folded group stays where the layout puts it: dragging it would move what it hides
+      const onTitle = gx >= gr.pos[0] && gx <= gr.pos[0] + gr.size[0] && gy >= gr.pos[1] && gy <= gr.pos[1] + TH()
+      if (gr.fold && onTitle) {
+        swallow()
+        return
+      }
+    }
   if (tween && e.button === 0) tween = null
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
@@ -573,6 +609,7 @@ function onMove(e: PointerEvent): void {
   if (!lgc.isDragging) return
   if (!drag.moved) {
     drag.moved = g._nodes.filter((n) => {
+      if (isHidden(n)) return false
       const p = drag!.start.get(n)!
       return p[0] !== n.pos[0] || p[1] !== n.pos[1]
     })
@@ -615,7 +652,7 @@ function afterUp(p: Press): void {
   guides = []
   if (!g || !lgc) return
   const id = scn()
-  const moved = d?.moved ?? []
+  const moved = (d?.moved ?? []).filter((n) => !isHidden(n))
   for (const n of moved) {
     const key = L1.nodeKey(n)
     if (!key) continue
@@ -814,8 +851,9 @@ function resetLayout(): void {
   const userSize = new Set(graph.userSize)
   const old = store.resetLayout(id)
   L1.forgetPlaces(graph)
+  // the fit may grow the titles and so lay out again: take the places after it
+  const view = fitTarget(() => L1.contentBox(graph))
   const to = snapshot(ns)
-  const view = fitView(L1.contentBox(graph), size.w, size.h)
   slide(ns, from, to, () => {
     L1.relayout(graph)
     L1.routeLinks(graph)
@@ -959,6 +997,7 @@ function resize(): void {
 
 let ro: ResizeObserver | undefined
 let mo: MutationObserver | undefined
+let offSnapshot: (() => void) | undefined
 
 onMounted(() => {
   setupLiteGraph()
@@ -1026,6 +1065,10 @@ onMounted(() => {
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
   resize()
   if (run.doc) rebuild(run.doc)
+  // back online: frames that could not load are asked again
+  offSnapshot = conn.on('snapshot', () => {
+    if (run.doc) frames.want(run.doc.scenario.id)
+  })
 
   if (new URLSearchParams(location.search).get('e2e') === '1') {
     const w = window as unknown as { __plm?: Record<string, unknown> }
@@ -1034,6 +1077,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  offSnapshot?.()
   lgc?.stopRendering()
   ro?.disconnect()
   mo?.disconnect()
@@ -1090,8 +1134,18 @@ function testHook() {
       if (!gr) return null
       const [x, y] = client(gr.pos[0], gr.pos[1])
       const s = getView().s
-      return { x, y, width: gr.size[0] * s, height: GROUP_TITLE_H * s, folded: gr.fold, k: gr.k, fullHeight: gr.size[1] * s }
+      return { x, y, width: gr.size[0] * s, height: TH() * s, folded: gr.fold, k: gr.k, fullHeight: gr.size[1] * s }
     },
+    titlePx: (key: string) => {
+      const n = find(key) as StateNode | LaneNode | null
+      return n ? n.drawnFs * getView().s : 0
+    },
+    arrowPx: (key: string) => {
+      const gr = g?.groups1.find((x) => x.key === key)
+      return gr ? gr.arrowW() * getView().s : 0
+    },
+    canvasSelected: () =>
+      lgc ? [...lgc.selectedItems].map((x) => (x instanceof LGraphNode ? refOf(x) : null)).filter((r): r is SelRef => !!r).map(refKey) : [],
     busy: () => !!tween || fold.busy() || sliding,
     selected: () => sel.items.map(refKey),
     pos: (key: string) => {

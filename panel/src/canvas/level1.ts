@@ -8,7 +8,9 @@ import { frameStateAt } from '../domain/frameRanges'
 import { stateHue } from '../domain/timelineBands'
 import type { Placed } from '../stores/canvas'
 import { FONT, LGraph, LiteGraph, type LGraphNode } from './lg'
-import { FoldGroup, GROUP_PAD, GROUP_TITLE_H } from './nodes/FoldGroup'
+import { TITLE_H } from '../domain/viewport'
+import { env } from './env'
+import { FoldGroup, GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
 import { LaneNode } from './nodes/LaneNode'
 import { FOOT, StateNode } from './nodes/StateNode'
 
@@ -152,6 +154,19 @@ export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs):
   return g
 }
 
+/** Grow (or shrink back) every title bar by `k` (the view's titleScale) and lay out again, so the
+ * taller bars do not overlap. False when `k` is what it already is. */
+export function setTitleK(g: Level1Graph | null, k: number): boolean {
+  if (k === env.k && LiteGraph.NODE_TITLE_HEIGHT === Math.round(TITLE_H * k)) return false
+  env.k = k
+  LiteGraph.NODE_TITLE_HEIGHT = Math.round(TITLE_H * k)
+  if (g) {
+    for (const gr of g.groups1) gr.fitTitle()
+    relayout(g)
+  }
+  return true
+}
+
 /** Forget the author's places and sizes: every node goes back to its base size and the
  * automatic layout. Returns nothing; the caller animates from the old places. */
 export function forgetPlaces(g: Level1Graph): void {
@@ -191,11 +206,13 @@ export function relayout(g: Level1Graph): void {
     place(n, x, y + TH())
   }
   // the groups stack in a column left of the flow; a folded group closes the gap below it
-  const gw = Math.max(0, ...g.groups1.map((gr) => Math.max(...gr.members.map((n) => n.size[0])) + 2 * GROUP_PAD))
+  // a group is as wide as its widest member, or its title at the current size (arrow, bold text)
+  for (const gr of g.groups1) gr.minW = Math.ceil(26 * env.k + textW(gr.title) * 1.08 * env.k + 12)
+  const gw = Math.max(0, ...g.groups1.map((gr) => Math.max(gr.minW, ...gr.members.map((n) => n.size[0] + 2 * GROUP_PAD))))
   const gx = g.groups1.length && flow.length ? -(gw + GAP_X) : 0
   let top = 0
   for (const gr of g.groups1) {
-    let y = top + GROUP_TITLE_H + 6
+    let y = top + groupTitleH() + 6
     for (const n of gr.members) {
       place(n, gx + GROUP_PAD, y + TH())
       y += n.size[1] + TH() + (n instanceof LaneNode ? MEMBER_GAP / 2 : MEMBER_GAP)
@@ -238,10 +255,11 @@ export function fitGroup(gr: FoldGroup): void {
     x1 = Math.max(x1, r[0] + r[2])
     y1 = Math.max(y1, r[1] + r[3])
   }
-  const full = y1 - y0 + GROUP_TITLE_H + 6 + GROUP_PAD
-  const h = full + (GROUP_TITLE_H - full) * gr.k
-  gr.pos = [x0 - GROUP_PAD, y0 - GROUP_TITLE_H - 6]
-  gr.size = [x1 - x0 + 2 * GROUP_PAD, h]
+  const th = groupTitleH()
+  const full = y1 - y0 + th + 6 + GROUP_PAD
+  const h = full + (th - full) * gr.k
+  gr.pos = [x0 - GROUP_PAD, y0 - th - 6]
+  gr.size = [Math.max(x1 - x0 + 2 * GROUP_PAD, gr.minW), h]
 }
 
 /** Update the graph for step `index`: what each state shows, the counts and the trail. */

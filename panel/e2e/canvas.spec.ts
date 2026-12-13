@@ -18,6 +18,11 @@ interface Hook {
   selected(): string[]
   pos(key: string): [number, number] | null
   size(key: string): [number, number] | null
+  /** the title text as last drawn, in screen px; the group arrow's width in screen px */
+  titlePx(key: string): number
+  arrowPx(key: string): number
+  /** what litegraph itself has selected */
+  canvasSelected(): string[]
 }
 type W = { __plm: { canvas: Hook } }
 
@@ -30,6 +35,9 @@ const cv = (p: Page) => ({
   groupTitle: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.groupTitle(key), k),
   selected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.selected()),
   pos: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.pos(key), k),
+  titlePx: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.titlePx(key), k),
+  arrowPx: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.arrowPx(key), k),
+  canvasSelected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.canvasSelected()),
 })
 
 async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light') {
@@ -219,4 +227,81 @@ for (const theme of ['light', 'dark'] as const)
     const bc = (await page.locator('.bc').boundingBox())!
     expect(bc.x + bc.width).toBeLessThanOrEqual(cc.x)
     expect(cc.x + cc.width).toBeLessThanOrEqual(400)
+    // zoomed out to fit, titles grow to stay readable, the group arrow with them
+    expect((await cv(page).view()).s).toBeLessThan(0.5)
+    for (const k of ['s:menu', 's:list', 's:result']) expect(await cv(page).titlePx(k)).toBeGreaterThanOrEqual(10)
+    expect(await cv(page).arrowPx('g:any')).toBeGreaterThanOrEqual(7)
+    await page.screenshot({ path: `test-results/canvas-400-${theme}.png` })
   })
+
+test('at 100 % and up titles are their own size again', async ({ page }) => {
+  await open(page, 400)
+  await page.locator('.cc-pct').click()
+  await settle(page)
+  await expect.poll(() => cv(page).titlePx('s:menu')).toBe(13)
+})
+
+test('members of a folded group are never selected or moved, by Ctrl+A or a box', async ({ page }) => {
+  await open(page)
+  expect((await cv(page).nodeRect('e:close_popup'))!.hidden).toBe(true)
+  const hiddenAt = await cv(page).pos('e:close_popup')
+  // a box over where the folded members are
+  const r = (await cv(page).nodeRect('e:close_popup'))!
+  await page.keyboard.down('Control')
+  await page.mouse.move(r.x - 6, r.y + 2)
+  await page.mouse.down()
+  await page.mouse.move(r.x + r.width + 6, r.y + r.height + 40, { steps: 6 })
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  expect(await cv(page).canvasSelected()).toEqual([])
+  expect(await cv(page).selected()).toEqual([])
+  // Ctrl+A, then drag everything selected
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('Control+a')
+  await expect.poll(async () => (await cv(page).selected()).length).toBeGreaterThanOrEqual(3)
+  for (const k of [...(await cv(page).selected()), ...(await cv(page).canvasSelected())]) expect(k).not.toContain('close_popup')
+  const t = await title(page, 's:list')
+  await page.mouse.move(t.x, t.y)
+  await page.mouse.down()
+  await page.mouse.move(t.x + 60, t.y + 40, { steps: 6 })
+  await page.mouse.up()
+  await page.waitForTimeout(100)
+  expect(await cv(page).pos('e:close_popup')).toEqual(hiddenAt)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('plm.canvas.layout') ?? '{}'))
+  expect(Object.keys(saved.toy ?? {})).toContain('s:list')
+  expect(Object.keys(saved.toy ?? {}).filter((k) => k.startsWith('e:'))).toEqual([])
+})
+
+test('while the ⋯ menu is open a click on the canvas only closes it', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  await page.getByRole('button', { name: 'More' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Reset layout' })).toBeVisible()
+  const a = await title(page, 's:menu')
+  await page.mouse.click(a.x, a.y)
+  await expect(page.getByRole('menuitem', { name: 'Reset layout' })).toBeHidden()
+  await page.waitForTimeout(100)
+  expect(await cv(page).selected()).toEqual([])
+  expect(await cv(page).canvasSelected()).toEqual([])
+  expect(await inspectorOpen(page)).toBe(false)
+})
+
+test('Esc outside the canvas leaves its selection; inside it clears the canvas too', async ({ page }) => {
+  await open(page)
+  const a = await title(page, 's:menu')
+  await page.mouse.click(a.x, a.y)
+  await expect.poll(() => cv(page).canvasSelected()).toEqual(['state:menu'])
+  await expect.poll(() => inspectorOpen(page)).toBe(true)
+  // focus outside the canvas region: Esc goes to the inspector, the selection stays
+  await page.getByRole('button', { name: /^Close/ }).focus()
+  await page.keyboard.press('Escape')
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  expect(await cv(page).selected()).toEqual(['state:menu'])
+  expect(await cv(page).canvasSelected()).toEqual(['state:menu'])
+  // from the canvas Esc clears the selection, in the store and on the canvas
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('Escape')
+  await expect.poll(() => cv(page).selected()).toEqual([])
+  expect(await cv(page).canvasSelected()).toEqual([])
+})

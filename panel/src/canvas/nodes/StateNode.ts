@@ -6,11 +6,12 @@ import { env, stateColor } from '../env'
 import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
 import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, tagChip, titleFont } from './draw'
 import type { FoldGroup } from './FoldGroup'
+import { STATE_MIN } from '../../stores/canvas'
 
 /** where the body's picture comes from: this run, a recorded run, or nowhere */
 export type FrameSource = 'now' | 'prev' | 'never'
 
-export const STATE_MIN: [number, number] = [150, 100]
+export { STATE_MIN }
 export const FOOT = 26
 
 /** The resize corner under (x, y), as litegraph names it: within about 15 screen px of a corner;
@@ -53,6 +54,8 @@ export class StateNode extends LGraphNode {
   share = 0
   badge: 'bad' | 'ok' | null = null
   anyTime = false
+  /** the title's font size as last drawn (graph units) */
+  drawnFs = 0
 
   constructor(title = '') {
     super(title, 'plm/state')
@@ -92,31 +95,38 @@ export class StateNode extends LGraphNode {
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
     const w = size[0]
     const y = -th / 2
+    const k = env.k
     ctx.save()
     ctx.textBaseline = 'middle'
-    ctx.font = `11px ${MONO}`
+    // everything in the bar grows with it when zoomed out (env.k)
+    const mono = `${11 * k}px ${MONO}`
+    ctx.font = mono
     let dw = this.dwell != null ? formatDuration(this.dwell) : ''
     const dwW = dw ? ctx.measureText(dw).width : 0
-    const badgeW = this.badge ? 18 : 0
-    ctx.font = `13px ${FONT}`
+    const badgeW = this.badge ? 18 * k : 0
+    const fs = titleFont()
+    this.drawnFs = fs
+    ctx.font = `${fs}px ${FONT}`
     const nameW = ctx.measureText(this.title).width
-    // the name is never cut; the dwell goes first when there is no room
+    // the dwell goes first when there is no room; then the name is cut
     if (10 + nameW + 10 + badgeW + dwW + 10 > w) dw = ''
     const room = w - 20 - badgeW - (dw ? dwW + 10 : 0)
-    const fs = titleFont(ctx, this.title, room)
-    ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textAlign = 'left'
-    ctx.fillText(this.title, 10, y + 0.5)
+    ctx.fillText(fitText(ctx, this.title, room), 10, y + 0.5)
     let x = w - 10
     if (dw) {
-      ctx.font = `11px ${MONO}`
+      ctx.font = mono
       ctx.fillStyle = env.pal.sub
       ctx.textAlign = 'right'
       ctx.fillText(dw, x, y + 0.5)
       x -= dwW + 10
     }
-    if (this.badge) badgeGlyph(ctx, x - 6, y, this.badge)
+    if (this.badge) {
+      ctx.translate(x - 6 * k, y)
+      ctx.scale(k, k)
+      badgeGlyph(ctx, 0, 0, this.badge)
+    }
     ctx.restore()
   }
 

@@ -27,6 +27,11 @@ export function refKey(r: Ref): string {
   }
 }
 
+function focusInCanvas(): boolean {
+  const el = typeof document !== 'undefined' ? document.activeElement : null
+  return !!el?.closest?.('[data-region="canvas"]')
+}
+
 export const useSelection = defineStore('selection', () => {
   const items = ref<Ref[]>([])
   const primaryKey = ref<string | null>(null)
@@ -62,7 +67,8 @@ export const useSelection = defineStore('selection', () => {
     primaryKey.value = null
   }
 
-  register('selection', () => items.value.length > 0, clear)
+  // Esc clears it only from inside the canvas region; elsewhere Esc goes on to the next layer
+  register('selection', () => items.value.length > 0 && focusInCanvas(), clear)
 
   return { items, primary, select, set, clear }
 })

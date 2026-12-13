@@ -51,6 +51,9 @@ describe('group fold', () => {
     expect(f.arrowHit(box, 30, 105, 120, 1)).toBe(false)
     // zoomed out the arrow keeps its screen size: 26 screen px at 50 % are 52 graph px
     expect(f.arrowHit(box, 30, 145, 60, 0.5)).toBe(true)
+    // a title bar grown to 90 (zoomed out) has an arrow three times as wide
+    expect(f.arrowHit(box, 90, 170, 130, 1)).toBe(true)
+    expect(f.arrowHit(box, 90, 185, 130, 1)).toBe(false)
   })
 })
 
