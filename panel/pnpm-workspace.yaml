@@ -1,0 +1,8 @@
+minimumReleaseAgeExclude:
+  - '@intlify/core-base@11.5.0'
+  - '@intlify/devtools-types@11.5.0'
+  - '@intlify/message-compiler@11.5.0'
+  - '@intlify/shared@11.5.0'
+  - jsdom@31.3.0
+  - vue-i18n@11.5.0
+  - whatwg-url@17.3.2

@@ -103,3 +103,13 @@ Klick'r code carry only the first two lines and the SPDX line. Keep
   workspace copy or recording) deletes it when done, also on Windows where
   a just-closed browser still holds its files. Leftovers once filled the
   disk with 20 GB.
+
+## Panel gates
+
+The front-end lives in `panel/` (pnpm, exact pinned versions). A panel change
+passes all four before it is committed:
+
+- `pnpm -C panel test` (Vitest)
+- `pnpm -C panel typecheck` (`vue-tsc --noEmit`)
+- `pnpm -C panel build` (writes `panel/dist`, which the daemon serves via `--ui-dir`)
+- `pnpm -C panel e2e` (Playwright, once it exists)

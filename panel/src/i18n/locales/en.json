@@ -1,0 +1,9 @@
+{
+  "region": {
+    "titlebar": "Title bar",
+    "canvas": "Canvas",
+    "inspector": "Inspector",
+    "timeline": "Timeline",
+    "health": "Health"
+  }
+}

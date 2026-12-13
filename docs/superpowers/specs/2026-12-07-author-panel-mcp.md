@@ -243,7 +243,7 @@ Each step lands as its own PR with tests. The game is never driven to test.
 Each plan is written once the one before it has landed.
 
 ## Open decisions
-- **Panel stack:** keep vanilla web components (closest to the demo, no build step), or Svelte +
-  Vite. Decide at step 7 with a small spike.
+- **Panel stack:** decided. Vue 3 + TypeScript + Vite + Pinia + PrimeVue, litegraph canvas (the
+  ComfyUI frontend stack); see the redesign spec and plans/2026-12-14-ship-author-panel.md.
 - **Run storage size:** how many step frames to keep per run, and for how long.
 - **Channel support:** whether it is offered at all, depending on the spike.

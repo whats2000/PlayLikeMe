@@ -1,0 +1,9 @@
+{
+  "region": {
+    "titlebar": "標題列",
+    "canvas": "畫布",
+    "inspector": "檢視器",
+    "timeline": "時間軸",
+    "health": "健康狀態"
+  }
+}
