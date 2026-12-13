@@ -22,6 +22,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -33,9 +34,8 @@ sys.path[:0] = [str(REPO / "tests"), str(REPO / "src")]
 
 from starlette.testclient import TestClient  # noqa: E402
 
-from fixtures.toy import toy_doc  # noqa: E402
+from fixtures.toy import toy_doc, write_toy_scenario  # noqa: E402
 from fixtures.toy_frames import frames  # noqa: E402
-from fixtures.workspace import toy_workspace  # noqa: E402
 from playlikeme.authoring.core import Authoring  # noqa: E402
 from playlikeme.clock import FakeClock  # noqa: E402
 from playlikeme.daemon.app import create_app  # noqa: E402
@@ -74,10 +74,9 @@ def _wait(sub, pred) -> None:
 def build_workspace(workspace: Path) -> None:
     if workspace.exists():
         _rmtree(workspace)
-    scratch = workspace.parent / (workspace.name + ".frames")
-    if scratch.exists():
-        _rmtree(scratch)
-    root = toy_workspace(scratch, _doc())   # <scratch>/ws, moved into place below
+    scratch = Path(tempfile.mkdtemp(prefix="plm-e2e-"))   # frames only; outside the repo
+    write_toy_scenario(workspace / "scenarios" / "toy", _doc())
+    root = workspace
     auth = Authoring(root, FakeClock())
     bus = Bus()
     host = RunnerHost(auth, bus, FakeClock, lambda target: None)
@@ -110,8 +109,7 @@ def build_workspace(workspace: Path) -> None:
         assert r.status_code == 200, r.text
     finally:
         host.shutdown()
-    shutil.move(str(root), str(workspace))
-    _rmtree(scratch)
+        _rmtree(scratch)
 
 
 def main() -> int:
@@ -121,7 +119,10 @@ def main() -> int:
     args = ap.parse_args()
     workspace = args.workspace.resolve()
     build_workspace(workspace)
-    cmd = ["uv", "run", "playlikeme", "serve", "--workspace", str(workspace),
+    # This interpreter runs the daemon itself (no `uv run` wrapper), so the process
+    # the fixture terminates is the one holding the port.
+    entry = "import sys; from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))"
+    cmd = [sys.executable, "-c", entry, "serve", "--workspace", str(workspace),
            "--ui-dir", str(PANEL / "dist"), "--port", str(args.port),
            "--chrome-port", str(CHROME_PORT)]
     child = subprocess.Popen(cmd, cwd=REPO)

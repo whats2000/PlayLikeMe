@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, test as base, type Page } from '@playwright/test'
 
 export const PORT = 47690
 export const BASE = `http://127.0.0.1:${PORT}`
@@ -16,15 +16,32 @@ export function token(): string {
   return t
 }
 
-/** Fail the test on any console error or uncaught page error. */
-export function guards(page: Page): void {
+/** Record every console error and uncaught page error on `page`. */
+export function guards(page: Page): string[] {
+  const errors: string[] = []
   page.on('console', (msg) => {
-    if (msg.type() === 'error') throw new Error(`console error: ${msg.text()}`)
+    if (msg.type() === 'error') errors.push(`console error: ${msg.text()}`)
   })
-  page.on('pageerror', (err) => {
-    throw new Error(`page error: ${err.message}`)
-  })
+  page.on('pageerror', (err) => errors.push(`page error: ${err.message}`))
+  return errors
 }
+
+/** `test` with the guard on every page: the test fails if any console error or
+ * page error was recorded, checked after the page has settled. */
+export const test = base.extend<{ pageGuard: void }>({
+  pageGuard: [
+    async ({ page }, use) => {
+      const errors = guards(page)
+      await use()
+      await page.waitForLoadState('load')
+      await page.waitForTimeout(100) // let a late error reach the listeners
+      expect(errors).toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+export { expect }
 
 /** Open the panel at a viewport width (height 800) and colour scheme. The
  * `?token=` hand-off sets the session cookie. */
