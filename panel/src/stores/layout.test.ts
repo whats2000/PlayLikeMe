@@ -13,7 +13,7 @@ describe('layout store', () => {
   it('corrupt prefs fall back to defaults', () => {
     localStorage['plm.layout'] = '{bad'
     const l = useLayout()
-    expect(l.preferredDock).toBe('right')
+    expect(l.preferredDock).toBeNull()
     expect(l.inspectorOpen).toBe(true)
     expect(l.sizes.inspectorSide).toBe(380)
   })
@@ -21,8 +21,42 @@ describe('layout store', () => {
   it('a stale entry with the wrong shape is ignored', () => {
     localStorage['plm.layout'] = JSON.stringify({ preferredDock: 'top', sizes: { inspectorSide: 'wide' } })
     const l = useLayout()
-    expect(l.preferredDock).toBe('right')
+    expect(l.preferredDock).toBeNull()
     expect(l.sizes.inspectorSide).toBe(380)
+  })
+
+  it('no choice is saved as no choice, not as the default side', async () => {
+    const l = useLayout()
+    l.sizes.log = 120
+    await nextTick()
+    expect(JSON.parse(localStorage['plm.layout']).preferredDock).toBeNull()
+    setActivePinia(createPinia())
+    const again = useLayout()
+    again.width = 750
+    expect(again.dock).toBe('bottom')
+    again.width = 1200
+    expect(again.dock).toBe('right')
+  })
+
+  it('a chosen side survives a narrow spell without being overwritten', () => {
+    const l = useLayout()
+    l.width = 1200
+    l.setDock('left')
+    l.width = 400
+    expect(l.dock).toBe('bottom')
+    expect(l.preferredDock).toBe('left')
+    l.width = 750
+    expect(l.dock).toBe('left')
+  })
+
+  it('any dock change, also one from the width, ends maximise', async () => {
+    const l = useLayout()
+    l.width = 1200
+    l.maximised = true
+    l.width = 400
+    await nextTick()
+    expect(l.dock).toBe('bottom')
+    expect(l.maximised).toBe(false)
   })
 
   it('dock follows the width and the preferred side', () => {
@@ -33,6 +67,8 @@ describe('layout store', () => {
     expect(l.dock).toBe('bottom')
     l.width = 1200
     l.setDock('left')
+    expect(l.dock).toBe('left')
+    l.width = 750
     expect(l.dock).toBe('left')
   })
 

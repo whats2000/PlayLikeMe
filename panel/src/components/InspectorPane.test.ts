@@ -1,31 +1,61 @@
 import { createTestingPinia } from '@pinia/testing'
+import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
-import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import Menu from 'primevue/menu'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { handleEscape } from '../domain/escStack'
 import { i18n } from '../i18n'
 import { useLayout } from '../stores/layout'
 import InspectorPane from './InspectorPane.vue'
 
-function make() {
+// the canvas + inspector area: 1000 x 600 at (0, 40)
+function areaEl() {
+  const el = document.createElement('div')
+  el.getBoundingClientRect = () => ({ left: 0, top: 40, right: 1000, bottom: 640, width: 1000, height: 600, x: 0, y: 40, toJSON: () => ({}) })
+  document.body.append(el)
+  return el
+}
+
+const mounted: { unmount(): void }[] = []
+
+function make(layout: Record<string, unknown> = {}) {
   const w = mount(InspectorPane, {
     attachTo: document.body,
-    global: { plugins: [createTestingPinia({ createSpy: vi.fn }), i18n, PrimeVue] },
+    props: { area: areaEl() },
+    global: { plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { layout: { width: 1200, ...layout } } }), i18n, PrimeVue] },
   })
+  mounted.push(w)
   return { w, l: useLayout() }
 }
 
-afterEach(() => {
-  document.body.innerHTML = ''
+async function dragHeader(w: ReturnType<typeof make>['w'], to: { x: number; y: number }) {
+  const h = w.find('.ih')
+  await h.trigger('pointerdown', { button: 0, clientX: 900, clientY: 58, pointerId: 1 })
+  await h.trigger('pointermove', { clientX: (900 + to.x) / 2, clientY: (58 + to.y) / 2, pointerId: 1 })
+  await h.trigger('pointermove', { clientX: to.x, clientY: to.y, pointerId: 1 })
+  await h.trigger('pointerup', { clientX: to.x, clientY: to.y, pointerId: 1 })
+}
+
+beforeEach(() => {
   i18n.global.locale.value = 'en'
+})
+function reset() {
+  mounted.splice(0).forEach((w) => w.unmount())
+  document.body.innerHTML = ''
+}
+
+afterEach(() => {
+  reset()
+  vi.useRealTimers()
 })
 
 describe('InspectorPane', () => {
-  it('the header names the selection and has close and maximise', () => {
-    i18n.global.locale.value = 'en'
+  it('the header names the selection and has close, maximise and the dock menu', () => {
     const { w } = make()
     expect(w.find('.ih-t').text()).toBe('Nothing selected')
     expect(w.find('button.ih-close').attributes('aria-label')).toBe('Close · Esc')
     expect(w.find('button.ih-max').attributes('aria-label')).toBe('Maximise (or double-click the header)')
+    expect(w.find('button.ih-more').attributes('aria-haspopup')).toBe('true')
   })
 
   it('× closes the inspector', async () => {
@@ -40,5 +70,86 @@ describe('InspectorPane', () => {
     expect(l.maximised).toBe(true)
     await w.find('.ih').trigger('dblclick')
     expect(l.maximised).toBe(false)
+  })
+
+  it('a double-click on a header button does not toggle maximise', async () => {
+    const { w, l } = make()
+    await w.find('button.ih-max').trigger('dblclick')
+    expect(l.maximised).toBe(false)
+    await w.find('button.ih-close').trigger('dblclick')
+    expect(l.maximised).toBe(false)
+  })
+
+  it('the header tip says where it is docked and why', () => {
+    expect(make().w.find('.ih-t').attributes('aria-description')).toBe('Drag the header to dock left, right or bottom · now: right (default)')
+    reset()
+    expect(make({ preferredDock: 'left', width: 400 }).w.find('.ih-t').attributes('aria-description')).toBe(
+      'Drag the header to dock left, right or bottom · now: left; too narrow, below for now',
+    )
+  })
+
+  it('the ⋯ menu docks to a side, marks the current one, and greys sides that do not fit', async () => {
+    const { w, l } = make({ preferredDock: 'right' })
+    await w.find('button.ih-more').trigger('click')
+    await flushPromises()
+    const items = [...document.querySelectorAll('.p-menu [role=menuitem]')]
+    expect(items.map((e) => e.querySelector('.dm-label')?.textContent)).toEqual(['Dock: left', 'Dock: right', 'Dock: bottom'])
+    expect(items.map((e) => !!e.querySelector('.dm-check'))).toEqual([false, true, false])
+    ;(items[0].querySelector('a') ?? (items[0] as HTMLElement)).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(l.setDock).toHaveBeenCalledWith('left')
+
+    reset()
+    const narrow = make({ preferredDock: 'right', width: 400 })
+    await narrow.w.find('button.ih-more').trigger('click')
+    await flushPromises()
+    const n = [...document.querySelectorAll('.p-menu [role=menuitem]')]
+    expect(n[0].getAttribute('aria-disabled')).toBe('true')
+    expect(n[0].textContent).toContain('too narrow')
+    expect(n[2].getAttribute('aria-disabled')).toBe('false')
+  })
+
+  it('Esc with the menu open closes the menu, not the inspector', async () => {
+    const { w, l } = make()
+    await w.find('button.ih-more').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('.p-menu')).not.toBeNull()
+    expect(w.find('button.ih-more').attributes('aria-expanded')).toBe('true')
+    expect(handleEscape()).toBe(true)
+    await flushPromises()
+    expect((w.findComponent(Menu).vm as unknown as { overlayVisible: boolean }).overlayVisible).toBe(false)
+    expect(w.find('button.ih-more').attributes('aria-expanded')).toBe('false')
+    expect(l.close).not.toHaveBeenCalled()
+    expect(handleEscape()).toBe(false) // no inspector layer in this test: nothing else active
+  })
+
+  it('a drop sets the side even when it equals the temporary fallback', async () => {
+    const { w, l } = make({ preferredDock: 'right', width: 400 })
+    await dragHeader(w, { x: 500, y: 600 }) // bottom zone; shown at the bottom already
+    expect(l.setDock).toHaveBeenCalledWith('bottom')
+  })
+
+  it('a side drop that does not fit only hints, after release too, and keeps the side', async () => {
+    vi.useFakeTimers()
+    const { w, l } = make({ preferredDock: 'right', width: 400 })
+    await dragHeader(w, { x: 100, y: 100 })
+    expect(l.setDock).not.toHaveBeenCalled()
+    const hint = document.querySelector('.dock-hint')
+    expect(hint?.getAttribute('role')).toBe('status')
+    expect(hint?.textContent).toContain('Too narrow')
+    expect(hint?.textContent).toContain('right')
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(document.querySelector('.dock-hint')).toBeNull()
+  })
+
+  it('losing the pointer capture cancels the drag', async () => {
+    const { w, l } = make()
+    const h = w.find('.ih')
+    await h.trigger('pointerdown', { button: 0, clientX: 900, clientY: 58, pointerId: 1 })
+    await h.trigger('pointermove', { clientX: 100, clientY: 100, pointerId: 1 })
+    expect(document.querySelector('.dock-drop')).not.toBeNull()
+    await h.trigger('lostpointercapture', { pointerId: 1 })
+    expect(document.querySelector('.dock-drop')).toBeNull()
+    await h.trigger('pointerup', { clientX: 100, clientY: 100, pointerId: 1 })
+    expect(l.setDock).not.toHaveBeenCalled()
   })
 })

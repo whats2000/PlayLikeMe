@@ -82,3 +82,17 @@ describe('Sash', () => {
     expect(w.emitted('drag')?.map((e) => e[0])).toEqual([true, false])
   })
 })
+
+describe('Sash pointer capture', () => {
+  it('losing the pointer capture ends the drag', async () => {
+    const { w } = make({ invert: true })
+    const el = w.find('[role=separator]')
+    await el.trigger('pointerdown', { button: 0, clientX: 500, clientY: 0, pointerId: 1 })
+    await el.trigger('lostpointercapture', { pointerId: 1 })
+    expect(w.emitted('drag')?.map((e) => e[0])).toEqual([true, false])
+    expect(el.classes()).not.toContain('on')
+    const n = (w.emitted('update:modelValue') ?? []).length
+    await el.trigger('pointermove', { clientX: 300, clientY: 0, pointerId: 1 })
+    expect((w.emitted('update:modelValue') ?? []).length).toBe(n)
+  })
+})

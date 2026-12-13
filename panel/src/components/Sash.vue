@@ -45,12 +45,14 @@ function onDown(e: PointerEvent) {
 function onMove(e: PointerEvent) {
   if (start) set(start.value + sign.value * (along(e) - start.at))
 }
+// Ends on pointerup / pointercancel, and on a lost capture (the window lost
+// focus, the element was hidden...) so the drag state never stays stuck.
 function onUp(e: PointerEvent) {
   if (!start) return
   start = null
   dragging.value = false
-  if (el.value?.hasPointerCapture?.(e.pointerId)) el.value.releasePointerCapture(e.pointerId)
   emit('drag', false)
+  if (el.value?.hasPointerCapture?.(e.pointerId)) el.value.releasePointerCapture(e.pointerId)
 }
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Home') {
@@ -86,6 +88,7 @@ function onKey(e: KeyboardEvent) {
     @pointermove="onMove"
     @pointerup="onUp"
     @pointercancel="onUp"
+    @lostpointercapture="onUp"
     @dblclick.prevent.stop="set(defaultValue)"
     @keydown="onKey"
   />

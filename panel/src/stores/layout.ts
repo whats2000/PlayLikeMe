@@ -23,7 +23,8 @@ export const INSPECTOR_MIN = { side: 260, bottom: 240 } as const
 
 interface Saved {
   inspectorOpen: boolean
-  preferredDock: Dock
+  /** the author's choice; null until they make one */
+  preferredDock: Dock | null
   sizes: Sizes
 }
 
@@ -37,20 +38,20 @@ function isSaved(x: unknown): x is Saved {
   const s = o.sizes as Record<string, unknown> | null
   return (
     typeof o.inspectorOpen === 'boolean' &&
-    isDock(o.preferredDock) &&
+    (o.preferredDock === null || isDock(o.preferredDock)) &&
     typeof s === 'object' &&
     s !== null &&
     (Object.keys(DEFAULT_SIZES) as (keyof Sizes)[]).every((k) => posNum(s[k]))
   )
 }
 
-const defaults = (): Saved => ({ inspectorOpen: true, preferredDock: 'right', sizes: { ...DEFAULT_SIZES } })
+const defaults = (): Saved => ({ inspectorOpen: true, preferredDock: null, sizes: { ...DEFAULT_SIZES } })
 
 export const useLayout = defineStore('layout', () => {
   const saved = prefs.load<Saved>(KEY, defaults(), isSaved)
 
   const inspectorOpen = ref(saved.inspectorOpen)
-  const preferredDock = ref<Dock>(saved.preferredDock)
+  const preferredDock = ref<Dock | null>(saved.preferredDock)
   const maximised = ref(false)
   const sizes = reactive<Sizes>({ ...DEFAULT_SIZES, ...saved.sizes })
   /** window width the dock is decided from; App keeps it current */
@@ -73,6 +74,11 @@ export const useLayout = defineStore('layout', () => {
     maximised.value = false
     preferredDock.value = side
   }
+
+  // a move to another side, whatever caused it, ends maximise
+  watch(dock, () => {
+    maximised.value = false
+  })
 
   watch(
     [inspectorOpen, preferredDock, sizes],

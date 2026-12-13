@@ -24,6 +24,9 @@ const area = reactive({ w: 0, h: 0 })
 const ready = ref(false)
 const resizing = ref(false)
 const moving = ref(false)
+/** restoring from maximised: the canvas grows back from nothing, so its minimum waits */
+const unmaxing = ref(false)
+const maxed = computed(() => layout.maximised && layout.inspectorOpen)
 
 const side = computed(() => isSide(layout.dock))
 const sizeKey = computed(() => (side.value ? 'inspectorSide' : 'inspectorBottom'))
@@ -34,7 +37,10 @@ const size = computed({
     layout.sizes[sizeKey.value] = v
   },
 })
-const inspStyle = computed(() => ({ flexBasis: layout.inspectorOpen ? `${size.value}px` : '0px', '--isz': `${size.value}px` }))
+// Maximised, the inspector's basis is the whole area, so open, close, maximise
+// and restore are all one flex-basis transition toward or away from the canvas.
+const basis = computed(() => (!layout.inspectorOpen ? 0 : maxed.value ? (side.value ? area.w : area.h) : size.value))
+const inspStyle = computed(() => ({ flexBasis: `${basis.value}px`, '--isz': `${size.value}px` }))
 
 const measure = () => {
   const r = work.value?.getBoundingClientRect()
@@ -76,6 +82,13 @@ watch(
   { flush: 'pre' },
 )
 
+let unmaxTimer: ReturnType<typeof setTimeout> | undefined
+watch(maxed, (on) => {
+  clearTimeout(unmaxTimer)
+  unmaxing.value = !on
+  if (!on) unmaxTimer = setTimeout(() => (unmaxing.value = false), motionMs() + 50)
+})
+
 // Closing with focus inside: focus goes back to the canvas.
 watch(
   () => layout.inspectorOpen,
@@ -113,6 +126,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   conn.stop()
+  clearTimeout(unmaxTimer)
   offEsc()
   ro?.disconnect()
   window.removeEventListener('resize', onResize)
@@ -147,7 +161,7 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
       ref="work"
       class="region work"
       :data-dock="layout.dock"
-      :class="{ ready, resizing, moving, closed: !layout.inspectorOpen, max: layout.maximised && layout.inspectorOpen }"
+      :class="{ ready, resizing, moving, unmaxing, closed: !layout.inspectorOpen, max: maxed }"
     >
       <div ref="canvas" class="cv" data-region="canvas" tabindex="-1" :aria-label="t('region.canvas')" />
       <Sash
@@ -252,9 +266,7 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
   overflow: hidden;
 }
 .work.ready .insp {
-  transition:
-    flex-basis var(--motion) ease-out,
-    flex-grow var(--motion) ease-out;
+  transition: flex-basis var(--motion) ease-out;
 }
 .work.resizing .insp,
 .work.moving .insp {
@@ -296,18 +308,13 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
   border-top: 1px solid var(--border);
 }
 
-/* maximised: the inspector grows over the canvas side; header and buttons stay */
-.work.max .cv {
-  flex: 0 0 0;
+/* maximised: the inspector grows over the canvas side (its basis is the whole
+   area); header and buttons stay. The canvas gives up its minimum while
+   maximised and while growing back, so it shrinks to nothing and returns smoothly. */
+.work.max .cv,
+.work.unmaxing .cv {
   min-width: 0;
   min-height: 0;
-}
-.work.max .insp {
-  flex: 1 1 auto;
-}
-.work.max .insp > .ii {
-  width: 100%;
-  height: 100%;
 }
 
 /* Offline: the whole panel greys out; the health strip stays in colour. */

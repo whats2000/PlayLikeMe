@@ -36,7 +36,17 @@
     "dropNarrow": "太窄：只能放下方",
     "placeholder": "在画布上选择内容，这里就会显示它",
     "show": "显示详细面板 · Esc 关闭",
-    "hide": "隐藏详细面板 · Esc 关闭"
+    "hide": "隐藏详细面板 · Esc 关闭",
+    "byDefault": "（默认）",
+    "more": "停靠位置（也可拖动标头）",
+    "dockLeft": "停靠：左",
+    "dockRight": "停靠：右",
+    "dockBottom": "停靠：下",
+    "tooNarrow": "画面太窄",
+    "narrowHint": "太窄：暂放下方，拉宽后回到{s}",
+    "sideLeft": "左边",
+    "sideRight": "右边",
+    "sideDefault": "默认位置"
   },
   "sash": {
     "tip": "拖动调整大小 · 双击还原 · 聚焦后用方向键微调",

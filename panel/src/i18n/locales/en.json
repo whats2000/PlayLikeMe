@@ -36,7 +36,17 @@
     "dropNarrow": "Too narrow: bottom only",
     "placeholder": "Select something on the canvas to see it here",
     "show": "Show the inspector · Esc closes",
-    "hide": "Hide the inspector · Esc closes"
+    "hide": "Hide the inspector · Esc closes",
+    "byDefault": " (default)",
+    "more": "Dock position (or drag the header)",
+    "dockLeft": "Dock: left",
+    "dockRight": "Dock: right",
+    "dockBottom": "Dock: bottom",
+    "tooNarrow": "too narrow",
+    "narrowHint": "Too narrow: below for now; widen the window to get it back {s}",
+    "sideLeft": "on the left",
+    "sideRight": "on the right",
+    "sideDefault": "in its default place"
   },
   "sash": {
     "tip": "Drag to resize · double-click to restore · arrow keys when focused",

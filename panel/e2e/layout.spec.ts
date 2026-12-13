@@ -133,18 +133,120 @@ test('dragging the header previews the dock and the choice is remembered', async
   await expect(page.locator('.work')).toHaveAttribute('data-dock', 'left')
 })
 
-test('under 1000 px a side drop says too narrow and changes nothing', async ({ page }) => {
-  await open(page, 750)
+async function dragHeaderTo(page: Page, x: number, y: number) {
+  // let a side change or slide finish before aiming at the header
+  await page.waitForFunction(() => document.getAnimations().length === 0)
   const hb = (await page.locator('.ih-t').boundingBox())!
   await page.mouse.move(hb.x + 10, hb.y + hb.height / 2)
   await page.mouse.down()
-  await page.mouse.move(100, 120, { steps: 8 })
-  await expect(page.locator('.dock-drop.on')).toBeVisible()
-  const label = await page.locator('.dock-drop span').textContent()
+  await page.mouse.move(x, y, { steps: 8 })
+}
+
+test('at 750 px a side drop docks; at 400 px it hints, keeps the side, and the side comes back', async ({ page }) => {
+  await open(page, 750)
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
+  await dragHeaderTo(page, 100, 120)
   await page.mouse.up()
-  expect(label).not.toBe('')
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'left')
+
+  await page.setViewportSize({ width: 400, height: 800 })
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
+  await dragHeaderTo(page, 300, 120)
+  await expect(page.locator('.dock-drop.on span')).not.toHaveText('')
+  await page.mouse.up()
+  await expect(page.locator('.dock-hint[role=status]')).toBeVisible()
+  await expect(page.locator('.dock-hint')).toBeHidden({ timeout: 5000 })
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
+
+  await page.setViewportSize({ width: 750, height: 800 })
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'left')
+})
+
+test('dropping on the side it shows only as a narrow fallback is remembered', async ({ page }) => {
+  await open(page, 1200)
+  await dragHeaderTo(page, 1100, 200) // right, chosen explicitly
+  await page.mouse.up()
+  await page.setViewportSize({ width: 400, height: 800 })
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
+  await dragHeaderTo(page, 200, 700) // bottom, which it already shows
+  await page.mouse.up()
   await page.setViewportSize({ width: 1200, height: 800 })
-  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'right')
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
+})
+
+test('the ⋯ menu changes sides from the keyboard; Esc closes the menu first', async ({ page }) => {
+  await open(page, 1200)
+  await page.locator('button.ih-more').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.p-menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.p-menu')).toBeHidden()
+  expect((await box(page, inspector)).width).toBeGreaterThan(300)
+
+  await page.locator('button.ih-more').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.p-menu')).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter') // first item: left
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'left')
+})
+
+test('maximise grows toward the canvas over the motion time; Esc restores first', async ({ page }) => {
+  await open(page, 1200)
+  const w0 = (await box(page, inspector)).width
+  await page.locator('button.ih-max').click()
+  await expect(async () => {
+    const w = (await box(page, inspector)).width
+    expect(w).toBeGreaterThan(w0 + 5)
+    expect(w).toBeLessThan(1190)
+  }).toPass({ intervals: [10] })
+  await expect(async () => expect((await box(page, inspector)).width).toBeGreaterThan(1195)).toPass()
+  await expect(page.locator('.ih-t')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(async () => expect(Math.abs((await box(page, inspector)).width - w0)).toBeLessThanOrEqual(1)).toPass()
+  expect((await box(page, canvas)).width).toBeGreaterThan(700)
+})
+
+/** Click `sel` in the page and record `measure`'s width on every frame for 300 ms. */
+async function framesAfterClick(page: Page, sel: string, measure: string): Promise<number[]> {
+  return page.evaluate(
+    ([sel, measure]) =>
+      new Promise<number[]>((done) => {
+        const el = document.querySelector(measure)!
+        const out: number[] = []
+        ;(document.querySelector(sel) as HTMLElement).click()
+        const t0 = performance.now()
+        const tick = () => {
+          out.push(Math.round(el.getBoundingClientRect().width))
+          if (performance.now() - t0 < 300) requestAnimationFrame(tick)
+          else done(out)
+        }
+        requestAnimationFrame(tick)
+      }),
+    [sel, measure] as const,
+  )
+}
+
+test('maximise and restore move smoothly both ways, with no jump at the canvas minimum', async ({ page }) => {
+  await open(page, 1200)
+  const grow = await framesAfterClick(page, 'button.ih-max', '[data-region="inspector"]')
+  const restore = await framesAfterClick(page, 'button.ih-max', '[data-region="canvas"]')
+  const steps = (xs: number[]) => new Set(xs).size
+  // each way: several in-between frames, never going back
+  for (const xs of [grow, restore]) {
+    expect(steps(xs)).toBeGreaterThanOrEqual(4)
+    for (let i = 1; i < xs.length; i++) expect(xs[i]).toBeGreaterThanOrEqual(xs[i - 1] - 1)
+  }
+  // the canvas grows back out of nothing: its first frame is not snapped to its 200 px minimum
+  expect(restore[0]).toBeLessThan(150)
+  expect(restore.at(-1)).toBeGreaterThan(800)
+})
+
+test('under reduced motion maximise is immediate', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await open(page, 1200)
+  await page.locator('button.ih-max').click()
+  expect((await box(page, inspector)).width).toBeGreaterThan(1195)
 })
 
 test('motion follows --motion, and none under reduced motion', async ({ page }) => {
