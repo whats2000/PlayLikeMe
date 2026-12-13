@@ -77,6 +77,18 @@ test('Backspace returns to level 1 with the previous zoom percentage', async ({ 
   await settle(page)
 })
 
+test('Backspace on level 2 leaves only from the canvas, not from the ☰ button', async ({ page }) => {
+  await open(page)
+  await enterMenu(page)
+  await crumb(page).locator('.bc-jump').focus()
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(400)
+  expect(await cv(page).level()).toBe('state:menu')
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+})
+
 test('double-clicking a node keeps level 1', async ({ page }) => {
   await open(page)
   const r = (await cv(page).nodeRect('s:list'))!

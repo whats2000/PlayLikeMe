@@ -126,13 +126,20 @@ export const useCanvas = defineStore('canvas', () => {
     else folds[`${scenario}:${key}`] = v
     prefs.save(FOLDS, folds)
   }
-  /** Forget the scenario's folds of level-1 groups (`g:` keys) other than `keys` (groups it no
-   * longer has). Level-2 folds (`l2:`) are kept: the states that own them are not built here. */
-  function keepFolds(scenario: string, keys: string[]): void {
+  /** Forget the scenario's folds under `prefix` (default the level-1 groups, `g:`) other than
+   * `keys` (groups it no longer has). Level 2 prunes its own (`l2:<state>:`) when it is built. */
+  function keepFolds(scenario: string, keys: string[], prefix = 'g:'): void {
     const keep = new Set(keys.map((k) => `${scenario}:${k}`))
-    const mine = Object.keys(folds).filter((k) => k.startsWith(`${scenario}:g:`) && !keep.has(k))
-    if (!mine.length) return
-    for (const k of mine) delete folds[k]
+    drop(Object.keys(folds).filter((k) => k.startsWith(`${scenario}:${prefix}`) && !keep.has(k)))
+  }
+  /** Forget the level-2 folds (`l2:<state>:`) of states the scenario no longer has. */
+  function keepStates(scenario: string, states: string[]): void {
+    const live = states.map((s) => `${scenario}:l2:${s}:`)
+    drop(Object.keys(folds).filter((k) => k.startsWith(`${scenario}:l2:`) && !live.some((p) => k.startsWith(p))))
+  }
+  function drop(keys: string[]): void {
+    if (!keys.length) return
+    for (const k of keys) delete folds[k]
     prefs.save(FOLDS, folds)
   }
   /** `scenario:key` of every group the author folded */
@@ -158,5 +165,5 @@ export const useCanvas = defineStore('canvas', () => {
     return views[levelKey(l)] ?? null
   }
 
-  return { level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, keepFolds, collapsed }
+  return { level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, keepFolds, keepStates, collapsed }
 })

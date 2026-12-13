@@ -26,8 +26,10 @@ const model = computed(() =>
           locked: !!e.locked,
           on: e.on,
           tip: e.tip ? t(e.tip) : undefined,
-          disabled: !!e.disabled,
-          command: () => (e.locked ? emit('locked') : emit('pick', e.id)),
+          // a view item that does not apply is greyed but not PrimeVue-disabled (that turns pointer
+          // events off and its reason would never show); choosing it does nothing
+          dis: !!e.disabled,
+          command: () => (e.disabled ? undefined : e.locked ? emit('locked') : emit('pick', e.id)),
         },
   ),
 )
@@ -56,7 +58,7 @@ defineExpose({ show, hide, isOpen: () => open.value })
         v-tooltip.right="item.tip ? { value: item.tip, showDelay: 150 } : null"
         v-bind="p.action"
         class="gm-item"
-        :class="{ locked: item.locked, dis: item.disabled }"
+        :class="{ locked: item.locked, dis: item.dis }"
         :aria-description="item.tip"
       >
         <span class="gm-label">{{ item.label }}</span>

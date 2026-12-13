@@ -125,6 +125,21 @@ describe('canvas store', () => {
     expect(c.foldOf('toy', 'g:gone')).toBeNull()
   })
 
+  it('level-2 folds of events and states the scenario no longer has are forgotten', () => {
+    const c = useCanvas()
+    c.setFold('toy', 'l2:menu:start', true)
+    c.setFold('toy', 'l2:menu:gone', true)
+    c.setFold('toy', 'l2:list:pick_row_0', false)
+    c.setFold('toy', 'l2:old:x', true)
+    c.keepFolds('toy', ['l2:menu:start'], 'l2:menu:')
+    expect(c.foldOf('toy', 'l2:menu:start')).toBe(true)
+    expect(c.foldOf('toy', 'l2:menu:gone')).toBeNull()
+    expect(c.foldOf('toy', 'l2:list:pick_row_0')).toBe(false)
+    c.keepStates('toy', ['menu', 'list'])
+    expect(c.foldOf('toy', 'l2:old:x')).toBeNull()
+    expect(c.foldOf('toy', 'l2:list:pick_row_0')).toBe(false)
+  })
+
   it('keeps a view per level and remembers the minimap switch', () => {
     const c = useCanvas()
     c.views.states = { offset: [1, 2], scale: 0.5 }

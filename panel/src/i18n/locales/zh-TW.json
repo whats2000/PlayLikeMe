@@ -164,7 +164,8 @@
     "decide": "決定",
     "expect": "預期",
     "pending": "…",
-    "recordedFrame": "上次的畫面"
+    "recordedFrame": "上次的畫面",
+    "earlierFrame": "畫面取自 #{n}"
   },
   "menu": {
     "enter": "進入",

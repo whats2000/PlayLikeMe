@@ -68,7 +68,8 @@ export class PNode extends LGraphNode {
   faint = false
   /** what the preview shows: the frame, the boxes on it, the crop, the click point */
   frame: string | null = null
-  recorded = false
+  /** the frame is not this step's own (an earlier step's, or a recorded run's): drawn dimmed */
+  dim = false
   boxes: { region: Region; check: Check }[] = []
   crop: Region | null = null
   aim: [number, number] | null = null
@@ -192,7 +193,7 @@ export class PNode extends LGraphNode {
     rr(ctx, x, y, w, h, 6)
     ctx.fill()
     ctx.clip()
-    if (this.recorded) ctx.globalAlpha *= 0.6
+    if (this.dim) ctx.globalAlpha *= 0.6
     ctx.drawImage(im, view[0] * f, view[1] * f, view[2] * f, view[3] * f, ox, oy, dw, dh)
     ctx.globalAlpha = 1
     const box = (r: Region, c: Check) => {

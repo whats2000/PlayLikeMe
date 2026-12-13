@@ -164,7 +164,8 @@
     "decide": "判定",
     "expect": "期待",
     "pending": "…",
-    "recordedFrame": "前回の画面"
+    "recordedFrame": "前回の画面",
+    "earlierFrame": "#{n} の画面"
   },
   "menu": {
     "enter": "開く",

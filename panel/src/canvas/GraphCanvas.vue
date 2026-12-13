@@ -12,7 +12,6 @@ import type { UiRun, UiScenario } from '../api/contract'
 import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
-import { frameStateAt } from '../domain/frameRanges'
 import { formatDuration } from '../domain/timelineBands'
 import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
@@ -315,6 +314,7 @@ function rebuild(d: UiRun): void {
   structKey = keyOf(d.scenario)
   // folds of groups the scenario no longer has are forgotten
   store.keepFolds(id, g.groups1.map((gr) => gr.key))
+  store.keepStates(id, d.scenario.states.map((x) => x.id))
   for (const gr of g.groups1) gr.title = t(gr.key === 'g:any' ? 'canvas.groupAny' : 'canvas.groupMaybe')
   lgc.setGraph(g)
   paint()
@@ -383,25 +383,16 @@ function step2(): void {
       k = j
       break
     }
-  // this run's latest kept frame of the state up to there, else its recorded frame
-  const ranges = d.run?.frame_ranges ?? []
-  let frame: string | null = null
-  let recorded = false
-  for (let j = k; j >= 0; j--)
-    if (steps[j].state === sid && steps[j].frame && frameStateAt(ranges, j) === 'kept') {
-      frame = steps[j].frame
-      break
-    }
-  if (!frame) {
-    const sf = frames.get(d.scenario.id)[sid]
-    if (sf) {
-      frame = sf.frame
-      recorded = true
-    }
-  }
+  // the step's own frame, else the latest kept earlier one of the state, else its recorded frame;
+  // only the step's own carries its boxes and crops
+  const sf = frames.get(d.scenario.id)[sid]
+  const fr = L2.frameFor(steps, d.run?.frame_ranges ?? [], sid, k, sf ? { frame: sf.frame, seq: sf.seq } : null)
+  const frame = fr.frame
   const seq = k >= 0 ? steps[k].seq : null
   const opts: L2.UpdateOptions = {
-    recorded,
+    recorded: fr.recorded,
+    own: fr.own,
+    frameSeq: fr.seq,
     seq,
     lastSeen: (ev, list, idx) => (k > 0 ? L2.lastEvaluated(steps, k - 1, ev, list, idx) : null),
   }
@@ -412,9 +403,11 @@ function step2(): void {
   else {
     // an uneventful step: its record comes on demand
     L2.update(gg, null, frame, { ...opts, pending: true })
+    // (a failed fetch keeps the pending wording: the step was in this state, so "not reached"
+    // would be false; the next snapshot from the daemon asks again)
     void run.rulesAt(k).then((r) => {
       if (g2 !== gg || l2k !== k) return
-      L2.update(gg, r, frame, opts)
+      L2.update(gg, r, frame, { ...opts, pending: r === null })
       afterL2(false, true)
     })
   }
@@ -570,12 +563,20 @@ async function enter(sid: string): Promise<void> {
   sel.set([{ kind: 'state', id: sid }], { kind: 'state', id: sid })
   syncing = false
   busy = true
+  try {
+    await enterBody(d, n, st, sid)
+  } finally {
+    settle()
+  }
+}
+async function enterBody(d: UiRun, n: StateNode, st: UiScenario['states'][number], sid: string): Promise<void> {
+  if (!lgc || !g) return
   await calm()
   const v0 = target()
   stopTween()
   store.saveView({ kind: 'states' }, toSaved(v0))
   const ms = scaled(ZOOM_MS)
-  const gg = L2.build(st, d.scenario.global_events, d.scenario.on_unknown, null, null, d.scenario.viewport)
+  const gg = makeL2(d, st)
   // where level 2 will stand: its own last view, else the group that decided, laid out at that zoom
   const k1 = env.k
   const prev = g2
@@ -609,7 +610,6 @@ async function enter(sid: string): Promise<void> {
     await tweenP(to, ms)
   } else setView(to)
   readout.value = null
-  settle()
 }
 
 /** Level 2 shrinks and fades into its node while level 1 zooms back out of it to its own view
@@ -617,9 +617,19 @@ async function enter(sid: string): Promise<void> {
 async function leaveLevel(): Promise<void> {
   if (!lgc || !g || !g2) {
     dropLevel2()
+    // nothing of level 2 stays on the canvas
+    if (lgc) lgc.setGraph(g ?? new LGraph())
     return
   }
   busy = true
+  try {
+    await leaveBody()
+  } finally {
+    settle()
+  }
+}
+async function leaveBody(): Promise<void> {
+  if (!lgc || !g || !g2) return
   await calm()
   const sid = g2.sid
   const vc = target()
@@ -657,7 +667,38 @@ async function leaveLevel(): Promise<void> {
     picked = n
     fromCanvas()
   }
-  settle()
+}
+
+/** the level-2 key of the entered state in `d`, or null when the state is gone */
+function l2KeyOf(d: UiRun): string | null {
+  const st = g2 ? d.scenario.states.find((x) => x.id === g2!.sid) : undefined
+  return st ? L2.level2Key(st, d.scenario.global_events) : null
+}
+/** The entered state's events changed (a reload, a reconnect): build level 2 again, in place;
+ * when the state is gone, back to level 1. */
+function rebuild2(d: UiRun): void {
+  const old = g2
+  const st = old ? d.scenario.states.find((x) => x.id === old.sid) : undefined
+  if (!lgc || !old || !st) {
+    dropLevel2()
+    if (lgc && g) lgc.setGraph(g)
+    lastIndex = -1
+    step()
+    return
+  }
+  g2 = makeL2(d, st)
+  lgc.deselectAll()
+  lgc.setGraph(g2)
+  paint()
+  lastIndex = -1
+  step2()
+}
+/** Build a state's level 2 and forget folds of events it no longer has. */
+function makeL2(d: UiRun, st: UiScenario['states'][number]): L2.Level2Graph {
+  const gg = L2.build(st, d.scenario.global_events, d.scenario.on_unknown, null, null, d.scenario.viewport)
+  gg.key = L2.level2Key(st, d.scenario.global_events)
+  store.keepFolds(d.scenario.id, gg.groups2.map((x) => x.key), `l2:${st.id}:`)
+  return gg
 }
 
 /** Back to level 1 at once (a new scenario, or nothing to leave). */
@@ -1707,10 +1748,12 @@ function onWinKey(e: KeyboardEvent): void {
   const ctrl = e.ctrlKey || e.metaKey
   const k = e.key.toLowerCase()
   if (e.key === 'Backspace') {
+    // only from the canvas or the page: not from a menu, the breadcrumb or the inspector
+    if (!free) return
     if (store.level.kind === 'state' || at.kind === 'state') {
       e.preventDefault()
       store.leave()
-    } else if (free) {
+    } else {
       e.preventDefault()
       if (performance.now() - leftAt > 700 && !busy) refuse()
     }
@@ -1890,6 +1933,8 @@ onMounted(() => {
   // back online: frames that could not load are asked again
   offSnapshot = conn.on('snapshot', () => {
     if (run.doc) frames.want(run.doc.scenario.id)
+    // back online: a level-2 step whose record could not be fetched is asked again
+    if (atL2() && !busy) step2()
   })
 
   if (new URLSearchParams(location.search).get('e2e') === '1') {
@@ -1921,6 +1966,7 @@ watch(
       return
     }
     if (!g || keyOf(d.scenario) !== structKey) rebuild(d)
+    else if (atL2() && !busy && l2KeyOf(d) !== g2!.key) rebuild2(d)
     else step()
   },
 )

@@ -3,6 +3,7 @@
 // group, left to right: Frame, the conditions, Decide, the actions, Expect. The level stands on
 // one step's decision record (`rules`): each group's title names the event's verdict there.
 import type { Check, UiCondition, UiEvent, UiExpect, UiNode, UiRule, UiState } from '../api/contract'
+import { frameStateAt } from '../domain/frameRanges'
 import { formatDuration } from '../domain/timelineBands'
 import { verdictOf, verdictWords, type Verdict } from '../domain/verdict'
 import { env } from './env'
@@ -26,6 +27,8 @@ export interface Link2 {
 
 export class Level2Graph extends LGraph {
   sid = ''
+  /** what it was built from (level2Key) */
+  key = ''
   groups2: EventGroup[] = []
   links2: Link2[] = []
   viewport: [number, number] = [640, 360]
@@ -114,12 +117,18 @@ export function build(state: UiState, globals: UiEvent[], unknown: UiEvent[], ru
 }
 
 export interface UpdateOptions {
-  /** the rules are being fetched: say so rather than "not reached" */
+  /** the step is in this state but its record is not here (being fetched, or the fetch failed):
+   * say so rather than "not reached" */
   pending?: boolean
   /** the frame is a recorded one (an earlier run), not this run's */
   recorded?: boolean
   /** the seq of the step the level stands on */
   seq?: number | null
+  /** false: the frame is not that step's own (an earlier step's or a recorded run's). It is dimmed,
+   * named by its own step, and the step's boxes and crops are not drawn on it. Default true. */
+  own?: boolean
+  /** the seq of the step the frame is from, when it is not the step's own */
+  frameSeq?: number | null
   /** the seq of the last step before this one where a node was evaluated, for its one line */
   lastSeen?: (event: string, list: List, index: number) => number | null
 }
@@ -134,7 +143,7 @@ function params(p: Record<string, unknown>): string {
 
 function condLine(c: UiCondition | undefined, rule: UiRule | undefined, v: Verdict | null, i: number): string {
   const t = env.t
-  if (!rule) return t(v ? `verdict.${v.kind}` : 'verdict.none')
+  if (!rule) return t(v ? `verdict.${v.kind}` : 'l2.pending')
   if (!c) return t('check.not_reached')
   const what =
     c.score !== null && c.bar !== null
@@ -160,7 +169,8 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
     const [k, a] = o.pending && !rules ? ['l2.pending', {}] : verdictWords(v)
     gr.title = `${gr.prio} ${gr.eid}${gr.anyTime ? ` · ${t('canvas.laneGlobal')}` : ''} · ${t(k as string, a as Record<string, unknown>)}`
     const fired = gr.firedNow
-    const regions = (rule?.conditions ?? []).filter((c) => c.region).map((c) => ({ region: c.region as Region, check: c.check }))
+    const own = o.own !== false && !o.recorded
+    const regions = own ? (rule?.conditions ?? []).filter((c) => c.region).map((c) => ({ region: c.region as Region, check: c.check })) : []
     const seen = (n: PNode) => {
       const s = !n.evaluated && o.lastSeen ? o.lastSeen(gr.eid, n.list, n.index) : null
       return s !== null && s !== undefined ? ` · #${s}` : ''
@@ -168,8 +178,9 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
     for (const m of gr.members) {
       const n = m as PNode
       n.lit = fired
-      n.frame = frame
-      n.recorded = !!o.recorded
+      // a crop of the step's evidence only on the step's own frame
+      n.frame = own || n.cat === 'frame' ? frame : null
+      n.dim = !own
       n.boxes = []
       n.crop = null
       n.aim = null
@@ -181,15 +192,23 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
         const looked = !!frame && !!rule && v?.kind !== 'not_reached'
         n.check = looked ? 'true' : 'none'
         n.boxes = regions
-        n.line = !frame ? t('canvas.noFrame') : o.recorded ? t('l2.recordedFrame') : o.seq !== null && o.seq !== undefined ? `#${o.seq}` : t('l2.frame')
+        n.line = !frame
+          ? t('canvas.noFrame')
+          : o.recorded
+            ? t('l2.recordedFrame')
+            : !own
+              ? t('l2.earlierFrame', { n: o.frameSeq ?? '' })
+              : o.seq !== null && o.seq !== undefined
+                ? `#${o.seq}`
+                : t('l2.frame')
         n.evaluated = looked
       } else if (n.cat === 'det' || n.cat === 'cond') {
         const c = rule?.conditions.find((x) => x.index === n.index)
         n.check = c ? c.check : rules ? 'not_reached' : 'none'
         n.score = c?.score ?? null
         n.bar = c?.bar ?? null
-        n.crop = c?.region ?? regionOf((n.spec as UiNode).params)
-        n.evaluated = n.cat === 'det' && !!c && c.check !== 'not_reached' && !!frame
+        n.crop = own ? (c?.region ?? regionOf((n.spec as UiNode).params)) : null
+        n.evaluated = n.cat === 'det' && !!c && c.check !== 'not_reached' && !!frame && own
         n.line = condLine(c, rule, v, n.index)
         n.line += seen(n)
       } else if (n.cat === 'decide') {
@@ -202,12 +221,12 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
         n.line = `${short(a.node)} ${params(a.params)}`.trim()
         const at = a.params.at
         const src = typeof at === 'string' && at.startsWith('result.') ? rule?.conditions.find((c) => c.as === at.slice(7) && c.region) : undefined
-        if (src?.region) {
+        if (src?.region && own) {
           const off = (a.params.offset ?? { x: 0, y: 0 }) as { x?: number; y?: number }
           n.crop = src.region
           n.aim = [src.region[0] + src.region[2] / 2 + (off.x ?? 0), src.region[1] + src.region[3] / 2 + (off.y ?? 0)]
         }
-        n.evaluated = fired && !!n.aim && !!frame
+        n.evaluated = fired && !!n.aim && !!frame && own
         if (!fired) n.line += seen(n)
       } else {
         const x = n.spec as UiExpect
@@ -217,6 +236,30 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
     }
   }
   relayout(g)
+}
+
+/** What level 2 is built from: the events it draws and the shape of each (conditions, actions,
+ * expect). When it changes the level is built again. */
+export function level2Key(state: UiState, globals: UiEvent[]): string {
+  const ev = (e: UiEvent) => [e.id, e.conditions.length, e.actions.length, !!e.expect, e.conditions.map(isDetector).join('')]
+  return JSON.stringify([state.id, globals.map(ev), state.events.map(ev)])
+}
+
+type FrameStep = { seq: number; state: string | null; frame: string | null }
+/** The frame level 2 shows for step `k` of state `sid`: the step's own when kept, else the latest
+ * kept earlier frame of the state, else its recorded frame (an earlier run). `own` says whether
+ * the step's evidence (boxes, crops) belongs on it. */
+export function frameFor(
+  steps: readonly FrameStep[],
+  ranges: readonly [number, number, boolean | null][],
+  sid: string,
+  k: number,
+  recorded: { frame: string; seq: number } | null,
+): { frame: string | null; seq: number | null; own: boolean; recorded: boolean } {
+  for (let j = k; j >= 0; j--)
+    if (steps[j].state === sid && steps[j].frame && frameStateAt(ranges, j) === 'kept') return { frame: steps[j].frame, seq: steps[j].seq, own: j === k, recorded: false }
+  if (recorded) return { frame: recorded.frame, seq: recorded.seq, own: false, recorded: true }
+  return { frame: null, seq: null, own: false, recorded: false }
 }
 
 /** Lay level 2 out from the nodes' current sizes and the groups' fold. */

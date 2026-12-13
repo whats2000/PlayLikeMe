@@ -164,7 +164,8 @@
     "decide": "Decide",
     "expect": "Expect",
     "pending": "…",
-    "recordedFrame": "recorded frame"
+    "recordedFrame": "recorded frame",
+    "earlierFrame": "frame from #{n}"
   },
   "menu": {
     "enter": "Enter",

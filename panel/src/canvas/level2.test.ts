@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
-import { build, focusGroup, linkEnds, nodesOf, update, wantFold } from './level2'
+import { build, focusGroup, frameFor, level2Key, linkEnds, nodesOf, update, wantFold } from './level2'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
 const stateOf = (d: UiRun, id: string) => d.scenario.states.find((s) => s.id === id)!
@@ -94,5 +94,63 @@ describe('level 2', () => {
     expect(folded.p[1]).toBeCloseTo(barY)
     expect(folded.q[1]).toBeCloseTo(barY)
     expect(folded.alpha).toBe(0)
+  })
+})
+
+describe('level 2, fix round 1', () => {
+  it('its key changes when the entered state gains, loses or reshapes an event', () => {
+    const d = doc()
+    const st = stateOf(d, 'list')
+    const k0 = level2Key(st, d.scenario.global_events)
+    expect(level2Key(structuredClone(st), d.scenario.global_events)).toBe(k0)
+    const added = structuredClone(st)
+    added.events.push({ ...structuredClone(st.events[0]), id: 'pick_row_3' })
+    expect(level2Key(added, d.scenario.global_events)).not.toBe(k0)
+    const fewer = structuredClone(st)
+    fewer.events[0].conditions.pop()
+    expect(level2Key(fewer, d.scenario.global_events)).not.toBe(k0)
+    expect(level2Key(st, [])).not.toBe(k0)
+  })
+
+  it('a step in the state whose record could not be fetched keeps the pending wording', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], null, 'run/x/f')
+    update(g, null, 'run/x/f', { pending: true })
+    for (const gr of g.groups2) {
+      expect(gr.verdict).toBeNull()
+      expect(gr.title).toContain('l2.pending')
+    }
+    for (const n of nodesOf(g).filter((x) => x.list === 'conditions' || x.list === 'decide')) expect(n.line).toBe('l2.pending')
+  })
+
+  it("a frame that is not the step's own is labelled with its own step and carries no boxes or crops", () => {
+    const d = doc()
+    const steps = structuredClone(d.run!.steps)
+    // menu at steps 0 and 3; step 3's frame was cleared, step 0's kept
+    const ranges: [number, number, boolean | null][] = [
+      [0, 2, true],
+      [3, 3, false],
+      [4, steps.length - 1, true],
+    ]
+    expect(frameFor(steps, ranges, 'menu', 0, null)).toEqual({ frame: steps[0].frame, seq: steps[0].seq, own: true, recorded: false })
+    expect(frameFor(steps, ranges, 'menu', 3, null)).toEqual({ frame: steps[0].frame, seq: steps[0].seq, own: false, recorded: false })
+    expect(frameFor(steps, [[0, steps.length - 1, false]], 'menu', 3, { frame: 'run/old/f', seq: 9 })).toEqual({
+      frame: 'run/old/f',
+      seq: 9,
+      own: false,
+      recorded: true,
+    })
+    const g = build(stateOf(d, 'menu'), d.scenario.global_events, [], rulesAt(d, 3), steps[0].frame, d.scenario.viewport)
+    update(g, rulesAt(d, 3), steps[0].frame, { seq: steps[3].seq, frameSeq: steps[0].seq, own: false })
+    const of = (eid: string) => nodesOf(g).filter((n) => n.ev === eid)
+    const frame = of('start').find((n) => n.cat === 'frame')!
+    expect(frame.boxes).toEqual([])
+    expect(frame.line).toBe('l2.earlierFrame')
+    expect(frame.dim).toBe(true)
+    for (const n of of('start').filter((x) => x.cat === 'det' || x.cat === 'act')) {
+      expect(n.crop).toBeNull()
+      expect(n.aim).toBeNull()
+      expect(n.frame).toBeNull()
+    }
   })
 })
