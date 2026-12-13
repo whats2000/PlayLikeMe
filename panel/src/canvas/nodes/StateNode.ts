@@ -1,0 +1,164 @@
+// Level 1: one node per state. The title names the state and how long the run stood in it; the
+// body is the last frame the state showed up to the current step; the footer is its share of the
+// run's time. A state the run has not reached is drawn faint, never hidden.
+import { formatDuration } from '../../domain/timelineBands'
+import { env, stateColor } from '../env'
+import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
+import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, tagChip, titleFont } from './draw'
+import type { FoldGroup } from './FoldGroup'
+
+/** where the body's picture comes from: this run, a recorded run, or nowhere */
+export type FrameSource = 'now' | 'prev' | 'never'
+
+export const STATE_MIN: [number, number] = [150, 100]
+export const FOOT = 26
+
+/** The resize corner under (x, y), as litegraph names it: within about 15 screen px of a corner;
+ * the two top corners only count their outer 6 px, so the title stays free. */
+export function resizeCorner(b: ArrayLike<number>, x: number, y: number, scale: number): 'NW' | 'NE' | 'SW' | 'SE' | undefined {
+  const c = 15 / scale
+  const top = 6 / scale
+  const bx = b[0]
+  const by = b[1]
+  const bw = b[2]
+  const bh = b[3]
+  if (x < bx || y < by || x > bx + bw || y > by + bh) return undefined
+  const l = x - bx
+  const r = bx + bw - x
+  const t = y - by
+  const btm = by + bh - y
+  if (btm < c && l < c) return 'SW'
+  if (btm < c && r < c) return 'SE'
+  if (t < top && l < top) return 'NW'
+  if (t < top && r < top) return 'NE'
+  return undefined
+}
+
+export class StateNode extends LGraphNode {
+  static collapsable = false
+  sid = ''
+  hue = 0
+  /** the group it sits in (the may-appear-any-time states), if any */
+  fg: FoldGroup | null = null
+  /** set by the level from the run at the current step */
+  lit = false
+  faint = true
+  src: FrameSource = 'never'
+  frame: string | null = null
+  /** where a recorded frame came from */
+  prev: { run: string; seq: number } | null = null
+  /** the seq of this run's step the frame is from */
+  fseq: number | null = null
+  dwell: number | null = null
+  share = 0
+  badge: 'bad' | 'ok' | null = null
+  anyTime = false
+
+  constructor(title = '') {
+    super(title, 'plm/state')
+    this.serialize_widgets = false
+    this.resizable = true
+  }
+
+  /** hidden inside a folded group: not drawn, not hit */
+  get hidden(): boolean {
+    return !!this.fg && this.fg.k >= 1
+  }
+  override isPointInside(x: number, y: number): boolean {
+    return !this.hidden && super.isPointInside(x, y)
+  }
+  override findResizeDirection(x: number, y: number) {
+    if (this.hidden) return undefined
+    return resizeCorner(this.boundingRect, x, y, env.scale)
+  }
+  override computeSize(out?: [number, number]): [number, number] {
+    const s: [number, number] = [STATE_MIN[0], STATE_MIN[1]]
+    if (out) {
+      out[0] = s[0]
+      out[1] = s[1]
+    }
+    return s as never
+  }
+
+  paint(): void {
+    this.color = stateColor(this.hue, env.pal.dark)
+    this.bgcolor = env.pal.node
+  }
+
+  override onDrawTitleBox(): void {
+    // no collapse dot: level 1 folds groups, not nodes
+  }
+
+  override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
+    const w = size[0]
+    const y = -th / 2
+    ctx.save()
+    ctx.textBaseline = 'middle'
+    ctx.font = `11px ${MONO}`
+    let dw = this.dwell != null ? formatDuration(this.dwell) : ''
+    const dwW = dw ? ctx.measureText(dw).width : 0
+    const badgeW = this.badge ? 18 : 0
+    ctx.font = `13px ${FONT}`
+    const nameW = ctx.measureText(this.title).width
+    // the name is never cut; the dwell goes first when there is no room
+    if (10 + nameW + 10 + badgeW + dwW + 10 > w) dw = ''
+    const room = w - 20 - badgeW - (dw ? dwW + 10 : 0)
+    const fs = titleFont(ctx, this.title, room)
+    ctx.font = `${fs}px ${FONT}`
+    ctx.fillStyle = env.pal.text
+    ctx.textAlign = 'left'
+    ctx.fillText(this.title, 10, y + 0.5)
+    let x = w - 10
+    if (dw) {
+      ctx.font = `11px ${MONO}`
+      ctx.fillStyle = env.pal.sub
+      ctx.textAlign = 'right'
+      ctx.fillText(dw, x, y + 0.5)
+      x -= dwW + 10
+    }
+    if (this.badge) badgeGlyph(ctx, x - 6, y, this.badge)
+    ctx.restore()
+  }
+
+  override onDrawForeground(ctx: CanvasRenderingContext2D): void {
+    const [W, H] = this.size
+    const ph = Math.max(10, H - 8 - FOOT)
+    const t = env.t
+    ctx.save()
+    const im = this.frame && this.src !== 'never' ? env.img(this.frame) : null
+    if (im) {
+      drawFit(ctx, im, 8, 8, W - 16, ph)
+      if (this.src === 'prev') tagChip(ctx, W - 12, 12, t('canvas.recorded'))
+    } else {
+      const loading = !!this.frame && !env.failed(this.frame)
+      drawPlaceholder(ctx, 8, 8, W - 16, ph, loading ? '…' : t('canvas.noFrame'))
+    }
+    // footer: the share of the run's time spent here
+    const fy = H - FOOT + 9
+    ctx.font = `11px ${MONO}`
+    const pct = this.dwell != null ? `${Math.round(this.share * 100)}%` : ''
+    const pw = pct ? ctx.measureText(pct).width + 8 : 0
+    const bw = W - 16 - pw
+    ctx.fillStyle = env.pal.ph
+    rr(ctx, 8, fy, bw, 5, 2.5)
+    ctx.fill()
+    if (this.share > 0) {
+      ctx.fillStyle = this.lit ? env.pal.ok : env.pal.past
+      rr(ctx, 8, fy, Math.max(5, bw * this.share), 5, 2.5)
+      ctx.fill()
+    }
+    if (pct) {
+      ctx.fillStyle = env.pal.sub
+      ctx.textAlign = 'right'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(fitText(ctx, pct, pw), W - 8, fy + 3)
+    }
+    if (this.lit) {
+      ctx.strokeStyle = env.pal.ok
+      ctx.lineWidth = 2.5
+      rr(ctx, -1, -LiteGraph.NODE_TITLE_HEIGHT - 1, W + 2, H + LiteGraph.NODE_TITLE_HEIGHT + 2, LiteGraph.ROUND_RADIUS + 1)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+}

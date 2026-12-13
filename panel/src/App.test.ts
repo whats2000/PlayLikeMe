@@ -9,7 +9,8 @@ import { useLayout } from './stores/layout'
 function make(layout: Record<string, unknown> = {}) {
   const w = mount(App, {
     attachTo: document.body,
-    global: { plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { layout } }), i18n, PrimeVue] },
+    // the canvas needs a real 2D context (jsdom has none); it is covered by its own tests and the e2e
+    global: { plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { layout } }), i18n, PrimeVue], stubs: { GraphCanvas: true } },
   })
   return { w, l: useLayout() }
 }

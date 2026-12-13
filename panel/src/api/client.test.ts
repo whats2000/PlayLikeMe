@@ -50,4 +50,8 @@ describe('api client', () => {
   it('frameUrl prefixes /frames/', () => {
     expect(frameUrl('run/toy-0001/f1')).toBe('/frames/run/toy-0001/f1')
   })
+
+  it('frameUrl asks the daemon for a smaller copy when given a longest side', () => {
+    expect(frameUrl('run/toy-0001/f1', 640)).toBe('/frames/run/toy-0001/f1?max=640')
+  })
 })

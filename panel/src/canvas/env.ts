@@ -1,0 +1,103 @@
+// What node drawing reads from the page: the palette (from the CSS tokens), the zoom, the
+// frame images and the UI words. The canvas host fills it; tests use the defaults.
+import { frameUrl } from '../api/client'
+
+export interface Palette {
+  bg: string
+  dot: string
+  node: string
+  text: string
+  sub: string
+  faint: string
+  border: string
+  link: string
+  ok: string
+  bad: string
+  sel: string
+  past: string
+  ph: string
+  group: string
+  chip: string
+  dark: boolean
+}
+
+const LIGHT: Palette = {
+  bg: '#fafafb', dot: '#d4d4da', node: '#ffffff', text: '#1f2328', sub: '#656d76', faint: '#a3a3aa',
+  border: '#d0d7de', link: '#a6a6b0', ok: '#1a7f37', bad: '#cf222e', sel: '#0969da', past: '#3f6fb5',
+  ph: '#efeff2', group: '#66728a', chip: '#f0f0f3', dark: false,
+}
+const DARK: Palette = {
+  bg: '#16181d', dot: '#30363d', node: '#22262c', text: '#e6edf3', sub: '#8b949e', faint: '#6e7681',
+  border: '#30363d', link: '#7b7b85', ok: '#3fb950', bad: '#ff7b72', sel: '#58a6ff', past: '#7aa6e6',
+  ph: '#2a2f36', group: '#8b95ad', chip: '#2d333b', dark: true,
+}
+
+/** Read the palette from the CSS tokens of the page (light or dark). */
+export function readPalette(): Palette {
+  if (typeof document === 'undefined') return LIGHT
+  const dark = document.documentElement.classList.contains('dark')
+  const base = dark ? DARK : LIGHT
+  const css = getComputedStyle(document.documentElement)
+  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
+  return {
+    ...base,
+    text: v('--fg', base.text),
+    sub: v('--muted', base.sub),
+    border: v('--border', base.border),
+    ok: v('--ok', base.ok),
+    bad: v('--danger', base.bad),
+    sel: v('--accent', base.sel),
+    past: v('--past', base.past),
+    ph: v('--track', base.ph),
+  }
+}
+
+/** A state's title colour: its timeline hue, tinted for the theme. */
+export const stateColor = (hue: number, dark: boolean) => (dark ? `hsl(${hue} 24% 28%)` : `hsl(${hue} 45% 88%)`)
+
+type Words = (key: string, args?: Record<string, unknown>) => string
+
+export const env = {
+  pal: LIGHT,
+  scale: 1,
+  t: ((key: string) => key) as Words,
+  /** a loaded frame image, or null while it loads or when it failed */
+  img: (_ref: string): HTMLImageElement | null => null,
+  /** a frame that could not be loaded (gone, or the daemon refused it) */
+  failed: (_ref: string): boolean => false,
+}
+
+/** Frame images, loaded once; `onLoad` redraws the canvas. */
+/** Longest side asked of the daemon: a node is at most ~500 css px wide at the top zoom, and
+ *  re-encoding full frames for every node is the daemon's heaviest work. */
+export const THUMB_MAX = 640
+
+export function imageCache(onLoad: () => void) {
+  const cache = new Map<string, { el: HTMLImageElement; ok: boolean; bad: boolean }>()
+  function get(ref: string) {
+    let e = cache.get(ref)
+    if (!e) {
+      const el = new Image()
+      el.decoding = 'async'
+      const entry = { el, ok: false, bad: false }
+      el.onload = () => {
+        entry.ok = true
+        onLoad()
+      }
+      el.onerror = () => {
+        entry.bad = true
+        onLoad()
+      }
+      el.src = frameUrl(ref, THUMB_MAX)
+      cache.set(ref, (e = entry))
+    }
+    return e
+  }
+  return {
+    img: (ref: string) => {
+      const e = get(ref)
+      return e.ok ? e.el : null
+    },
+    failed: (ref: string) => get(ref).bad,
+  }
+}

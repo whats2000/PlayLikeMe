@@ -8,6 +8,8 @@ export interface OpenOptions {
   theme: 'light' | 'dark'
   scenario?: string
   run?: string
+  /** expose the `window.__plm` test hooks */
+  e2e?: boolean
 }
 
 export function token(): string {
@@ -51,6 +53,7 @@ export async function openPanel(page: Page, opts: OpenOptions): Promise<void> {
   const query = new URLSearchParams({ token: token() })
   if (opts.scenario) query.set('scenario', opts.scenario)
   if (opts.run) query.set('run', opts.run)
+  if (opts.e2e) query.set('e2e', '1')
   await page.goto(`${BASE}/?${query}`)
 }
 

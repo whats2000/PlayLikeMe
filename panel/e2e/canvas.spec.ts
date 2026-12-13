@@ -1,0 +1,222 @@
+import type { Page } from '@playwright/test'
+import { expect, expectNoSidewaysScroll, openPanel, test } from './helpers'
+
+interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+  hidden?: boolean
+}
+interface Hook {
+  view(): { s: number; tx: number; ty: number }
+  toGraph(x: number, y: number): [number, number]
+  toClient(x: number, y: number): [number, number]
+  nodeRect(key: string): Rect | null
+  groupTitle(key: string): (Rect & { folded: boolean; k: number; fullHeight: number }) | null
+  busy(): boolean
+  selected(): string[]
+  pos(key: string): [number, number] | null
+  size(key: string): [number, number] | null
+}
+type W = { __plm: { canvas: Hook } }
+
+/** the canvas test hook, called in the page */
+const cv = (p: Page) => ({
+  view: () => p.evaluate(() => (window as unknown as W).__plm.canvas.view()),
+  toGraph: (x: number, y: number) => p.evaluate(([a, b]) => (window as unknown as W).__plm.canvas.toGraph(a, b), [x, y]),
+  toClient: (x: number, y: number) => p.evaluate(([a, b]) => (window as unknown as W).__plm.canvas.toClient(a, b), [x, y]),
+  nodeRect: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.nodeRect(key), k),
+  groupTitle: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.groupTitle(key), k),
+  selected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.selected()),
+  pos: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.pos(key), k),
+})
+
+async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light') {
+  await openPanel(page, { width, theme, e2e: true })
+  await expect(page.locator('.work.ready')).toBeVisible()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  await settle(page)
+}
+const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
+const pct = (p: Page) => p.locator('.cc-pct')
+const inspectorOpen = (p: Page) => p.locator('.work').evaluate((e) => !e.classList.contains('closed'))
+const title = async (p: Page, key: string) => {
+  const r = (await cv(p).nodeRect(key))!
+  return { x: r.x + 40, y: r.y + 12 }
+}
+/** a spot on the canvas with nothing on it */
+async function empty(p: Page) {
+  const box = (await p.locator('.gc-cv').boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height - 30 }
+}
+
+test('the wheel zooms at the pointer: the point under it stays put', async ({ page }) => {
+  await open(page)
+  const m = await title(page, 's:list')
+  const x = m.x + 30
+  const y = m.y + 50
+  const g = await cv(page).toGraph(x, y)
+  const s0 = (await cv(page).view()).s
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, -120)
+  await expect.poll(async () => (await cv(page).view()).s).not.toBe(s0)
+  const back = await cv(page).toClient(g[0], g[1])
+  expect(Math.abs(back[0] - x)).toBeLessThanOrEqual(2)
+  expect(Math.abs(back[1] - y)).toBeLessThanOrEqual(2)
+  // the readout follows
+  const s1 = (await cv(page).view()).s
+  await expect(pct(page)).toHaveText(`${Math.round(s1 * 100)}%`)
+})
+
+test('. fits: after zooming away the percentage comes back to the fit', async ({ page }) => {
+  await open(page)
+  const fit = await pct(page).textContent()
+  const e = await empty(page)
+  await page.mouse.click(e.x, e.y)
+  await page.mouse.move(e.x, e.y)
+  await page.mouse.wheel(0, -300)
+  await expect(pct(page)).not.toHaveText(fit!)
+  await page.keyboard.press('.')
+  await settle(page)
+  await expect(pct(page)).toHaveText(fit!)
+})
+
+test('zoom buttons step and animate; the percentage returns to 100 %; the range is 25-250 %', async ({ page }) => {
+  await open(page)
+  await page.locator('.cc-pct').click()
+  await settle(page)
+  await expect(pct(page)).toHaveText('100%')
+  const plus = page.getByRole('button', { name: /Zoom in/ })
+  // clicks during the animation go on from its end: 5 quick clicks = 1.25^5, capped at 250 %
+  for (let i = 0; i < 5; i++) await plus.click()
+  await settle(page)
+  await expect(pct(page)).toHaveText('250%')
+  const minus = page.getByRole('button', { name: /Zoom out/ })
+  for (let i = 0; i < 12; i++) await minus.click()
+  await settle(page)
+  await expect(pct(page)).toHaveText('25%')
+})
+
+test('dragging a node title moves it, does not open the inspector, and the place survives a reload', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  await settle(page)
+  const before = (await cv(page).pos('s:list'))!
+  const s = (await cv(page).view()).s
+  const t = await title(page, 's:list')
+  await page.mouse.move(t.x, t.y)
+  await page.mouse.down()
+  await page.mouse.move(t.x + 50, t.y, { steps: 5 })
+  await page.mouse.move(t.x + 100, t.y, { steps: 5 })
+  await page.mouse.up()
+  const after = (await cv(page).pos('s:list'))!
+  // snapping may pull it at most 8 screen px towards a grid line
+  expect(Math.abs((after[0] - before[0]) * s - 100)).toBeLessThanOrEqual(8)
+  expect(Math.abs(after[1] - before[1]) * s).toBeLessThanOrEqual(8)
+  await page.waitForTimeout(100)
+  expect(await inspectorOpen(page)).toBe(false)
+  // the drag selected it
+  expect(await cv(page).selected()).toEqual(['state:list'])
+
+  await page.reload()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  expect(await cv(page).pos('s:list')).toEqual([Math.round(after[0]), Math.round(after[1])])
+})
+
+test('a click selects and opens the inspector; Ctrl+click adds; Esc clears; Ctrl+A selects all', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  const a = await title(page, 's:menu')
+  await page.mouse.click(a.x, a.y)
+  await expect.poll(() => inspectorOpen(page)).toBe(true)
+  expect(await cv(page).selected()).toEqual(['state:menu'])
+  await expect(page.locator('.ih-t')).toHaveText('menu')
+  const b = await title(page, 's:result')
+  await page.keyboard.down('Control')
+  await page.mouse.click(b.x, b.y)
+  await page.keyboard.up('Control')
+  await expect.poll(() => cv(page).selected()).toEqual(['state:menu', 'state:result'])
+  await expect(page.locator('.ih-t')).toHaveText('result +1')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => cv(page).selected()).toEqual([])
+  // Esc cleared the selection first; the inspector is still open
+  expect(await inspectorOpen(page)).toBe(true)
+  await page.keyboard.press('Control+a')
+  await expect.poll(async () => (await cv(page).selected()).length).toBeGreaterThanOrEqual(3)
+})
+
+test('dragging empty space pans without changing the selection', async ({ page }) => {
+  await open(page)
+  const a = await title(page, 's:menu')
+  await page.mouse.click(a.x, a.y)
+  const v0 = await cv(page).view()
+  const e = await empty(page)
+  await page.mouse.move(e.x, e.y)
+  await page.mouse.down()
+  await page.mouse.move(e.x - 60, e.y - 20, { steps: 6 })
+  await page.mouse.up()
+  const v1 = await cv(page).view()
+  expect(Math.round(v1.tx - v0.tx)).toBe(-60)
+  expect(await cv(page).selected()).toEqual(['state:menu'])
+})
+
+test('the any-time group folds and opens by its title arrow, and the fold is remembered', async ({ page }) => {
+  await open(page)
+  const g0 = (await cv(page).groupTitle('g:any'))!
+  // no any-time event fired on this step: the group starts folded to its title
+  expect(g0.folded).toBe(true)
+  expect((await cv(page).nodeRect('e:close_popup'))!.hidden).toBe(true)
+  await page.mouse.click(g0.x + 8, g0.y + g0.height / 2)
+  await settle(page)
+  const g1 = (await cv(page).groupTitle('g:any'))!
+  expect(g1.folded).toBe(false)
+  expect(g1.fullHeight).toBeGreaterThan(g0.fullHeight + 20)
+  expect((await cv(page).nodeRect('e:close_popup'))!.hidden).toBe(false)
+  await page.reload()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  expect((await cv(page).groupTitle('g:any'))!.folded).toBe(false)
+})
+
+test('Reset layout puts a moved node back and Undo returns it', async ({ page }) => {
+  await open(page)
+  const auto = (await cv(page).pos('s:result'))!
+  const t = await title(page, 's:result')
+  await page.mouse.move(t.x, t.y)
+  await page.mouse.down()
+  await page.mouse.move(t.x + 30, t.y + 120, { steps: 8 })
+  await page.mouse.up()
+  const moved = (await cv(page).pos('s:result'))!
+  expect(moved[1]).toBeGreaterThan(auto[1] + 50)
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Reset layout' }).click()
+  await settle(page)
+  expect(await cv(page).pos('s:result')).toEqual(auto)
+  await page.locator('.gc-toast button').click()
+  await settle(page)
+  await expect.poll(() => cv(page).pos('s:result')).toEqual(moved)
+})
+
+test('wire tooltip lists event (from→to) ×n; node tooltip names the frame source', async ({ page }) => {
+  await open(page)
+  const a = (await cv(page).nodeRect('s:menu'))!
+  const b = (await cv(page).nodeRect('s:list'))!
+  // the menu-list wire runs between the two nodes' facing sides
+  await page.mouse.move((a.x + a.width + b.x) / 2, a.y + a.height / 2)
+  await expect(page.locator('.gc-tip')).toHaveText('start (menu→list) ×2')
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  await expect(page.locator('.gc-tip')).toContainText('list')
+  await expect(page.locator('.gc-tip')).toContainText('Frame: recorded')
+})
+
+for (const theme of ['light', 'dark'] as const)
+  test(`400 px ${theme}: the canvas fits without sideways scroll`, async ({ page }) => {
+    await open(page, 400, theme)
+    await expectNoSidewaysScroll(page)
+    const cc = (await page.locator('.cc').boundingBox())!
+    const bc = (await page.locator('.bc').boundingBox())!
+    expect(bc.x + bc.width).toBeLessThanOrEqual(cc.x)
+    expect(cc.x + cc.width).toBeLessThanOrEqual(400)
+  })

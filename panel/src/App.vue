@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import GraphCanvas from './canvas/GraphCanvas.vue'
 import HealthStrip from './components/HealthStrip.vue'
 import InspectorPane from './components/InspectorPane.vue'
 import Sash from './components/Sash.vue'
@@ -11,11 +12,21 @@ import { handleEscape, register } from './domain/escStack'
 import { useConnection } from './stores/connection'
 import { clampTo, DEFAULT_SIZES, inspectorBounds, useLayout } from './stores/layout'
 import { useRun } from './stores/run'
+import { useSelection } from './stores/selection'
 
 const { t } = useI18n()
 const conn = useConnection()
 const layout = useLayout()
 const run = useRun()
+const sel = useSelection()
+/** the inspector names the primary selection; the others ride along as +N */
+const selTitle = computed(() => {
+  const p = sel.primary
+  if (!p) return undefined
+  const name = p.kind === 'state' || p.kind === 'event' || p.kind === 'incident' ? p.id : p.kind === 'change' ? String(p.n) : p.event
+  const more = sel.items.length - 1
+  return more > 0 ? `${name} ${t('canvas.more1', { n: more })}` : name
+})
 let offStep: (() => void) | undefined
 let offRun: (() => void) | undefined
 
@@ -99,7 +110,8 @@ watch(
   async (open) => {
     if (open || !insp.value?.contains(document.activeElement)) return
     await nextTick()
-    canvas.value?.focus({ preventScroll: true })
+    const c = canvas.value?.querySelector<HTMLElement>('canvas[tabindex]') ?? canvas.value
+    c?.focus({ preventScroll: true })
   },
   { flush: 'pre' },
 )
@@ -153,7 +165,9 @@ onBeforeUnmount(() => {
       :data-dock="layout.dock"
       :class="{ ready, resizing, moving, unmaxing, closed: !layout.inspectorOpen, max: maxed }"
     >
-      <div ref="canvas" class="cv" data-region="canvas" tabindex="-1" :aria-label="t('region.canvas')" />
+      <div ref="canvas" class="cv" data-region="canvas" tabindex="-1" :aria-label="t('region.canvas')">
+        <GraphCanvas />
+      </div>
       <Sash
         v-show="layout.inspectorOpen && !layout.maximised"
         v-model="size"
@@ -173,7 +187,7 @@ onBeforeUnmount(() => {
         :style="inspStyle"
         :inert="!layout.inspectorOpen || undefined"
       >
-        <InspectorPane :area="work" />
+        <InspectorPane :area="work" :title="selTitle" />
       </section>
     </div>
     <Timeline class="region" data-region="timeline" :aria-label="t('region.timeline')" />

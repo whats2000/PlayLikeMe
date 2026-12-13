@@ -1,0 +1,80 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import type { UiScenario } from '../api/contract'
+import { useCanvas } from './canvas'
+
+const scn = (): UiScenario => structuredClone(toy.scenario) as unknown as UiScenario
+
+beforeEach(() => {
+  localStorage.clear()
+  setActivePinia(createPinia())
+})
+
+describe('canvas store', () => {
+  it('starts on level 1 with no saved positions', () => {
+    const c = useCanvas()
+    expect(c.level).toEqual({ kind: 'states' })
+    expect(c.positions(scn())).toEqual({})
+  })
+
+  it('positions persist per scenario across a reload', () => {
+    useCanvas().savePosition('toy', 's:menu', [10, 20])
+    useCanvas().savePosition('toy', 's:list', [30, 40], [200, 150])
+    useCanvas().savePosition('other', 's:menu', [1, 2])
+    setActivePinia(createPinia())
+    const c = useCanvas()
+    expect(c.positions(scn())).toEqual({ 's:menu': { pos: [10, 20] }, 's:list': { pos: [30, 40], size: [200, 150] } })
+  })
+
+  it('positions for removed states are dropped', () => {
+    const c = useCanvas()
+    c.savePosition('toy', 's:menu', [10, 20])
+    c.savePosition('toy', 's:gone', [5, 5])
+    c.savePosition('toy', 'e:close_popup', [7, 7])
+    expect(Object.keys(c.positions(scn())).sort()).toEqual(['e:close_popup', 's:menu'])
+    setActivePinia(createPinia())
+    expect(JSON.parse(localStorage.getItem('plm.canvas.layout')!).toy['s:gone']).toBeUndefined()
+  })
+
+  it('a corrupt entry is ignored, the rest kept', () => {
+    localStorage.setItem('plm.canvas.layout', JSON.stringify({ toy: { 's:menu': [1, 2], 's:list': ['x', 2], 's:result': [1, 2, -5, 3] } }))
+    expect(useCanvas().positions(scn())).toEqual({ 's:menu': { pos: [1, 2] }, 's:result': { pos: [1, 2] } })
+    localStorage.setItem('plm.canvas.layout', '{not json')
+    setActivePinia(createPinia())
+    expect(useCanvas().positions(scn())).toEqual({})
+  })
+
+  it('resetLayout forgets positions and sizes of one scenario and returns them for undo', () => {
+    const c = useCanvas()
+    c.savePosition('toy', 's:menu', [10, 20])
+    c.savePosition('other', 's:menu', [1, 2])
+    const old = c.resetLayout('toy')
+    expect(old).toEqual({ 's:menu': { pos: [10, 20] } })
+    expect(c.positions(scn())).toEqual({})
+    c.restoreLayout('toy', old)
+    expect(c.positions(scn())).toEqual({ 's:menu': { pos: [10, 20] } })
+  })
+
+  it('a fold the author chose persists; clearing it forgets it', () => {
+    const c = useCanvas()
+    c.setFold('toy', 'g:any', true)
+    c.setFold('toy', 'g:maybe', false)
+    expect(c.collapsed.has('toy:g:any')).toBe(true)
+    setActivePinia(createPinia())
+    const d = useCanvas()
+    expect(d.foldOf('toy', 'g:any')).toBe(true)
+    expect(d.foldOf('toy', 'g:maybe')).toBe(false)
+    expect(d.foldOf('toy', 'g:none')).toBeNull()
+    d.setFold('toy', 'g:any', null)
+    expect(d.foldOf('toy', 'g:any')).toBeNull()
+  })
+
+  it('keeps a view per level and remembers the minimap switch', () => {
+    const c = useCanvas()
+    c.views.states = { offset: [1, 2], scale: 0.5 }
+    c.minimap = true
+    setActivePinia(createPinia())
+    expect(useCanvas().minimap).toBe(true)
+  })
+})

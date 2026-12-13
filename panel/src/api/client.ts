@@ -15,7 +15,8 @@ export class ApiError extends Error {
   }
 }
 
-export const frameUrl = (ref: string): string => '/frames/' + ref
+export const frameUrl = (ref: string, max?: number): string =>
+  '/frames/' + ref + (max ? `?max=${max}` : '')
 
 async function call<T>(method: 'GET' | 'POST', url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin' }

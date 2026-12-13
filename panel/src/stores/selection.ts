@@ -1,0 +1,68 @@
+// What the author selected on the canvas (and, later, in review and the log). The last item
+// picked is the primary one: the inspector shows it and marks the others as "+N".
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import { register } from '../domain/escStack'
+
+export type Ref =
+  | { kind: 'state'; id: string }
+  /** `state` is '' for an event of the any-time lanes (global or unknown screen) */
+  | { kind: 'event'; state: string; id: string }
+  | { kind: 'node'; state: string; event: string; list: string; index: number }
+  | { kind: 'incident'; id: string }
+  | { kind: 'change'; n: number }
+
+export function refKey(r: Ref): string {
+  switch (r.kind) {
+    case 'state':
+      return `state:${r.id}`
+    case 'event':
+      return `event:${r.state}:${r.id}`
+    case 'node':
+      return `node:${r.state}:${r.event}:${r.list}:${r.index}`
+    case 'incident':
+      return `incident:${r.id}`
+    case 'change':
+      return `change:${r.n}`
+  }
+}
+
+export const useSelection = defineStore('selection', () => {
+  const items = ref<Ref[]>([])
+  const primaryKey = ref<string | null>(null)
+
+  const primary = computed<Ref | null>(() => {
+    const k = primaryKey.value
+    return items.value.find((r) => refKey(r) === k) ?? items.value.at(-1) ?? null
+  })
+
+  /** Plain: the selection becomes `r`. Additive (Ctrl/Shift): `r` is added, or removed if it was in. */
+  function select(r: Ref, additive: boolean): void {
+    const k = refKey(r)
+    if (!additive) {
+      items.value = [r]
+      primaryKey.value = k
+      return
+    }
+    if (items.value.some((x) => refKey(x) === k)) items.value = items.value.filter((x) => refKey(x) !== k)
+    else {
+      items.value = [...items.value, r]
+      primaryKey.value = k
+    }
+  }
+
+  /** Replace the whole selection (the canvas reports its own); `primary` names the last picked. */
+  function set(rs: Ref[], primary?: Ref | null): void {
+    items.value = rs
+    if (primary) primaryKey.value = refKey(primary)
+  }
+
+  function clear(): void {
+    items.value = []
+    primaryKey.value = null
+  }
+
+  register('selection', () => items.value.length > 0, clear)
+
+  return { items, primary, select, set, clear }
+})

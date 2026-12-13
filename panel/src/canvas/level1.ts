@@ -1,0 +1,449 @@
+// Level 1: the state graph. One node per state, one wire per pair of states, and on the left the
+// groups that are not part of the flow: states that may appear at any time (no edge in or out)
+// and the any-time group (global events and unknown-screen recovery).
+import type { UiRun, UiScenario, UiStep, StateFrames } from '../api/contract'
+import { GAP_X, layoutStates } from '../domain/autoLayout'
+import { dwellUpTo, firedAt, pairEdges, trail, type PairEdge } from '../domain/edges'
+import { frameStateAt } from '../domain/frameRanges'
+import { stateHue } from '../domain/timelineBands'
+import type { Placed } from '../stores/canvas'
+import { FONT, LGraph, LiteGraph, type LGraphNode } from './lg'
+import { FoldGroup, GROUP_PAD, GROUP_TITLE_H } from './nodes/FoldGroup'
+import { LaneNode } from './nodes/LaneNode'
+import { FOOT, StateNode } from './nodes/StateNode'
+
+export const STATE_W = 200
+export const STATE_H = 116 + FOOT
+export const LANE_H = 32
+const TH = () => LiteGraph.NODE_TITLE_HEIGHT
+const GROUP_GAP = 30
+const MEMBER_GAP = 12
+
+export type Bezier = [[number, number], [number, number], [number, number], [number, number]]
+export type Side = 'r' | 'l' | 'b' | 't'
+
+export interface Link1 {
+  edge: PairEdge
+  A: StateNode
+  B: StateNode
+  /** -1: not among the last three transitions; 0 newest .. 2 oldest */
+  rank: number
+  /** the transition that lit it ran from `a` to `b` (true) or back */
+  litForward: boolean
+  route: Bezier | null
+  sa: Side
+  sb: Side
+}
+
+export interface Level1Prefs {
+  positions: Record<string, Placed>
+  /** the author's own fold of a group, or null */
+  fold: (key: string) => boolean | null
+}
+
+export class Level1Graph extends LGraph {
+  scenarioId = ''
+  links1: Link1[] = []
+  groups1: FoldGroup[] = []
+  /** where the automatic layout puts each node (pos), before the author's own places */
+  auto = new Map<LGraphNode, [number, number]>()
+  /** nodes the author moved or resized */
+  userPos = new Set<LGraphNode>()
+  userSize = new Set<LGraphNode>()
+  /** the size each node has before the author resizes it */
+  base = new Map<LGraphNode, [number, number]>()
+  /** the scenario-order of the nodes (litegraph reorders `_nodes` to draw a dragged node on top) */
+  order: LGraphNode[] = []
+}
+
+export const statesOf = (g: LGraph) => g._nodes.filter((n): n is StateNode => n instanceof StateNode)
+export const lanesOf = (g: LGraph) => g._nodes.filter((n): n is LaneNode => n instanceof LaneNode)
+export const groupsOf = (g: Level1Graph) => g.groups1
+export const nodeKey = (n: LGraphNode) => (n instanceof StateNode ? `s:${n.sid}` : n instanceof LaneNode ? `e:${n.eid}` : '')
+
+let mctx: CanvasRenderingContext2D | null | undefined
+/** text width at the base title size; an estimate where there is no canvas (tests) */
+function textW(s: string): number {
+  if (mctx === undefined) {
+    try {
+      mctx = typeof document !== 'undefined' && !/jsdom/i.test(navigator.userAgent) ? document.createElement('canvas').getContext('2d') : null
+    } catch {
+      mctx = null
+    }
+  }
+  if (!mctx) return s.length * 7.5
+  mctx.font = `13px ${FONT}`
+  return mctx.measureText(s).width
+}
+
+/** States with no edge in or out: they may appear at any time. */
+export function anyTimeStates(s: UiScenario): string[] {
+  const touched = new Set<string>()
+  for (const e of s.edges) if (e.from !== e.to) touched.add(e.from).add(e.to)
+  return s.edges.length ? s.states.map((x) => x.id).filter((id) => !touched.has(id)) : []
+}
+
+/** Build level 1 for a run document. `stateFrames` gives unreached states their recorded frame;
+ * `prefs` the author's places and folds. The graph stands on the run's last step. */
+export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs): Level1Graph {
+  const s = doc.scenario
+  const g = new Level1Graph()
+  g.scenarioId = s.id
+  const nodes = new Map<string, StateNode>()
+  const maybe = new Set(anyTimeStates(s))
+  const w = Math.max(STATE_W, ...s.states.map((x) => Math.ceil(textW(x.id)) + 110))
+  s.states.forEach((st, i) => {
+    const n = new StateNode(st.id)
+    n.sid = st.id
+    n.hue = stateHue(i)
+    n.anyTime = maybe.has(st.id)
+    n.size = [w, STATE_H]
+    g.base.set(n, [w, STATE_H])
+    g.add(n)
+    nodes.set(st.id, n)
+  })
+  for (const e of pairEdges(s, [])) {
+    const A = nodes.get(e.a)
+    const B = nodes.get(e.b)
+    if (A && B) g.links1.push({ edge: e, A, B, rank: -1, litForward: true, route: null, sa: 'r', sb: 'l' })
+  }
+  if (maybe.size) {
+    const gr = new FoldGroup('', 'g:maybe')
+    gr.members = [...maybe].map((id) => nodes.get(id)!)
+    for (const n of gr.members) (n as StateNode).fg = gr
+    g.add(gr)
+    g.groups1.push(gr)
+  }
+  const lane = [...s.global_events.map((e) => [e.id, 'global'] as const), ...s.on_unknown.map((e) => [e.id, 'unknown'] as const)]
+  if (lane.length) {
+    const gr = new FoldGroup('', 'g:any')
+    const lw = Math.max(STATE_W, ...lane.map(([id]) => Math.ceil(textW(id)) + 90))
+    for (const [id, kind] of lane) {
+      const n = new LaneNode(id)
+      n.eid = id
+      n.lane = kind
+      n.fg = gr
+      n.size = [lw, LANE_H]
+      g.base.set(n, [lw, LANE_H])
+      g.add(n)
+      gr.members.push(n)
+    }
+    g.add(gr)
+    g.groups1.push(gr)
+  }
+  for (const gr of g.groups1) {
+    const f = prefs.fold(gr.key)
+    gr.fold = f ?? false
+    gr.k = gr.fold ? 1 : 0
+  }
+  g.order = [...g._nodes]
+  for (const n of g._nodes) {
+    const p = prefs.positions[nodeKey(n)]
+    if (!p) continue
+    n.pos = [p.pos[0], p.pos[1]]
+    g.userPos.add(n)
+    if (p.size) {
+      n.size = [p.size[0], p.size[1]]
+      g.userSize.add(n)
+    }
+  }
+  relayout(g)
+  update(g, doc, Math.max(0, (doc.run?.steps.length ?? 0) - 1), stateFrames)
+  return g
+}
+
+/** Forget the author's places and sizes: every node goes back to its base size and the
+ * automatic layout. Returns nothing; the caller animates from the old places. */
+export function forgetPlaces(g: Level1Graph): void {
+  g.userPos.clear()
+  g.userSize.clear()
+  for (const [n, s] of g.base) n.size = [s[0], s[1]]
+  relayout(g)
+}
+
+const rectOf = (n: LGraphNode): [number, number, number, number] => [n.pos[0], n.pos[1] - TH(), n.size[0], n.size[1] + TH()]
+const hit = (a: readonly number[], b: readonly number[], gap: number) =>
+  a[0] < b[0] + b[2] + gap && a[0] + a[2] + gap > b[0] && a[1] < b[1] + b[3] + gap && a[1] + a[3] + gap > b[1]
+
+/** Lay level 1 out from the nodes' sizes and the groups' fold. Nodes the author placed keep their
+ * place; an automatically placed node they now cover moves down. Groups fit their members. */
+export function relayout(g: Level1Graph): void {
+  const states = statesOf(g)
+  const inGroup = new Set(g.groups1.flatMap((gr) => gr.members))
+  const flow = states.filter((n) => !inGroup.has(n))
+  const sw = Math.max(STATE_W, ...flow.map((n) => n.size[0]))
+  const sh = STATE_H + TH()
+  const links = g.links1.map((l) => l.edge)
+  const at = layoutStates(
+    flow.map((n) => n.sid),
+    links,
+    { w: sw, h: sh },
+  )
+  const placed: LGraphNode[] = []
+  const place = (n: LGraphNode, x: number, y: number) => {
+    g.auto.set(n, [x, y])
+    if (g.userPos.has(n)) return
+    n.pos = [x, y]
+    placed.push(n)
+  }
+  for (const n of flow) {
+    const [x, y] = at[n.sid]
+    place(n, x, y + TH())
+  }
+  // the groups stack in a column left of the flow; a folded group closes the gap below it
+  const gw = Math.max(0, ...g.groups1.map((gr) => Math.max(...gr.members.map((n) => n.size[0])) + 2 * GROUP_PAD))
+  const gx = g.groups1.length && flow.length ? -(gw + GAP_X) : 0
+  let top = 0
+  for (const gr of g.groups1) {
+    let y = top + GROUP_TITLE_H + 6
+    for (const n of gr.members) {
+      place(n, gx + GROUP_PAD, y + TH())
+      y += n.size[1] + TH() + (n instanceof LaneNode ? MEMBER_GAP / 2 : MEMBER_GAP)
+    }
+    fitGroup(gr)
+    top = gr.pos[1] + gr.size[1] + GROUP_GAP
+  }
+  // an automatic node the author's nodes now cover moves down, below them
+  const fixed = [...g.userPos, ...g.userSize].filter((n) => !isHidden(n))
+  if (fixed.length) {
+    const done: LGraphNode[] = [...fixed]
+    for (const n of placed) {
+      if (isHidden(n)) continue
+      for (let guard = 0; guard < 40; guard++) {
+        const a = rectOf(n)
+        const o = done.find((f) => f !== n && hit(a, rectOf(f), 16))
+        if (!o) break
+        const b = rectOf(o)
+        n.pos = [n.pos[0], n.pos[1] + (b[1] + b[3] + 16 - a[1])]
+      }
+      done.push(n)
+    }
+    for (const gr of g.groups1) fitGroup(gr)
+  }
+}
+
+const isHidden = (n: LGraphNode) => (n instanceof StateNode || n instanceof LaneNode) && n.hidden
+
+/** The group's box: its members plus padding, the title above; folding shrinks it to the title. */
+export function fitGroup(gr: FoldGroup): void {
+  if (!gr.members.length) return
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const n of gr.members) {
+    const r = rectOf(n)
+    x0 = Math.min(x0, r[0])
+    y0 = Math.min(y0, r[1])
+    x1 = Math.max(x1, r[0] + r[2])
+    y1 = Math.max(y1, r[1] + r[3])
+  }
+  const full = y1 - y0 + GROUP_TITLE_H + 6 + GROUP_PAD
+  const h = full + (GROUP_TITLE_H - full) * gr.k
+  gr.pos = [x0 - GROUP_PAD, y0 - GROUP_TITLE_H - 6]
+  gr.size = [x1 - x0 + 2 * GROUP_PAD, h]
+}
+
+/** Update the graph for step `index`: what each state shows, the counts and the trail. */
+export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: StateFrames): void {
+  const s = doc.scenario
+  const run = doc.run
+  const steps: UiStep[] = run?.steps ?? []
+  const i = Math.min(Math.max(0, index), steps.length - 1)
+  const upTo = i >= 0 ? steps.slice(0, i + 1) : []
+  const cur = i >= 0 ? steps[i].state : null
+  const dw = dwellUpTo(steps, i)
+  const ranges = run?.frame_ranges ?? []
+
+  // the latest kept frame of each state up to the step, and the last known state before each step
+  const lastFrame = new Map<string, number>()
+  const visited = new Set<string>()
+  for (let k = 0; k <= i; k++) {
+    const st = steps[k].state
+    if (!st) continue
+    visited.add(st)
+    if (steps[k].frame && frameStateAt(ranges, k) === 'kept') lastFrame.set(st, k)
+  }
+  const firstOf = new Map<number, number>()
+  steps.forEach((x, k) => {
+    if (!firstOf.has(x.seq)) firstOf.set(x.seq, k)
+  })
+  const incidentState = (seq: number): string | null => {
+    const j = firstOf.get(seq)
+    if (j === undefined || j > i) return null
+    for (let k = j; k >= 0; k--) if (steps[k].state) return steps[k].state
+    return null
+  }
+  const incidents = run?.incidents ?? []
+
+  for (const n of statesOf(g)) {
+    const sid = n.sid
+    const k = lastFrame.get(sid)
+    const sf = stateFrames[sid]
+    n.lit = cur === sid
+    n.faint = !visited.has(sid)
+    if (k !== undefined) {
+      n.src = 'now'
+      n.frame = steps[k].frame
+      n.fseq = steps[k].seq
+      n.prev = null
+    } else if (sf) {
+      n.src = 'prev'
+      n.frame = sf.frame
+      n.fseq = null
+      n.prev = { run: sf.run, seq: sf.seq }
+    } else {
+      n.src = 'never'
+      n.frame = null
+      n.fseq = null
+      n.prev = null
+    }
+    n.dwell = visited.has(sid) ? (dw.by[sid] ?? 0) : null
+    n.share = dw.total > 0 ? (dw.by[sid] ?? 0) / dw.total : 0
+    const mine = incidents.filter((x) => incidentState(x.seq) === sid)
+    n.badge = mine.length ? (mine.every((x) => x.recovered) ? 'ok' : 'bad') : null
+  }
+
+  const counts = new Map<string, number>()
+  for (const st of upTo) for (const id of firedAt(st)) counts.set(id, (counts.get(id) ?? 0) + 1)
+  const now = new Set(i >= 0 ? firedAt(steps[i]) : [])
+  for (const n of lanesOf(g)) {
+    n.count = counts.get(n.eid) ?? 0
+    n.firedNow = now.has(n.eid)
+  }
+  for (const gr of g.groups1) gr.lit = gr.members.some((m) => m instanceof LaneNode && m.firedNow)
+
+  const edges = new Map(pairEdges(s, upTo).map((e) => [`${e.a}\u0000${e.b}`, e]))
+  const tr = trail(steps, i)
+  for (const l of g.links1) {
+    l.edge = edges.get(`${l.edge.a}\u0000${l.edge.b}`) ?? l.edge
+    const r = tr.findIndex((t) => (t.from === l.edge.a && t.to === l.edge.b) || (t.from === l.edge.b && t.to === l.edge.a))
+    l.rank = r
+    l.litForward = r >= 0 ? tr[r].from === l.edge.a : true
+  }
+}
+
+/** The any-time group fired at this step (one of its events acted). */
+export const anyFiredNow = (g: Level1Graph) => lanesOf(g).some((n) => n.firedNow)
+
+// ---------------------------------------------------------------- wires
+
+const SIDES: Record<Side, [number, number]> = { r: [1, 0], l: [-1, 0], b: [0, 1], t: [0, -1] }
+
+function sidePoint(r: readonly number[], s: Side): [number, number] {
+  if (s === 'r') return [r[0] + r[2], r[1] + r[3] / 2]
+  if (s === 'l') return [r[0], r[1] + r[3] / 2]
+  if (s === 'b') return [r[0] + r[2] / 2, r[1] + r[3]]
+  return [r[0] + r[2] / 2, r[1]]
+}
+
+export function bezierAt(B: Bezier, t: number): [number, number] {
+  const m = 1 - t
+  return [
+    m * m * m * B[0][0] + 3 * m * m * t * B[1][0] + 3 * m * t * t * B[2][0] + t * t * t * B[3][0],
+    m * m * m * B[0][1] + 3 * m * m * t * B[1][1] + 3 * m * t * t * B[2][1] + t * t * t * B[3][1],
+  ]
+}
+
+function curve(P: [number, number], sa: Side, Q: [number, number], sb: Side): Bezier {
+  const da = SIDES[sa]
+  const db = SIDES[sb]
+  let d1: number
+  let d2: number
+  if (sa === sb) {
+    const horiz = sa === 'l' || sa === 'r'
+    const across = horiz ? Math.abs(Q[1] - P[1]) : Math.abs(Q[0] - P[0])
+    d1 = d2 = Math.max(48, across * 0.3)
+    const dp = da[0] * P[0] + da[1] * P[1]
+    const dq = da[0] * Q[0] + da[1] * Q[1]
+    if (dp < dq) d1 += dq - dp
+    else d2 += dp - dq
+  } else {
+    const reach = (s: Side) => Math.max(30, ((s === 'l' || s === 'r' ? Math.abs(Q[0] - P[0]) : Math.abs(Q[1] - P[1])) / 2))
+    d1 = reach(sa)
+    d2 = reach(sb)
+  }
+  return [P, [P[0] + da[0] * d1, P[1] + da[1] * d1], [Q[0] + db[0] * d2, Q[1] + db[1] * d2], Q]
+}
+
+/** Route every wire: the pair of sides that keeps it clear of other nodes, right-to-left when
+ * nothing is in the way, over or under when something is. */
+export function routeLinks(g: Level1Graph): void {
+  const rects = g._nodes.filter((n) => !isHidden(n)).map((n) => ({ n, r: rectOf(n) }))
+  for (const l of g.links1) {
+    const ra = rectOf(l.A)
+    const rb = rectOf(l.B)
+    const ca = [ra[0] + ra[2] / 2, ra[1] + ra[3] / 2]
+    const cb = [rb[0] + rb[2] / 2, rb[1] + rb[3] / 2]
+    let best: { sc: number; B: Bezier; sa: Side; sb: Side } | null = null
+    for (const sa of 'rlbt' as unknown as Side[])
+      for (const sb of 'rlbt' as unknown as Side[]) {
+        const da = SIDES[sa]
+        const db = SIDES[sb]
+        if (sa !== sb && (da[0] * (cb[0] - ca[0]) + da[1] * (cb[1] - ca[1]) <= 0 || db[0] * (ca[0] - cb[0]) + db[1] * (ca[1] - cb[1]) <= 0)) continue
+        const P = sidePoint(ra, sa)
+        const Q = sidePoint(rb, sb)
+        if (sa !== sb && (da[0] * (Q[0] - P[0]) + da[1] * (Q[1] - P[1]) < 0 || db[0] * (P[0] - Q[0]) + db[1] * (P[1] - Q[1]) < 0)) continue
+        const B = curve(P, sa, Q, sb)
+        let hits = 0
+        let len = 0
+        let pv = P
+        for (let t = 0.03; t < 0.98; t += 0.03) {
+          const q = bezierAt(B, t)
+          len += Math.hypot(q[0] - pv[0], q[1] - pv[1])
+          pv = q
+          for (const { n, r } of rects) {
+            if (n === l.A || n === l.B) continue
+            if (q[0] > r[0] - 14 && q[0] < r[0] + r[2] + 14 && q[1] > r[1] - 14 && q[1] < r[1] + r[3] + 14) hits++
+          }
+        }
+        const pen = (sa === 'r' && sb === 'l') || (sa === 'l' && sb === 'r') ? 0 : sa === sb ? 160 : 60
+        const sc = hits * 1e4 + len + pen
+        if (!best || sc < best.sc) best = { sc, B, sa, sb }
+      }
+    l.route = best ? best.B : null
+    l.sa = best?.sa ?? 'r'
+    l.sb = best?.sb ?? 'l'
+  }
+}
+
+/** The wire under graph point (x, y), within 6 screen px, or whose count label is there. */
+export function linkAt(g: Level1Graph, x: number, y: number, scale: number): Link1 | null {
+  const tol = 6 / scale
+  let best: Link1 | null = null
+  let bd = Infinity
+  for (const l of g.links1) {
+    if (!l.route) continue
+    const m = bezierAt(l.route, 0.5)
+    if (Math.abs(x - m[0]) < 14 && Math.abs(y - m[1]) < 10) return l
+    for (let t = 0; t <= 1; t += 0.02) {
+      const q = bezierAt(l.route, t)
+      const d = Math.hypot(q[0] - x, q[1] - y)
+      if (d < tol && d < bd) {
+        bd = d
+        best = l
+      }
+    }
+  }
+  return best
+}
+
+/** Everything drawn, in graph space. */
+export function contentBox(g: Level1Graph): [number, number, number, number] {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  const add = (r: readonly number[]) => {
+    x0 = Math.min(x0, r[0])
+    y0 = Math.min(y0, r[1])
+    x1 = Math.max(x1, r[0] + r[2])
+    y1 = Math.max(y1, r[1] + r[3])
+  }
+  for (const n of g._nodes) if (!isHidden(n)) add(rectOf(n))
+  for (const gr of g.groups1) add([gr.pos[0], gr.pos[1], gr.size[0], gr.size[1]])
+  return x0 > x1 ? [0, 0, 100, 100] : [x0, y0, x1 - x0, y1 - y0]
+}
+
+/** A node's rectangle with its title, in graph space. */
+export const nodeRect = rectOf

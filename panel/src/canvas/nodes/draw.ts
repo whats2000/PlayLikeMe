@@ -1,0 +1,117 @@
+// Small drawing helpers shared by the level-1 nodes and the overlay.
+import { env } from '../env'
+import { FONT, LiteGraph } from '../lg'
+import { titleScale } from '../../domain/viewport'
+
+export function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath()
+  ctx.roundRect(x, y, Math.max(0, w), Math.max(0, h), Math.max(0, Math.min(r, w / 2, h / 2)))
+}
+
+/** `im` contain-fit inside the box, on the placeholder tone. */
+export function drawFit(ctx: CanvasRenderingContext2D, im: HTMLImageElement, x: number, y: number, w: number, h: number): void {
+  const k = Math.min(w / im.naturalWidth, h / im.naturalHeight)
+  const dw = im.naturalWidth * k
+  const dh = im.naturalHeight * k
+  ctx.save()
+  ctx.fillStyle = env.pal.ph
+  rr(ctx, x, y, w, h, 6)
+  ctx.fill()
+  ctx.clip()
+  ctx.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+  ctx.restore()
+}
+
+/** The one placeholder for a missing frame: a picture icon and a word, dimmed but readable. */
+export function drawPlaceholder(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, text: string): void {
+  const z = env.scale
+  ctx.save()
+  ctx.fillStyle = env.pal.ph
+  rr(ctx, x, y, w, h, 6)
+  ctx.fill()
+  const fs = Math.min(Math.max(12, 11 / z), w / 5, h / 3.2)
+  const s = Math.min(Math.max(26, 22 / z), h * 0.4, w * 0.35)
+  const cx = x + w / 2
+  const cy = y + h / 2 - (h > 60 ? 8 : 0)
+  ctx.strokeStyle = env.pal.faint
+  ctx.lineWidth = 1.5
+  ctx.lineJoin = 'round'
+  if (h > 40) {
+    rr(ctx, cx - s / 2, cy - s / 2, s, s, s * 0.12)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(cx - s * 0.17, cy - s * 0.17, s * 0.1, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(cx - s * 0.38, cy + s * 0.42)
+    ctx.lineTo(cx + s * 0.1, cy - s * 0.02)
+    ctx.lineTo(cx + s * 0.5, cy + s * 0.3)
+    ctx.stroke()
+  }
+  ctx.fillStyle = env.pal.sub
+  ctx.font = `${fs}px ${FONT}`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, cx, h > 40 ? cy + s / 2 + fs * 0.9 : cy)
+  ctx.restore()
+}
+
+/** A quiet tag in the top-right corner of a preview, right-aligned at x. */
+export function tagChip(ctx: CanvasRenderingContext2D, x: number, y: number, text: string): void {
+  ctx.save()
+  ctx.font = `600 10.5px ${FONT}`
+  const w = ctx.measureText(text).width + 10
+  ctx.fillStyle = env.pal.dark ? 'rgba(20,20,24,.85)' : 'rgba(255,255,255,.92)'
+  rr(ctx, x - w, y, w, 16, 4)
+  ctx.fill()
+  ctx.fillStyle = env.pal.sub
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, x - w + 5, y + 8.5)
+  ctx.restore()
+}
+
+/** The incident badge: a red ! while open, a green ✓ once recovered. */
+export function badgeGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, kind: 'bad' | 'ok'): void {
+  ctx.save()
+  ctx.fillStyle = kind === 'bad' ? env.pal.bad : env.pal.ok
+  ctx.beginPath()
+  ctx.arc(x, y, 6.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#fff'
+  ctx.lineWidth = 1.8
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  if (kind === 'bad') {
+    ctx.moveTo(x, y - 3.2)
+    ctx.lineTo(x, y + 0.6)
+    ctx.moveTo(x, y + 3.2)
+    ctx.lineTo(x, y + 3.3)
+  } else {
+    ctx.moveTo(x - 3, y + 0.2)
+    ctx.lineTo(x - 0.8, y + 2.5)
+    ctx.lineTo(x + 3.2, y - 2.4)
+  }
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** The size a title is drawn at: larger when zoomed out so it stays readable, never more than the
+ * bar holds nor wider than `room`. */
+export function titleFont(ctx: CanvasRenderingContext2D, title: string, room: number, base = 13): number {
+  let fs = base * titleScale(env.scale)
+  fs = Math.min(fs, 0.62 * LiteGraph.NODE_TITLE_HEIGHT)
+  ctx.font = `${base}px ${FONT}`
+  const w = ctx.measureText(title).width || 1
+  fs = Math.min(fs, (Math.max(1, room) / w) * base)
+  // never smaller than its own size: the node is made wide enough for the title at that size
+  return Math.max(base, fs)
+}
+
+/** `text` cut with an ellipsis to fit `w` in the current font. */
+export function fitText(ctx: CanvasRenderingContext2D, text: string, w: number): string {
+  if (ctx.measureText(text).width <= w) return text
+  let t = text
+  while (t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1)
+  return t + '…'
+}

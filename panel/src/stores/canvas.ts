@@ -1,0 +1,127 @@
+// What the canvas keeps for the author: the level shown, a view per level, where they put and how
+// they sized nodes (per scenario), which groups they folded, and the minimap switch. All of it is
+// a panel preference (localStorage `plm.`), never part of the scenario.
+import { defineStore } from 'pinia'
+import { computed, reactive, ref, watch } from 'vue'
+import type { UiScenario } from '../api/contract'
+import * as prefs from '../domain/prefs'
+
+export type Level = { kind: 'states' } | { kind: 'state'; id: string }
+export interface SavedView {
+  offset: [number, number]
+  scale: number
+}
+export interface Placed {
+  pos: [number, number]
+  size?: [number, number]
+}
+
+const LAYOUT = 'canvas.layout'
+const FOLDS = 'canvas.folds'
+const MINI = 'canvas.minimap'
+
+/** a stored entry: [x, y] or [x, y, w, h] */
+type Entry = number[]
+type Layouts = Record<string, Record<string, Entry>>
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
+const num = (x: unknown, lo: number, hi: number) => typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi
+
+/** One bad entry is dropped, the rest kept. */
+function readLayouts(): Layouts {
+  const raw = prefs.load<unknown>(LAYOUT, {}, (x): x is unknown => isObj(x))
+  const out: Layouts = {}
+  if (!isObj(raw)) return out
+  for (const [scn, entries] of Object.entries(raw)) {
+    if (!isObj(entries)) continue
+    const keep: Record<string, Entry> = {}
+    for (const [k, v] of Object.entries(entries)) {
+      if (!Array.isArray(v) || !num(v[0], -1e5, 1e5) || !num(v[1], -1e5, 1e5)) continue
+      keep[k] = v.length >= 4 && num(v[2], 20, 5000) && num(v[3], 20, 5000) ? [v[0], v[1], v[2], v[3]] : [v[0], v[1]]
+    }
+    out[scn] = keep
+  }
+  return out
+}
+
+function readFolds(): Record<string, boolean> {
+  const raw = prefs.load<unknown>(FOLDS, {}, (x): x is unknown => isObj(x))
+  const out: Record<string, boolean> = {}
+  if (isObj(raw)) for (const [k, v] of Object.entries(raw)) if (typeof v === 'boolean') out[k] = v
+  return out
+}
+
+/** The keys a scenario's level-1 nodes have: `s:<state>` and `e:<event>` (any-time lanes). */
+export function nodeKeys(s: UiScenario): Set<string> {
+  return new Set([...s.states.map((x) => `s:${x.id}`), ...[...s.global_events, ...s.on_unknown].map((e) => `e:${e.id}`)])
+}
+
+export const useCanvas = defineStore('canvas', () => {
+  const level = ref<Level>({ kind: 'states' })
+  const views = reactive<Record<string, SavedView>>({})
+  const layouts = reactive<Layouts>(readLayouts())
+  const folds = reactive<Record<string, boolean>>(readFolds())
+  const minimap = ref(prefs.load<boolean>(MINI, false, (x): x is boolean => typeof x === 'boolean'))
+
+  const persist = () => prefs.save(LAYOUT, layouts)
+
+  /** Saved places of the scenario's nodes; entries of nodes it no longer has are dropped. */
+  function positions(s: UiScenario): Record<string, Placed> {
+    const mine = layouts[s.id]
+    if (!mine) return {}
+    const keys = nodeKeys(s)
+    let dropped = false
+    const out: Record<string, Placed> = {}
+    for (const [k, v] of Object.entries(mine)) {
+      if (!keys.has(k)) {
+        delete mine[k]
+        dropped = true
+        continue
+      }
+      out[k] = v.length >= 4 ? { pos: [v[0], v[1]], size: [v[2], v[3]] } : { pos: [v[0], v[1]] }
+    }
+    if (dropped) persist()
+    return out
+  }
+
+  function savePosition(scenario: string, key: string, pos: [number, number], size?: [number, number]): void {
+    const mine = (layouts[scenario] ??= {})
+    const r = (x: number) => Math.round(x)
+    mine[key] = size ? [r(pos[0]), r(pos[1]), r(size[0]), r(size[1])] : [r(pos[0]), r(pos[1])]
+    persist()
+  }
+
+  /** Forget the scenario's places and sizes; returns them so a toast can undo. */
+  function resetLayout(scenario: string): Record<string, Placed> {
+    const old: Record<string, Placed> = {}
+    for (const [k, v] of Object.entries(layouts[scenario] ?? {}))
+      old[k] = v.length >= 4 ? { pos: [v[0], v[1]], size: [v[2], v[3]] } : { pos: [v[0], v[1]] }
+    delete layouts[scenario]
+    persist()
+    return old
+  }
+
+  function restoreLayout(scenario: string, old: Record<string, Placed>): void {
+    const mine: Record<string, Entry> = {}
+    for (const [k, p] of Object.entries(old)) mine[k] = p.size ? [...p.pos, ...p.size] : [...p.pos]
+    layouts[scenario] = mine
+    persist()
+  }
+
+  /** The author's own fold of a group: true folded, false open, null when they never chose. */
+  function foldOf(scenario: string, key: string): boolean | null {
+    const v = folds[`${scenario}:${key}`]
+    return v === undefined ? null : v
+  }
+  function setFold(scenario: string, key: string, v: boolean | null): void {
+    if (v === null) delete folds[`${scenario}:${key}`]
+    else folds[`${scenario}:${key}`] = v
+    prefs.save(FOLDS, folds)
+  }
+  /** `scenario:key` of every group the author folded */
+  const collapsed = computed(() => new Set(Object.keys(folds).filter((k) => folds[k])))
+
+  watch(minimap, (v) => prefs.save(MINI, v), { flush: 'sync' })
+
+  return { level, views, minimap, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, collapsed }
+})
