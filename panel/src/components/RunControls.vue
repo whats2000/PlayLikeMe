@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import vTooltip from 'primevue/tooltip'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
 import { useConnection } from '../stores/connection'
@@ -25,16 +25,28 @@ const main = computed<Act | 'start'>(() => (!hosted.value ? 'start' : held.value
 
 // One command at a time: until the run's status shows the result both buttons lock.
 const pending = ref<Act | null>(null)
-watch(() => [info.value?.id, info.value?.status], () => { pending.value = null })
+let lockTimer: ReturnType<typeof setTimeout> | undefined
+function unlock(): void {
+  clearTimeout(lockTimer)
+  pending.value = null
+}
+watch(() => [info.value?.id, info.value?.status], unlock)
+// An ok answer that no run item follows (or a reconnect that missed it) must not lock for good:
+// a fresh snapshot, or LOCK_MS, lifts it.
+const LOCK_MS = 5000
+let offSnap: (() => void) | undefined
+onMounted(() => { offSnap = conn.on('snapshot', unlock) })
+onBeforeUnmount(() => { offSnap?.(); clearTimeout(lockTimer) })
 
 async function act(a: Act): Promise<void> {
   const id = info.value?.id
   if (!id || pending.value) return
   pending.value = a
+  lockTimer = setTimeout(unlock, LOCK_MS)
   try {
     await api[a](id)
   } catch {
-    pending.value = null
+    unlock()
   }
 }
 function onMain(): void {

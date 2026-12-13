@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Status } from '../domain/status'
 
@@ -14,6 +14,25 @@ const focusVisible = (el: EventTarget | null) => {
   try { return (el as Element).matches(':focus-visible') } catch { return true }
 }
 const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown.value = true }
+
+// The tooltip sits beside the clipped sentence, not in it; it is shifted left when it would pass
+// the viewport's right edge, and wraps.
+const wrap = ref<HTMLElement | null>(null)
+const tipEl = ref<HTMLElement | null>(null)
+const shift = ref(0)
+async function place(): Promise<void> {
+  await nextTick()
+  if (!wrap.value || !tipEl.value) return
+  const left = wrap.value.getBoundingClientRect().left
+  const w = tipEl.value.offsetWidth
+  const room = window.innerWidth - 8
+  shift.value = left + w > room ? Math.max(8 - left, room - w - left) : 0
+}
+function onEsc(e: KeyboardEvent): void {
+  if (!tipShown.value) return
+  tipShown.value = false
+  e.stopPropagation()
+}
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`
 const limitText = (ms: number) => (ms % 1000 === 0 ? `${ms / 1000}s` : `${(ms / 1000).toFixed(1)}s`)
@@ -49,38 +68,49 @@ const words = computed(() => {
   return { tx, why, short, tip: raw && raw !== reason && !tip.includes(raw) ? `${tip}\n${raw}` : tip, sec: !!w }
 })
 // The slide is keyed on the kind (and the wait target): ticking seconds update in place.
+watch(() => [tipShown.value, words.value.tip], () => { if (tipShown.value) void place() })
+
 const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state ?? ''}`)
 </script>
 
 <template>
-  <div
-    class="st"
-    :data-k="status.kind"
-    tabindex="0"
-    role="group"
-    :aria-label="`${words.tx}${words.why ? ` ${words.why}` : ''}`"
-    :aria-describedby="tipShown ? tipId : undefined"
-    @mouseenter="tipShown = true"
-    @mouseleave="tipShown = false"
-    @focus="onFocus"
-    @blur="tipShown = false"
-    @keydown.esc.stop="tipShown && (tipShown = false)"
-  >
-    <Transition name="stv">
-      <span :key="layerKey" class="stv">
-        <span class="st-ic" aria-hidden="true"><i class="st-i" /></span>
-        <span class="st-tx">{{ words.tx }}</span>
-        <span v-if="words.why" class="st-why">{{ '· ' + words.why }}</span>
-        <span class="st-sh" :class="{ 'st-sec': words.sec }">{{ words.short }}</span>
-      </span>
-    </Transition>
-    <div v-if="tipShown" :id="tipId" class="st-tip" role="tooltip">{{ words.tip }}</div>
+  <div ref="wrap" class="stw" :data-k="status.kind">
+    <div
+      class="st"
+      :data-k="status.kind"
+      tabindex="0"
+      role="group"
+      :aria-label="`${words.tx}${words.why ? ` ${words.why}` : ''}`"
+      :aria-describedby="tipShown ? tipId : undefined"
+      @mouseenter="tipShown = true"
+      @mouseleave="tipShown = false"
+      @focus="onFocus"
+      @blur="tipShown = false"
+      @keydown.esc="onEsc"
+    >
+      <Transition name="stv">
+        <span :key="layerKey" class="stv">
+          <span class="st-ic" aria-hidden="true"><i class="st-i" /></span>
+          <span class="st-tx">{{ words.tx }}</span>
+          <span v-if="words.why" class="st-why">{{ '· ' + words.why }}</span>
+          <span class="st-sh" :class="{ 'st-sec': words.sec }">{{ words.short }}</span>
+        </span>
+      </Transition>
+    </div>
+    <div v-if="tipShown" :id="tipId" ref="tipEl" class="st-tip" role="tooltip" :style="{ left: shift + 'px' }">{{ words.tip }}</div>
   </div>
 </template>
 
 <style scoped>
+.stw {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 40px;
+}
 .st {
   position: relative;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   flex: 0 1 auto;
@@ -93,22 +123,18 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
     color var(--motion) ease-out,
     background-color var(--motion) ease-out;
 }
-/* the tooltip hangs below the bar, outside the clipped sentence */
-.st:has(.st-tip) {
-  overflow: visible;
-}
 .st:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.st[data-k='running'] { --c: var(--ok) }
-.st[data-k='waiting'] { --c: var(--warn) }
-.st[data-k='failed'],
-.st[data-k='paused'] { --c: var(--danger) }
-.st[data-k='failed'] {
+.stw[data-k='running'] { --c: var(--ok) }
+.stw[data-k='waiting'] { --c: var(--warn) }
+.stw[data-k='failed'],
+.stw[data-k='paused'] { --c: var(--danger) }
+.stw[data-k='failed'] .st {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
-.st[data-k='held'] { --c: var(--past) }
+.stw[data-k='held'] { --c: var(--past) }
 
 .stv {
   display: flex;
@@ -129,9 +155,9 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
   border-radius: 2px;
   background: currentColor;
 }
-.st[data-k='running'] .st-i,
-.st[data-k='starting'] .st-i { border-radius: 50% }
-.st[data-k='waiting'] .st-i {
+.stw[data-k='running'] .st-i,
+.stw[data-k='starting'] .st-i { border-radius: 50% }
+.stw[data-k='waiting'] .st-i {
   border-radius: 50%;
   background: none;
   border: 2px solid currentColor;
@@ -207,7 +233,8 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
   left: 0;
   top: calc(100% + 6px);
   z-index: 20;
-  white-space: pre;
+  white-space: pre-line;
+  width: max-content;
   max-width: calc(100vw - 16px);
   padding: 6px 8px;
   border-radius: 6px;

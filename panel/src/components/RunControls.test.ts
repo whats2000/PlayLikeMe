@@ -6,6 +6,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { RunStatus, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
+import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
 import RunControls from './RunControls.vue'
 
@@ -32,6 +33,7 @@ const labels = (w: ReturnType<typeof make>['w']) => w.findAll('button').map((b) 
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
+  vi.spyOn(api, 'health').mockResolvedValue({ version: '1', disk_version: '1' })
   vi.spyOn(api, 'hold').mockResolvedValue({ ok: true })
   vi.spyOn(api, 'resume').mockResolvedValue({ ok: true })
   vi.spyOn(api, 'stop').mockResolvedValue({ ok: true })
@@ -104,6 +106,31 @@ describe('RunControls', () => {
     fail(new Error('x'))
     await flushPromises()
     expect(hold.attributes('aria-busy')).toBeUndefined()
+  })
+
+  it('the lock lifts after 5 s if no run item follows an ok answer', async () => {
+    vi.useFakeTimers()
+    try {
+      const { w } = make(docWith('running'))
+      await w.find('[data-a="hold"]').trigger('click')
+      await flushPromises()
+      expect(w.find('[data-a="hold"]').attributes('aria-busy')).toBe('true')
+      await vi.advanceTimersByTimeAsync(4900)
+      expect(w.find('[data-a="hold"]').attributes('aria-busy')).toBe('true')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(w.find('[data-a="hold"]').attributes('aria-busy')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a fresh snapshot lifts the lock', async () => {
+    const { w } = make(docWith('running'))
+    await w.find('[data-a="hold"]').trigger('click')
+    await flushPromises()
+    useConnection().receive({ type: 'snapshot', status: [], live: {}, pending: 0 })
+    await flushPromises()
+    expect(w.find('[data-a="hold"]').attributes('aria-busy')).toBeUndefined()
   })
 
   it('after a stop the focus stays in the same slot: the right button becomes play', async () => {

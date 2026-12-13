@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, openPanel, test } from './helpers'
 
 const bar = (p: import('@playwright/test').Page) => p.locator('[data-region="titlebar"]')
@@ -7,7 +8,7 @@ for (const theme of ['light', 'dark'] as const) {
     test(`title bar never wraps and the status has a tooltip at ${width} px, ${theme}`, async ({ page }) => {
       await openPanel(page, { width, theme })
       const st = bar(page).locator('.st')
-      await expect(st.locator('.st-tx')).not.toHaveText('')
+      await expect(st.locator('.st-tx').last()).not.toHaveText('')
       const { sh, ch, h } = await bar(page).evaluate((el) => ({
         sh: el.scrollHeight,
         ch: el.clientHeight,
@@ -50,3 +51,40 @@ test('a finished run offers play alone; the inspector toggle stays', async ({ pa
   await expect(bar(page).locator('.rc [data-a="start"]')).toBeEnabled()
   await expect(bar(page).locator('button.tb-insp')).toBeVisible()
 })
+
+// A hosted, waiting run (and a stopped one with a long logged reason), served as a patched run
+// document: the e2e daemon holds only finished replays.
+const LONG = 'the logged reason is far longer than any narrow title bar could ever hold in one line'
+for (const mode of ['waiting', 'long reason'] as const) {
+  test(`at 400 px the ${mode} tooltip stays inside the viewport and the bar does not wrap`, async ({ page }) => {
+    await page.route('**/api/ui/run*', async (route) => {
+      // the checked-in copy of the served document: no daemon round trip, which is slow under load
+      const j = JSON.parse(readFileSync(new URL('../src/api/__fixtures__/toy-run.json', import.meta.url), 'utf-8'))
+      if (mode === 'waiting') {
+        Object.assign(j.run, { status: 'running', kind: 'live', reason: null })
+        j.run.steps = j.run.steps.slice(0, 4)
+        Object.assign(j.run.steps[3], { status: 'expecting', fired: ['start'] })
+        j.run.frame_ranges = [[0, 3, true]]
+        // a limit the test cannot outlast
+        for (const st of j.scenario.states) for (const e of st.events) if (e.expect) e.expect.timeout_ms = 600000
+      } else {
+        Object.assign(j.run, { status: 'stopped', reason: LONG })
+      }
+      await route.fulfill({ json: j })
+    })
+    await openPanel(page, { width: 400, theme: 'light', scenario: 'toy' })
+    const st = bar(page).locator('.st')
+    await expect(st.locator('.st-tx').last()).toHaveText(mode === 'waiting' ? /Waiting/ : 'Stopped')
+    // before the tooltip opens (it is a child of the bar and adds to its scroll height)
+    const { sh, ch } = await bar(page).evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }))
+    expect(sh).toBe(ch)
+    await st.focus()
+    const tip = page.locator('#status-tip')
+    await expect(tip).toBeVisible()
+    const box = (await tip.boundingBox())!
+    const iw = await page.evaluate(() => window.innerWidth)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(iw)
+    if (mode === 'long reason') await expect(tip).toContainText('far longer')
+  })
+}

@@ -59,16 +59,41 @@ describe('StatusSentence', () => {
   it('the tooltip opens on focus, carries the full sentence and updates live', async () => {
     const w = make(wait(3200))
     expect(w.find('[role="tooltip"]').exists()).toBe(false)
-    w.element.focus()
+    w.find<HTMLElement>('.st').element.focus()
     await nextTick()
     const tip = w.find('[role="tooltip"]')
     expect(tip.text()).toBe('Waiting for list: 3.2s elapsed, limit 10s')
-    expect(w.attributes('aria-describedby')).toBe(tip.attributes('id'))
+    expect(w.find('.st').attributes('aria-describedby')).toBe(tip.attributes('id'))
     await w.setProps({ status: wait(3400) })
     expect(w.find('[role="tooltip"]').text()).toContain('3.4s')
-    w.element.blur()
+    w.find<HTMLElement>('.st').element.blur()
     await nextTick()
     expect(w.find('[role="tooltip"]').exists()).toBe(false)
+  })
+
+  it('Esc closes an open tooltip and stops there; with none open it passes on', async () => {
+    const w = make(wait(3200))
+    const seen: KeyboardEvent[] = []
+    const on = (e: Event) => seen.push(e as KeyboardEvent)
+    document.body.addEventListener('keydown', on)
+    const st = w.find<HTMLElement>('.st')
+    await st.trigger('keydown', { key: 'Escape' })
+    expect(seen).toHaveLength(1)
+    st.element.focus()
+    await nextTick()
+    expect(w.find('[role="tooltip"]').exists()).toBe(true)
+    await st.trigger('keydown', { key: 'Escape' })
+    expect(seen).toHaveLength(1)
+    expect(w.find('[role="tooltip"]').exists()).toBe(false)
+    document.body.removeEventListener('keydown', on)
+  })
+
+  it('the tooltip sits outside the clipped sentence', async () => {
+    const w = make(wait(3200))
+    w.find<HTMLElement>('.st').element.focus()
+    await nextTick()
+    expect(w.find('.st').find('[role="tooltip"]').exists()).toBe(false)
+    expect(w.find('[role="tooltip"]').exists()).toBe(true)
   })
 
   it('a kind change keeps the old words until they have slid out', async () => {

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { RunStatus, UiRun, UiStep } from '../api/contract'
 import { i18n } from '../i18n'
+import { useConnection } from '../stores/connection'
+import { useRun } from '../stores/run'
 import TitleBar from './TitleBar.vue'
 
 const mounted: { unmount(): void }[] = []
@@ -41,7 +43,7 @@ describe('TitleBar', () => {
   it('holds the scenario, the status, the run controls and the inspector toggle, in that order', () => {
     const w = make(waiting())
     expect(w.find('.scn-name').text()).toContain('toy')
-    const kids = ['.scn', '.st', '.rc', 'button.tb-insp'].map((s) => [...w.element.children].findIndex((c) => c.matches(s)))
+    const kids = ['.scn', '.stw', '.rc', 'button.tb-insp'].map((s) => [...w.element.children].findIndex((c) => c.matches(s)))
     expect(kids).toEqual([0, 1, 3, 4])
   })
 
@@ -58,11 +60,35 @@ describe('TitleBar', () => {
     expect(w.find('.st').attributes('data-k')).toBe('failed')
   })
 
-  it('a recorded run does not tick', async () => {
-    const w = make(doc('running', [{ status: 'expecting', fired: ['start'] }, { status: 'expecting' }], 'replay'))
-    const before = w.find('.st-why').text()
+  it('a finished run does not tick; a hosted replay counts like a live run', async () => {
+    const steps = [{ status: 'expecting' as const, fired: ['start'] }, { status: 'expecting' as const }]
+    const done = make(doc('stopped', steps, 'replay'))
+    const before = done.find('.st-tx').text()
     await vi.advanceTimersByTimeAsync(1000)
-    expect(w.find('.st-why').text()).toBe(before)
+    expect(done.find('.st-tx').text()).toBe(before)
+    const hosted = make(doc('running', steps, 'replay'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(hosted.find('.st-why').text()).toBe('· 0.6s / 2s')
+  })
+
+  it('a step of some other run does not restart the count', async () => {
+    const w = make(waiting())
+    await vi.advanceTimersByTimeAsync(1000)
+    useConnection().lastStepAt = Date.now()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(w.find('.st-why').text()).toBe('· 1.1s / 2s')
+  })
+
+  it('time spent held is not counted into the wait', async () => {
+    const w = make(waiting())
+    const r = useRun()
+    const as = (status: RunStatus) => { r.doc = { ...r.doc!, run: { ...r.doc!.run!, status } } }
+    await vi.advanceTimersByTimeAsync(500)
+    as('held')
+    await vi.advanceTimersByTimeAsync(5000)
+    as('running')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(w.find('.st-why').text()).toBe('· 0.7s / 2s')
   })
 
   it('the scenario dot takes the status colour', () => {

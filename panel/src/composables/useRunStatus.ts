@@ -2,8 +2,8 @@
 // lets a wait count up to the 0.1 s between the daemon's steps.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { statusOf, waitBegan, type Status } from '../domain/status'
-import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
+import { useConnection } from '../stores/connection'
 
 export const TICK_MS = 100
 
@@ -11,14 +11,30 @@ export function useRunStatus() {
   const run = useRun()
   const conn = useConnection()
   const wall = ref(Date.now())
-  const mountedAt = Date.now()
 
   const info = computed(() => run.doc?.run ?? null)
   const steps = computed(() => info.value?.steps ?? [])
   // read through `run.doc`, which the store re-triggers when a step arrives in place
   const newest = computed(() => (run.doc ? steps.value.at(-1) ?? null : null))
   const began = computed(() => (run.doc ? waitBegan(steps.value) : null))
-  const counting = computed(() => info.value?.status === 'running' && began.value != null)
+  // One predicate for both the timer and the wall-time add: a hosted run that is running and
+  // waiting. A recorded (stopped) run has only its steps' own times.
+  const counting = computed(() => !!info.value?.kind && info.value.status === 'running' && began.value != null)
+
+  // The wait's elapsed time is `base` (from the steps' own times, or frozen when the run left
+  // running) plus the wall time since `at`. Only the viewed run's steps and status move it, so
+  // another run's step, or time spent held, never counts.
+  const clock = ref({ base: 0, at: Date.now() })
+  const stepBase = () => (newest.value && began.value ? newest.value.t_ms - began.value.t_ms : 0)
+  watch(
+    () => `${info.value?.id}:${newest.value?.seq}:${began.value?.seq}`, // a string: an array would differ every time
+    () => { clock.value = { base: stepBase(), at: Date.now() } },
+    { immediate: true },
+  )
+  watch(counting, (on, was) => {
+    if (was && !on) clock.value = { base: clock.value.base + (Date.now() - clock.value.at), at: Date.now() }
+    else if (on && !was) clock.value = { ...clock.value, at: Date.now() }
+  })
 
   let timer: ReturnType<typeof setInterval> | undefined
   const stop = () => { clearInterval(timer); timer = undefined }
@@ -36,15 +52,14 @@ export function useRunStatus() {
     if (!d) return { kind: 'idle', reason: '' }
     const entry = conn.status.find((e) => e.id === d.scenario.id) ?? null
     const last = began.value ?? newest.value
-    // A live run goes on counting between steps; a recorded one only has its steps' own times.
-    const since = info.value?.kind === 'live' ? Math.max(0, wall.value - (conn.lastStepAt ?? mountedAt)) : 0
+    const since = counting.value ? Math.max(0, wall.value - clock.value.at) : 0
     return statusOf({
       entry,
       run: info.value,
       lastStep: last,
       scenario: d.scenario,
-      now: (newest.value?.t_ms ?? 0) + since,
-      stepAt: last?.t_ms ?? 0,
+      now: clock.value.base + since,
+      stepAt: 0,
     })
   })
   return { status }

@@ -40,13 +40,17 @@ export function statusOf(i: StatusInput): Status {
     case 'running': {
       if (!step) return { kind: 'starting', reason: '' }
       if (step.status === 'expecting') {
-        const ex = step.fired.map((id) => findEvent(i.scenario, id)?.expect).find((x) => x)
+        // the daemon keeps the last fired event's expect
+        const ex = step.fired.map((id) => findEvent(i.scenario, id)?.expect).reverse().find((x) => x)
         if (ex) {
           const elapsed = Math.max(0, i.now - i.stepAt)
           const wait = { state: ex.state, elapsedMs: Math.min(elapsed, ex.timeout_ms), limitMs: ex.timeout_ms }
-          return elapsed > ex.timeout_ms
-            ? { kind: 'failed', reason: 'wait timed out', wait }
-            : { kind: 'waiting', reason: '', wait }
+          if (elapsed > ex.timeout_ms) {
+            // 'continue': the daemon's next step is running again; otherwise it pauses with an incident
+            if (ex.on_timeout === 'continue') return { kind: 'running', reason: step.state ?? '' }
+            return { kind: 'failed', reason: 'wait timed out', wait }
+          }
+          return { kind: 'waiting', reason: '', wait }
         }
       }
       return { kind: 'running', reason: step.state ?? '' }

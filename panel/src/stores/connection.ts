@@ -116,7 +116,7 @@ export const useConnection = defineStore('connection', () => {
 
   return {
     state, lastUpdateAt, lastStepAt, daemon, disk, versions, mismatch, offline, status, pending, live,
-    on, start, stop, selectScenario,
+    on, start, stop, selectScenario, receive,
   }
 })
 

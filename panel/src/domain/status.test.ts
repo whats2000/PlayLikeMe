@@ -33,6 +33,25 @@ describe('statusOf', () => {
     expect(s.wait).toEqual({ state: 'list', elapsedMs: 2000, limitMs: 2000 })
   })
 
+  it('a past-limit wait with on_timeout continue is running: the daemon carries on', () => {
+    const sc = structuredClone(scenario)
+    sc.states[0]!.events.find((e) => e.id === 'start')!.expect!.on_timeout = 'continue'
+    const s = statusOf(input({ scenario: sc, lastStep: step({ status: 'expecting', state: 'menu', fired: ['start'] }), now: 2600, stepAt: 0 }))
+    expect(s).toMatchObject({ kind: 'running', reason: 'menu' })
+    expect(statusOf(input({ scenario: sc, lastStep: step({ status: 'expecting', fired: ['start'] }), now: 1500, stepAt: 0 })).kind).toBe('waiting')
+  })
+
+  it('a past-limit wait with on_timeout pause is failed', () => {
+    const s = statusOf(input({ lastStep: step({ status: 'expecting', fired: ['start'] }), now: 2600, stepAt: 0 }))
+    expect(scenario.states.flatMap((x) => x.events).find((e) => e.id === 'start')!.expect!.on_timeout).toBe('pause')
+    expect(s.kind).toBe('failed')
+  })
+
+  it('the last fired event with an expect wins, as in the daemon', () => {
+    const s = statusOf(input({ lastStep: step({ status: 'expecting', fired: ['start', 'ok'] }), now: 100, stepAt: 0 }))
+    expect(s.wait?.state).toBe('menu')
+  })
+
   it('stopped carries the logged reason', () => {
     const s = statusOf(input({ run: run({ status: 'stopped', reason: 'stopped by the author' }) }))
     expect(s).toMatchObject({ kind: 'stopped', reason: 'stopped by the author' })
