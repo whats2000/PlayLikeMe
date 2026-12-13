@@ -46,7 +46,9 @@
     "narrowHint": "太窄：暫放下方，拉寬後回到{s}",
     "sideLeft": "左邊",
     "sideRight": "右邊",
-    "sideDefault": "預設位置"
+    "sideDefault": "預設位置",
+    "enter": "進入",
+    "enterTip": "看它的事件接線 · Enter"
   },
   "sash": {
     "tip": "拖曳調整大小 · 雙擊還原 · 聚焦後用方向鍵微調",
@@ -131,6 +133,62 @@
     "tipLane": "{e} · {lane}",
     "tipLaneCount": "到這一步觸發 {n} 次",
     "wireEv": "{e}（{a}→{b}）×{n}",
-    "more1": "+{n}"
+    "more1": "+{n}",
+    "enterTip": "進入（Enter）",
+    "enterOne": "一次只能進入一個狀態：先單選一個",
+    "backTip": "回上一層 · Backspace",
+    "jump": "事件：跳到",
+    "stepNever": "沒遇到",
+    "offHere": "#{n} 在 {s}",
+    "offJump": "跳到 #{m}",
+    "unknownScreen": "未知畫面"
+  },
+  "verdict": {
+    "fired": "觸發",
+    "blocked": "被擋在第 {i} 條",
+    "blockedAny": "被擋",
+    "not_reached": "沒輪到",
+    "cooling": "冷卻中",
+    "disabled": "停用",
+    "error": "錯誤",
+    "none": "沒評估"
+  },
+  "check": {
+    "true": "成立",
+    "false": "不成立",
+    "unknown": "不確定",
+    "not_reached": "沒輪到"
+  },
+  "l2": {
+    "frame": "畫面",
+    "decide": "決定",
+    "expect": "預期",
+    "pending": "…",
+    "recordedFrame": "上次的畫面"
+  },
+  "menu": {
+    "enter": "進入",
+    "fit": "看全部",
+    "back": "回上一層",
+    "previewOn": "展開預覽",
+    "previewOff": "收起預覽",
+    "previewMust": "這一步有算到的節點一定顯示預覽",
+    "editLater": "編輯功能下一階段開放（目前只能檢視）",
+    "rename": "改名…",
+    "params": "改參數…",
+    "copy": "複製",
+    "disable": "停用",
+    "delete": "刪除",
+    "addNode": "新增節點…",
+    "addGroup": "新增群組",
+    "deleteGroup": "刪除群組",
+    "paste": "貼上",
+    "bypass": "略過（bypass）",
+    "moveUp": "上移優先序",
+    "moveDown": "下移優先序",
+    "disableEvent": "停用事件",
+    "deleteEvent": "刪除事件",
+    "addEvent": "新增事件",
+    "aria": "畫布選單"
   }
 }

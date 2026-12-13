@@ -5,6 +5,7 @@ import Menu from 'primevue/menu'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleEscape } from '../domain/escStack'
 import { i18n } from '../i18n'
+import { useCanvas } from '../stores/canvas'
 import { useLayout } from '../stores/layout'
 import InspectorPane from './InspectorPane.vue'
 
@@ -18,11 +19,11 @@ function areaEl() {
 
 const mounted: { unmount(): void }[] = []
 
-function make(layout: Record<string, unknown> = {}) {
+function make(layout: Record<string, unknown> = {}, state: Record<string, unknown> = {}) {
   const w = mount(InspectorPane, {
     attachTo: document.body,
     props: { area: areaEl() },
-    global: { plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { layout: { width: 1200, ...layout } } }), i18n, PrimeVue] },
+    global: { plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { layout: { width: 1200, ...layout }, ...state } }), i18n, PrimeVue] },
   })
   mounted.push(w)
   return { w, l: useLayout() }
@@ -56,6 +57,24 @@ describe('InspectorPane', () => {
     expect(w.find('button.ih-close').attributes('aria-label')).toBe('Close · Esc')
     expect(w.find('button.ih-max').attributes('aria-label')).toBe('Maximise (or double-click the header)')
     expect(w.find('button.ih-more').attributes('aria-haspopup')).toBe('true')
+  })
+
+  it('a selected state shows Enter in the header; it opens the state', async () => {
+    const sel = { selection: { items: [{ kind: 'state', id: 'menu' }], primaryKey: 'state:menu' } }
+    const { w } = make({}, sel)
+    const b = w.find('button.ih-enter')
+    expect(b.exists()).toBe(true)
+    expect(b.text()).toBe('Enter')
+    await b.trigger('click')
+    expect(useCanvas().enterState).toHaveBeenCalledWith('menu')
+    reset()
+    // nothing to enter: no selection, a level-2 node, or already inside a state
+    expect(make().w.find('button.ih-enter').exists()).toBe(false)
+    reset()
+    const node = { selection: { items: [{ kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }], primaryKey: null } }
+    expect(make({}, node).w.find('button.ih-enter').exists()).toBe(false)
+    reset()
+    expect(make({}, { ...sel, canvas: { level: { kind: 'state', id: 'menu' } } }).w.find('button.ih-enter').exists()).toBe(false)
   })
 
   it('× closes the inspector', async () => {

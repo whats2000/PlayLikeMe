@@ -1,0 +1,331 @@
+// Level 2: inside one state, the wiring of its events. One group per event, stacked top to bottom
+// in the order the engine checks them (global events first, then the state's own); inside a
+// group, left to right: Frame, the conditions, Decide, the actions, Expect. The level stands on
+// one step's decision record (`rules`): each group's title names the event's verdict there.
+import type { Check, UiCondition, UiEvent, UiExpect, UiNode, UiRule, UiState } from '../api/contract'
+import { formatDuration } from '../domain/timelineBands'
+import { verdictOf, verdictWords, type Verdict } from '../domain/verdict'
+import { env } from './env'
+import { autoFold } from './groupFold'
+import { fitGroup } from './level1'
+import { FONT, LGraph, LiteGraph } from './lg'
+import { GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
+import { EventGroup, NODE_W, PNode, type Cat, type List, type Region } from './nodes/level2Nodes'
+
+export { EventGroup, PNode }
+
+const TH = () => LiteGraph.NODE_TITLE_HEIGHT
+const COL_GAP = 40
+const ROW_GAP = 14
+const GROUP_GAP = 30
+
+export interface Link2 {
+  a: PNode
+  b: PNode
+}
+
+export class Level2Graph extends LGraph {
+  sid = ''
+  groups2: EventGroup[] = []
+  links2: Link2[] = []
+  viewport: [number, number] = [640, 360]
+}
+
+export const nodesOf = (g: LGraph) => g._nodes.filter((n): n is PNode => n instanceof PNode)
+
+let mctx: CanvasRenderingContext2D | null | undefined
+function textW(s: string): number {
+  if (mctx === undefined) {
+    try {
+      mctx = typeof document !== 'undefined' && !/jsdom/i.test(navigator.userAgent) ? document.createElement('canvas').getContext('2d') : null
+    } catch {
+      mctx = null
+    }
+  }
+  if (!mctx) return s.length * 7.5
+  mctx.font = `13px ${FONT}`
+  return mctx.measureText(s).width
+}
+
+/** `core.match` reads as `match`; a template is named after it */
+function nodeTitle(n: UiNode): string {
+  const short = n.node.replace(/^[\w-]+\./, '')
+  return n.template ? `${short} · ${n.template}` : short
+}
+
+function regionOf(p: Record<string, unknown>): Region | null {
+  const r = p.region as Record<string, unknown> | undefined
+  if (!r || typeof r !== 'object') return null
+  const v = [r.x, r.y, r.w, r.h]
+  return v.every((x) => typeof x === 'number') ? (v as Region) : null
+}
+
+/** a condition that looks at the frame (it has a region or a template) is a detector */
+const isDetector = (c: UiNode) => !!c.template || !!regionOf(c.params)
+
+/** Build level 2 of `state`. `globals` are checked before the state's own events, in every
+ * state. `unknown` (the unknown-screen events) act only where no state is recognised, so they
+ * have no place inside a state and are not drawn here. `rules` is the decision record of the
+ * step the level stands on (null: the state was not reached); `frame` that step's frame. */
+export function build(state: UiState, globals: UiEvent[], unknown: UiEvent[], rules: UiRule[] | null, frame: string | null, viewport: [number, number] = [640, 360]): Level2Graph {
+  void unknown
+  const g = new Level2Graph()
+  g.sid = state.id
+  g.viewport = viewport
+  const evs = [...globals.map((e) => [e, true] as const), ...state.events.map((e) => [e, false] as const)]
+  evs.forEach(([e, any], i) => {
+    const gr = new EventGroup('', `l2:${state.id}:${e.id}`)
+    gr.eid = e.id
+    gr.prio = i + 1
+    gr.anyTime = any
+    gr.def = e
+    const mk = (cat: Cat, title: string, list: List, index: number, spec: UiNode | UiExpect | null) => {
+      const n = new PNode(title)
+      n.cat = cat
+      n.ev = e.id
+      n.list = list
+      n.index = index
+      n.spec = spec
+      n.fg = gr
+      n.viewport = viewport
+      n.w0 = Math.min(280, Math.max(cat === 'decide' || cat === 'expect' ? 140 : NODE_W - 20, Math.ceil(textW(title)) + 40))
+      n.size = n.sizeAt(0)
+      g.add(n)
+      gr.members.push(n)
+      return n
+    }
+    const dets = e.conditions.map(isDetector)
+    const F = dets.some(Boolean) ? mk('frame', env.t('l2.frame'), 'frame', 0, null) : null
+    const conds = e.conditions.map((c, ci) => mk(dets[ci] ? 'det' : 'cond', nodeTitle(c), 'conditions', ci, c))
+    const D = mk('decide', env.t('l2.decide'), 'decide', 0, null)
+    const acts = e.actions.map((a, ai) => mk('act', `${ai + 1} · ${nodeTitle(a)}`, 'actions', ai, a))
+    const X = e.expect ? mk('expect', env.t('l2.expect'), 'expect', 0, e.expect) : null
+    conds.forEach((n, ci) => {
+      if (F && dets[ci]) g.links2.push({ a: F, b: n })
+      g.links2.push({ a: n, b: D })
+    })
+    for (const n of acts) g.links2.push({ a: D, b: n })
+    if (X) g.links2.push({ a: acts.at(-1) ?? D, b: X })
+    g.add(gr)
+    g.groups2.push(gr)
+  })
+  update(g, rules, frame)
+  return g
+}
+
+export interface UpdateOptions {
+  /** the rules are being fetched: say so rather than "not reached" */
+  pending?: boolean
+  /** the frame is a recorded one (an earlier run), not this run's */
+  recorded?: boolean
+  /** the seq of the step the level stands on */
+  seq?: number | null
+  /** the seq of the last step before this one where a node was evaluated, for its one line */
+  lastSeen?: (event: string, list: List, index: number) => number | null
+}
+
+const short = (n: string) => n.replace(/^[\w-]+\./, '')
+function params(p: Record<string, unknown>): string {
+  return Object.entries(p)
+    .filter(([k]) => k !== 'region')
+    .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+    .join(' ')
+}
+
+function condLine(c: UiCondition | undefined, rule: UiRule | undefined, v: Verdict | null, i: number): string {
+  const t = env.t
+  if (!rule) return t(v ? `verdict.${v.kind}` : 'verdict.none')
+  if (!c) return t('check.not_reached')
+  const what =
+    c.score !== null && c.bar !== null
+      ? `${c.score.toFixed(3)} / ${c.bar} · ${t(`check.${c.check}`)}`
+      : `${t(`check.${c.check}`)}${c.value !== null && !/^(True|False|None)$/.test(c.value) ? ` · ${c.value}` : ''}`
+  if (v?.kind === 'blocked' && v.at === i) {
+    const [k, a] = verdictWords(v)
+    return `${t(k, a)} · ${what}`
+  }
+  return what
+}
+
+/** Stand the level on a step: each group's verdict, each node's line, check and preview. */
+export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | null, o: UpdateOptions = {}): void {
+  const t = env.t
+  const byId = new Map((rules ?? []).map((r) => [r.event_id, r]))
+  for (const gr of g.groups2) {
+    const rule = byId.get(gr.eid)
+    const v: Verdict | null = rules ? verdictOf(rule, gr.def ?? ({ enabled: true } as UiEvent)) : o.pending ? null : { kind: 'not_reached' }
+    gr.verdict = v
+    gr.firedNow = v?.kind === 'fired'
+    gr.lit = gr.firedNow
+    const [k, a] = o.pending && !rules ? ['l2.pending', {}] : verdictWords(v)
+    gr.title = `${gr.prio} ${gr.eid}${gr.anyTime ? ` · ${t('canvas.laneGlobal')}` : ''} · ${t(k as string, a as Record<string, unknown>)}`
+    const fired = gr.firedNow
+    const regions = (rule?.conditions ?? []).filter((c) => c.region).map((c) => ({ region: c.region as Region, check: c.check }))
+    const seen = (n: PNode) => {
+      const s = !n.evaluated && o.lastSeen ? o.lastSeen(gr.eid, n.list, n.index) : null
+      return s !== null && s !== undefined ? ` · #${s}` : ''
+    }
+    for (const m of gr.members) {
+      const n = m as PNode
+      n.lit = fired
+      n.frame = frame
+      n.recorded = !!o.recorded
+      n.boxes = []
+      n.crop = null
+      n.aim = null
+      n.score = null
+      n.bar = null
+      n.evaluated = false
+      if (n.cat === 'frame') {
+        // the frame counts as looked at only for an event the engine got to
+        const looked = !!frame && !!rule && v?.kind !== 'not_reached'
+        n.check = looked ? 'true' : 'none'
+        n.boxes = regions
+        n.line = !frame ? t('canvas.noFrame') : o.recorded ? t('l2.recordedFrame') : o.seq !== null && o.seq !== undefined ? `#${o.seq}` : t('l2.frame')
+        n.evaluated = looked
+      } else if (n.cat === 'det' || n.cat === 'cond') {
+        const c = rule?.conditions.find((x) => x.index === n.index)
+        n.check = c ? c.check : rules ? 'not_reached' : 'none'
+        n.score = c?.score ?? null
+        n.bar = c?.bar ?? null
+        n.crop = c?.region ?? regionOf((n.spec as UiNode).params)
+        n.evaluated = n.cat === 'det' && !!c && c.check !== 'not_reached' && !!frame
+        n.line = condLine(c, rule, v, n.index)
+        n.line += seen(n)
+      } else if (n.cat === 'decide') {
+        n.check = !rule ? 'none' : fired ? 'true' : v?.kind === 'blocked' ? 'false' : v?.kind === 'error' ? 'error' : 'not_reached'
+        const [vk, va] = verdictWords(v)
+        n.line = o.pending && !rules ? t('l2.pending') : t(vk, va)
+      } else if (n.cat === 'act') {
+        const a = n.spec as UiNode
+        n.check = fired ? 'true' : 'none'
+        n.line = `${short(a.node)} ${params(a.params)}`.trim()
+        const at = a.params.at
+        const src = typeof at === 'string' && at.startsWith('result.') ? rule?.conditions.find((c) => c.as === at.slice(7) && c.region) : undefined
+        if (src?.region) {
+          const off = (a.params.offset ?? { x: 0, y: 0 }) as { x?: number; y?: number }
+          n.crop = src.region
+          n.aim = [src.region[0] + src.region[2] / 2 + (off.x ?? 0), src.region[1] + src.region[3] / 2 + (off.y ?? 0)]
+        }
+        n.evaluated = fired && !!n.aim && !!frame
+        if (!fired) n.line += seen(n)
+      } else {
+        const x = n.spec as UiExpect
+        n.check = fired ? 'true' : 'none'
+        n.line = `→ ${x.state} · ${formatDuration(x.timeout_ms)}`
+      }
+    }
+  }
+  relayout(g)
+}
+
+/** Lay level 2 out from the nodes' current sizes and the groups' fold. */
+export function relayout(g: Level2Graph): void {
+  let y = 0
+  for (const gr of g.groups2) {
+    gr.minW = Math.ceil(26 * env.k + textW(gr.title) * 1.08 * env.k + 12)
+    const cols: PNode[][] = []
+    const order: List[] = ['frame', 'conditions', 'decide', 'actions', 'expect']
+    for (const l of order) {
+      const c = gr.members.filter((n) => (n as PNode).list === l) as PNode[]
+      if (c.length) cols.push(c)
+    }
+    const top = y + groupTitleH() + 6
+    let x = GROUP_PAD
+    for (const col of cols) {
+      let cy = top
+      let w = 0
+      for (const n of col) {
+        n.size = n.sizeAt(n.m)
+        n.pos = [x, cy + TH()]
+        cy += n.size[1] + TH() + ROW_GAP
+        w = Math.max(w, n.size[0])
+      }
+      x += w + COL_GAP
+    }
+    fitGroup(gr)
+    y = gr.pos[1] + gr.size[1] + GROUP_GAP
+  }
+}
+
+/** The fold of a group at this step: a global event's group opens when it fired and folds when it
+ * did not (the author's own choice wins until it fires again); a state's event follows the author. */
+export function foldRule(gr: EventGroup, user: boolean | null, stepChanged: boolean): { fold: boolean; user: boolean | null } {
+  if (!gr.anyTime) return { fold: user ?? false, user }
+  return autoFold({ user, firedNow: gr.firedNow, stepChanged })
+}
+export const wantFold = (gr: EventGroup, user: boolean | null, stepChanged: boolean) => foldRule(gr, user, stepChanged).fold
+
+/** The group that decided at this step: the one that fired, else the first blocked, else the first. */
+export function focusGroup(g: Level2Graph): EventGroup | null {
+  return (
+    g.groups2.find((gr) => gr.verdict?.kind === 'fired') ?? g.groups2.find((gr) => gr.verdict?.kind === 'blocked') ?? g.groups2[0] ?? null
+  )
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+
+/** Where a wire starts and ends (graph space) and how strongly it is drawn. A wire leaves a node's
+ * title bar on the right and enters the next on the left; the end at a node inside a folding group
+ * slides onto the group's title bar, and a wire whose both ends are inside it fades with it. */
+export function linkEnds(l: Link2): { p: [number, number]; q: [number, number]; alpha: number } {
+  const th = TH()
+  const end = (n: PNode, right: boolean): [number, number] => {
+    const pt: [number, number] = [n.pos[0] + (right ? n.size[0] : 0), n.pos[1] - th / 2]
+    const gr = n.fg
+    if (!gr || gr.k <= 0) return pt
+    const bar: [number, number] = [Math.min(gr.pos[0] + gr.size[0], Math.max(gr.pos[0], pt[0])), gr.pos[1] + gr.titleH() / 2]
+    return [lerp(pt[0], bar[0], gr.k), lerp(pt[1], bar[1], gr.k)]
+  }
+  const same = !!l.a.fg && l.a.fg === l.b.fg
+  const k = Math.max(l.a.fg?.k ?? 0, l.b.fg?.k ?? 0)
+  return { p: end(l.a, true), q: end(l.b, false), alpha: same ? 1 - k : 1 }
+}
+
+/** Everything drawn, in graph space. */
+export function contentBox(g: Level2Graph): [number, number, number, number] {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const gr of g.groups2) {
+    x0 = Math.min(x0, gr.pos[0])
+    y0 = Math.min(y0, gr.pos[1])
+    x1 = Math.max(x1, gr.pos[0] + gr.size[0])
+    y1 = Math.max(y1, gr.pos[1] + gr.size[1])
+  }
+  return x0 > x1 ? [0, 0, 100, 100] : [x0, y0, x1 - x0, y1 - y0]
+}
+
+/** The tab order: each group, then its nodes. */
+export function tabOrder(g: Level2Graph): (EventGroup | PNode)[] {
+  const out: (EventGroup | PNode)[] = []
+  for (const gr of g.groups2) {
+    out.push(gr)
+    if (gr.k < 1) out.push(...(gr.members as PNode[]))
+  }
+  return out
+}
+
+/** The seq of the last step at or before `k` (among those with a record) where `event`'s node
+ * `list[index]` was evaluated; scans back at most `limit` steps. */
+export function lastEvaluated(
+  steps: readonly { seq: number; rules: UiRule[] | null; fired: string[] }[],
+  k: number,
+  event: string,
+  list: List,
+  index: number,
+  limit = 5000,
+): number | null {
+  for (let j = k; j >= 0 && j > k - limit; j--) {
+    const r = steps[j].rules?.find((x) => x.event_id === event)
+    if (!r) continue
+    if (list === 'conditions') {
+      const c = r.conditions.find((x) => x.index === index)
+      if (c && (c.check as Check) !== 'not_reached') return steps[j].seq
+    } else if (list === 'actions') {
+      if (r.outcome === 'fired') return steps[j].seq
+    }
+  }
+  return null
+}

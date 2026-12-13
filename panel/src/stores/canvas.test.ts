@@ -94,6 +94,37 @@ describe('canvas store', () => {
     expect(d.foldOf('toy', 'g:any')).toBeNull()
   })
 
+  it('enterState opens a state from level 1 and leave goes back up', () => {
+    const c = useCanvas()
+    c.enterState('menu')
+    expect(c.level).toEqual({ kind: 'state', id: 'menu' })
+    // one level down at most: entering another state from inside is refused
+    c.enterState('list')
+    expect(c.level).toEqual({ kind: 'state', id: 'menu' })
+    c.leave()
+    expect(c.level).toEqual({ kind: 'states' })
+    c.leave()
+    expect(c.level).toEqual({ kind: 'states' })
+  })
+
+  it('each level keeps its own view', () => {
+    const c = useCanvas()
+    c.saveView({ kind: 'states' }, { offset: [1, 2], scale: 0.5 })
+    c.saveView({ kind: 'state', id: 'menu' }, { offset: [3, 4], scale: 1.5 })
+    expect(c.viewOf({ kind: 'states' })).toEqual({ offset: [1, 2], scale: 0.5 })
+    expect(c.viewOf({ kind: 'state', id: 'menu' })).toEqual({ offset: [3, 4], scale: 1.5 })
+    expect(c.viewOf({ kind: 'state', id: 'list' })).toBeNull()
+  })
+
+  it('level-2 folds survive the level-1 prune of groups it no longer has', () => {
+    const c = useCanvas()
+    c.setFold('toy', 'l2:menu:start', true)
+    c.setFold('toy', 'g:gone', true)
+    c.keepFolds('toy', ['g:any'])
+    expect(c.foldOf('toy', 'l2:menu:start')).toBe(true)
+    expect(c.foldOf('toy', 'g:gone')).toBeNull()
+  })
+
   it('keeps a view per level and remembers the minimap switch', () => {
     const c = useCanvas()
     c.views.states = { offset: [1, 2], scale: 0.5 }

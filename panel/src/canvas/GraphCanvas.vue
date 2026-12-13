@@ -1,18 +1,22 @@
 <script setup lang="ts">
-// The canvas host: one LGraphCanvas showing level 1. litegraph does the pointer work (wheel zoom
-// at the pointer, pan on empty space or Space+drag, node drag, Ctrl/Shift+click, Ctrl+drag box
-// select, Ctrl+A, corner resize); this host maps its selection and moves into the stores, snaps
-// near grid lines, folds groups, draws the wires and animates the view.
-import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+// The canvas host: one LGraphCanvas showing level 1 (the state graph) or, inside a state, level 2
+// (its event wiring). On level 1 litegraph does the pointer work (wheel zoom at the pointer, pan
+// on empty space or Space+drag, node drag, Ctrl/Shift+click, Ctrl+drag box select, Ctrl+A, corner
+// resize); on level 2 litegraph only zooms and draws: a drag anywhere pans, a click selects and
+// opens a preview. This host maps the selection into the stores, snaps near grid lines, folds
+// groups, draws the wires, animates the view and moves between the levels.
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
 import type { UiRun, UiScenario } from '../api/contract'
-import Breadcrumb from '../components/Breadcrumb.vue'
+import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
+import CanvasMenu from '../components/CanvasMenu.vue'
+import { frameStateAt } from '../domain/frameRanges'
 import { formatDuration } from '../domain/timelineBands'
-import { easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, zoomAbout, type View } from '../domain/viewport'
+import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
-import { useCanvas } from '../stores/canvas'
+import { levelKey, useCanvas, type Level } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
 import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
@@ -21,11 +25,14 @@ import { env, imageCache, readPalette } from './env'
 import { autoFold, createGroupFold, FOLD_MS } from './groupFold'
 import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
+import * as L2 from './level2'
 import { LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
+import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
 import { motionMs, scaled } from './motion'
 import { rr } from './nodes/draw'
 import { LaneNode } from './nodes/LaneNode'
+import { EventGroup, PNode } from './nodes/level2Nodes'
 import { STATE_MIN, StateNode } from './nodes/StateNode'
 
 const { t } = useI18n()
@@ -41,21 +48,43 @@ const miniEl = ref<HTMLCanvasElement | null>(null)
 const controls = ref<InstanceType<typeof CanvasControls> | null>(null)
 const zoom = ref(1)
 const tip = reactive({ text: '', x: 0, y: 0, on: false })
-const toast = reactive({ on: false, text: '' })
+const toast = reactive({ on: false, text: '', undo: false })
 let undo: (() => void) | null = null
+/** the zoom the readout names while the level changes: the level being reached */
+const readout = ref<number | null>(null)
+/** level 2: the step it stands on when not the current one, and its groups for ☰ */
+const crumb = reactive({ stepRef: null as string | null, groups: [] as JumpGroup[] })
+/** level 2 on a step that is not in this state: where the run is, and the next time it comes here */
+const off = reactive({ on: false, text: '', jump: -1, label: '' })
+const menuEl = ref<InstanceType<typeof CanvasMenu> | null>(null)
+const menuEntries = ref<MenuEntry[]>([])
+const shotEl = ref<HTMLCanvasElement | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 let lgc: LGraphCanvas | null = null
 let g: L1.Level1Graph | null = null
+/** level 2 of the state shown, when one is */
+let g2: L2.Level2Graph | null = null
+/** the level on screen (the store's `level` is where the author asked to be) */
+let at: Level = { kind: 'states' }
+const atL2 = () => at.kind === 'state' && !!g2
+/** a level change is playing: input waits for it */
+let busy = false
+let pending: (() => void)[] = []
+let wheelQ: { n: number; x: number; y: number } | null = null
+/** when the canvas last came back up to level 1 (a Backspace pressed again right away is quiet) */
+let leftAt = -1e9
+/** the step level 2 stands on */
+let l2k = -1
 // the recorded frames of the scenario shown; a scenario switch starts from none
 const frames = createFramesLoader((id) => api.stateFrames(id), () => step())
 let structKey = ''
 let size = { w: 0, h: 0 }
 let shown = false
-let tween: { from: View; to: View; t0: number; dur: number } | null = null
+let tween: { from: View; to: View; t0: number; dur: number; done?: () => void } | null = null
 let raf = 0
 let guides: { x?: number; y?: number }[] = []
-let focusNode: LGraphNode | null = null
+let focusNode: LGraphNode | FoldGroup | null = null
 let space = false
 let lastIndex = -1
 let posSig = ''
@@ -65,6 +94,25 @@ let sliding = false
 const TH = () => LiteGraph.NODE_TITLE_HEIGHT
 const dirty = () => lgc?.setDirty(true, true)
 const scn = () => run.doc?.scenario.id ?? ''
+/** what is shown: its box, its groups, and laying it out again */
+const curBox = (): Box => (atL2() ? L2.contentBox(g2!) : g ? L1.contentBox(g) : [0, 0, 100, 100])
+const curGroups = (): FoldGroup[] => (atL2() ? g2!.groups2 : (g?.groups1 ?? []))
+function relayoutCur(): void {
+  if (atL2()) L2.relayout(g2!)
+  else if (g) {
+    L1.relayout(g)
+    L1.routeLinks(g)
+  }
+  dirty()
+}
+/** Grow the title bars for the zoom (see L1.setTitleK) and lay the level shown out again. */
+function applyK(k: number): boolean {
+  if (!atL2()) return L1.setTitleK(g, k)
+  if (!L1.setTitleK(null, k)) return false
+  for (const gr of g2!.groups2) gr.fitTitle()
+  L2.relayout(g2!)
+  return true
+}
 
 // ---------------------------------------------------------------- view
 
@@ -90,20 +138,42 @@ function tick(): void {
     const tw = tween
     const k = Math.min(1, (now - tw.t0) / tw.dur)
     setView(lerpView(tw.from, tw.to, easeOut(k)))
-    if (k >= 1) tween = null
+    if (k >= 1) {
+      tween = null
+      tw.done?.()
+    }
   }
-  if (tween || (flash && now - flash.t0 < flashMs())) kick()
+  if (nodeAnim.size) stepNodes(now)
+  if (tween || nodeAnim.size || (flash && now - flash.t0 < flashMs())) kick()
   dirty()
+}
+/** stop the view where it is (its promise, if any, still resolves) */
+function stopTween(): void {
+  const d = tween?.done
+  tween = null
+  d?.()
 }
 function tweenTo(to: View, ms = motionMs()): void {
   hideTip()
+  stopTween()
   if (ms <= 0) {
-    tween = null
     setView(to)
     return
   }
   tween = { from: getView(), to, t0: performance.now(), dur: ms }
   kick()
+}
+/** the same, resolved when the view is there */
+function tweenP(to: View, ms: number): Promise<void> {
+  if (ms <= 0) {
+    stopTween()
+    setView(to)
+    return Promise.resolve()
+  }
+  return new Promise((done) => {
+    tweenTo(to, ms)
+    tween!.done = done
+  })
 }
 /** where the view is going: the end of a running animation, else where it is */
 const target = (): View => (tween ? tween.to : getView())
@@ -112,7 +182,7 @@ const target = (): View => (tween ? tween.to : getView())
  * the box is measured again at the titles' size for that view until the two agree. */
 function fitTarget(boxOf: () => readonly number[], margin = 44): View {
   let to = fitView(boxOf() as [number, number, number, number], size.w, size.h, margin)
-  for (let i = 0; i < 4 && L1.setTitleK(g, titleScale(to.s)); i++)
+  for (let i = 0; i < 4 && applyK(titleScale(to.s)); i++)
     to = fitView(boxOf() as [number, number, number, number], size.w, size.h, margin)
   return to
 }
@@ -121,26 +191,27 @@ function fitBox(boxOf: () => readonly number[], animate: boolean, margin = 44): 
   const to = fitTarget(boxOf, margin)
   if (animate) tweenTo(to)
   else {
-    tween = null
+    stopTween()
     setView(to)
   }
 }
 function fitAll(animate: boolean): void {
-  if (!g) return
-  const graph = g
-  fitBox(() => L1.contentBox(graph), animate)
+  if (!g && !g2) return
+  fitBox(curBox, animate)
 }
+const itemRect = (x: LGraphNode | FoldGroup): readonly number[] =>
+  x instanceof FoldGroup ? [x.pos[0], x.pos[1], x.size[0], x.size[1]] : L1.nodeRect(x)
 /** `.`: just the selection when there is one, else everything */
 function fitSelOrAll(): void {
-  const ns = selectedNodes()
-  if (!ns.length || !g) return fitAll(true)
+  const ns = selItems()
+  if (!ns.length) return fitAll(true)
   fitBox(() => {
     let x0 = Infinity
     let y0 = Infinity
     let x1 = -Infinity
     let y1 = -Infinity
     for (const n of ns) {
-      const r = L1.nodeRect(n)
+      const r = itemRect(n)
       x0 = Math.min(x0, r[0])
       y0 = Math.min(y0, r[1])
       x1 = Math.max(x1, r[0] + r[2])
@@ -160,24 +231,67 @@ function zoom100(): void {
 
 // ---------------------------------------------------------------- graph
 
-const isHidden = (n: LGraphNode) => (n instanceof StateNode || n instanceof LaneNode) && n.hidden
-const refOf = (n: LGraphNode): SelRef | null =>
-  n instanceof StateNode ? { kind: 'state', id: n.sid } : n instanceof LaneNode ? { kind: 'event', state: '', id: n.eid } : null
+const isHidden = (n: LGraphNode) => (n instanceof StateNode || n instanceof LaneNode || n instanceof PNode) && n.hidden
+const refOf = (n: LGraphNode | FoldGroup): SelRef | null => {
+  if (n instanceof StateNode) return { kind: 'state', id: n.sid }
+  if (n instanceof LaneNode) return { kind: 'event', state: '', id: n.eid }
+  if (n instanceof PNode && g2) return { kind: 'node', state: g2.sid, event: n.ev, list: n.list, index: n.index }
+  if (n instanceof EventGroup && g2) return { kind: 'event', state: n.anyTime ? '' : g2.sid, id: n.eid }
+  return null
+}
 function selectedNodes(): LGraphNode[] {
   if (!lgc) return []
   return [...lgc.selectedItems].filter((x): x is LGraphNode => x instanceof LGraphNode && !isHidden(x))
+}
+/** the selection: nodes, and on level 2 event groups */
+function selItems(): (LGraphNode | FoldGroup)[] {
+  if (!lgc) return []
+  return [...lgc.selectedItems].filter(
+    (x): x is LGraphNode | FoldGroup => (x instanceof LGraphNode && !isHidden(x)) || (x instanceof EventGroup && atL2()),
+  )
 }
 
 const fold = createGroupFold({
   save: (key, v) => store.setFold(scn(), key, v),
   relayout: () => {
-    if (!g || sliding) return
-    L1.relayout(g)
-    L1.routeLinks(g)
-    dirty()
+    if (sliding) return
+    relayoutCur()
   },
   motionMs: () => scaled(FOLD_MS),
 })
+
+// ---------------------------------------------------------------- level 2: previews open and close
+
+const nodeAnim = new Map<PNode, { from: number; to: number; t0: number }>()
+/** Move each level-2 node towards its preview state (open when evaluated or opened by hand). */
+function animateNodes(animate: boolean): void {
+  if (!g2) return
+  const ms = animate ? scaled(FOLD_MS) : 0
+  const now = performance.now()
+  for (const n of L2.nodesOf(g2)) {
+    const to = n.target()
+    if (ms <= 0) {
+      n.m = to
+      nodeAnim.delete(n)
+      continue
+    }
+    const a = nodeAnim.get(n)
+    if ((a && a.to === to) || (!a && n.m === to)) continue
+    nodeAnim.set(n, { from: n.m, to, t0: now })
+  }
+  if (ms <= 0) L2.relayout(g2)
+  else kick()
+  dirty()
+}
+function stepNodes(now: number): void {
+  const ms = scaled(FOLD_MS)
+  for (const [n, a] of nodeAnim) {
+    const k = ms > 0 ? Math.min(1, (now - a.t0) / ms) : 1
+    n.m = a.from + (a.to - a.from) * easeOut(k)
+    if (k >= 1) nodeAnim.delete(n)
+  }
+  if (g2) L2.relayout(g2)
+}
 
 function keyOf(s: UiScenario): string {
   return JSON.stringify([s.id, s.states.map((x) => x.id), s.edges, s.global_events.map((e) => e.id), s.on_unknown.map((e) => e.id)])
@@ -187,12 +301,14 @@ function paint(): void {
   env.pal = readPalette()
   if (!lgc) return
   lgc.clear_background_color = env.pal.bg
-  if (g) for (const n of g._nodes) (n as StateNode | LaneNode).paint?.()
+  for (const gr of [g, g2]) if (gr) for (const n of gr._nodes) (n as StateNode | LaneNode | PNode).paint?.()
   dirty()
 }
 
 function rebuild(d: UiRun): void {
   if (!lgc) return
+  // a new scenario (or a changed one) starts on its state graph
+  dropLevel2()
   const id = d.scenario.id
   frames.want(id)
   g = L1.build(d, frames.get(id), { positions: store.positions(d.scenario), fold: (k) => store.foldOf(id, k) })
@@ -229,6 +345,7 @@ function applyFolds(stepChanged: boolean, animate: boolean): void {
 
 /** Show the run at its current step. */
 function step(): void {
+  if (atL2()) return step2()
   const d = run.doc
   if (!g || !d) return
   const i = run.index
@@ -247,6 +364,336 @@ function step(): void {
   }
   lastIndex = i
   dirty()
+}
+
+// ---------------------------------------------------------------- level 2 at the current step
+
+/** Stand level 2 on the step: the last step of the run so far that was in this state. */
+function step2(): void {
+  const d = run.doc
+  const gg = g2
+  if (!d || !gg) return
+  const steps = d.run?.steps ?? []
+  const i = Math.min(run.index, steps.length - 1)
+  const stepChanged = lastIndex >= 0 && lastIndex !== i
+  const sid = gg.sid
+  let k = -1
+  for (let j = i; j >= 0; j--)
+    if (steps[j].state === sid) {
+      k = j
+      break
+    }
+  // this run's latest kept frame of the state up to there, else its recorded frame
+  const ranges = d.run?.frame_ranges ?? []
+  let frame: string | null = null
+  let recorded = false
+  for (let j = k; j >= 0; j--)
+    if (steps[j].state === sid && steps[j].frame && frameStateAt(ranges, j) === 'kept') {
+      frame = steps[j].frame
+      break
+    }
+  if (!frame) {
+    const sf = frames.get(d.scenario.id)[sid]
+    if (sf) {
+      frame = sf.frame
+      recorded = true
+    }
+  }
+  const seq = k >= 0 ? steps[k].seq : null
+  const opts: L2.UpdateOptions = {
+    recorded,
+    seq,
+    lastSeen: (ev, list, idx) => (k > 0 ? L2.lastEvaluated(steps, k - 1, ev, list, idx) : null),
+  }
+  l2k = k
+  if (stepChanged) for (const n of L2.nodesOf(gg)) n.manual = false
+  if (k < 0) L2.update(gg, null, frame, opts)
+  else if (steps[k].rules) L2.update(gg, steps[k].rules, frame, opts)
+  else {
+    // an uneventful step: its record comes on demand
+    L2.update(gg, null, frame, { ...opts, pending: true })
+    void run.rulesAt(k).then((r) => {
+      if (g2 !== gg || l2k !== k) return
+      L2.update(gg, r, frame, opts)
+      afterL2(false, true)
+    })
+  }
+  lastIndex = i
+  afterL2(stepChanged, !busy)
+}
+
+/** After level 2 stood on a step: folds, previews, the breadcrumb, and (on a new step) the view
+ * goes to the group that decided. */
+function afterL2(stepChanged: boolean, animate: boolean): void {
+  const gg = g2
+  const d = run.doc
+  if (!gg || !d) return
+  const id = scn()
+  for (const gr of gg.groups2) {
+    const user = store.foldOf(id, gr.key)
+    const r = L2.foldRule(gr, user, stepChanged)
+    if (r.user !== user) store.setFold(id, gr.key, r.user)
+    if (r.fold !== gr.fold) fold.set(gr, r.fold, animate)
+  }
+  animateNodes(animate)
+  const steps = d.run?.steps ?? []
+  const i = Math.min(run.index, steps.length - 1)
+  const focus = L2.focusGroup(gg)
+  crumb.groups = gg.groups2.map((gr) => ({ key: gr.key, title: gr.title, on: gr === focus }))
+  crumb.stepRef = l2k < 0 ? t('canvas.stepNever') : l2k !== i ? `#${steps[l2k].seq}` : null
+  const here = steps[i]
+  if (here && here.state !== gg.sid) {
+    let nx = -1
+    for (let j = i + 1; j < steps.length; j++)
+      if (steps[j].state === gg.sid) {
+        nx = j
+        break
+      }
+    off.text = t('canvas.offHere', { n: here.seq, s: here.state ?? t('canvas.unknownScreen') })
+    off.jump = nx
+    off.label = nx >= 0 ? t('canvas.offJump', { m: steps[nx].seq }) : ''
+    off.on = true
+  } else off.on = false
+  // a new step brings the group that decided into view (none decided: the view stays)
+  const decided = focus && (focus.verdict?.kind === 'fired' || focus.verdict?.kind === 'blocked')
+  if (stepChanged && animate && decided && size.w >= 60) tweenTo(groupTarget(focus))
+  dirty()
+}
+
+const boxOf = (gr: FoldGroup): Box => [gr.pos[0], gr.pos[1], gr.size[0], gr.size[1]]
+/** The view that shows a group: its whole width when it fits (else from its left edge), at 80 to
+ * 100 %, its title below the breadcrumb. */
+function groupView(b: Box): View {
+  const M = 36
+  const top = 56
+  const s = clampScale(Math.min(1, Math.max(0.8, Math.min((size.w - 2 * M) / b[2], (size.h - top - M) / b[3]))))
+  const tx = b[2] * s <= size.w - 2 * M ? size.w / 2 - (b[0] + b[2] / 2) * s : M - b[0] * s
+  const ty = b[3] * s <= size.h - top - M ? top + (size.h - top - M - b[3] * s) / 2 - b[1] * s : top - b[1] * s
+  return { s, tx, ty }
+}
+function groupTarget(gr: FoldGroup): View {
+  let v = groupView(boxOf(gr))
+  for (let i = 0; i < 4 && applyK(titleScale(v.s)); i++) v = groupView(boxOf(gr))
+  return v
+}
+
+// ---------------------------------------------------------------- entering and leaving a state
+
+const ZOOM_MS = 150
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+const onScreen = (r: readonly number[], v: View): Rect => ({ x: r[0] * v.s + v.tx, y: r[1] * v.s + v.ty, w: r[2] * v.s, h: r[3] * v.s })
+/** the view that makes screen rect `r` (seen at `v`) fill the pane, with a margin */
+function zoomOn(r: Rect, v: View): View {
+  const M = 24
+  const s = v.s * Math.min((size.w - 2 * M) / Math.max(1, r.w), (size.h - 2 * M) / Math.max(1, r.h))
+  const gx = (r.x + r.w / 2 - v.tx) / v.s
+  const gy = (r.y + r.h / 2 - v.ty) / v.s
+  return { s, tx: size.w / 2 - gx * s, ty: size.h / 2 - gy * s }
+}
+/** the view that puts graph box `b` inside screen rect `r` */
+function mapInto(b: Box, r: Rect): View {
+  const s = Math.max(0.02, Math.min(r.w / Math.max(1, b[2]), r.h / Math.max(1, b[3])))
+  return { s, tx: r.x + r.w / 2 - (b[0] + b[2] / 2) * s, ty: r.y + r.h / 2 - (b[1] + b[3] / 2) * s }
+}
+const toSaved = (v: View) => ({ offset: [v.tx / v.s, v.ty / v.s] as [number, number], scale: v.s })
+const fromSaved = (v: { offset: [number, number]; scale: number }): View => ({ s: v.scale, tx: v.offset[0] * v.scale, ty: v.offset[1] * v.scale })
+
+/** The picture on screen now, laid over the canvas (it fades out over the level coming in). */
+function shoot(): HTMLCanvasElement | null {
+  const c = cv.value
+  const o = shotEl.value
+  if (!c || !o || !lgc) return null
+  lgc.draw(true, true)
+  o.width = c.width
+  o.height = c.height
+  o.getContext('2d')?.drawImage(c, 0, 0)
+  o.style.display = 'block'
+  return o
+}
+/** the level coming in fades in while the picture of the one left fades out (and shrinks, going up) */
+function crossFade(shot: HTMLCanvasElement, ms: number, shrink: boolean): Promise<void> {
+  const ease = 'ease-out'
+  cv.value?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: ease })
+  const a = shot.animate(
+    [
+      { opacity: 1, transform: 'scale(1)' },
+      { opacity: 0, transform: shrink ? 'scale(0.85)' : 'scale(1)' },
+    ],
+    { duration: ms, easing: ease, fill: 'forwards' },
+  )
+  return a.finished.then(
+    () => {
+      shot.style.display = 'none'
+      a.cancel()
+    },
+    () => {
+      shot.style.display = 'none'
+    },
+  )
+}
+
+/** Entering or leaving ends what is in progress: a drag, the menus, the tip; a maximised
+ * inspector gives the canvas back first. */
+async function calm(): Promise<void> {
+  hideTip()
+  controls.value?.close()
+  menuEl.value?.hide()
+  focusNode = null
+  press = null
+  drag = null
+  l2press = null
+  guides = []
+  if (layout.maximised) {
+    layout.maximised = false
+    await wait(motionMs() + 60)
+  }
+}
+
+/** Zoom into the state's node (150 ms), then its level 2 fades in (150 ms). */
+async function enter(sid: string): Promise<void> {
+  const d = run.doc
+  const n = g ? L1.statesOf(g).find((x) => x.sid === sid) : undefined
+  const st = d?.scenario.states.find((x) => x.id === sid)
+  if (!lgc || !g || !d || !n || !st) {
+    store.leave()
+    return
+  }
+  // the state entered is what the inspector shows (its selection on level 1 may not have been
+  // reported yet when Enter follows the click at once)
+  syncing = true
+  sel.set([{ kind: 'state', id: sid }], { kind: 'state', id: sid })
+  syncing = false
+  busy = true
+  await calm()
+  const v0 = target()
+  stopTween()
+  store.saveView({ kind: 'states' }, toSaved(v0))
+  const ms = scaled(ZOOM_MS)
+  const gg = L2.build(st, d.scenario.global_events, d.scenario.on_unknown, null, null, d.scenario.viewport)
+  // where level 2 will stand: its own last view, else the group that decided, laid out at that zoom
+  const k1 = env.k
+  const prev = g2
+  const prevAt = at
+  g2 = gg
+  at = { kind: 'state', id: sid }
+  lastIndex = -1
+  step2()
+  const saved = store.viewOf(at)
+  const to = saved ? fromSaved(saved) : groupTarget(L2.focusGroup(gg) ?? gg.groups2[0])
+  applyK(titleScale(to.s))
+  const fb = L2.focusGroup(gg)
+  const box = fb ? boxOf(fb) : L2.contentBox(gg)
+  // level 1 stays on screen while it zooms in
+  g2 = prev
+  at = prevAt
+  L1.setTitleK(null, k1)
+  readout.value = to.s
+  if (ms > 0) await tweenP(zoomOn(onScreen(L1.nodeRect(n), v0), v0), ms)
+  const shot = ms > 0 ? shoot() : null
+  g2 = gg
+  at = { kind: 'state', id: sid }
+  lgc.deselectAll()
+  lgc.setGraph(gg)
+  paint()
+  applyK(titleScale(to.s))
+  if (shot) {
+    setView(mapInto(box, { x: 24, y: 24, w: size.w - 48, h: size.h - 48 }))
+    lgc.draw(true, true)
+    void crossFade(shot, ms, false)
+    await tweenP(to, ms)
+  } else setView(to)
+  readout.value = null
+  settle()
+}
+
+/** Level 2 shrinks and fades into its node while level 1 zooms back out of it to its own view
+ * (about 300 ms); the node is selected. */
+async function leaveLevel(): Promise<void> {
+  if (!lgc || !g || !g2) {
+    dropLevel2()
+    return
+  }
+  busy = true
+  await calm()
+  const sid = g2.sid
+  const vc = target()
+  stopTween()
+  store.saveView(at, toSaved(vc))
+  const ms = scaled(ZOOM_MS)
+  const shot = ms > 0 ? shoot() : null
+  dropLevel2()
+  lgc.deselectAll()
+  lgc.setGraph(g)
+  paint()
+  const saved = store.viewOf({ kind: 'states' })
+  const graph = g
+  let v1: View
+  if (saved) {
+    v1 = fromSaved(saved)
+    L1.setTitleK(null, titleScale(v1.s))
+  } else v1 = fitTarget(() => L1.contentBox(graph))
+  for (const gr of graph.groups1) gr.fitTitle()
+  lastIndex = -1
+  step()
+  readout.value = v1.s
+  const n = L1.statesOf(graph).find((x) => x.sid === sid)
+  if (shot && n) {
+    setView(zoomOn(onScreen(L1.nodeRect(n), v1), v1))
+    lgc.draw(true, true)
+    await crossFade(shot, ms, true)
+    await tweenP(v1, ms)
+  } else setView(v1)
+  readout.value = null
+  leftAt = performance.now()
+  busy = false
+  if (n && !n.hidden) {
+    lgc.select(n)
+    picked = n
+    fromCanvas()
+  }
+  settle()
+}
+
+/** Back to level 1 at once (a new scenario, or nothing to leave). */
+function dropLevel2(): void {
+  g2 = null
+  at = { kind: 'states' }
+  nodeAnim.clear()
+  off.on = false
+  crumb.groups = []
+  crumb.stepRef = null
+  if (store.level.kind !== 'states') store.leave()
+}
+
+/** The level change is over: what was pressed meanwhile happens now. */
+function settle(): void {
+  busy = false
+  const q = pending
+  pending = []
+  for (const f of q) f()
+  if (wheelQ && lgc) {
+    const w = wheelQ
+    wheelQ = null
+    setView(zoomAbout(getView(), getView().s * Math.pow(1.12, w.n), w.x, w.y))
+  }
+  if (levelKey(store.level) !== levelKey(at)) goTo(store.level)
+  dirty()
+}
+
+/** Go where the store says (entering only from level 1, one level at a time). */
+function goTo(l: Level): void {
+  if (busy) return
+  if (levelKey(l) === levelKey(at)) return
+  if (l.kind === 'state') {
+    if (at.kind === 'state') void leaveLevel()
+    else void enter(l.id)
+  } else void leaveLevel()
 }
 
 // ---------------------------------------------------------------- drawing
@@ -367,7 +814,9 @@ function routeLen(B: L1.Bezier): number {
 
 /** counts on the wires (above the nodes, always readable), snap guides and the Tab focus ring */
 function drawOverlay(ctx: CanvasRenderingContext2D): void {
-  if (!g || !lgc) return
+  if (!lgc) return
+  if (atL2()) return drawOverlay2(ctx)
+  if (!g) return
   const P = env.pal
   const s = getView().s
   for (const l of g.links1) {
@@ -426,8 +875,15 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
     }
     ctx.restore()
   }
-  if (focusNode && document.activeElement === cv.value && !isHidden(focusNode)) {
-    const r = L1.nodeRect(focusNode)
+  drawFocus(ctx)
+}
+
+/** the Tab focus ring (dashed; the selection is the solid one) */
+function drawFocus(ctx: CanvasRenderingContext2D): void {
+  const P = env.pal
+  const s = getView().s
+  if (focusNode && document.activeElement === cv.value && !(focusNode instanceof LGraphNode && isHidden(focusNode))) {
+    const r = itemRect(focusNode)
     ctx.save()
     ctx.strokeStyle = P.sel
     ctx.lineWidth = 1.6 / s
@@ -438,16 +894,71 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
   }
 }
 
+/** level 2: its wires (under the nodes, graph space) */
+function drawLinks2(ctx: CanvasRenderingContext2D): void {
+  if (!g2) return
+  const P = env.pal
+  for (const l of g2.links2) {
+    const e = L2.linkEnds(l)
+    if (e.alpha <= 0.01) continue
+    const lit = l.a.lit && l.b.lit
+    const dx = Math.max(24, Math.abs(e.q[0] - e.p[0]) / 2)
+    ctx.save()
+    ctx.globalAlpha = e.alpha * (lit ? 1 : 0.85)
+    ctx.strokeStyle = lit ? P.ok : P.link
+    ctx.lineWidth = lit ? 2.6 : 1.6
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(e.p[0], e.p[1])
+    ctx.bezierCurveTo(e.p[0] + dx, e.p[1], e.q[0] - dx, e.q[1], e.q[0], e.q[1])
+    ctx.stroke()
+    ctx.fillStyle = P.node
+    for (const q of [e.p, e.q]) {
+      ctx.beginPath()
+      ctx.arc(q[0], q[1], 3.2, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+}
+
+/** level 2 above the nodes: the selected groups' outline and the focus ring */
+function drawOverlay2(ctx: CanvasRenderingContext2D): void {
+  if (!lgc || !g2) return
+  const s = getView().s
+  for (const it of lgc.selectedItems) {
+    if (!(it instanceof EventGroup)) continue
+    ctx.save()
+    ctx.strokeStyle = env.pal.sel
+    ctx.lineWidth = 2 / s
+    rr(ctx, it.pos[0] - 3, it.pos[1] - 3, it.size[0] + 6, it.size[1] + 6, 10)
+    ctx.stroke()
+    ctx.restore()
+  }
+  drawFocus(ctx)
+}
+
 /** every frame: follow moves the author or litegraph made (wires follow live, the readout too) */
 function onFrame(ctx: CanvasRenderingContext2D): void {
-  if (!g || !lgc) return
+  if (!lgc) return
   const s = lgc.ds.scale
   if (s !== env.scale) {
     env.scale = s
     zoom.value = s
   }
-  // the title bars follow the zoom (not while a node is held or sliding: the layout would move it)
-  if (!drag && !sliding) L1.setTitleK(g, titleScale(s))
+  // the title bars follow the zoom (not while a node is held, sliding or the level changes: the
+  // layout would move under it)
+  if (!drag && !sliding && !busy) applyK(titleScale(s))
+  if (atL2()) {
+    ctx.save()
+    lgc.ds.toCanvasContext(ctx)
+    drawLinks2(ctx)
+    ctx.restore()
+    if (store.minimap) drawMini()
+    return
+  }
+  if (!g) return
   const sig = g._nodes.map((n) => `${n.pos[0] | 0},${n.pos[1] | 0},${n.size[0] | 0},${n.size[1] | 0}`).join(';')
   if (sig !== posSig) {
     posSig = sig
@@ -464,20 +975,26 @@ function onFrame(ctx: CanvasRenderingContext2D): void {
 
 // ---------------------------------------------------------------- selection
 
-let picked: LGraphNode | null = null
+let picked: LGraphNode | FoldGroup | null = null
 let syncing = false
 /** Never select what a folded group hides (Ctrl+A, a box, a fold after selecting), nor a group
  * among other items: a selected group carries its members, hidden ones too, when the selection
  * is dragged. */
 function dropHidden(): void {
   if (!lgc) return
+  if (atL2()) {
+    for (const it of [...lgc.selectedItems]) if (it instanceof LGraphNode && isHidden(it)) lgc.deselect(it)
+    return
+  }
   const many = lgc.selectedItems.size > 1
   for (const it of [...lgc.selectedItems])
     if ((it instanceof LGraphNode && isHidden(it)) || (it instanceof FoldGroup && many)) lgc.deselect(it)
 }
 function fromCanvas(): void {
+  // a level change clears the canvas' selection; the author's stays
+  if (busy) return
   dropHidden()
-  const ns = selectedNodes()
+  const ns = selItems()
   const refs = ns.map(refOf).filter((r): r is SelRef => !!r)
   syncing = true
   sel.set(refs, picked && ns.includes(picked) ? refOf(picked) : null)
@@ -486,14 +1003,15 @@ function fromCanvas(): void {
 watch(
   () => sel.items,
   (items) => {
-    if (syncing || !lgc || !g) return
+    const gr = atL2() ? g2 : g
+    if (syncing || busy || !lgc || !gr) return
     const want = new Set(items.map(refKey))
-    const have = new Set(selectedNodes().map((n) => refKey(refOf(n)!)))
+    const have = new Set(selItems().map((n) => refKey(refOf(n)!)))
     if (want.size === have.size && [...want].every((k) => have.has(k))) return
     lgc.deselectAll()
-    for (const n of g._nodes) {
+    for (const n of [...gr._nodes, ...curGroups()]) {
       const r = refOf(n)
-      if (r && want.has(refKey(r)) && !isHidden(n)) lgc.select(n)
+      if (r && want.has(refKey(r)) && !(n instanceof LGraphNode && isHidden(n))) lgc.select(n)
     }
     dirty()
   },
@@ -525,23 +1043,43 @@ function graphPoint(e: { clientX: number; clientY: number }): [number, number] {
 }
 
 function onDownCapture(e: PointerEvent): void {
-  if (!g || !lgc || e.target !== cv.value) return
-  hideTip()
-  focusNode = null
+  if (!lgc || e.target !== cv.value) return
   const swallow = () => {
     e.preventDefault()
     e.stopImmediatePropagation()
     cv.value?.focus({ preventScroll: true })
   }
+  // a click while the level changes waits for it to end
+  if (busy) {
+    swallow()
+    if (e.button === 0) queueClick(e)
+    return
+  }
+  if (!g && !g2) return
+  hideTip()
+  focusNode = null
   // with the ⋯ menu open a click on the canvas only closes the menu
   if (controls.value?.isOpen()) {
     swallow()
     controls.value.close()
     return
   }
+  if (atL2()) {
+    swallow()
+    return l2Down(e)
+  }
+  if (!g) return
   dropHidden()
   const [gx, gy] = graphPoint(e)
   const s = getView().s
+  // ⤵ on a state's title enters it (litegraph keeps title presses for dragging)
+  if (e.button === 0 && !space)
+    for (const n of L1.statesOf(g))
+      if (n.enterHit(gx, gy)) {
+        swallow()
+        store.enterState(n.sid)
+        return
+      }
   if (e.button === 0 && !space)
     for (const gr of g.groups1) {
       if (fold.arrowHit([gr.pos[0], gr.pos[1], gr.size[0], gr.size[1]], TH(), gx, gy, s)) {
@@ -556,7 +1094,7 @@ function onDownCapture(e: PointerEvent): void {
         return
       }
     }
-  if (tween && e.button === 0) tween = null
+  if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
   press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, moved: false }
@@ -564,6 +1102,7 @@ function onDownCapture(e: PointerEvent): void {
 }
 
 function onMove(e: PointerEvent): void {
+  if (l2press) return l2Move(e)
   if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 4) press.moved = true
   if (!e.buttons) return hover(e)
   hideTip()
@@ -639,6 +1178,7 @@ function onMove(e: PointerEvent): void {
 }
 
 function onUpCapture(): void {
+  if (l2press) return l2Up()
   const p = press
   if (!p) return
   press = null
@@ -675,18 +1215,155 @@ function afterUp(p: Press): void {
   dirty()
 }
 
+/** A double-click on a node does nothing (it never enters); on empty space it shows everything. */
 function onDblclick(e: MouseEvent): void {
-  if (!g) return
+  const gr = atL2() ? g2 : g
+  if (!gr || busy) return
   const [gx, gy] = graphPoint(e)
-  if (g.getNodeOnPos(gx, gy)) return
-  if (g.groups1.some((gr) => gx >= gr.pos[0] && gx <= gr.pos[0] + gr.size[0] && gy >= gr.pos[1] && gy <= gr.pos[1] + gr.size[1])) return
+  if (gr.getNodeOnPos(gx, gy)) return
+  if (curGroups().some((x) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + (atL2() ? TH() : x.size[1]))) return
   fitAll(true)
 }
 
-function onWheelCapture(): void {
+function onWheelCapture(e: WheelEvent): void {
+  // while the level changes the wheel waits for it to end
+  if (busy) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    const r = cv.value!.getBoundingClientRect()
+    wheelQ ??= { n: 0, x: 0, y: 0 }
+    wheelQ.n += e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0
+    wheelQ.x = e.clientX - r.left
+    wheelQ.y = e.clientY - r.top
+    return
+  }
   // litegraph zooms at the pointer on this wheel; the view is the author's from now on
-  tween = null
+  stopTween()
   hideTip()
+}
+
+/** a click made while the level changed: done at the end, on what is then under it */
+function queueClick(e: PointerEvent): void {
+  const c = { clientX: e.clientX, clientY: e.clientY, mods: e.ctrlKey || e.metaKey || e.shiftKey }
+  pending = pending.filter((f) => !(f as { click?: boolean }).click)
+  const f = Object.assign(
+    () => {
+      const [gx, gy] = graphPoint(c)
+      if (!atL2() && g) {
+        const st = L1.statesOf(g).find((n) => n.enterHit(gx, gy))
+        if (st) return store.enterState(st.sid)
+      }
+      const it = itemAt(gx, gy)
+      if (!lgc) return
+      if (!c.mods) lgc.deselectAll()
+      if (it) {
+        if (c.mods && lgc.selectedItems.has(it)) lgc.deselect(it)
+        else lgc.select(it)
+        picked = it
+      }
+      fromCanvas()
+      dirty()
+    },
+    { click: true },
+  )
+  pending.push(f)
+}
+
+/** the node at a graph point, or on level 2 the group whose title bar it is on */
+function itemAt(gx: number, gy: number): LGraphNode | FoldGroup | null {
+  const gr = atL2() ? g2 : g
+  if (!gr) return null
+  const n = gr.getNodeOnPos(gx, gy)
+  if (n) return n
+  if (!atL2()) return null
+  return g2!.groups2.find((x) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH()) ?? null
+}
+
+// ---------------------------------------------------------------- level 2 pointer: drag pans, click selects
+
+interface Press2 {
+  x: number
+  y: number
+  v: View
+  item: LGraphNode | FoldGroup | null
+  mods: boolean
+  btn: number
+  moved: boolean
+  id: number
+}
+let l2press: Press2 | null = null
+/** the last click on a node (its second press of a double-click must not fold it straight back) */
+let lastClick: { n: PNode; t: number } | null = null
+
+function l2Down(e: PointerEvent): void {
+  if (!g2) return
+  const [gx, gy] = graphPoint(e)
+  const s = getView().s
+  if (e.button === 0 && !space)
+    for (const gr of g2.groups2)
+      if (fold.arrowHit(boxOf(gr), TH(), gx, gy, s)) {
+        fold.toggle(gr)
+        return
+      }
+  if (e.button !== 0 && e.button !== 1) return
+  stopTween()
+  l2press = {
+    x: e.clientX,
+    y: e.clientY,
+    v: getView(),
+    item: space || e.button !== 0 ? null : itemAt(gx, gy),
+    mods: e.ctrlKey || e.metaKey || e.shiftKey,
+    btn: e.button,
+    moved: false,
+    id: e.pointerId,
+  }
+  cv.value?.setPointerCapture?.(e.pointerId)
+}
+function l2Move(e: PointerEvent): void {
+  const p = l2press!
+  if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return
+  p.moved = true
+  hideTip()
+  setView({ s: p.v.s, tx: p.v.tx + e.clientX - p.x, ty: p.v.ty + e.clientY - p.y })
+}
+function l2Up(): void {
+  const p = l2press!
+  l2press = null
+  if (cv.value?.hasPointerCapture?.(p.id)) cv.value.releasePointerCapture(p.id)
+  if (p.moved || p.btn !== 0 || !lgc) return
+  l2Click(p.item, p.mods)
+}
+/** A click: a node is selected and its preview opens (a second click closes it); a group's title
+ * selects the group; Ctrl/Shift adds or removes; empty space clears the selection. */
+function l2Click(it: LGraphNode | FoldGroup | null, mods: boolean): void {
+  if (!lgc) return
+  const now = performance.now()
+  if (mods) {
+    if (it) {
+      if (lgc.selectedItems.has(it)) lgc.deselect(it)
+      else lgc.select(it)
+      picked = it
+    }
+  } else if (it instanceof PNode) {
+    const only = lgc.selectedItems.size === 1 && lgc.selectedItems.has(it)
+    if (!only) {
+      lgc.deselectAll()
+      lgc.select(it)
+      it.manual = true
+      lastClick = { n: it, t: now }
+    } else if (!(lastClick?.n === it && now - lastClick.t < 400)) {
+      it.manual = !it.manual
+      lastClick = { n: it, t: now }
+    }
+    picked = it
+  } else {
+    lgc.deselectAll()
+    if (it) lgc.select(it)
+    picked = it
+  }
+  fromCanvas()
+  if (it && !mods) layout.open()
+  animateNodes(true)
 }
 
 // ---------------------------------------------------------------- tooltip
@@ -694,11 +1371,32 @@ function onWheelCapture(): void {
 function hideTip(): void {
   tip.on = false
 }
+let hoverEnter: StateNode | null = null
+function setHoverEnter(n: StateNode | null): void {
+  if (n === hoverEnter) return
+  if (hoverEnter) hoverEnter.hoverEnter = false
+  hoverEnter = n
+  if (n) n.hoverEnter = true
+  dirty()
+}
 function hover(e: PointerEvent): void {
-  if (!g || !lgc || tween || fold.busy() || sliding) return hideTip()
+  if (atL2()) return hover2(e)
+  if (!g || !lgc || tween || busy || fold.busy() || sliding) {
+    setHoverEnter(null)
+    return hideTip()
+  }
   const [gx, gy] = graphPoint(e)
   const r = cv.value!.getBoundingClientRect()
   const n = g.getNodeOnPos(gx, gy)
+  const ent = n instanceof StateNode && n.enterHit(gx, gy) ? n : null
+  setHoverEnter(ent)
+  if (ent) {
+    tip.text = t('canvas.enterTip')
+    tip.x = Math.max(4, Math.min(size.w - 220, e.clientX - r.left + 12))
+    tip.y = e.clientY - r.top + 16
+    tip.on = true
+    return
+  }
   if (n) {
     const v = getView()
     const b = L1.nodeRect(n)
@@ -737,16 +1435,26 @@ function nodeTip(n: LGraphNode): string {
   }
   if (n instanceof LaneNode)
     return `${t('canvas.tipLane', { e: n.eid, lane: t(n.lane === 'global' ? 'canvas.laneGlobal' : 'canvas.laneUnknown') })}\n${t('canvas.tipLaneCount', { n: n.count })}`
+  if (n instanceof PNode) return `${n.title}\n${n.line}`
   return n.title
+}
+
+function hover2(e: PointerEvent): void {
+  if (!g2 || tween || busy || fold.busy() || nodeAnim.size) return hideTip()
+  const [gx, gy] = graphPoint(e)
+  const it = itemAt(gx, gy)
+  if (!it) return hideTip()
+  showTipFor(it)
 }
 
 // ---------------------------------------------------------------- keys (only while the canvas has focus)
 
-function visibleOrder(): LGraphNode[] {
+function visibleOrder(): (LGraphNode | FoldGroup)[] {
+  if (atL2()) return L2.tabOrder(g2!)
   return g ? g.order.filter((n) => !isHidden(n)) : []
 }
 function onKey(e: KeyboardEvent): void {
-  if (!g || !lgc) return
+  if ((!g && !g2) || !lgc) return
   const ctrl = e.ctrlKey || e.metaKey
   if (e.key === ' ') space = true
   if (e.key === '.' && !ctrl) {
@@ -766,17 +1474,26 @@ function onKey(e: KeyboardEvent): void {
     reveal(focusNode)
     showTipFor(focusNode)
     dirty()
-  } else if (e.key === 'Enter' && focusNode) {
+  } else if (e.key === 'Enter' && atL2()) {
+    // level 2: Enter selects what Tab is on (a node also opens its preview)
+    if (!focusNode) return
+    e.preventDefault()
+    l2Click(focusNode, false)
+  } else if (e.key === 'Enter') {
     e.preventDefault()
     const only = selectedNodes()
-    if (!(only.length === 1 && only[0] === focusNode)) {
+    if (focusNode && !(only.length === 1 && only[0] === focusNode)) {
       lgc.deselectAll()
       lgc.select(focusNode)
       picked = focusNode
       fromCanvas()
       layout.open()
       dirty()
+      return
     }
+    // Enter on the one selected state enters it; with several selected it says to pick one
+    if (only.length > 1) return showToast(t('canvas.enterOne'), null)
+    if (only.length === 1 && only[0] instanceof StateNode) store.enterState(only[0].sid)
   } else if (ctrl && e.key.toLowerCase() === 'a') {
     // litegraph selects everything on this key; report it once it has
     setTimeout(fromCanvas, 0)
@@ -789,9 +1506,9 @@ function onBlur(): void {
   space = false
   dirty()
 }
-function reveal(n: LGraphNode): void {
+function reveal(n: LGraphNode | FoldGroup): void {
   const v = target()
-  const r = L1.nodeRect(n)
+  const r = itemRect(n)
   const x0 = r[0] * v.s + v.tx
   const y0 = r[1] * v.s + v.ty
   const x1 = x0 + r[2] * v.s
@@ -806,10 +1523,10 @@ function reveal(n: LGraphNode): void {
   if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
   tweenTo({ s: v.s, tx: v.tx + dx, ty: v.ty + dy })
 }
-function showTipFor(n: LGraphNode): void {
+function showTipFor(n: LGraphNode | FoldGroup): void {
   const v = target()
-  const b = L1.nodeRect(n)
-  tip.text = nodeTip(n)
+  const b = n instanceof FoldGroup ? [n.pos[0], n.pos[1], n.size[0], TH()] : L1.nodeRect(n)
+  tip.text = n instanceof FoldGroup ? n.title : nodeTip(n)
   tip.x = Math.max(4, Math.min(size.w - 220, b[0] * v.s + v.tx))
   tip.y = Math.min(size.h - 60, (b[1] + b[3]) * v.s + v.ty + 6)
   tip.on = true
@@ -842,7 +1559,7 @@ const snapshot = (ns: LGraphNode[]) => ns.map((n) => ({ pos: [n.pos[0], n.pos[1]
 /** ⋯ › Reset layout: moved and resized nodes slide back to the automatic layout and the view
  * fits; folds and the selection stay; the toast can undo it. */
 function resetLayout(): void {
-  if (!g || sliding) return
+  if (!g || sliding || atL2() || busy) return
   const id = scn()
   const graph = g
   const ns = [...graph._nodes]
@@ -870,9 +1587,10 @@ function resetLayout(): void {
     })
   })
 }
-function showToast(text: string, fn: () => void): void {
+function showToast(text: string, fn: (() => void) | null): void {
   toast.text = text
   toast.on = true
+  toast.undo = !!fn
   undo = fn
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => (toast.on = false), 6000)
@@ -891,7 +1609,7 @@ const MH = 120
 let miniCalc: { k: number; ox: number; oy: number } | null = null
 let miniHold: { off: [number, number] } | null = null
 function calcMini() {
-  const b = L1.contentBox(g!)
+  const b = curBox()
   const v = getView()
   const vr = [-v.tx / v.s, -v.ty / v.s, size.w / v.s, size.h / v.s]
   const x0 = Math.min(b[0], vr[0])
@@ -903,7 +1621,8 @@ function calcMini() {
 }
 function drawMini(): void {
   const m = miniEl.value
-  if (!m || !g) return
+  const gr = atL2() ? g2 : g
+  if (!m || !gr) return
   const d = devicePixelRatio || 1
   if (m.width !== MW * d) {
     m.width = MW * d
@@ -920,11 +1639,11 @@ function drawMini(): void {
   const { k, ox, oy } = miniCalc
   ctx.strokeStyle = P.group
   ctx.lineWidth = 1
-  for (const gr of g.groups1) ctx.strokeRect(gr.pos[0] * k + ox, gr.pos[1] * k + oy, gr.size[0] * k, gr.size[1] * k)
-  for (const n of g._nodes) {
+  for (const x of curGroups()) ctx.strokeRect(x.pos[0] * k + ox, x.pos[1] * k + oy, x.size[0] * k, x.size[1] * k)
+  for (const n of gr._nodes) {
     if (isHidden(n)) continue
     const r = L1.nodeRect(n)
-    ctx.fillStyle = (n as StateNode).lit ? P.ok : n.color || P.chip
+    ctx.fillStyle = (n as StateNode | PNode).lit ? P.ok : n.color || P.chip
     ctx.fillRect(r[0] * k + ox, r[1] * k + oy, Math.max(2, r[2] * k), Math.max(2, r[3] * k))
   }
   const v = getView()
@@ -937,9 +1656,9 @@ function miniPoint(e: PointerEvent): [number, number] {
   return [Math.max(0, Math.min(MW, e.clientX - r.left)), Math.max(0, Math.min(MH, e.clientY - r.top))]
 }
 function miniDown(e: PointerEvent): void {
-  if (!g || e.button !== 0) return
+  if ((!g && !g2) || busy || e.button !== 0) return
   e.preventDefault()
-  tween = null
+  stopTween()
   miniCalc = calcMini()
   const q = miniCalc
   const v = getView()
@@ -965,6 +1684,105 @@ function miniMove(e: PointerEvent): void {
 function miniUp(): void {
   miniHold = null
   dirty()
+}
+
+// ---------------------------------------------------------------- view only
+
+let refusedAt = -1e9
+/** An editing key or item: this version only views. One quiet note, not more than every 1.5 s. */
+function refuse(): void {
+  const now = performance.now()
+  if (now - refusedAt < 1500) return
+  refusedAt = now
+  showToast(t('menu.editLater'), null)
+}
+
+/** Keys that would edit (Delete, Ctrl+Z/Y/X/C/V) and Backspace. On level 2 Backspace goes back
+ * up; on level 1 it only says this version views (quiet right after coming back up). */
+function onWinKey(e: KeyboardEvent): void {
+  const el = e.target as HTMLElement | null
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+  const inCanvas = !!el && el === cv.value
+  const free = inCanvas || el === document.body || !el
+  const ctrl = e.ctrlKey || e.metaKey
+  const k = e.key.toLowerCase()
+  if (e.key === 'Backspace') {
+    if (store.level.kind === 'state' || at.kind === 'state') {
+      e.preventDefault()
+      store.leave()
+    } else if (free) {
+      e.preventDefault()
+      if (performance.now() - leftAt > 700 && !busy) refuse()
+    }
+    return
+  }
+  if (e.key === 'Delete' || (ctrl && !e.altKey && 'zyxcv'.includes(k) && k.length === 1)) {
+    if (!free || (!inCanvas && (k === 'c' || k === 'x') && e.key !== 'Delete')) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    refuse()
+  }
+}
+
+/** Keys pressed on the canvas while the level changes wait for it to end. */
+function onKeyCapture(e: KeyboardEvent): void {
+  if (!busy || e.target !== cv.value) return
+  const keep = ['.', 'Enter', 'Tab', 'ArrowLeft', 'ArrowRight'].includes(e.key) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a')
+  if (!keep) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  const init: KeyboardEventInit = { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }
+  pending.push(() => cv.value?.dispatchEvent(new KeyboardEvent('keydown', init)))
+}
+
+// ---------------------------------------------------------------- right-click menu
+
+let menuFor: { item: LGraphNode | FoldGroup | null } = { item: null }
+async function onContextMenu(e: MouseEvent): Promise<void> {
+  if (e.target !== cv.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (busy || !lgc || (!g && !g2)) return
+  hideTip()
+  controls.value?.close()
+  const [gx, gy] = graphPoint(e)
+  let it: LGraphNode | FoldGroup | null = itemAt(gx, gy)
+  if (!it && !atL2() && g)
+    it = g.groups1.find((x) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH()) ?? null
+  // what was right-clicked is selected first (the inspector follows)
+  if (it && !(it instanceof FoldGroup && !atL2()) && !lgc.selectedItems.has(it)) {
+    lgc.deselectAll()
+    lgc.select(it)
+    picked = it
+    fromCanvas()
+    dirty()
+  }
+  const target: MenuTarget =
+    it instanceof StateNode ? 'state' : it instanceof LaneNode ? 'lane' : it instanceof PNode ? 'node' : it instanceof FoldGroup ? 'group' : 'empty'
+  menuFor = { item: it }
+  menuEntries.value = canvasMenu({
+    level: atL2() ? 2 : 1,
+    target,
+    minimap: store.minimap,
+    folded: it instanceof FoldGroup ? it.fold : undefined,
+    evaluated: it instanceof PNode ? it.evaluated && it.hasPreview() : undefined,
+    expanded: it instanceof PNode ? it.manual : undefined,
+  })
+  await nextTick()
+  menuEl.value?.show(e)
+}
+function onMenuPick(id: string): void {
+  const it = menuFor.item
+  if (id === 'enter' && it instanceof StateNode) store.enterState(it.sid)
+  else if (id === 'fit') fitAll(true)
+  else if (id === 'back') store.leave()
+  else if (id === 'reset') resetLayout()
+  else if (id === 'minimap') store.minimap = !store.minimap
+  else if (id === 'fold' && it instanceof FoldGroup) fold.toggle(it)
+  else if (id === 'preview' && it instanceof PNode) {
+    it.manual = !it.manual
+    animateNodes(true)
+  }
 }
 
 // ---------------------------------------------------------------- setup
@@ -1030,6 +1848,7 @@ onMounted(() => {
   lc.pasteFromClipboard = () => {}
   lc.showSearchBox = (() => null) as never
   lc.showLinkMenu = () => false
+  // the right-click menu is the panel's own (onContextMenu)
   lc.processContextMenu = () => {}
   lc.onRenderBackground = (_c, ctx) => drawBg(ctx)
   lc.onRender = (_c, ctx) => onFrame(ctx)
@@ -1038,7 +1857,7 @@ onMounted(() => {
   // members of a folding group fade out with it; an unreached state is drawn faint
   const base = LGraphCanvas.prototype.drawNode
   lc.drawNode = function (node: LGraphNode, ctx: CanvasRenderingContext2D) {
-    const fg = (node as StateNode).fg
+    const fg = (node as StateNode | PNode).fg
     const k = fg ? fg.k : 0
     if (k >= 1) return
     const a = (1 - k) * ((node as StateNode).faint ? 0.6 : 1)
@@ -1051,13 +1870,16 @@ onMounted(() => {
   }
   const el = root.value!
   el.addEventListener('pointerdown', onDownCapture, true)
-  el.addEventListener('wheel', onWheelCapture, { capture: true, passive: true })
+  el.addEventListener('wheel', onWheelCapture, { capture: true, passive: false })
+  el.addEventListener('keydown', onKeyCapture, true)
+  el.addEventListener('contextmenu', onContextMenu, true)
   c.addEventListener('pointermove', onMove)
   c.addEventListener('pointerleave', hideTip)
   c.addEventListener('dblclick', onDblclick)
   c.addEventListener('keydown', onKey)
   c.addEventListener('blur', onBlur)
   window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('keydown', onWinKey)
   window.addEventListener('pointerup', onUpCapture, true)
   ro = new ResizeObserver(resize)
   ro.observe(el)
@@ -1084,6 +1906,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
   clearTimeout(toastTimer)
   window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('keydown', onWinKey)
   window.removeEventListener('pointerup', onUpCapture, true)
 })
 
@@ -1092,6 +1915,7 @@ watch(
   (d) => {
     if (!lgc) return
     if (!d) {
+      dropLevel2()
       g = null
       lgc.setGraph(new LGraph())
       return
@@ -1108,6 +1932,26 @@ watch(
   () => store.minimap,
   () => dirty(),
 )
+watch(
+  () => store.level,
+  (l) => goTo(l),
+)
+
+/** the off-state hint's jump: the next step the run is in this state */
+function jumpOff(): void {
+  if (off.jump >= 0) run.select(off.jump)
+}
+/** ☰: open the group if it is folded, then bring it into view */
+function jumpTo(key: string): void {
+  const gr = g2?.groups2.find((x) => x.key === key)
+  if (!gr) return
+  const go = () => tweenTo(groupTarget(gr))
+  if (gr.fold) {
+    store.setFold(scn(), gr.key, false)
+    fold.set(gr, false, true)
+    setTimeout(go, scaled(FOLD_MS) + 30)
+  } else go()
+}
 
 /** `window.__plm.canvas`, only with `?e2e=1`: read the view and where things are on screen */
 function testHook() {
@@ -1116,7 +1960,8 @@ function testHook() {
     const v = getView()
     return [r.left + gx * v.s + v.tx, r.top + gy * v.s + v.ty]
   }
-  const find = (key: string) => g?._nodes.find((n) => L1.nodeKey(n) === key) ?? null
+  const keyOf = (n: LGraphNode) => (n instanceof PNode ? `n:${n.ev}:${n.list}:${n.index}` : L1.nodeKey(n))
+  const find = (key: string) => (atL2() ? g2 : g)?._nodes.find((n) => keyOf(n) === key) ?? null
   return {
     view: () => getView(),
     toGraph: (x: number, y: number) => graphPoint({ clientX: x, clientY: y }),
@@ -1129,8 +1974,20 @@ function testHook() {
       const s = getView().s
       return { x, y, width: r[2] * s, height: r[3] * s, hidden: isHidden(n) }
     },
+    level: () => levelKey(at),
+    groups: () => curGroups().map((x) => ({ key: x.key, eid: x instanceof EventGroup ? x.eid : null, title: x.title, folded: x.fold })),
+    /** where to click to enter a state: its ⤵ */
+    enterPoint: (sid: string) => {
+      const n = g && !atL2() ? L1.statesOf(g).find((x) => x.sid === sid) : null
+      if (!n) return null
+      return client(n.pos[0] + n.size[0] - n.enterW() / 2 - 2, n.pos[1] - TH() / 2)
+    },
+    preview: (key: string) => {
+      const n = find(key)
+      return n instanceof PNode ? { m: n.m, evaluated: n.evaluated, line: n.line } : null
+    },
     groupTitle: (key: string) => {
-      const gr = g?.groups1.find((x) => x.key === key)
+      const gr = curGroups().find((x) => x.key === key)
       if (!gr) return null
       const [x, y] = client(gr.pos[0], gr.pos[1])
       const s = getView().s
@@ -1141,12 +1998,12 @@ function testHook() {
       return n ? n.drawnFs * getView().s : 0
     },
     arrowPx: (key: string) => {
-      const gr = g?.groups1.find((x) => x.key === key)
+      const gr = curGroups().find((x) => x.key === key)
       return gr ? gr.arrowW() * getView().s : 0
     },
     canvasSelected: () =>
       lgc ? [...lgc.selectedItems].map((x) => (x instanceof LGraphNode ? refOf(x) : null)).filter((r): r is SelRef => !!r).map(refKey) : [],
-    busy: () => !!tween || fold.busy() || sliding,
+    busy: () => busy || !!tween || fold.busy() || sliding || nodeAnim.size > 0,
     selected: () => sel.items.map(refKey),
     pos: (key: string) => {
       const n = find(key)
@@ -1164,10 +2021,18 @@ function testHook() {
 
 <template>
   <div ref="root" class="gc">
-    <Breadcrumb :scenario="run.doc?.scenario.name ?? null" :level="store.level" />
+    <Breadcrumb
+      :scenario="run.doc?.scenario.id ?? null"
+      :level="store.level"
+      :step-ref="crumb.stepRef"
+      :groups="crumb.groups"
+      @up="store.leave()"
+      @fit="fitAll(true)"
+      @jump="jumpTo"
+    />
     <CanvasControls
       ref="controls"
-      :zoom="zoom"
+      :zoom="readout ?? zoom"
       :minimap="store.minimap"
       @zoom-in="zoomBy(1.25)"
       @zoom-out="zoomBy(1 / 1.25)"
@@ -1177,6 +2042,17 @@ function testHook() {
       @minimap="store.minimap = !store.minimap"
     />
     <canvas ref="cv" class="gc-cv" tabindex="0" :aria-label="t('canvas.aria')" />
+    <canvas ref="shotEl" class="gc-shot" aria-hidden="true" />
+    <Transition name="gc-toast">
+      <div v-if="off.on" class="gc-off" role="status">
+        <span>{{ off.text }}</span>
+        <template v-if="off.jump >= 0">
+          <span class="gc-off-dot" aria-hidden="true">·</span>
+          <button type="button" @click="jumpOff">{{ off.label }}</button>
+        </template>
+      </div>
+    </Transition>
+    <CanvasMenu ref="menuEl" :entries="menuEntries" @pick="onMenuPick" @locked="refuse" />
     <div v-if="tip.on" class="gc-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
     <Transition name="gc-mini">
       <canvas
@@ -1194,7 +2070,7 @@ function testHook() {
     <Transition name="gc-toast">
       <div v-if="toast.on" class="gc-toast" role="status">
         <span>{{ toast.text }}</span>
-        <button type="button" @click="doUndo">{{ t('canvas.undo') }}</button>
+        <button v-if="toast.undo" type="button" @click="doUndo">{{ t('canvas.undo') }}</button>
       </div>
     </Transition>
   </div>
@@ -1215,6 +2091,52 @@ function testHook() {
 }
 .gc-cv:focus-visible {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.gc-shot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+  pointer-events: none;
+  z-index: 1;
+  transform-origin: 50% 50%;
+}
+.gc-off {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.14);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.gc-off span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-off-dot {
+  color: var(--muted);
+}
+.gc-off button {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
 }
 .gc-tip {
   position: absolute;

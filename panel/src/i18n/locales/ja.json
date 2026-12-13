@@ -46,7 +46,9 @@
     "narrowHint": "狭すぎます：一時的に下に置きます。広げると{s}に戻ります",
     "sideLeft": "左",
     "sideRight": "右",
-    "sideDefault": "既定の位置"
+    "sideDefault": "既定の位置",
+    "enter": "開く",
+    "enterTip": "イベントの配線を見る · Enter"
   },
   "sash": {
     "tip": "ドラッグでサイズ変更 · ダブルクリックで戻す · フォーカス中は矢印キーで調整",
@@ -131,6 +133,62 @@
     "tipLane": "{e} · {lane}",
     "tipLaneCount": "このステップまでに {n} 回",
     "wireEv": "{e}（{a}→{b}）×{n}",
-    "more1": "+{n}"
+    "more1": "+{n}",
+    "enterTip": "開く（Enter）",
+    "enterOne": "一度に開ける状態は一つです：一つだけ選んでください",
+    "backTip": "上の階層へ · Backspace",
+    "jump": "イベントへ移動",
+    "stepNever": "未到達",
+    "offHere": "#{n} は {s}",
+    "offJump": "#{m} へ移動",
+    "unknownScreen": "不明な画面"
+  },
+  "verdict": {
+    "fired": "発火",
+    "blocked": "条件 {i} で停止",
+    "blockedAny": "停止",
+    "not_reached": "未到達",
+    "cooling": "クールダウン中",
+    "disabled": "無効",
+    "error": "エラー",
+    "none": "未評価"
+  },
+  "check": {
+    "true": "成立",
+    "false": "不成立",
+    "unknown": "不明",
+    "not_reached": "未到達"
+  },
+  "l2": {
+    "frame": "画面",
+    "decide": "判定",
+    "expect": "期待",
+    "pending": "…",
+    "recordedFrame": "前回の画面"
+  },
+  "menu": {
+    "enter": "開く",
+    "fit": "全体を表示",
+    "back": "上の階層へ",
+    "previewOn": "プレビューを開く",
+    "previewOff": "プレビューを閉じる",
+    "previewMust": "このステップで評価されたノードは常にプレビューを表示します",
+    "editLater": "編集は次の段階で使えます（今は閲覧のみ）",
+    "rename": "名前を変更…",
+    "params": "パラメータを編集…",
+    "copy": "コピー",
+    "disable": "無効にする",
+    "delete": "削除",
+    "addNode": "ノードを追加…",
+    "addGroup": "グループを追加",
+    "deleteGroup": "グループを削除",
+    "paste": "貼り付け",
+    "bypass": "バイパス",
+    "moveUp": "優先度を上げる",
+    "moveDown": "優先度を下げる",
+    "disableEvent": "イベントを無効にする",
+    "deleteEvent": "イベントを削除",
+    "addEvent": "イベントを追加",
+    "aria": "キャンバスメニュー"
   }
 }

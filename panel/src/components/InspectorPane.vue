@@ -6,7 +6,9 @@ import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '../domain/dock'
 import { register } from '../domain/escStack'
+import { useCanvas } from '../stores/canvas'
 import { clampTo, inspectorBounds, useLayout } from '../stores/layout'
+import { useSelection } from '../stores/selection'
 
 const props = withDefaults(
   defineProps<{
@@ -20,6 +22,18 @@ const props = withDefaults(
 
 const { t } = useI18n()
 const layout = useLayout()
+const canvas = useCanvas()
+const sel = useSelection()
+
+/** 進入: the selected state's wiring (level 2), from the state graph. A maximised inspector
+ * gives the canvas back first (the canvas does that before it zooms in). */
+const enterable = computed(() => {
+  const p = sel.primary
+  return p?.kind === 'state' && canvas.level.kind === 'states' ? p.id : null
+})
+function enter() {
+  if (enterable.value) canvas.enterState(enterable.value)
+}
 
 const heading = computed(() => props.title ?? t('inspector.none'))
 const word = (d: Dock) => t(`inspector.${d}`)
@@ -183,6 +197,19 @@ const dropLabel = computed(() => {
       <span v-tooltip.bottom="{ value: dockTip, showDelay: 400 }" class="ih-t" :aria-description="dockTip">{{ heading }}</span>
       <span class="ih-btns">
         <Button
+          v-if="enterable"
+          v-tooltip.bottom="t('inspector.enterTip')"
+          class="ih-enter"
+          variant="text"
+          severity="secondary"
+          size="small"
+          :aria-description="t('inspector.enterTip')"
+          @click="enter"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v5.5a2.5 2.5 0 0 0 2.5 2.5h6M10 7.5l3 3-3 3" /></svg>
+          <span>{{ t('inspector.enter') }}</span>
+        </Button>
+        <Button
           v-tooltip.bottom="menuOpen ? null : t('inspector.more')"
           class="ih-more"
           variant="text"
@@ -317,6 +344,12 @@ const dropLabel = computed(() => {
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.ih-btns :deep(.p-button.ih-enter) {
+  width: auto;
+  padding: 0 8px 0 6px;
+  gap: 4px;
+  font-size: 12.5px;
 }
 .ih-btns svg.dots {
   fill: currentColor;

@@ -46,7 +46,9 @@
     "narrowHint": "Too narrow: below for now; widen the window to get it back {s}",
     "sideLeft": "on the left",
     "sideRight": "on the right",
-    "sideDefault": "in its default place"
+    "sideDefault": "in its default place",
+    "enter": "Enter",
+    "enterTip": "Open its event wiring · Enter"
   },
   "sash": {
     "tip": "Drag to resize · double-click to restore · arrow keys when focused",
@@ -131,6 +133,62 @@
     "tipLane": "{e} · {lane}",
     "tipLaneCount": "fired ×{n} so far",
     "wireEv": "{e} ({a}→{b}) ×{n}",
-    "more1": "+{n}"
+    "more1": "+{n}",
+    "enterTip": "Enter · Enter",
+    "enterOne": "Enter opens one state at a time: select just one",
+    "backTip": "Up a level · Backspace",
+    "jump": "Events: jump to",
+    "stepNever": "not reached",
+    "offHere": "#{n} is in {s}",
+    "offJump": "Jump to #{m}",
+    "unknownScreen": "unknown screen"
+  },
+  "verdict": {
+    "fired": "fired",
+    "blocked": "blocked at condition {i}",
+    "blockedAny": "blocked",
+    "not_reached": "not reached",
+    "cooling": "cooling down",
+    "disabled": "disabled",
+    "error": "error",
+    "none": "not evaluated"
+  },
+  "check": {
+    "true": "met",
+    "false": "not met",
+    "unknown": "unsure",
+    "not_reached": "not reached"
+  },
+  "l2": {
+    "frame": "Frame",
+    "decide": "Decide",
+    "expect": "Expect",
+    "pending": "…",
+    "recordedFrame": "recorded frame"
+  },
+  "menu": {
+    "enter": "Enter",
+    "fit": "Show all",
+    "back": "Up a level",
+    "previewOn": "Show preview",
+    "previewOff": "Hide preview",
+    "previewMust": "A node evaluated at this step always shows its preview",
+    "editLater": "Editing comes in the next stage (view only for now)",
+    "rename": "Rename…",
+    "params": "Edit parameters…",
+    "copy": "Copy",
+    "disable": "Disable",
+    "delete": "Delete",
+    "addNode": "Add node…",
+    "addGroup": "Add group",
+    "deleteGroup": "Delete group",
+    "paste": "Paste",
+    "bypass": "Bypass",
+    "moveUp": "Raise priority",
+    "moveDown": "Lower priority",
+    "disableEvent": "Disable event",
+    "deleteEvent": "Delete event",
+    "addEvent": "Add event",
+    "aria": "Canvas menu"
   }
 }

@@ -7,6 +7,8 @@ import type { UiScenario } from '../api/contract'
 import * as prefs from '../domain/prefs'
 
 export type Level = { kind: 'states' } | { kind: 'state'; id: string }
+/** `states` for level 1, `state:<id>` for a state's level 2 */
+export const levelKey = (l: Level) => (l.kind === 'states' ? 'states' : `state:${l.id}`)
 export interface SavedView {
   offset: [number, number]
   scale: number
@@ -124,10 +126,11 @@ export const useCanvas = defineStore('canvas', () => {
     else folds[`${scenario}:${key}`] = v
     prefs.save(FOLDS, folds)
   }
-  /** Forget the scenario's folds of groups other than `keys` (groups it no longer has). */
+  /** Forget the scenario's folds of level-1 groups (`g:` keys) other than `keys` (groups it no
+   * longer has). Level-2 folds (`l2:`) are kept: the states that own them are not built here. */
   function keepFolds(scenario: string, keys: string[]): void {
     const keep = new Set(keys.map((k) => `${scenario}:${k}`))
-    const mine = Object.keys(folds).filter((k) => k.startsWith(`${scenario}:`) && !keep.has(k))
+    const mine = Object.keys(folds).filter((k) => k.startsWith(`${scenario}:g:`) && !keep.has(k))
     if (!mine.length) return
     for (const k of mine) delete folds[k]
     prefs.save(FOLDS, folds)
@@ -137,5 +140,23 @@ export const useCanvas = defineStore('canvas', () => {
 
   watch(minimap, (v) => prefs.save(MINI, v), { flush: 'sync' })
 
-  return { level, views, minimap, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, keepFolds, collapsed }
+  /** Open a state's event wiring (level 2); only from level 1. */
+  function enterState(id: string): void {
+    if (level.value.kind !== 'states') return
+    level.value = { kind: 'state', id }
+  }
+  /** Back up to the state graph. */
+  function leave(): void {
+    if (level.value.kind === 'states') return
+    level.value = { kind: 'states' }
+  }
+  /** Each level keeps its own view for the session (not stored: a fresh page fits again). */
+  function saveView(l: Level, v: SavedView): void {
+    views[levelKey(l)] = { offset: [v.offset[0], v.offset[1]], scale: v.scale }
+  }
+  function viewOf(l: Level): SavedView | null {
+    return views[levelKey(l)] ?? null
+  }
+
+  return { level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, keepFolds, collapsed }
 })

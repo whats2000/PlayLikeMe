@@ -56,6 +56,8 @@ export class StateNode extends LGraphNode {
   anyTime = false
   /** the title's font size as last drawn (graph units) */
   drawnFs = 0
+  /** the pointer is over the ⤵ (enter) at the right of the title */
+  hoverEnter = false
 
   constructor(title = '') {
     super(title, 'plm/state')
@@ -92,6 +94,18 @@ export class StateNode extends LGraphNode {
     // no collapse dot: level 1 folds groups, not nodes
   }
 
+  /** the ⤵ at the right of the title bar, which enters the state: its width (graph units) */
+  enterW(): number {
+    return 26 * env.k
+  }
+  /** whether graph point (x, y) is on the ⤵ */
+  enterHit(x: number, y: number): boolean {
+    if (this.hidden) return false
+    const th = LiteGraph.NODE_TITLE_HEIGHT
+    const r = this.pos[0] + this.size[0]
+    return x >= r - this.enterW() - 2 && x <= r && y >= this.pos[1] - th && y <= this.pos[1]
+  }
+
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
     const w = size[0]
     const y = -th / 2
@@ -108,13 +122,38 @@ export class StateNode extends LGraphNode {
     this.drawnFs = fs
     ctx.font = `${fs}px ${FONT}`
     const nameW = ctx.measureText(this.title).width
+    const ew = this.enterW()
     // the dwell goes first when there is no room; then the name is cut
-    if (10 + nameW + 10 + badgeW + dwW + 10 > w) dw = ''
-    const room = w - 20 - badgeW - (dw ? dwW + 10 : 0)
+    if (10 + nameW + 10 + badgeW + dwW + 6 + ew > w) dw = ''
+    const room = w - 14 - ew - badgeW - (dw ? dwW + 10 : 0)
     ctx.fillStyle = env.pal.text
     ctx.textAlign = 'left'
     ctx.fillText(fitText(ctx, this.title, room), 10, y + 0.5)
-    let x = w - 10
+    // ⤵ enter: an arrow down and into the state
+    const ex = w - ew / 2 - 2
+    if (this.hoverEnter) {
+      ctx.fillStyle = env.pal.dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.07)'
+      rr(ctx, ex - 11 * k, y - 11 * k, 22 * k, 22 * k, 5 * k)
+      ctx.fill()
+    }
+    ctx.save()
+    ctx.translate(ex, y)
+    ctx.scale(k, k)
+    ctx.strokeStyle = this.hoverEnter ? env.pal.text : env.pal.sub
+    ctx.lineWidth = 1.6
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    ctx.moveTo(-5, -6)
+    ctx.lineTo(-5, 0)
+    ctx.quadraticCurveTo(-5, 4, -1, 4)
+    ctx.lineTo(6, 4)
+    ctx.moveTo(3, 1)
+    ctx.lineTo(6, 4)
+    ctx.lineTo(3, 7)
+    ctx.stroke()
+    ctx.restore()
+    let x = w - 6 - ew
     if (dw) {
       ctx.font = mono
       ctx.fillStyle = env.pal.sub

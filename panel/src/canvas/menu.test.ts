@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { canvasMenu, EDIT_TIP, type MenuTarget } from './menu'
+
+const targets: [1 | 2, MenuTarget][] = [
+  [1, 'state'],
+  [1, 'lane'],
+  [1, 'group'],
+  [1, 'empty'],
+  [2, 'node'],
+  [2, 'group'],
+  [2, 'empty'],
+]
+
+describe('canvas menu', () => {
+  it('view-only menu has no enabled edit item', () => {
+    for (const [level, target] of targets) {
+      const items = canvasMenu({ level, target, minimap: false })
+      const edits = items.filter((x) => x.edit)
+      expect(edits.length, `${level}/${target}`).toBeGreaterThan(0)
+      for (const x of edits) {
+        expect(x.locked, `${level}/${target} ${x.id}`).toBe(true)
+        expect(x.tip).toBe(EDIT_TIP)
+      }
+      // view actions are not locked
+      expect(items.filter((x) => !x.edit && !x.sep).every((x) => !x.locked)).toBe(true)
+    }
+  })
+
+  it('add and delete are listed, and disabled alike', () => {
+    const all = targets.flatMap(([level, target]) => canvasMenu({ level, target, minimap: false }))
+    const add = all.filter((x) => x.id.startsWith('add'))
+    const del = all.filter((x) => x.id.startsWith('delete'))
+    expect(add.length).toBeGreaterThan(0)
+    expect(del.length).toBeGreaterThan(0)
+    for (const x of [...add, ...del]) expect(x.locked).toBe(true)
+  })
+
+  it('a state offers Enter; level 2 offers going back up', () => {
+    expect(canvasMenu({ level: 1, target: 'state', minimap: false }).find((x) => x.id === 'enter')?.key).toBe('Enter')
+    for (const t of ['node', 'empty'] as const)
+      expect(canvasMenu({ level: 2, target: t, minimap: false }).find((x) => x.id === 'back')?.key).toBe('Backspace')
+  })
+
+  it('a node evaluated at the step keeps its preview: that item is disabled with its reason', () => {
+    const it = canvasMenu({ level: 2, target: 'node', minimap: false, evaluated: true }).find((x) => x.id === 'preview')!
+    expect(it.disabled).toBe(true)
+    expect(it.tip).toBe('menu.previewMust')
+  })
+})
