@@ -291,3 +291,9 @@ export interface HandoffBody {
 export interface GoLiveBody {
   ref: string
 }
+
+/** `GET /api/health`: `disk_version` is null when the source cannot be read. */
+export interface Health {
+  version: string
+  disk_version: string | null
+}

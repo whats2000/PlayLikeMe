@@ -9,6 +9,7 @@ import base64
 import binascii
 import json
 import logging
+import re
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +17,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+import playlikeme
 from playlikeme.authoring import tools
 from playlikeme.authoring.drafts import Author
 from playlikeme.backends.cdp import chrome
@@ -31,6 +33,20 @@ log = logging.getLogger(__name__)
 PANEL = Author("author", "panel")
 _MODES = [str(m) for m in Mode]
 MODE_REQUIRED = f"mode is required: {', '.join(_MODES[:-1])} or {_MODES[-1]}"
+
+
+# The source file whose `__version__` is what a restart would run (tests point it elsewhere).
+VERSION_FILE = Path(playlikeme.__file__)
+_VERSION = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.M)
+
+
+def disk_version() -> str | None:
+    """The version written in the source now, or None when it cannot be read."""
+    try:
+        m = _VERSION.search(VERSION_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return m.group(1) if m else None
 
 
 class ApiError(Exception):
@@ -186,6 +202,11 @@ async def _draft(request, sid: str) -> str:
 
 
 # -- reading -----------------------------------------------------------------
+
+async def health(request):
+    """The running version beside the one on disk: they differ after an upgrade until a restart."""
+    return {"version": playlikeme.__version__, "disk_version": await run_in_threadpool(disk_version)}
+
 
 async def status(request):
     auth, host = _auth(request), request.app.state.host_runner
@@ -441,6 +462,7 @@ def _control(action: str):
 def routes() -> list[Route]:
     post = ("POST",)
     return [
+        _route("/api/health", health),
         _route("/api/status", status),
         _route("/api/scenarios/{id}", scenario),
         _route("/api/scenarios/{id}/versions", versions),

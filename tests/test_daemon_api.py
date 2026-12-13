@@ -436,3 +436,27 @@ def test_go_live_then_rollback_then_restore_flow(api):
     assert api.post("/api/scenarios/toy/drafts/1/restore").status_code == 200
     assert states() == ["pending"]
     assert len(api.get("/api/scenarios/toy/versions").json()) == 3  # history only grows
+
+
+def test_health_reports_running_and_disk_version(api):
+    r = api.get("/api/health")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"version": "0.1.0", "disk_version": "0.1.0"}
+
+
+def test_health_sees_a_newer_disk_version(api, tmp_path, monkeypatch):
+    from playlikeme.daemon import api as daemon_api
+    src = tmp_path / "newer_init.py"
+    src.write_text('"""x"""\n\n__version__ = "0.2.0"\n', encoding="utf-8")
+    monkeypatch.setattr(daemon_api, "VERSION_FILE", src)
+    assert api.get("/api/health").json() == {"version": "0.1.0", "disk_version": "0.2.0"}
+
+
+def test_health_disk_version_is_null_when_unreadable(api, tmp_path, monkeypatch):
+    from playlikeme.daemon import api as daemon_api
+    monkeypatch.setattr(daemon_api, "VERSION_FILE", tmp_path / "missing.py")
+    assert api.get("/api/health").json() == {"version": "0.1.0", "disk_version": None}
+
+
+def test_health_needs_the_token(api):
+    assert api.client.get("/api/health").status_code == 401

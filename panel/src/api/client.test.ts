@@ -22,6 +22,12 @@ describe('api client', () => {
     expect(fn).toHaveBeenCalledWith('/api/runs/toy-0001/steps/3', expect.objectContaining({ credentials: 'same-origin' }))
   })
 
+  it('health asks /api/health and keeps both versions', async () => {
+    const fn = stub(200, { version: '0.1.0', disk_version: null })
+    expect(await api.health()).toEqual({ version: '0.1.0', disk_version: null })
+    expect(fn).toHaveBeenCalledWith('/api/health', expect.anything())
+  })
+
   it('posts a JSON body', async () => {
     const fn = stub(200, { run: 'toy-0003' })
     await api.startRun({ scenario: 'toy', target: 't1', mode: 'safe' })

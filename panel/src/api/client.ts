@@ -1,7 +1,7 @@
 // The panel's calls to the daemon's JSON API (src/playlikeme/daemon/api.py). The session cookie
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
-  ChangeLang, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Incident, LiveState, Mark,
+  ChangeLang, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, LiveState, Mark,
   ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun,
 } from './contract'
 import { parseUiRun } from './parse'
@@ -70,5 +70,5 @@ export const api = {
   resume: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/resume`),
   handoff: (body: HandoffBody) => post<{ id: number }>('/api/handoffs', body),
   withdrawHandoff: (id: number) => post<{ ok: true }>(`/api/handoffs/${id}/withdraw`),
-  health: () => get<unknown>('/api/ping'),
+  health: () => get<Health>('/api/health'),
 }

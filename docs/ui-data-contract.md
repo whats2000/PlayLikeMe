@@ -322,6 +322,14 @@ Gaps: a hit means the frame, replayed alone, decides differently; effects that n
 steps (counters, cooldowns, expects) are not attributed, and only frames still kept are
 checked.
 
+## Health
+
+`GET /api/health` (token required) answers `{version, disk_version}`. `version` is the
+`playlikeme.__version__` the daemon imported at launch; `disk_version` is the `__version__`
+read from the package source at request time, or null when that file cannot be read. They
+differ after an upgrade until the daemon restarts, which is when the panel shows its
+"restart needed" notice.
+
 ## Gaps
 
 These fields are `null` because the engine does not record the value. Plan 5
