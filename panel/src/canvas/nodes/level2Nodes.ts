@@ -60,8 +60,8 @@ interface Band {
   alpha: number
 }
 
-/** A level-2 group as the demo heads it: its tint, and across its top a band a shade deeper with
- * the fold chevron, "<head> · " in grey and the status in its tone's colour. */
+/** A level-2 group as the board heads it: its tint, and across its top a band a shade deeper with
+ * the fold chevron, "<head> · " in the text colour and the status in its tone's colour. */
 function paintBand(ctx: CanvasRenderingContext2D, b: Band): void {
   const P = env.pal
   const col = b.lit ? P.ok : P.group
@@ -113,7 +113,7 @@ function paintBand(ctx: CanvasRenderingContext2D, b: Band): void {
   const ty = b.y + th / 2 + 0.5
   ctx.font = `${fs}px ${FONT}`
   const head = fitText(ctx, `${b.head} · `, room)
-  ctx.fillStyle = P.sub
+  ctx.fillStyle = P.text
   ctx.fillText(head, x0, ty)
   const hw = ctx.measureText(head).width
   if (hw < room) {

@@ -748,3 +748,21 @@ for (const theme of ['light', 'dark'] as const)
     await enterMenu(page)
     expect((await cv(page).groups())[0].folded).toBe(false)
   })
+
+// Fix round 1 (board first): the header words "<n> · <event> · " are in the foreground colour (the
+// board's); only the status word takes its colour.
+type T1 = { x: number; y: number; width: number; height: number }
+const startTitle = (page: Page) => page.evaluate(() => (window as unknown as W).__plm.canvas.groupTitle('l2:menu:start')) as Promise<T1>
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: a group's header words are in the text colour`, async ({ page }) => {
+    await open(page, 1400, theme)
+    await enterMenu(page)
+    const t = await startTitle(page)
+    const s = (await cv(page).view()).s
+    // "2 · start · ": its strongest pixel is the text colour, not the grey
+    const xs = Array.from({ length: 40 }, (_, i) => t.x + (28 + i) * s)
+    const row = await px2(page, xs.map((x) => [x, t.y + t.height / 2] as [number, number]))
+    const l = row.map(lum)
+    if (theme === 'light') expect(Math.min(...l), row.join(' ')).toBeLessThan(80)
+    else expect(Math.max(...l), row.join(' ')).toBeGreaterThan(190)
+  })
