@@ -564,14 +564,18 @@ async function enter(sid: string): Promise<void> {
   syncing = false
   busy = true
   try {
-    await enterBody(d, n, st, sid)
+    await enterBody(sid)
   } finally {
     settle()
   }
 }
-async function enterBody(d: UiRun, n: StateNode, st: UiScenario['states'][number], sid: string): Promise<void> {
-  if (!lgc || !g) return
+async function enterBody(sid: string): Promise<void> {
   await calm()
+  // built from the document (and level 1) as they are now: a reload may have come in meanwhile
+  const d = run.doc
+  const st = d?.scenario.states.find((x) => x.id === sid)
+  const n = g ? L1.statesOf(g).find((x) => x.sid === sid) : undefined
+  if (!lgc || !g || !d || !st || !n) return
   const v0 = target()
   stopTween()
   store.saveView({ kind: 'states' }, toSaved(v0))
@@ -723,6 +727,8 @@ function settle(): void {
     wheelQ = null
     setView(zoomAbout(getView(), getView().s * Math.pow(1.12, w.n), w.x, w.y))
   }
+  // a reload that came in during the change: level 2 shows the entered state as it is now
+  if (atL2() && g2 && run.doc && l2KeyOf(run.doc) !== g2.key) rebuild2(run.doc)
   if (levelKey(store.level) !== levelKey(at)) goTo(store.level)
   dirty()
 }
@@ -2021,6 +2027,11 @@ function testHook() {
       return { x, y, width: r[2] * s, height: r[3] * s, hidden: isHidden(n) }
     },
     level: () => levelKey(at),
+    /** the run document, and replacing it (as a reload would) */
+    doc: () => run.doc,
+    setDoc: (d: UiRun) => {
+      run.doc = d
+    },
     groups: () => curGroups().map((x) => ({ key: x.key, eid: x instanceof EventGroup ? x.eid : null, title: x.title, folded: x.fold })),
     /** where to click to enter a state: its ⤵ */
     enterPoint: (sid: string) => {

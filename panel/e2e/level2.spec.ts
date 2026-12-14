@@ -89,6 +89,34 @@ test('Backspace on level 2 leaves only from the canvas, not from the ☰ button'
   await expect.poll(() => cv(page).level()).toBe('states')
 })
 
+/** a reload in which state `sid` gained an event `extra` (a copy of its first, acting on nothing) */
+const addEvent = (p: Page, sid: string) =>
+  p.evaluate((s) => {
+    const c = (window as unknown as { __plm: { canvas: { doc(): any; setDoc(d: unknown): void } } }).__plm.canvas
+    const d = structuredClone(c.doc())
+    const st = d.scenario.states.find((x: { id: string }) => x.id === s)
+    st.events.push({ ...st.events[0], id: 'extra', actions: [] })
+    c.setDoc(d)
+  }, sid)
+
+test('level 2 is rebuilt when the entered state gains an event', async ({ page }) => {
+  await open(page)
+  await enterMenu(page)
+  await addEvent(page, 'menu')
+  await expect.poll(async () => (await cv(page).groups()).map((g) => g.eid)).toContain('extra')
+})
+
+test('level 2 is rebuilt when the state gains an event while it is being entered', async ({ page }) => {
+  await open(page)
+  const [x, y] = (await cv(page).enterPoint('menu'))!
+  await page.mouse.click(x, y)
+  await page.waitForFunction(() => (window as unknown as W).__plm.canvas.busy())
+  await addEvent(page, 'menu')
+  await settle(page)
+  expect(await cv(page).level()).toBe('state:menu')
+  await expect.poll(async () => (await cv(page).groups()).map((g) => g.eid)).toContain('extra')
+})
+
 test('double-clicking a node keeps level 1', async ({ page }) => {
   await open(page)
   const r = (await cv(page).nodeRect('s:list'))!
