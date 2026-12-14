@@ -377,6 +377,23 @@ export function linkEnds(l: Link2): { p: [number, number]; q: [number, number]; 
   return { p: end(l.a, true), q: end(l.b, false), alpha: same ? 1 - k : 1 }
 }
 
+/** how far a wire runs straight out of a slot before it may turn (graph units) */
+const WIRE_STUB = 10
+type Pt = [number, number]
+/** A wire's route from slot `p` to slot `q`, at right angles (as the demo's): it leaves and enters
+ * level, and crosses over at the middle. A target behind its source is reached round an S: out,
+ * across at half height, and in. `mid` is where the wire's dot sits, the middle of its crossing.
+ * The ends are `p` and `q` themselves, so the route never moves where a wire meets its slots. */
+export function wireRoute(p: Pt, q: Pt): { pts: Pt[]; mid: Pt } {
+  const mx = (p[0] + q[0]) / 2
+  const my = (p[1] + q[1]) / 2
+  if (p[1] === q[1] && q[0] >= p[0]) return { pts: [p, q], mid: [mx, my] }
+  if (q[0] - p[0] >= 2 * WIRE_STUB) return { pts: [p, [mx, p[1]], [mx, q[1]], q], mid: [mx, my] }
+  const a = p[0] + WIRE_STUB
+  const b = q[0] - WIRE_STUB
+  return { pts: [p, [a, p[1]], [a, my], [b, my], [b, q[1]], q], mid: [mx, my] }
+}
+
 /** Everything drawn, in graph space. */
 export function contentBox(g: Level2Graph): [number, number, number, number] {
   let x0 = Infinity

@@ -881,7 +881,9 @@ function drawFocus(ctx: CanvasRenderingContext2D): void {
   }
 }
 
-/** level 2: its wires (under the nodes, graph space) */
+/** the dot in the middle of a level-2 wire (graph units) */
+const WIRE_DOT_R = 4.5
+/** level 2: its wires (under the nodes, graph space), at right angles (L2.wireRoute) */
 function drawLinks2(ctx: CanvasRenderingContext2D): void {
   if (!g2) return
   const P = env.pal
@@ -889,16 +891,20 @@ function drawLinks2(ctx: CanvasRenderingContext2D): void {
     const e = L2.linkEnds(l)
     if (e.alpha <= 0.01) continue
     const lit = l.a.lit && l.b.lit
-    const dx = Math.max(24, Math.abs(e.q[0] - e.p[0]) / 2)
+    const r = L2.wireRoute(e.p, e.q)
     ctx.save()
     ctx.globalAlpha = e.alpha * (lit ? 1 : 0.85)
-    ctx.strokeStyle = lit ? P.ok : P.link
+    ctx.strokeStyle = ctx.fillStyle = lit ? P.ok : P.link
     ctx.lineWidth = lit ? 2.6 : 1.6
     ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
     ctx.beginPath()
-    ctx.moveTo(e.p[0], e.p[1])
-    ctx.bezierCurveTo(e.p[0] + dx, e.p[1], e.q[0] - dx, e.q[1], e.q[0], e.q[1])
+    r.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
     ctx.stroke()
+    // the dot at the middle of the crossing (the demo's link centre)
+    ctx.beginPath()
+    ctx.arc(r.mid[0], r.mid[1], WIRE_DOT_R, 0, Math.PI * 2)
+    ctx.fill()
     ctx.restore()
   }
 }

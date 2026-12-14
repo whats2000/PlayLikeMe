@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, update, wantFold } from './level2'
+import { build, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, update, wantFold, wireRoute } from './level2'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 
 /** a move to (dx, dy) and whether the pointer, there, asks for a reorder */
@@ -320,5 +320,42 @@ describe('level 2 group drag', () => {
     expect(a.pos[0] - ax).toBeCloseTo(b.pos[0] - bx, 6)
     expect(a.pos[1] - ay).toBeCloseTo(b.pos[1] - by, 6)
     expect(a.pos[1]).toBeGreaterThan(ay)
+  })
+})
+
+describe('level 2 wires (parity C3)', () => {
+  it('a wire runs at right angles: out of its slot, across at the middle, into the next slot', () => {
+    const r = wireRoute([100, 50], [300, 130])
+    // every segment is horizontal or vertical
+    for (let i = 1; i < r.pts.length; i++) {
+      const [a, b] = [r.pts[i - 1], r.pts[i]]
+      expect(a[0] === b[0] || a[1] === b[1]).toBe(true)
+    }
+    // it starts and ends exactly at the slots, leaving and entering level
+    expect(r.pts[0]).toEqual([100, 50])
+    expect(r.pts.at(-1)).toEqual([300, 130])
+    expect(r.pts[1][1]).toBe(50)
+    expect(r.pts.at(-2)![1]).toBe(130)
+    // it turns halfway across, and its dot is the middle of that crossing
+    expect(r.mid).toEqual([200, 90])
+    expect(r.pts.some((p) => p[0] === 200 && p[1] === 50)).toBe(true)
+    expect(r.pts.some((p) => p[0] === 200 && p[1] === 130)).toBe(true)
+  })
+
+  it('a level wire is one straight run with its dot in the middle', () => {
+    const r = wireRoute([0, 20], [80, 20])
+    expect(r.pts.every((p) => p[1] === 20)).toBe(true)
+    expect(r.mid).toEqual([40, 20])
+  })
+
+  it('every wire of a built level is routed from its slot ends', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    for (const l of g.links2) {
+      const e = linkEnds(l)
+      const r = wireRoute(e.p, e.q)
+      expect(r.pts[0]).toEqual(e.p)
+      expect(r.pts.at(-1)).toEqual(e.q)
+    }
   })
 })

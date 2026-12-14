@@ -636,3 +636,38 @@ test('Tab on level 2 walks its own groups and nodes, never the hidden level-1 no
   }
   for (const k of back) expect(k, k).toMatch(/^(n:|l2:)/)
 })
+
+// C3: level 2's wires run at right angles (the demo's litegraph straight links): out of a slot,
+// across at the middle, into the next slot, with a dot at the middle of the crossing.
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: level-2 wires turn at right angles halfway across, with a dot at the middle`, async ({ page }) => {
+    await open(page, 1400, theme)
+    const [x, y] = (await cv(page).enterPoint('list'))!
+    await page.mouse.click(x, y)
+    await expect.poll(() => cv(page).level()).toBe('state:list')
+    await settle(page)
+    const box = (await page.locator('canvas.gc-cv').boundingBox())!
+    const inside = (p: number[]) => p[0] > box.x + 10 && p[0] < box.x + box.width - 10 && p[1] > box.y + 10 && p[1] < box.y + box.height - 10
+    type Wire = { a: string; b: string; p: [number, number]; q: [number, number] }
+    const wires = await page.evaluate(() => (window as unknown as { __plm: { canvas: { wires2(): Wire[] } } }).__plm.canvas.wires2())
+    const w = wires.find((w) => Math.abs(w.q[1] - w.p[1]) > 40 && w.q[0] - w.p[0] > 40 && inside(w.p) && inside(w.q))!
+    expect(w, JSON.stringify(wires)).toBeTruthy()
+    const s = (await cv(page).view()).s
+    const mx = (w.p[0] + w.q[0]) / 2
+    const my = (w.p[1] + w.q[1]) / 2
+    // a quarter of the way down the crossing: on the wire, while the tint beside it is not
+    const qy = w.p[1] + (w.q[1] - w.p[1]) / 4
+    // the dot: wider than the 1.6 px wire, so a point 3.5 graph units beside the crossing is on it
+    const [l, onV, r, offV, onDot, offDot] = await px2(page, [
+      [mx - 1, qy],
+      [mx, qy],
+      [mx + 1, qy],
+      [mx + 12 * s, qy],
+      [mx + 3.5 * s, my],
+      [mx + 12 * s, my],
+    ])
+    const differs = (a: number[], b: number[]) => a.some((v, i) => Math.abs(v - b[i]) > 30)
+    // a thin line may straddle two device pixels: one of the three across it is on it
+    expect([l, onV, r].some((c) => differs(c, offV)), `crossing ${[l, onV, r].join(' ')} vs tint ${offV}`).toBe(true)
+    expect(differs(onDot, offDot), `dot ${onDot} vs tint ${offDot}`).toBe(true)
+  })
