@@ -70,6 +70,19 @@ function regionOf(p: Record<string, unknown>): Region | null {
   return v.every((x) => typeof x === 'number') ? (v as Region) : null
 }
 
+/** The names of the results `params` reads (`result.<name>`, anywhere in its values), each once. */
+export function resultsRead(params: Record<string, unknown>): string[] {
+  const names: string[] = []
+  const visit = (v: unknown): void => {
+    if (typeof v === 'string') {
+      const m = /^result\.(\w+)/.exec(v)
+      if (m && !names.includes(m[1])) names.push(m[1])
+    } else if (v && typeof v === 'object') for (const x of Object.values(v)) visit(x)
+  }
+  visit(params)
+  return names
+}
+
 /** a condition that looks at the frame (it has a region or a template) is a detector */
 const isDetector = (c: UiNode) => !!c.template || !!regionOf(c.params)
 
@@ -83,6 +96,9 @@ export function build(state: UiState, globals: UiEvent[], unknown: UiEvent[], ru
   g.sid = state.id
   g.viewport = viewport
   const evs = [...globals.map((e) => [e, true] as const), ...state.events.map((e) => [e, false] as const)]
+  // the values the state reads every step (perceive): a condition reading one shows it as an input
+  // named after it (the demo's result slots); they are not drawn here, so no wire comes to it
+  const everyStep = new Set(state.perceive.map((p) => p.as).filter((a): a is string => !!a))
   evs.forEach(([e, any], i) => {
     const gr = new EventGroup('', `l2:${state.id}:${e.id}`)
     gr.eid = e.id
@@ -115,7 +131,8 @@ export function build(state: UiState, globals: UiEvent[], unknown: UiEvent[], ru
     const frameName = env.t('l2.frame')
     if (F) F.outs = [{ name: frameName, type: 'image' }]
     conds.forEach((n, ci) => {
-      if (dets[ci]) n.ins = [{ name: frameName, type: 'image' }]
+      const reads = resultsRead(e.conditions[ci].params).filter((r) => everyStep.has(r))
+      n.ins = [...(dets[ci] ? [{ name: frameName, type: 'image' as const }] : []), ...reads.map((r) => ({ name: r, type: 'result' as const }))]
       n.outs = [{ name: e.conditions[ci].as ?? '', type: 'bool' }]
     })
     D.ins = conds.map((_, ci) => ({ name: String(ci + 1), type: 'bool' }))
@@ -262,10 +279,11 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
 }
 
 /** What level 2 is built from: the events it draws and the shape of each (conditions, actions,
- * expect). When it changes the level is built again. */
+ * expect, the results each condition reads) and the values the state reads every step. When it
+ * changes the level is built again. */
 export function level2Key(state: UiState, globals: UiEvent[]): string {
-  const ev = (e: UiEvent) => [e.id, e.conditions.length, e.actions.length, !!e.expect, e.conditions.map(isDetector).join('')]
-  return JSON.stringify([state.id, globals.map(ev), state.events.map(ev)])
+  const ev = (e: UiEvent) => [e.id, e.conditions.length, e.actions.length, !!e.expect, e.conditions.map(isDetector).join(''), e.conditions.map((c) => resultsRead(c.params))]
+  return JSON.stringify([state.id, state.perceive.map((p) => p.as), globals.map(ev), state.events.map(ev)])
 }
 
 type FrameStep = { seq: number; state: string | null; frame: string | null }

@@ -671,3 +671,30 @@ for (const theme of ['light', 'dark'] as const)
     expect([l, onV, r].some((c) => differs(c, offV)), `crossing ${[l, onV, r].join(' ')} vs tint ${offV}`).toBe(true)
     expect(differs(onDot, offDot), `dot ${onDot} vs tint ${offDot}`).toBe(true)
   })
+
+// C4: a condition reading a value the state reads every step (perceive) shows it as an input named
+// after it, in the result colour (the demo's result slots).
+const RESULT = { light: [0xc0, 0x8a, 0x3a], dark: [0xc4, 0x9a, 0x5a] }
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: a condition reading an every-step value has a result input named after it`, async ({ page }) => {
+    await open(page, 1400, theme)
+    await page.evaluate(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const c = (window as unknown as { __plm: { canvas: { doc(): any; setDoc(d: unknown): void } } }).__plm.canvas
+      const d = structuredClone(c.doc())
+      const st = d.scenario.states.find((s: { id: string }) => s.id === 'list')
+      st.perceive = [{ node: 'core.read_glyphs', params: {}, template: null, as: 'hp', irreversible: false }]
+      for (const e of st.events) e.conditions[1].params = { left: 'result.hp', op: '>=', right: 50 }
+      c.setDoc(d)
+    })
+    await settle(page)
+    const [x, y] = (await cv(page).enterPoint('list'))!
+    await page.mouse.click(x, y)
+    await expect.poll(() => cv(page).level()).toBe('state:list')
+    await settle(page)
+    const s = (await cv(page).view()).s
+    const th = (await page.evaluate(() => (window as unknown as W).__plm.canvas.groupTitle('l2:list:pick_row_1')))!.height
+    const r = (await cv(page).nodeRect('n:pick_row_1:conditions:1'))!
+    const [dot] = await px2(page, [[r.x + 10 * s, r.y + th + 0.7 * 20 * s]])
+    expect(near(dot, RESULT[theme]), `input ${dot}`).toBe(true)
+  })

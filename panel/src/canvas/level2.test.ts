@@ -359,3 +359,61 @@ describe('level 2 wires (parity C3)', () => {
     }
   })
 })
+
+describe('level 2 result inputs (parity C4)', () => {
+  /** the list state with a value read every step (perceive) as `hp`, read by pick_row_1's compare */
+  const withPerceive = () => {
+    const d = doc()
+    const st = stateOf(d, 'list')
+    st.perceive = [{ node: 'core.read_glyphs', params: { glyphs: 'digits' }, template: null, as: 'hp', irreversible: false }]
+    const ev = st.events.find((e) => e.id === 'pick_row_1')!
+    ev.conditions[1].params = { left: 'result.hp', op: '>=', right: { min: ['result.hp', 'result.zz'] } }
+    return { d, st }
+  }
+
+  it("a condition reading a value the state reads every step has an input named after it, of type result", () => {
+    const { d, st } = withPerceive()
+    const g = build(st, d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const cmp = nodesOf(g).find((n) => n.ev === 'pick_row_1' && n.list === 'conditions' && n.index === 1)!
+    // named once however often it is read; a name nothing reads every step gets no input
+    expect(cmp.ins).toEqual([{ name: 'hp', type: 'result' }])
+  })
+
+  it('a detector keeps its frame input first, then the values it reads', () => {
+    const { d, st } = withPerceive()
+    const ev = st.events.find((e) => e.id === 'pick_row_1')!
+    ev.conditions[0].params = { ...ev.conditions[0].params, near: 'result.hp' }
+    const g = build(st, d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const det = nodesOf(g).find((n) => n.ev === 'pick_row_1' && n.list === 'conditions' && n.index === 0)!
+    expect(det.ins.map((s) => [s.name, s.type])).toEqual([
+      ['l2.frame', 'image'],
+      ['hp', 'result'],
+    ])
+    // the frame's wire still enters the frame input, and the node is tall enough for both rows
+    const w = g.links2.find((l) => l.b === det)!
+    expect(w.bi).toBe(0)
+    expect(det.size[1]).toBeGreaterThanOrEqual(det.slotsH())
+    expect(det.slotsH()).toBeGreaterThan(2 * 20)
+  })
+
+  it('a value read earlier in the same event is not an input (the demo names only the every-step reads)', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const cmp = nodesOf(g).find((n) => n.ev === 'pick_row_1' && n.list === 'conditions' && n.index === 1)!
+    expect(cmp.ins).toEqual([])
+  })
+})
+
+describe('level 2 key and result inputs', () => {
+  it('its key changes when what a condition reads every step changes, so the inputs are rebuilt', () => {
+    const d = doc()
+    const st = stateOf(d, 'list')
+    const k0 = level2Key(st, d.scenario.global_events)
+    const p = structuredClone(st)
+    p.perceive = [{ node: 'core.read_glyphs', params: {}, template: null, as: 'v', irreversible: false }]
+    expect(level2Key(p, d.scenario.global_events)).not.toBe(k0)
+    const r = structuredClone(st)
+    r.events[0].conditions[1].params = { left: 'result.w' }
+    expect(level2Key(r, d.scenario.global_events)).not.toBe(k0)
+  })
+})
