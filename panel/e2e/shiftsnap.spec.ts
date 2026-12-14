@@ -116,6 +116,41 @@ test('level 1: a plain drag lands off the grid with no guide; a Shift-drag snaps
   expect(await cv(page).guides()).toEqual([])
 })
 
+// owner, 2026-12-14: a corner resize snaps only while Shift is held, as litegraph does (shiftDown ||
+// alwaysSnapToGrid); a plain resize is free
+test('level 1: a plain corner resize is free with no guide; a Shift resize snaps the edge to the line', async ({ page }) => {
+  await open(page)
+  const K = 's:list'
+  const s = (await cv(page).view()).s
+  const right = async () => {
+    const r = (await cv(page).nodeRect(K))!
+    return (await cv(page).toGraph(r.x + r.width, r.y))[0]
+  }
+  const corner = async () => {
+    const r = (await cv(page).nodeRect(K))!
+    return { x: r.x + r.width - 4, y: r.y + r.height - 4 }
+  }
+  // plain
+  const r0 = await right()
+  const a = nearLine(r0, s)
+  await holdDrag(page, await corner(), a.dx)
+  expect(await cv(page).guides()).toEqual([])
+  expect(offGrid(await right())).toBeGreaterThan(1.5)
+  await release(page)
+  const r1 = await right()
+  expect(Math.abs(r1 - (r0 + a.dx / s))).toBeLessThanOrEqual(1.5)
+  expect(offGrid(r1)).toBeGreaterThan(1.5)
+
+  // Shift held: the right edge snaps to the line, lit while held, and is kept
+  const b = nearLine(r1, s)
+  await holdDrag(page, await corner(), b.dx, ['Shift'])
+  expect(await right()).toBeCloseTo(b.line, 3)
+  expect(await cv(page).guides()).toContainEqual({ x: b.line })
+  await release(page, ['Shift'])
+  expect(await right()).toBeCloseTo(b.line, 3)
+  expect(await cv(page).guides()).toEqual([])
+})
+
 test('level 1: pressing and releasing Shift mid-drag switches the snap at once, without moving the pointer', async ({ page }) => {
   await open(page)
   const K = 's:result'

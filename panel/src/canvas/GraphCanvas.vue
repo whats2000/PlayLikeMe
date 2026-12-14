@@ -1038,6 +1038,9 @@ interface Drag {
   lead: LGraphNode | null
   moved: LGraphNode[] | null
   resized: LGraphNode | null
+  /** the corner pressed, if the press is a resize (litegraph's own pointer.resizeDirection is gone by
+   * the time a move reaches us) */
+  dir: string
   /** where the pointer is now (client px): a Shift press places the drag again where it stands */
   last: { clientX: number; clientY: number }
 }
@@ -1105,7 +1108,7 @@ function onDownCapture(e: PointerEvent): void {
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
   press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, moved: false }
-  drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, last: { clientX: e.clientX, clientY: e.clientY } }
+  drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
 }
 
 function onMove(e: PointerEvent): void {
@@ -1116,7 +1119,8 @@ function onMove(e: PointerEvent): void {
   const s = getView().s
   if (lgc.resizing_node) {
     const n = lgc.resizing_node
-    const dir = lgc.pointer.resizeDirection ?? ''
+    // a corner resize snaps only while Shift is held, as litegraph does (owner, 2026-12-14)
+    const dir = e.shiftKey ? drag.dir : ''
     let [x, y] = [n.pos[0], n.pos[1]]
     let [w, h] = [n.size[0], n.size[1]]
     const out: { x?: number; y?: number }[] = []
