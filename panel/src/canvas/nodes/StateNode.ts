@@ -89,7 +89,8 @@ export class StateNode extends LGraphNode {
     return !this.hidden && super.isPointInside(x, y)
   }
   override findResizeDirection(x: number, y: number) {
-    if (this.hidden) return undefined
+    // the ⤵ overlaps the top-right resize corner; a press on it is the ⤵'s (enter, or drag the state)
+    if (this.hidden || this.enterHit(x, y)) return undefined
     return resizeCorner(this.boundingRect, x, y, env.scale)
   }
   override computeSize(out?: [number, number]): [number, number] {
