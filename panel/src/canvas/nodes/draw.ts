@@ -1,6 +1,6 @@
 // Small drawing helpers shared by the level-1 nodes and the overlay.
 import { env } from '../env'
-import { FONT } from '../lg'
+import { FONT, LiteGraph } from '../lg'
 import { titleScale } from '../../domain/viewport'
 
 export function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -125,15 +125,43 @@ export interface NodeShadow {
   a: number
 }
 
+type Shadowed = { shadow?: () => NodeShadow | null; boundingRect: ArrayLike<number>; pos: ArrayLike<number> }
+
+/** The alpha of the faint black line that rings a node up to zoom 1 (black, so it is near
+ * invisible on the dark canvas, as on the board); past zoom 1 it fades as 1/zoom². */
+export const EDGE_A = 0.06
+
 /** Set the node's shadow on `ctx` for the fill of its shape (none for a node that shows a ring
  * instead). Canvas shadows are in device px, outside the transform, so the graph units are
- * scaled by it: the shadow grows and shrinks with the zoom, as the design's does. */
-export function castShadow(node: { shadow?: () => NodeShadow | null }, ctx: CanvasRenderingContext2D): void {
+ * scaled by it: the shadow grows and shrinks with the zoom, as the design's does. The drop is
+ * never under one device px, so zoomed out the edge under the node stays crisp, as the board
+ * renders it. */
+export function castShadow(node: Pick<Shadowed, 'shadow'>, ctx: CanvasRenderingContext2D): void {
   const s = node.shadow?.()
   if (!s) return
   const k = ctx.getTransform().a
   ctx.shadowColor = `rgba(0,0,0,${s.a})`
   ctx.shadowOffsetX = 0
-  ctx.shadowOffsetY = s.y * k
+  ctx.shadowOffsetY = Math.max(1, s.y * k)
   ctx.shadowBlur = s.blur * k
 }
+
+/** The 1 device px line just outside a node's shape, title band included: it makes the board's
+ * crisp edge where the shadow alone is too soft (zoomed out). Not drawn for a node that shows a
+ * ring instead. */
+export function nodeEdge(node: Shadowed, ctx: CanvasRenderingContext2D, dpr = devicePixelRatio()): void {
+  if (!node.shadow?.()) return
+  const k = ctx.getTransform().a
+  const z = k / dpr
+  const b = node.boundingRect
+  const e = 0.5 / k
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(b[0] - node.pos[0] - e, b[1] - node.pos[1] - e, b[2] + 2 * e, b[3] + 2 * e, LiteGraph.ROUND_RADIUS + e)
+  ctx.lineWidth = 1 / k
+  ctx.strokeStyle = `rgba(0,0,0,${EDGE_A * Math.min(1, 1 / (z * z))})`
+  ctx.stroke()
+  ctx.restore()
+}
+
+const devicePixelRatio = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)

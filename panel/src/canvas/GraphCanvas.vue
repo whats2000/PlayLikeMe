@@ -29,7 +29,7 @@ import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setup
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
 import { motionMs, scaled } from './motion'
-import { castShadow, countFont, rr } from './nodes/draw'
+import { castShadow, countFont, nodeEdge, rr } from './nodes/draw'
 import { LaneNode } from './nodes/LaneNode'
 import { EventGroup, PNode } from './nodes/level2Nodes'
 import { STATE_MIN, StateNode } from './nodes/StateNode'
@@ -1709,10 +1709,12 @@ onMounted(() => {
       this.editor_alpha = 1
     }
   }
-  // a node's soft shadow (the approved design's edge): litegraph fills the shape first and clears
-  // the shadow right after, so it falls under the shape only, title band included
+  // a node's edge as the board renders it: a faint 1 device px line just outside the shape, then
+  // the soft shadow, which litegraph's fill of the shape casts and clears right after, so it
+  // falls under the shape only, title band included
   const baseShape = LGraphCanvas.prototype.drawNodeShape
   lc.drawNodeShape = function (node, ctx, ...rest) {
+    nodeEdge(node as never, ctx)
     castShadow(node as never, ctx)
     return baseShape.call(this, node, ctx, ...rest)
   }
