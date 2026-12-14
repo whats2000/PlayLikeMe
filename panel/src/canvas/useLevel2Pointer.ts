@@ -5,7 +5,9 @@
 // is a click: a node is selected and its preview opens (a second click closes it); a group's title
 // selects the group; Ctrl/Shift adds or removes; empty space clears the selection.
 // Dragging a node or a group's title moves it, or the whole selection when it is in it (plm2-l2-drag):
-// panel layout only, kept as offsets from the automatic layout (level2Move).
+// panel layout only, kept as offsets from the automatic layout (level2Move). It snaps near a grid line
+// only while Shift is held (ComfyUI), and Shift pressed or released mid-drag switches at once; Shift
+// at the press still adds to the selection.
 import { useCanvas } from '../stores/canvas'
 import { useLayout } from '../stores/layout'
 import type { View } from '../domain/viewport'
@@ -34,6 +36,8 @@ interface Press2 {
   session: MoveSession | null
   /** the view-only note was shown during this press (once is enough) */
   noted: boolean
+  /** where the pointer is now (client px), so a Shift press can move it again where it stands */
+  last: { clientX: number; clientY: number }
 }
 
 export function useLevel2Pointer(h: CanvasHost) {
@@ -72,6 +76,7 @@ export function useLevel2Pointer(h: CanvasHost) {
       effect,
       session: movable ? beginMove(g2, item, [...(h.lgc?.selectedItems ?? [])]) : null,
       noted: false,
+      last: { clientX: e.clientX, clientY: e.clientY },
     }
     h.cv.value?.setPointerCapture?.(e.pointerId)
   }
@@ -88,8 +93,13 @@ export function useLevel2Pointer(h: CanvasHost) {
       h.setView({ s: p.v.s, tx: p.v.tx + e.clientX - p.x, ty: p.v.ty + e.clientY - p.y })
       return
     }
-    const [gx, gy] = h.graphPoint(e)
-    h.setGuides(moveTo(session, gx - p.at[0], gy - p.at[1], h.getView().s).guides)
+    p.last = { clientX: e.clientX, clientY: e.clientY }
+    moveSession(p, session, e.shiftKey)
+  }
+  /** Move what the press carries to where the pointer is, snapped while Shift is held. */
+  function moveSession(p: Press2, session: MoveSession, snap: boolean): void {
+    const [gx, gy] = h.graphPoint(p.last)
+    h.setGuides(moveTo(session, gx - p.at[0], gy - p.at[1], h.getView().s, snap).guides)
     // lifting a group over the one before it would change the priority, an edit: say so once
     if (session.reorder && !p.noted) {
       p.noted = true
@@ -179,6 +189,10 @@ export function useLevel2Pointer(h: CanvasHost) {
     down,
     move,
     up,
+    /** Shift went down or up: a move in progress snaps or goes free at once, where the pointer is */
+    shift: (on: boolean) => {
+      if (press?.moved && press.session) moveSession(press, press.session, on)
+    },
     /** the pointer was cancelled (a pen, touch or system gesture): the press ends without a click */
     cancel: () => {
       if (press) up(true)

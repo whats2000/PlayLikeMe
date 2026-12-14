@@ -6,8 +6,9 @@ import { build, contentBox, focusGroup, frameFor, level2Key, linkEnds, nodesOf, 
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 import { setupLiteGraph } from './lg'
 
-/** a move to (dx, dy) and whether the pointer, there, asks for a reorder */
-const dragBy = (_g: unknown, s: MoveSession, dx: number, dy: number, scale: number) => ({ ...moveTo(s, dx, dy, scale), refused: s.reorder })
+/** a move to (dx, dy), with Shift held (the snap these tests were written for), and whether the
+ * pointer, there, asks for a reorder */
+const dragBy = (_g: unknown, s: MoveSession, dx: number, dy: number, scale: number) => ({ ...moveTo(s, dx, dy, scale, true), refused: s.reorder })
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
 const stateOf = (d: UiRun, id: string) => d.scenario.states.find((s) => s.id === id)!

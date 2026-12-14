@@ -31,7 +31,8 @@ export interface MoveSession {
   graph: Level2Graph
   /** what moves; the pressed thing first */
   carried: Carried[]
-  /** the top-left corner of the pressed thing when the move began: it is what snaps to the grid */
+  /** the top-left corner of the pressed thing when the move began: it is what snaps to the grid
+   * (with Shift held) */
   anchor: [number, number]
   /** the pointer, as it is now, pulls a group above its slot */
   reorder: boolean
@@ -75,12 +76,14 @@ export function beginMove(graph: Level2Graph, pressed: PNode | EventGroup, selec
   return { graph, carried, anchor, reorder: false }
 }
 
-/** The pointer is (dx, dy) graph units from where it was pressed, at zoom `scale`. The anchor
- * snaps near a grid line; a carried thing never goes under its lowest y. Returns the grid lines
- * the anchor caught (a line held off by that floor does not light). */
-export function moveTo(s: MoveSession, dx: number, dy: number, scale: number): { guides: { x?: number; y?: number }[] } {
-  const sx = snapNear(s.anchor[0] + dx, scale)
-  const sy = snapNear(s.anchor[1] + dy, scale)
+/** The pointer is (dx, dy) graph units from where it was pressed, at zoom `scale`. With `snap`
+ * (Shift held, as ComfyUI) the anchor snaps near a grid line, else everything follows the pointer
+ * exactly; a carried thing never goes under its lowest y. Returns the grid lines the anchor caught
+ * (a line held off by that floor does not light). */
+export function moveTo(s: MoveSession, dx: number, dy: number, scale: number, snap: boolean): { guides: { x?: number; y?: number }[] } {
+  const free = (v: number) => ({ v, line: null })
+  const sx = snap ? snapNear(s.anchor[0] + dx, scale) : free(s.anchor[0] + dx)
+  const sy = snap ? snapNear(s.anchor[1] + dy, scale) : free(s.anchor[1] + dy)
   const shift: Off = [sx.v - s.anchor[0], sy.v - s.anchor[1]]
   let anchorFloored = false
   s.reorder = false

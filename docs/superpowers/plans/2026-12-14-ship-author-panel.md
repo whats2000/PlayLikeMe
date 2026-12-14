@@ -506,7 +506,7 @@ src/playlikeme/daemon/api.py    + GET /api/health
 - `.` or double-click on empty space fits, with a short smooth animation.
 - `− 100% +` and ⤢ show a live percentage.
 - `⋯` holds Reset layout and Minimap.
-- Snap to grid only near a line.
+- A drag snaps to the grid only while Shift is held (owner, 2026-12-14, as ComfyUI), and then only near a line; a plain drag moves freely. Shift pressed or released mid-drag switches at once; both levels.
 - Ctrl/Shift + click adds to the selection; Ctrl + drag on empty space box-selects. The selection moves together.
 - Positions persist per scenario.
 - The collapse dot animates from the node; a collapsed node's links attach to its title bar.

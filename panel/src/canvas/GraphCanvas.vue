@@ -3,7 +3,7 @@
 // (its event wiring). On level 1 litegraph does the pointer work (wheel zoom at the pointer, pan
 // on empty space or Space+drag, node drag, Ctrl/Shift+click, Ctrl+drag box select, Ctrl+A, corner
 // resize); on level 2 litegraph only zooms and draws: a drag on a node or a group's title moves
-// it (useLevel2Pointer), on empty space pans; a click selects and opens a preview. This host maps the selection into the stores, snaps near grid lines, folds
+// it (useLevel2Pointer), on empty space pans; a click selects and opens a preview. This host maps the selection into the stores, snaps a drag near grid lines while Shift is held, folds
 // groups, draws the wires, animates the view and moves between the levels.
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -1031,6 +1031,8 @@ interface Drag {
   lead: LGraphNode | null
   moved: LGraphNode[] | null
   resized: LGraphNode | null
+  /** where the pointer is now (client px): a Shift press places the drag again where it stands */
+  last: { clientX: number; clientY: number }
 }
 let press: Press | null = null
 let drag: Drag | null = null
@@ -1096,7 +1098,7 @@ function onDownCapture(e: PointerEvent): void {
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
   press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, moved: false }
-  drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null }
+  drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, last: { clientX: e.clientX, clientY: e.clientY } }
 }
 
 function onMove(e: PointerEvent): void {
@@ -1156,22 +1158,44 @@ function onMove(e: PointerEvent): void {
     if (drag.lead && !drag.moved.includes(drag.lead)) drag.lead = drag.moved[0]
     drag.lead ??= drag.moved[0]
   }
-  const [gx, gy] = [lgc.graph_mouse[0], lgc.graph_mouse[1]]
+  drag.last = { clientX: e.clientX, clientY: e.clientY }
+  placeDrag(e.shiftKey)
+}
+
+/** Put a level-1 drag's nodes where the pointer is: they follow it exactly, or with Shift held
+ * (ComfyUI) the pressed node's corner snaps near a grid line, lit, and the rest move as much. */
+function placeDrag(snap: boolean): void {
+  if (!drag?.moved || !lgc) return
+  const s = getView().s
+  // the same conversion as the press point's, so a pointer back where it was is exactly no move
+  const [gx, gy] = graphPoint(drag.last)
   let dx = gx - drag.g0[0]
   let dy = gy - drag.g0[1]
-  const s0 = drag.start.get(drag.lead!)!
-  const left = s0[0] + dx
-  const top = s0[1] - TH() + dy
-  const sx = snapNear(left, s)
-  const sy = snapNear(top, s)
-  dx += sx.v - left
-  dy += sy.v - top
-  guides = [...(sx.line !== null ? [{ x: sx.line }] : []), ...(sy.line !== null ? [{ y: sy.line }] : [])]
+  guides = []
+  if (snap) {
+    const s0 = drag.start.get(drag.lead!)!
+    const left = s0[0] + dx
+    const top = s0[1] - TH() + dy
+    const sx = snapNear(left, s)
+    const sy = snapNear(top, s)
+    dx += sx.v - left
+    dy += sy.v - top
+    guides = [...(sx.line !== null ? [{ x: sx.line }] : []), ...(sy.line !== null ? [{ y: sy.line }] : [])]
+  }
   for (const n of drag.moved) {
     const p = drag.start.get(n)!
     n.pos = [p[0] + dx, p[1] + dy]
   }
   dirty()
+}
+
+/** Shift pressed or released while a node is dragged: it snaps or goes free at once, where the
+ * pointer stands (a resize keeps its own snap) */
+function onShiftKey(e: KeyboardEvent): void {
+  if (e.key !== 'Shift' || e.repeat) return
+  const on = e.type === 'keydown'
+  if (l2p.active()) return l2p.shift(on)
+  if (drag?.moved && lgc?.isDragging && !lgc.resizing_node) placeDrag(on)
 }
 
 /** a cancelled pointer ends a level-2 press without a click (level 1's litegraph ends its own) */
@@ -1885,6 +1909,8 @@ onMounted(() => {
   c.addEventListener('blur', onBlur)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('keydown', onWinKey)
+  window.addEventListener('keydown', onShiftKey)
+  window.addEventListener('keyup', onShiftKey)
   window.addEventListener('pointerup', onUpCapture, true)
   window.addEventListener('pointercancel', onCancel, true)
   ro = new ResizeObserver(resize)
@@ -1915,6 +1941,8 @@ onBeforeUnmount(() => {
   clearTimeout(toastTimer)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('keydown', onWinKey)
+  window.removeEventListener('keydown', onShiftKey)
+  window.removeEventListener('keyup', onShiftKey)
   window.removeEventListener('pointerup', onUpCapture, true)
   window.removeEventListener('pointercancel', onCancel, true)
 })
@@ -2032,6 +2060,8 @@ function testHook() {
     canvasSelected: () =>
       lgc ? [...lgc.selectedItems].map((x) => (x instanceof LGraphNode ? refOf(x) : null)).filter((r): r is SelRef => !!r).map(refKey) : [],
     busy: () => busy || !!tween || fold.busy() || sliding || nodeAnim.size > 0,
+    /** the grid lines a drag lights now (what drawGuides draws) */
+    guides: () => guides.map((x) => ({ ...x })),
     selected: () => sel.items.map(refKey),
     pos: (key: string) => {
       const n = find(key)
