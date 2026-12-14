@@ -174,6 +174,26 @@ test('level 1: pressing and releasing Shift mid-drag switches the snap at once, 
   expect((await cv(page).pos(K))![0]).toBe(a.line)
 })
 
+test('level 1: with both Shift keys held, releasing one keeps the snap; releasing the other frees it', async ({ page }) => {
+  await open(page)
+  const K = 's:result'
+  const s = (await cv(page).view()).s
+  const x0 = (await cv(page).pos(K))![0]
+  const a = nearLine(x0, s)
+  await holdDrag(page, await titleOf(page, K), a.dx)
+  const free = (await cv(page).pos(K))![0]
+  await page.keyboard.down('ShiftLeft')
+  await page.keyboard.down('ShiftRight')
+  await expect.poll(async () => (await cv(page).pos(K))![0]).toBe(a.line)
+  await page.keyboard.up('ShiftLeft')
+  await page.waitForTimeout(80)
+  expect((await cv(page).pos(K))![0]).toBe(a.line)
+  expect(await cv(page).guides()).toContainEqual({ x: a.line })
+  await page.keyboard.up('ShiftRight')
+  await expect.poll(async () => (await cv(page).pos(K))![0]).toBeCloseTo(free, 6)
+  await release(page)
+})
+
 test('level 1: a selection Shift-dragged snaps as one (the pressed node snaps, the other moves by as much)', async ({ page }) => {
   await open(page)
   const m = await titleOf(page, 's:menu')

@@ -1200,11 +1200,18 @@ function placeDrag(snap: boolean): void {
   dirty()
 }
 
+/** the Shift keys held (ShiftLeft, ShiftRight), forgotten when the window loses focus */
+const shiftsDown = new Set<string>()
+const forgetShifts = () => shiftsDown.clear()
+
 /** Shift pressed or released while a node is dragged: it snaps or goes free at once, where the
  * pointer stands (a resize keeps its own snap) */
 function onShiftKey(e: KeyboardEvent): void {
   if (e.key !== 'Shift' || e.repeat) return
-  const on = e.type === 'keydown'
+  // which Shift keys are down, not the event's kind: with both held, releasing one keeps it on
+  if (e.type === 'keydown') shiftsDown.add(e.code)
+  else shiftsDown.delete(e.code)
+  const on = shiftsDown.size > 0
   if (l2p.active()) return l2p.shift(on)
   if (drag?.moved && lgc?.isDragging && !lgc.resizing_node) placeDrag(on)
 }
@@ -1924,6 +1931,7 @@ onMounted(() => {
   window.addEventListener('keydown', onWinKey)
   window.addEventListener('keydown', onShiftKey)
   window.addEventListener('keyup', onShiftKey)
+  window.addEventListener('blur', forgetShifts)
   window.addEventListener('pointerup', onUpCapture, true)
   window.addEventListener('pointercancel', onCancel, true)
   ro = new ResizeObserver(resize)
@@ -1956,6 +1964,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWinKey)
   window.removeEventListener('keydown', onShiftKey)
   window.removeEventListener('keyup', onShiftKey)
+  window.removeEventListener('blur', forgetShifts)
   window.removeEventListener('pointerup', onUpCapture, true)
   window.removeEventListener('pointercancel', onCancel, true)
 })
