@@ -265,10 +265,13 @@ export function useLevelTransition(h: CanvasHost) {
 
   /** Back to level 1 at once (a new scenario, or nothing to leave). */
   function dropLevel2(): void {
+    const was = h.at
     h.g2 = null
     h.at = { kind: 'states' }
     h.clearLevel2()
-    if (store.level.kind !== 'states') store.leave()
+    // the store still names the state left: back to level 1 there too. One naming another state
+    // (a review going from one state's level 2 into another's) is where to go next: kept
+    if (levelKey(store.level) === levelKey(was)) store.leave()
   }
 
   /** The level change is over: what was pressed meanwhile happens now. */

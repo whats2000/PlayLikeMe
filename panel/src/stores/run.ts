@@ -41,18 +41,32 @@ export const useRun = defineStore('run', () => {
     }
   }
 
-  let rereadSeq = 0
+  /** the re-read in flight, and the one more asked meanwhile (any number of asks: one read) */
+  let rereading: Promise<void> | null = null
+  let next: Promise<void> | null = null
   /** Read the scenario and its versions again (a version went live): the run, the step and
-   * following stay as they are. An answer older than the last asked, or for another run, is dropped. */
-  async function reread(): Promise<void> {
+   * following stay as they are. Never two reads at once: asked while one is in flight, it reads
+   * once more after it (the change may have landed after that one began). An answer for another
+   * run, or after a load, is dropped. */
+  function reread(): Promise<void> {
+    if (!rereading) {
+      rereading = readAgain().finally(() => (rereading = null))
+      return rereading
+    }
+    next ??= rereading.then(() => {
+      next = null
+      return reread()
+    })
+    return next
+  }
+  async function readAgain(): Promise<void> {
     const d = doc.value
     if (!d) return
-    const seq = ++rereadSeq
     const at = loadSeq
     try {
       const n = await api.uiRun(d.scenario.id, d.run?.id)
       const now = doc.value
-      if (seq !== rereadSeq || at !== loadSeq || !now || now.scenario.id !== d.scenario.id) return
+      if (at !== loadSeq || !now || now.scenario.id !== d.scenario.id) return
       doc.value = { ...now, scenario: n.scenario, versions: n.versions }
     } catch {
       /* offline or a refusal: what is shown stays; the next change reads again */

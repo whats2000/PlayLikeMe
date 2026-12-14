@@ -2,7 +2,8 @@ import type { Page } from '@playwright/test'
 import { BASE, expect, openPanel, test, token } from './helpers'
 
 // Scenario `toy-versions` is this spec's own (e2e/fixture.py): draft 1 raises the `menu` identify
-// bar to 0.9; draft 2 raises it to 0.95, gives `start` 3 s and adds an event `later`. The tests
+// bar to 0.9; draft 2 raises it to 0.95, gives `start` 3 s, adds an event `later` and makes
+// `pick_row_1` (list) ask 60 of its row: a node with another node under it. The tests
 // take drafts live and back, so `toy` is never touched; each puts back what it changed (the
 // version numbers only grow), so the spec can run again on the same daemon.
 // Every daemon call here grows slower with the number of versions (about 0.15 s per version on a
@@ -12,7 +13,7 @@ test.describe.configure({ mode: 'serial', timeout: 90_000 })
 const SCN = 'toy-versions'
 const API = `${BASE}/api/scenarios/${SCN}`
 const ONE = 'raise the menu identify bar to 0.9'
-const TWO = 'raise the bar to 0.95, wait longer and add a later event'
+const TWO = 'raise the bar to 0.95, wait longer, add a later event and ask 60 of row 1'
 
 interface Mark {
   ref: string
@@ -28,6 +29,8 @@ interface Hook {
   selected(): string[]
   marks(): Mark[]
   doc(): { versions: { live: number } } | null
+  nodeRect(key: string): { x: number; y: number; width: number; height: number } | null
+  baRect(key: string): { x: number; y: number; width: number; height: number } | null
 }
 type W = { __plm: { canvas: Hook } }
 const cv = (p: Page) => ({
@@ -36,6 +39,8 @@ const cv = (p: Page) => ({
   selected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.selected()),
   marks: () => p.evaluate(() => (window as unknown as W).__plm.canvas.marks()),
   live: () => p.evaluate(() => (window as unknown as W).__plm.canvas.doc()?.versions.live ?? null),
+  nodeRect: (k: string) => p.evaluate((x) => (window as unknown as W).__plm.canvas.nodeRect(x), k),
+  baRect: (k: string) => p.evaluate((x) => (window as unknown as W).__plm.canvas.baRect(x), k),
 })
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
 
@@ -182,12 +187,12 @@ test('after a go-live the next review reads against it, and level 2 draws its ch
   try {
     // draft 2 now reads against v(live+1): its bar was 0.9 there, not unset
     await startReview(page, TWO)
-    await expect(pos(page)).toHaveText('3 changes')
+    await expect(pos(page)).toHaveText('4 changes')
     await page.keyboard.press('F7')
     await expect(page.locator('.ic-card .ic-ba del')).toHaveText('0.9')
     await expect(page.locator('.ic-card .ic-ba ins')).toHaveText('0.95')
 
-    // the event change: level 2 of menu, before → after drawn under its group
+    // the event change: level 2 of menu, before → after drawn in its group (its own change only)
     await page.keyboard.press('F7')
     await expect.poll(() => cv(page).level()).toBe('state:menu')
     await settle(page)
@@ -199,11 +204,32 @@ test('after a go-live the next review reads against it, and level 2 draws its ch
     const ghost = { ref: 'event:menu:later', mark: 'new', ghost: true, ba: [] }
     await expect.poll(async () => (await cv(page).marks()).find((m) => m.ghost)).toEqual({ ...ghost, now: false })
     await page.keyboard.press('F7')
-    await expect(pos(page)).toHaveText('3/3')
+    await expect(pos(page)).toHaveText('3/4')
     await expect.poll(async () => (await cv(page).marks()).find((m) => m.ghost)).toEqual({ ...ghost, now: true })
     const label = page.locator('.gc-rvm[data-ref="event:menu:later"]')
     await expect(label).toHaveText('New 1')
     await expect(label).toBeInViewport()
+
+    // a node's change (a condition of pick_row_1 in list): drawn once, on the node, never on its
+    // group too; its line has room of its own and stays clear of the node under it
+    await page.keyboard.press('F7')
+    await expect(pos(page)).toHaveText('4/4')
+    await expect.poll(() => cv(page).level()).toBe('state:list')
+    await settle(page)
+    const node = 'node:list:pick_row_1:conditions:1'
+    await expect.poll(async () => (await cv(page).marks()).filter((m) => m.ba.length)).toEqual([
+      { ref: node, mark: 'changed', now: true, ghost: false, ba: ['Right 50 → 60'] },
+    ])
+    expect((await cv(page).marks()).some((m) => m.ref === 'event:list:pick_row_1')).toBe(false)
+    for (const zoom of ['Zoom out', 'Zoom out', 'Zoom in', 'Zoom in', 'Zoom in']) {
+      await page.getByRole('button', { name: zoom, exact: true }).click()
+      await settle(page)
+      const line = (await cv(page).baRect('n:pick_row_1:conditions:1'))!
+      const under = (await cv(page).nodeRect('n:pick_row_1:conditions:2'))!
+      const self = (await cv(page).nodeRect('n:pick_row_1:conditions:1'))!
+      expect(line.y).toBeGreaterThanOrEqual(self.y + self.height - 0.5)
+      expect(line.y + line.height).toBeLessThanOrEqual(under.y + 0.5)
+    }
     await page.keyboard.press('Escape')
     await expect(page.locator('.rvb-w.on')).toHaveCount(0)
 

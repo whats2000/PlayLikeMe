@@ -44,6 +44,21 @@ export class Level2Graph extends LGraph {
   section: AnySection | null = null
   links2: Link2[] = []
   viewport: [number, number] = [640, 360]
+  /** while a draft is reviewed: the height kept free under a node, or at the bottom of a group, for
+   * its changes drawn in place (by offKey; graph units) */
+  room = new Map<string, number>()
+}
+
+/** a before → after line drawn in place, and the space above and under the lines (graph units) */
+export const BA = { line: 20, pad: 5 }
+/** the room `lines` before → after lines take */
+export const roomFor = (lines: number): number => (lines > 0 ? lines * BA.line + 2 * BA.pad : 0)
+/** where an item's before → after lines start (top left, graph units): under a node; in a group,
+ * in the room at its bottom, under its nodes */
+export function baAt(g: Level2Graph, x: PNode | EventGroup): [number, number] {
+  if (x instanceof PNode) return [x.pos[0], x.pos[1] + x.size[1] + BA.pad]
+  const room = g.room.get(offKey(x)) ?? 0
+  return [x.pos[0] + GROUP_PAD, x.pos[1] + x.size[1] - GROUP_PAD - room + BA.pad]
 }
 
 export const nodesOf = (g: LGraph) => g._nodes.filter((n): n is PNode => n instanceof PNode)
@@ -343,6 +358,7 @@ const SECTION_KEY = 'g:@any'
 export function relayout(g: Level2Graph): void {
   let y = 0
   const at = (k: string): Off => g.off.get(k) ?? [0, 0]
+  const room = (k: string): number => g.room.get(k) ?? 0
   const sec = g.section
   // the any-time section first: its title bar, its groups inside it, then its frame round them
   if (sec) {
@@ -350,13 +366,13 @@ export function relayout(g: Level2Graph): void {
     // its slot is the top left, moved by its own offset; its groups come with it
     const so = at(offKey(sec))
     let iy = so[1] + groupTitleH() + SECTION_PAD
-    for (const gr of sec.groups) iy = place(gr, so[0] + SECTION_PAD, iy, at) + SECTION_GAP
+    for (const gr of sec.groups) iy = place(gr, so[0] + SECTION_PAD, iy, at, room) + SECTION_GAP
     fitSection(sec, so, iy - SECTION_GAP + SECTION_PAD)
     y = sec.pos[1] + sec.size[1] + GROUP_GAP
   }
   for (const gr of g.groups2) {
     if (gr.outer) continue
-    y = place(gr, 0, y, at) + GROUP_GAP
+    y = place(gr, 0, y, at, room) + GROUP_GAP
   }
   // the section's band runs as wide as the groups under it (its own groups may be folded narrow)
   if (sec) for (const gr of g.groups2) if (!gr.outer) sec.size = [Math.max(sec.size[0], gr.pos[0] + gr.size[0] - sec.pos[0]), sec.size[1]]
@@ -364,7 +380,7 @@ export function relayout(g: Level2Graph): void {
 
 /** Lay one group out with its slot's top-left at (`left`, `y`), moved by its offset; returns where
  * its frame ends. */
-function place(gr: EventGroup, left: number, y: number, at: (k: string) => Off): number {
+function place(gr: EventGroup, left: number, y: number, at: (k: string) => Off, room: (k: string) => number): number {
   gr.minW = Math.ceil(26 * env.k + textW(gr.title) * 1.08 * env.k + 12)
   const go = at(offKey(gr))
   const cols: PNode[][] = []
@@ -383,12 +399,12 @@ function place(gr: EventGroup, left: number, y: number, at: (k: string) => Off):
       const no = at(offKey(n))
       n.size = n.sizeAt(n.m)
       n.pos = [x + no[0], cy + TH() + no[1]]
-      cy += n.size[1] + TH() + ROW_GAP
+      cy += n.size[1] + room(offKey(n)) + TH() + ROW_GAP
       w = Math.max(w, n.size[0])
     }
     x += w + COL_GAP
   }
-  fitFrame(gr, left + go[0], slotTop)
+  fitFrame(gr, left + go[0], slotTop, room)
   return gr.pos[1] + gr.size[1]
 }
 
@@ -420,19 +436,19 @@ export function sectionRule(sec: AnySection, user: boolean | null, stepChanged: 
 
 /** A group's frame: from its slot (left, top) to its members plus padding, grown left or down to
  * wherever they were dragged; folding shrinks it to the title (foldPhase). */
-function fitFrame(gr: EventGroup, left: number, top: number): void {
+function fitFrame(gr: EventGroup, left: number, top: number, room: (k: string) => number): void {
   let x0 = Infinity
   let x1 = -Infinity
   let y1 = -Infinity
   for (const n of gr.members) {
     x0 = Math.min(x0, n.pos[0])
     x1 = Math.max(x1, n.pos[0] + n.size[0])
-    y1 = Math.max(y1, n.pos[1] + n.size[1])
+    y1 = Math.max(y1, n.pos[1] + n.size[1] + (n instanceof PNode ? room(offKey(n)) : 0))
   }
   if (x0 > x1) return
   const th = groupTitleH()
   const l = Math.min(left, x0 - GROUP_PAD)
-  const full = y1 + GROUP_PAD - top
+  const full = y1 + room(offKey(gr)) + GROUP_PAD - top
   gr.pos = [l, top]
   gr.size = [Math.max(x1 + GROUP_PAD - l, gr.minW), full + (th - full) * foldPhase(gr).shrink]
 }

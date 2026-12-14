@@ -58,6 +58,11 @@ describe('the marks on the canvas', () => {
     // a global event drawn inside a state's level 2 is the same event
     expect(changesOn({ kind: 'event', state: 'menu', id: 'close_popup' }, all)).toEqual([4])
   })
+  it('on level 2 an event carries only its own changes: its nodes carry theirs, drawn once', () => {
+    expect(changesOn({ kind: 'event', state: 'menu', id: 'start' }, all, true)).toEqual([2])
+    expect(changesOn({ kind: 'event', state: 'menu', id: 'close_popup' }, all, true)).toEqual([4])
+    expect(changesOn({ kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }, all, true)).toEqual([1])
+  })
   it('a node carries only its own', () => {
     expect(changesOn({ kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }, all)).toEqual([1])
     expect(changesOn({ kind: 'node', state: 'menu', event: 'start', list: 'actions', index: 0 }, all)).toEqual([])

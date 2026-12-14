@@ -26,8 +26,9 @@ Scenario `toy`:
 Scenario `toy-versions` (the versions e2e takes drafts live and back; `toy` stays as built):
   run 1  menu, list, result, menu.
   draft 1  raises the `menu` identify bar to 0.9.
-  draft 2  raises it to 0.95, gives `start` 3 s to reach `list` and adds an event `later` to
-           `menu`; made from v1 like draft 1, so once draft 1 is live it reads against that.
+  draft 2  raises it to 0.95, gives `start` 3 s to reach `list`, adds an event `later` to
+           `menu` and makes `list` / `pick_row_1` ask 60 of its row (a node with another under
+           it); made from v1 like draft 1, so once draft 1 is live it reads against that.
 """
 import argparse
 import json
@@ -139,7 +140,9 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
         menu["identify"][0]["params"]["threshold"] = 0.95
         menu["events"][0]["expect"]["timeout_ms"] = 3000
         menu["events"].append(dict(json.loads(json.dumps(menu["events"][0])), id="later"))
-        drafts.append((more, "raise the bar to 0.95, wait longer and add a later event"))
+        # a node of level 2 with another node under it: pick_row_1 compares its row value to 60
+        more["states"]["list"]["events"][1]["conditions"][1]["params"]["right"] = 60
+        drafts.append((more, "raise the bar to 0.95, wait longer, add a later event and ask 60 of row 1"))
         for doc, reason in drafts:
             r = client.post(f"/api/scenarios/{VERSIONS}/drafts", headers=headers, json={
                 "patch": {"toy.yaml": {"text": yaml.safe_dump(doc, sort_keys=False)}}, "reason": reason})

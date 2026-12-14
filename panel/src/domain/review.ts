@@ -43,15 +43,16 @@ export function offCanvas(cs: readonly DraftChange[]): number[] {
 const anyTime = (c: DraftChange) => c.lane === 'global' || c.lane === 'unknown'
 
 /** the changes (their indices) a thing on the canvas carries: a state all of its own, an event its
- * own and its nodes', a node its own */
-export function changesOn(r: Ref, cs: readonly DraftChange[]): number[] {
+ * own and its nodes', a node its own. `inner` (level 2, where the nodes are drawn): an event only
+ * its own, so a node's change is marked and drawn once, on the node. */
+export function changesOn(r: Ref, cs: readonly DraftChange[], inner = false): number[] {
   const hit = (c: DraftChange): boolean => {
     switch (r.kind) {
       case 'state':
         return c.lane === 'state' && c.state === r.id
       case 'event':
         // an any-time event is the same event wherever it is drawn
-        return c.event === r.id && (anyTime(c) || c.state === r.state)
+        return c.event === r.id && (anyTime(c) || c.state === r.state) && !(inner && c.scope === 'node')
       case 'node':
         return (
           c.scope === 'node' && c.event === r.event && c.node?.list === r.list && c.node.index === r.index &&

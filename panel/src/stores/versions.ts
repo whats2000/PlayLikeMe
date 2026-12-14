@@ -82,7 +82,12 @@ export const useVersions = defineStore('versions', () => {
     if (item.scenario !== scenario.value) return
     const before = [live.value, goingLive.value]
     apply(item as unknown as LiveState)
-    if (live.value !== before[0] || goingLive.value !== before[1]) moved()
+    // with an action of this panel in flight the item is its answer told to everyone: the action
+    // reads the scenario itself when it ends
+    if (live.value !== before[0] || goingLive.value !== before[1]) {
+      if (busy.value) void refresh()
+      else moved()
+    }
   })
   conn.on('pending', () => void refresh())
   // a reconnect re-reads what happened meanwhile (an action in flight is never sent again)
@@ -104,6 +109,8 @@ export const useVersions = defineStore('versions', () => {
     try {
       return await send(id)
     } catch (e) {
+      // it may have been done all the same: what is live is read again (now, or on the reconnect)
+      if (!conn.offline) void run.reread()
       if (conn.offline) toasts.show(t(unknown))
       else toasts.show(t('ver.failed', { e: e instanceof Error ? e.message : String(e) }))
       return null

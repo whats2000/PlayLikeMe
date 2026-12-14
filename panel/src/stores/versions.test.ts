@@ -247,4 +247,22 @@ describe('versions store', () => {
     await flush()
     expect(calls).toContain('uiRun toy toy-0001')
   })
+
+  it("the socket's live item for the panel's own action does not read the scenario a second time", async () => {
+    const { versions, calls, conn, state } = await setup()
+    let answer: (s: LiveState) => void = () => {}
+    vi.mocked(api.goLive).mockImplementationOnce(async (id, body) => {
+      calls.push(`goLive ${id} ${body.ref}`)
+      return new Promise<LiveState>((r) => (answer = r))
+    })
+    calls.length = 0
+    const p = versions.goLive(1)
+    // the daemon tells every panel before it answers this one
+    state.live = 2
+    conn.receive({ type: 'live', scenario: 'toy', live: 2, going_live: null, pinned: null })
+    answer({ live: 2, going_live: null, pinned: null })
+    await p
+    await flush()
+    expect(calls.filter((c) => c.startsWith('uiRun'))).toHaveLength(1)
+  })
 })

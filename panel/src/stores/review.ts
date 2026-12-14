@@ -136,13 +136,13 @@ export const useReview = defineStore('review', () => {
     say({ kind: 'restore', ...s, views: copyViews(s.views) })
   }
 
-  /** the changes (indices) a thing on the canvas carries */
-  const marksOn = (r: Ref): number[] => (active.value ? changesOn(r, changes.value) : [])
+  /** the changes (indices) a thing on the canvas carries; `inner` (level 2): an event only its own */
+  const marksOn = (r: Ref, inner = false): number[] => (active.value ? changesOn(r, changes.value, inner) : [])
   /** its mark: changed, new, or none */
-  const markFor = (r: Ref): 'changed' | 'new' | null => markOf(marksOn(r), changes.value)
+  const markFor = (r: Ref, inner = false): 'changed' | 'new' | null => markOf(marksOn(r, inner), changes.value)
   /** its mark's tip: the draft, how many changes are here, each before → after; '' with none */
-  function tipFor(r: Ref): string {
-    const on = marksOn(r)
+  function tipFor(r: Ref, inner = false): string {
+    const on = marksOn(r, inner)
     if (!on.length) return ''
     const lines = tipLines(on.map((i) => changes.value[i]), t('rv.none')).join('\n')
     return t('rv.markTip', { d: number.value, k: on.length, lines }, on.length)

@@ -176,6 +176,17 @@ describe('review store', () => {
     expect(review.tipFor({ kind: 'state', id: 'nowhere' })).toBe('')
   })
 
+  it('on level 2 an event marks only its own changes; its node marks the node change', async () => {
+    const { review } = setup()
+    await review.enter(1)
+    const ev = { kind: 'event', state: 'list', id: 'pick_row_0' } as const
+    expect(review.marksOn(ev)).toEqual([1])
+    expect(review.marksOn(ev, true)).toEqual([])
+    expect(review.markFor(ev, true)).toBeNull()
+    expect(review.tipFor(ev, true)).toBe('')
+    expect(review.marksOn({ kind: 'node', state: 'list', event: 'pick_row_0', list: 'actions', index: 0 }, true)).toEqual([1])
+  })
+
   it('marks: what carries a change, and the change shown now', async () => {
     const { review } = setup()
     expect(review.markFor({ kind: 'state', id: 'menu' })).toBeNull()

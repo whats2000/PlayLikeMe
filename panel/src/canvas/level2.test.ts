@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, contentBox, focusGroup, frameFor, ghostBoxes, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
+import { build, contentBox, baAt, focusGroup, frameFor, ghostBoxes, roomFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 import { setupLiteGraph } from './lg'
 
@@ -533,5 +533,42 @@ describe('ghosts of new events', () => {
     expect(b[0][1]).toBeGreaterThan(320)
     expect(b[1][1]).toBeGreaterThan(b[0][1] + b[0][3])
     expect(ghostBoxes([0, 0, 1, 1], 0)).toEqual([])
+  })
+})
+
+describe('room for a change drawn in place (review)', () => {
+  const TH = 30
+  it('a node with room pushes the next node of its column down by it; its line fits above that node', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const [a, b] = nodesOf(g).filter((n) => n.ev === 'pick_row_1' && n.list === 'conditions')
+    const gap = b.pos[1] - (a.pos[1] + a.size[1])
+    const room = roomFor(2)
+    g.room.set(`n:${a.ev}:${a.list}:${a.index}`, room)
+    relayout(g)
+    expect(b.pos[1] - (a.pos[1] + a.size[1])).toBe(gap + room)
+    // the lines start under the node and end before the next node's title bar
+    const [, y] = baAt(g, a)
+    expect(y).toBeGreaterThanOrEqual(a.pos[1] + a.size[1])
+    expect(y + room).toBeLessThanOrEqual(b.pos[1] - TH)
+  })
+  it('a group with room grows at its bottom, and its lines sit inside its frame under its nodes', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const gr = g.groups2.find((x) => x.eid === 'pick_row_1')!
+    const next = g.groups2.find((x) => x.eid === 'pick_row_2')!
+    const [h0, n0] = [gr.size[1], next.pos[1]]
+    g.room.set('g:pick_row_1', roomFor(1))
+    relayout(g)
+    expect(gr.size[1]).toBe(h0 + roomFor(1))
+    expect(next.pos[1]).toBe(n0 + roomFor(1))
+    const [x, y] = baAt(g, gr)
+    expect(x).toBeGreaterThan(gr.pos[0])
+    expect(y).toBeGreaterThanOrEqual(Math.max(...gr.members.map((n) => n.pos[1] + n.size[1])))
+    expect(y + roomFor(1)).toBeLessThanOrEqual(gr.pos[1] + gr.size[1])
+  })
+  it('no lines, no room', () => {
+    expect(roomFor(0)).toBe(0)
+    expect(roomFor(2)).toBeGreaterThan(roomFor(1))
   })
 })

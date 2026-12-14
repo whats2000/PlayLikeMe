@@ -31,6 +31,29 @@ describe('run store', () => {
     expect(r.follow).toBe(false)
   })
 
+  it('re-reads asked while one is in flight wait for it and read once more, never two at once', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    uiRun.mockClear()
+    const answers: ((d: UiRun) => void)[] = []
+    uiRun.mockImplementation(() => new Promise<UiRun>((res) => answers.push(res)))
+    const a = r.reread()
+    const b = r.reread()
+    const c = r.reread()
+    expect(uiRun).toHaveBeenCalledTimes(1)
+    const first = doc()
+    first.versions.live = 4
+    answers[0](first)
+    await vi.waitFor(() => expect(uiRun).toHaveBeenCalledTimes(2))
+    const second = doc()
+    second.versions.live = 5
+    answers[1](second)
+    await Promise.all([a, b, c])
+    expect(uiRun).toHaveBeenCalledTimes(2)
+    expect(r.doc!.versions.live).toBe(5)
+  })
+
   it('load reads the run and stands on its last step, following', async () => {
     const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
     const r = useRun()

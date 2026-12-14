@@ -896,48 +896,84 @@ function drawFrame(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 /** the most before → after lines drawn under one thing (the tip has them all) */
 const BA_LINES = 3
-/** Level 2 draws a change where it is: under the node (or group) each changed value, the old one
- * struck through in red, the new one bold in green. Returns the height it took (graph units). */
-function drawBeforeAfter(ctx: CanvasRenderingContext2D, x: number, y: number, on: number[], px: (v: number) => number): number {
+/** the before → after lines level 2 draws in place for the changes `on`: at most BA_LINES, then a
+ * "+n" line for the rest */
+function baLines(on: number[]): { lines: ReturnType<typeof beforeAfter>; more: number } {
   const all = beforeAfter(on.map((i) => review.changes[i]), t('rv.none'))
-  if (!all.length) return 0
+  return { lines: all.slice(0, BA_LINES), more: Math.max(0, all.length - BA_LINES) }
+}
+/** Level 2 draws a change where it is, in the room the layout kept for it under the node (or at the
+ * bottom of the group): each changed value as its label, the old value struck through on a red
+ * ground and the new one bold on a green ground. Graph units, clipped to `w`, so it scales with
+ * the nodes and never reaches the next one. */
+function drawBeforeAfter(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, on: number[]): void {
+  const { lines, more } = baLines(on)
+  if (!lines.length) return
   const P = env.pal
-  const lh = px(17)
-  const fz = px(11)
-  const lines = all.slice(0, BA_LINES)
+  const lh = L2.BA.line
+  const fz = 11
   ctx.save()
+  ctx.beginPath()
+  ctx.rect(x, y, w, lh * (lines.length + (more ? 1 : 0)))
+  ctx.clip()
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
-  lines.forEach((f, k) => {
-    let cx = x
-    const cy = y + lh * (k + 0.5)
-    const put = (text: string, color: string, weight: number, strike = false) => {
-      ctx.font = `${weight} ${fz}px ${MONO}`
-      ctx.fillStyle = color
-      const w = ctx.measureText(text).width
-      ctx.fillText(text, cx, cy)
-      if (strike) {
-        ctx.strokeStyle = color
-        ctx.lineWidth = px(1.2)
-        ctx.beginPath()
-        ctx.moveTo(cx, cy)
-        ctx.lineTo(cx + w, cy)
-        ctx.stroke()
-      }
-      cx += w
+  const chip = (text: string, cx: number, cy: number, ground: string, color: string, weight: number, strike: boolean): number => {
+    ctx.font = `${weight} ${fz}px ${MONO}`
+    const tw = ctx.measureText(text).width
+    ctx.save()
+    ctx.fillStyle = ground
+    ctx.globalAlpha = strike ? 0.15 : 0.2
+    rr(ctx, cx, cy - lh / 2 + 2, tw + 6, lh - 4, 3)
+    ctx.fill()
+    ctx.restore()
+    ctx.fillStyle = color
+    ctx.fillText(text, cx + 3, cy)
+    if (strike) {
+      ctx.strokeStyle = color
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(cx + 3, cy)
+      ctx.lineTo(cx + 3 + tw, cy)
+      ctx.stroke()
     }
-    put(`${f.label} `, P.sub, 500)
-    put(clip(f.before), P.bad, 500, true)
-    put(' → ', P.sub, 500)
-    put(clip(f.after), P.ok, 700)
+    return tw + 6
+  }
+  lines.forEach((f, k) => {
+    const cy = y + lh * (k + 0.5)
+    ctx.font = `500 ${fz}px system-ui, sans-serif`
+    ctx.fillStyle = P.sub
+    const label = `${f.label} `
+    ctx.fillText(label, x, cy)
+    let cx = x + ctx.measureText(label).width
+    cx += chip(clip(f.before), cx, cy, P.bad, P.sub, 500, true) + 3
+    chip(clip(f.after), cx, cy, P.ok, P.text, 700, false)
   })
-  if (all.length > lines.length) {
+  if (more) {
     ctx.font = `500 ${fz}px ${MONO}`
     ctx.fillStyle = P.sub
-    ctx.fillText(`+${all.length - lines.length}`, x, y + lh * (lines.length + 0.5))
+    ctx.fillText(`+${more}`, x, y + lh * (lines.length + 0.5))
   }
   ctx.restore()
-  return lh * (lines.length + (all.length > lines.length ? 1 : 0))
+}
+/** Keep room in level 2's layout for the changes drawn in place, while a draft is reviewed (none
+ * otherwise); lays level 2 out again only when what needs room changes. */
+let roomSig = ''
+function syncRoom(): void {
+  if (!g2) return
+  const want = new Map<string, number>()
+  if (review.active)
+    for (const [it, r] of markable()) {
+      if (!(it instanceof PNode || it instanceof EventGroup)) continue
+      const { lines, more } = baLines(review.marksOn(r, true))
+      if (lines.length) want.set(L2.offKey(it), L2.roomFor(lines.length + (more ? 1 : 0)))
+    }
+  const sig = JSON.stringify([...want])
+  if (sig === roomSig && g2.room.size === want.size) return
+  roomSig = sig
+  g2.room = want
+  L2.relayout(g2)
+  dirty()
 }
 const clip = (v: string) => (v.length > 24 ? `${v.slice(0, 23)}…` : v)
 /** a new event's ghost: a dashed purple group marked 新, with what the draft says it does */
@@ -1000,23 +1036,31 @@ function drawMarks(ctx: CanvasRenderingContext2D): void {
         key: refKey(r),
         x: Math.round(Math.min(rt, size.w - 6)),
         y: Math.round(Math.max(12, Math.min(t0, size.h - 12))),
-        text: t(review.markFor(r) === 'new' ? 'rv.markNew' : 'rv.markChanged', { n: on.length }),
-        tip: review.tipFor(r),
+        text: t(review.markFor(r, l2) === 'new' ? 'rv.markNew' : 'rv.markChanged', { n: on.length }),
+        tip: review.tipFor(r, l2),
         i: on[0],
         now: on.includes(review.at),
       })
     }
     ctx.save()
     for (const [it, r] of markable()) {
-      const on = review.marksOn(r)
+      // on level 2 each thing carries only its own changes: a node's change is marked on the node
+      const on = review.marksOn(r, l2)
       if (!on.length) continue
       const b = itemRect(it)
-      const pad = px(10)
-      const ba = l2 ? drawBeforeAfter(ctx, b[0], b[1] + b[3] + px(6), on, px) : 0
+      // level 2's frame stays inside the gaps between nodes at any zoom: graph units, in the room
+      const pad = l2 ? 6 : px(10)
+      const inL2 = l2 && (it instanceof PNode || it instanceof EventGroup) ? it : null
+      const room = inL2 ? (g2!.room.get(L2.offKey(inL2)) ?? 0) : 0
+      if (inL2 && room && !(inL2 instanceof EventGroup && inL2.fold)) {
+        const [bx, by] = L2.baAt(g2!, inL2)
+        const w = it instanceof EventGroup ? it.size[0] - 2 * (bx - it.pos[0]) : Math.max(b[2], 0)
+        drawBeforeAfter(ctx, bx, by, w, on)
+      }
       const x = b[0] - pad
       const y = b[1] - pad
       const w = b[2] + 2 * pad
-      const h = b[3] + 2 * pad + (ba ? ba + px(6) : 0)
+      const h = b[3] + 2 * pad + (it instanceof PNode ? room : 0)
       drawFrame(ctx, x, y, w, h, on.includes(review.at), px)
       label(r, on, x, y, w, h)
     }
@@ -1145,6 +1189,7 @@ function drawOverlay2(ctx: CanvasRenderingContext2D): void {
 /** every frame: follow moves the author or litegraph made (wires follow live, the readout too) */
 function onFrame(ctx: CanvasRenderingContext2D): void {
   if (!lgc) return
+  if (atL2() && !busy) syncRoom()
   const s = lgc.ds.scale
   if (s !== env.scale) {
     L1.zoomed(s)
@@ -2381,7 +2426,7 @@ function testHook() {
   const find = (key: string) => (atL2() ? g2 : g)?._nodes.find((n) => keyOf(n) === key) ?? null
   /** the before → after lines level 2 draws under a marked thing */
   const baOf = (r: SelRef) =>
-    atL2() ? beforeAfter(review.marksOn(r).map((i) => review.changes[i]), t('rv.none')).map((f) => `${f.label} ${f.before} → ${f.after}`) : []
+    atL2() ? beforeAfter(review.marksOn(r, true).map((i) => review.changes[i]), t('rv.none')).map((f) => `${f.label} ${f.before} → ${f.after}`) : []
   return {
     view: () => getView(),
     toGraph: (x: number, y: number) => graphPoint({ clientX: x, clientY: y }),
@@ -2402,9 +2447,20 @@ function testHook() {
     /** the review marks drawn now: the ref each is on, and its label */
     marks: () =>
       markable()
-        .filter(([, r]) => review.marksOn(r).length)
-        .map(([, r]) => ({ ref: refKey(r), mark: review.markFor(r), now: review.marksOn(r).includes(review.at), ghost: false, ba: baOf(r) }))
+        .filter(([, r]) => review.marksOn(r, atL2()).length)
+        .map(([, r]) => ({ ref: refKey(r), mark: review.markFor(r, atL2()), now: review.marksOn(r, atL2()).includes(review.at), ghost: false, ba: baOf(r) }))
         .concat(ghosts().map((x) => ({ ref: refKey(x.ref), mark: 'new' as const, now: review.at === x.i, ghost: true, ba: [] }))),
+    /** where a level-2 node's changes are drawn in place (the room kept under it), on screen */
+    baRect: (key: string) => {
+      const n = find(key)
+      if (!(n instanceof PNode) || !g2) return null
+      const room = g2.room.get(L2.offKey(n)) ?? 0
+      if (!room) return null
+      const [bx, by] = L2.baAt(g2, n)
+      const [x, y] = client(bx, by)
+      const s = getView().s
+      return { x, y, width: n.size[0] * s, height: (room - L2.BA.pad) * s }
+    },
     /** the run document, and replacing it (as a reload would) */
     doc: () => run.doc,
     setDoc: (d: UiRun) => {
