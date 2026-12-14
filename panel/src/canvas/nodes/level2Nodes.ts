@@ -102,7 +102,7 @@ function paintBand(ctx: CanvasRenderingContext2D, b: Band): void {
   ctx.lineTo(4, -2)
   ctx.stroke()
   ctx.restore()
-  // the words: the head in grey, then the status in its colour, cut to the band together
+  // the words: the head in the text colour, then the status in its colour, cut to the band together
   ctx.save()
   ctx.globalAlpha = a
   const fs = titleFont(12.5)
