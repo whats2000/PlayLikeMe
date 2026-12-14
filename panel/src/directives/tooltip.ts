@@ -224,7 +224,9 @@ function install() {
     else if (anchor) hide()
   })
   document.addEventListener('focusout', () => anchor && hide())
-  document.addEventListener('keydown', (e) => e.key === 'Escape' && anchor && hide())
+  // Esc hides the tip first, before anything that handles Esc can stop it; it is not consumed,
+  // so it goes on to do what it does (close a popover, the inspector, ...)
+  window.addEventListener('keydown', (e) => e.key === 'Escape' && anchor && hide(), true)
   document.addEventListener('scroll', () => anchor && hide(), true)
   window.addEventListener('blur', () => anchor && hide())
   window.addEventListener('resize', () => anchor && hide())

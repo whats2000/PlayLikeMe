@@ -1,13 +1,13 @@
 // Group fold: one mechanism for every group on every level. A group folds to its title bar: the
-// arrow at the far left of the title (▾ open, ▸ folded) toggles it. Folding is two steps in 160 ms:
+// arrow at the far left of the title (▾ open, ▸ folded) toggles it. Folding is two steps of 120 ms:
 // first what is inside fades out while the box keeps its size, then the empty box shrinks to its
-// title (each half ease-out) and the layout closes the gap below it on every frame. Opening is the
-// reverse: the box grows, then its contents fade in. Nothing is ever drawn outside the box.
+// title, and the layout closes the gap below it on every frame. Opening walks the same path back:
+// the box grows, then its contents fade in. Nothing is ever drawn outside the box, and turning
+// back half way retraces the path with no jump.
 // The level owns the layout (`relayout`) and where a choice is kept (`save`); this module owns
 // the state, the motion and the arrow's hit area.
-import { easeOut } from '../domain/viewport'
-
-export const FOLD_MS = 160
+/** the whole fold, both steps */
+export const FOLD_MS = 240
 /** the arrow's hit width at the left of a group title, in screen px */
 export const ARROW_W = 26
 
@@ -21,14 +21,18 @@ export interface Foldable {
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
 
-/** Where a group is in its two steps: `fade` 0 = contents drawn .. 1 = gone; `shrink` 0 = the box at
- * its full size .. 1 = down to its title. Folding fades in the first half and shrinks in the second;
- * opening grows in the first half and fades in in the second; each half eases out. */
+/** eased both ways, so a step reads the same forwards and backwards */
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t))
+
+/** Where a group is in its two steps, from `k` alone (so both directions share one path):
+ * `fade` 0 = contents drawn .. 1 = gone, over the first half of k; `shrink` 0 = the box at its full
+ * size .. 1 = down to its title, over the second half. */
 export function foldPhase(g: Foldable): { fade: number; shrink: number } {
-  const k = g.k
-  if (g.fold) return { fade: easeOut(clamp01(2 * k)), shrink: easeOut(clamp01(2 * k - 1)) }
-  return { shrink: 1 - easeOut(clamp01(2 - 2 * k)), fade: 1 - easeOut(clamp01(1 - 2 * k)) }
+  return { fade: easeInOut(clamp01(2 * g.k)), shrink: easeInOut(clamp01(2 * g.k - 1)) }
 }
+
+/** whether a group's members are out of sight (their fade is done): not drawn, hit or tabbed to */
+export const membersGone = (g: Foldable): boolean => g.k >= 0.5
 
 export interface FoldOptions {
   /** keep the author's choice (true folded, false open) */

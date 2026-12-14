@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { autoFold, createGroupFold, foldPhase, type Foldable } from './groupFold'
+import { autoFold, createGroupFold, FOLD_MS, foldPhase, type Foldable } from './groupFold'
 
 const G = (key: string): Foldable => ({ key, fold: false, k: 0 })
 
@@ -44,22 +44,22 @@ describe('group fold', () => {
 
   it('folds in two steps: the contents fade with the box at full size, then the box shrinks', () => {
     const at = (fold: boolean, k: number) => foldPhase({ key: 'g', fold, k })
-    // folding: first half fades, second half shrinks
     expect(at(true, 0)).toEqual({ fade: 0, shrink: 0 })
-    expect(at(true, 0.25).shrink).toBe(0)
-    expect(at(true, 0.25).fade).toBeGreaterThan(0.5)
+    expect(at(true, 0.25)).toEqual({ fade: 0.5, shrink: 0 })
     expect(at(true, 0.5)).toEqual({ fade: 1, shrink: 0 })
-    expect(at(true, 0.75).fade).toBe(1)
-    expect(at(true, 0.75).shrink).toBeGreaterThan(0.5)
+    expect(at(true, 0.75)).toEqual({ fade: 1, shrink: 0.5 })
     expect(at(true, 1)).toEqual({ fade: 1, shrink: 1 })
-    // opening (k going 1 -> 0): first the box grows, then the contents come back
-    expect(at(false, 1)).toEqual({ fade: 1, shrink: 1 })
+    // opening walks the same path back: the box grows first (k 1 -> .5), then the contents return
     expect(at(false, 0.75).fade).toBe(1)
-    expect(at(false, 0.75).shrink).toBeLessThan(0.5)
-    expect(at(false, 0.5)).toEqual({ fade: 1, shrink: 0 })
     expect(at(false, 0.25).shrink).toBe(0)
-    expect(at(false, 0.25).fade).toBeLessThan(0.5)
-    expect(at(false, 0)).toEqual({ fade: 0, shrink: 0 })
+  })
+
+  it('a reversal never jumps: the phases are the same just before and just after it', () => {
+    for (const k of [0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9]) expect(foldPhase({ key: 'g', fold: false, k })).toEqual(foldPhase({ key: 'g', fold: true, k }))
+  })
+
+  it('takes 240 ms, 120 per step', () => {
+    expect(FOLD_MS).toBe(240)
   })
 
   it('a reversal mid-way takes only the time left to go back', () => {

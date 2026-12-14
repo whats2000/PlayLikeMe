@@ -272,11 +272,13 @@ const fold = createGroupFold({
 
 // ---------------------------------------------------------------- level 2: previews open and close
 
+/** a level-2 node's preview opening or closing (the demo's 160 ms) */
+const PREVIEW_MS = 160
 const nodeAnim = new Map<PNode, { from: number; to: number; t0: number }>()
 /** Move each level-2 node towards its preview state (open when evaluated or opened by hand). */
 function animateNodes(animate: boolean): void {
   if (!g2) return
-  const ms = animate ? scaled(FOLD_MS) : 0
+  const ms = animate ? scaled(PREVIEW_MS) : 0
   const now = performance.now()
   for (const n of L2.nodesOf(g2)) {
     const to = n.target()
@@ -294,7 +296,7 @@ function animateNodes(animate: boolean): void {
   dirty()
 }
 function stepNodes(now: number): void {
-  const ms = scaled(FOLD_MS)
+  const ms = scaled(PREVIEW_MS)
   for (const [n, a] of nodeAnim) {
     const k = ms > 0 ? Math.min(1, (now - a.t0) / ms) : 1
     n.m = a.from + (a.to - a.from) * easeOut(k)

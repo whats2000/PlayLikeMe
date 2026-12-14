@@ -346,3 +346,32 @@ test('a tip hidden, shown again and hidden keeps its words through its last fade
   // the last fade (from 320 ms, 120 ms long) runs to its end: it is not cut off by the first hide's clean-up at 370 ms
   expect(frames.some((f) => f.t > 385 && f.t < 440 && f.op > 0.01 && f.text !== '')).toBe(true)
 })
+
+test('Esc hides a focused button\'s tip and still does what Esc does', async ({ page }) => {
+  await open(page, 'light')
+  await expect(page.locator('.work')).not.toHaveClass(/closed/)
+  await page.keyboard.press('Shift+Tab')
+  await page.locator('.cc-pct').focus()
+  const tip = page.locator('#plm-vtip')
+  await expect(tip).toHaveClass(/\bon\b/)
+  await page.keyboard.press('Escape')
+  await expect(tip).toBeHidden()
+  // nothing else was open: Esc closed the inspector, as it does without a tip
+  await expect(page.locator('.work')).toHaveClass(/closed/)
+})
+
+test('Esc hides the tip even when what Esc does keeps the focus where it is (restoring a maximised inspector)', async ({ page }) => {
+  await open(page, 'light')
+  await page.locator('.ih-max').click()
+  await expect(page.locator('.ih-max')).toHaveAttribute('aria-pressed', 'true')
+  await page.mouse.move(2, 2)
+  await page.keyboard.press('Shift+Tab')
+  await page.locator('.ih-max').focus()
+  const tip = page.locator('#plm-vtip')
+  await expect(tip).toHaveClass(/\bon\b/)
+  await page.keyboard.press('Escape')
+  // Esc restored the inspector (its usual first step) and focus stayed on the button
+  await expect(page.locator('.ih-max')).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.ih-max')).toBeFocused()
+  await expect(tip).toBeHidden()
+})

@@ -8,6 +8,7 @@ import { env } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
 import { drawPlaceholder, fitText, rr, titleFont } from './draw'
 import { FoldGroup, groupTitleH } from './FoldGroup'
+import { membersGone } from '../groupFold'
 
 export type Cat = 'frame' | 'det' | 'cond' | 'decide' | 'act' | 'expect'
 /** where the node sits in the event: its list in the scenario and its index there */
@@ -85,7 +86,7 @@ export class PNode extends LGraphNode {
     this.resizable = false
   }
   get hidden(): boolean {
-    return !!this.fg && this.fg.k >= 1
+    return !!this.fg && membersGone(this.fg)
   }
   override isPointInside(x: number, y: number): boolean {
     return !this.hidden && super.isPointInside(x, y)

@@ -7,6 +7,7 @@ import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
 import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, tagChip, titleFont } from './draw'
 import type { FoldGroup } from './FoldGroup'
 import { STATE_MIN } from '../../stores/canvas'
+import { membersGone } from '../groupFold'
 
 /** where the body's picture comes from: this run, a recorded run, or nowhere */
 export type FrameSource = 'now' | 'prev' | 'never'
@@ -76,7 +77,7 @@ export class StateNode extends LGraphNode {
 
   /** hidden inside a folded group: not drawn, not hit */
   get hidden(): boolean {
-    return !!this.fg && this.fg.k >= 1
+    return !!this.fg && membersGone(this.fg)
   }
   override isPointInside(x: number, y: number): boolean {
     return !this.hidden && super.isPointInside(x, y)

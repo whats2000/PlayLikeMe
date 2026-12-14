@@ -7,6 +7,7 @@ import { fitText, rr, titleFont } from './draw'
 import type { FoldGroup } from './FoldGroup'
 import { LANE_MIN } from '../../stores/canvas'
 import { resizeCorner } from './StateNode'
+import { membersGone } from '../groupFold'
 
 export class LaneNode extends LGraphNode {
   static collapsable = false
@@ -24,7 +25,7 @@ export class LaneNode extends LGraphNode {
     this.resizable = true
   }
   get hidden(): boolean {
-    return !!this.fg && this.fg.k >= 1
+    return !!this.fg && membersGone(this.fg)
   }
   override isPointInside(x: number, y: number): boolean {
     return !this.hidden && super.isPointInside(x, y)

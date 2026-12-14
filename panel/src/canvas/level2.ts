@@ -7,7 +7,7 @@ import { frameStateAt } from '../domain/frameRanges'
 import { formatDuration } from '../domain/timelineBands'
 import { verdictOf, verdictWords, type Verdict } from '../domain/verdict'
 import { env } from './env'
-import { autoFold, foldPhase } from './groupFold'
+import { autoFold, foldPhase, membersGone } from './groupFold'
 import { fitGroup } from './level1'
 import { FONT, LGraph, LiteGraph } from './lg'
 import { GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
@@ -346,7 +346,7 @@ export function tabOrder(g: Level2Graph): (EventGroup | PNode)[] {
   const out: (EventGroup | PNode)[] = []
   for (const gr of g.groups2) {
     out.push(gr)
-    if (gr.k < 1) out.push(...(gr.members as PNode[]))
+    if (!membersGone(gr)) out.push(...(gr.members as PNode[]))
   }
   return out
 }

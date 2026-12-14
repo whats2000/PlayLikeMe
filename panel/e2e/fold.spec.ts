@@ -167,3 +167,108 @@ for (const theme of ['light', 'dark'] as const) {
     await foldAndOpen(page, gs.at(-1)!.key)
   })
 }
+
+/** every frame for `ms`: the group's phases and box height */
+function track(page: Page, key: string, ms: number) {
+  return page.evaluate(
+    ([key, ms]) =>
+      new Promise<{ t: number; fade: number; shrink: number; h: number }[]>((done) => {
+        const out: { t: number; fade: number; shrink: number; h: number }[] = []
+        const t0 = performance.now()
+        const tick = () => {
+          const g = (window as unknown as W).__plm.canvas.groupTitle(key)!
+          out.push({ t: performance.now() - t0, fade: g.fade, shrink: g.shrink, h: g.fullHeight })
+          if (performance.now() - t0 < ms) requestAnimationFrame(tick)
+          else done(out)
+        }
+        requestAnimationFrame(tick)
+      }),
+    [key, ms] as const,
+  )
+}
+
+/** fold, turn back while `phase` is part way, and check no frame jumps */
+async function reverseMidway(page: Page, key: string, phase: 'fade' | 'shrink') {
+  let t = await title(page, key)
+  if (t.folded) {
+    await page.mouse.click(t.x + 8, t.y + t.height / 2)
+    await page.mouse.move(2, 2)
+    await settle(page)
+    t = await title(page, key)
+  }
+  const full = t.fullHeight
+  const rec = track(page, key, 1500)
+  await page.mouse.click(t.x + 8, t.y + t.height / 2)
+  await page.waitForFunction(
+    ([key, phase]) => {
+      const g = (window as unknown as W).__plm.canvas.groupTitle(key)!
+      return g[phase] > 0.3 && g[phase] < 0.8
+    },
+    [key, phase] as const,
+    { polling: 'raf' },
+  )
+  await page.mouse.click(t.x + 8, t.y + t.height / 2)
+  await page.mouse.move(2, 2)
+  const fr = await rec
+  // it did turn back: it ends open
+  expect(fr.at(-1)!.fade).toBe(0)
+  expect(fr.at(-1)!.h).toBeCloseTo(full, 0)
+  // no frame moves faster than the steepest part of the motion (120 ms a step, eased): a jump would
+  const range = full - t.height
+  const fast: unknown[] = []
+  for (let i = 1; i < fr.length; i++) {
+    const dt = Math.max(1, fr[i].t - fr[i - 1].t)
+    const df = Math.abs(fr[i].fade - fr[i - 1].fade) / dt
+    const dh = Math.abs(fr[i].h - fr[i - 1].h) / range / dt
+    if (df > 0.025 || dh > 0.025) fast.push({ t: Math.round(fr[i].t), from: fr[i - 1], to: fr[i] })
+  }
+  expect(fast, 'frames that jump').toEqual([])
+}
+
+test('turning a fold back mid-fade or mid-shrink retraces its path without a jump, on both levels', async ({ page }) => {
+  await openPanel(page, { width: 1400, theme: 'light', e2e: true })
+  await expect(page.locator('.work.ready')).toBeVisible()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.groupTitle('g:any'))
+  await settle(page)
+  await reverseMidway(page, 'g:any', 'fade')
+  await settle(page)
+  await reverseMidway(page, 'g:any', 'shrink')
+  await settle(page)
+  const [x, y] = (await page.evaluate(() => (window as unknown as W).__plm.canvas.enterPoint('menu')))!
+  await page.mouse.click(x, y)
+  await page.waitForFunction(() => (window as unknown as W).__plm.canvas.level() === 'state:menu')
+  await settle(page)
+  const last = (await page.evaluate(() => (window as unknown as W).__plm.canvas.groups())).at(-1)!.key
+  await reverseMidway(page, last, 'fade')
+  await settle(page)
+  await reverseMidway(page, last, 'shrink')
+})
+
+test('once its contents have faded, a folding group hides them: a click where they were selects nothing', async ({ page }) => {
+  await openPanel(page, { width: 1400, theme: 'light', e2e: true })
+  await expect(page.locator('.work.ready')).toBeVisible()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.groupTitle('g:any'))
+  await settle(page)
+  let t = await title(page, 'g:any')
+  if (t.folded) {
+    await page.mouse.click(t.x + 8, t.y + t.height / 2)
+    await page.mouse.move(2, 2)
+    await settle(page)
+    t = await title(page, 'g:any')
+  }
+  type R = { x: number; y: number; width: number; height: number }
+  const lane = (await page.evaluate(() => (window as unknown as { __plm: { canvas: { nodeRect(k: string): R | null } } }).__plm.canvas.nodeRect('e:close_popup')))!
+  const p = [lane.x + lane.width / 2, lane.y + lane.height - 4] as const
+  // fold; once the box's bottom has passed above where the lane was, click there
+  await page.mouse.click(t.x + 8, t.y + t.height / 2)
+  await page.waitForFunction(
+    (y) => {
+      const g = (window as unknown as W).__plm.canvas.groupTitle('g:any')!
+      return g.shrink > 0 && g.shrink < 1 && g.y + g.fullHeight < y
+    },
+    p[1],
+    { polling: 'raf' },
+  )
+  await page.mouse.click(p[0], p[1])
+  expect(await page.evaluate(() => (window as unknown as { __plm: { canvas: { selected(): string[] } } }).__plm.canvas.selected())).toEqual([])
+})
