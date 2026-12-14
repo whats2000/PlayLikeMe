@@ -64,14 +64,36 @@ describe('buildLines', () => {
       step(3, null, { status: 'expecting' }),
       step(4, 'list', { refused: [['pick', 'cooling']], swapped: true, version: 3 }),
     ]
-    steps.forEach((s, i) => appendStep(lines, s, i, (e) => (e === 'start' ? 'list' : null)))
+    steps.forEach((s, i) => appendStep(lines, s, i, (e) => (e === 'start' ? { state: 'list', timeoutMs: 6000 } : null)))
     expect(lines.map((l) => [l.kind, l.key, l.args])).toEqual([
       ['enter', 'log.enter', { s: 'menu' }],
       ['fire', 'log.fire', { e: 'start' }],
-      ['wait', 'log.waitFor', { s: 'list' }],
+      // waiting since the event fired (step 1 at 100 ms, step 2 at 200 ms), against its limit
+      ['wait', 'log.waitFor', { s: 'list', e: 100, l: 6000 }],
       ['enter', 'log.enter', { s: 'list' }],
       ['refuse', 'log.refuse', { e: 'pick', why: 'cooling' }],
       ['swap', 'log.swap', { n: 3 }],
+    ])
+  })
+
+  it('an unknown screen that turns into a wait writes the wait; a wait that ends unknown writes the unknown', () => {
+    const lines: LogLine[] = []
+    const steps = [
+      step(1, 'menu', { fired: ['go'] }),
+      step(2, null),
+      step(3, null, { status: 'expecting' }),
+      step(4, null, { status: 'expecting', fired: ['tap'] }),
+      step(5, null, { status: 'expecting' }),
+      step(6, null),
+    ]
+    steps.forEach((s, i) => appendStep(lines, s, i))
+    expect(lines.map((l) => [l.kind, l.key, l.i])).toEqual([
+      ['enter', 'log.enter', 0],
+      ['fire', 'log.fire', 0],
+      ['enter', 'log.unknown', 1],
+      ['wait', 'log.wait', 2],
+      ['fire', 'log.fire', 3],
+      ['enter', 'log.unknown', 5],
     ])
   })
 

@@ -30,17 +30,34 @@ export function matches(text: string, f: LogFilter): boolean {
 
 export const isEmpty = (f: LogFilter): boolean => !f.any.length && !f.not.length
 
-/** Where the terms to light up are in `text`: sorted, merged `[from, to)` ranges. */
-export function hits(text: string, f: LogFilter): [number, number][] {
-  const h = text.toLowerCase()
-  const r: [number, number][] = []
-  for (const t of f.any) for (let k = h.indexOf(t); k >= 0; k = h.indexOf(t, k + t.length)) r.push([k, k + t.length])
-  r.sort((a, b) => a[0] - b[0])
-  const out: [number, number][] = []
-  for (const x of r) {
-    const l = out[out.length - 1]
-    if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1])
-    else out.push([x[0], x[1]])
+export interface Piece {
+  text: string
+  hit: boolean
+}
+
+/** Each column cut into lit and plain pieces: a character is lit when any term (not an excluded
+ * one) covers it in the row as read, the columns joined by one space. An empty column has no
+ * pieces. */
+export function markColumns(cols: readonly string[], f: LogFilter): Piece[][] {
+  const row = cols.join(' ')
+  const low = row.toLowerCase()
+  const lit = new Uint8Array(row.length)
+  for (const term of f.any) {
+    for (let at = low.indexOf(term); at >= 0; at = low.indexOf(term, at + 1)) lit.fill(1, at, at + term.length)
+  }
+  const out: Piece[][] = []
+  let start = 0
+  for (const col of cols) {
+    const pieces: Piece[] = []
+    for (let k = 0; k < col.length; ) {
+      const hit = lit[start + k] === 1
+      let e = k + 1
+      while (e < col.length && (lit[start + e] === 1) === hit) e++
+      pieces.push({ text: col.slice(k, e), hit })
+      k = e
+    }
+    out.push(pieces)
+    start += col.length + 1
   }
   return out
 }

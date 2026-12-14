@@ -70,6 +70,11 @@ export const useLayout = defineStore('layout', () => {
   function open() {
     inspectorOpen.value = true
   }
+  /** how many times the inspector was asked to light up ("this is where you were taken") */
+  const flashes = ref(0)
+  function flash() {
+    flashes.value++
+  }
   function close() {
     maximised.value = false
     inspectorOpen.value = false
@@ -103,7 +108,7 @@ export const useLayout = defineStore('layout', () => {
     { deep: true, flush: 'sync' },
   )
 
-  return { inspectorOpen, preferredDock, maximised, sizes, frameSet, width, dock, open, close, toggle, setDock, frameHeight }
+  return { inspectorOpen, preferredDock, maximised, sizes, frameSet, width, dock, flashes, open, flash, close, toggle, setDock, frameHeight }
 })
 
 /** The inspector's size range in an area of `w` x `h`: it keeps its own minimum
@@ -116,3 +121,12 @@ export function inspectorBounds(dock: Dock, w: number, h: number): { min: number
 }
 
 export const clampTo = (b: { min: number; max: number }, v: number) => Math.max(b.min, Math.min(b.max, v))
+
+/** The bottom inspector while the event log takes `logH` of the room it shares with the canvas:
+ * it keeps its share, so the log takes from both alike. `room` is what is left with the log open. */
+export const withLog = (saved: number, room: number, logH: number): number =>
+  logH > 0 && room > 0 ? Math.round((saved * room) / (room + logH)) : saved
+
+/** A size set with the log open, as the size kept for when it closes. */
+export const withoutLog = (size: number, room: number, logH: number): number =>
+  logH > 0 && room > 0 ? Math.round((size * (room + logH)) / room) : size

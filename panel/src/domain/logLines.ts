@@ -25,31 +25,60 @@ export type Row =
   /** `line` is the first of the `times` merged lines, `last` the last */
   | { type: 'line'; line: LogLine; times: number; last: LogLine }
 
-/** The state a waiting step is headed for, from the event that fired before it (null: unknown). */
-export type ExpectOf = (event: string) => string | null
+/** What a waiting step waits for: the screen the event that fired before it expects, and for how
+ * long (null: the event names none). */
+export type ExpectOf = (event: string) => { state: string; timeoutMs: number } | null
 
-/** Append the lines step `i` writes. Earlier lines are never touched: the state the run was in
- * before this step is the last line's (any change of state writes a line). */
-export function appendStep(lines: LogLine[], step: UiStep, i: number, expectOf?: ExpectOf): void {
-  const at = (level: LogLevel, kind: LogKind, key: string, args: Record<string, string | number> = {}, state = step.state) =>
-    lines.push({ i, seq: step.seq, tMs: step.t_ms, level, kind, state, key, args })
-  const prev = lines.length ? lines[lines.length - 1] : null
-  if (!prev) {
-    if (step.state != null) at('info', 'enter', 'log.enter', { s: step.state })
-    else at('warn', 'enter', 'log.unknown')
-  } else if (step.state !== prev.state || (prev.kind === 'wait' && step.state == null && step.status !== 'expecting')) {
-    if (step.state != null) at('info', 'enter', 'log.enter', { s: step.state })
-    else if (step.status === 'expecting') {
-      // between screens: the run waits for the screen the last fired event expects
-      const fired = [...lines].reverse().find((l) => l.kind === 'fire')
-      const to = fired && expectOf ? expectOf(String(fired.args.e)) : null
-      if (prev.kind !== 'wait') at('info', 'wait', to ? 'log.waitFor' : 'log.wait', to ? { s: to } : {}, null)
-    } else at('warn', 'enter', 'log.unknown')
+/** Where the run stood after the last line that placed it: on a state (or an unknown screen, null),
+ * or between screens. Kept per line array, so placing a step never searches the lines. */
+interface Place {
+  at: string | null | 'between'
+  /** the last event fired, and when */
+  fired: { e: string; tMs: number } | null
+}
+const places = new WeakMap<LogLine[], Place>()
+
+function placeOf(lines: LogLine[]): Place | null {
+  const p = places.get(lines)
+  if (p) return p
+  if (!lines.length) return null
+  // lines built elsewhere: read them once, from the end
+  const out: Place = { at: null, fired: null }
+  let k = lines.length - 1
+  for (; k >= 0 && lines[k].kind !== 'enter' && lines[k].kind !== 'wait'; k--) {
+    if (!out.fired && lines[k].kind === 'fire') out.fired = { e: String(lines[k].args.e), tMs: lines[k].tMs }
   }
-  for (const e of step.fired) at('info', 'fire', 'log.fire', { e })
-  for (const [e, why] of step.refused) at('warn', 'refuse', why ? 'log.refuse' : 'log.refuseBare', why ? { e, why } : { e })
-  if (step.pause) at('error', 'pause', 'log.pause', { r: step.pause.reason })
-  if (step.swapped) at('info', 'swap', step.version != null ? 'log.swap' : 'log.swapBare', step.version != null ? { n: step.version } : {})
+  out.at = k < 0 ? null : lines[k].kind === 'wait' ? 'between' : lines[k].state
+  places.set(lines, out)
+  return out
+}
+
+/** Append the lines step `i` writes; earlier lines are never touched. A step writes a line when it
+ * reaches another state or an unknown screen, starts waiting between screens, fires or refuses an
+ * event, pauses or swaps version. */
+export function appendStep(lines: LogLine[], step: UiStep, i: number, expectOf?: ExpectOf): void {
+  const add = (level: LogLevel, kind: LogKind, key: string, args: Record<string, string | number> = {}, state = step.state) =>
+    lines.push({ i, seq: step.seq, tMs: step.t_ms, level, kind, state, key, args })
+  const was = placeOf(lines)
+  const place: Place = { at: was?.at ?? null, fired: was?.fired ?? null }
+  const now = step.state ?? (step.status === 'expecting' ? 'between' : null)
+  if (!was || now !== was.at) {
+    if (step.state != null) add('info', 'enter', 'log.enter', { s: step.state })
+    else if (now === 'between') {
+      const to = place.fired && expectOf ? expectOf(place.fired.e) : null
+      if (to && place.fired) add('info', 'wait', 'log.waitFor', { s: to.state, e: step.t_ms - place.fired.tMs, l: to.timeoutMs }, null)
+      else add('info', 'wait', 'log.wait', {}, null)
+    } else add('warn', 'enter', 'log.unknown')
+    place.at = now
+  }
+  for (const e of step.fired) {
+    add('info', 'fire', 'log.fire', { e })
+    place.fired = { e, tMs: step.t_ms }
+  }
+  for (const [e, why] of step.refused) add('warn', 'refuse', why ? 'log.refuse' : 'log.refuseBare', why ? { e, why } : { e })
+  if (step.pause) add('error', 'pause', 'log.pause', { r: step.pause.reason })
+  if (step.swapped) add('info', 'swap', step.version != null ? 'log.swap' : 'log.swapBare', step.version != null ? { n: step.version } : {})
+  places.set(lines, place)
 }
 
 /** The line the run's end writes (null while it runs, or with no steps). */
@@ -73,9 +102,9 @@ export function endLine(run: UiRunInfo | null): LogLine | null {
 
 /** Where an event's `expect` leads, read from the scenario. */
 export function expectsIn(doc: UiRun): ExpectOf {
-  const m = new Map<string, string>()
-  for (const st of doc.scenario.states) for (const e of st.events) if (e.expect) m.set(e.id, e.expect.state)
-  for (const e of [...doc.scenario.global_events, ...doc.scenario.on_unknown]) if (e.expect) m.set(e.id, e.expect.state)
+  const m = new Map<string, { state: string; timeoutMs: number }>()
+  const all = [...doc.scenario.states.flatMap((st) => st.events), ...doc.scenario.global_events, ...doc.scenario.on_unknown]
+  for (const e of all) if (e.expect) m.set(e.id, { state: e.expect.state, timeoutMs: e.expect.timeout_ms })
   return (e) => m.get(e) ?? null
 }
 

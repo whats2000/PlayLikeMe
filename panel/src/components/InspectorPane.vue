@@ -2,7 +2,7 @@
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import { vTooltip } from '../directives/tooltip'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '../domain/dock'
 import { register } from '../domain/escStack'
@@ -213,6 +213,20 @@ onBeforeUnmount(() => {
   clearTimeout(bodyTimer)
 })
 
+// asked to light up (a log row jumped here): the header flashes once
+const lit = ref(false)
+watch(
+  () => layout.flashes,
+  () => {
+    if (!lit.value) lit.value = true
+    else {
+      // already lit: off for one render, so the flash starts again
+      lit.value = false
+      void nextTick(() => (lit.value = true))
+    }
+  },
+)
+
 const dropLabel = computed(() => {
   if (drag.narrow) return t('inspector.dropNarrow')
   return drag.zone === 'left' ? t('inspector.dropLeft') : drag.zone === 'right' ? t('inspector.dropRight') : t('inspector.dropBottom')
@@ -223,6 +237,8 @@ const dropLabel = computed(() => {
   <div class="ii" :class="{ lifted: drag.on }">
     <header
       class="ih"
+      :class="{ flash: lit }"
+      @animationend="lit = false"
       @pointerdown="onDown"
       @pointermove="onMove"
       @pointerup="end(false)"
@@ -329,6 +345,19 @@ const dropLabel = computed(() => {
 }
 .ii.lifted {
   opacity: 0.92;
+}
+.ih.flash {
+  animation: ih-flash 0.5s ease-out;
+}
+@keyframes ih-flash {
+  from {
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ih.flash {
+    animation: none;
+  }
 }
 .ih {
   height: 36px;

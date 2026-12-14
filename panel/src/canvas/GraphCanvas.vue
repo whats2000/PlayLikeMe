@@ -1696,6 +1696,13 @@ function showToast(text: string, fn: (() => void) | null, label = ''): void {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(closeToast, TOAST_MS)
 }
+// a sentence from elsewhere in the panel (the event log's F8 going round, for one)
+watch(
+  () => store.notice,
+  (n) => {
+    if (n) showToast(n.text, null)
+  },
+)
 /** × or its time is up: the toast goes, its action with it */
 function closeToast(): void {
   clearTimeout(toastTimer)

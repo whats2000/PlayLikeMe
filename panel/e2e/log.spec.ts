@@ -30,17 +30,20 @@ test.describe('event log', () => {
     await openLog(page)
     const input = log(page).getByRole('textbox')
     await expect(input).toBeFocused()
-    // no count until filtering
-    await expect(log(page).getByTestId('log-count')).toHaveCount(0)
+    // the rows in view of all rows, and the lines
+    const count = log(page).getByTestId('log-count')
+    await expect(count).toHaveText(/^\d+–\d+ \/ \d+ rows · \d+ lines$/)
     await input.fill('start')
-    await expect(log(page).getByTestId('log-count')).toHaveText(/\d+ \/ \d+/)
+    // while filtering, the matching lines of all lines too
+    await expect(count).toHaveText(/\d+ \/ \d+ rows · \d+ \/ \d+ lines$/)
     // the timeline raises what matches and dims the rest
     await expect(page.locator('.tl-band[data-hit]').first()).toBeAttached()
     await expect(page.locator('.tl-band[data-dim]').first()).toBeAttached()
-    // F8: the next matching step (wrapping from the end of the run)
+    // F8: the next matching step; from the end of the run it goes round to the first, and says so
     const before = await now(page)
     await page.keyboard.press('F8')
     await expect.poll(() => now(page)).not.toBe(before)
+    await expect(page.locator('.gc-toast')).toContainText('Past the last matching step: back to the first (#0)')
     const first = await now(page)
     await page.keyboard.press('F8')
     await expect.poll(() => now(page)).not.toBe(first)
@@ -49,7 +52,7 @@ test.describe('event log', () => {
     // Esc clears the words
     await input.press('Escape')
     await expect(input).toHaveValue('')
-    await expect(log(page).getByTestId('log-count')).toHaveCount(0)
+    await expect(count).toHaveText(/rows · \d+ lines$/)
     await expect(page.locator('.tl-band[data-dim]')).toHaveCount(0)
     await expect(log(page)).toBeVisible()
   })
@@ -64,7 +67,11 @@ test.describe('event log', () => {
     await slider(page).focus()
     await page.keyboard.press('ArrowRight')
     await expect.poll(() => now(page)).toBe(2)
-    await expect(log(page).locator('[role="treeitem"][data-step="2"]').first()).toHaveClass(/\bon\b/)
+    await expect(log(page).locator('[role="treeitem"][data-step="2"]').first()).toHaveClass(/evl-row--now/)
+    // an event's row opens that event's rule in the inspector
+    await log(page).locator('[role="treeitem"][data-step="3"]', { hasText: 'start' }).click()
+    await expect.poll(() => now(page)).toBe(3)
+    await expect(page.locator('[data-region="inspector"] .ru.open .ru-name')).toHaveText('start')
   })
 
   test('sections: a header per state entered, warnings tinted with their bar', async ({ page }) => {
@@ -72,10 +79,15 @@ test.describe('event log', () => {
     const tree = log(page).getByRole('tree')
     await expect(tree.locator('[aria-level="1"]')).toHaveCount(5)
     await expect(tree.locator('[aria-level="1"]').first()).toContainText('menu')
-    const err = tree.locator('.ll.err').first()
+    const err = tree.locator('.evl-row--error').first()
     await expect(err).toBeVisible()
-    const bar = await err.locator('.m').evaluate((e) => getComputedStyle(e).boxShadow)
-    expect(bar).toMatch(/inset/)
+    // a thick bar on its left, in the error colour, over a tint
+    const look = await err.evaluate((e) => {
+      const m = getComputedStyle(e.querySelector('.evl-main')!)
+      return { bar: m.borderLeftWidth, bg: getComputedStyle(e).backgroundColor }
+    })
+    expect(look.bar).toBe('2px')
+    expect(look.bg).not.toBe('rgba(0, 0, 0, 0)')
     // the badge on the button counts the warnings and errors
     await expect(page.locator('[data-log-button] .badge')).toHaveText('2')
   })
@@ -83,7 +95,53 @@ test.describe('event log', () => {
   test('at 400 px the step column is hidden', async ({ page }) => {
     await openLog(page, 400)
     const row = log(page).getByRole('treeitem').first()
-    await expect(row.locator('.t')).toBeVisible()
-    await expect(row.locator('.n')).toBeHidden()
+    await expect(row.locator('.evl-time')).toBeVisible()
+    await expect(row.locator('.evl-step')).toBeHidden()
   })
+
+  test('the filter, words and levels, is kept across a reload', async ({ page }) => {
+    await openLog(page)
+    await log(page).getByRole('textbox').fill('start')
+    await log(page).getByRole('button', { name: /^Info/ }).click()
+    await page.reload()
+    await expect(slider(page)).toHaveAttribute('aria-valuemax', '7', LOAD)
+    const btn = page.locator('[data-log-button]')
+    // closed, the button still says the timeline is filtered
+    await expect(btn).toHaveClass(/filtered/)
+    await btn.click()
+    await expect(log(page).getByRole('textbox')).toHaveValue('start')
+    await expect(log(page).getByRole('button', { name: /^Info/ })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('a click on a row with the inspector closed opens the inspector', async ({ page }) => {
+    await openLog(page)
+    await page.locator('.tb-insp').click()
+    await expect(page.locator('.work')).toHaveClass(/closed/)
+    await log(page).locator('[role="treeitem"][data-step="2"]').first().click()
+    await expect(page.locator('.work')).not.toHaveClass(/closed/)
+    await expect(page.locator('[data-region="inspector"] .ih')).toHaveClass(/flash/)
+  })
+
+  for (const [width, dock] of [[800, 'bottom'], [1200, 'right']] as const) {
+    test(`opening the log at ${width} px shrinks the canvas and the inspector together (${dock})`, async ({ page }) => {
+      await withFired(page)
+      await openPanel(page, { width, theme: 'light', scenario: 'toy', run: 'toy-0001' })
+      await expect(slider(page)).toHaveAttribute('aria-valuemax', '7', LOAD)
+      await expect(page.locator('.work')).toHaveAttribute('data-dock', dock)
+      await page.waitForTimeout(400)
+      const h = async () => {
+        const c = (await page.locator('[data-region="canvas"]').boundingBox())!.height
+        const i = (await page.locator('[data-region="inspector"]').boundingBox())!.height
+        return { c, i }
+      }
+      const a = await h()
+      await page.locator('[data-log-button]').click()
+      await expect(log(page)).toBeVisible()
+      await page.waitForTimeout(500)
+      const b = await h()
+      expect(b.c).toBeLessThan(a.c)
+      expect(b.i).toBeLessThan(a.i)
+      if (dock === 'bottom') expect(Math.abs(b.i / (b.c + b.i) - a.i / (a.c + a.i))).toBeLessThan(0.03)
+    })
+  }
 })

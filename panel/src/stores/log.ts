@@ -1,98 +1,184 @@
 // The event log: its lines (grown step by step from the run being looked at), the filter, and
-// whether the list follows the tail. The timeline reads `match` to dim the steps the filter drops.
+// whether the list follows the tail. The rows, counts and matches live in a `LogIndex` that grows
+// with each step; `rev` moves whenever it changed. The timeline reads `match` to dim the steps the
+// filter drops.
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import type { UiRun } from '../api/contract'
 import { i18n } from '../i18n'
-import { isEmpty, matches, parseFilter } from '../domain/logFilter'
-import { appendStep, endLine, expectsIn, sectionize, type LogLevel, type LogLine, type Row } from '../domain/logLines'
+import { LogIndex } from '../domain/logIndex'
+import { parseFilter } from '../domain/logFilter'
+import { appendStep, endLine, expectsIn, type LogLevel, type LogLine, type Row } from '../domain/logLines'
+import * as prefs from '../domain/prefs'
 import { formatDuration } from '../domain/timelineBands'
+import { useCanvas } from './canvas'
 import { useRun } from './run'
 
 export const LEVELS: readonly LogLevel[] = ['error', 'warn', 'info']
 
+/** `localStorage plm.logFilter`: the words and the levels switched off */
+const KEY = 'logFilter'
+interface Kept {
+  text: string
+  off: LogLevel[]
+}
+const isKept = (x: unknown): x is Kept => {
+  const o = x as Kept
+  return (
+    !!o &&
+    typeof o === 'object' &&
+    typeof o.text === 'string' &&
+    Array.isArray(o.off) &&
+    o.off.every((l) => (LEVELS as readonly unknown[]).includes(l))
+  )
+}
+
 export const useLog = defineStore('log', () => {
   const run = useRun()
+  const kept = prefs.load<Kept>(KEY, { text: '', off: [] }, isKept)
 
   /** folded by default */
   const open = ref(false)
-  const text = ref('')
+  const text = ref(kept.text)
   /** the levels switched off */
-  const off = ref<LogLevel[]>([])
+  const off = ref<LogLevel[]>([...new Set(kept.off)])
   /** the list follows the newest line (false once scrolled up) */
   const stick = ref(true)
   /** lines that arrived while the list was scrolled up */
   const fresh = ref(0)
-  /** the line last opened from the list: its step, kind and words */
-  const selected = ref<Pick<LogLine, 'i' | 'kind' | 'key'> | null>(null)
+  /** the line last opened from the list */
+  const selected = shallowRef<LogLine | null>(null)
 
-  // -- lines: grown as steps arrive, rebuilt when another document is loaded ---------------------
-  const body = shallowRef<LogLine[]>([])
-  let from: UiRun | null = null
-  let done = 0
-  function sync(): void {
-    const d = run.doc
-    const steps = d?.run?.steps ?? []
-    if (d !== from || steps.length < done) {
-      // another document (a load, a run's status moving): its steps from the start
-      from = d
-      done = 0
-      body.value = []
-    }
-    if (!d || steps.length === done) return
-    const ex = expectsIn(d)
-    const out = body.value
-    for (let i = done; i < steps.length; i++) appendStep(out, steps[i], i, ex)
-    done = steps.length
-    triggerRef(body)
-  }
-  // at once, not before the next render: what reads the lines right after a step sees it
-  watch(() => [run.doc, run.steps.length] as const, sync, { immediate: true, flush: 'sync' })
+  watch([text, off], () => prefs.save(KEY, { text: text.value, off: off.value }), { deep: true, flush: 'sync' })
 
-  const end = computed(() => {
-    void body.value
-    return endLine(run.doc?.run ?? null)
-  })
-  const lines = computed<LogLine[]>(() => (end.value ? [...body.value, end.value] : body.value.slice()))
-
-  // -- the words of a line, as the row shows them ------------------------------------------------
-  const t0 = computed(() => run.doc?.run?.start_ms ?? run.doc?.run?.steps[0]?.t_ms ?? 0)
-  const time = (l: LogLine) => formatDuration(l.tMs - t0.value)
-  const stepOf = (l: LogLine) => `#${l.seq}`
+  // -- the words of a line ---------------------------------------------------------------------
+  let t0 = 0
   function say(l: LogLine): string {
     const t = i18n.global.t
     if (l.kind === 'stop') return t(l.key, { ...l.args, s: t(`log.st.${l.args.s}`) })
+    if (l.kind === 'wait' && 'e' in l.args) return t(l.key, { ...l.args, e: formatDuration(Number(l.args.e)), l: formatDuration(Number(l.args.l)) })
     return t(l.key, l.args)
   }
-  /** the three columns, as on screen: what the filter reads */
-  const cols = (l: LogLine): [string, string, string] => [time(l), stepOf(l), say(l)]
+  const time = (l: LogLine) => formatDuration(l.tMs - t0)
+  const stepOf = (l: LogLine) => `#${l.seq}`
+
+  const index = new LogIndex((l) => [time(l), stepOf(l), say(l)])
+  /** moves whenever the index changed */
+  const rev = shallowRef(0)
+  /** the index's own arrays, not copies: they grow in place, and each change triggers them */
+  const lines = shallowRef<LogLine[]>(index.lines)
+  const rows = shallowRef<Row[]>(index.rows)
+  const bump = () => {
+    rev.value++
+    lines.value = index.lines
+    rows.value = index.rows
+    triggerRef(lines)
+    triggerRef(rows)
+  }
+  /** moves when what the filter keeps may change without a new step (a new filter, words) */
+  const filterRev = ref(0)
+
+  // -- lines: grown as steps arrive; another run starts afresh -----------------------------------
+  /** the steps' lines (the run's end is not one): `appendStep` keeps its place in the run with them */
+  let body: LogLine[] = []
+  let from: { run: string; steps: number; lastSeq: number; end: LogLine | null } | null = null
+  function sync(): void {
+    const d: UiRun | null = run.doc
+    const r = d?.run ?? null
+    const steps = r?.steps ?? []
+    const end = endLine(r)
+    // the same run, its earlier steps unchanged, its end (if any) still last: grow it
+    const same =
+      !!from &&
+      !!r &&
+      r.id === from.run &&
+      steps.length >= from.steps &&
+      (from.steps === 0 || steps[from.steps - 1]?.seq === from.lastSeq) &&
+      (!from.end || (steps.length === from.steps && sameEnd(from.end, end)))
+    if (!same) {
+      const otherRun = !from || !r || r.id !== from.run
+      index.clear()
+      body = []
+      t0 = r?.start_ms ?? steps[0]?.t_ms ?? 0
+      if (otherRun) {
+        stick.value = true
+        fresh.value = 0
+        selected.value = null
+      }
+      from = r ? { run: r.id, steps: 0, lastSeq: -1, end: null } : null
+    }
+    if (!d || !r || !from) return bump()
+    if (steps.length > from.steps) {
+      const before = body.length
+      const ex = expectsIn(d)
+      for (let i = from.steps; i < steps.length; i++) appendStep(body, steps[i], i, ex)
+      index.push(body.slice(before))
+      from.steps = steps.length
+      from.lastSeq = steps[steps.length - 1].seq
+    }
+    if (end && !from.end) {
+      index.push([end])
+      from.end = end
+    }
+    bump()
+  }
+  watch(() => [run.doc, run.steps.length] as const, sync, { immediate: true, flush: 'sync' })
+
+  watch(
+    () => i18n.global.locale.value,
+    () => {
+      index.reword()
+      filterRev.value++
+      bump()
+    },
+  )
 
   // -- the filter ----------------------------------------------------------------------------------
   const parsed = computed(() => parseFilter(text.value))
-  const active = computed(() => !isEmpty(parsed.value) || off.value.length > 0)
-  const visible = computed<(l: LogLine) => boolean>(() => {
-    void i18n.global.locale.value // the words, and so the matches, follow the language
-    const f = parsed.value
-    const hidden = new Set(off.value)
-    const words = !isEmpty(f)
-    return (l) => !hidden.has(l.level) && (!words || matches(cols(l).join(' '), f))
-  })
-  const shown = computed(() => (active.value ? lines.value.filter(visible.value) : lines.value))
-  const rows = computed<Row[]>(() => sectionize(lines.value, active.value ? visible.value : () => true))
+  watch(
+    [parsed, off],
+    () => {
+      index.filter(parsed.value, off.value)
+      filterRev.value++
+      bump()
+    },
+    { immediate: true, flush: 'sync', deep: true },
+  )
 
-  /** the steps with a matching line (null: no filter) */
-  const matchSteps = computed<Set<number> | null>(() => (active.value ? new Set(shown.value.map((l) => l.i)) : null))
-  /** for the timeline: which steps the filter keeps (null: no filter) */
-  const match = computed<((i: number) => boolean) | null>(() => {
-    const s = matchSteps.value
-    return s ? (i) => s.has(i) : null
-  })
 
+  const active = computed(() => {
+    void rev.value
+    return index.active
+  })
+  /** how many lines the list shows: all, or the matching ones while filtering */
+  const shownCount = computed(() => {
+    void rev.value
+    return index.active ? index.matched : index.lines.length
+  })
   const count = computed(() => {
-    const c = { error: 0, warn: 0, info: 0 }
-    for (const l of lines.value) c[l.level]++
-    return c
+    void rev.value
+    return { ...index.count }
   })
+  const widths = computed(() => {
+    void rev.value
+    return { ...index.widths }
+  })
+  /** for the timeline: which steps the filter keeps (null: no filter). Its identity changes only
+   * with the filter, so the timeline's bands do not redraw for every step. */
+  const match = computed<((i: number) => boolean) | null>(() => {
+    void filterRev.value
+    return index.active ? (i) => index.has(i) : null
+  })
+
+  function cols(l: LogLine): [string, string, string] {
+    return index.cols(l)
+  }
+  /** row `p` in the tree (see `LogIndex.place`) */
+  const place = (p: number) => index.place(p)
+  /** the row showing step `v` (-1: none) */
+  const rowOf = (v: number) => index.rowOf(v)
+  /** the row a line is shown in */
+  const rowOfLine = (l: LogLine) => index.rowOfLine(l)
 
   function toggleLevel(l: LogLevel): void {
     off.value = off.value.includes(l) ? off.value.filter((x) => x !== l) : [...off.value, l]
@@ -109,17 +195,33 @@ export const useLog = defineStore('log', () => {
     off.value = []
   }
 
-  /** F8 / Shift+F8: the next or previous step with a match, counted from the step on screen, wrapping
-   * around. Returns the step gone to (null: no match). */
+  /** F8 / Shift+F8: the step with a match after (or before) the step on screen; past the last (or
+   * first) it goes round to the other end and says so. Returns the step gone to, null when none. */
   function jump(dir: 1 | -1): number | null {
-    const s = matchSteps.value
-    if (!s || !s.size) return null
-    const a = [...s].sort((x, y) => x - y)
+    const s = index.steps
+    if (!index.active || !s.length) return null
     const v = run.index
-    let to = dir > 0 ? a.find((x) => x > v) : [...a].reverse().find((x) => x < v)
-    if (to === undefined) to = dir > 0 ? a[0] : a[a.length - 1]
-    run.select(to)
-    return to
+    // the first matching step after v, by halving
+    let lo = 0
+    let hi = s.length
+    while (lo < hi) {
+      const m = (lo + hi) >>> 1
+      if (s[m] <= v) lo = m + 1
+      else hi = m
+    }
+    const atV = lo > 0 && s[lo - 1] === v
+    const canvas = useCanvas()
+    const t = i18n.global.t
+    if (s.length === 1 && atV) {
+      canvas.notify(t('log.onlyOne'))
+      return v
+    }
+    let k = dir > 0 ? lo : atV ? lo - 2 : lo - 1
+    const wrapped = k < 0 || k >= s.length
+    if (wrapped) k = dir > 0 ? 0 : s.length - 1
+    run.select(s[k])
+    if (wrapped) canvas.notify(t(dir > 0 ? 'log.wrapNext' : 'log.wrapPrev', { n: run.steps[s[k]]?.seq ?? s[k] }))
+    return s[k]
   }
 
   function toggle(): void {
@@ -137,17 +239,21 @@ export const useLog = defineStore('log', () => {
     stick,
     fresh,
     selected,
+    rev,
     lines,
     rows,
-    shown,
     active,
+    shownCount,
     match,
-    matchSteps,
     count,
+    widths,
     time,
     stepOf,
     say,
     cols,
+    place,
+    rowOf,
+    rowOfLine,
     toggleLevel,
     clearStep,
     clear,
@@ -155,3 +261,5 @@ export const useLog = defineStore('log', () => {
     toggle,
   }
 })
+
+const sameEnd = (a: LogLine, b: LogLine | null) => !!b && a.key === b.key && a.args.s === b.args.s && a.args.r === b.args.r && a.i === b.i

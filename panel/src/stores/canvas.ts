@@ -2,7 +2,7 @@
 // they sized nodes (per scenario), which groups they folded, and the minimap switch. All of it is
 // a panel preference (localStorage `plm.`), never part of the scenario.
 import { defineStore } from 'pinia'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import type { UiScenario } from '../api/contract'
 import * as prefs from '../domain/prefs'
 
@@ -89,6 +89,11 @@ export const useCanvas = defineStore('canvas', () => {
   const layouts = reactive<Layouts>(readLayouts())
   const folds = reactive<Record<string, boolean>>(readFolds())
   const l2 = reactive<L2Layouts>(readL2())
+  /** a sentence for the canvas' toast (the event log's F8, for one); `n` tells repeats apart */
+  const notice = shallowRef<{ text: string; n: number } | null>(null)
+  function notify(text: string): void {
+    notice.value = { text, n: (notice.value?.n ?? 0) + 1 }
+  }
   const minimap = ref(prefs.load<boolean>(MINI, false, (x): x is boolean => typeof x === 'boolean'))
 
   const persist = () => prefs.save(LAYOUT, layouts)
@@ -225,5 +230,5 @@ export const useCanvas = defineStore('canvas', () => {
     refused.value++
   }
 
-  return { level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse }
+  return { notice, notify, level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse }
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hits, isEmpty, matches, parseFilter } from './logFilter'
+import { isEmpty, markColumns, matches, parseFilter } from './logFilter'
 
 describe('parseFilter', () => {
   it('filter comma is any and bang excludes', () => {
@@ -20,7 +20,16 @@ describe('parseFilter', () => {
     expect(isEmpty(parseFilter(' , ! '))).toBe(true)
   })
 
-  it('hits light up every term, merged where they overlap', () => {
-    expect(hits('menu list menu', parseFilter('menu,nu l'))).toEqual([[0, 6], [10, 14]])
+  it('marks every term in each column, a term running across two columns lit in both', () => {
+    const cols = ['1.5s', '#12', 'menu list menu']
+    // terms are matched in the row as read: the columns joined by one space
+    expect(markColumns(cols, parseFilter('MENU,#12 men'))).toEqual([
+      [{ text: '1.5s', hit: false }],
+      [{ text: '#12', hit: true }],
+      [{ text: 'menu', hit: true }, { text: ' list ', hit: false }, { text: 'menu', hit: true }],
+    ])
+    // excluded terms are never lit; nothing to light leaves the columns whole
+    expect(markColumns(cols, parseFilter('!list'))).toEqual(cols.map((c) => [{ text: c, hit: false }]))
+    expect(markColumns(['', 'x'], parseFilter('x'))).toEqual([[], [{ text: 'x', hit: true }]])
   })
 })

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { i18n } from '../i18n'
+import { useCanvas } from './canvas'
 import { useLog } from './log'
 import { useRun } from './run'
 
@@ -16,6 +17,7 @@ function setup() {
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
+  localStorage.clear()
 })
 
 describe('the log store', () => {
@@ -31,17 +33,19 @@ describe('the log store', () => {
     const { log } = setup()
     expect(log.match).toBeNull()
     log.text = 'menu,list'
-    expect([...log.matchSteps!].sort()).toEqual([0, 1, 3])
+    const kept = () => [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => log.match!(i))
+    expect(kept()).toEqual([0, 1, 3])
     expect(log.match!(1)).toBe(true)
     expect(log.match!(2)).toBe(false)
     // the step column is part of the row: "#2" finds step 2
     log.text = '#2'
-    expect([...log.matchSteps!]).toEqual([2])
+    expect(kept()).toEqual([2])
     // levels alone filter too
     log.text = ''
     log.off = ['info']
     expect(log.active).toBe(true)
-    expect(log.shown.map((l) => l.level)).toEqual(['warn', 'error'])
+    expect(log.shownCount).toBe(2)
+    expect(log.rows.filter((r) => r.type === 'line').map((r) => r.line.level)).toEqual(['error'])
   })
 
   it('F8 goes to the next matching step and wraps around', () => {
@@ -60,9 +64,67 @@ describe('the log store', () => {
     const { log, run } = setup()
     run.doc!.run!.status = 'running'
     run.doc = { ...run.doc! }
-    const before = log.lines
+    const before = [...log.lines]
     run.stepItem({ type: 'step', run: run.doc!.run!.id, seq: 7, t_ms: 800, state: 'menu', fired: ['go'] })
     expect(log.lines.length).toBe(before.length + 2)
     before.forEach((l, k) => expect(log.lines[k]).toBe(l))
+  })
+
+  it('F8 says when it wraps around, and when only the step on screen matches', () => {
+    const { log, run } = setup()
+    const canvas = useCanvas()
+    log.text = 'menu'
+    run.index = 3
+    expect(log.jump(1)).toBe(0)
+    expect(canvas.notice?.text).toBe('Past the last matching step: back to the first (#0)')
+    expect(log.jump(-1)).toBe(3)
+    expect(canvas.notice?.text).toBe('Before the first matching step: back to the last (#3)')
+    log.text = 'result'
+    run.index = 2
+    expect(log.jump(1)).toBe(2)
+    expect(canvas.notice?.text).toBe('Only this step matches')
+    // a jump that passes no end says nothing new
+    const n = canvas.notice?.n
+    log.text = 'menu'
+    run.index = 1
+    log.jump(1)
+    expect(canvas.notice?.n).toBe(n)
+  })
+
+  it('the filter, words and levels, is kept across reloads', () => {
+    let { log } = setup()
+    log.text = '!list'
+    log.off = ['info']
+    ;({ log } = setup())
+    expect(log.text).toBe('!list')
+    expect(log.off).toEqual(['info'])
+    expect(log.active).toBe(true)
+  })
+
+  it('a kept filter of the wrong shape is ignored', () => {
+    localStorage.setItem('plm.logFilter', JSON.stringify({ text: 3, off: ['loud'] }))
+    expect(setup().log.text).toBe('')
+    localStorage.setItem('plm.logFilter', '{not json')
+    expect(setup().log.off).toEqual([])
+    localStorage.setItem('plm.logFilter', JSON.stringify({ text: 'menu', off: ['warn', 'loud'] }))
+    const { log } = setup()
+    expect([log.text, log.off]).toEqual(['', []])
+  })
+
+  it('another run starts the list afresh: following, nothing new, nothing picked', () => {
+    const { log, run } = setup()
+    log.stick = false
+    log.fresh = 4
+    log.selected = log.lines[1]
+    const other = structuredClone(toy) as unknown as UiRun
+    other.run!.id = 'toy-0002'
+    run.doc = other
+    expect([log.stick, log.fresh, log.selected]).toEqual([true, 0, null])
+  })
+
+  it('a wait reads its time so far against its limit', () => {
+    const { log } = setup()
+    const l = { i: 0, seq: 0, tMs: 0, level: 'info' as const, kind: 'wait' as const, state: null, key: 'log.waitFor', args: { s: 'list', e: 1500, l: 6000 } }
+    expect(log.say(l)).toBe('Between screens · waiting for list 1.5s / 6.0s')
   })
 })

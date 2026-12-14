@@ -6,6 +6,8 @@ import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun, UiStep } from '../api/contract'
 import { i18n } from '../i18n'
+import { useInspector } from '../stores/inspector'
+import { useLayout } from '../stores/layout'
 import { useLog } from '../stores/log'
 import { useRun } from '../stores/run'
 import EventLog from './EventLog.vue'
@@ -57,7 +59,13 @@ const settle = async () => {
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
+  localStorage.clear()
   height = 600
+  // jsdom does not scroll: a scroll puts the offset where asked and says so
+  Element.prototype.scrollTo = function (this: Element, o?: ScrollToOptions | number) {
+    if (typeof o === 'object' && o && typeof o.top === 'number') (this as HTMLElement).scrollTop = o.top
+    this.dispatchEvent(new Event('scroll'))
+  } as typeof Element.prototype.scrollTo
   // jsdom lays nothing out: the list's scroller is `height` px tall
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
     configurable: true,
@@ -65,11 +73,19 @@ beforeEach(() => {
       return this.getAttribute?.('role') === 'tree' ? height : 0
     },
   })
+  // and as tall inside as the block that holds the rows
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.getAttribute?.('role') === 'tree' ? parseFloat((this.firstElementChild as HTMLElement | null)?.style.height ?? '') || 0 : 0
+    },
+  })
 })
 afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
   document.body.innerHTML = ''
   delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight
+  delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight
   vi.restoreAllMocks()
 })
 
@@ -97,15 +113,15 @@ describe('EventLog', () => {
     // 20 steps: 20 fired events and 2 state entries
     expect(log.fresh).toBe(22)
     expect(tree().scrollTop).toBe(0)
-    const fresh = w.get('.lnew')
+    const fresh = w.get('[data-testid="log-new"]')
     expect(fresh.text()).toContain('22 new')
     // its button goes back to the end and follows again
     window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia
-    tree().scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo
     await fresh.trigger('click')
+    await settle()
     expect(log.stick).toBe(true)
     expect(log.fresh).toBe(0)
-    expect(tree().scrollTo).toHaveBeenCalled()
+    expect(tree().scrollTop).toBeGreaterThan(0)
   })
 
   it('at the end it follows: new lines scroll the list to the end', async () => {
@@ -158,22 +174,25 @@ describe('EventLog', () => {
     expect(run.index).toBe(1)
   })
 
-  it('the count shows matches / total only while filtering; no match says so and offers to clear', async () => {
+  it('the count is always the rows in view of all rows, and while filtering the matching lines too', async () => {
     height = 2000
     const { w, log } = make(bigRun(12))
     await settle()
-    expect(w.find('[data-testid="log-count"]').exists()).toBe(false)
+    // 12 steps: 2 headers and 12 lines, all in view
+    expect(w.get('[data-testid="log-count"]').text()).toBe('1–14 / 14 rows · 14 lines')
     log.text = 'e1'
     await settle()
-    expect(w.get('[data-testid="log-count"]').text()).toMatch(/^\d+ \/ \d+$/)
+    expect(w.get('[data-testid="log-count"]').text()).toBe('1–6 / 6 rows · 4 / 14 lines')
     log.text = 'nothing-here'
     await settle()
-    expect(w.get('.lf-none').text()).toContain('No events match “nothing-here”')
-    await w.get('.lf-none button').trigger('click')
+    expect(w.get('[data-testid="log-none"]').text()).toContain('No events match “nothing-here”')
+    // the message is not a row of the tree
+    expect(w.find('[role="tree"] [data-testid="log-none"]').exists()).toBe(false)
+    await w.get('[data-testid="log-none"] button').trigger('click')
     expect(log.text).toBe('')
   })
 
-  it('Esc clears the words first, then the levels, then closes', async () => {
+  it('Esc in the filter clears the words first, then the levels, and never closes the log', async () => {
     const { w, log } = make(bigRun(12))
     await settle()
     log.text = 'menu'
@@ -184,7 +203,52 @@ describe('EventLog', () => {
     expect([log.text, log.off]).toEqual(['', ['info']])
     await input.trigger('keydown', { key: 'Escape' })
     expect(log.off).toEqual([])
-    await input.trigger('keydown', { key: 'Escape' })
-    expect(w.emitted('close')).toHaveLength(1)
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    input.element.dispatchEvent(e)
+    expect(w.emitted('close')).toBeUndefined()
+    // and it is not passed on (it would close the inspector or drop the selection)
+    expect(e.defaultPrevented).toBe(true)
+  })
+
+  it('a click on a row with the inspector closed opens it and flashes it', async () => {
+    height = 2000
+    const { w } = make(bigRun(12))
+    await settle()
+    const layout = useLayout()
+    layout.inspectorOpen = false
+    const before = layout.flashes
+    await w.findAll('[role="treeitem"]')[2].trigger('click')
+    expect(layout.inspectorOpen).toBe(true)
+    expect(layout.flashes).toBe(before + 1)
+    // open already: no flash
+    await w.findAll('[role="treeitem"]')[3].trigger('click')
+    expect(layout.flashes).toBe(before + 1)
+  })
+
+  it('headers say they are open; a click on the stuck header brings its section head to the top', async () => {
+    height = 200
+    const { w, tree } = make(bigRun(60))
+    await settle()
+    expect(w.get('[aria-level="1"]').attributes('aria-expanded')).toBe('true')
+    // scrolled into the middle of a section: its header sticks
+    tree().scrollTop = 560
+    await w.get('[role="tree"]').trigger('scroll')
+    await settle()
+    const pin = w.get('[data-testid="log-pin"]')
+    await pin.trigger('click')
+    await settle()
+    const step = pin.attributes('data-step')
+    const head = w.get(`[aria-level="1"][data-step="${step}"]`)
+    expect(head.attributes('style')).toContain(`translateY(${tree().scrollTop}px)`)
+  })
+
+  it('a click on an event row opens that event in the inspector', async () => {
+    height = 2000
+    const { w } = make(bigRun(12))
+    await settle()
+    // rows: the head, then step 0 fires e0, step 1 fires e1
+    await w.findAll('[role="treeitem"]')[2].trigger('click')
+    await settle()
+    expect(useInspector().pick).toBe('e1')
   })
 })

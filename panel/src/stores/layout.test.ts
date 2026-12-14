@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
-import { useLayout } from './layout'
+import { useLayout, withLog, withoutLog } from './layout'
 
 beforeEach(() => {
   localStorage.clear()
@@ -107,5 +107,18 @@ describe('layout store', () => {
     expect(again.sizes.log).toBe(120)
     expect(again.preferredDock).toBe('left')
     expect(again.inspectorOpen).toBe(false)
+  })
+})
+
+describe('the bottom inspector beside the event log', () => {
+  it('keeps its share of the room: the log takes from the canvas and the inspector alike', () => {
+    // 520 px of room, 290 of it the inspector's; a 156 px log leaves 364
+    expect(withLog(290, 364, 156)).toBe(203)
+    // no log: the size as kept
+    expect(withLog(290, 520, 0)).toBe(290)
+  })
+  it('a size set while the log is open is kept as the size without it', () => {
+    expect(withoutLog(203, 364, 156)).toBe(290)
+    expect(withoutLog(203, 364, 0)).toBe(203)
   })
 })

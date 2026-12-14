@@ -15,8 +15,12 @@ const log = useLog()
 const warn = computed(() => log.count.warn + log.count.error)
 const tip = computed(() => (log.active ? t('log.tipFiltered') : warn.value ? t('log.tipWarn', { w: warn.value }) : t('log.tip')))
 
+/** a menu or a dialog keeps its keys to itself */
+const BUSY = '[role="menu"], [role="menubar"], [role="dialog"], [role="alertdialog"]'
+
 function onKey(e: KeyboardEvent): void {
   if (e.key !== 'F8' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !log.active) return
+  if (document.activeElement?.closest?.(BUSY)) return
   e.preventDefault()
   log.jump(e.shiftKey ? -1 : 1)
 }

@@ -15,7 +15,7 @@ import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
 import { useConnection } from './stores/connection'
 import { useLog } from './stores/log'
-import { clampTo, DEFAULT_SIZES, inspectorBounds, useLayout } from './stores/layout'
+import { clampTo, DEFAULT_SIZES, inspectorBounds, useLayout, withLog, withoutLog } from './stores/layout'
 import { useRun } from './stores/run'
 import { useSelection } from './stores/selection'
 
@@ -78,10 +78,13 @@ const maxed = computed(() => layout.maximised && layout.inspectorOpen)
 const side = computed(() => isSide(layout.dock))
 const sizeKey = computed(() => (side.value ? 'inspectorSide' : 'inspectorBottom'))
 const bounds = computed(() => inspectorBounds(layout.dock, area.w, area.h))
+/** the event log's height taken from a bottom inspector's room (beside it, the log takes from
+ * both sides' height alike already) */
+const logTaken = computed(() => (log.open && !side.value ? logNow.value : 0))
 const size = computed({
-  get: () => clampTo(bounds.value, layout.sizes[sizeKey.value]),
+  get: () => clampTo(bounds.value, withLog(layout.sizes[sizeKey.value], area.h, logTaken.value)),
   set: (v: number) => {
-    layout.sizes[sizeKey.value] = v
+    layout.sizes[sizeKey.value] = withoutLog(v, area.h, logTaken.value)
   },
 })
 // Maximised, the inspector's basis is the whole area, so open, close, maximise

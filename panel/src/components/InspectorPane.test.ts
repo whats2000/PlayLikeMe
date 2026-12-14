@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Menu from 'primevue/menu'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { handleEscape } from '../domain/escStack'
 import { i18n } from '../i18n'
 import { useCanvas } from '../stores/canvas'
@@ -217,5 +218,20 @@ describe('InspectorPane', () => {
     expect(document.querySelector('.dock-drop')).toBeNull()
     await h.trigger('pointerup', { clientX: 100, clientY: 100, pointerId: 1 })
     expect(l.setDock).not.toHaveBeenCalled()
+  })
+})
+
+describe('InspectorPane flash', () => {
+  it('a flash asked for lights the header once', async () => {
+    const { w } = make({}, {}, false)
+    const layout = useLayout()
+    expect(w.get('.ih').classes()).not.toContain('flash')
+    layout.flash()
+    await nextTick()
+    expect(w.get('.ih').classes()).toContain('flash')
+    // the light goes out by itself
+    w.get('.ih').trigger('animationend')
+    await nextTick()
+    expect(w.get('.ih').classes()).not.toContain('flash')
   })
 })

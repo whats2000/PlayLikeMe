@@ -9,26 +9,27 @@ import type { LogLevel } from '../domain/logLines'
 import { LEVELS, useLog } from '../stores/log'
 import { LOG_ICONS, type LogIcon } from './logIcons'
 
+defineProps<{ /** the rows in view of all rows, and the lines */ count: string }>()
 const emit = defineEmits<{ close: []; down: [] }>()
 const { t } = useI18n()
 const log = useLog()
 const input = ref<HTMLInputElement | null>(null)
 
 const ICON: Record<LogLevel, LogIcon> = { error: 'error', warn: 'alert', info: 'info' }
-const matched = computed(() => log.shown.length)
-const total = computed(() => log.lines.length)
+const matched = computed(() => log.shownCount)
 
 function levelTip(l: LogLevel): string {
   const name = t(`log.level.${l}`)
   return t(log.off.includes(l) ? 'log.levelShow' : 'log.levelHide', { l: name, n: log.count[l] })
 }
 
-/** Esc: the words first, then the levels; with nothing left to clear it closes the log. */
+/** Esc here clears the filter, the words first, then the levels, and nothing else: it neither
+ * closes the log nor reaches the inspector or the selection. */
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
-    if (!log.clearStep()) emit('close')
+    log.clearStep()
   } else if (e.key === 'ArrowDown') {
     e.preventDefault()
     emit('down')
@@ -44,9 +45,9 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
 </script>
 
 <template>
-  <div class="log-h">
-    <label v-tooltip.top="t('log.filterTip')" class="lf">
-      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.search" :key="d" :d="d" /></svg>
+  <div class="evf">
+    <label v-tooltip.top="t('log.filterTip')" class="evf-box">
+      <svg class="evf-ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.search" :key="d" :d="d" /></svg>
       <input
         ref="input"
         v-model="log.text"
@@ -60,21 +61,21 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
       <Button
         v-if="log.text"
         v-tooltip.top="t('log.clear') + ' · Esc'"
-        class="lf-x"
+        class="evf-btn"
         variant="text"
         severity="secondary"
         size="small"
         :aria-label="t('log.clear')"
         @click="clearText"
       >
-        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.x" :key="d" :d="d" /></svg>
+        <svg class="evf-ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.x" :key="d" :d="d" /></svg>
       </Button>
     </label>
-    <span v-if="log.active" v-tooltip.top="t('log.countTip', { n: matched, t: total })" class="lf-n" data-testid="log-count">{{ matched }} / {{ total }}</span>
-    <span v-if="log.active" class="lf-nav">
+    <span class="evf-count" data-testid="log-count">{{ count }}</span>
+    <span v-if="log.active" class="evf-nav">
       <Button
         v-tooltip.top="t('log.prev') + ' · Shift+F8'"
-        class="lb"
+        class="evf-btn"
         variant="text"
         severity="secondary"
         size="small"
@@ -82,11 +83,11 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
         :aria-label="t('log.prev')"
         @click="log.jump(-1)"
       >
-        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.up" :key="d" :d="d" /></svg>
+        <svg class="evf-ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.up" :key="d" :d="d" /></svg>
       </Button>
       <Button
         v-tooltip.top="t('log.next') + ' · F8'"
-        class="lb"
+        class="evf-btn"
         variant="text"
         severity="secondary"
         size="small"
@@ -94,16 +95,16 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
         :aria-label="t('log.next')"
         @click="log.jump(1)"
       >
-        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.down" :key="d" :d="d" /></svg>
+        <svg class="evf-ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.down" :key="d" :d="d" /></svg>
       </Button>
     </span>
-    <span class="sp" />
+    <span class="evf-fill" />
     <Button
       v-for="l in LEVELS"
       :key="l"
       v-tooltip.top="levelTip(l)"
-      class="lb lk"
-      :class="[`lk-${l}`, { off: log.off.includes(l) }]"
+      class="evf-btn evf-level"
+      :class="[`evf-level--${l}`, { 'evf-level--off': log.off.includes(l) }]"
       variant="text"
       severity="secondary"
       size="small"
@@ -111,35 +112,39 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
       :aria-label="`${t(`log.level.${l}`)} ${log.count[l]}`"
       @click="log.toggleLevel(l)"
     >
-      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS[ICON[l]]" :key="d" :d="d" /></svg>
+      <svg class="evf-ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS[ICON[l]]" :key="d" :d="d" /></svg>
     </Button>
-    <span class="gap" />
+    <span class="evf-rule" />
     <Button
       v-tooltip.top="t('log.close') + ' · Esc'"
-      class="lb"
+      class="evf-btn"
       variant="text"
       severity="secondary"
       size="small"
       :aria-label="t('log.close')"
       @click="emit('close')"
     >
-      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.x" :key="d" :d="d" /></svg>
+      <svg class="evf-ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.x" :key="d" :d="d" /></svg>
     </Button>
   </div>
 </template>
 
 <style scoped>
-.log-h {
-  height: 36px;
+/* one 36 px bar: the box (30 px high, up to 220 px wide), the count, the way between matches,
+   then at the far end the level switches and close; every button is the panel's 28 px icon button */
+.evf {
   flex: none;
+  height: 36px;
+  min-width: 0;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 6px;
-  min-width: 0;
+  padding-inline: 6px;
   border-bottom: 1px solid var(--border);
 }
-.ic {
+.evf-ic {
+  flex: none;
   width: 14px;
   height: 14px;
   fill: none;
@@ -147,82 +152,82 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
   stroke-width: 1.4;
   stroke-linecap: round;
   stroke-linejoin: round;
-  flex: none;
 }
-.lf {
+.evf-box {
+  flex: 0 1 220px;
+  min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 30px;
-  box-sizing: border-box;
+  padding-left: 8px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  padding: 0 1px 0 8px;
-  min-width: 0;
-  flex: 0 1 220px;
-  background: var(--bg);
   color: var(--muted);
+  background: var(--bg);
 }
-.lf:focus-within {
+.evf-box:focus-within {
   border-color: var(--accent);
 }
-.lf input {
-  border: 0;
-  outline: 0;
-  background: none;
-  min-width: 0;
+.evf-box input {
   flex: 1;
+  min-width: 0;
   height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
   font: inherit;
   font-size: 12px;
   color: var(--fg);
 }
-.lf input::placeholder {
+.evf-box input::placeholder {
   color: color-mix(in srgb, var(--muted) 70%, transparent);
 }
-.lf-x,
-.lb {
+.evf-btn {
   flex: none;
   width: 28px;
   height: 28px;
   padding: 0;
 }
-.lf-n {
+.evf-count {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11.5px;
-  color: var(--muted);
   font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
-.lf-nav {
-  display: flex;
+.evf-nav {
   flex: none;
+  display: flex;
 }
-.sp {
+.evf-fill {
   flex: 1;
 }
-.gap {
+.evf-rule {
   flex: none;
+  align-self: center;
   width: 1px;
   height: 16px;
-  margin: 0 2px;
+  margin-inline: 2px;
   background: var(--border);
 }
-/* a level shown is pressed (as the inspector toggle is when on); one switched off is faint */
-.lk[aria-pressed='true'],
-.lk[aria-pressed='true']:not(:disabled):hover {
+/* a level shown is pressed, as the inspector toggle is when on; one switched off fades */
+.evf-level[aria-pressed='true'],
+.evf-level[aria-pressed='true']:not(:disabled):hover {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
-.lk.off {
+.evf-level--off {
   opacity: 0.38;
 }
-.lk.lk-error:not(.off) {
+.evf-level--error:not(.evf-level--off) {
   color: var(--danger);
 }
-.lk.lk-warn:not(.off) {
+.evf-level--warn:not(.evf-level--off) {
   color: var(--warn);
 }
 </style>

@@ -285,7 +285,6 @@
     "filter": "Filter",
     "filterTip": "Filter events: commas separate terms, !term excludes",
     "clear": "Clear filter",
-    "countTip": "{n} of {t} lines match",
     "prev": "Previous matching step",
     "next": "Next matching step",
     "none": "No events match",
@@ -313,7 +312,7 @@
     "swap": "Switched to v{n}",
     "swapBare": "Switched version",
     "wait": "Between screens · waiting",
-    "waitFor": "Between screens · waiting for {s}",
+    "waitFor": "Between screens · waiting for {s} {e} / {l}",
     "end": "Run {s} · {r}",
     "endBare": "Run {s}",
     "st": {
@@ -323,6 +322,12 @@
       "paused": "needs you",
       "stopped": "stopped",
       "error": "failed"
-    }
+    },
+    "wrapNext": "Past the last matching step: back to the first (#{n})",
+    "wrapPrev": "Before the first matching step: back to the last (#{n})",
+    "onlyOne": "Only this step matches",
+    "rows": "{a}–{b} / {n} rows",
+    "linesAll": " · {t} lines",
+    "linesMatch": " · {m} / {t} lines"
   }
 }
