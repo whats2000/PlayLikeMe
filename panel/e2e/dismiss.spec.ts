@@ -76,17 +76,33 @@ async function thingRects(page: Page): Promise<Rect[]> {
   }
   return rects
 }
-async function emptyPoint(page: Page): Promise<{ x: number; y: number }> {
+async function emptyPoint(page: Page, fromFar = false): Promise<{ x: number; y: number }> {
   const box = (await page.locator('.gc-cv').boundingBox())!
   const rects = await thingRects(page)
   const pad = 40
-  for (let y = box.y + 90; y < box.y + box.height - 90; y += 24)
-    for (let x = box.x + 40; x < box.x + box.width - 40; x += 24) {
+  const ys: number[] = []
+  const xs: number[] = []
+  for (let y = box.y + 90; y < box.y + box.height - 90; y += 24) ys.push(y)
+  for (let x = box.x + 40; x < box.x + box.width - 40; x += 24) xs.push(x)
+  if (fromFar) {
+    ys.reverse()
+    xs.reverse()
+  }
+  for (const y of ys)
+    for (const x of xs) {
       if (rects.some((r) => x > r.x - pad && x < r.x + r.width + pad && y > r.y - pad && y < r.y + r.height + pad)) continue
       const onCanvas = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.classList.contains('gc-cv') ?? false, [x, y])
       if (onCanvas) return { x, y }
     }
   throw new Error('no empty canvas space')
+}
+/** unfold a level-1 group by its arrow (the inspector stays as it is) */
+async function unfold(page: Page, key: string) {
+  const g0 = (await cv(page).groupTitle(key))!
+  await page.mouse.click(g0.x + 8, g0.y + g0.height / 2)
+  await settle(page)
+  expect((await cv(page).groupTitle(key))!.folded).toBe(false)
+  expect(await isOpen(page)).toBe(true)
 }
 async function dragFrom(page: Page, at: { x: number; y: number }, dx: number, dy: number) {
   await page.mouse.move(at.x, at.y)
@@ -188,17 +204,56 @@ for (const level of [1, 2] as const) {
       expect(await isOpen(page)).toBe(true)
     })
 
+    // level 1's fixture group is the Any time one (folded at rest); level 2's, an event group in view
+    const GROUP = level === 1 ? 'g:any' : 'l2:list:pick_row_1'
+
     test('a click on a group title never closes it', async ({ page }) => {
       await prep(page)
       await openOn(page, A)
-      const gs = await cv(page).groups()
-      const gr = gs.find((x) => x.key.startsWith('l2:') || x.key.startsWith('g:'))
-      test.skip(!gr, 'no group here')
-      const r = (await cv(page).groupTitle(gr!.key))!
+      // an unfolded group: a folded one's title press is the fold's own
+      if (level === 1) await unfold(page, GROUP)
+      const r = (await cv(page).groupTitle(GROUP))!
+      expect(r, 'the group is there').not.toBeNull()
+      const box = (await page.locator('.gc-cv').boundingBox())!
+      expect(r.y).toBeGreaterThan(box.y)
+      expect(r.y + r.height).toBeLessThan(box.y + box.height)
       // the middle of the bar, clear of the fold arrow at its left
       await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
       await settle(page)
       expect(await isOpen(page)).toBe(true)
+      // it is on screen, and the inspector switches to it
+      if (level === 2) expect(await cv(page).selected()).toEqual(['event:list:pick_row_1'])
+    })
+
+    test('a click on a group body (not its title) is empty canvas: it closes the inspector', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      if (level === 1) await unfold(page, GROUP)
+      const r = (await cv(page).groupTitle(GROUP))!
+      expect(r.fullHeight).toBeGreaterThan(r.height + 40)
+      // the frame's bottom edge, inside it, below what it holds
+      const at = { x: r.x + r.width / 2, y: r.y + r.fullHeight - 4 }
+      expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.classList.contains('gc-cv') ?? false, [at.x, at.y])).toBe(true)
+      await page.mouse.click(at.x, at.y)
+      await expect.poll(() => isOpen(page)).toBe(false)
+    })
+
+    test('with the right-click menu open, a click on empty space only closes the menu', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      const first = await emptyPoint(page)
+      await page.mouse.click(first.x, first.y, { button: 'right' })
+      const menu = page.locator('.gc-menu')
+      await expect(menu).toBeVisible()
+      // somewhere else on the empty canvas, away from where the menu opened
+      const away = await emptyPoint(page, true)
+      expect(Math.hypot(away.x - first.x, away.y - first.y)).toBeGreaterThan(300)
+      await page.mouse.click(away.x, away.y)
+      await expect(menu).toBeHidden()
+      expect(await isOpen(page)).toBe(true)
+      // the menu is gone, so the next such click is an ordinary one and closes it
+      await page.mouse.click(away.x, away.y)
+      await expect.poll(() => isOpen(page)).toBe(false)
     })
 
     test('the timeline, the zoom bar and the toolbar menu never close it', async ({ page }) => {

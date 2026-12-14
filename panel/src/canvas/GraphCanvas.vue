@@ -1037,6 +1037,8 @@ interface Press {
   btn: number
   /** Space was held at the press (a pan, never a click) */
   space: boolean
+  /** where it was pressed, in graph units */
+  at: [number, number]
   /** set on release: litegraph took this press as a drag (see dragged) */
   moved: boolean
 }
@@ -1082,6 +1084,12 @@ function onDownCapture(e: PointerEvent): void {
     controls.value.close()
     return
   }
+  // likewise the right-click menu (PrimeVue keeps it open for a click on the canvas itself)
+  if (menuEl.value?.isOpen()) {
+    swallow()
+    menuEl.value.hide()
+    return
+  }
   if (atL2()) {
     swallow()
     return l2p.down(e)
@@ -1115,7 +1123,7 @@ function onDownCapture(e: PointerEvent): void {
   if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
-  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), moved: false }
+  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false }
   drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
 }
 
@@ -1292,7 +1300,7 @@ function afterUp(p: Press, d: Drag | null): void {
 
 /** the press was on a group's title bar or a wire (level 1): something, not empty space */
 function onSomething(p: Press): boolean {
-  const [gx, gy] = graphPoint({ clientX: p.x, clientY: p.y })
+  const [gx, gy] = p.at
   if (g && L1.linkAt(g, gx, gy, getView().s)) return true
   return curGroups().some((x) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH())
 }
@@ -2071,9 +2079,9 @@ function testHook() {
       const s = getView().s
       return { x, y, width: r[2] * s, height: r[3] * s, hidden: isHidden(n) }
     },
-    /** every node on screen, by key (to find empty space) */
     /** Space is held (a press made now is a pan) */
     spaceHeld: () => spaceDown(),
+    /** every node on screen, by key (to find empty space) */
     nodeKeys: () => (atL2() ? g2 : g)?._nodes.map(keyOf) ?? [],
     level: () => levelKey(at),
     /** the run document, and replacing it (as a reload would) */
