@@ -1,6 +1,7 @@
 // Small drawing helpers shared by the level-1 nodes and the overlay.
 import { env } from '../env'
 import { FONT } from '../lg'
+import { titleScale } from '../../domain/viewport'
 
 export function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath()
@@ -95,10 +96,11 @@ export function badgeGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, 
   ctx.restore()
 }
 
-/** The size a title is drawn at: grown with its bar when zoomed out (env.k), so it stays readable.
+/** The size a title is drawn at: larger when zoomed out, so it stays readable (titleScale), but
+ * never past the size its bar was fitted for (env.k); zoomed in it is its own size again.
  * A title wider than its room is cut with an ellipsis (fitText), never shrunk. */
 export function titleFont(base = 13): number {
-  return base * env.k
+  return base * Math.min(env.k, titleScale(env.scale))
 }
 
 /** `text` cut with an ellipsis to fit `w` in the current font. */

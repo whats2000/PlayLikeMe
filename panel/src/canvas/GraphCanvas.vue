@@ -127,7 +127,7 @@ function setView(v: View): void {
   const ds = lgc!.ds
   ds.scale = v.s
   ds.offset = [v.tx / v.s, v.ty / v.s]
-  env.scale = v.s
+  L1.zoomed(v.s)
   zoom.value = v.s
   dirty()
 }
@@ -903,12 +903,9 @@ function onFrame(ctx: CanvasRenderingContext2D): void {
   if (!lgc) return
   const s = lgc.ds.scale
   if (s !== env.scale) {
-    env.scale = s
+    L1.zoomed(s)
     zoom.value = s
   }
-  // the title bars follow the zoom (not while a node is held, sliding or the level changes: the
-  // layout would move under it)
-  if (!drag && !sliding && !busy) applyK(titleScale(s))
   if (atL2()) {
     ctx.save()
     lgc.ds.toCanvasContext(ctx)

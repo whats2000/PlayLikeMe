@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
-import { build, groupsOf, lanesOf, statesOf, update } from './level1'
+import { titleBarH, titleScale } from '../domain/viewport'
+import { LiteGraph } from './lg'
+import { build, groupsOf, lanesOf, nodeRect, routeLinks, setTitleK, statesOf, update, zoomed, type Level1Graph } from './level1'
+import { titleFont } from './nodes/draw'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
 const prefs = { positions: {}, fold: () => null }
@@ -96,5 +99,55 @@ describe('state node body (the demo’s)', () => {
     // a 3.6 px ring on the port line clears the picture
     expect(PORT_Y + 3.6).toBeLessThan(y)
     expect(y + h + FOOT).toBe(STATE_H)
+  })
+})
+
+// As in the demo, a zoom changes only the view: the title bars keep the size the last fit gave
+// them (setTitleK), so the layout and every wire's sides and ends stay put on their nodes; the
+// titles drawn follow the zoom inside their bars.
+describe('zooming level 1', () => {
+  afterEach(() => {
+    setTitleK(null, 1)
+    zoomed(1)
+  })
+
+  /** each wire's sides and its two ends, from the top-left corner of its node */
+  const ends = (g: Level1Graph) => {
+    routeLinks(g)
+    return g.links1.map((l) => {
+      const ra = nodeRect(l.A)
+      const rb = nodeRect(l.B)
+      const B = l.route!
+      return { pair: `${l.edge.a}-${l.edge.b}`, sides: l.sa + l.sb, a: [B[0][0] - ra[0], B[0][1] - ra[1]], b: [B[3][0] - rb[0], B[3][1] - rb[1]] }
+    })
+  }
+
+  it('keeps every wire end in its place on its node at zooms that would grow the titles', () => {
+    const g = build(doc(), {}, prefs)
+    // fitted at 98.5 %
+    setTitleK(g, titleScale(0.985))
+    zoomed(0.985)
+    const at = ends(g)
+    for (const s of [0.785, 0.6, 0.4, 0.25, 1.5, 2.5, 0.985]) {
+      zoomed(s)
+      expect({ s, ends: ends(g) }).toEqual({ s, ends: at })
+    }
+  })
+
+  it('draws the titles larger zoomed out, never past the size their bars were fitted for', () => {
+    const g = build(doc(), {}, prefs)
+    // fitted at 40 %: bars and titles for that zoom
+    setTitleK(g, titleScale(0.4))
+    zoomed(0.4)
+    expect(titleFont()).toBe(13 * titleScale(0.4))
+    // zoomed in, the titles come back to their own size inside the taller bars
+    zoomed(1.2)
+    expect(titleFont()).toBe(13)
+    zoomed(0.6)
+    expect(titleFont()).toBe(13 * titleScale(0.6))
+    // zoomed out past the fit, they stay at the fitted size
+    zoomed(0.25)
+    expect(titleFont()).toBe(13 * titleScale(0.4))
+    expect(LiteGraph.NODE_TITLE_HEIGHT).toBe(titleBarH(0.4))
   })
 })

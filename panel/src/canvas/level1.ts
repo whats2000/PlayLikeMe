@@ -169,6 +169,13 @@ export function setTitleK(g: Level1Graph | null, k: number): boolean {
   return true
 }
 
+/** The view zoomed to scale `s` (the wheel, the buttons, an animation). Only the drawn titles
+ * follow it, inside their bars (titleFont). The bars keep the size the last fit gave them
+ * (setTitleK), so nothing is laid out again and every wire keeps its sides and its ends. */
+export function zoomed(s: number): void {
+  env.scale = s
+}
+
 /** Forget the author's places and sizes: every node goes back to its base size and the
  * automatic layout. Returns nothing; the caller animates from the old places. */
 export function forgetPlaces(g: Level1Graph): void {

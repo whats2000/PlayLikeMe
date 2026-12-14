@@ -382,6 +382,39 @@ test('wires between neighbours run at the title line; the count sits on it, abov
   expect(w.mid[1] - r.y).toBeLessThan(r.height / 3)
 })
 
+// As in the demo, a zoom only changes the view: the title bars and the layout stay as the fit made
+// them, so a wire keeps its sides and its ends keep their place on each node, at every zoom.
+test('the wheel zooms the view, never where the wires meet the nodes', async ({ page }) => {
+  await open(page, 1400)
+  // each wire's sides and its two ends, in graph px from the top-left corner of its node
+  const ends = async () => {
+    const s = (await cv(page).view()).s
+    const out: Record<string, unknown> = {}
+    for (const w of await cv(page).wires()) {
+      const ra = (await cv(page).nodeRect(`s:${w.a}`))!
+      const rb = (await cv(page).nodeRect(`s:${w.b}`))!
+      const rel = (p: [number, number], r: Rect) => [Math.round((p[0] - r.x) / s), Math.round((p[1] - r.y) / s)]
+      out[`${w.a}-${w.b}`] = { sides: w.sa + w.sb, a: rel(w.ends[0], ra), b: rel(w.ends[1], rb) }
+    }
+    return out
+  }
+  const at = await ends()
+  expect(Object.keys(at).length).toBe(3)
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  // out past the zoom where titles would grow (titleScale > 1 below ~81 %), then in past 100 %
+  const seen: number[] = []
+  for (const dy of [...Array(5).fill(120), ...Array(9).fill(-120)]) {
+    await page.mouse.wheel(0, dy)
+    await settle(page)
+    await page.waitForTimeout(80)
+    seen.push((await cv(page).view()).s)
+    expect({ s: seen.at(-1), ends: await ends() }).toEqual({ s: seen.at(-1), ends: at })
+  }
+  expect(Math.min(...seen)).toBeLessThan(0.6)
+  expect(Math.max(...seen)).toBeGreaterThan(1.2)
+})
+
 // A wire's end ring is drawn above the nodes, as in the demo: zoomed in on the ring at a node's
 // edge, its stroke shows the same on the node's side as on the outside (under the node, the
 // node's side would be the node's own colour).
