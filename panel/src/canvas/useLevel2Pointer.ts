@@ -6,6 +6,7 @@
 // selects the group; Ctrl/Shift adds or removes; empty space clears the selection.
 // Dragging a node or a group's title moves it, or the whole selection when it is in it (plm2-l2-drag):
 // panel layout only, kept as offsets from the automatic layout (level2.dragBy).
+import { useCanvas } from '../stores/canvas'
 import { useLayout } from '../stores/layout'
 import type { View } from '../domain/viewport'
 import type { CanvasHost, Item } from './host'
@@ -25,10 +26,14 @@ interface Press2 {
   pre: 'added' | 'was' | null
   /** what the press drags, when it is on a node or a group's title */
   drag: L2.Drag2 | null
+  /** the drag is, at this moment, a reorder (refused); the view-only note was shown for it */
+  refused: boolean
+  warned: boolean
 }
 
 export function useLevel2Pointer(h: CanvasHost) {
   const layout = useLayout()
+  const store = useCanvas()
   let press: Press2 | null = null
   /** the last click on a node (its second press of a double-click must not fold it straight back) */
   let lastClick: { n: PNode; t: number } | null = null
@@ -58,6 +63,8 @@ export function useLevel2Pointer(h: CanvasHost) {
       id: e.pointerId,
       pre: item ? pressSelect(item, mods) : null,
       drag: null,
+      refused: false,
+      warned: false,
     }
     if (item instanceof PNode || item instanceof EventGroup) press.drag = L2.startDrag(g2, item, [...(h.lgc?.selectedItems ?? [])])
     h.cv.value?.setPointerCapture?.(e.pointerId)
@@ -74,6 +81,12 @@ export function useLevel2Pointer(h: CanvasHost) {
       const s = p.v.s
       const r = L2.dragBy(h.g2, p.drag, (e.clientX - p.x) / s, (e.clientY - p.y) / s, s)
       h.setGuides(r.guides)
+      // pulling a group over the one before it would change the priority, an edit: say so once
+      p.refused = r.refused
+      if (r.refused && !p.warned) {
+        p.warned = true
+        store.refuse()
+      }
       h.dirty()
       return
     }
@@ -87,7 +100,15 @@ export function useLevel2Pointer(h: CanvasHost) {
     if (p.moved && p.drag) {
       h.liftL2(p.drag, false)
       h.setGuides([])
-      h.saveL2()
+      // a reorder is refused whole: everything it moved slides back to where it was
+      if (p.refused && h.g2) {
+        const to = new Map(h.g2.off)
+        for (const it of p.drag.items) {
+          if (it.o[0] || it.o[1]) to.set(it.key, it.o)
+          else to.delete(it.key)
+        }
+        h.slideL2(to)
+      } else h.saveL2()
       h.dirty()
       return
     }

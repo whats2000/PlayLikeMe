@@ -171,3 +171,62 @@ test('level 2: a drag on the empty space inside a group pans and moves nothing',
   expect(Math.round(v1.ty - v0.ty)).toBe(20)
   expect(await cv(page).pos(K)).toEqual(p0)
 })
+
+test('a group title drag moves the group with its nodes; pulled over the group before it, the whole gesture is refused and slides back', async ({ page }) => {
+  await open(page)
+  await enter(page, 'list')
+  const G = 'l2:list:pick_row_2'
+  const K = 'n:pick_row_2:conditions:0'
+  const s = (await cv(page).view()).s
+  const t0 = (await cv(page).groupTitle(G))!
+  const n0 = (await cv(page).pos(K))!
+  await dragBy(page, await groupBar(page, G), 40, 30)
+  const t1 = (await cv(page).groupTitle(G))!
+  const n1 = (await cv(page).pos(K))!
+  expect(Math.abs(t1.x - t0.x - 40)).toBeLessThanOrEqual(5 * s + 0.5)
+  expect(Math.abs(t1.y - t0.y - 30)).toBeLessThanOrEqual(5 * s + 0.5)
+  // its nodes went with it
+  expect((n1[0] - n0[0]) * s).toBeCloseTo(t1.x - t0.x, 0)
+  expect((n1[1] - n0[1]) * s).toBeCloseTo(t1.y - t0.y, 0)
+  expect(await cv(page).selected()).toEqual(['event:list:pick_row_2'])
+
+  // now pull it up over pick_row_1, sideways too: it stops at its slot and the view-only note shows
+  const at = await groupBar(page, G)
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 30, at.y - 60, { steps: 6 })
+  await page.mouse.move(at.x + 60, at.y - 160, { steps: 6 })
+  await expect(page.locator('.gc-toast')).toContainText('Editing comes in the next stage')
+  const held = (await cv(page).groupTitle(G))!
+  expect(held.y).toBeCloseTo(t0.y, 0)
+  // the release refuses the whole gesture: it slides back (sampled per frame) to where it was
+  const frames = page.evaluate(
+    () =>
+      new Promise<number[]>((done) => {
+        const xs: number[] = []
+        const t = performance.now()
+        const f = () => {
+          xs.push((window as unknown as W).__plm.canvas.groupTitle('l2:list:pick_row_2')!.x)
+          if (performance.now() - t < 450) requestAnimationFrame(f)
+          else done(xs)
+        }
+        requestAnimationFrame(f)
+      }),
+  )
+  await page.mouse.up()
+  const xs = await frames
+  const mids = xs.filter((x) => Math.abs(x - t1.x) > 2 && Math.abs(x - (t1.x + 60)) > 2)
+  expect(mids.length, `frames ${xs.map((x) => x.toFixed(0)).join(' ')}`).toBeGreaterThan(2)
+  await settle(page)
+  const back = (await cv(page).groupTitle(G))!
+  expect(back.x).toBeCloseTo(t1.x, 0)
+  expect(back.y).toBeCloseTo(t1.y, 0)
+  expect(await cv(page).pos(K)).toEqual(n1)
+  // and it is not kept: a reload has it where the first drag put it
+  await page.reload()
+  await expect(page.locator('.work.ready')).toBeVisible()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  await settle(page)
+  await enter(page, 'list')
+  expect(await cv(page).pos(K)).toEqual(n1)
+})

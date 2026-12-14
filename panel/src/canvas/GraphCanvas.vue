@@ -615,6 +615,7 @@ const host: CanvasHost = {
   },
   liftL2,
   saveL2,
+  slideL2,
 }
 const l2p = useLevel2Pointer(host)
 const { goTo, dropLevel2, rebuild2, l2KeyOf } = useLevelTransition(host)
@@ -1457,6 +1458,45 @@ function saveL2(): void {
   for (const [k, v] of g2.off) g2.off.set(k, [Math.round(v[0]), Math.round(v[1])])
   L2.relayout(g2)
   store.saveL2Offsets(scn(), g2.sid, Object.fromEntries(g2.off))
+}
+
+/** the demo's slide back to the automatic layout (or back from a refused drag) */
+const SLIDE2_MS = 200
+/** Level 2's offsets slide to `to` (everything follows: frames, wires, the groups below), then
+ * they are kept. */
+function slideL2(to: Map<string, L2.Off>, done?: () => void): void {
+  const gg = g2
+  if (!gg) return
+  const from = new Map(gg.off)
+  const keys = [...new Set([...from.keys(), ...to.keys()])]
+  const ms = scaled(SLIDE2_MS)
+  const t0 = performance.now()
+  sliding = true
+  const frame = () => {
+    if (g2 !== gg) {
+      sliding = false
+      return
+    }
+    const k = ms > 0 ? Math.min(1, (performance.now() - t0) / ms) : 1
+    const e = easeOut(k)
+    for (const key of keys) {
+      const a = from.get(key) ?? [0, 0]
+      const b = to.get(key) ?? [0, 0]
+      gg.off.set(key, [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e])
+    }
+    if (k >= 1) {
+      gg.off = new Map(to)
+      sliding = false
+    }
+    L2.relayout(gg)
+    dirty()
+    if (k < 1) requestAnimationFrame(frame)
+    else {
+      saveL2()
+      done?.()
+    }
+  }
+  requestAnimationFrame(frame)
 }
 
 // ---------------------------------------------------------------- reset layout

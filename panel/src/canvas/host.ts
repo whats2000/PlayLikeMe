@@ -71,4 +71,6 @@ export interface CanvasHost {
   liftL2(d: L2.Drag2, on: boolean): void
   /** keep level 2's offsets (panel layout) for its state */
   saveL2(): void
+  /** level 2's offsets slide to `to` (200 ms), then are kept */
+  slideL2(to: Map<string, L2.Off>, done?: () => void): void
 }

@@ -261,3 +261,60 @@ describe('level 2 drag', () => {
     expect(d.items.map((x) => x.key)).toEqual(['g:pick_row_1'])
   })
 })
+
+describe('level 2 group drag', () => {
+  const listGraph = () => {
+    const d = doc()
+    return build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+  }
+  const grp = (g: ReturnType<typeof listGraph>, eid: string) => g.groups2.find((x) => x.eid === eid)!
+
+  it('a group title drag carries its nodes; it may go back up to its slot, not past it', () => {
+    const g = listGraph()
+    const gr = grp(g, 'pick_row_2')
+    const n = gr.members[0]
+    const [x0, y0] = [gr.pos[0], gr.pos[1]]
+    const n0 = [n.pos[0], n.pos[1]]
+    const d = startDrag(g, gr, [gr])
+    expect(dragBy(g, d, 63, 47, 1).refused).toBe(false)
+    const dx = gr.pos[0] - x0
+    const dy = gr.pos[1] - y0
+    expect(Math.abs(dx - 63)).toBeLessThanOrEqual(5)
+    expect(Math.abs(dy - 47)).toBeLessThanOrEqual(5)
+    expect([n.pos[0] - n0[0], n.pos[1] - n0[1]]).toEqual([dx, dy])
+    // a little above its slot: it stops there, and that is not a reorder yet
+    const r = dragBy(g, d, 0, -20, 1)
+    expect(r.refused).toBe(false)
+    expect(gr.pos[1]).toBe(y0)
+  })
+
+  it('pulled more than 28 px above its slot (over the group before it) is a reorder: refused', () => {
+    const g = listGraph()
+    const gr = grp(g, 'pick_row_2')
+    const y0 = gr.pos[1]
+    const d = startDrag(g, gr, [gr])
+    expect(dragBy(g, d, 0, -27, 1).refused).toBe(false)
+    expect(dragBy(g, d, 0, -29, 1).refused).toBe(true)
+    // it stays clamped at its slot while held
+    expect(gr.pos[1]).toBe(y0)
+    // at half zoom the 28 is screen px: 56 graph units
+    expect(dragBy(g, startDrag(g, gr, [gr]), 0, -50, 0.5).refused).toBe(false)
+    expect(dragBy(g, startDrag(g, gr, [gr]), 0, -60, 0.5).refused).toBe(true)
+  })
+
+  it('several selected groups move together; only the first takes the vertical move (the ones below are pushed)', () => {
+    const g = listGraph()
+    const a = grp(g, 'pick_row_1')
+    const b = grp(g, 'pick_row_2')
+    const d = startDrag(g, b, [a, b])
+    expect(d.items.map((x) => [x.key, x.yOn])).toEqual([
+      ['g:pick_row_2', false],
+      ['g:pick_row_1', true],
+    ])
+    const [ax, ay, bx, by] = [a.pos[0], a.pos[1], b.pos[0], b.pos[1]]
+    dragBy(g, d, 41, 33, 1)
+    expect(a.pos[0] - ax).toBeCloseTo(b.pos[0] - bx, 6)
+    expect(a.pos[1] - ay).toBeCloseTo(b.pos[1] - by, 6)
+    expect(a.pos[1]).toBeGreaterThan(ay)
+  })
+})
