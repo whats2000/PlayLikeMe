@@ -766,3 +766,20 @@ for (const theme of ['light', 'dark'] as const)
     if (theme === 'light') expect(Math.min(...l), row.join(' ')).toBeLessThan(80)
     else expect(Math.max(...l), row.join(' ')).toBeGreaterThan(190)
   })
+
+// Fix round 1 (board first): every group keeps the grey group tint and band, the one that fired too;
+// only its status word is green (its node rings and wires already mark it).
+const greenish = (c: number[]) => c[1] > c[0] + 25 && c[1] > c[2] + 8
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: the fired group's band and tint are the grey of every group`, async ({ page }) => {
+    await open(page, 1400, theme)
+    await enterMenu(page)
+    const t = await startTitle(page)
+    const s = (await cv(page).view()).s
+    const [band, tint] = await px2(page, [
+      [t.x + t.width - 6 * s, t.y + t.height * 0.25],
+      [t.x + t.width - 4 * s, t.y + t.height + 4 * s],
+    ])
+    expect(greenish(band), `band ${band}`).toBe(false)
+    expect(greenish(tint), `tint ${tint}`).toBe(false)
+  })

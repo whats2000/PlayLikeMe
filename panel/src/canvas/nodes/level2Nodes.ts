@@ -52,8 +52,6 @@ interface Band {
   head: string
   status: string
   tone: Tone
-  /** the tint: the run lit the group (its event fired) */
-  lit: boolean
   /** the any-time section: a dashed frame with no fill of its own, and a lighter band */
   section: boolean
   /** how much of it is drawn (a group fades with its folding section) */
@@ -64,7 +62,9 @@ interface Band {
  * the fold chevron, "<head> · " in the text colour and the status in its tone's colour. */
 function paintBand(ctx: CanvasRenderingContext2D, b: Band): void {
   const P = env.pal
-  const col = b.lit ? P.ok : P.group
+  // every group on the grey group colour, the one that fired too (the board's): its status word,
+  // its nodes' rings and its lit wires mark it
+  const col = P.group
   const th = groupTitleH()
   const k = env.k
   const a = b.alpha
@@ -148,7 +148,7 @@ export class EventGroup extends FoldGroup {
     if (gone >= 1) return
     const [x, y] = this.pos
     const [w, h] = this.size
-    paintBand(ctx, { x, y, w, h, k: this.k, head: this.head, status: this.status, tone: this.tone, lit: this.lit, section: false, alpha: 1 - gone })
+    paintBand(ctx, { x, y, w, h, k: this.k, head: this.head, status: this.status, tone: this.tone, section: false, alpha: 1 - gone })
   }
 }
 
@@ -167,7 +167,7 @@ export class AnySection extends FoldGroup {
   override draw(_canvas: unknown, ctx: CanvasRenderingContext2D): void {
     const [x, y] = this.pos
     const [w, h] = this.size
-    paintBand(ctx, { x, y, w, h, k: this.k, head: this.head, status: this.status, tone: this.tone, lit: false, section: true, alpha: 1 })
+    paintBand(ctx, { x, y, w, h, k: this.k, head: this.head, status: this.status, tone: this.tone, section: true, alpha: 1 })
   }
 }
 
