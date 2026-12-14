@@ -1,6 +1,8 @@
 // Group fold: one mechanism for every group on every level. A group folds to its title bar: the
-// arrow at the far left of the title (▾ open, ▸ folded) toggles it, the contents fade while the
-// group shrinks over 160 ms (ease-out), and the layout closes the gap below it on every frame.
+// arrow at the far left of the title (▾ open, ▸ folded) toggles it. Folding is two steps in 160 ms:
+// first what is inside fades out while the box keeps its size, then the empty box shrinks to its
+// title (each half ease-out) and the layout closes the gap below it on every frame. Opening is the
+// reverse: the box grows, then its contents fade in. Nothing is ever drawn outside the box.
 // The level owns the layout (`relayout`) and where a choice is kept (`save`); this module owns
 // the state, the motion and the arrow's hit area.
 import { easeOut } from '../domain/viewport'
@@ -13,8 +15,19 @@ export interface Foldable {
   key: string
   /** where the group is going: true folded */
   fold: boolean
-  /** 0 open .. 1 folded; between while it moves */
+  /** 0 open .. 1 folded, even in time; between while it moves (see foldPhase) */
   k: number
+}
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+
+/** Where a group is in its two steps: `fade` 0 = contents drawn .. 1 = gone; `shrink` 0 = the box at
+ * its full size .. 1 = down to its title. Folding fades in the first half and shrinks in the second;
+ * opening grows in the first half and fades in in the second; each half eases out. */
+export function foldPhase(g: Foldable): { fade: number; shrink: number } {
+  const k = g.k
+  if (g.fold) return { fade: easeOut(clamp01(2 * k)), shrink: easeOut(clamp01(2 * k - 1)) }
+  return { shrink: 1 - easeOut(clamp01(2 - 2 * k)), fade: 1 - easeOut(clamp01(1 - 2 * k)) }
 }
 
 export interface FoldOptions {
@@ -59,11 +72,13 @@ export function createGroupFold(o: FoldOptions): GroupFold {
     const id = ++token
     runs.set(g, id)
     const from = g.k
+    // a reversal mid-way takes only the time left to go back
+    const span = dur * Math.abs(to - from)
     const t0 = now()
     const tick = () => {
       if (runs.get(g) !== id) return
-      const t = Math.min(1, (now() - t0) / dur)
-      g.k = from + (to - from) * easeOut(t)
+      const t = span > 0 ? Math.min(1, (now() - t0) / span) : 1
+      g.k = from + (to - from) * t
       if (t >= 1) {
         g.k = to
         runs.delete(g)

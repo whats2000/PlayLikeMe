@@ -10,6 +10,7 @@ import type { Placed } from '../stores/canvas'
 import { FONT, LGraph, LiteGraph, type LGraphNode } from './lg'
 import { TITLE_H } from '../domain/viewport'
 import { env } from './env'
+import { foldPhase } from './groupFold'
 import { FoldGroup, GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
 import { LaneNode } from './nodes/LaneNode'
 import { BAND, FOOT, StateNode } from './nodes/StateNode'
@@ -258,7 +259,8 @@ export function fitGroup(gr: FoldGroup): void {
   }
   const th = groupTitleH()
   const full = y1 - y0 + th + 6 + GROUP_PAD
-  const h = full + (th - full) * gr.k
+  // the box shrinks only once its contents are gone (foldPhase)
+  const h = full + (th - full) * foldPhase(gr).shrink
   gr.pos = [x0 - GROUP_PAD, y0 - th - 6]
   gr.size = [Math.max(x1 - x0 + 2 * GROUP_PAD, gr.minW), h]
 }

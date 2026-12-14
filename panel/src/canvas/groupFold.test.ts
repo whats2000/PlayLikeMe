@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { autoFold, createGroupFold, type Foldable } from './groupFold'
+import { autoFold, createGroupFold, foldPhase, type Foldable } from './groupFold'
 
 const G = (key: string): Foldable => ({ key, fold: false, k: 0 })
 
@@ -20,7 +20,7 @@ describe('group fold', () => {
     expect(save).toHaveBeenLastCalledWith('g:any', false)
   })
 
-  it('animates k over the fold time, easing out', async () => {
+  it('animates k evenly over the fold time (each step eases on its own, see foldPhase)', async () => {
     let now = 0
     const frames: (() => void)[] = []
     const f = createGroupFold({
@@ -35,12 +35,47 @@ describe('group fold', () => {
     expect(g.fold).toBe(true)
     now = 80
     frames.shift()!()
-    expect(g.k).toBeGreaterThan(0.5) // ease-out: past half way at half the time
-    expect(g.k).toBeLessThan(1)
+    expect(g.k).toBeCloseTo(0.5, 5)
     now = 200
     frames.shift()!()
     expect(g.k).toBe(1)
     expect(frames).toHaveLength(0)
+  })
+
+  it('folds in two steps: the contents fade with the box at full size, then the box shrinks', () => {
+    const at = (fold: boolean, k: number) => foldPhase({ key: 'g', fold, k })
+    // folding: first half fades, second half shrinks
+    expect(at(true, 0)).toEqual({ fade: 0, shrink: 0 })
+    expect(at(true, 0.25).shrink).toBe(0)
+    expect(at(true, 0.25).fade).toBeGreaterThan(0.5)
+    expect(at(true, 0.5)).toEqual({ fade: 1, shrink: 0 })
+    expect(at(true, 0.75).fade).toBe(1)
+    expect(at(true, 0.75).shrink).toBeGreaterThan(0.5)
+    expect(at(true, 1)).toEqual({ fade: 1, shrink: 1 })
+    // opening (k going 1 -> 0): first the box grows, then the contents come back
+    expect(at(false, 1)).toEqual({ fade: 1, shrink: 1 })
+    expect(at(false, 0.75).fade).toBe(1)
+    expect(at(false, 0.75).shrink).toBeLessThan(0.5)
+    expect(at(false, 0.5)).toEqual({ fade: 1, shrink: 0 })
+    expect(at(false, 0.25).shrink).toBe(0)
+    expect(at(false, 0.25).fade).toBeLessThan(0.5)
+    expect(at(false, 0)).toEqual({ fade: 0, shrink: 0 })
+  })
+
+  it('a reversal mid-way takes only the time left to go back', () => {
+    let now = 0
+    const frames: (() => void)[] = []
+    const f = createGroupFold({ save: () => {}, relayout: () => {}, motionMs: () => 160, now: () => now, frame: (cb) => frames.push(cb) })
+    const g = G('g')
+    f.set(g, true, true)
+    now = 40
+    frames.shift()!()
+    expect(g.k).toBeCloseTo(0.25, 5)
+    f.set(g, false, true)
+    // 40 ms later it is back open: the quarter it had gone, at the same pace
+    now = 80
+    while (frames.length) frames.shift()!()
+    expect(g.k).toBe(0)
   })
 
   it('the arrow is the far left of the group title', () => {

@@ -7,7 +7,7 @@ import { frameStateAt } from '../domain/frameRanges'
 import { formatDuration } from '../domain/timelineBands'
 import { verdictOf, verdictWords, type Verdict } from '../domain/verdict'
 import { env } from './env'
-import { autoFold } from './groupFold'
+import { autoFold, foldPhase } from './groupFold'
 import { fitGroup } from './level1'
 import { FONT, LGraph, LiteGraph } from './lg'
 import { GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
@@ -316,12 +316,13 @@ export function linkEnds(l: Link2): { p: [number, number]; q: [number, number]; 
   const end = (n: PNode, right: boolean): [number, number] => {
     const pt: [number, number] = [n.pos[0] + (right ? n.size[0] : 0), n.pos[1] - th / 2]
     const gr = n.fg
-    if (!gr || gr.k <= 0) return pt
+    const f = gr ? foldPhase(gr).fade : 0
+    if (!gr || f <= 0) return pt
     const bar: [number, number] = [Math.min(gr.pos[0] + gr.size[0], Math.max(gr.pos[0], pt[0])), gr.pos[1] + gr.titleH() / 2]
-    return [lerp(pt[0], bar[0], gr.k), lerp(pt[1], bar[1], gr.k)]
+    return [lerp(pt[0], bar[0], f), lerp(pt[1], bar[1], f)]
   }
   const same = !!l.a.fg && l.a.fg === l.b.fg
-  const k = Math.max(l.a.fg?.k ?? 0, l.b.fg?.k ?? 0)
+  const k = Math.max(l.a.fg ? foldPhase(l.a.fg).fade : 0, l.b.fg ? foldPhase(l.b.fg).fade : 0)
   return { p: end(l.a, true), q: end(l.b, false), alpha: same ? 1 - k : 1 }
 }
 

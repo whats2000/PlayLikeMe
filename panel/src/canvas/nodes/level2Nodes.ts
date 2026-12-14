@@ -193,9 +193,11 @@ export class PNode extends LGraphNode {
     rr(ctx, x, y, w, h, 6)
     ctx.fill()
     ctx.clip()
-    if (this.dim) ctx.globalAlpha *= 0.6
+    // the node's own alpha (a folding group fades it) holds for the boxes too; only the picture dims
+    const a0 = ctx.globalAlpha
+    if (this.dim) ctx.globalAlpha = a0 * 0.6
     ctx.drawImage(im, view[0] * f, view[1] * f, view[2] * f, view[3] * f, ox, oy, dw, dh)
-    ctx.globalAlpha = 1
+    ctx.globalAlpha = a0
     const box = (r: Region, c: Check) => {
       const [bx, by] = map(r[0], r[1])
       ctx.strokeStyle = checkColor(c)

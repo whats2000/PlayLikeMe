@@ -21,7 +21,7 @@ import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
 import { refKey, useSelection, type Ref as SelRef } from '../stores/selection'
 import { env, imageCache, readPalette } from './env'
-import { autoFold, createGroupFold, FOLD_MS } from './groupFold'
+import { autoFold, createGroupFold, FOLD_MS, foldPhase } from './groupFold'
 import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
 import * as L2 from './level2'
@@ -235,6 +235,13 @@ function zoom100(): void {
 // ---------------------------------------------------------------- graph
 
 const isHidden = (n: LGraphNode) => (n instanceof StateNode || n instanceof LaneNode || n instanceof PNode) && n.hidden
+/** how far a node in a folding group has faded: 0 drawn .. 1 gone (its group's first step) */
+const fadeOf = (n: LGraphNode): number => {
+  const fg = (n as StateNode | LaneNode | PNode).fg
+  return fg ? foldPhase(fg).fade : 0
+}
+/** a level-1 wire fades with whichever end is fading */
+const linkAlpha = (l: { A: LGraphNode; B: LGraphNode }) => 1 - Math.max(fadeOf(l.A), fadeOf(l.B))
 const refOf = (n: LGraphNode | FoldGroup): SelRef | null => {
   if (n instanceof StateNode) return { kind: 'state', id: n.sid }
   if (n instanceof LaneNode) return { kind: 'event', state: '', id: n.eid }
@@ -641,16 +648,19 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
   const now = performance.now()
   for (const l of g.links1) {
     if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
+    const fa = linkAlpha(l)
+    if (fa <= 0) continue
     const unfired = l.edge.count === 0
     const lit = l.rank >= 0
     const fl = flash && flash.link === l ? Math.min(1, (now - flash.t0) / flashMs()) : null
     const drawing = fl !== null && fl < 1
     const path = pathOf(l.route)
     ctx.save()
+    ctx.globalAlpha = fa
     ctx.lineCap = 'round'
     ctx.strokeStyle = P.link
     if (unfired) {
-      ctx.globalAlpha = 0.5
+      ctx.globalAlpha = fa * 0.5
       ctx.lineWidth = 1.6
       ctx.setLineDash([5, 5])
     } else ctx.lineWidth = 2.2
@@ -659,7 +669,7 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
     if (lit && !drawing) {
       ctx.save()
       ctx.strokeStyle = P.ok
-      ctx.globalAlpha = LIT[l.rank]
+      ctx.globalAlpha = fa * LIT[l.rank]
       ctx.lineWidth = l.rank === 0 ? 3.5 : 3
       ctx.lineCap = 'round'
       ctx.stroke(path)
@@ -668,6 +678,7 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
     if (drawing && fl !== null) {
       const len = routeLen(l.route)
       ctx.save()
+      ctx.globalAlpha = fa
       ctx.strokeStyle = P.ok
       ctx.lineWidth = 3.5
       ctx.lineCap = 'round'
@@ -691,8 +702,10 @@ function drawLinkEnds(ctx: CanvasRenderingContext2D): void {
     const drawing = !!flash && flash.link === l && (now - flash.t0) / flashMs() < 1
     const B = l.route
     const col = lit && !drawing ? P.ok : P.link
+    const fa = linkAlpha(l)
+    if (fa <= 0) continue
     ctx.save()
-    ctx.globalAlpha = unfired ? 0.5 : lit && !drawing ? Math.max(0.55, LIT[l.rank]) : 1
+    ctx.globalAlpha = fa * (unfired ? 0.5 : lit && !drawing ? Math.max(0.55, LIT[l.rank]) : 1)
     ctx.fillStyle = P.node
     ctx.strokeStyle = unfired ? P.faint : col
     ctx.lineWidth = 1.6
@@ -730,11 +743,13 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
   drawLinkEnds(ctx)
   for (const l of g.links1) {
     if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
+    const fa = linkAlpha(l)
+    if (fa <= 0) continue
     const m = L1.bezierAt(l.route, 0.5)
     const unfired = l.edge.count === 0
     if (unfired) {
       ctx.save()
-      ctx.globalAlpha = 0.7
+      ctx.globalAlpha = fa * 0.7
       ctx.fillStyle = P.node
       ctx.strokeStyle = P.link
       ctx.lineWidth = 1.2
@@ -749,6 +764,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
     const fz = Math.round(11 * titleScale(s))
     const bh = fz + 7
     ctx.save()
+    ctx.globalAlpha = fa
     ctx.font = `600 ${fz}px ${MONO}`
     const w = Math.max(bh, ctx.measureText(txt).width + 10)
     const solid = l.rank === 0
@@ -1668,10 +1684,10 @@ onMounted(() => {
   // members of a folding group fade out with it; an unreached state is drawn faint
   const base = LGraphCanvas.prototype.drawNode
   lc.drawNode = function (node: LGraphNode, ctx: CanvasRenderingContext2D) {
-    const fg = (node as StateNode | PNode).fg
-    const k = fg ? fg.k : 0
-    if (k >= 1) return
-    const a = (1 - k) * ((node as StateNode).faint ? 0.6 : 1)
+    // gone before its group's box starts to shrink (foldPhase), back only once it has grown
+    const f = fadeOf(node)
+    if (f >= 1) return
+    const a = (1 - f) * ((node as StateNode).faint ? 0.6 : 1)
     this.editor_alpha = a
     try {
       base.call(this, node, ctx)
@@ -1814,7 +1830,8 @@ function testHook() {
       if (!gr) return null
       const [x, y] = client(gr.pos[0], gr.pos[1])
       const s = getView().s
-      return { x, y, width: gr.size[0] * s, height: TH() * s, folded: gr.fold, k: gr.k, fullHeight: gr.size[1] * s }
+      const ph = foldPhase(gr)
+      return { x, y, width: gr.size[0] * s, height: TH() * s, folded: gr.fold, k: gr.k, fade: ph.fade, shrink: ph.shrink, fullHeight: gr.size[1] * s }
     },
     titlePx: (key: string) => {
       const n = find(key) as StateNode | LaneNode | null
