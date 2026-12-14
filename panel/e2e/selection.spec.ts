@@ -137,7 +137,6 @@ for (const theme of ['light', 'dark'] as const)
     await page.mouse.move(2, 2)
     await settle(page)
     expect(await ringSides(page, (await rect(page, 's:menu'))!), 'menu selected').toEqual(ALL)
-    await page.screenshot({ path: `test-results/parityB/b2-ship-${theme}-1400.png` })
   })
 
 // B3: the events that keep a state (no expect, or expecting the state itself) are listed in the
@@ -164,5 +163,4 @@ for (const theme of ['light', 'dark'] as const)
     const ys = [20.5, 21.5, 22.5].map((d) => r.y + r.height - d * s)
     const pts = ys.flatMap((y) => xs.map((x) => [x, y] as [number, number]))
     expect((await pixels(page, pts)).some(green), 'a green chip outline over the footer').toBe(true)
-    await page.screenshot({ path: `test-results/parityB/b3-ship-${theme}-1400.png` })
   })

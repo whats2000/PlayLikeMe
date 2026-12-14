@@ -574,7 +574,6 @@ for (const theme of ['light', 'dark'] as const)
     expect(near(di, C.bool), `decide in ${di}`).toBe(true)
     expect(near(dout, C.act), `decide out ${dout}`).toBe(true)
     expect(near(dot, C.dot), `title dot ${dot}`).toBe(true)
-    await page.screenshot({ path: `test-results/parityB/b1-ship-${theme}-1400.png` })
   })
 
 // B4: the empty canvas' menu, as the demo's: fold all and unfold all after fit, an icon on every
@@ -600,7 +599,6 @@ test('right-click on empty canvas offers fold all and unfold all; locked items a
   await settle(page)
   await page.mouse.click(at.x, at.y, { button: 'right' })
   await expect(menu).toBeVisible()
-  await page.screenshot({ path: 'test-results/parityB/b4-ship-light-1400.png' })
 })
 
 // B7: on level 2, Tab walks level 2's groups and nodes only, never the level-1 nodes behind it

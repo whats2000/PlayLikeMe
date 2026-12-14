@@ -603,7 +603,6 @@ test('400 px: − and + move into ⋯, which zooms in, out and to 100 %', async 
   await more.click()
   const items = page.locator('.cc-menu [role=menuitem]')
   await expect(items).toHaveText([/Zoom in/, /Zoom out/, /100\s?%/, /Minimap/, /Reset layout/])
-  await page.screenshot({ path: 'test-results/parityB/b5-ship-light-400-more.png' })
   const s0 = (await cv(page).view()).s
   await page.getByRole('menuitem', { name: /Zoom in/ }).click()
   await settle(page)
@@ -634,7 +633,6 @@ for (const theme of ['light', 'dark'] as const)
       expect(await cv(page).dwellDrawn(k), k).toMatch(/s$/)
       expect(await cv(page).titlePx(k), k).toBeGreaterThanOrEqual(9.5)
     }
-    await page.screenshot({ path: `test-results/parityB/b5-ship-${theme}-400.png` })
   })
 
 test('one wheel notch zooms x1.16 at the pointer; a trackpad delta zooms a little', async ({ page }) => {
