@@ -589,7 +589,7 @@ test('a wire end ring is drawn above the node it touches', async ({ page }) => {
   for (let i = 0; i < 3; i++) expect(Math.abs(px.beside[i] - px.body[i])).toBeLessThan(12)
 })
 
-// B5: narrow widths and zoom, as the demo. At 400 px the − and + move into ⋯ (which always carries
+// B5: narrow widths and zoom, as the demo. At 400 px the − and + move into ⋯ (which then carries
 // zoom in, zoom out and 100 %); a title grows only into the room its dwell leaves; one wheel notch
 // zooms x1.16 (the demo's exp(0.0015 per deltaY)), a trackpad's small delta a little.
 test('400 px: − and + move into ⋯, which zooms in, out and to 100 %', async ({ page }) => {
@@ -617,12 +617,13 @@ test('400 px: − and + move into ⋯, which zooms in, out and to 100 %', async 
   await expect(pct(page)).toHaveText('100%')
 })
 
-test('1400 px: − and + stay in the bar, and ⋯ carries the zoom items too', async ({ page }) => {
+// owner, 2026-12-14: while the bar shows − and +, ⋯ does not repeat them; it keeps what the bar lacks
+test('1400 px: − and + stay in the bar, and ⋯ carries only what the bar lacks', async ({ page }) => {
   await open(page, 1400)
   await expect(page.getByRole('button', { name: /^Zoom out/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Zoom in/ })).toBeVisible()
   await page.locator('.cc-more').click()
-  await expect(page.locator('.cc-menu [role=menuitem]')).toHaveText([/Zoom in/, /Zoom out/, /100\s?%/, /Minimap/, /Reset layout/])
+  await expect(page.locator('.cc-menu [role=menuitem]')).toHaveText([/Minimap/, /Reset layout/])
 })
 
 for (const theme of ['light', 'dark'] as const)

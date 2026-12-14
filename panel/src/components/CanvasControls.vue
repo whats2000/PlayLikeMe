@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The canvas' corner tools: − 100% + ⤢ and ⋯ (zoom in, zoom out, 100 %, Minimap, Reset layout).
+// The canvas' corner tools: − 100% + ⤢ and ⋯ (Minimap, Reset layout).
 // The percentage is live; clicking it returns to 100 %. On a narrow canvas − and + leave the bar
-// (⋯ carries them), as on the demo.
+// and ⋯ carries zoom in, zoom out and 100 % instead; a wide one does not repeat them there.
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import { vTooltip } from '../directives/tooltip'
@@ -32,10 +32,16 @@ const pct = computed(() => `${Math.round(props.zoom * 100)}%`)
 
 const menu = ref<InstanceType<typeof Menu> | null>(null)
 const menuOpen = ref(false)
-const items = computed(() => [
+const bar = ref<HTMLElement | null>(null)
+/** the bar's − and + are collapsed (the narrow canvas' container rule), read when ⋯ opens */
+const zoomInMenu = ref(false)
+const zoomItems = computed(() => [
   { label: t('canvas.zoomIn'), glyph: MENU_ICONS.plus, command: () => emit('zoomIn') },
   { label: t('canvas.zoomOut'), glyph: MENU_ICONS.minus, command: () => emit('zoomOut') },
   { label: t('canvas.zoomTo100'), glyph: MENU_ICONS.fit, command: () => emit('zoom100') },
+])
+const items = computed(() => [
+  ...(zoomInMenu.value ? zoomItems.value : []),
   { label: t('canvas.minimap'), glyph: MENU_ICONS.map, on: props.minimap, command: () => emit('minimap') },
   {
     label: t('canvas.resetLayout'),
@@ -50,6 +56,8 @@ const pt = {
   item: ({ context }: { context: { item: { dis?: boolean } } }) => ({ 'aria-disabled': context.item.dis ? 'true' : undefined }),
 }
 function toggleMenu(e: Event) {
+  const minus = bar.value?.querySelector('.cc-zoom')
+  zoomInMenu.value = !!minus && getComputedStyle(minus).display === 'none'
   menuOpen.value = !menuOpen.value
   menu.value?.toggle(e)
 }
@@ -76,7 +84,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="cc" role="toolbar" :aria-label="t('region.canvas')">
+  <div ref="bar" class="cc" role="toolbar" :aria-label="t('region.canvas')">
     <Button v-tooltip.bottom="t('canvas.zoomOut')" class="cc-b cc-zoom" variant="text" severity="secondary" size="small" :aria-label="t('canvas.zoomOut')" @click="emit('zoomOut')">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg>
     </Button>
@@ -163,7 +171,7 @@ defineExpose({
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-/* a narrow canvas (the demo's 440 px): − and + are in ⋯ */
+/* a narrow canvas (the demo's 440 px): − and + are in ⋯ (toggleMenu reads this) */
 @container (max-width: 440px) {
   .cc :deep(.p-button.cc-zoom) {
     display: none;
