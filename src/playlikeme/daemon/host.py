@@ -230,7 +230,7 @@ class RunnerHost:
                 return
             h.status, h.reason = status, reason
         self.bus.publish({"type": "run", "scenario": h.scenario, "run": h.run,
-                          "status": status, "reason": reason, "title": h.title})
+                          "status": status, "reason": reason, "title": h.title, "mode": h.mode})
 
     def _publish_live(self, scenario: str) -> None:
         """A go-live the run left waiting has settled: the panel's live and pending

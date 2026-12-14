@@ -4,12 +4,14 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { statusOf, waitBegan, type Status } from '../domain/status'
 import { useRun } from '../stores/run'
 import { useConnection } from '../stores/connection'
+import { useRunStart } from '../stores/runStart'
 
 export const TICK_MS = 100
 
 export function useRunStatus() {
   const run = useRun()
   const conn = useConnection()
+  const start = useRunStart()
   const wall = ref(Date.now())
 
   const info = computed(() => run.doc?.run ?? null)
@@ -49,6 +51,8 @@ export function useRunStatus() {
 
   const status = computed<Status>(() => {
     const d = run.doc
+    // a start this panel sent: connecting to the tab, nothing sent to it yet
+    if (start.phase === 'starting') return { kind: 'starting', reason: start.chosen?.title ?? '' }
     if (!d) return { kind: 'idle', reason: '' }
     const entry = conn.status.find((e) => e.id === d.scenario.id) ?? null
     const last = began.value ?? newest.value

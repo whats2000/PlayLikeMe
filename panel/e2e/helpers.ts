@@ -18,11 +18,22 @@ export function token(): string {
   return t
 }
 
+/** Answers a test expects to fail (the browser logs every failed load as a console error). */
+const expectedFailures = new WeakMap<Page, RegExp[]>()
+/** The guard lets a failed load of a URL matching `url` pass on `page`: an answer the test
+ * expects, such as /api/targets' 503 with no debug Chrome. Any other console error still fails. */
+export function allowFailedLoad(page: Page, url: RegExp): void {
+  expectedFailures.set(page, [...(expectedFailures.get(page) ?? []), url])
+}
+
 /** Record every console error and uncaught page error on `page`. */
 export function guards(page: Page): string[] {
   const errors: string[] = []
   page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`console error: ${msg.text()}`)
+    if (msg.type() !== 'error') return
+    const at = msg.location().url
+    if (msg.text().startsWith('Failed to load resource') && (expectedFailures.get(page) ?? []).some((re) => re.test(at))) return
+    errors.push(`console error: ${msg.text()}`)
   })
   page.on('pageerror', (err) => errors.push(`page error: ${err.message}`))
   return errors

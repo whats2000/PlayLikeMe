@@ -21,6 +21,8 @@
   --border-strong: #afb8c1;
   --past: #3f6fb5;
   --track: #e8ebef;
+  /* the safe run mode's tag: it sends input, irreversible events refused */
+  --safe: #0e7c86;
   /* state colours: hue per state, saturation and lightness per theme */
   --state-s: 45%;
   --state-l: 68%;
@@ -42,6 +44,7 @@
   --border-strong: #484f58;
   --past: #7aa6e6;
   --track: #2a2f36;
+  --safe: #4fc7d1;
   --state-s: 35%;
   --state-l: 42%;
   color-scheme: dark;

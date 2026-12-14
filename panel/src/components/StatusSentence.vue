@@ -48,7 +48,8 @@ function reasonText(s: Status): string {
   if (s.kind === 'failed' && s.wait) return t('status.timeout')
   if (s.kind === 'running') return s.reason ? t('status.in', { s: s.reason }) : t('status.unknownScreen')
   if (s.kind === 'idle') return t('status.noRun')
-  if (s.kind === 'waiting' || s.kind === 'starting') return ''
+  if (s.kind === 'starting') return s.reason ? t('status.connecting', { t: s.reason }) : ''
+  if (s.kind === 'waiting') return ''
   const known = KNOWN[s.reason]
   if (known) return t(known)
   if (s.reason) return s.reason

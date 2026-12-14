@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { i18n } from '../i18n'
+import { saveLaunch } from '../domain/runStart'
 import { useCanvas } from './canvas'
 import { useLog } from './log'
 import { useRun } from './run'
@@ -120,6 +121,27 @@ describe('the log store', () => {
     other.run!.id = 'toy-0002'
     run.doc = other
     expect([log.stick, log.fresh, log.selected]).toEqual([true, 0, null])
+  })
+
+  it('a run started from the panel opens its log with the start line', () => {
+    i18n.global.locale.value = 'zh-TW'
+    saveLaunch({ run: 'toy-0001', mode: 'safe', tab: 'Example', v: 1 })
+    const { log } = setup()
+    expect(log.say(log.lines[0])).toBe('開始 #0001 · 安全 · Example · 跑 v1')
+    expect(log.lines[0]).toMatchObject({ kind: 'start', level: 'info', i: 0 })
+    expect(log.lines.length).toBe(8)
+    expect(log.count.info).toBe(6)
+  })
+
+  it('a hosted live run with no launch record still names its mode and version', () => {
+    setActivePinia(createPinia())
+    const run = useRun()
+    const d = structuredClone(toy) as unknown as UiRun
+    d.run!.kind = 'live'
+    d.run!.mode = 'observe'
+    run.doc = d
+    const log = useLog()
+    expect(log.say(log.lines[0])).toBe('Start #0001 · Observe · runs v1')
   })
 
   it('a wait reads its time so far against its limit', () => {

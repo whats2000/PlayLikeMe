@@ -4,7 +4,10 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef } from 'vue'
 import { api } from '../api/client'
 import type { RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
-import type { WsItem } from './connection'
+import { useConnection, type WsItem } from './connection'
+
+/** the run statuses of a run its daemon still hosts */
+export const HOSTED: readonly string[] = ['running', 'held', 'paused', 'yielded']
 
 export const useRun = defineStore('run', () => {
   // Shallow: a run can hold tens of thousands of steps, and nothing edits them in place except
@@ -19,8 +22,17 @@ export const useRun = defineStore('run', () => {
   // A fresh array per change, so readers recompute when `stepItem` appends in place.
   const steps = computed<UiStep[]>(() => doc.value?.run?.steps.slice() ?? [])
   const last = computed(() => Math.max(0, steps.value.length - 1))
-  /** looking back: not following and not on the newest step */
-  const past = computed(() => !follow.value && steps.value.length > 0 && index.value < last.value)
+  const conn = useConnection()
+  /** the run the daemon hosts for the viewed scenario, or null (none: ▶ may start one) */
+  const hostedRun = computed(() => {
+    const id = doc.value?.scenario.id
+    const e = id ? conn.status.find((x) => x.id === id) : undefined
+    return e?.run && HOSTED.includes(e.run_status ?? '') ? e.run : null
+  })
+  /** another run than the one viewed is hosted: the view is the past, ⏭ goes to that run */
+  const elsewhere = computed(() => hostedRun.value !== null && hostedRun.value !== (doc.value?.run?.id ?? null))
+  /** looking back: not following and not on the newest step, or at a run that is not the hosted one */
+  const past = computed(() => elsewhere.value || (!follow.value && steps.value.length > 0 && index.value < last.value))
 
   // Rules of uneventful steps, fetched on demand; keyed by run and seq, one request each.
   let rules = new Map<string, Promise<UiRule[] | null>>()
@@ -102,7 +114,12 @@ export const useRun = defineStore('run', () => {
     index.value = last.value
     follow.value = true
   }
-  const goLive = end
+  /** ⏭: back to the newest step, or to the hosted run when another one is viewed */
+  function goLive(): void {
+    const id = doc.value?.scenario.id
+    if (id && elsewhere.value && hostedRun.value) void load(id, hostedRun.value)
+    else end()
+  }
 
   function rulesAt(i: number): Promise<UiRule[] | null> {
     const run = doc.value?.run
@@ -168,5 +185,5 @@ export const useRun = defineStore('run', () => {
     doc.value = { ...d, run: { ...d.run, status, reason } }
   }
 
-  return { doc, index, follow, error, steps, last, past, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem }
+  return { doc, index, follow, error, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem }
 })

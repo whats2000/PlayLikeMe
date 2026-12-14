@@ -1,0 +1,274 @@
+<script setup lang="ts">
+// The title bar's "scenario #run ▾": the run being viewed, and the list of the scenario's runs,
+// newest first, the one the daemon hosts marked with its status and mode. Picking a run loads it;
+// ⏭ on the timeline goes back to the hosted run. Esc, a click outside or the button again close it.
+import Popover from 'primevue/popover'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { vTooltip } from '../directives/tooltip'
+import { register } from '../domain/escStack'
+import { runLabel } from '../domain/runStart'
+import { useConnection } from '../stores/connection'
+import { useRun } from '../stores/run'
+
+const props = defineProps<{ kind?: string }>()
+const { t } = useI18n()
+const run = useRun()
+const conn = useConnection()
+
+const btn = ref<HTMLButtonElement | null>(null)
+const pop = ref<InstanceType<typeof Popover> | null>(null)
+const open = ref(false)
+
+const scenario = computed(() => run.doc?.scenario.id ?? null)
+const viewed = computed(() => run.doc?.run?.id ?? null)
+const label = (id: string) => (scenario.value ? runLabel(scenario.value, id) : id)
+const name = computed(() => {
+  const s = scenario.value
+  if (!s) return '—'
+  return viewed.value ? `${s} ${label(viewed.value)}` : s
+})
+const tip = computed(() => (scenario.value && viewed.value ? t('runs.tip', { s: scenario.value, r: label(viewed.value) }) : null))
+const aria = computed(() => t('runs.aria', { s: scenario.value ?? '', r: viewed.value ? label(viewed.value) : '' }))
+
+const entry = computed(() => (scenario.value ? conn.status.find((e) => e.id === scenario.value) ?? null : null))
+const STATUS_WORD: Record<string, string> = { running: 'status.running', held: 'status.held', yielded: 'status.held', paused: 'status.paused' }
+const rows = computed(() => {
+  const ids = [...(run.doc?.runs ?? [])]
+  if (viewed.value && !ids.includes(viewed.value)) ids.push(viewed.value)
+  const hosted = run.hostedRun
+  if (hosted && !ids.includes(hosted)) ids.push(hosted)
+  return ids.reverse().map((id) => {
+    const live = id === hosted
+    const mode = live ? (entry.value?.mode ?? (id === viewed.value ? run.doc?.run?.mode : null) ?? null) : null
+    const st = live ? entry.value?.run_status ?? 'running' : null
+    return { id, live, mode, st, word: st ? t(STATUS_WORD[st] ?? 'status.running') : '' }
+  })
+})
+
+function toggle(e: Event): void {
+  pop.value?.toggle(e, btn.value ?? undefined)
+}
+function onShow(): void {
+  open.value = true
+  void nextTick(() =>
+    (document.querySelector<HTMLElement>('.rpk [aria-current="true"]') ?? document.querySelector<HTMLElement>('.rpk [data-run]'))?.focus({ preventScroll: true }),
+  )
+}
+function close(focus: boolean): void {
+  pop.value?.hide()
+  open.value = false
+  if (focus) btn.value?.focus({ preventScroll: true })
+}
+function pick(id: string): void {
+  close(true)
+  const s = scenario.value
+  if (s && id !== viewed.value) void run.load(s, id)
+}
+/** ↑ ↓ move along the list */
+function onKey(e: KeyboardEvent): void {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  const all = [...document.querySelectorAll<HTMLElement>('.rpk [data-run]')]
+  const i = all.indexOf(e.target as HTMLElement)
+  if (i < 0) return
+  e.preventDefault()
+  all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus({ preventScroll: true })
+}
+
+const offEsc = register('popover', () => open.value, () => close(true))
+onBeforeUnmount(offEsc)
+</script>
+
+<template>
+  <button
+    ref="btn"
+    v-tooltip.bottom="tip"
+    type="button"
+    class="scn"
+    :data-k="props.kind ?? 'idle'"
+    aria-haspopup="dialog"
+    :aria-expanded="open"
+    :aria-label="aria"
+    @click="toggle"
+  >
+    <span class="scn-dot" aria-hidden="true" />
+    <span class="scn-name">{{ name }}</span>
+    <svg class="scn-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+  </button>
+  <Popover ref="pop" :close-on-escape="false" @show="onShow" @hide="open = false">
+    <div class="rpk" role="dialog" :aria-label="t('runs.list')" @keydown="onKey">
+      <div class="rpk-sec">{{ t('runs.list') }} <span>{{ rows.length }}</span></div>
+      <button
+        v-for="r in rows"
+        :key="r.id"
+        type="button"
+        class="rpk-row"
+        :data-run="r.id"
+        :data-running="r.live || undefined"
+        :aria-current="r.id === viewed || undefined"
+        @click="pick(r.id)"
+      >
+        <i class="rpk-dot" :data-k="r.st ?? 'off'" aria-hidden="true" />
+        <b>{{ label(r.id) }}</b>
+        <span v-if="r.mode" class="rpk-mt" :data-mode="r.mode">{{ t(`start.modes.${r.mode}`) }}</span>
+        <span class="rpk-st">{{ r.word }}</span>
+        <svg v-if="r.id === viewed" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
+        <i v-else class="rpk-ck" aria-hidden="true" />
+      </button>
+    </div>
+  </Popover>
+</template>
+
+<style scoped>
+.scn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  min-width: 0;
+  max-width: 40%;
+  flex: 0 1 auto;
+  cursor: pointer;
+  --c: var(--muted);
+}
+.scn:hover {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.scn[aria-expanded='true'],
+.scn:active {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.scn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.scn[data-k='running'] { --c: var(--ok) }
+.scn[data-k='waiting'] { --c: var(--warn) }
+.scn[data-k='failed'],
+.scn[data-k='paused'] { --c: var(--danger) }
+.scn[data-k='held'] { --c: var(--past) }
+.scn-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--c);
+  transition: background-color var(--motion) var(--ease);
+}
+.scn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scn-caret {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rpk {
+  width: min(300px, calc(100vw - 16px));
+  max-height: min(60vh, 420px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 6px;
+  font-size: 12px;
+}
+.rpk-sec {
+  margin: 2px 0 4px;
+  padding-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.rpk-sec span {
+  font-weight: 400;
+}
+.rpk-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rpk-row:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.rpk-row[aria-current='true'],
+.rpk-row:active {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.rpk-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rpk-row b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rpk-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.rpk-dot[data-k='running'] { background: var(--ok) }
+.rpk-dot[data-k='held'],
+.rpk-dot[data-k='yielded'] { background: var(--past) }
+.rpk-dot[data-k='paused'] { background: var(--danger) }
+.rpk-mt {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.rpk-mt[data-mode='safe'] {
+  border-color: color-mix(in srgb, var(--safe) 55%, transparent);
+  color: var(--safe);
+}
+.rpk-mt[data-mode='live'] {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+  color: var(--danger);
+}
+.rpk-st {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.rpk-ck {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+</style>

@@ -74,7 +74,8 @@
     "back": "回看中：End 回到实时",
     "match": "符合筛选",
     "noMatch": "不符合筛选",
-    "f8": "F8 下一个符合"
+    "f8": "F8 下一个符合",
+    "toHosted": "回到运行中的 {r}"
   },
   "status": {
     "idle": "尚无运行",
@@ -95,7 +96,8 @@
     "reasonNotHere": "不在这个 daemon 运行",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
-    "waitTip": "等待 {s}：已过 {e}，上限 {l}"
+    "waitTip": "等待 {s}：已过 {e}，上限 {l}",
+    "connecting": "连上「{t}」"
   },
   "ctl": {
     "hold": "暂停运行（可恢复）",
@@ -328,7 +330,9 @@
     "onlyOne": "只有这一步符合",
     "rows": "{a}–{b} / {n} 行",
     "linesAll": " · {t} 条",
-    "linesMatch": " · 符合 {m} / {t} 条"
+    "linesMatch": " · 符合 {m} / {t} 条",
+    "start": "开始 {r} · {m} · {t} · 运行 v{v}",
+    "startNoTab": "开始 {r} · {m} · 运行 v{v}"
   },
   "ver": {
     "chipTip": "上线中 v{v}",
@@ -434,5 +438,53 @@
     "raw": "原始设定的差异",
     "markTip": "草稿 {d} 在此改了 {k} 处：\n{lines}\n点一下跳过去",
     "ghost": "新"
+  },
+  "start": {
+    "title": "开始运行",
+    "dialog": "开始运行：目标标签页与模式",
+    "tabs": "目标标签页",
+    "refresh": "重新列出 debug Chrome 的标签页",
+    "listing": "正在列出 debug Chrome 的标签页…",
+    "noTabs": "找不到 debug Chrome 的标签页",
+    "noTabsHow": "用调试模式打开 Chrome（{cmd} 或 --remote-debugging-port），打开要运行的标签页，再按 ⟳。",
+    "mode": "模式",
+    "modes": {
+      "observe": "观察",
+      "safe": "安全",
+      "live": "实际操作"
+    },
+    "modeTip": {
+      "observe": "观察：不发送任何输入，只看画面",
+      "safe": "安全：会发送点击与输入，但拒绝不可逆的事件",
+      "live": "实际操作：会发送所有点击与输入，包括不可逆的"
+    },
+    "pickMode": "先选模式：观察不发送输入；安全、实际操作会发送点击与输入",
+    "liveNote": "会发送所有点击与输入，包括不可逆的；关掉这个框就要重选",
+    "runsLive": "运行上线中的 v{v}",
+    "runsLiveDrafts": "运行上线中的 v{v}；待看的草稿（{n} 个）不会用",
+    "mismatch": "daemon 运行的是 {d}，磁盘上是 {k}",
+    "go": "开始",
+    "going": "开始中…",
+    "goTip": "用选的标签页与模式开始新的一次运行 · Ctrl+Enter",
+    "err": {
+      "offline": "daemon 没有连接：重新连接后才能开始。什么都没发送。",
+      "dropped": "开始途中与 daemon 断开：有没有开始，重新连接后会显示。不会再发送一次。",
+      "tabGone": "「{t}」这个标签页已经关掉了：选另一个，或按 ⟳ 重新列出。",
+      "elsewhere": "{s} 已经在运行：别处刚刚开始了它。这次没有开始。",
+      "noChrome": "找不到 debug Chrome：没有开始。",
+      "failed": "没有开始：{e}"
+    },
+    "cancelled": "已取消开始：什么都没发送",
+    "cancelledStopped": "已取消开始：刚开始的 {r} 已停止",
+    "elsewhere": "别处开始了 {r}（{m}），现在跟着看",
+    "elsewhereClosed": "别处开始了 {r}（{m}）：开始框已关闭，现在跟着看",
+    "tagTip": "{r} 的模式：{d}",
+    "tagElsewhere": "正在看 {v}；状态说的是运行中的 {r}"
+  },
+  "runs": {
+    "list": "运行",
+    "tip": "正在看 {s} 的 {r} · 点开：切换到其他次运行",
+    "aria": "{s} {r}，切换运行",
+    "viewing": "正在看"
   }
 }

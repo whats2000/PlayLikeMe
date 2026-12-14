@@ -74,7 +74,8 @@
     "back": "looking back: End returns to live",
     "match": "matches the filter",
     "noMatch": "does not match the filter",
-    "f8": "F8 next match"
+    "f8": "F8 next match",
+    "toHosted": "Back to the running {r}"
   },
   "status": {
     "idle": "No run",
@@ -95,7 +96,8 @@
     "reasonNotHere": "not running in this daemon",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
-    "waitTip": "Waiting for {s}: {e} elapsed, limit {l}"
+    "waitTip": "Waiting for {s}: {e} elapsed, limit {l}",
+    "connecting": "connecting to “{t}”"
   },
   "ctl": {
     "hold": "Pause the run (can resume)",
@@ -328,7 +330,9 @@
     "onlyOne": "Only this step matches",
     "rows": "{a}–{b} / {n} rows",
     "linesAll": " · {t} lines",
-    "linesMatch": " · {m} / {t} lines"
+    "linesMatch": " · {m} / {t} lines",
+    "start": "Start {r} · {m} · {t} · runs v{v}",
+    "startNoTab": "Start {r} · {m} · runs v{v}"
   },
   "ver": {
     "chipTip": "Live: v{v}",
@@ -434,5 +438,53 @@
     "raw": "The script, line by line",
     "markTip": "Draft {d} changes {k} thing here:\n{lines}\nClick to go there | Draft {d} changes {k} things here:\n{lines}\nClick to go to the first",
     "ghost": "New"
+  },
+  "start": {
+    "title": "Start a run",
+    "dialog": "Start a run: tab and mode",
+    "tabs": "Target tab",
+    "refresh": "List the debug Chrome's tabs again",
+    "listing": "Listing the debug Chrome's tabs…",
+    "noTabs": "No debug Chrome tab found",
+    "noTabsHow": "Open Chrome in debug mode ({cmd} or --remote-debugging-port), open the tab to run on, then press ⟳.",
+    "mode": "Mode",
+    "modes": {
+      "observe": "Observe",
+      "safe": "Safe",
+      "live": "Live"
+    },
+    "modeTip": {
+      "observe": "Observe: sends no input, only watches the screen",
+      "safe": "Safe: sends clicks and typing, but refuses irreversible events",
+      "live": "Live: sends every click and keystroke, irreversible ones included"
+    },
+    "pickMode": "Pick a mode first: observe sends no input; safe and live send clicks and typing",
+    "liveNote": "Sends every click and keystroke, irreversible ones included; closing this asks again",
+    "runsLive": "Runs the live v{v}",
+    "runsLiveDrafts": "Runs the live v{v}; the waiting draft is not used | Runs the live v{v}; the {n} waiting drafts are not used",
+    "mismatch": "The daemon runs {d}; the disk has {k}",
+    "go": "Start",
+    "going": "Starting…",
+    "goTip": "Start a new run on the chosen tab and mode · Ctrl+Enter",
+    "err": {
+      "offline": "The daemon is not connected: start again once it reconnects. Nothing was sent.",
+      "dropped": "The daemon dropped while starting: whether the run began shows once it reconnects. It is not sent again.",
+      "tabGone": "The tab “{t}” has closed: pick another, or press ⟳ to list them again.",
+      "elsewhere": "{s} is already running: it was just started elsewhere. This one did not start.",
+      "noChrome": "No debug Chrome: nothing started.",
+      "failed": "Did not start: {e}"
+    },
+    "cancelled": "Start cancelled: nothing was sent",
+    "cancelledStopped": "Start cancelled: {r} was stopped as it began",
+    "elsewhere": "{r} ({m}) was started elsewhere: now following it",
+    "elsewhereClosed": "{r} ({m}) was started elsewhere: the start box closed, now following it",
+    "tagTip": "Mode of {r}: {d}",
+    "tagElsewhere": "Viewing {v}; the status is about {r}"
+  },
+  "runs": {
+    "list": "Runs",
+    "tip": "Viewing {r} of {s} · click to switch runs",
+    "aria": "{s} {r}, switch runs",
+    "viewing": "Viewing"
   }
 }

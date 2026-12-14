@@ -61,6 +61,23 @@ export const useConnection = defineStore('connection', () => {
     } catch { /* the socket decides online or offline; a missed health read keeps the last versions */ }
   }
 
+  /** A run moved: its scenario's entry names it, with its status, reason, tab and mode, until
+   * the next snapshot replaces them all. A scenario the snapshot did not list is left out. */
+  function patchStatus(item: WsItem): void {
+    const k = status.value.findIndex((e) => e.id === item.scenario)
+    if (k < 0 || typeof item.run !== 'string') return
+    const e = status.value[k]
+    const next: ScenarioStatus = {
+      ...e,
+      run: item.run,
+      run_status: typeof item.status === 'string' ? item.status : e.run_status,
+      reason: typeof item.reason === 'string' && item.reason ? item.reason : null,
+      title: typeof item.title === 'string' ? item.title : null,
+      mode: (item.mode as ScenarioStatus['mode']) ?? null,
+    }
+    status.value = status.value.map((x, j) => (j === k ? next : x))
+  }
+
   function receive(item: WsItem): void {
     lastUpdateAt.value = Date.now()
     switch (item.type) {
@@ -73,6 +90,9 @@ export const useConnection = defineStore('connection', () => {
         break
       case 'step':
         lastStepAt.value = Date.now()
+        break
+      case 'run':
+        patchStatus(item)
         break
       case 'pending':
         pending.value = (item.count as number) ?? 0

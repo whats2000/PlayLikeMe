@@ -73,7 +73,7 @@ const follow = useTailFollow(scroller, () => list.value, log, () => log.shownCou
 
 // -- what each row is ------------------------------------------------------------------------------
 
-const ICON_OF: Partial<Record<string, LogIcon>> = { error: 'error', warn: 'alert', wait: 'clock' }
+const ICON_OF: Partial<Record<string, LogIcon>> = { error: 'error', warn: 'alert', wait: 'clock', start: 'info' }
 const iconOf = (l: LogLine): LogIcon => ICON_OF[l.level] ?? ICON_OF[l.kind] ?? 'bolt'
 
 const terms = computed(() => parseFilter(log.text))

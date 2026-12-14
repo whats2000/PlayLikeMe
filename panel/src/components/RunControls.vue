@@ -5,21 +5,29 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
 import { useConnection } from '../stores/connection'
-import { useRun } from '../stores/run'
+import { HOSTED, useRun } from '../stores/run'
 
 // ■ on the left, ⏸ / ▶ on the right while a run is hosted; a lone ▶ when there is none. The
 // right-hand button is one element throughout, so a pause that becomes a resume (or a stop that
-// leaves only ▶) keeps the keyboard focus where it was.
-const emit = defineEmits<{ 'open-run-start': [] }>()
+// leaves only ▶) keeps the keyboard focus where it was. They act on the hosted run, also while
+// another run is viewed: ▶ shows only when the scenario has no run, so two never run at once.
+const emit = defineEmits<{ 'open-run-start': [e: Event] }>()
 const { t } = useI18n()
 const conn = useConnection()
 const run = useRun()
 
 type Act = 'hold' | 'resume' | 'stop'
-const HOSTED = ['running', 'held', 'paused', 'yielded']
 const info = computed(() => run.doc?.run ?? null)
-const hosted = computed(() => !!info.value?.kind && HOSTED.includes(info.value.status ?? ''))
-const held = computed(() => hosted.value && info.value?.status !== 'running')
+/** the run the buttons act on: the viewed one while it is hosted, else the one the daemon hosts */
+const subject = computed<{ id: string; status: string } | null>(() => {
+  const r = info.value
+  if (r?.kind && HOSTED.includes(r.status ?? '')) return { id: r.id, status: r.status! }
+  const h = run.hostedRun
+  if (!h) return null
+  return { id: h, status: conn.status.find((e) => e.run === h)?.run_status ?? 'running' }
+})
+const hosted = computed(() => !!subject.value)
+const held = computed(() => hosted.value && subject.value?.status !== 'running')
 const offline = computed(() => conn.state === 'offline')
 const main = computed<Act | 'start'>(() => (!hosted.value ? 'start' : held.value ? 'resume' : 'hold'))
 
@@ -30,7 +38,7 @@ function unlock(): void {
   clearTimeout(lockTimer)
   pending.value = null
 }
-watch(() => [info.value?.id, info.value?.status], unlock)
+watch(() => [subject.value?.id, subject.value?.status], unlock)
 // An ok answer that no run item follows (or a reconnect that missed it) must not lock for good:
 // a fresh snapshot, or LOCK_MS, lifts it.
 const LOCK_MS = 5000
@@ -39,7 +47,7 @@ onMounted(() => { offSnap = conn.on('snapshot', unlock) })
 onBeforeUnmount(() => { offSnap?.(); clearTimeout(lockTimer) })
 
 async function act(a: Act): Promise<void> {
-  const id = info.value?.id
+  const id = subject.value?.id
   if (!id || pending.value) return
   pending.value = a
   lockTimer = setTimeout(unlock, LOCK_MS)
@@ -49,8 +57,8 @@ async function act(a: Act): Promise<void> {
     unlock()
   }
 }
-function onMain(): void {
-  if (main.value === 'start') emit('open-run-start')
+function onMain(e: Event): void {
+  if (main.value === 'start') emit('open-run-start', e)
   else void act(main.value)
 }
 

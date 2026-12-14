@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { UiRun } from '../api/contract'
+import { useConnection } from './connection'
 import { useRun } from './run'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
@@ -98,6 +99,25 @@ describe('run store', () => {
     r.select(2)
     r.goLive()
     expect([r.index, r.follow]).toEqual([7, true])
+  })
+
+  it('a run hosted elsewhere than the one viewed: past, and goLive loads it', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    r.doc = doc()
+    r.end()
+    expect(r.hostedRun).toBeNull()
+    expect(r.past).toBe(false)
+    useConnection().status = [{ id: 'toy', run: 'toy-0003', run_status: 'held' } as never]
+    expect(r.hostedRun).toBe('toy-0003')
+    expect(r.elsewhere).toBe(true)
+    expect(r.past).toBe(true)
+    r.goLive()
+    expect(uiRun).toHaveBeenCalledWith('toy', 'toy-0003')
+    useConnection().status = [{ id: 'toy', run: 'toy-0001', run_status: 'running' } as never]
+    expect(r.elsewhere).toBe(false)
+    useConnection().status = [{ id: 'toy', run: 'toy-0003', run_status: 'stopped' } as never]
+    expect(r.hostedRun).toBeNull()
   })
 
   it('step rules fetched once and cached', async () => {

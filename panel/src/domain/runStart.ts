@@ -1,0 +1,66 @@
+// Starting a run: the three modes, the tab picked last time and what the panel remembers about the
+// run it started. Observe and safe are remembered for next time; live never is.
+import type { RunMode, Target } from '../api/contract'
+import * as prefs from './prefs'
+
+export const MODES: readonly RunMode[] = ['observe', 'safe', 'live']
+export const isMode = (x: unknown): x is RunMode => typeof x === 'string' && (MODES as readonly string[]).includes(x)
+export type Remembered = Exclude<RunMode, 'live'>
+export const isRemembered = (x: unknown): x is Remembered => x === 'observe' || x === 'safe'
+
+/** The neighbouring segment toward `dir`; the ends stop, so nothing ever wraps onto live. */
+export function stepMode(from: RunMode, dir: 1 | -1): RunMode {
+  const i = MODES.indexOf(from) + dir
+  return MODES[Math.min(MODES.length - 1, Math.max(0, i))]
+}
+
+/** A tab's host for the list; a URL with none (about:blank) shows as it is. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url
+  } catch {
+    return url
+  }
+}
+
+export interface LastTarget {
+  id: string
+  url: string
+}
+export const isLastTarget = (x: unknown): x is LastTarget =>
+  !!x && typeof x === 'object' && typeof (x as LastTarget).id === 'string' && typeof (x as LastTarget).url === 'string'
+
+/** The tab to preselect: the one used last (by id, else on the same host), else the first. */
+export function preselect(tabs: readonly Target[], last: LastTarget | null): string | null {
+  if (!tabs.length) return null
+  if (last) {
+    const same = tabs.find((t) => t.id === last.id) ?? tabs.find((t) => hostOf(t.url) === hostOf(last.url))
+    if (same) return same.id
+  }
+  return tabs[0].id
+}
+
+/** "#0012": a run is named by what follows its scenario's id in its own. */
+export function runLabel(scenario: string, run: string): string {
+  return '#' + (run.startsWith(`${scenario}-`) ? run.slice(scenario.length + 1) : run)
+}
+
+/** What the panel knows of the run it started: the log's first line names its tab and version. */
+export interface Launch {
+  run: string
+  mode: RunMode
+  tab: string
+  v: number | null
+}
+const LAUNCH = 'runStart.launch'
+const isLaunch = (x: unknown): x is Launch => {
+  const l = x as Launch
+  return !!x && typeof x === 'object' && typeof l.run === 'string' && isMode(l.mode) && typeof l.tab === 'string' &&
+    (l.v === null || typeof l.v === 'number')
+}
+export const saveLaunch = (l: Launch): void => prefs.save(LAUNCH, l)
+/** The record for `run`, or null (another run's, or unreadable). */
+export function loadLaunch(run: string): Launch | null {
+  const l = prefs.load<Launch | null>(LAUNCH, null, isLaunch)
+  return l && l.run === run ? l : null
+}

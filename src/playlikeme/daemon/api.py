@@ -220,6 +220,7 @@ async def status(request):
         item["run_status"] = hosted["status"] if hosted else st.run_status
         item["reason"] = (hosted["reason"] or None) if hosted else None
         item["title"] = hosted.get("title") if hosted else None   # the tab a live run drives
+        item["mode"] = hosted.get("mode") if hosted else None     # observe, safe or live
         out.append(item)
     return out
 

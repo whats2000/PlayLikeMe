@@ -7,6 +7,7 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameStateAt } from '../domain/frameRanges'
+import { runLabel } from '../domain/runStart'
 import { bands, formatDuration, indexAt, positions, stateHue } from '../domain/timelineBands'
 import { useRun } from '../stores/run'
 import TimelineBands from './TimelineBands.vue'
@@ -67,6 +68,13 @@ function stepText(j: number): string {
 }
 
 const current = computed(() => (n.value ? stepText(run.index) : ''))
+/** ⏭ goes to the newest step, or to the hosted run while another run is viewed */
+const liveName = computed(() => {
+  const h = run.hostedRun
+  const s = run.doc?.scenario.id
+  return run.elsewhere && h && s ? t('timeline.toHosted', { r: runLabel(s, h) }) : t('timeline.live')
+})
+const liveTip = computed(() => (run.elsewhere ? liveName.value : t('timeline.liveTip')))
 const position = computed(() => {
   const s = steps.value[run.index]
   return s ? t('timeline.pos', { s: s.seq, i: run.index + 1, n: n.value }) : '—'
@@ -162,7 +170,7 @@ function stepKey(key: string): boolean {
   if (key === 'ArrowLeft') run.step(-1)
   else if (key === 'ArrowRight') run.step(1)
   else if (key === 'Home') run.home()
-  else if (key === 'End') run.end()
+  else if (key === 'End') run.goLive()
   else return false
   return true
 }
@@ -235,13 +243,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
     </div>
     <span v-tooltip.top="posTip" class="tl-pos">{{ position }}</span>
     <Button
-      v-tooltip.top="t('timeline.liveTip') + ' · End'"
+      v-tooltip.top="liveTip + ' · End'"
       class="tl-live"
       :class="{ ghost: !run.past }"
       variant="text"
       severity="secondary"
       size="small"
-      :aria-label="t('timeline.live')"
+      :aria-label="liveName"
       :tabindex="run.past ? undefined : -1"
       @click="run.goLive()"
     >

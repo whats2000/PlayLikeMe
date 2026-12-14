@@ -43,8 +43,8 @@ describe('TitleBar', () => {
   it('holds the scenario, the status, the version chip, the run controls, the inspector toggle and the settings gear, in that order', () => {
     const w = make(waiting())
     expect(w.find('.scn-name').text()).toContain('toy')
-    const kids = ['.scn', '.stw', 'button.vc', '.rc', 'button.tb-insp', 'button.tb-set'].map((s) => [...w.element.children].findIndex((c) => c.matches(s)))
-    expect(kids).toEqual([0, 1, 3, 4, 5, 6])
+    const kids = ['.scn', '.stw', '.mt', 'button.vc', '.rc', 'button.tb-insp', 'button.tb-set'].map((s) => [...w.element.children].findIndex((c) => c.matches(s)))
+    expect(kids).toEqual([0, 1, 2, 4, 5, 6, 7])
     // the gear is the last thing in the bar
     expect(w.element.lastElementChild!.matches('button.tb-set')).toBe(true)
   })
@@ -97,6 +97,21 @@ describe('TitleBar', () => {
     expect(make(waiting()).find('.scn').attributes('data-k')).toBe('waiting')
     expect(make(doc('stopped')).find('.scn').attributes('data-k')).toBe('stopped')
     expect(make(null).find('.scn').attributes('data-k')).toBe('idle')
+  })
+
+  it('a hosted run keeps its mode tag after the status: observe grey, safe teal, live red', () => {
+    const d = waiting()
+    d.run!.mode = 'safe'
+    const w = make(d)
+    expect(w.find('.mt').text()).toBe('Safe')
+    expect(w.find('.mt').attributes('data-mode')).toBe('safe')
+    expect(make(doc('stopped')).find('.mt').exists()).toBe(false)
+  })
+
+  it('viewing another run while one is hosted, the tag names the hosted run', () => {
+    const w = make(doc('stopped'), { state: 'online', status: [{ id: 'toy', run: 'toy-0003', run_status: 'running', mode: 'live' }] })
+    expect(w.find('.mt').text()).toBe('#0003 · Live')
+    expect(w.find('.mt').attributes('data-mode')).toBe('live')
   })
 
   it('emits open-run-start from the lone play button', async () => {

@@ -81,6 +81,13 @@ describe('RunControls', () => {
     expect(api.hold).not.toHaveBeenCalled()
   })
 
+  it('viewing a stopped run while another is hosted: no play; pause and stop act on the hosted run', async () => {
+    const { w } = make(docWith('stopped'), { state: 'online', status: [{ id: 'toy', run: 'toy-0003', run_status: 'running' }] })
+    expect(labels(w)).toEqual(['stop', 'hold'])
+    await w.find('[data-a="hold"]').trigger('click')
+    expect(api.hold).toHaveBeenCalledWith('toy-0003')
+  })
+
   it('offline disables all of them and says why', () => {
     for (const doc of [docWith('running'), null]) {
       const { w } = make(doc, { state: 'offline' })

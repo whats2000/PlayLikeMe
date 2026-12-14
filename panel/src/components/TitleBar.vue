@@ -1,42 +1,101 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
+import Popover from 'primevue/popover'
 import { vTooltip } from '../directives/tooltip'
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRunStatus } from '../composables/useRunStatus'
+import { register } from '../domain/escStack'
+import { runLabel } from '../domain/runStart'
+import { useConnection } from '../stores/connection'
 import { useLayout } from '../stores/layout'
-import { useRun } from '../stores/run'
+import { HOSTED, useRun } from '../stores/run'
+import { useRunStart } from '../stores/runStart'
 import RunControls from './RunControls.vue'
+import RunPicker from './RunPicker.vue'
+import RunStartPopover from './RunStartPopover.vue'
 import SettingsMenu from './SettingsMenu.vue'
 import StatusSentence from './StatusSentence.vue'
 import VersionChip from './VersionChip.vue'
 
-defineEmits<{ 'open-run-start': [] }>()
+const emit = defineEmits<{ 'open-run-start': [] }>()
 const { t } = useI18n()
 const layout = useLayout()
 const run = useRun()
+const conn = useConnection()
+const rs = useRunStart()
 const { status } = useRunStatus()
 
-// "toy #0001": the run is named by what follows the scenario's id in its own
-const name = computed(() => {
-  const d = run.doc
-  if (!d) return '—'
-  const id = d.run?.id
-  return d.scenario.id + (id ? ` #${id.replace(`${d.scenario.id}-`, '')}` : '')
-})
 const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('inspector.show')))
+
+// The hosted run's mode, always in sight after the status: the viewed run's own, or (viewing
+// another) the hosted run's, named.
+const tag = computed(() => {
+  const d = run.doc
+  const r = d?.run
+  if (!d) return null
+  if (r?.kind && HOSTED.includes(r.status ?? '') && r.mode && !run.elsewhere) {
+    return { mode: r.mode, text: t(`start.modes.${r.mode}`), tip: t('start.tagTip', { r: runLabel(d.scenario.id, r.id), d: t(`start.modeTip.${r.mode}`) }) }
+  }
+  const h = run.hostedRun
+  const m = conn.status.find((e) => e.id === d.scenario.id)?.mode
+  if (!run.elsewhere || !h || !m) return null
+  const name = runLabel(d.scenario.id, h)
+  const viewed = r ? runLabel(d.scenario.id, r.id) : '—'
+  return {
+    mode: m,
+    text: `${name} · ${t(`start.modes.${m}`)}`,
+    tip: `${t('start.tagTip', { r: name, d: t(`start.modeTip.${m}`) })}\n${t('start.tagElsewhere', { v: viewed, r: name })}`,
+  }
+})
+
+// -- ▶ opens the start popover, grown from it ---------------------------------------------------------
+const bar = ref<HTMLElement | null>(null)
+const startPop = ref<InstanceType<typeof Popover> | null>(null)
+const startBody = ref<InstanceType<typeof RunStartPopover> | null>(null)
+const mainBtn = () => bar.value?.querySelector<HTMLElement>('.rc .rc-w:last-child button') ?? null
+
+function onStart(e?: Event): void {
+  emit('open-run-start')
+  const anchor = mainBtn()
+  if (!anchor) return
+  startPop.value?.toggle(e ?? new MouseEvent('click'), anchor)
+}
+function onShow(): void {
+  if (!rs.isOpen) rs.open()
+  mainBtn()?.setAttribute('aria-expanded', 'true')
+  void nextTick(() => startBody.value?.focusIn())
+}
+function onHide(): void {
+  mainBtn()?.setAttribute('aria-expanded', 'false')
+  rs.close()
+}
+/** the box closes (Esc, a start done, a run followed): the keyboard goes back to ▶ (now ⏸ if a run began) */
+watch(
+  () => rs.isOpen,
+  async (on) => {
+    if (on) return
+    const inside = !!document.activeElement?.closest?.('.rsp') || document.activeElement === document.body
+    startPop.value?.hide()
+    await nextTick()
+    if (inside) mainBtn()?.focus({ preventScroll: true })
+  },
+)
+const offEsc = register('popover', () => rs.isOpen, () => rs.close())
+onBeforeUnmount(offEsc)
 </script>
 
 <template>
-  <div class="region tb" data-region="titlebar" :aria-label="t('region.titlebar')">
-    <div class="scn" :data-k="status.kind">
-      <span class="scn-dot" aria-hidden="true" />
-      <span class="scn-name">{{ name }}</span>
-    </div>
+  <div ref="bar" class="region tb" data-region="titlebar" :aria-label="t('region.titlebar')">
+    <RunPicker :kind="status.kind" />
     <StatusSentence :status="status" />
+    <span v-if="tag" v-tooltip.bottom="tag.tip" class="mt" :data-mode="tag.mode" tabindex="0">{{ tag.text }}</span>
     <span class="tb-gap" />
     <VersionChip />
-    <RunControls @open-run-start="$emit('open-run-start')" />
+    <RunControls @open-run-start="onStart" />
+    <Popover ref="startPop" :close-on-escape="false" @show="onShow" @hide="onHide">
+      <RunStartPopover ref="startBody" />
+    </Popover>
     <Button
       v-tooltip.bottom="inspTip"
       class="tb-insp"
@@ -75,35 +134,36 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
   flex: 1 1 0;
   min-width: 0;
 }
-.scn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 6px 0 4px;
-  font-weight: 600;
-  min-width: 0;
-  max-width: 40%;
-  flex: 0 1 auto;
-  --c: var(--muted);
-}
-.scn[data-k='running'] { --c: var(--ok) }
-.scn[data-k='waiting'] { --c: var(--warn) }
-.scn[data-k='failed'],
-.scn[data-k='paused'] { --c: var(--danger) }
-.scn[data-k='held'] { --c: var(--past) }
-.scn-dot {
-  width: 8px;
-  height: 8px;
+.mt {
   flex: none;
-  border-radius: 50%;
-  background: var(--c);
-  transition: background-color var(--motion) var(--ease);
-}
-.scn-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
   white-space: nowrap;
+}
+.mt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.mt[data-mode='safe'] {
+  border-color: color-mix(in srgb, var(--safe) 55%, transparent);
+  background: color-mix(in srgb, var(--safe) 8%, transparent);
+  color: var(--safe);
+}
+.mt[data-mode='live'] {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+@media (max-width: 480px) {
+  .mt {
+    padding: 0 4px;
+    font-size: 10.5px;
+  }
 }
 .tb-insp[aria-pressed='true'] {
   background: color-mix(in srgb, var(--fg) 10%, transparent);

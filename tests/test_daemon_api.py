@@ -89,6 +89,18 @@ def test_status_shows_the_host_run_error(tmp_path):
     api.host.shutdown()
 
 
+def test_status_and_run_items_name_the_hosted_runs_mode(tmp_path):
+    api = Api(tmp_path)
+    sub = api.bus.subscribe()
+    assert api.get("/api/status").json()[0]["mode"] is None
+    rid = api.post("/api/runs", {"scenario": "toy", "target": "tab", "mode": "safe"}).json()["run"]
+    item, _ = wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid)
+    assert item["mode"] == "safe"
+    [s] = api.get("/api/status").json()
+    assert (s["run"], s["mode"]) == (rid, "safe")
+    api.host.shutdown()
+
+
 def test_propose_verify_go_live_round_trip(api):
     sub = api.bus.subscribe()
     ref = api.propose()

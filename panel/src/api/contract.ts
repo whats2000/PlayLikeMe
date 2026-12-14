@@ -181,6 +181,8 @@ export interface ScenarioStatus {
   reason: string | null
   /** The attached tab's title for a live run, else null. */
   title: string | null
+  /** The hosted run's mode, else null (an older daemon sends none). */
+  mode?: RunMode | null
 }
 
 export interface Mark {

@@ -6,6 +6,8 @@ import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { FrameRange, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
+import { api } from '../api/client'
+import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
 import Timeline from './Timeline.vue'
 import TimelineBands from './TimelineBands.vue'
@@ -89,6 +91,21 @@ describe('Timeline', () => {
     expect([r.index, r.follow]).toEqual([0, false])
     await track.trigger('keydown', { key: 'End' })
     expect([r.index, r.follow]).toEqual([7, true])
+  })
+
+  it('viewing another run while one is hosted: ⏭ shows, names that run, and it and End go to it', async () => {
+    const load = vi.spyOn(api, 'uiRun').mockResolvedValue(structuredClone(toy) as unknown as UiRun)
+    const { w } = make({ doc: structuredClone(toy) as unknown as UiRun, index: 7, follow: true })
+    useConnection().status = [{ id: 'toy', run: 'toy-0003', run_status: 'running' } as never]
+    await nextTick()
+    const live = w.get('.tl-live')
+    expect(live.classes()).not.toContain('ghost')
+    expect(live.attributes('aria-label')).toBe('Back to the running #0003')
+    await live.trigger('click')
+    expect(load).toHaveBeenLastCalledWith('toy', 'toy-0003')
+    load.mockClear()
+    await w.get('[role=slider]').trigger('keydown', { key: 'End' })
+    expect(load).toHaveBeenLastCalledWith('toy', 'toy-0003')
   })
 
   it('the slider says the step it is on, with the frame state', async () => {

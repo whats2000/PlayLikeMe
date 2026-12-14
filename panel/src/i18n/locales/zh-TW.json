@@ -74,7 +74,8 @@
     "back": "回看中：End 回到即時",
     "match": "符合篩選",
     "noMatch": "不符合篩選",
-    "f8": "F8 下一個符合"
+    "f8": "F8 下一個符合",
+    "toHosted": "回到執行中的 {r}"
   },
   "status": {
     "idle": "尚無執行",
@@ -95,7 +96,8 @@
     "reasonNotHere": "不在這個 daemon 執行",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
-    "waitTip": "等待 {s}：已過 {e}，上限 {l}"
+    "waitTip": "等待 {s}：已過 {e}，上限 {l}",
+    "connecting": "連上「{t}」"
   },
   "ctl": {
     "hold": "暫停執行（可恢復）",
@@ -328,7 +330,9 @@
     "onlyOne": "只有這一步符合",
     "rows": "{a}–{b} / {n} 列",
     "linesAll": " · {t} 筆",
-    "linesMatch": " · 符合 {m} / {t} 筆"
+    "linesMatch": " · 符合 {m} / {t} 筆",
+    "start": "開始 {r} · {m} · {t} · 跑 v{v}",
+    "startNoTab": "開始 {r} · {m} · 跑 v{v}"
   },
   "ver": {
     "chipTip": "上線中 v{v}",
@@ -434,5 +438,53 @@
     "raw": "原始設定的差異",
     "markTip": "草稿 {d} 在此改了 {k} 處：\n{lines}\n點一下跳過去",
     "ghost": "新"
+  },
+  "start": {
+    "title": "開始執行",
+    "dialog": "開始執行：目標分頁與模式",
+    "tabs": "目標分頁",
+    "refresh": "重新列出 debug Chrome 的分頁",
+    "listing": "正在列出 debug Chrome 的分頁…",
+    "noTabs": "找不到 debug Chrome 的分頁",
+    "noTabsHow": "用除錯模式開 Chrome（{cmd} 或 --remote-debugging-port），打開要跑的分頁，再按 ⟳。",
+    "mode": "模式",
+    "modes": {
+      "observe": "觀察",
+      "safe": "安全",
+      "live": "實際操作"
+    },
+    "modeTip": {
+      "observe": "觀察：不送任何輸入，只看畫面",
+      "safe": "安全：會送出點擊與輸入，但拒絕不可逆的事件",
+      "live": "實際操作：會送出所有點擊與輸入，包括不可逆的"
+    },
+    "pickMode": "先選模式：觀察不送輸入；安全、實際操作會送出點擊與輸入",
+    "liveNote": "會送出所有點擊與輸入，包括不可逆的；關掉這個框就要重選",
+    "runsLive": "跑上線中的 v{v}",
+    "runsLiveDrafts": "跑上線中的 v{v}；待看的草稿（{n} 個）不會用",
+    "mismatch": "daemon 跑的是 {d}，磁碟上是 {k}",
+    "go": "開始",
+    "going": "開始中…",
+    "goTip": "用選的分頁與模式開始新的一次執行 · Ctrl+Enter",
+    "err": {
+      "offline": "daemon 沒有連線：重新連線後才能開始。什麼都沒送出。",
+      "dropped": "開始途中和 daemon 斷線：有沒有開始，重新連線後會顯示。不會再送一次。",
+      "tabGone": "「{t}」這個分頁已經關掉了：選另一個，或按 ⟳ 重新列出。",
+      "elsewhere": "{s} 已經在執行：別處剛剛開始了它。這次沒有開始。",
+      "noChrome": "找不到 debug Chrome：沒有開始。",
+      "failed": "沒有開始：{e}"
+    },
+    "cancelled": "已取消開始：什麼都沒送出",
+    "cancelledStopped": "已取消開始：剛開始的 {r} 已停止",
+    "elsewhere": "別處開始了 {r}（{m}），現在跟著看",
+    "elsewhereClosed": "別處開始了 {r}（{m}）：開始框已關閉，現在跟著看",
+    "tagTip": "{r} 的模式：{d}",
+    "tagElsewhere": "正在看 {v}；狀態說的是執行中的 {r}"
+  },
+  "runs": {
+    "list": "執行",
+    "tip": "正在看 {s} 的 {r} · 點開：切換到其他次執行",
+    "aria": "{s} {r}，切換執行",
+    "viewing": "正在看"
   }
 }

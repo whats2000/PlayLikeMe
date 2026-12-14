@@ -111,6 +111,17 @@ describe('connection store', () => {
     expect(c.pending).toBe(7)
   })
 
+  it('a run item moves the status entry of its scenario: the run, its status, reason, tab and mode', () => {
+    const c = useConnection()
+    c.start()
+    FakeWS.last().emit({ type: 'snapshot', status: [{ id: 'toy', run: 'toy-0002', run_status: 'stopped' }, { id: 'b' }], pending: 0, live: {} })
+    FakeWS.last().emit({ type: 'run', scenario: 'toy', run: 'toy-0003', status: 'running', reason: '', title: 'Example', mode: 'safe' })
+    expect(c.status[0]).toMatchObject({ id: 'toy', run: 'toy-0003', run_status: 'running', reason: null, title: 'Example', mode: 'safe' })
+    expect(c.status[1]).toEqual({ id: 'b' })
+    FakeWS.last().emit({ type: 'run', scenario: 'nope', run: 'x', status: 'running' })
+    expect(c.status).toHaveLength(2)
+  })
+
   it('reloads the page on ui_changed', () => {
     const reload = vi.fn()
     vi.stubGlobal('location', { ...location, reload, protocol: 'http:', host: 'x' })

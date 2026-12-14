@@ -3,9 +3,10 @@
 // refuses an event, pauses, swaps version or waits for the next screen, and the run's end writes
 // one more. A line holds an i18n key and its arguments, never text, so the log follows the locale.
 import type { UiRun, UiRunInfo, UiStep } from '../api/contract'
+import { runLabel, type Launch } from './runStart'
 
 export type LogLevel = 'info' | 'warn' | 'error'
-export type LogKind = 'enter' | 'fire' | 'refuse' | 'pause' | 'stop' | 'swap' | 'wait'
+export type LogKind = 'start' | 'enter' | 'fire' | 'refuse' | 'pause' | 'stop' | 'swap' | 'wait'
 
 export interface LogLine {
   /** the step's position in `run.steps` (what a click jumps to) */
@@ -97,6 +98,30 @@ export function endLine(run: UiRunInfo | null): LogLine | null {
     state: last.state,
     key: reason ? 'log.end' : 'log.endBare',
     args: reason ? { s: st, r: reason } : { s: st },
+  }
+}
+
+/** The run's first line, "Start #0012 · safe · tab · runs v3": for the run this panel started
+ * (`launch`, which knows the tab and the version live then) or a live run its daemon hosts (its
+ * mode, and the version of its first step). Null for a replay, or a run nothing is known of. */
+export function startLine(doc: UiRun, launch: Launch | null): LogLine | null {
+  const run = doc.run
+  if (!run) return null
+  const mode = launch?.mode ?? (run.kind === 'live' ? run.mode : null)
+  if (!mode) return null
+  const first = run.steps[0]
+  const v = launch?.v ?? first?.version ?? doc.versions.live
+  const args: Record<string, string | number> = { r: runLabel(doc.scenario.id, run.id), m: mode, v }
+  if (launch?.tab) args.t = launch.tab
+  return {
+    i: 0,
+    seq: first?.seq ?? 0,
+    tMs: run.start_ms ?? first?.t_ms ?? 0,
+    level: 'info',
+    kind: 'start',
+    state: null,
+    key: launch?.tab ? 'log.start' : 'log.startNoTab',
+    args,
   }
 }
 
