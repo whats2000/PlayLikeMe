@@ -1,5 +1,8 @@
-// Level 2's pointer: litegraph only zooms and draws there. A drag anywhere pans and never selects;
-// a click selects (a node also opens its preview, a second click closes it); a group's title
+// Level 2's pointer: litegraph only zooms and draws there. Selection follows the press (ComfyUI):
+// pressing an unselected node or group title selects only it (Ctrl/Shift adds it), pressing one
+// already selected keeps the selection, and either stays selected after a drag; a press never
+// expands, enters or opens a closed inspector. A drag on empty space pans. Releasing without moving
+// is a click: a node is selected and its preview opens (a second click closes it); a group's title
 // selects the group; Ctrl/Shift adds or removes; empty space clears the selection.
 import { useLayout } from '../stores/layout'
 import type { View } from '../domain/viewport'
@@ -15,6 +18,8 @@ interface Press2 {
   btn: number
   moved: boolean
   id: number
+  /** the press itself selected the item ('added'), or found it selected ('was') */
+  pre: 'added' | 'was' | null
 }
 
 export function useLevel2Pointer(h: CanvasHost) {
@@ -35,15 +40,18 @@ export function useLevel2Pointer(h: CanvasHost) {
         }
     if (e.button !== 0 && e.button !== 1) return
     h.stopTween()
+    const item = h.space || e.button !== 0 ? null : h.itemAt(gx, gy)
+    const mods = e.ctrlKey || e.metaKey || e.shiftKey
     press = {
       x: e.clientX,
       y: e.clientY,
       v: h.getView(),
-      item: h.space || e.button !== 0 ? null : h.itemAt(gx, gy),
-      mods: e.ctrlKey || e.metaKey || e.shiftKey,
+      item,
+      mods,
       btn: e.button,
       moved: false,
       id: e.pointerId,
+      pre: item ? pressSelect(item, mods) : null,
     }
     h.cv.value?.setPointerCapture?.(e.pointerId)
   }
@@ -60,22 +68,39 @@ export function useLevel2Pointer(h: CanvasHost) {
     const cv = h.cv.value
     if (cv?.hasPointerCapture?.(p.id)) cv.releasePointerCapture(p.id)
     if (p.moved || p.btn !== 0 || !h.lgc) return
-    click(p.item, p.mods)
+    click(p.item, p.mods, p.pre)
+  }
+  /** The press selects (ComfyUI): an unselected item becomes the selection, or is added to it with
+   * Ctrl/Shift; a selected one keeps the selection, so a drag moves all of it. The inspector, if
+   * open, shows what was pressed; a closed one stays closed. */
+  function pressSelect(it: Item, mods: boolean): 'added' | 'was' | null {
+    const lgc = h.lgc
+    if (!lgc) return null
+    if (lgc.selectedItems.has(it)) return 'was'
+    if (!mods) lgc.deselectAll()
+    lgc.select(it)
+    h.picked = it
+    h.fromCanvas()
+    h.dirty()
+    return 'added'
   }
   /** A click: a node is selected and its preview opens (a second click closes it); a group's title
    * selects the group; Ctrl/Shift adds or removes; empty space clears the selection. */
-  function click(it: Item | null, mods: boolean): void {
+  function click(it: Item | null, mods: boolean, pre: 'added' | 'was' | null = null): void {
     const lgc = h.lgc
     if (!lgc) return
     const now = performance.now()
     if (mods) {
-      if (it) {
+      // a Ctrl/Shift press just added it: the click only shows it (a second one removes it)
+      if (it && pre === 'added') h.picked = it
+      else if (it) {
         if (lgc.selectedItems.has(it)) lgc.deselect(it)
         else lgc.select(it)
         h.picked = it
       }
     } else if (it instanceof PNode) {
-      const only = lgc.selectedItems.size === 1 && lgc.selectedItems.has(it)
+      // (a press that just selected it is this click's own selecting: it opens the preview)
+      const only = pre !== 'added' && lgc.selectedItems.size === 1 && lgc.selectedItems.has(it)
       if (!only) {
         lgc.deselectAll()
         lgc.select(it)
