@@ -97,7 +97,9 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
         </span>
       </Transition>
     </div>
-    <div v-if="tipShown" :id="tipId" ref="tipEl" class="st-tip plm-tip" role="tooltip" :style="{ left: shift + 'px' }">{{ words.tip }}</div>
+    <Transition name="plm-tip">
+      <div v-if="tipShown" :id="tipId" ref="tipEl" class="st-tip plm-tip" role="tooltip" :style="{ left: shift + 'px' }">{{ words.tip }}</div>
+    </Transition>
   </div>
 </template>
 

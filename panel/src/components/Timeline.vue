@@ -249,9 +249,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
     <!-- the far right of the row: the connection dot -->
     <slot name="end" />
     <Teleport to="body">
-      <div v-if="tip" class="tl-tip-at" :style="{ left: `${tipLeft}px`, top: `${tip.y}px` }">
-        <div ref="tipEl" class="tl-tip plm-tip above" role="tooltip">{{ tip.text }}</div>
-      </div>
+      <Transition name="plm-tip">
+        <div v-if="tip" class="tl-tip-at" :style="{ left: `${tipLeft}px`, top: `${tip.y}px` }">
+          <div ref="tipEl" class="tl-tip plm-tip above" role="tooltip">{{ tip.text }}</div>
+        </div>
+      </Transition>
     </Teleport>
   </div>
 </template>

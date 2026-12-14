@@ -1881,7 +1881,9 @@ function testHook() {
       </div>
     </Transition>
     <CanvasMenu ref="menuEl" :entries="menuEntries" @pick="onMenuPick" @locked="refuse" />
-    <div v-if="tip.on" class="gc-tip plm-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
+    <Transition name="plm-tip">
+      <div v-if="tip.on" class="gc-tip plm-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
+    </Transition>
     <Transition name="gc-mini">
       <canvas
         v-show="store.minimap"

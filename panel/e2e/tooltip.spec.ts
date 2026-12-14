@@ -88,11 +88,86 @@ for (const theme of ['light', 'dark'] as const) {
     const full = shown.find((f) => f.op >= 0.999)!
     expect(full.t - shown[0].t).toBeLessThan(170)
     expect(full.t - shown[0].t).toBeGreaterThan(60)
-    expect(Math.abs(shown[0].dy)).toBeGreaterThan(0.5)
-    expect(Math.abs(shown[0].dy)).toBeLessThanOrEqual(3)
+    // it grows out of its anchor: below the button it starts nearer it (higher) and moves down
+    expect(shown[0].dy).toBeLessThan(-0.5)
+    expect(shown[0].dy).toBeGreaterThanOrEqual(-3)
     expect(full.dy).toBe(0)
+    // leaving fades it out over about 120 ms, back toward the anchor
+    const out = fade(page, '.p-tooltip .p-tooltip-text')
+    await page.mouse.move(box.x - 60, box.y + 200, { steps: 2 })
+    const gone = await out
+    expectFadeOut(gone)
+    expect(gone.filter((f) => f.op > 0 && f.op < 1).every((f) => f.dy <= 0)).toBe(true)
+    expect(Math.min(...gone.map((f) => f.dy))).toBeLessThan(-0.5)
   })
 }
+
+/** every frame of the element at `sel`, for 600 ms or until it is gone: opacity (its own times
+    its parent's) and vertical offset */
+function fade(page: Page, sel: string) {
+  return page.evaluate(
+    (s) =>
+      new Promise<{ t: number; op: number; dy: number }[]>((done) => {
+        const out: { t: number; op: number; dy: number }[] = []
+        const t0 = performance.now()
+        const tick = () => {
+          const e = document.querySelector(s)
+          if (e) {
+            const m = new DOMMatrixReadOnly(getComputedStyle(e).transform)
+            out.push({ t: performance.now() - t0, op: +getComputedStyle(e).opacity * +getComputedStyle(e.parentElement!).opacity, dy: m.f })
+          } else out.push({ t: performance.now() - t0, op: 0, dy: 0 })
+          if (performance.now() - t0 < 600 && !(out.length > 1 && out.at(-1)!.op === 0 && !e)) requestAnimationFrame(tick)
+          else done(out)
+        }
+        requestAnimationFrame(tick)
+      }),
+    sel,
+  )
+}
+/** the tip was fully shown, then faded through in-between frames to gone in about 120 ms */
+function expectFadeOut(fr: { t: number; op: number }[]) {
+  expect(fr[0].op).toBeGreaterThan(0.99)
+  const mid = fr.filter((f) => f.op > 0.01 && f.op < 0.99)
+  expect(mid.length).toBeGreaterThan(0)
+  const end = fr.find((f) => f.t > mid[0].t && f.op === 0)!
+  expect(end).toBeTruthy()
+  const start = fr.findLast((f) => f.t < mid[0].t)!
+  expect(end.t - start.t).toBeGreaterThan(60)
+  expect(end.t - start.t).toBeLessThan(220)
+}
+
+test('Tab onto a button shows its tip at once', async ({ page }) => {
+  await open(page, 'light')
+  await page.locator('.cc .cc-b').first().focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.cc-pct')).toBeFocused()
+  const t0 = Date.now()
+  const tip = page.locator('.p-tooltip[role="tooltip"]')
+  await expect(tip).toBeVisible({ timeout: 1000 })
+  // shown on focus, not after the hover wait
+  expect(Date.now() - t0).toBeLessThan(300)
+  // leaving the button by keyboard hides it
+  await page.keyboard.press('Tab')
+  await expect(tip).toHaveCount(1) // only the next button's tip
+})
+
+test('after a click no hover tip shows under the still pointer until the pointer moves', async ({ page }) => {
+  await open(page, 'light')
+  const pct = (await page.locator('.cc-pct').boundingBox())!
+  const zin = (await page.locator('.cc .cc-b').nth(1).boundingBox())!
+  const p = [pct.x + pct.width / 2, pct.y + pct.height / 2] as const
+  await page.mouse.move(p[0], p[1])
+  await page.mouse.down()
+  await page.mouse.up()
+  // the layout moves the zoom-in button under the pointer, which has not moved
+  await page.locator('.cc').evaluate((e, dx) => ((e as HTMLElement).style.transform = `translateX(${dx}px)`), p[0] - (zin.x + zin.width / 2))
+  await page.waitForTimeout(800)
+  const tip = page.locator('.p-tooltip[role="tooltip"]')
+  await expect(tip).toHaveCount(0)
+  // the pointer moves: the button under it gets its tip
+  await page.mouse.move(p[0] + 4, p[1])
+  await expect(tip).toBeVisible({ timeout: 1500 })
+})
 
 test('the canvas, timeline, status and health tips share that look', async ({ page }) => {
   await open(page, 'light')
@@ -116,4 +191,26 @@ test('the canvas, timeline, status and health tips share that look', async ({ pa
   await page.mouse.move(st.x + 10, st.y + st.height / 2)
   await expect(page.locator('.st-tip')).toBeVisible()
   expectDemoLook(await look(page.locator('.st-tip')))
+})
+
+test('the canvas, timeline, status and health tips fade out over about 120 ms', async ({ page }) => {
+  await open(page, 'light')
+  const away = () => page.mouse.move(600, 300, { steps: 2 })
+  const check = async (sel: string, hover: () => Promise<void>) => {
+    await away()
+    await hover()
+    await expect(page.locator(sel)).toBeVisible()
+    await page.waitForTimeout(250)
+    const out = fade(page, sel)
+    await away()
+    expectFadeOut(await out)
+  }
+  const w = await page.evaluate(() => (window as unknown as W).__plm.canvas.wires().find((x) => [x.a, x.b].sort().join() === 'list,menu')!)
+  await check('.gc-tip', () => page.mouse.move(w.mid[0], w.mid[1] + 3))
+  const tr = (await page.locator('.tl-track').boundingBox())!
+  await check('.tl-tip', () => page.mouse.move(tr.x + tr.width / 2, tr.y + tr.height / 2))
+  const hs = (await page.locator('[data-region="timeline"] .hs').boundingBox())!
+  await check('.hs-tip', () => page.mouse.move(hs.x + hs.width / 2, hs.y + hs.height / 2))
+  const st = (await page.locator('.st').first().boundingBox())!
+  await check('.st-tip', () => page.mouse.move(st.x + 10, st.y + st.height / 2))
 })

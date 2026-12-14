@@ -1,6 +1,7 @@
 /* One tooltip look for the whole panel (PrimeVue's v-tooltip and the panel's own tips): small
-   text in the page's colours inverted, no arrow, no shadow; it fades in over 120 ms while it
-   slides 3 px into place. */
+   text in the page's colours inverted, no arrow, no shadow. It grows out of its anchor: it fades
+   in over 120 ms while sliding 3 px away from the anchor into place, and fades out over 120 ms
+   sliding back toward it. */
 :root {
   --tip-ms: 120ms;
 }
@@ -42,7 +43,8 @@
     transform: var(--tip-from, translateY(-3px));
   }
 }
-/* above its anchor it slides down into place, below it up, beside it sideways */
+/* where it starts, 3 px toward its anchor: below the anchor (the default) it starts higher and
+   moves down, above it starts lower and moves up, beside it starts nearer and moves out */
 .p-tooltip-top .p-tooltip-text,
 .plm-tip.above {
   --tip-from: translateY(3px);
@@ -52,6 +54,29 @@
 }
 .p-tooltip-right .p-tooltip-text {
   --tip-from: translateX(-3px);
+}
+
+@keyframes plm-tip-out {
+  to {
+    opacity: 0;
+    transform: var(--tip-from, translateY(-3px));
+  }
+}
+/* leaving: PrimeVue's tip (a copy kept by directives/tooltip.ts) and the panel's own tips, which
+   sit in a <Transition name="plm-tip">, alone or inside a positioning wrapper */
+.plm-tip-out .p-tooltip-text,
+.plm-tip-leave-active.plm-tip,
+.plm-tip-leave-active .plm-tip {
+  animation: plm-tip-out var(--tip-ms) ease-out forwards;
+}
+/* a wrapper waits for the tip inside it (Vue times a leave by the element it wraps) */
+.plm-tip-leave-active:not(.plm-tip) {
+  animation: plm-tip-hold var(--tip-ms);
+}
+@keyframes plm-tip-hold {
+  to {
+    visibility: visible;
+  }
 }
 
 /* PrimeVue's tooltip: its own fade is replaced by the one above; no arrow */

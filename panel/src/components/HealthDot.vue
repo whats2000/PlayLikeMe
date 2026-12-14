@@ -28,7 +28,9 @@ const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown
     @blur="tipShown = false"
     @keydown.esc="tipShown = false"
   >
-    <div v-if="tipShown" :id="tipId" class="hs-tip plm-tip above" role="tooltip">{{ tip }}</div>
+    <Transition name="plm-tip">
+      <div v-if="tipShown" :id="tipId" class="hs-tip plm-tip above" role="tooltip">{{ tip }}</div>
+    </Transition>
     <span class="hs-dot" aria-hidden="true" />
     <span v-if="offline" class="hs-tx">{{ t('health.offline') }}</span>
     <span v-else-if="age != null" class="hs-tx">{{ t('health.age', { n: age }) }}</span>
