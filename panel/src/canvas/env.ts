@@ -18,18 +18,24 @@ export interface Palette {
   ph: string
   group: string
   chip: string
+  /** a level-2 slot's colour by what flows through it (the demo's typed connections) */
+  types: Record<SlotType, string>
   dark: boolean
 }
+
+export type SlotType = 'state' | 'image' | 'result' | 'bool' | 'act'
 
 const LIGHT: Palette = {
   bg: '#fafafb', dot: '#d4d4da', node: '#ffffff', text: '#1f2328', sub: '#656d76', faint: '#a3a3aa',
   border: '#d0d7de', link: '#a6a6b0', ok: '#1a7f37', bad: '#cf222e', sel: '#0969da', past: '#3f6fb5',
   ph: '#efeff2', group: '#66728a', chip: '#f0f0f3', dark: false,
+  types: { state: '#a6a6b0', image: '#5b8bd0', result: '#c08a3a', bool: '#3a9a6a', act: '#8a5ab0' },
 }
 const DARK: Palette = {
   bg: '#16181d', dot: '#30363d', node: '#22262c', text: '#e6edf3', sub: '#8b949e', faint: '#6e7681',
   border: '#30363d', link: '#7b7b85', ok: '#3fb950', bad: '#ff7b72', sel: '#58a6ff', past: '#7aa6e6',
   ph: '#2a2f36', group: '#8b95ad', chip: '#2d333b', dark: true,
+  types: { state: '#7b7b85', image: '#6a9bd8', result: '#c49a5a', bool: '#5ab88a', act: '#b07ad0' },
 }
 
 /** Read the palette from the CSS tokens of the page (light or dark). */

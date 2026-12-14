@@ -860,34 +860,10 @@ function drawLinks2(ctx: CanvasRenderingContext2D): void {
   }
 }
 
-/** level 2: the wires' end rings, above the nodes */
-function drawLinkEnds2(ctx: CanvasRenderingContext2D): void {
-  if (!g2) return
-  const P = env.pal
-  for (const l of g2.links2) {
-    const e = L2.linkEnds(l)
-    if (e.alpha <= 0.01) continue
-    const lit = l.a.lit && l.b.lit
-    ctx.save()
-    ctx.globalAlpha = e.alpha * (lit ? 1 : 0.85)
-    ctx.strokeStyle = lit ? P.ok : P.link
-    ctx.lineWidth = 1.6
-    ctx.fillStyle = P.node
-    for (const q of [e.p, e.q]) {
-      ctx.beginPath()
-      ctx.arc(q[0], q[1], 3.2, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.stroke()
-    }
-    ctx.restore()
-  }
-}
-
 /** level 2 above the nodes: the selected groups' outline and the focus ring */
 function drawOverlay2(ctx: CanvasRenderingContext2D): void {
   if (!lgc || !g2) return
   const s = getView().s
-  drawLinkEnds2(ctx)
   for (const it of lgc.selectedItems) {
     if (!(it instanceof EventGroup)) continue
     ctx.save()

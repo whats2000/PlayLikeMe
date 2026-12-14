@@ -23,6 +23,8 @@ const GROUP_GAP = 30
 export interface Link2 {
   a: PNode
   b: PNode
+  /** the input slot of b it enters (a leaves from its one output) */
+  bi: number
 }
 
 export class Level2Graph extends LGraph {
@@ -103,12 +105,28 @@ export function build(state: UiState, globals: UiEvent[], unknown: UiEvent[], ru
     const D = mk('decide', env.t('l2.decide'), 'decide', 0, null)
     const acts = e.actions.map((a, ai) => mk('act', `${ai + 1} · ${nodeTitle(a)}`, 'actions', ai, a))
     const X = e.expect ? mk('expect', env.t('l2.expect'), 'expect', 0, e.expect) : null
+    // typed slots, as the demo's connections: the frame (image), each condition's bool (named by
+    // its `as`), Decide's one bool per condition, then the act passed along the actions to Expect
+    const frameName = env.t('l2.frame')
+    if (F) F.outs = [{ name: frameName, type: 'image' }]
     conds.forEach((n, ci) => {
-      if (F && dets[ci]) g.links2.push({ a: F, b: n })
-      g.links2.push({ a: n, b: D })
+      if (dets[ci]) n.ins = [{ name: frameName, type: 'image' }]
+      n.outs = [{ name: e.conditions[ci].as ?? '', type: 'bool' }]
     })
-    for (const n of acts) g.links2.push({ a: D, b: n })
-    if (X) g.links2.push({ a: acts.at(-1) ?? D, b: X })
+    D.ins = conds.map((_, ci) => ({ name: String(ci + 1), type: 'bool' }))
+    D.outs = [{ name: '', type: 'act' }]
+    for (const n of acts) {
+      n.ins = [{ name: '', type: 'act' }]
+      n.outs = [{ name: '', type: 'act' }]
+    }
+    if (X) X.ins = [{ name: '', type: 'act' }]
+    for (const n of [F, ...conds, D, ...acts, X]) if (n) n.size = n.sizeAt(0)
+    conds.forEach((n, ci) => {
+      if (F && dets[ci]) g.links2.push({ a: F, b: n, bi: 0 })
+      g.links2.push({ a: n, b: D, bi: ci })
+    })
+    for (const n of acts) g.links2.push({ a: D, b: n, bi: 0 })
+    if (X) g.links2.push({ a: acts.at(-1) ?? D, b: X, bi: 0 })
     g.add(gr)
     g.groups2.push(gr)
   })
@@ -308,13 +326,12 @@ export function focusGroup(g: Level2Graph): EventGroup | null {
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
-/** Where a wire starts and ends (graph space) and how strongly it is drawn. A wire leaves a node's
- * title bar on the right and enters the next on the left; the end at a node inside a folding group
+/** Where a wire starts and ends (graph space) and how strongly it is drawn. A wire leaves its
+ * source's output slot and enters its target's input slot; the end at a node inside a folding group
  * slides onto the group's title bar, and a wire whose both ends are inside it fades with it. */
 export function linkEnds(l: Link2): { p: [number, number]; q: [number, number]; alpha: number } {
-  const th = TH()
   const end = (n: PNode, right: boolean): [number, number] => {
-    const pt: [number, number] = [n.pos[0] + (right ? n.size[0] : 0), n.pos[1] - th / 2]
+    const pt = n.slotPos(!right, right ? 0 : l.bi)
     const gr = n.fg
     const f = gr ? foldPhase(gr).fade : 0
     if (!gr || f <= 0) return pt

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
+import type { PNode } from './nodes/level2Nodes'
 import { build, focusGroup, frameFor, level2Key, linkEnds, nodesOf, update, wantFold } from './level2'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
@@ -151,6 +152,56 @@ describe('level 2, fix round 1', () => {
       expect(n.crop).toBeNull()
       expect(n.aim).toBeNull()
       expect(n.frame).toBeNull()
+    }
+  })
+})
+
+describe('level 2, typed slots', () => {
+  it('every node carries named, typed slots: frame image, a condition bool, Decide one bool per condition, actions act', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const gr = g.groups2.find((x) => x.eid === 'pick_row_1')!
+    const sig = (n: PNode) => [n.ins.map((s) => `${s.name}:${s.type}`), n.outs.map((s) => `${s.name}:${s.type}`)]
+    const ms = gr.members as PNode[]
+    const of = (cat: string) => ms.filter((n) => n.cat === cat)
+    expect(sig(of('frame')[0])).toEqual([[], ['l2.frame:image']])
+    // a detector reads the frame; a plain condition reads nothing; each gives a bool named by its `as`
+    for (const n of of('det')) expect(sig(n)[0]).toEqual(['l2.frame:image'])
+    expect(sig(of('cond')[0])[0]).toEqual([])
+    for (const n of [...of('det'), ...of('cond')]) {
+      const as = (n.spec as { as?: string | null }).as ?? ''
+      expect(sig(n)[1]).toEqual([`${as}:bool`])
+    }
+    const conds = ms.filter((n) => n.list === 'conditions').length
+    expect(sig(of('decide')[0])).toEqual([Array.from({ length: conds }, (_, i) => `${i + 1}:bool`), [':act']])
+    expect(sig(of('act')[0])).toEqual([[':act'], [':act']])
+    expect(sig(of('expect')[0])).toEqual([[':act'], []])
+  })
+
+  it("a wire runs from its source's output slot to its target's own input slot", () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const gr = g.groups2.find((x) => x.eid === 'pick_row_1')!
+    const D = (gr.members as PNode[]).find((n) => n.cat === 'decide')!
+    const into = g.links2.filter((l) => l.b === D)
+    expect(into.length).toBeGreaterThan(1)
+    into.forEach((l, i) => {
+      const e = linkEnds(l)
+      expect(e.p).toEqual(l.a.slotPos(false, 0))
+      expect(e.q).toEqual(D.slotPos(true, i))
+      // inside the node, on its slot row (under the title, not on it)
+      expect(e.q[1]).toBeGreaterThan(D.pos[1])
+      expect(e.q[0]).toBeGreaterThan(D.pos[0])
+    })
+  })
+
+  it('a node is tall enough for its slot rows above its preview and its line', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    for (const n of nodesOf(g)) {
+      const rows = Math.max(n.ins.length, n.outs.length)
+      expect(n.slotsH()).toBeGreaterThanOrEqual(rows * 20)
+      expect(n.sizeAt(0)[1]).toBe(n.slotsH() + 28)
     }
   })
 })

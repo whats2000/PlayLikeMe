@@ -4,7 +4,7 @@
 // frame cropped to where its condition looked, with the box.
 import type { Check, UiEvent, UiExpect, UiNode } from '../../api/contract'
 import type { Verdict } from '../../domain/verdict'
-import { env } from '../env'
+import { env, type SlotType } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
 import { drawPlaceholder, fitText, rr, titleFont, type NodeShadow } from './draw'
 import { FoldGroup, groupTitleH } from './FoldGroup'
@@ -14,11 +14,18 @@ export type Cat = 'frame' | 'det' | 'cond' | 'decide' | 'act' | 'expect'
 /** where the node sits in the event: its list in the scenario and its index there */
 export type List = 'frame' | 'conditions' | 'decide' | 'actions' | 'expect'
 export type Region = [number, number, number, number]
+/** a named, typed slot on a node's side: what flows in or out (frame, a condition's bool, the act) */
+export interface Slot {
+  name: string
+  type: SlotType
+}
 
 /** the one-line row at the bottom of every node, and the preview above it */
 export const LINE_H = 28
 export const PREVIEW_H = 112
 export const NODE_W = 200
+/** a slot's dot sits this far in from the node's side (litegraph's half slot height) */
+const SLOT_X = 10
 
 /** An event's group: its priority, whether it can act in any state, and its verdict at the step. */
 export class EventGroup extends FoldGroup {
@@ -79,6 +86,8 @@ export class PNode extends LGraphNode {
   viewport: [number, number] = [640, 360]
   w0 = NODE_W
   drawnFs = 0
+  ins: Slot[] = []
+  outs: Slot[] = []
 
   constructor(title = '') {
     super(title, 'plm/pipe')
@@ -101,8 +110,16 @@ export class PNode extends LGraphNode {
   target(): number {
     return this.hasPreview() && (this.evaluated || this.manual) ? 1 : 0
   }
+  /** the slot rows under the title (litegraph's slot height), above the preview */
+  slotsH(): number {
+    return Math.max(this.ins.length, this.outs.length) * LiteGraph.NODE_SLOT_HEIGHT + 2
+  }
+  /** where slot `i` sits, graph space: inputs on the left, outputs on the right, one row each */
+  slotPos(input: boolean, i: number): [number, number] {
+    return [this.pos[0] + (input ? SLOT_X : this.size[0] - SLOT_X), this.pos[1] + (i + 0.7) * LiteGraph.NODE_SLOT_HEIGHT]
+  }
   sizeAt(m: number): [number, number] {
-    return [this.w0, LINE_H + (this.hasPreview() ? PREVIEW_H * m : 0)]
+    return [this.w0, this.slotsH() + LINE_H + (this.hasPreview() ? PREVIEW_H * m : 0)]
   }
   override computeSize(out?: [number, number]): [number, number] {
     const s = this.sizeAt(this.m)
@@ -122,7 +139,15 @@ export class PNode extends LGraphNode {
   shadow(): NodeShadow | null {
     return this.lit ? null : { y: 1, blur: 3, a: 0.12, line: 0 }
   }
-  override onDrawTitleBox(): void {}
+  /** the quiet status dot before the title (litegraph's title box, in the faint colour) */
+  override onDrawTitleBox(ctx: CanvasRenderingContext2D, th: number): void {
+    ctx.save()
+    ctx.fillStyle = env.pal.faint
+    ctx.beginPath()
+    ctx.arc(th / 2, -th / 2, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
     ctx.save()
     const fs = titleFont()
@@ -130,7 +155,31 @@ export class PNode extends LGraphNode {
     ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textBaseline = 'middle'
-    ctx.fillText(fitText(ctx, this.title, size[0] - 20), 10, -th / 2 + 0.5)
+    ctx.fillText(fitText(ctx, this.title, size[0] - th - 10), th, -th / 2 + 0.5)
+    ctx.restore()
+  }
+  /** each slot: a dot in its type's colour and its name beside it, inside the node */
+  private paintSlots(ctx: CanvasRenderingContext2D): void {
+    const P = env.pal
+    const sh = LiteGraph.NODE_SLOT_HEIGHT
+    ctx.save()
+    ctx.font = `${LiteGraph.NODE_SUBTEXT_SIZE}px ${FONT}`
+    ctx.textBaseline = 'middle'
+    const side = (list: Slot[], input: boolean) =>
+      list.forEach((sl, i) => {
+        const x = input ? SLOT_X : this.size[0] - SLOT_X
+        const y = (i + 0.7) * sh
+        ctx.fillStyle = P.types[sl.type]
+        ctx.beginPath()
+        ctx.arc(x, y, 4, 0, Math.PI * 2)
+        ctx.fill()
+        if (!sl.name) return
+        ctx.fillStyle = P.sub
+        ctx.textAlign = input ? 'left' : 'right'
+        ctx.fillText(fitText(ctx, sl.name, this.size[0] / 2 - 24), input ? x + 10 : x - 10, y + 0.5)
+      })
+    side(this.ins, true)
+    side(this.outs, false)
     ctx.restore()
   }
 
@@ -138,10 +187,12 @@ export class PNode extends LGraphNode {
     const [W, H] = this.size
     const P = env.pal
     ctx.save()
+    this.paintSlots(ctx)
+    const y0 = this.slotsH()
     if (this.m > 0.05 && this.hasPreview()) {
       ctx.save()
       ctx.globalAlpha *= Math.min(1, this.m * 1.4 - 0.3)
-      this.drawPreview(ctx, 8, 6, W - 16, Math.max(10, H - LINE_H - 6))
+      this.drawPreview(ctx, 8, y0, W - 16, Math.max(10, H - LINE_H - y0))
       ctx.restore()
     }
     // the one line: a dot in the check's colour, then the score or the verdict

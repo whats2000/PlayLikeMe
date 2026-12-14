@@ -534,3 +534,45 @@ test('long names in the breadcrumb end in an ellipsis and the pill stays inside 
   expect(pill!.x).toBeGreaterThanOrEqual(pane!.x)
   expect(pill!.x + pill!.width).toBeLessThanOrEqual(pane!.x + pane!.width)
 })
+
+// B1: level-2 slots carry their type's colour (frame image blue, bool green, act purple), as the
+// demo's typed connections do; every title starts with the quiet status dot.
+const SLOT = {
+  light: { image: [0x5b, 0x8b, 0xd0], bool: [0x3a, 0x9a, 0x6a], act: [0x8a, 0x5a, 0xb0], dot: [0xa3, 0xa3, 0xaa] },
+  dark: { image: [0x6a, 0x9b, 0xd8], bool: [0x5a, 0xb8, 0x8a], act: [0xb0, 0x7a, 0xd0], dot: [0x6e, 0x76, 0x81] },
+}
+const px2 = (p: Page, pts: [number, number][]) =>
+  p.evaluate((pts) => {
+    const c = document.querySelector<HTMLCanvasElement>('canvas.gc-cv')!
+    const b = c.getBoundingClientRect()
+    const k = c.width / b.width
+    const ctx = c.getContext('2d')!
+    return pts.map(([x, y]) => Array.from(ctx.getImageData(Math.round((x - b.left) * k), Math.round((y - b.top) * k), 1, 1).data.slice(0, 3)))
+  }, pts)
+const near = (a: number[], b: number[], tol = 28) => a.every((v, i) => Math.abs(v - b[i]) <= tol)
+
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: level-2 slots are coloured by type and every title has its status dot`, async ({ page }) => {
+    await open(page, 1400, theme)
+    await enterMenu(page)
+    const s = (await cv(page).view()).s
+    const th = (await page.evaluate(() => (window as unknown as W).__plm.canvas.groupTitle('l2:menu:start')))!.height
+    const C = SLOT[theme]
+    const row = (r: { y: number }, i: number) => r.y + th + (i + 0.7) * 20 * s
+    const frame = (await cv(page).nodeRect('n:start:frame:0'))!
+    const det = (await cv(page).nodeRect('n:start:conditions:0'))!
+    const dec = (await cv(page).nodeRect('n:start:decide:0'))!
+    const [fo, di, dout, cin, dot] = await px2(page, [
+      [frame.x + frame.width - 10 * s, row(frame, 0)],
+      [dec.x + 10 * s, row(dec, 0)],
+      [dec.x + dec.width - 10 * s, row(dec, 0)],
+      [det.x + 10 * s, row(det, 0)],
+      [dec.x + th / 2, dec.y + th / 2],
+    ])
+    expect(near(fo, C.image), `frame out ${fo}`).toBe(true)
+    expect(near(cin, C.image), `detector in ${cin}`).toBe(true)
+    expect(near(di, C.bool), `decide in ${di}`).toBe(true)
+    expect(near(dout, C.act), `decide out ${dout}`).toBe(true)
+    expect(near(dot, C.dot), `title dot ${dot}`).toBe(true)
+    await page.screenshot({ path: `test-results/parityB/b1-ship-${theme}-1400.png` })
+  })
