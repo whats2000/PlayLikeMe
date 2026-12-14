@@ -61,11 +61,10 @@ for (const theme of ['light', 'dark'] as const) {
           const out: { t: number; op: number; dy: number }[] = []
           const t0 = performance.now()
           const tick = () => {
-            const tx = document.querySelector('.p-tooltip .p-tooltip-text')
+            const tx = document.querySelector('#plm-vtip:not([hidden])')
             if (tx) {
-              const root = getComputedStyle(tx.parentElement!)
               const m = new DOMMatrixReadOnly(getComputedStyle(tx).transform)
-              out.push({ t: performance.now() - t0, op: +root.opacity * +getComputedStyle(tx).opacity, dy: m.f })
+              out.push({ t: performance.now() - t0, op: +getComputedStyle(tx).opacity, dy: m.f })
             }
             if (performance.now() - t0 < 1500 && !(out.length && out.at(-1)!.op === 1 && out.length > 3)) requestAnimationFrame(tick)
             else done(out)
@@ -75,13 +74,18 @@ for (const theme of ['light', 'dark'] as const) {
     )
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 })
     const frames = await rec
-    const tip = page.locator('.p-tooltip .p-tooltip-text')
+    const tip = page.locator('#plm-vtip')
     await expect(tip).toBeVisible()
+    await expect(tip).toHaveAttribute('role', 'tooltip')
     expectDemoLook(await look(tip))
     // the key is a chip
     await expect(tip.locator('kbd')).toHaveText('Esc')
-    // no arrow
-    expect(await page.locator('.p-tooltip .p-tooltip-arrow').evaluate((e) => getComputedStyle(e).display)).toBe('none')
+    // the button is described by it while it shows
+    await expect(btn).toHaveAttribute('aria-describedby', 'plm-vtip')
+    // it sits 6 px below the button, over everything (the inspector header included)
+    const tb = (await tip.boundingBox())!
+    expect(tb.y - (box.y + box.height)).toBeCloseTo(6, 0)
+    expect(await hits(page)).toBe(true)
     // the fade: from the first visible frame to full in about 120 ms, sliding 3 px into place
     const shown = frames.filter((f) => f.op > 0)
     expect(shown.length).toBeGreaterThan(1)
@@ -93,29 +97,50 @@ for (const theme of ['light', 'dark'] as const) {
     expect(shown[0].dy).toBeGreaterThanOrEqual(-3)
     expect(full.dy).toBe(0)
     // leaving fades it out over about 120 ms, back toward the anchor
-    const out = fade(page, '.p-tooltip .p-tooltip-text')
+    const out = fade(page, '#plm-vtip')
     await page.mouse.move(box.x - 60, box.y + 200, { steps: 2 })
     const gone = await out
     expectFadeOut(gone)
     expect(gone.filter((f) => f.op > 0 && f.op < 1).every((f) => f.dy <= 0)).toBe(true)
     expect(Math.min(...gone.map((f) => f.dy))).toBeLessThan(-0.5)
+    // ... staying over everything while it fades
+    expect(gone.filter((f) => f.op > 0 && f.op < 1).every((f) => f.hit)).toBe(true)
+    // and the button is no longer described by it
+    await expect(btn).not.toHaveAttribute('aria-describedby', /plm-vtip/)
+    await expect(page.locator('#plm-vtip', { hasText: 'Esc' })).toHaveCount(0)
   })
 }
+
+/** whether the tip is the topmost thing at its own centre (it takes no pointer; this asks as if it did) */
+const hits = (page: Page) =>
+  page.evaluate(() => {
+    const e = document.getElementById('plm-vtip')!
+    const r = e.getBoundingClientRect()
+    e.style.pointerEvents = 'auto'
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+    e.style.pointerEvents = ''
+    return !!top && e.contains(top)
+  })
 
 /** every frame of the element at `sel`, for 600 ms or until it is gone: opacity (its own times
     its parent's) and vertical offset */
 function fade(page: Page, sel: string) {
   return page.evaluate(
     (s) =>
-      new Promise<{ t: number; op: number; dy: number }[]>((done) => {
-        const out: { t: number; op: number; dy: number }[] = []
+      new Promise<{ t: number; op: number; dy: number; hit: boolean }[]>((done) => {
+        const out: { t: number; op: number; dy: number; hit: boolean }[] = []
         const t0 = performance.now()
         const tick = () => {
-          const e = document.querySelector(s)
+          const found = document.querySelector<HTMLElement>(s)
+          const e = found && getComputedStyle(found).display !== 'none' ? found : null
           if (e) {
             const m = new DOMMatrixReadOnly(getComputedStyle(e).transform)
-            out.push({ t: performance.now() - t0, op: +getComputedStyle(e).opacity * +getComputedStyle(e.parentElement!).opacity, dy: m.f })
-          } else out.push({ t: performance.now() - t0, op: 0, dy: 0 })
+            const r = e.getBoundingClientRect()
+            e.style.pointerEvents = 'auto'
+            const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+            e.style.pointerEvents = ''
+            out.push({ t: performance.now() - t0, op: +getComputedStyle(e).opacity * +getComputedStyle(e.parentElement!).opacity, dy: m.f, hit: !!top && e.contains(top) })
+          } else out.push({ t: performance.now() - t0, op: 0, dy: 0, hit: false })
           if (performance.now() - t0 < 600 && !(out.length > 1 && out.at(-1)!.op === 0 && !e)) requestAnimationFrame(tick)
           else done(out)
         }
@@ -142,13 +167,19 @@ test('Tab onto a button shows its tip at once', async ({ page }) => {
   await page.keyboard.press('Tab')
   await expect(page.locator('.cc-pct')).toBeFocused()
   const t0 = Date.now()
-  const tip = page.locator('.p-tooltip[role="tooltip"]')
+  const pctTip = (await page.locator('.cc-pct').getAttribute('aria-label'))!
+  const tip = page.locator('#plm-vtip')
   await expect(tip).toBeVisible({ timeout: 1000 })
+  await expect(tip).toHaveText(pctTip)
   // shown on focus, not after the hover wait
   expect(Date.now() - t0).toBeLessThan(300)
-  // leaving the button by keyboard hides it
+  await expect(page.locator('.cc-pct')).toHaveAttribute('aria-describedby', 'plm-vtip')
+  // Tab on: the next button's tip, and the zoom button's is gone
   await page.keyboard.press('Tab')
-  await expect(tip).toHaveCount(1) // only the next button's tip
+  const inTip = (await page.locator('.cc .cc-b').nth(1).getAttribute('aria-label'))!
+  await expect(tip).toHaveText(inTip)
+  await expect(page.locator('#plm-vtip', { hasText: pctTip })).toHaveCount(0)
+  await expect(page.locator('.cc-pct')).not.toHaveAttribute('aria-describedby', /plm-vtip/)
 })
 
 test('after a click no hover tip shows under the still pointer until the pointer moves', async ({ page }) => {
@@ -162,8 +193,8 @@ test('after a click no hover tip shows under the still pointer until the pointer
   // the layout moves the zoom-in button under the pointer, which has not moved
   await page.locator('.cc').evaluate((e, dx) => ((e as HTMLElement).style.transform = `translateX(${dx}px)`), p[0] - (zin.x + zin.width / 2))
   await page.waitForTimeout(800)
-  const tip = page.locator('.p-tooltip[role="tooltip"]')
-  await expect(tip).toHaveCount(0)
+  const tip = page.locator('#plm-vtip')
+  await expect(tip).toBeHidden()
   // the pointer moves: the button under it gets its tip
   await page.mouse.move(p[0] + 4, p[1])
   await expect(tip).toBeVisible({ timeout: 1500 })
@@ -213,4 +244,25 @@ test('the canvas, timeline, status and health tips fade out over about 120 ms', 
   await check('.hs-tip', () => page.mouse.move(hs.x + hs.width / 2, hs.y + hs.height / 2))
   const st = (await page.locator('.st').first().boundingBox())!
   await check('.st-tip', () => page.mouse.move(st.x + 10, st.y + st.height / 2))
+})
+
+test('a tip whose button goes away goes with it', async ({ page }) => {
+  await open(page, 'light')
+  // into the menu state: its breadcrumb has a back button with a tip
+  const [x, y] = (await page.evaluate(() => (window as unknown as { __plm: { canvas: { enterPoint(s: string): [number, number] | null } } }).__plm.canvas.enterPoint('menu')))!
+  await page.mouse.click(x, y)
+  await page.waitForFunction(() => (window as unknown as { __plm: { canvas: { level(): string } } }).__plm.canvas.level() === 'state:menu')
+  await page.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
+  const up = page.locator('.bc-up')
+  const label = (await up.textContent())!.trim()
+  await page.keyboard.press('Shift+Tab') // a key press first, so focus by script counts as keyboard focus
+  await up.focus()
+  const tip = page.locator('#plm-vtip')
+  await expect(tip).toHaveClass(/\bon\b/)
+  // Enter goes back up: the button is gone, and so is its tip
+  await page.keyboard.press('Enter')
+  await expect(up).toHaveCount(0)
+  await expect(tip).toBeHidden()
+  await expect(page.locator('[aria-describedby~="plm-vtip"]')).toHaveCount(0)
+  expect(label.length).toBeGreaterThan(0)
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TIP_DELAY, tipHtml, tipValue } from './tooltip'
+import { TIP_DELAY, placeTip, tipHtml, tipSpec } from './tooltip'
 
 describe('tooltip', () => {
   it('draws a trailing key as a chip', () => {
@@ -15,11 +15,33 @@ describe('tooltip', () => {
   it('escapes the text', () => {
     expect(tipHtml('<b>a</b> & "b" · Esc')).toBe('&lt;b&gt;a&lt;/b&gt; &amp; &quot;b&quot; <kbd>Esc</kbd>')
   })
-  it('gives PrimeVue escaped HTML and the default delay, keeping a delay the call site set', () => {
-    expect(tipValue('a < b')).toEqual({ value: 'a &lt; b', escape: false, showDelay: TIP_DELAY })
-    expect(tipValue({ value: 'x', showDelay: 600 })).toEqual({ value: 'x', escape: false, showDelay: 600 })
-    expect(tipValue(null)).toBeNull()
-    expect(tipValue(undefined)).toBeUndefined()
-    expect(tipValue({ value: null, showDelay: 5 })).toEqual({ value: null, showDelay: 5 })
+  it('reads a binding: text, the default or the call site wait, the side the modifier names', () => {
+    expect(tipSpec('a', { bottom: true })).toEqual({ text: 'a', delay: TIP_DELAY, side: 'bottom' })
+    expect(tipSpec({ value: 'x', showDelay: 600 }, { left: true })).toEqual({ text: 'x', delay: 600, side: 'left' })
+    expect(tipSpec('y')).toEqual({ text: 'y', delay: TIP_DELAY, side: 'right' })
+    expect(tipSpec(null, { top: true })).toBeNull()
+    expect(tipSpec(undefined)).toBeNull()
+    expect(tipSpec({ value: null, showDelay: 5 })).toBeNull()
+  })
+  it('places a tip 6 px from its anchor, centred, on the side asked for', () => {
+    const r = { left: 100, top: 100, right: 140, bottom: 120 }
+    expect(placeTip(r, 60, 20, 'bottom', 800, 600)).toEqual({ x: 90, y: 126, side: 'bottom' })
+    expect(placeTip(r, 60, 20, 'top', 800, 600)).toEqual({ x: 90, y: 74, side: 'top' })
+    expect(placeTip(r, 60, 20, 'right', 800, 600)).toEqual({ x: 146, y: 100, side: 'right' })
+    expect(placeTip(r, 60, 20, 'left', 800, 600)).toEqual({ x: 34, y: 100, side: 'left' })
+  })
+  it('flips a tip that does not fit and keeps it inside the window', () => {
+    // at the bottom edge: above
+    expect(placeTip({ left: 100, top: 570, right: 140, bottom: 590 }, 60, 20, 'bottom', 800, 600).side).toBe('top')
+    // at the top edge: below
+    expect(placeTip({ left: 100, top: 4, right: 140, bottom: 24 }, 60, 20, 'top', 800, 600).side).toBe('bottom')
+    // at the right edge: left; at the left edge: right
+    expect(placeTip({ left: 760, top: 100, right: 790, bottom: 120 }, 60, 20, 'right', 800, 600).side).toBe('left')
+    expect(placeTip({ left: 4, top: 100, right: 30, bottom: 120 }, 60, 20, 'left', 800, 600).side).toBe('right')
+    // too wide for either side: below
+    expect(placeTip({ left: 10, top: 100, right: 790, bottom: 120 }, 60, 20, 'right', 800, 600).side).toBe('bottom')
+    // centred past the edge: clamped 6 px inside
+    expect(placeTip({ left: 0, top: 100, right: 20, bottom: 120 }, 100, 20, 'bottom', 800, 600).x).toBe(6)
+    expect(placeTip({ left: 780, top: 100, right: 800, bottom: 120 }, 100, 20, 'bottom', 800, 600).x).toBe(694)
   })
 })

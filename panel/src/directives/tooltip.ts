@@ -1,11 +1,22 @@
-// The panel's v-tooltip: PrimeVue's directive with the panel's defaults. A trailing " · <key>"
-// is drawn as a key chip, the text is escaped here (so PrimeVue may set it as HTML), and a hover
-// waits 380 ms before the tip shows unless the call site says otherwise. The look is in tip.css.
-import Tooltip from 'primevue/tooltip'
+// The panel's v-tooltip: one tip element for the whole page, the demo's behaviour.
+//
+//   v-tooltip.bottom="'Close · Esc'"            text; a trailing " · <key>" is drawn as a key chip
+//   v-tooltip.left="{ value: x, showDelay: 300 }" a call site may set its own hover wait
+//   v-tooltip="null"                             no tip
+//
+// A hovered anchor shows its tip after 380 ms (or the call site's wait); a key moving focus onto
+// it shows the tip at once. After any click no hover tip shows until the pointer itself moves
+// 3 px: the click may move the layout under a still pointer. The tip goes on the side the
+// modifier names (right when none), flips to the other side when it does not fit, and is kept
+// inside the window. While it shows, the anchor is described by it (aria-describedby).
+// The look and the 120 ms fade are in tip.css.
 import type { Directive, DirectiveBinding } from 'vue'
 
 /** the wait before a hovered tip shows */
 export const TIP_DELAY = 380
+/** the gap between an anchor and its tip, and the least distance from the window's edge */
+const GAP = 6
+const EDGE = 6
 
 const KEYS = /^(Esc|Enter|Backspace|Delete|Tab|Space|Home|End|\.|F\d{1,2}|(?:Ctrl|Shift|Alt)\+\S+|[←→↑↓])$/
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -18,130 +29,223 @@ export function tipHtml(text: string): string {
   return esc(text)
 }
 
-type Opts = { value?: string | null; escape?: boolean; showDelay?: number; [k: string]: unknown }
+export type Side = 'top' | 'bottom' | 'left' | 'right'
+type Opts = { value?: string | null; showDelay?: number }
 type Val = string | null | undefined | Opts
-
-/** the binding value PrimeVue gets: HTML we escaped ourselves, and the default delay */
-export function tipValue(v: Val): Opts | null | undefined {
-  if (v == null) return v
-  const o: Opts = typeof v === 'string' ? { value: v } : { ...v }
-  if (o.value == null || o.escape === false) return { showDelay: TIP_DELAY, ...o }
-  return { showDelay: TIP_DELAY, ...o, value: tipHtml(String(o.value)), escape: false }
+export interface Spec {
+  text: string
+  delay: number
+  side: Side
 }
 
-type Hook = (el: HTMLElement, b: DirectiveBinding, ...rest: unknown[]) => void
-const base = Tooltip as unknown as Record<string, Hook | undefined>
-const wrap = (b: DirectiveBinding<Val>): DirectiveBinding => ({ ...b, value: tipValue(b.value), oldValue: tipValue(b.oldValue) })
-const hook = (name: string): Hook => (el, b, ...rest) => base[name]?.call(base, el, wrap(b as DirectiveBinding<Val>), ...rest)
+/** what a binding asks for: its text, its hover wait and its side; null when there is no tip */
+export function tipSpec(v: Val, mods: Partial<Record<string, boolean>> = {}): Spec | null {
+  const o: Opts = v == null || typeof v === 'string' ? { value: v } : v
+  if (o.value == null || o.value === '') return null
+  const side: Side = mods.top ? 'top' : mods.bottom ? 'bottom' : mods.left ? 'left' : 'right'
+  return { text: String(o.value), delay: o.showDelay ?? TIP_DELAY, side }
+}
 
-// --- keyboard focus and clicks, as in the demo -------------------------------------------------
-// PrimeVue shows a tip on hover only (or on focus only, with `.focus`). The panel's tips also show
-// at once when a key moves focus onto their anchor, and after any click no hover tip shows until
-// the pointer itself moves: the click may move the layout under a still pointer.
+interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+/** where a tip of size w x h goes beside the anchor `r` in a window vw x vh: on `side`, or the
+    opposite side when it does not fit there, or below/above when neither side fits; then kept
+    inside the window */
+export function placeTip(r: Box, w: number, h: number, side: Side, vw: number, vh: number): { x: number; y: number; side: Side } {
+  const fitsBelow = r.bottom + GAP + h <= vh - EDGE
+  const fitsAbove = r.top - GAP - h >= EDGE
+  const fitsRight = r.right + GAP + w <= vw - EDGE
+  const fitsLeft = r.left - GAP - w >= EDGE
+  let s = side
+  if (s === 'bottom' && !fitsBelow && fitsAbove) s = 'top'
+  else if (s === 'top' && !fitsAbove) s = 'bottom'
+  else if (s === 'right' && !fitsRight) s = fitsLeft ? 'left' : fitsBelow || !fitsAbove ? 'bottom' : 'top'
+  else if (s === 'left' && !fitsLeft) s = fitsRight ? 'right' : fitsBelow || !fitsAbove ? 'bottom' : 'top'
+  const cx = (r.left + r.right) / 2 - w / 2
+  const cy = (r.top + r.bottom) / 2 - h / 2
+  let x = s === 'right' ? r.right + GAP : s === 'left' ? r.left - GAP - w : cx
+  let y = s === 'bottom' ? r.bottom + GAP : s === 'top' ? r.top - GAP - h : cy
+  x = Math.max(EDGE, Math.min(vw - w - EDGE, x))
+  y = Math.max(EDGE, Math.min(vh - h - EDGE, y))
+  return { x, y, side: s }
+}
 
-type Tipped = HTMLElement & { $_ptooltipShowDelay?: number; $_plmTip?: { on: (e: Event) => void; off: () => void } }
+/** where the tip starts its slide: 3 px toward its anchor, so it grows out of it */
+const FROM: Record<Side, string> = {
+  bottom: 'translateY(-3px)',
+  top: 'translateY(3px)',
+  right: 'translateX(-3px)',
+  left: 'translateX(3px)',
+}
 
-/** where the last press was, while the pointer has not moved 3 px from it */
-let hush: [number, number] | null = null
-/** the anchor whose hover was held back meanwhile: it gets its tip once the pointer moves */
-let held: Tipped | null = null
+// ---------------------------------------------------------------- the one tip on the page
+
+type Anchor = HTMLElement & { _plmTip?: Spec | null }
+const ID = 'plm-vtip'
+let tipEl: HTMLElement | null = null
+let anchor: Anchor | null = null // the anchor whose tip shows
+let timer = 0
+let frame = 0
+let over: Anchor | null = null // the anchor under the pointer
+let quiet: Anchor | null = null // the anchor just clicked: no tip until the pointer leaves it
+let hush: [number, number] | null = null // where the last press was, until the pointer moves 3 px
+
+function el(): HTMLElement {
+  if (tipEl?.isConnected) return tipEl
+  tipEl = document.createElement('div')
+  tipEl.id = ID
+  tipEl.className = 'plm-tip plm-vtip'
+  tipEl.setAttribute('role', 'tooltip')
+  tipEl.hidden = true
+  tipEl.addEventListener('transitionend', clearIfHidden)
+  document.body.append(tipEl)
+  return tipEl
+}
+function clearIfHidden() {
+  if (!tipEl || anchor || tipEl.classList.contains('on')) return
+  tipEl.hidden = true
+  tipEl.innerHTML = ''
+}
+
+const describe = (a: Anchor, on: boolean) => {
+  const ids = (a.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((x) => x && x !== ID)
+  if (on) ids.push(ID)
+  if (ids.length) a.setAttribute('aria-describedby', ids.join(' '))
+  else a.removeAttribute('aria-describedby')
+}
+
+function show(a: Anchor) {
+  clearTimeout(timer)
+  const spec = a._plmTip
+  if (!spec || !a.isConnected) return hide()
+  if (anchor && anchor !== a) describe(anchor, false)
+  anchor = a
+  describe(a, true)
+  const t = el()
+  t.innerHTML = tipHtml(spec.text)
+  t.classList.remove('on')
+  t.hidden = false
+  t.style.left = '0px'
+  t.style.top = '0px'
+  const r = a.getBoundingClientRect()
+  const p = placeTip(r, t.offsetWidth, t.offsetHeight, spec.side, innerWidth, innerHeight)
+  t.style.left = `${p.x}px`
+  t.style.top = `${p.y}px`
+  t.style.setProperty('--tip-from', FROM[p.side])
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    // the frame before drew it at its start (faded, 3 px toward the anchor); now it moves in
+    frame = requestAnimationFrame(() => anchor === a && t.classList.add('on'))
+  })
+}
+
+function hide() {
+  clearTimeout(timer)
+  cancelAnimationFrame(frame)
+  if (anchor) describe(anchor, false)
+  anchor = null
+  if (!tipEl) return
+  const was = tipEl.classList.contains('on')
+  tipEl.classList.remove('on')
+  // the fade out runs on a transition; with none (not faded in yet, or reduced motion), clear at
+  // once; the timer covers a transition that never ends (a tab in the background)
+  const ms = parseFloat(getComputedStyle(tipEl).transitionDuration) * 1000
+  if (!was || !(ms > 0)) clearIfHidden()
+  else window.setTimeout(clearIfHidden, ms + 50)
+}
+
+function wait(a: Anchor) {
+  clearTimeout(timer)
+  const spec = a._plmTip
+  if (!spec) return
+  timer = window.setTimeout(() => a !== quiet && !hush && over === a && show(a), spec.delay)
+}
+
+const anchorOf = (t: EventTarget | null) => ((t as Element | null)?.closest?.('[data-plm-tip]') as Anchor | null) ?? null
+
 let installed = false
 function install() {
-  if (installed || typeof document === 'undefined') return
+  if (installed) return
   installed = true
-  document.addEventListener('pointerdown', (e) => (hush = [e.clientX, e.clientY]), true)
+  document.addEventListener('pointerover', (e) => {
+    const a = anchorOf(e.target)
+    if (a === over) return
+    over = a
+    if (a === anchor) return
+    hide()
+    if (a && a !== quiet && !hush) wait(a)
+  })
+  document.addEventListener('pointerout', (e) => {
+    if (e.relatedTarget) return
+    over = null // the pointer left the window
+    hide()
+  })
   document.addEventListener(
     'pointermove',
     (e) => {
+      if (quiet && anchorOf(e.target) !== quiet) quiet = null
       if (!hush || Math.hypot(e.clientX - hush[0], e.clientY - hush[1]) < 3) return
       hush = null
-      const a = held
-      held = null
-      if (a?.isConnected && a.matches(':hover')) a.dispatchEvent(new MouseEvent('mouseenter'))
+      // the pointer moved: the anchor it is on gets its tip as if just entered
+      if (over && over !== quiet && over !== anchor) wait(over)
     },
     true,
   )
-  watchRemovals()
-}
-
-/** PrimeVue's own handlers, driven as if the pointer came and went */
-const enter = (el: Tipped, delay: number) => {
-  const d = el.$_ptooltipShowDelay
-  el.$_ptooltipShowDelay = delay
-  el.dispatchEvent(new MouseEvent('mouseenter'))
-  el.$_ptooltipShowDelay = d
-}
-const leave = (el: Tipped) => el.dispatchEvent(new MouseEvent('mouseleave'))
-
-function listen(el: Tipped) {
-  install()
-  // registered before PrimeVue's own mouseenter, so a hushed hover never reaches it
-  const on = (e: Event) => {
-    if (!e.isTrusted || !hush) return
-    e.stopImmediatePropagation()
-    held = el
-  }
-  const out = () => {
-    if (held === el) held = null
-  }
-  const focus = (e: Event) => (e.target as Element).matches?.(':focus-visible') && enter(el, 0)
-  const blur = () => leave(el)
-  el.addEventListener('mouseenter', on)
-  el.addEventListener('mouseleave', out)
-  el.addEventListener('focusin', focus)
-  el.addEventListener('focusout', blur)
-  el.$_plmTip = {
-    on,
-    off: () => {
-      el.removeEventListener('mouseenter', on)
-      el.removeEventListener('mouseleave', out)
-      el.removeEventListener('focusin', focus)
-      el.removeEventListener('focusout', blur)
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      hide()
+      hush = [e.clientX, e.clientY]
+      quiet = anchorOf(e.target)
     },
-  }
+    true,
+  )
+  document.addEventListener('focusin', (e) => {
+    const a = anchorOf(e.target)
+    if (a && (e.target as Element).matches(':focus-visible')) show(a)
+    else if (anchor) hide()
+  })
+  document.addEventListener('focusout', () => anchor && hide())
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && anchor && hide())
+  document.addEventListener('scroll', () => anchor && hide(), true)
+  window.addEventListener('blur', () => anchor && hide())
 }
 
-// --- the fade out ------------------------------------------------------------------------------
-// PrimeVue takes its tip out of the page at once. A copy of it stays for the 120 ms fade (tip.css,
-// .plm-tip-out), then goes; the copy has no id or role, so it is neither found nor announced.
-let observer: MutationObserver | null = null
-function watchRemovals() {
-  if (observer || typeof MutationObserver === 'undefined') return
-  observer = new MutationObserver((list) => {
-    for (const m of list)
-      for (const n of m.removedNodes) {
-        if (!(n instanceof HTMLElement) || !n.classList.contains('p-tooltip') || n.classList.contains('plm-tip-out')) continue
-        const ghost = n.cloneNode(true) as HTMLElement
-        ghost.removeAttribute('id')
-        ghost.removeAttribute('role')
-        ghost.setAttribute('aria-hidden', 'true')
-        ghost.classList.add('plm-tip-out')
-        document.body.append(ghost)
-        const text = ghost.querySelector('.p-tooltip-text')
-        const ms = text ? parseFloat(getComputedStyle(text).animationDuration) * 1000 : 0
-        if (!text || !(ms > 0)) ghost.remove()
-        else {
-          text.addEventListener('animationend', () => ghost.remove(), { once: true })
-          setTimeout(() => ghost.remove(), ms + 100)
-        }
-      }
-  })
-  observer.observe(document.body, { childList: true })
+function bind(a: Anchor, b: DirectiveBinding<Val>) {
+  const spec = tipSpec(b.value, b.modifiers)
+  a._plmTip = spec
+  if (spec) a.setAttribute('data-plm-tip', '')
+  else a.removeAttribute('data-plm-tip')
+  if (anchor !== a) return
+  // the tip showing changed: new words in place, or gone
+  if (!spec) hide()
+  else if (tipEl) tipEl.innerHTML = tipHtml(spec.text)
+}
+
+function unbind(a: Anchor) {
+  if (anchor === a) hide()
+  if (over === a) {
+    over = null
+    clearTimeout(timer)
+  }
+  if (quiet === a) quiet = null
+  a._plmTip = null
+  a.removeAttribute('data-plm-tip')
 }
 
 export const vTooltip: Directive<HTMLElement, Val> = {
-  ...(Tooltip as object),
-  created: (el, b, ...rest) => {
-    listen(el)
-    hook('created')(el, b as DirectiveBinding, ...rest)
+  mounted(a, b) {
+    install()
+    bind(a, b)
   },
-  beforeMount: hook('beforeMount'),
-  mounted: hook('mounted'),
-  beforeUpdate: hook('beforeUpdate'),
-  updated: hook('updated'),
-  beforeUnmount: hook('beforeUnmount'),
-  unmounted: (el, b, ...rest) => {
-    ;(el as Tipped).$_plmTip?.off()
-    hook('unmounted')(el, b as DirectiveBinding, ...rest)
+  updated(a, b) {
+    bind(a, b)
   },
-} as Directive<HTMLElement, Val>
+  beforeUnmount(a) {
+    unbind(a)
+  },
+}
