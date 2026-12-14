@@ -26,6 +26,13 @@ export function zoomAbout(v: View, k: number, px: number, py: number): View {
   return { s, tx: px - gx * s, ty: py - gy * s }
 }
 
+/** How much a wheel event zooms, as the demo: with its delta (a wheel notch of 100 is x1.16, a
+ * trackpad's small deltas a little), as a power of e so queued steps add up. */
+export function wheelZoomLog(e: { deltaY: number; deltaMode: number }): number {
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY
+  return -dy * 0.0015
+}
+
 /** The view that centres `box` in a `w` x `h` pane with a margin, scale capped at FIT_MAX. */
 export function fitView(box: Box, w: number, h: number, margin = 44): View {
   const s = clampScale(Math.min(FIT_MAX, (w - 2 * margin) / Math.max(1, box[2]), (h - 2 * margin) / Math.max(1, box[3])))

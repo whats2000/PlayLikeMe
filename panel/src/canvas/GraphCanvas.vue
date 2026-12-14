@@ -13,7 +13,7 @@ import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
 import { formatDuration } from '../domain/timelineBands'
-import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, zoomAbout, type Box, type View } from '../domain/viewport'
+import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, wheelZoomLog, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
 import { levelKey, useCanvas, type Level } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
@@ -1203,20 +1203,23 @@ function onDblclick(e: MouseEvent): void {
 }
 
 function onWheelCapture(e: WheelEvent): void {
+  // the panel zooms at the pointer itself (litegraph's own step is a fixed x1.12 per event)
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  const r = cv.value!.getBoundingClientRect()
   // while the level changes the wheel waits for it to end
   if (busy) {
-    e.preventDefault()
-    e.stopImmediatePropagation()
-    const r = cv.value!.getBoundingClientRect()
     wheelQ ??= { n: 0, x: 0, y: 0 }
-    wheelQ.n += e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0
+    wheelQ.n += wheelZoomLog(e)
     wheelQ.x = e.clientX - r.left
     wheelQ.y = e.clientY - r.top
     return
   }
-  // litegraph zooms at the pointer on this wheel; the view is the author's from now on
+  // the view is the author's from now on
   stopTween()
   hideTip()
+  const v = getView()
+  setView(zoomAbout(v, v.s * Math.exp(wheelZoomLog(e)), e.clientX - r.left, e.clientY - r.top))
 }
 
 /** a click made while the level changed: done at the end, on what is then under it */
@@ -1879,6 +1882,8 @@ function testHook() {
       const n = find(key) as StateNode | LaneNode | null
       return n ? n.drawnFs * getView().s : 0
     },
+    /** the dwell drawn in a state's title ('' when there was no room for it) */
+    dwellDrawn: (key: string) => (find(key) as StateNode | null)?.drawnDwell ?? null,
     arrowPx: (key: string) => {
       const gr = curGroups().find((x) => x.key === key)
       return gr ? gr.arrowW() * getView().s : 0
@@ -1970,6 +1975,8 @@ function testHook() {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* the corner tools follow the canvas' own width (CanvasControls) */
+  container-type: inline-size;
 }
 .gc-cv {
   position: absolute;

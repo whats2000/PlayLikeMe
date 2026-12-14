@@ -115,6 +115,7 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "zoomPct": "Current zoom · click for 100 %",
+    "zoomTo100": "100%",
     "fit": "Fit all · . (a selection: just it; or double-click empty space)",
     "more": "More",
     "resetLayout": "Reset layout",

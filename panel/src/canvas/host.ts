@@ -21,6 +21,7 @@ export interface CanvasHost {
   /** a level change is playing: input waits for it */
   busy: boolean
   pending: (() => void)[]
+  /** the wheel turned while busy: n is the zoom it asked for, as a power of e (wheelZoomLog) */
   wheelQ: { n: number; x: number; y: number } | null
   /** when the canvas last came back up to level 1 */
   leftAt: number

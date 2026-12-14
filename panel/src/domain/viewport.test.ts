@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_SCALE, MIN_SCALE, TITLE_H, fitView, lerpView, snapNear, titleBarH, titlePx, titleScale, toGraph, zoomAbout } from './viewport'
+import { MAX_SCALE, MIN_SCALE, TITLE_H, fitView, lerpView, snapNear, titleBarH, titlePx, titleScale, toGraph, wheelZoomLog, zoomAbout } from './viewport'
 
 describe('viewport', () => {
   it('zoomAbout keeps the graph point under the pivot', () => {
@@ -69,5 +69,14 @@ describe('viewport', () => {
     expect(titleBarH(0.25)).toBe(Math.round(TITLE_H * titleScale(0.25)))
     // the bar on screen holds the title text with room around it
     for (const s of [0.25, 0.4, 0.6, 1]) expect(titleBarH(s) * s).toBeGreaterThanOrEqual(titlePx(s) * 1.5)
+  })
+})
+
+describe('wheel zoom', () => {
+  it("zooms by the wheel's delta as the demo: x1.16 a 100 px notch, the same in lines or pages", () => {
+    expect(Math.exp(wheelZoomLog({ deltaY: -100, deltaMode: 0 }))).toBeCloseTo(1.1618, 4)
+    expect(Math.exp(wheelZoomLog({ deltaY: 100, deltaMode: 0 }))).toBeCloseTo(1 / 1.1618, 4)
+    expect(wheelZoomLog({ deltaY: -3, deltaMode: 1 })).toBeCloseTo(wheelZoomLog({ deltaY: -48, deltaMode: 0 }))
+    expect(wheelZoomLog({ deltaY: -1, deltaMode: 2 })).toBeCloseTo(wheelZoomLog({ deltaY: -100, deltaMode: 0 }))
   })
 })

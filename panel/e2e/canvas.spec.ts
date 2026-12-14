@@ -21,6 +21,7 @@ interface Hook {
   /** the title text as last drawn, in screen px; the group arrow's width in screen px */
   titlePx(key: string): number
   arrowPx(key: string): number
+  dwellDrawn(key: string): string | null
   /** what litegraph itself has selected */
   canvasSelected(): string[]
   wires(): { a: string; b: string; count: number; sa: string; sb: string; ends: [number, number][]; mid: [number, number] }[]
@@ -40,6 +41,7 @@ const cv = (p: Page) => ({
   pos: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.pos(key), k),
   titlePx: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.titlePx(key), k),
   arrowPx: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.arrowPx(key), k),
+  dwellDrawn: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.dwellDrawn(key), k),
   canvasSelected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.canvasSelected()),
   wires: () => p.evaluate(() => (window as unknown as W).__plm.canvas.wires()),
   level: () => p.evaluate(() => (window as unknown as W).__plm.canvas.level()),
@@ -585,4 +587,72 @@ test('a wire end ring is drawn above the node it touches', async ({ page }) => {
   )
   for (let i = 0; i < 3; i++) expect(Math.abs(px.inside[i] - px.outside[i])).toBeLessThan(40)
   for (let i = 0; i < 3; i++) expect(Math.abs(px.beside[i] - px.body[i])).toBeLessThan(12)
+})
+
+// B5: narrow widths and zoom, as the demo. At 400 px the − and + move into ⋯ (which always carries
+// zoom in, zoom out and 100 %); a title grows only into the room its dwell leaves; one wheel notch
+// zooms x1.16 (the demo's exp(0.0015 per deltaY)), a trackpad's small delta a little.
+test('400 px: − and + move into ⋯, which zooms in, out and to 100 %', async ({ page }) => {
+  await open(page, 400)
+  await expect(page.getByRole('button', { name: /^Zoom out/ })).toBeHidden()
+  await expect(page.getByRole('button', { name: /^Zoom in/ })).toBeHidden()
+  await expect(pct(page)).toBeVisible()
+  await expect(page.locator('.cc-fit')).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  const more = page.locator('.cc-more')
+  await more.click()
+  const items = page.locator('.cc-menu [role=menuitem]')
+  await expect(items).toHaveText([/Zoom in/, /Zoom out/, /100\s?%/, /Minimap/, /Reset layout/])
+  await page.screenshot({ path: 'test-results/parityB/b5-ship-light-400-more.png' })
+  const s0 = (await cv(page).view()).s
+  await page.getByRole('menuitem', { name: /Zoom in/ }).click()
+  await settle(page)
+  expect((await cv(page).view()).s / s0).toBeCloseTo(1.25, 2)
+  await more.click()
+  await page.getByRole('menuitem', { name: /Zoom out/ }).click()
+  await settle(page)
+  expect((await cv(page).view()).s / s0).toBeCloseTo(1, 2)
+  await more.click()
+  await page.getByRole('menuitem', { name: /100\s?%/ }).click()
+  await settle(page)
+  await expect(pct(page)).toHaveText('100%')
+})
+
+test('1400 px: − and + stay in the bar, and ⋯ carries the zoom items too', async ({ page }) => {
+  await open(page, 1400)
+  await expect(page.getByRole('button', { name: /^Zoom out/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Zoom in/ })).toBeVisible()
+  await page.locator('.cc-more').click()
+  await expect(page.locator('.cc-menu [role=menuitem]')).toHaveText([/Zoom in/, /Zoom out/, /100\s?%/, /Minimap/, /Reset layout/])
+})
+
+for (const theme of ['light', 'dark'] as const)
+  test(`400 px ${theme}: titles stay readable but never push out the dwell time`, async ({ page }) => {
+    await open(page, 400, theme)
+    expect((await cv(page).view()).s).toBeLessThan(0.5)
+    for (const k of ['s:menu', 's:list', 's:result']) {
+      expect(await cv(page).dwellDrawn(k), k).toMatch(/s$/)
+      expect(await cv(page).titlePx(k), k).toBeGreaterThanOrEqual(9.5)
+    }
+    await page.screenshot({ path: `test-results/parityB/b5-ship-${theme}-400.png` })
+  })
+
+test('one wheel notch zooms x1.16 at the pointer; a trackpad delta zooms a little', async ({ page }) => {
+  await open(page, 1400)
+  await page.locator('.cc-pct').click()
+  await settle(page)
+  const box = (await page.locator('canvas.gc-cv').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  const s0 = (await cv(page).view()).s
+  await page.mouse.wheel(0, -100)
+  await expect.poll(async () => (await cv(page).view()).s).not.toBe(s0)
+  const s1 = (await cv(page).view()).s
+  expect(s1 / s0).toBeCloseTo(Math.exp(0.15), 2)
+  await page.mouse.wheel(0, 100)
+  await expect.poll(async () => (await cv(page).view()).s).not.toBe(s1)
+  expect((await cv(page).view()).s / s0).toBeCloseTo(1, 2)
+  const s2 = (await cv(page).view()).s
+  await page.mouse.wheel(0, -10)
+  await expect.poll(async () => (await cv(page).view()).s).not.toBe(s2)
+  expect((await cv(page).view()).s / s2).toBeCloseTo(Math.exp(0.015), 3)
 })

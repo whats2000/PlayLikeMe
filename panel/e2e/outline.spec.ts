@@ -139,11 +139,12 @@ const L2_BANDS: Bands = { under: [12, 28], side: [3, 16] }
 const DARK_BANDS: Bands = { under: [-3, 8], side: [-3, 8] }
 
 const view = (p: Page) => p.evaluate(() => (window as unknown as W).__plm.canvas.view())
-/** zoom in with the wheel over the node (at fx of its width), which stays put under the pointer */
+/** zoom in with the wheel over the node (at fx of its width), which stays put under the pointer;
+ * each click x1.12 (the wheel zooms by its delta: exp(0.0015 per deltaY)) */
 async function zoomAt(page: Page, key: string, clicks: number, fx = 0.5) {
   const r = (await rect(page, key))!
   await page.mouse.move(r.x + r.width * fx, r.y + r.height / 2)
-  for (let i = 0; i < clicks; i++) await page.mouse.wheel(0, -200)
+  for (let i = 0; i < clicks; i++) await page.mouse.wheel(0, -Math.log(1.12) / 0.0015)
   await settle(page)
 }
 

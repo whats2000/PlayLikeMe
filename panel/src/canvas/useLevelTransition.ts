@@ -277,7 +277,8 @@ export function useLevelTransition(h: CanvasHost) {
     if (h.wheelQ && h.lgc) {
       const w = h.wheelQ
       h.wheelQ = null
-      h.setView(zoomAbout(h.getView(), h.getView().s * Math.pow(1.12, w.n), w.x, w.y))
+      // n is the zoom the queued wheel asked for, as a power of e (see wheelZoomLog)
+      h.setView(zoomAbout(h.getView(), h.getView().s * Math.exp(w.n), w.x, w.y))
     }
     // a reload that came in during the change: level 2 shows the entered state as it is now
     const g2 = h.g2

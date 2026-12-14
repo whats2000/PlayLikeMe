@@ -20,6 +20,8 @@ export const BAND = 24
 export const FOOT = 30
 const INSET = 8
 const BAR_Y = 14
+/** the title's base size (graph units): never drawn smaller, zoomed out it grows from it */
+const TITLE_BASE = 13
 
 /** the picture's rect in the body, from the body's size */
 export const pictureRect = (W: number, H: number): [number, number, number, number] => [INSET, BAND, W - 2 * INSET, Math.max(10, H - BAND - FOOT)]
@@ -67,8 +69,9 @@ export class StateNode extends LGraphNode {
   keep: string[] = []
   keepFired: string | null = null
   anyTime = false
-  /** the title's font size as last drawn (graph units) */
+  /** the title's font size as last drawn (graph units), and the dwell drawn beside it ('' when dropped) */
   drawnFs = 0
+  drawnDwell = ''
   /** the pointer is over the ⤵ (enter) at the right of the title */
   hoverEnter = false
 
@@ -113,9 +116,10 @@ export class StateNode extends LGraphNode {
     // no collapse dot: level 1 folds groups, not nodes
   }
 
-  /** the ⤵ at the right of the title bar, which enters the state: its width (graph units) */
+  /** the ⤵ at the right of the title bar, which enters the state: its width (graph units). It keeps
+   * its size when the bar grows (as the demo's), so the name has room to grow. */
   enterW(): number {
-    return 26 * env.k
+    return 26
   }
   /** whether graph point (x, y) is on the ⤵ */
   enterHit(x: number, y: number): boolean {
@@ -128,23 +132,27 @@ export class StateNode extends LGraphNode {
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
     const w = size[0]
     const y = -th / 2
-    const k = env.k
     ctx.save()
     ctx.textBaseline = 'middle'
-    // everything in the bar grows with it when zoomed out (env.k)
-    const mono = `${11 * k}px ${MONO}`
+    // as the demo: when zoomed out only the name grows (towards titleFont), and only into the room
+    // the dwell, the badge and the ⤵ leave at their own size; the dwell goes only when the name at
+    // its base size does not fit beside it; then the name is cut
+    const mono = `11px ${MONO}`
     ctx.font = mono
     let dw = this.dwell != null ? formatDuration(this.dwell) : ''
     const dwW = dw ? ctx.measureText(dw).width : 0
-    const badgeW = this.badge ? 18 * k : 0
-    const fs = titleFont()
-    this.drawnFs = fs
-    ctx.font = `${fs}px ${FONT}`
-    const nameW = ctx.measureText(this.title).width
+    const badgeW = this.badge ? 18 : 0
     const ew = this.enterW()
-    // the dwell goes first when there is no room; then the name is cut
-    if (10 + nameW + 10 + badgeW + dwW + 6 + ew > w) dw = ''
-    const room = w - 14 - ew - badgeW - (dw ? dwW + 10 : 0)
+    const base = TITLE_BASE
+    ctx.font = `${base}px ${FONT}`
+    const baseW = ctx.measureText(this.title).width
+    const roomFor = (d: string) => w - 14 - ew - badgeW - (d ? dwW + 10 : 0)
+    if (baseW > roomFor(dw)) dw = ''
+    const room = roomFor(dw)
+    const fs = Math.max(Math.min(base, titleFont()), Math.min(titleFont(), (base * room) / Math.max(1, baseW)))
+    this.drawnFs = fs
+    this.drawnDwell = dw
+    ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textAlign = 'left'
     ctx.fillText(fitText(ctx, this.title, room), 10, y + 0.5)
@@ -152,12 +160,11 @@ export class StateNode extends LGraphNode {
     const ex = w - ew / 2 - 2
     if (this.hoverEnter) {
       ctx.fillStyle = env.pal.dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.07)'
-      rr(ctx, ex - 11 * k, y - 11 * k, 22 * k, 22 * k, 5 * k)
+      rr(ctx, ex - 11, y - 11, 22, 22, 5)
       ctx.fill()
     }
     ctx.save()
     ctx.translate(ex, y)
-    ctx.scale(k, k)
     ctx.strokeStyle = this.hoverEnter ? env.pal.text : env.pal.sub
     ctx.lineWidth = 1.6
     ctx.lineCap = 'round'
@@ -181,8 +188,7 @@ export class StateNode extends LGraphNode {
       x -= dwW + 10
     }
     if (this.badge) {
-      ctx.translate(x - 6 * k, y)
-      ctx.scale(k, k)
+      ctx.translate(x - 6, y)
       badgeGlyph(ctx, 0, 0, this.badge)
     }
     ctx.restore()

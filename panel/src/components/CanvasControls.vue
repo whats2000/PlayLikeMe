@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// The canvas' corner tools: − 100% + ⤢ and ⋯ (Reset layout, Minimap). The percentage is live;
-// clicking it returns to 100 %.
+// The canvas' corner tools: − 100% + ⤢ and ⋯ (zoom in, zoom out, 100 %, Minimap, Reset layout).
+// The percentage is live; clicking it returns to 100 %. On a narrow canvas − and + leave the bar
+// (⋯ carries them), as on the demo.
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { register } from '../domain/escStack'
+import { MENU_ICONS } from './menuIcons'
 
 const props = defineProps<{ zoom: number; minimap: boolean }>()
 const emit = defineEmits<{
@@ -24,8 +26,11 @@ const pct = computed(() => `${Math.round(props.zoom * 100)}%`)
 const menu = ref<InstanceType<typeof Menu> | null>(null)
 const menuOpen = ref(false)
 const items = computed(() => [
-  { label: t('canvas.resetLayout'), icon: 'reset', command: () => emit('reset') },
-  { label: t('canvas.minimap'), icon: 'map', on: props.minimap, command: () => emit('minimap') },
+  { label: t('canvas.zoomIn'), glyph: MENU_ICONS.plus, command: () => emit('zoomIn') },
+  { label: t('canvas.zoomOut'), glyph: MENU_ICONS.minus, command: () => emit('zoomOut') },
+  { label: t('canvas.zoomTo100'), glyph: MENU_ICONS.fit, command: () => emit('zoom100') },
+  { label: t('canvas.minimap'), glyph: MENU_ICONS.map, on: props.minimap, command: () => emit('minimap') },
+  { label: t('canvas.resetLayout'), glyph: MENU_ICONS.reset, command: () => emit('reset') },
 ])
 function toggleMenu(e: Event) {
   menuOpen.value = !menuOpen.value
@@ -55,11 +60,11 @@ defineExpose({
 
 <template>
   <div class="cc" role="toolbar" :aria-label="t('region.canvas')">
-    <Button v-tooltip.bottom="t('canvas.zoomOut')" class="cc-b" variant="text" severity="secondary" size="small" :aria-label="t('canvas.zoomOut')" @click="emit('zoomOut')">
+    <Button v-tooltip.bottom="t('canvas.zoomOut')" class="cc-b cc-zoom" variant="text" severity="secondary" size="small" :aria-label="t('canvas.zoomOut')" @click="emit('zoomOut')">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg>
     </Button>
     <button v-tooltip.bottom="t('canvas.zoomPct')" type="button" class="cc-pct" :aria-label="t('canvas.zoomPct')" @click="emit('zoom100')">{{ pct }}</button>
-    <Button v-tooltip.bottom="t('canvas.zoomIn')" class="cc-b" variant="text" severity="secondary" size="small" :aria-label="t('canvas.zoomIn')" @click="emit('zoomIn')">
+    <Button v-tooltip.bottom="t('canvas.zoomIn')" class="cc-b cc-zoom" variant="text" severity="secondary" size="small" :aria-label="t('canvas.zoomIn')" @click="emit('zoomIn')">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9" /></svg>
     </Button>
     <Button v-tooltip.bottom="t('canvas.fit')" class="cc-b cc-fit" variant="text" severity="secondary" size="small" :aria-label="t('canvas.fit')" @click="emit('fit')">
@@ -81,8 +86,7 @@ defineExpose({
     <Menu ref="menu" class="cc-menu" :model="items" popup @hide="onMenuHide">
       <template #item="{ item, props: p }">
         <a v-bind="p.action" class="cm-item">
-          <svg v-if="item.icon === 'reset'" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5" /></svg>
-          <svg v-else viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1.5" /><rect x="7.5" y="7" width="4.5" height="3.5" rx=".5" /></svg>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in item.glyph" :key="d" :d="d" /></svg>
           <span class="cm-label">{{ item.label }}</span>
           <span v-if="item.on" class="cm-check" aria-hidden="true">✓</span>
         </a>
@@ -141,6 +145,12 @@ defineExpose({
 .cc-pct:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+/* a narrow canvas (the demo's 440 px): − and + are in ⋯ */
+@container (max-width: 440px) {
+  .cc :deep(.p-button.cc-zoom) {
+    display: none;
+  }
 }
 @media (max-width: 480px) {
   .cc :deep(.p-button.cc-b) {
