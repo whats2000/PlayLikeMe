@@ -29,7 +29,7 @@ import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setup
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
 import { motionMs, scaled } from './motion'
-import { rr } from './nodes/draw'
+import { countFont, rr } from './nodes/draw'
 import { LaneNode } from './nodes/LaneNode'
 import { EventGroup, PNode } from './nodes/level2Nodes'
 import { STATE_MIN, StateNode } from './nodes/StateNode'
@@ -778,7 +778,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
       continue
     }
     const txt = String(l.edge.count)
-    const fz = Math.round(11 * titleScale(s))
+    const fz = countFont()
     const bh = fz + 7
     ctx.save()
     ctx.globalAlpha = fa

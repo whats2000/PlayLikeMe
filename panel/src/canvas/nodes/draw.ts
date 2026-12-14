@@ -103,6 +103,12 @@ export function titleFont(base = 13): number {
   return base * Math.min(env.k, titleScale(env.scale))
 }
 
+/** The size of the count on a wire: grown with the title bars a fit sized (env.k), not with the
+ * zoom, so it never outgrows them. */
+export function countFont(): number {
+  return Math.round(11 * env.k)
+}
+
 /** `text` cut with an ellipsis to fit `w` in the current font. */
 export function fitText(ctx: CanvasRenderingContext2D, text: string, w: number): string {
   if (ctx.measureText(text).width <= w) return text

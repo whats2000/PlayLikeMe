@@ -12,6 +12,7 @@ import type { CanvasHost } from './host'
 import * as L1 from './level1'
 import * as L2 from './level2'
 import { enterFrame, leaveFrame, LEVEL_MS, mapInto, type Camera, type Rect, type Similar } from './levelCamera'
+import { env } from './env'
 import { LGraph } from './lg'
 import { motionMs, scaled } from './motion'
 
@@ -26,6 +27,9 @@ export function useLevelTransition(h: CanvasHost) {
   const store = useCanvas()
   const sel = useSelection()
   const layout = useLayout()
+  /** level 1's title size when a state was entered: leaving restores it with level 1's view, so
+   * level 1 comes back laid out as it was (a zoom does not resize the titles, see L1.zoomed) */
+  let k1: number | null = null
 
   /** The picture on screen now, laid over the canvas (it fades out over the level coming in). */
   function shoot(): HTMLCanvasElement | null {
@@ -132,6 +136,7 @@ export function useLevelTransition(h: CanvasHost) {
     h.step2()
     const saved = store.viewOf(h.at)
     const to = saved ? fromSaved(saved) : h.groupTarget(L2.focusGroup(gg) ?? gg.groups2[0])
+    k1 = env.k
     h.applyK(titleScale(to.s))
     const fb = L2.focusGroup(gg)
     const box = fb ? h.boxOf(fb) : L2.contentBox(gg)
@@ -194,8 +199,9 @@ export function useLevelTransition(h: CanvasHost) {
     let v1: View
     if (saved) {
       v1 = fromSaved(saved)
-      L1.setTitleK(null, titleScale(v1.s))
+      L1.setTitleK(null, k1 ?? titleScale(v1.s))
     } else v1 = h.fitTarget(() => L1.contentBox(graph))
+    k1 = null
     for (const gr of graph.groups1) gr.fitTitle()
     h.lastIndex = -1
     h.step()

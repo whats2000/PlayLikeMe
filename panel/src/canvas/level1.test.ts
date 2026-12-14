@@ -3,8 +3,8 @@ import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { titleBarH, titleScale } from '../domain/viewport'
 import { LiteGraph } from './lg'
-import { build, groupsOf, lanesOf, nodeRect, routeLinks, setTitleK, statesOf, update, zoomed, type Level1Graph } from './level1'
-import { titleFont } from './nodes/draw'
+import { build, groupsOf, lanesOf, nodeRect, PORT_Y, routeLinks, setTitleK, statesOf, update, zoomed, type Level1Graph } from './level1'
+import { countFont, titleFont } from './nodes/draw'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
 const prefs = { positions: {}, fold: () => null }
@@ -149,5 +149,30 @@ describe('zooming level 1', () => {
     zoomed(0.25)
     expect(titleFont()).toBe(13 * titleScale(0.4))
     expect(LiteGraph.NODE_TITLE_HEIGHT).toBe(titleBarH(0.4))
+  })
+
+  it('a narrow fit grows the titles and their bars; zooming in from it moves no wire end', () => {
+    const g = build(doc(), {}, prefs)
+    // fitted at 30 %: the bars and the ports below them grow with the titles
+    expect(setTitleK(g, titleScale(0.3))).toBe(true)
+    zoomed(0.3)
+    expect(titleScale(0.3)).toBeGreaterThan(2)
+    expect(LiteGraph.NODE_TITLE_HEIGHT).toBe(titleBarH(0.3))
+    expect(titleFont() * 0.3).toBeGreaterThanOrEqual(10)
+    const at = ends(g)
+    for (const e of at) if (e.sides === 'rl') expect([e.a[1], e.b[1]]).toEqual([titleBarH(0.3) + PORT_Y, titleBarH(0.3) + PORT_Y])
+    for (const s of [0.5, 0.8, 1, 2.5]) {
+      zoomed(s)
+      expect({ s, ends: ends(g) }).toEqual({ s, ends: at })
+    }
+  })
+
+  it('the count on a wire keeps the size the fit gave the titles, at any zoom, as in the demo', () => {
+    const g = build(doc(), {}, prefs)
+    setTitleK(g, titleScale(0.4))
+    for (const s of [0.4, 0.25, 1, 2.5]) {
+      zoomed(s)
+      expect({ s, fz: countFont() }).toEqual({ s, fz: Math.round(11 * titleScale(0.4)) })
+    }
   })
 })

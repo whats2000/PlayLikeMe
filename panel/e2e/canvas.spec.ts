@@ -24,6 +24,8 @@ interface Hook {
   /** what litegraph itself has selected */
   canvasSelected(): string[]
   wires(): { a: string; b: string; count: number; sa: string; sb: string; ends: [number, number][]; mid: [number, number] }[]
+  level(): string
+  enterPoint(sid: string): [number, number] | null
 }
 type W = { __plm: { canvas: Hook } }
 
@@ -40,6 +42,8 @@ const cv = (p: Page) => ({
   arrowPx: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.arrowPx(key), k),
   canvasSelected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.canvasSelected()),
   wires: () => p.evaluate(() => (window as unknown as W).__plm.canvas.wires()),
+  level: () => p.evaluate(() => (window as unknown as W).__plm.canvas.level()),
+  enterPoint: (sid: string) => p.evaluate((s) => (window as unknown as W).__plm.canvas.enterPoint(s), sid),
 })
 
 async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light') {
@@ -382,22 +386,24 @@ test('wires between neighbours run at the title line; the count sits on it, abov
   expect(w.mid[1] - r.y).toBeLessThan(r.height / 3)
 })
 
+/** each wire's sides and its two ends, in graph px from the top-left corner of its node */
+async function wireEnds(page: Page) {
+  const s = (await cv(page).view()).s
+  const out: Record<string, unknown> = {}
+  for (const w of await cv(page).wires()) {
+    const ra = (await cv(page).nodeRect(`s:${w.a}`))!
+    const rb = (await cv(page).nodeRect(`s:${w.b}`))!
+    const rel = (p: [number, number], r: Rect) => [Math.round((p[0] - r.x) / s), Math.round((p[1] - r.y) / s)]
+    out[`${w.a}-${w.b}`] = { sides: w.sa + w.sb, a: rel(w.ends[0], ra), b: rel(w.ends[1], rb) }
+  }
+  return out
+}
+
 // As in the demo, a zoom only changes the view: the title bars and the layout stay as the fit made
 // them, so a wire keeps its sides and its ends keep their place on each node, at every zoom.
 test('the wheel zooms the view, never where the wires meet the nodes', async ({ page }) => {
   await open(page, 1400)
-  // each wire's sides and its two ends, in graph px from the top-left corner of its node
-  const ends = async () => {
-    const s = (await cv(page).view()).s
-    const out: Record<string, unknown> = {}
-    for (const w of await cv(page).wires()) {
-      const ra = (await cv(page).nodeRect(`s:${w.a}`))!
-      const rb = (await cv(page).nodeRect(`s:${w.b}`))!
-      const rel = (p: [number, number], r: Rect) => [Math.round((p[0] - r.x) / s), Math.round((p[1] - r.y) / s)]
-      out[`${w.a}-${w.b}`] = { sides: w.sa + w.sb, a: rel(w.ends[0], ra), b: rel(w.ends[1], rb) }
-    }
-    return out
-  }
+  const ends = () => wireEnds(page)
   const at = await ends()
   expect(Object.keys(at).length).toBe(3)
   const box = (await page.locator('.gc-cv').boundingBox())!
@@ -413,6 +419,34 @@ test('the wheel zooms the view, never where the wires meet the nodes', async ({ 
   }
   expect(Math.min(...seen)).toBeLessThan(0.6)
   expect(Math.max(...seen)).toBeGreaterThan(1.2)
+})
+
+// Leaving a state brings level 1 back as it was entered, at the title size it had then (the
+// demo's), even when the zoom it was left at would fit other titles: nothing moves on the way back.
+test('entering a state and leaving it moves no node and no wire end on level 1', async ({ page }) => {
+  await open(page, 1400)
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  // out to where a fit would grow the titles (below ~81 %); the bars keep the fit's size
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.wheel(0, 120)
+    await settle(page)
+  }
+  await expect.poll(async () => (await cv(page).view()).s).toBeLessThan(0.75)
+  const shot = async () => ({
+    ends: await wireEnds(page),
+    rects: await Promise.all(['s:menu', 's:list', 's:result'].map(async (k) => Object.values((await cv(page).nodeRect(k))!).map((v) => (typeof v === 'number' ? Math.round(v) : v)))),
+  })
+  const before = await shot()
+  const [x, y] = (await cv(page).enterPoint('menu'))!
+  await page.mouse.click(x, y)
+  await expect.poll(() => cv(page).level()).toBe('state:menu')
+  await settle(page)
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await settle(page)
+  expect(await shot()).toEqual(before)
 })
 
 // A wire's end ring is drawn above the nodes, as in the demo: zoomed in on the ring at a node's
