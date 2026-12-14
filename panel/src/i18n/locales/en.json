@@ -122,6 +122,7 @@
     "minimap": "Minimap",
     "layoutReset": "Layout reset",
     "undo": "Undo",
+    "toastClose": "Close",
     "layoutOnly": "Layout only: the script is unchanged",
     "resetL2Tip": "Moves on this level go back to the automatic layout (the script is unchanged)",
     "resetL2None": "Nothing on this level has been moved",

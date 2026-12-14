@@ -12,6 +12,7 @@ import type { UiRun, UiScenario } from '../api/contract'
 import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
+import CanvasToast from '../components/CanvasToast.vue'
 import { formatDuration } from '../domain/timelineBands'
 import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, wheelZoomLog, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
@@ -1593,6 +1594,8 @@ function resetLayout(): void {
     })
   })
 }
+/** how long a toast stays (the approved demo's): short, and × takes it away sooner */
+const TOAST_MS = 3200
 function showToast(text: string, fn: (() => void) | null, label = ''): void {
   toast.text = text
   toast.on = true
@@ -1600,7 +1603,13 @@ function showToast(text: string, fn: (() => void) | null, label = ''): void {
   toast.label = label
   undo = fn
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast.on = false), 6000)
+  toastTimer = setTimeout(closeToast, TOAST_MS)
+}
+/** × or its time is up: the toast goes, its action with it */
+function closeToast(): void {
+  clearTimeout(toastTimer)
+  toast.on = false
+  undo = null
 }
 function doUndo(): void {
   toast.on = false
@@ -2089,10 +2098,7 @@ function testHook() {
       />
     </Transition>
     <Transition name="gc-toast">
-      <div v-if="toast.on" class="gc-toast" role="status">
-        <span>{{ toast.text }}</span>
-        <button v-if="toast.undo" type="button" @click="doUndo">{{ toast.label || t('canvas.undo') }}</button>
-      </div>
+      <CanvasToast v-if="toast.on" :text="toast.text" :action="toast.undo ? toast.label || t('canvas.undo') : null" @act="doUndo" @close="closeToast" />
     </Transition>
   </div>
 </template>
@@ -2190,34 +2196,6 @@ function testHook() {
 .gc-mini-leave-to {
   transform: scale(0.2);
   opacity: 0;
-}
-.gc-toast {
-  position: absolute;
-  z-index: 5;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: calc(100% - 24px);
-  box-sizing: border-box;
-  padding: 6px 8px 6px 12px;
-  border-radius: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.gc-toast button {
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 2px 4px;
 }
 .gc-toast-enter-active,
 .gc-toast-leave-active {
