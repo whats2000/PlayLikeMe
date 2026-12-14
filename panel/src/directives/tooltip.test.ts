@@ -18,7 +18,8 @@ describe('tooltip', () => {
   it('reads a binding: text, the default or the call site wait, the side the modifier names', () => {
     expect(tipSpec('a', { bottom: true })).toEqual({ text: 'a', delay: TIP_DELAY, side: 'bottom' })
     expect(tipSpec({ value: 'x', showDelay: 600 }, { left: true })).toEqual({ text: 'x', delay: 600, side: 'left' })
-    expect(tipSpec('y')).toEqual({ text: 'y', delay: TIP_DELAY, side: 'right' })
+    // no modifier: below, as in the demo (flipped above when it does not fit)
+    expect(tipSpec('y')).toEqual({ text: 'y', delay: TIP_DELAY, side: 'bottom' })
     expect(tipSpec(null, { top: true })).toBeNull()
     expect(tipSpec(undefined)).toBeNull()
     expect(tipSpec({ value: null, showDelay: 5 })).toBeNull()

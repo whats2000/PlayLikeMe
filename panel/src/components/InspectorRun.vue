@@ -58,7 +58,8 @@ const incidents = computed(() => run.doc?.run?.incidents ?? [])
 watchEffect(() => {
   const x = s.value
   if (!run.doc?.run || !x) {
-    ins.head = {}
+    // nothing run yet: still the step's icon, as in the demo
+    ins.head = { icon: 'step' }
     return
   }
   const at = formatDuration(x.t_ms - (steps.value[0]?.t_ms ?? 0))

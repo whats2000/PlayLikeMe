@@ -74,7 +74,7 @@ function onKey(e: KeyboardEvent) {
 <template>
   <div
     ref="el"
-    v-tooltip="{ value: t('sash.tip'), showDelay: 400 }"
+    v-tooltip.right="{ value: t('sash.tip'), showDelay: 400 }"
     class="sash"
     :class="[vertical ? 'sash-v' : 'sash-h', { on: dragging }]"
     role="separator"

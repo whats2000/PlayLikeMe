@@ -69,6 +69,7 @@ const ICONS: Record<HeadIcon, string> = {
   node: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16"/>',
   alert: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  step: '<path d="M12 2v20M5 9l7-7 7 7"/>',
 }
 const word = (d: Dock) => t(`inspector.${d}`)
 /** the header's tip says where the inspector is docked and why */
@@ -361,8 +362,10 @@ const dropLabel = computed(() => {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* the line beside the name gives way first (8 to 1); the name keeps its digits in columns */
 .ih-t {
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -370,7 +373,7 @@ const dropLabel = computed(() => {
   flex: 0 1 auto;
 }
 .ih-sub {
-  flex: 0 1 auto;
+  flex: 0 8 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;

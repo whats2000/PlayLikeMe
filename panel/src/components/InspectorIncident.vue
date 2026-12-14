@@ -58,8 +58,7 @@ const info = computed(() => {
   ]
 })
 watchEffect(() => {
-  const seq = run.doc?.run?.incidents.find((y) => y.id === props.id)?.seq
-  ins.head = { icon: 'alert', sub: `${seq !== undefined ? `#${seq} · ` : ''}${x.value?.kind ?? ''}` }
+  ins.head = { icon: 'alert', sub: props.id }
 })
 </script>
 

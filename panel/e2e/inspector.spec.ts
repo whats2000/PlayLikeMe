@@ -187,7 +187,10 @@ test('an incident from the run view shows its reason and frames', async ({ page 
   await expect(page.locator('.ih-t')).toHaveText('#6')
   await expect(insp(page).locator('.alert')).toContainText('does not know')
   await insp(page).locator('button.row', { hasText: '#6' }).click()
-  await expect(page.locator('.ih-sub')).toContainText('unknown_state')
+  // as in the demo: the header says it is an incident, the line beside it which one
+  const id = await page.evaluate(() => (window as unknown as { __plm: { canvas: { doc(): { run: { incidents: { id: string; seq: number }[] } } } } }).__plm.canvas.doc().run.incidents.find((x) => x.seq === 6)!.id)
+  await expect(page.locator('.ih-t')).toHaveText('Incident')
+  await expect(page.locator('.ih-sub')).toHaveText(id)
   await expect(insp(page).locator('.thumb').first()).toBeVisible()
   await expect(viewer(page).locator('img')).toHaveAttribute('src', /^\/frames\/incident\//)
 })
@@ -295,6 +298,13 @@ for (const theme of ['light', 'dark'] as const)
     expect(title.x - (ic.x + ic.w)).toBeCloseTo(6, 0)
     const sub = await css('.ih-sub')
     expect(sub.size).toBe('12px')
+    // a long line gives way before the name does; the name's digits line up
+    const flex = await page.evaluate(() => {
+      const c = (s: string) => getComputedStyle(document.querySelector(s)!)
+      return { t: c('.ih-t').flexShrink, sub: c('.ih-sub').flexShrink, num: c('.ih-t').fontVariantNumeric }
+    })
+    expect(Number(flex.sub)).toBeGreaterThan(Number(flex.t))
+    expect(flex.num).toBe('tabular-nums')
     expect(sub.color).toBe(sub.vars.muted)
     const enter = await css('.ih-enter')
     expect(enter.h).toBe(26)

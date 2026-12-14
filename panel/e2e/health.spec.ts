@@ -106,6 +106,8 @@ test('at rest the dot ends the timeline row; offline a 30 px row grows below it 
 
   const shrink = sample()
   sock.restore()
+  // the browser says it is back online: the panel retries at once instead of waiting out its backoff
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
   const s = await shrink
   expect(Math.round(s.at(-1)!.ban)).toBe(0)
   expect(s.filter((r) => r.ban > 1 && r.ban < 29).length).toBeGreaterThanOrEqual(3)

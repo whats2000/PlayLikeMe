@@ -1,5 +1,6 @@
 // The panel's one WebSocket to the daemon (`/ws`): it reconnects on its own with a capped
-// backoff. The session cookie authenticates it, so the url is the page's own host.
+// backoff, and at once when the browser says it is back online or the page is shown again.
+// The session cookie authenticates it, so the url is the page's own host.
 export const BACKOFF_MS = [500, 1000, 2000, 4000] as const
 
 export interface SocketHandlers {
@@ -44,9 +45,20 @@ export function connectSocket(handlers: SocketHandlers): SocketHandle {
   }
   open()
 
+  // a retry is waiting: do not wait out the backoff once there is reason to think it would work
+  const now = () => {
+    if (stopped || !timer || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+    clearTimeout(timer)
+    open()
+  }
+  window.addEventListener('online', now)
+  document.addEventListener('visibilitychange', now)
+
   return {
     close() {
       stopped = true
+      window.removeEventListener('online', now)
+      document.removeEventListener('visibilitychange', now)
       if (timer) clearTimeout(timer)
       const sock = ws
       ws = null

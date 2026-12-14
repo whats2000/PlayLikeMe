@@ -7,7 +7,7 @@
 // A hovered anchor shows its tip after 380 ms (or the call site's wait); a key moving focus onto
 // it shows the tip at once. After any click no hover tip shows until the pointer itself moves
 // 3 px: the click may move the layout under a still pointer. The tip goes on the side the
-// modifier names (right when none), flips to the other side when it does not fit, and is kept
+// modifier names (below when none, as in the demo), flips to the other side when it does not fit, and is kept
 // inside the window. While it shows, the anchor is described by it (aria-describedby).
 // The look and the 120 ms fade are in tip.css.
 import type { Directive, DirectiveBinding } from 'vue'
@@ -42,7 +42,7 @@ export interface Spec {
 export function tipSpec(v: Val, mods: Partial<Record<string, boolean>> = {}): Spec | null {
   const o: Opts = v == null || typeof v === 'string' ? { value: v } : v
   if (o.value == null || o.value === '') return null
-  const side: Side = mods.top ? 'top' : mods.bottom ? 'bottom' : mods.left ? 'left' : 'right'
+  const side: Side = mods.top ? 'top' : mods.left ? 'left' : mods.right ? 'right' : 'bottom'
   return { text: String(o.value), delay: o.showDelay ?? TIP_DELAY, side }
 }
 
@@ -89,6 +89,8 @@ const ID = 'plm-vtip'
 let tipEl: HTMLElement | null = null
 let anchor: Anchor | null = null // the anchor whose tip shows
 let timer = 0
+let clearTimer = 0 // the clean-up after a fade out (see hide)
+let shown = '' // the words the tip has
 let frame = 0
 let over: Anchor | null = null // the anchor under the pointer
 let quiet: Anchor | null = null // the anchor just clicked: no tip until the pointer leaves it
@@ -106,6 +108,7 @@ function el(): HTMLElement {
   return tipEl
 }
 function clearIfHidden() {
+  clearTimeout(clearTimer)
   if (!tipEl || anchor || tipEl.classList.contains('on')) return
   tipEl.hidden = true
   tipEl.innerHTML = ''
@@ -123,19 +126,15 @@ function show(a: Anchor) {
   const spec = a._plmTip
   if (!spec || !a.isConnected) return hide()
   if (anchor && anchor !== a) describe(anchor, false)
+  // an earlier fade's clean-up must not empty this tip
+  clearTimeout(clearTimer)
   anchor = a
   describe(a, true)
   const t = el()
-  t.innerHTML = tipHtml(spec.text)
   t.classList.remove('on')
   t.hidden = false
-  t.style.left = '0px'
-  t.style.top = '0px'
-  const r = a.getBoundingClientRect()
-  const p = placeTip(r, t.offsetWidth, t.offsetHeight, spec.side, innerWidth, innerHeight)
-  t.style.left = `${p.x}px`
-  t.style.top = `${p.y}px`
-  t.style.setProperty('--tip-from', FROM[p.side])
+  t.removeAttribute('aria-hidden')
+  place(t, a, spec)
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
     // the frame before drew it at its start (faded, 3 px toward the anchor); now it moves in
@@ -143,19 +142,34 @@ function show(a: Anchor) {
   })
 }
 
+/** the words, and where they go beside `a` for their size */
+function place(t: HTMLElement, a: Anchor, spec: Spec) {
+  shown = spec.text
+  t.innerHTML = tipHtml(spec.text)
+  t.style.left = '0px'
+  t.style.top = '0px'
+  const p = placeTip(a.getBoundingClientRect(), t.offsetWidth, t.offsetHeight, spec.side, innerWidth, innerHeight)
+  t.style.left = `${p.x}px`
+  t.style.top = `${p.y}px`
+  t.style.setProperty('--tip-from', FROM[p.side])
+}
+
 function hide() {
   clearTimeout(timer)
+  clearTimeout(clearTimer)
   cancelAnimationFrame(frame)
   if (anchor) describe(anchor, false)
   anchor = null
   if (!tipEl) return
   const was = tipEl.classList.contains('on')
   tipEl.classList.remove('on')
+  // fading out it describes nothing: out of the accessibility tree at once
+  tipEl.setAttribute('aria-hidden', 'true')
   // the fade out runs on a transition; with none (not faded in yet, or reduced motion), clear at
   // once; the timer covers a transition that never ends (a tab in the background)
   const ms = parseFloat(getComputedStyle(tipEl).transitionDuration) * 1000
   if (!was || !(ms > 0)) clearIfHidden()
-  else window.setTimeout(clearIfHidden, ms + 50)
+  else clearTimer = window.setTimeout(clearIfHidden, ms + 50)
 }
 
 function wait(a: Anchor) {
@@ -213,6 +227,7 @@ function install() {
   document.addEventListener('keydown', (e) => e.key === 'Escape' && anchor && hide())
   document.addEventListener('scroll', () => anchor && hide(), true)
   window.addEventListener('blur', () => anchor && hide())
+  window.addEventListener('resize', () => anchor && hide())
 }
 
 function bind(a: Anchor, b: DirectiveBinding<Val>) {
@@ -221,9 +236,9 @@ function bind(a: Anchor, b: DirectiveBinding<Val>) {
   if (spec) a.setAttribute('data-plm-tip', '')
   else a.removeAttribute('data-plm-tip')
   if (anchor !== a) return
-  // the tip showing changed: new words in place, or gone
+  // the tip showing changed: new words, placed again for their size; or gone
   if (!spec) hide()
-  else if (tipEl) tipEl.innerHTML = tipHtml(spec.text)
+  else if (tipEl && spec.text !== shown) place(tipEl, a, spec)
 }
 
 function unbind(a: Anchor) {

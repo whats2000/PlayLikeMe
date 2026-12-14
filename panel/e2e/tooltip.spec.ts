@@ -266,3 +266,83 @@ test('a tip whose button goes away goes with it', async ({ page }) => {
   await expect(page.locator('[aria-describedby~="plm-vtip"]')).toHaveCount(0)
   expect(label.length).toBeGreaterThan(0)
 })
+
+test('hovering one button, then another before the wait is over, shows only the second tip', async ({ page }) => {
+  await open(page, 'light')
+  const a = (await page.locator('.cc .cc-b').first().boundingBox())!
+  const b = (await page.locator('.cc-pct').boundingBox())!
+  const seen = page.evaluate(
+    () =>
+      new Promise<string[]>((done) => {
+        const out = new Set<string>()
+        const t0 = performance.now()
+        const tick = () => {
+          const t = document.getElementById('plm-vtip')
+          if (t && !t.hidden && t.textContent) out.add(t.textContent)
+          if (performance.now() - t0 < 1200) requestAnimationFrame(tick)
+          else done([...out])
+        }
+        requestAnimationFrame(tick)
+      }),
+  )
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+  await page.waitForTimeout(150)
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  expect(await seen).toEqual([(await page.locator('.cc-pct').getAttribute('aria-label'))!])
+})
+
+test('a tip whose words change stays centred on its button; a resize hides it', async ({ page }) => {
+  await open(page, 'light')
+  const max = page.locator('.ih-max')
+  await page.keyboard.press('Shift+Tab')
+  await max.focus()
+  const tip = page.locator('#plm-vtip')
+  await expect(tip).toHaveText((await max.getAttribute('aria-label'))!)
+  // Enter maximises: the label and the tip's words change while it shows
+  await page.keyboard.press('Enter')
+  await expect(tip).toHaveText((await max.getAttribute('aria-label'))!)
+  await page.waitForTimeout(300)
+  const centre = async () => {
+    const [t, m] = [(await tip.boundingBox())!, (await max.boundingBox())!]
+    return { dx: t.x + t.width / 2 - (m.x + m.width / 2), top: t.y - (m.y + m.height) }
+  }
+  const c = await centre()
+  // centred under it, or held 6 px inside the window's right edge
+  const right = await page.evaluate(() => innerWidth - 6)
+  const tb = (await tip.boundingBox())!
+  if (tb.x + tb.width < right - 0.5) expect(Math.abs(c.dx)).toBeLessThan(1)
+  else expect(tb.x + tb.width).toBeCloseTo(right, 0)
+  expect(c.top).toBeCloseTo(6, 0)
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await expect(tip).toBeHidden()
+})
+
+test('a tip hidden, shown again and hidden keeps its words through its last fade', async ({ page }) => {
+  await open(page, 'light')
+  await page.keyboard.press('Shift+Tab') // focus by script now counts as keyboard focus
+  const frames = await page.evaluate(
+    () =>
+      new Promise<{ t: number; op: number; text: string }[]>((done) => {
+        const a = document.querySelector<HTMLElement>('.cc-pct')!
+        const b = document.querySelector<HTMLElement>('.cc .cc-b')!
+        const out: { t: number; op: number; text: string }[] = []
+        a.focus()
+        const t0 = performance.now()
+        // shown, hidden, shown again (another button), hidden again within the first fade's time
+        setTimeout(() => a.blur(), 200)
+        setTimeout(() => b.focus(), 230)
+        setTimeout(() => b.blur(), 320)
+        const tick = () => {
+          const t = document.getElementById('plm-vtip')!
+          out.push({ t: performance.now() - t0, op: t.hidden ? 0 : +getComputedStyle(t).opacity, text: t.textContent ?? '' })
+          if (performance.now() - t0 < 700) requestAnimationFrame(tick)
+          else done(out)
+        }
+        requestAnimationFrame(tick)
+      }),
+  )
+  const blank = frames.filter((f) => f.op > 0.01 && f.text === '')
+  expect(blank, 'frames where the fading tip had lost its words').toEqual([])
+  // the last fade (from 320 ms, 120 ms long) runs to its end: it is not cut off by the first hide's clean-up at 370 ms
+  expect(frames.some((f) => f.t > 385 && f.t < 440 && f.op > 0.01 && f.text !== '')).toBe(true)
+})

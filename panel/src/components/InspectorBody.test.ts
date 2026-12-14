@@ -82,6 +82,15 @@ describe('InspectorBody', () => {
     expect(row0.findAll('.cd')[1].text()).toContain('12 · need >= 50')
   })
 
+  it('with no run the header still shows the step icon, as in the demo', async () => {
+    const { run, ins } = await make(0)
+    const d = doc()
+    d.run = null as unknown as UiRun['run']
+    run.doc = d
+    await flushPromises()
+    expect(ins.head.icon).toBe('step')
+  })
+
   it('a state shows its own step: header, frame and rules follow the step', async () => {
     const { w, run, sel, ins } = await make(7)
     sel.set([{ kind: 'state', id: 'list' }])

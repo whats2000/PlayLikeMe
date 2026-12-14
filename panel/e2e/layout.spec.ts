@@ -88,16 +88,32 @@ test('opening slides the content in from the docked edge, not a fade', async ({ 
   await open(page, 1200)
   await page.locator('button.tb-insp').click()
   await expect(async () => expect((await box(page, inspector)).width).toBeLessThan(1)).toPass()
+  // every frame from before the click: the panel's width, its content's width and opacity
+  const rec = page.evaluate(
+    () =>
+      new Promise<{ w: number; cw: number; op: number }[]>((done) => {
+        const out: { w: number; cw: number; op: number }[] = []
+        const t0 = performance.now()
+        const tick = () => {
+          const p = document.querySelector('[data-region="inspector"]')!
+          const c = p.querySelector('.ii')
+          out.push({ w: p.getBoundingClientRect().width, cw: c ? c.getBoundingClientRect().width : 0, op: c ? +getComputedStyle(c).opacity : 0 })
+          if (performance.now() - t0 < 1200) requestAnimationFrame(tick)
+          else done(out)
+        }
+        requestAnimationFrame(tick)
+      }),
+  )
   await page.locator('button.tb-insp').click()
+  const fr = await rec
   // mid-slide: the panel is partly out and its content is fully opaque, as wide as the open panel
-  await expect(async () => {
-    const w = (await box(page, inspector)).width
-    expect(w).toBeGreaterThan(1)
-    expect(w).toBeLessThan(370)
-  }).toPass({ intervals: [10] })
-  const content = page.locator('[data-region="inspector"] .ii')
-  expect(await content.evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
-  expect((await content.boundingBox())!.width).toBeGreaterThan(370)
+  const mid = fr.filter((f) => f.w > 1 && f.w < 370)
+  expect(mid.length).toBeGreaterThan(0)
+  for (const f of mid) {
+    expect(f.op).toBe(1)
+    expect(f.cw).toBeGreaterThan(370)
+  }
+  expect(fr.at(-1)!.w).toBeGreaterThan(370)
 })
 
 test('dragging the header previews the dock and the choice is remembered', async ({ page }) => {

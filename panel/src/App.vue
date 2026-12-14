@@ -27,7 +27,8 @@ useStepSelection()
 const selTitle = computed(() => {
   const p = sel.primary
   if (!p) return undefined
-  const name = p.kind === 'state' || p.kind === 'event' || p.kind === 'incident' ? p.id : p.kind === 'change' ? String(p.n) : p.event
+  // an incident is named by what it is; which one is the line beside it (as in the demo)
+  const name = p.kind === 'incident' ? t('insp.incident') : p.kind === 'state' || p.kind === 'event' ? p.id : p.kind === 'change' ? String(p.n) : p.event
   const more = sel.items.length - 1
   return more > 0 ? `${name} ${t('canvas.more1', { n: more })}` : name
 })
