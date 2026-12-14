@@ -51,7 +51,11 @@ const miniEl = ref<HTMLCanvasElement | null>(null)
 const controls = ref<InstanceType<typeof CanvasControls> | null>(null)
 const zoom = ref(1)
 const tip = reactive({ text: '', x: 0, y: 0, on: false })
-const toast = reactive({ on: false, text: '', undo: false })
+const toast = reactive({ on: false, text: '', undo: false, label: '' })
+/** what ⋯ › Reset layout does here: level 1's, or level 2's with nothing / something moved */
+const resetFor = ref<'l1' | 'none' | 'some'>('l1')
+/** the one-time "layout only" note after the first level-2 move (this page's session) */
+let toldL2 = false
 let undo: (() => void) | null = null
 /** the zoom the readout names while the level changes: the level being reached */
 const readout = ref<number | null>(null)
@@ -616,6 +620,11 @@ const host: CanvasHost = {
   liftL2,
   saveL2,
   slideL2,
+  movedL2: () => {
+    if (toldL2) return
+    toldL2 = true
+    showToast(t('canvas.layoutOnly'), resetL2, t('canvas.resetLayout'))
+  },
 }
 const l2p = useLevel2Pointer(host)
 const { goTo, dropLevel2, rebuild2, l2KeyOf } = useLevelTransition(host)
@@ -915,6 +924,7 @@ function onFrame(ctx: CanvasRenderingContext2D): void {
     L1.zoomed(s)
     zoom.value = s
   }
+  resetFor.value = atL2() ? (l2Moved() ? 'some' : 'none') : 'l1'
   if (atL2()) {
     ctx.save()
     lgc.ds.toCanvasContext(ctx)
@@ -1460,6 +1470,23 @@ function saveL2(): void {
   store.saveL2Offsets(scn(), g2.sid, Object.fromEntries(g2.off))
 }
 
+/** something on level 2 stands away from the automatic layout */
+const l2Moved = () => !!g2 && atL2() && [...g2.off.values()].some((v) => Math.round(v[0]) !== 0 || Math.round(v[1]) !== 0)
+
+/** ⋯ › Reset layout on level 2: this level's moves slide back to the automatic layout (the script
+ * never changed); the toast can undo it. */
+function resetL2(): void {
+  const gg = g2
+  if (!gg || !atL2() || busy || sliding || !l2Moved()) return
+  const id = scn()
+  const old = store.resetL2Layout(id, gg.sid)
+  slideL2(new Map())
+  showToast(t('canvas.layoutReset'), () => {
+    if (g2 === gg && atL2()) slideL2(new Map(Object.entries(old)))
+    else store.saveL2Offsets(id, gg.sid, old)
+  })
+}
+
 /** the demo's slide back to the automatic layout (or back from a refused drag) */
 const SLIDE2_MS = 200
 /** Level 2's offsets slide to `to` (everything follows: frames, wires, the groups below), then
@@ -1526,7 +1553,8 @@ const snapshot = (ns: LGraphNode[]) => ns.map((n) => ({ pos: [n.pos[0], n.pos[1]
 /** ⋯ › Reset layout: moved and resized nodes slide back to the automatic layout and the view
  * fits; folds and the selection stay; the toast can undo it. */
 function resetLayout(): void {
-  if (!g || sliding || atL2() || busy) return
+  if (atL2()) return resetL2()
+  if (!g || sliding || busy) return
   const id = scn()
   const graph = g
   const ns = [...graph._nodes]
@@ -1554,10 +1582,11 @@ function resetLayout(): void {
     })
   })
 }
-function showToast(text: string, fn: (() => void) | null): void {
+function showToast(text: string, fn: (() => void) | null, label = ''): void {
   toast.text = text
   toast.on = true
   toast.undo = !!fn
+  toast.label = label
   undo = fn
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => (toast.on = false), 6000)
@@ -1685,6 +1714,7 @@ async function onContextMenu(e: MouseEvent): Promise<void> {
     folded: it instanceof FoldGroup ? it.fold : undefined,
     evaluated: it instanceof PNode ? it.evaluated && it.hasPreview() : undefined,
     expanded: it instanceof PNode ? it.manual : undefined,
+    moved: atL2() ? l2Moved() : undefined,
   })
   await nextTick()
   menuEl.value?.show(e)
@@ -2008,6 +2038,8 @@ function testHook() {
       ref="controls"
       :zoom="readout ?? zoom"
       :minimap="store.minimap"
+      :reset-off="resetFor === 'none'"
+      :reset-tip="resetFor === 'l1' ? null : t(resetFor === 'some' ? 'canvas.resetL2Tip' : 'canvas.resetL2None')"
       @zoom-in="zoomBy(1.25)"
       @zoom-out="zoomBy(1 / 1.25)"
       @zoom100="zoom100"
@@ -2046,7 +2078,7 @@ function testHook() {
     <Transition name="gc-toast">
       <div v-if="toast.on" class="gc-toast" role="status">
         <span>{{ toast.text }}</span>
-        <button v-if="toast.undo" type="button" @click="doUndo">{{ t('canvas.undo') }}</button>
+        <button v-if="toast.undo" type="button" @click="doUndo">{{ toast.label || t('canvas.undo') }}</button>
       </div>
     </Transition>
   </div>

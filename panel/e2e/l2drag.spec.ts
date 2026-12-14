@@ -230,3 +230,76 @@ test('a group title drag moves the group with its nodes; pulled over the group b
   await enter(page, 'list')
   expect(await cv(page).pos(K)).toEqual(n1)
 })
+
+test('the first move says it only changes the layout and offers Reset layout; ⋯ and the right-click menu reset this level, undoably', async ({ page }) => {
+  await open(page)
+  await enter(page, 'list')
+  const K = 'n:pick_row_1:actions:0'
+  const p0 = (await cv(page).pos(K))!
+  const more = page.getByRole('button', { name: 'More' })
+  const resetItem = page.locator('.cc-menu .p-menu-item').filter({ hasText: 'Reset layout' })
+  // nothing moved yet: ⋯ › Reset layout is greyed, with its reason
+  await more.click()
+  await expect(resetItem).toHaveAttribute('aria-disabled', 'true')
+  await resetItem.hover()
+  await expect(page.locator('.plm-tip, .p-tooltip').filter({ hasText: 'Nothing on this level has been moved' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // the first move: the one-time note, with Reset layout
+  await dragBy(page, await titleOf(page, K), 60, 80)
+  const p1 = (await cv(page).pos(K))!
+  expect(p1).not.toEqual(p0)
+  const toast = page.locator('.gc-toast')
+  await expect(toast).toContainText('Layout only: the script is unchanged')
+  // its button resets this level: the node slides back (sampled per frame), and Undo puts it back
+  const frames = page.evaluate(
+    (k) =>
+      new Promise<number[]>((done) => {
+        const ys: number[] = []
+        const t = performance.now()
+        const f = () => {
+          ys.push((window as unknown as W).__plm.canvas.pos(k)![1])
+          if (performance.now() - t < 450) requestAnimationFrame(f)
+          else done(ys)
+        }
+        requestAnimationFrame(f)
+      }),
+    K,
+  )
+  await toast.getByRole('button', { name: 'Reset layout' }).click()
+  const ys = await frames
+  expect(ys.filter((y) => y < p1[1] - 2 && y > p0[1] + 2).length, ys.map((y) => y.toFixed(0)).join(' ')).toBeGreaterThan(2)
+  await settle(page)
+  expect(await cv(page).pos(K)).toEqual(p0)
+  await expect(toast).toContainText('Layout reset')
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await settle(page)
+  expect(await cv(page).pos(K)).toEqual(p1)
+
+  // a second move does not say it again
+  await expect(toast).toHaveCount(0)
+  await dragBy(page, await titleOf(page, K), -20, 0)
+  await page.waitForTimeout(250)
+  await expect(toast).toHaveCount(0)
+  const p2 = (await cv(page).pos(K))!
+
+  // the right-click menu on empty space: Reset layout, with its tip
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  await page.mouse.click(box.x + box.width - 30, box.y + box.height - 20, { button: 'right' })
+  const item = page.locator('.gc-menu .p-contextmenu-item').filter({ hasText: 'Reset layout' })
+  await expect(item).toBeVisible()
+  expect(await item.getAttribute('aria-disabled')).toBeNull()
+  await item.hover()
+  await expect(page.locator('.plm-tip, .p-tooltip').filter({ hasText: 'the script is unchanged' })).toBeVisible()
+  await item.click()
+  await settle(page)
+  expect(await cv(page).pos(K)).toEqual(p0)
+  expect(p2).not.toEqual(p0)
+  // kept: a reload stands on the automatic layout
+  await page.reload()
+  await expect(page.locator('.work.ready')).toBeVisible()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  await settle(page)
+  await enter(page, 'list')
+  expect(await cv(page).pos(K)).toEqual(p0)
+})

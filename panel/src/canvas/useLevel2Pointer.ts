@@ -108,7 +108,10 @@ export function useLevel2Pointer(h: CanvasHost) {
           else to.delete(it.key)
         }
         h.slideL2(to)
-      } else h.saveL2()
+      } else {
+        h.saveL2()
+        h.movedL2()
+      }
       h.dirty()
       return
     }

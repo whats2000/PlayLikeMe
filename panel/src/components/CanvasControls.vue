@@ -10,7 +10,14 @@ import { useI18n } from 'vue-i18n'
 import { register } from '../domain/escStack'
 import { MENU_ICONS } from './menuIcons'
 
-const props = defineProps<{ zoom: number; minimap: boolean }>()
+const props = defineProps<{
+  zoom: number
+  minimap: boolean
+  /** Reset layout does not apply (level 2 with nothing moved) */
+  resetOff?: boolean
+  /** Reset layout's tooltip (level 2 says what it resets, or why it is greyed) */
+  resetTip?: string | null
+}>()
 const emit = defineEmits<{
   zoomIn: []
   zoomOut: []
@@ -30,8 +37,18 @@ const items = computed(() => [
   { label: t('canvas.zoomOut'), glyph: MENU_ICONS.minus, command: () => emit('zoomOut') },
   { label: t('canvas.zoomTo100'), glyph: MENU_ICONS.fit, command: () => emit('zoom100') },
   { label: t('canvas.minimap'), glyph: MENU_ICONS.map, on: props.minimap, command: () => emit('minimap') },
-  { label: t('canvas.resetLayout'), glyph: MENU_ICONS.reset, command: () => emit('reset') },
+  {
+    label: t('canvas.resetLayout'),
+    glyph: MENU_ICONS.reset,
+    tip: props.resetTip ?? undefined,
+    dis: !!props.resetOff,
+    // greyed, not PrimeVue-disabled (that turns pointer events off, and its reason would never show)
+    command: () => (props.resetOff ? undefined : emit('reset')),
+  },
 ])
+const pt = {
+  item: ({ context }: { context: { item: { dis?: boolean } } }) => ({ 'aria-disabled': context.item.dis ? 'true' : undefined }),
+}
 function toggleMenu(e: Event) {
   menuOpen.value = !menuOpen.value
   menu.value?.toggle(e)
@@ -83,9 +100,9 @@ defineExpose({
     >
       <svg viewBox="0 0 16 16" aria-hidden="true" class="dots"><circle cx="3.5" cy="8" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="12.5" cy="8" r="1.1" /></svg>
     </Button>
-    <Menu ref="menu" class="cc-menu" :model="items" popup @hide="onMenuHide">
+    <Menu ref="menu" class="cc-menu" :model="items" :pt="pt" popup @hide="onMenuHide">
       <template #item="{ item, props: p }">
-        <a v-bind="p.action" class="cm-item">
+        <a v-tooltip.left="item.tip ? { value: item.tip, showDelay: 150 } : null" v-bind="p.action" class="cm-item" :class="{ dis: item.dis }" :aria-description="item.tip">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in item.glyph" :key="d" :d="d" /></svg>
           <span class="cm-label">{{ item.label }}</span>
           <span v-if="item.on" class="cm-check" aria-hidden="true">✓</span>
@@ -191,5 +208,10 @@ defineExpose({
 }
 .cc-menu .cm-check {
   color: var(--accent);
+}
+/* a view item that does not apply here: greyed, its reason in the tooltip */
+.cc-menu .cm-item.dis {
+  color: var(--muted);
+  cursor: default;
 }
 </style>

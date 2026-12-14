@@ -39,6 +39,8 @@ export interface MenuContext {
   evaluated?: boolean
   /** level 2: the node's preview is open */
   expanded?: boolean
+  /** level 2: something on it was dragged from the automatic layout (its reset applies) */
+  moved?: boolean
 }
 
 const edit = (id: string, key?: string): MenuEntry => ({ id, label: `menu.${id}`, key, edit: true, locked: true, tip: EDIT_TIP })
@@ -83,5 +85,7 @@ export function canvasMenu(c: MenuContext): MenuEntry[] {
   }
   if (c.target === 'group')
     return [fold, fit, back, SEP, edit('moveUp'), edit('moveDown'), edit('addNode'), edit('disableEvent'), edit('deleteEvent', 'Del')]
-  return [edit('addNode'), edit('addEvent'), edit('paste', 'Ctrl+V'), SEP, fit, back, mini]
+  // level 2's reset puts back only this level, and never the script; greyed until something moved
+  const reset2: MenuEntry = c.moved ? { ...reset, tip: 'canvas.resetL2Tip' } : { ...reset, disabled: true, tip: 'canvas.resetL2None' }
+  return [edit('addNode'), edit('addEvent'), edit('paste', 'Ctrl+V'), SEP, fit, back, reset2, mini]
 }

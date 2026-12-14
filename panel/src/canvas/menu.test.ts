@@ -70,4 +70,14 @@ describe('canvas menu', () => {
           else expect(x.icon, `${level}/${target} ${x.id}`).toBeTruthy()
         }
   })
+
+  it('the empty level-2 canvas offers reset layout for this level: greyed until something moved, with its tip', () => {
+    const ids = canvasMenu({ level: 2, target: 'empty', minimap: false }).map((x) => x.id)
+    expect(ids).toEqual(['addNode', 'addEvent', 'paste', 'sep', 'fit', 'back', 'reset', 'minimap'])
+    const none = canvasMenu({ level: 2, target: 'empty', minimap: false, moved: false }).find((x) => x.id === 'reset')!
+    expect(none).toMatchObject({ disabled: true, tip: 'canvas.resetL2None', icon: 'reset' })
+    const some = canvasMenu({ level: 2, target: 'empty', minimap: false, moved: true }).find((x) => x.id === 'reset')!
+    expect(some.disabled).toBeFalsy()
+    expect(some.tip).toBe('canvas.resetL2Tip')
+  })
 })

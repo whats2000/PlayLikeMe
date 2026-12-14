@@ -62,7 +62,8 @@ export interface CanvasHost {
   /** end a press, a drag, the focus ring and the guides; close the tip and the menus */
   calmInput(): void
   hideTip(): void
-  showToast(text: string, undo: (() => void) | null): void
+  /** a toast; `undo` is its button (labelled `label`, default Undo) */
+  showToast(text: string, undo: (() => void) | null, label?: string): void
   foldArrowHit(gr: FoldGroup, gx: number, gy: number): boolean
   toggleFold(gr: FoldGroup): void
   /** the snap guides drawn while something is dragged */
@@ -73,4 +74,6 @@ export interface CanvasHost {
   saveL2(): void
   /** level 2's offsets slide to `to` (200 ms), then are kept */
   slideL2(to: Map<string, L2.Off>, done?: () => void): void
+  /** a level-2 drag moved something and was kept: the first one says it is layout only */
+  movedL2(): void
 }
