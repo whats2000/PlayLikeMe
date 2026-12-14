@@ -122,6 +122,8 @@ export function useLevelTransition(h: CanvasHost) {
     if (!lgc || !g || !d || !st || !n) return
     const v0 = h.target()
     h.stopTween()
+    // level 1's own title size, before level 2 sizes the shared titles for its zoom (groupTarget)
+    k1 = env.k
     h.setView(v0)
     store.saveView({ kind: 'states' }, toSaved(v0))
     const ms = scaled(LEVEL_MS)
@@ -136,7 +138,6 @@ export function useLevelTransition(h: CanvasHost) {
     h.step2()
     const saved = store.viewOf(h.at)
     const to = saved ? fromSaved(saved) : h.groupTarget(L2.focusGroup(gg) ?? gg.groups2[0])
-    k1 = env.k
     h.applyK(titleScale(to.s))
     const fb = L2.focusGroup(gg)
     const box = fb ? h.boxOf(fb) : L2.contentBox(gg)

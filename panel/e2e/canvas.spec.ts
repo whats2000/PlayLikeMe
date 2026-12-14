@@ -421,6 +421,25 @@ test('the wheel zooms the view, never where the wires meet the nodes', async ({ 
   expect(Math.max(...seen)).toBeGreaterThan(1.2)
 })
 
+/** level 1 as laid out on screen: every wire's sides and ends on its nodes, every node's rect */
+const layoutShot = async (page: Page) => ({
+  ends: await wireEnds(page),
+  rects: await Promise.all(['s:menu', 's:list', 's:result'].map(async (k) => Object.values((await cv(page).nodeRect(k))!).map((v) => (typeof v === 'number' ? Math.round(v) : v)))),
+})
+/** enter `sid` by its ⤵, note level 2's zoom, and leave with Backspace */
+async function enterAndLeave(page: Page, sid: string): Promise<number> {
+  const [x, y] = (await cv(page).enterPoint(sid))!
+  await page.mouse.click(x, y)
+  await expect.poll(() => cv(page).level()).toBe(`state:${sid}`)
+  await settle(page)
+  const s2 = (await cv(page).view()).s
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await settle(page)
+  return s2
+}
+
 // Leaving a state brings level 1 back as it was entered, at the title size it had then (the
 // demo's), even when the zoom it was left at would fit other titles: nothing moves on the way back.
 test('entering a state and leaving it moves no node and no wire end on level 1', async ({ page }) => {
@@ -433,20 +452,41 @@ test('entering a state and leaving it moves no node and no wire end on level 1',
     await settle(page)
   }
   await expect.poll(async () => (await cv(page).view()).s).toBeLessThan(0.75)
-  const shot = async () => ({
-    ends: await wireEnds(page),
-    rects: await Promise.all(['s:menu', 's:list', 's:result'].map(async (k) => Object.values((await cv(page).nodeRect(k))!).map((v) => (typeof v === 'number' ? Math.round(v) : v)))),
-  })
-  const before = await shot()
-  const [x, y] = (await cv(page).enterPoint('menu'))!
-  await page.mouse.click(x, y)
-  await expect.poll(() => cv(page).level()).toBe('state:menu')
+  const before = await layoutShot(page)
+  await enterAndLeave(page, 'menu')
+  expect(await layoutShot(page)).toEqual(before)
+})
+
+// The title size level 1 is left with is its own, taken before level 2 sizes its titles for its
+// own zoom: a narrow fit's large titles (level 1 at 28 %) come back as they were.
+test('a narrow level 1 comes back from its first state as it was', async ({ page }) => {
+  await open(page, 400)
+  expect((await cv(page).view()).s).toBeLessThan(0.4)
+  const before = await layoutShot(page)
+  // level 2's own zoom fits other titles than level 1's
+  expect(await enterAndLeave(page, 'list')).toBeGreaterThan(0.6)
+  expect(await layoutShot(page)).toEqual(before)
+})
+
+// ...and a level 1 fitted wide (titles at their own size) keeps that size, though its first state
+// opens zoomed out far enough to grow level 2's titles.
+test('a wide level 1 comes back from a zoomed-out first state at its own title size', async ({ page }) => {
+  await open(page, 1400)
+  expect((await cv(page).view()).s).toBeGreaterThan(0.82)
+  // a narrow window from now on (the view does not refit): level 2 opens zoomed out to fit it
+  await page.setViewportSize({ width: 750, height: 800 })
   await settle(page)
-  await page.locator('.gc-cv').focus()
-  await page.keyboard.press('Backspace')
-  await expect.poll(() => cv(page).level()).toBe('states')
-  await settle(page)
-  expect(await shot()).toEqual(before)
+  const before = await layoutShot(page)
+  // a state whose ⤵ is still on the canvas
+  const cb = (await page.locator('.gc-cv').boundingBox())!
+  let sid = ''
+  for (const s of ['menu', 'list', 'result']) {
+    const [x, y] = (await cv(page).enterPoint(s))!
+    if (!sid && x > cb.x + 10 && x < cb.x + cb.width - 10 && y > cb.y + 40 && y < cb.y + cb.height - 10) sid = s
+  }
+  expect(sid).not.toBe('')
+  expect(await enterAndLeave(page, sid)).toBeLessThan(0.82)
+  expect(await layoutShot(page)).toEqual(before)
 })
 
 // A wire's end ring is drawn above the nodes, as in the demo: zoomed in on the ring at a node's
