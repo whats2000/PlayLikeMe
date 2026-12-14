@@ -1,0 +1,62 @@
+// This version only views: keys that would edit (Delete, Ctrl+Z/Y/X/C/V) and Backspace on level 1
+// only say so; Backspace on level 2 goes back up. Keys pressed on the canvas while the level
+// changes wait for it to end.
+import { useI18n } from 'vue-i18n'
+import { useCanvas } from '../stores/canvas'
+import type { CanvasHost } from './host'
+
+export function useViewOnlyKeys(h: CanvasHost) {
+  const { t } = useI18n()
+  const store = useCanvas()
+  let refusedAt = -1e9
+
+  /** An editing key or item: this version only views. One quiet note, not more than every 1.5 s. */
+  function refuse(): void {
+    const now = performance.now()
+    if (now - refusedAt < 1500) return
+    refusedAt = now
+    h.showToast(t('menu.editLater'), null)
+  }
+
+  /** Keys that would edit (Delete, Ctrl+Z/Y/X/C/V) and Backspace. On level 2 Backspace goes back
+   * up; on level 1 it only says this version views (quiet right after coming back up). */
+  function onWinKey(e: KeyboardEvent): void {
+    const el = e.target as HTMLElement | null
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+    const inCanvas = !!el && el === h.cv.value
+    const free = inCanvas || el === document.body || !el
+    const ctrl = e.ctrlKey || e.metaKey
+    const k = e.key.toLowerCase()
+    if (e.key === 'Backspace') {
+      // only from the canvas or the page: not from a menu, the breadcrumb or the inspector
+      if (!free) return
+      if (store.level.kind === 'state' || h.at.kind === 'state') {
+        e.preventDefault()
+        store.leave()
+      } else {
+        e.preventDefault()
+        if (performance.now() - h.leftAt > 700 && !h.busy) refuse()
+      }
+      return
+    }
+    if (e.key === 'Delete' || (ctrl && !e.altKey && 'zyxcv'.includes(k) && k.length === 1)) {
+      if (!free || (!inCanvas && (k === 'c' || k === 'x') && e.key !== 'Delete')) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      refuse()
+    }
+  }
+
+  /** Keys pressed on the canvas while the level changes wait for it to end. */
+  function onKeyCapture(e: KeyboardEvent): void {
+    if (!h.busy || e.target !== h.cv.value) return
+    const keep = ['.', 'Enter', 'Tab', 'ArrowLeft', 'ArrowRight'].includes(e.key) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a')
+    if (!keep) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    const init: KeyboardEventInit = { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }
+    h.pending.push(() => h.cv.value?.dispatchEvent(new KeyboardEvent('keydown', init)))
+  }
+
+  return { refuse, onWinKey, onKeyCapture }
+}

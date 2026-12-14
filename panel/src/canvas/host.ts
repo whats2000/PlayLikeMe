@@ -1,0 +1,67 @@
+// What the canvas host (GraphCanvas.vue) shares with its composables: the live graph objects and
+// the few flags they read and set, as accessors onto the host's own variables, plus the view
+// helpers they call. Nothing here is reactive; the host owns every value.
+import type { Ref as VueRef } from 'vue'
+import type { Box, View } from '../domain/viewport'
+import type { Level } from '../stores/canvas'
+import type { FoldGroup } from './nodes/FoldGroup'
+import type * as L1 from './level1'
+import type * as L2 from './level2'
+import type { LGraphCanvas, LGraphNode } from './lg'
+
+export type Item = LGraphNode | FoldGroup
+
+export interface CanvasHost {
+  // ---- state (accessors onto the host's variables)
+  readonly lgc: LGraphCanvas | null
+  readonly g: L1.Level1Graph | null
+  g2: L2.Level2Graph | null
+  /** the level on screen */
+  at: Level
+  /** a level change is playing: input waits for it */
+  busy: boolean
+  pending: (() => void)[]
+  wheelQ: { n: number; x: number; y: number } | null
+  /** when the canvas last came back up to level 1 */
+  leftAt: number
+  lastIndex: number
+  picked: Item | null
+  syncing: boolean
+  readonly space: boolean
+  readonly size: { w: number; h: number }
+
+  // ---- elements
+  cv: VueRef<HTMLCanvasElement | null>
+  shotEl: VueRef<HTMLCanvasElement | null>
+  /** the zoom the readout names while the level changes */
+  readout: VueRef<number | null>
+
+  // ---- view
+  getView(): View
+  setView(v: View): void
+  target(): View
+  stopTween(): void
+  tweenP(to: View, ms: number): Promise<void>
+  fitTarget(boxOf: () => readonly number[], margin?: number): View
+  groupTarget(gr: FoldGroup): View
+  applyK(k: number): boolean
+  graphPoint(e: { clientX: number; clientY: number }): [number, number]
+  dirty(): void
+
+  // ---- graph
+  step(): void
+  step2(): void
+  paint(): void
+  boxOf(gr: FoldGroup): Box
+  itemAt(gx: number, gy: number): Item | null
+  fromCanvas(): void
+  animateNodes(animate: boolean): void
+  /** forget level 2's node animations, hints and breadcrumb */
+  clearLevel2(): void
+  /** end a press, a drag, the focus ring and the guides; close the tip and the menus */
+  calmInput(): void
+  hideTip(): void
+  showToast(text: string, undo: (() => void) | null): void
+  foldArrowHit(gr: FoldGroup, gx: number, gy: number): boolean
+  toggleFold(gr: FoldGroup): void
+}
