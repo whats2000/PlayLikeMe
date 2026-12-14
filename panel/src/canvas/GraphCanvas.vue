@@ -33,7 +33,7 @@ import { motionMs, scaled } from './motion'
 import { castShadow, countFont, nodeEdge, rr } from './nodes/draw'
 import { LaneNode } from './nodes/LaneNode'
 import { EventGroup, PNode } from './nodes/level2Nodes'
-import { STATE_MIN, StateNode } from './nodes/StateNode'
+import { StateNode } from './nodes/StateNode'
 import type { CanvasHost } from './host'
 import { liftedNodes, type MoveSession } from './level2Move'
 import { useLevel2Pointer } from './useLevel2Pointer'
@@ -1123,28 +1123,30 @@ function onMove(e: PointerEvent): void {
     const dir = e.shiftKey ? drag.dir : ''
     let [x, y] = [n.pos[0], n.pos[1]]
     let [w, h] = [n.size[0], n.size[1]]
+    // the node's own minimum (a lane's is 140 x 30, a state's 150 x 100), as litegraph clamps
+    const [mw, mh] = n.computeSize()
     const out: { x?: number; y?: number }[] = []
     if (dir.includes('E')) {
       const r = snapNear(x + w, s)
-      w = Math.max(STATE_MIN[0], r.v - x)
+      w = Math.max(mw, r.v - x)
       if (r.line !== null) out.push({ x: r.line })
     }
     if (dir.includes('W')) {
       const right = x + w
       const r = snapNear(x, s)
-      x = Math.min(r.v, right - STATE_MIN[0])
+      x = Math.min(r.v, right - mw)
       w = right - x
       if (r.line !== null) out.push({ x: r.line })
     }
     if (dir.includes('S')) {
       const r = snapNear(y + h, s)
-      h = Math.max(n instanceof LaneNode ? 30 : STATE_MIN[1], r.v - y)
+      h = Math.max(mh, r.v - y)
       if (r.line !== null) out.push({ y: r.line })
     }
     if (dir.includes('N')) {
       const bottom = y + h
       const r = snapNear(y - TH(), s)
-      y = Math.min(r.v + TH(), bottom - STATE_MIN[1])
+      y = Math.min(r.v + TH(), bottom - mh)
       h = bottom - y
       if (r.line !== null) out.push({ y: r.line })
     }

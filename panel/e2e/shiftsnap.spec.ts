@@ -174,6 +174,28 @@ test('level 1: pressing and releasing Shift mid-drag switches the snap at once, 
   expect((await cv(page).pos(K))![0]).toBe(a.line)
 })
 
+// review round 1: the Shift resize took a state's minimum (150 x 100) for a lane too, so a lane's
+// top corner jumped it from 32 to 100 tall on the first Shift move
+test('level 1: a Shift resize of a lane by its top corner keeps the lane minimum', async ({ page }) => {
+  await open(page)
+  const K = 'e:close_popup'
+  // open the any-time group it sits in (folded while none fired)
+  const g = (await cv(page).groupTitle('g:any'))!
+  await page.mouse.click(g.x + 8, g.y + g.height / 2)
+  await settle(page)
+  await expect.poll(async () => (await cv(page).nodeRect(K))!.hidden).toBe(false)
+  const s = (await cv(page).view()).s
+  const r0 = (await cv(page).nodeRect(K))!
+  const h0 = r0.height / s
+  const w0 = r0.width / s
+  await holdDrag(page, { x: r0.x + r0.width - 2, y: r0.y + 2 }, Math.round(12 * s), ['Shift'])
+  const r1 = (await cv(page).nodeRect(K))!
+  expect(Math.abs(r1.height / s - h0)).toBeLessThanOrEqual(4)
+  expect(r1.width / s).toBeGreaterThan(w0 + 4)
+  await release(page, ['Shift'])
+  expect(Math.abs((await cv(page).nodeRect(K))!.height / s - h0)).toBeLessThanOrEqual(4)
+})
+
 test('level 1: with both Shift keys held, releasing one keeps the snap; releasing the other frees it', async ({ page }) => {
   await open(page)
   const K = 's:result'
