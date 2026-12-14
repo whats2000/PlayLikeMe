@@ -6,5 +6,3 @@ minimumReleaseAgeExclude:
   - jsdom@31.3.0
   - vue-i18n@11.5.0
   - whatwg-url@17.3.2
-  - '@tanstack/virtual-core@3.21.0'
-  - '@tanstack/vue-virtual@3.14.0'
