@@ -4,7 +4,9 @@
 // deciding rule again is InspectorPane's: this body is not mounted while the inspector is closed.)
 import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useReview } from '../stores/review'
 import { useSelection } from '../stores/selection'
+import InspectorChange from './InspectorChange.vue'
 import InspectorEvent from './InspectorEvent.vue'
 import InspectorIncident from './InspectorIncident.vue'
 import InspectorNode from './InspectorNode.vue'
@@ -14,6 +16,8 @@ import './inspector.css'
 
 const { t } = useI18n()
 const sel = useSelection()
+// while a draft is reviewed the inspector shows the review, not the selection's step
+const review = useReview()
 
 const p = computed(() => sel.primary)
 
@@ -32,7 +36,8 @@ onBeforeUnmount(() => ro?.disconnect())
 
 <template>
   <div ref="el" class="ib">
-    <InspectorState v-if="p?.kind === 'state'" :sid="p.id" />
+    <InspectorChange v-if="review.active" />
+    <InspectorState v-else-if="p?.kind === 'state'" :sid="p.id" />
     <InspectorEvent v-else-if="p?.kind === 'event'" :state="p.state" :id="p.id" />
     <InspectorNode v-else-if="p?.kind === 'node'" :state="p.state" :event="p.event" :list="p.list" :index="p.index" />
     <InspectorIncident v-else-if="p?.kind === 'incident'" :id="p.id" />

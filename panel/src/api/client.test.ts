@@ -26,6 +26,12 @@ describe('api client', () => {
     expect(fn).toHaveBeenCalledWith('/api/runs/toy-0001/steps/3', expect.objectContaining({ credentials: 'same-origin' }))
   })
 
+  it('the version list is read from the scenario', async () => {
+    const fn = stub(200, [])
+    await api.versions('toy')
+    expect(fn).toHaveBeenLastCalledWith('/api/scenarios/toy/versions', expect.objectContaining({ method: 'GET' }))
+  })
+
   it('a draft\'s changes are asked in the panel\'s current language unless one is given', async () => {
     const fn = stub(200, { changes: [] })
     i18n.global.locale.value = 'ja'

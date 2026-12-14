@@ -7,6 +7,7 @@ import HealthDot from './components/HealthDot.vue'
 import HealthStrip from './components/HealthStrip.vue'
 import InspectorPane from './components/InspectorPane.vue'
 import LogButton from './components/LogButton.vue'
+import ReviewBar from './components/ReviewBar.vue'
 import Sash from './components/Sash.vue'
 import TitleBar from './components/TitleBar.vue'
 import Timeline from './components/Timeline.vue'
@@ -15,9 +16,11 @@ import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
 import { useConnection } from './stores/connection'
 import { useLog } from './stores/log'
+import { useReview } from './stores/review'
 import { clampTo, DEFAULT_SIZES, inspectorBounds, useLayout, withLog, withoutLog } from './stores/layout'
 import { useRun } from './stores/run'
 import { useSelection } from './stores/selection'
+import { useVersions } from './stores/versions'
 
 const { t } = useI18n()
 const conn = useConnection()
@@ -25,12 +28,16 @@ const layout = useLayout()
 const run = useRun()
 const sel = useSelection()
 const log = useLog()
+const review = useReview()
+// the version chip's numbers follow the socket from the start
+useVersions()
 // scrubbing moves the selection to the step's state: the inspector follows with no click
 useStepSelection()
 /** the inspector names the primary selection; the others ride along as +N */
 const selTitle = computed(() => {
   const p = sel.primary
-  if (!p) return undefined
+  // reviewing: the inspector names the draft (its view sets the heading)
+  if (!p || review.active) return undefined
   // an incident is named by what it is; which one is the line beside it (as in the demo)
   const name = p.kind === 'incident' ? t('insp.incident') : p.kind === 'state' || p.kind === 'event' ? p.id : p.kind === 'change' ? String(p.n) : p.event
   const more = sel.items.length - 1
@@ -195,6 +202,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="shell" :class="{ past: run.past }">
     <TitleBar />
+    <ReviewBar class="region" />
     <div
       ref="work"
       class="region work"

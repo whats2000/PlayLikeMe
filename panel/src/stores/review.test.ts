@@ -1,0 +1,177 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import { api } from '../api/client'
+import type { DraftChange, DraftChanges, UiRun } from '../api/contract'
+import { handleEscape } from '../domain/escStack'
+import { i18n } from '../i18n'
+import { useCanvas } from './canvas'
+import { useLayout } from './layout'
+import { useReview } from './review'
+import { useRun } from './run'
+import { useSelection } from './selection'
+import { useToasts } from './toasts'
+
+function ch(p: Partial<DraftChange>): DraftChange {
+  return {
+    n: 1, kind: 'changed', scope: 'node', lane: 'state', state: null, event: null, node: null, path: '', place: '',
+    fields: [], summary: { key: '', args: {}, text: '', consequence: null }, raw: { path: '', lines: [], truncated: false },
+    files: [], uses: [], glyph: '', hits: null, ...p,
+  }
+}
+const identify = ch({ n: 1, state: 'menu', node: { list: 'identify', index: 0, type: 'core.match', as: null }, place: 'menu · recognition' })
+const action = ch({ n: 2, state: 'list', event: 'pick_row_0', node: { list: 'actions', index: 0, type: 'core.click', as: null } })
+const setting = ch({ n: 3, scope: 'scenario', lane: null, place: 'scenario' })
+
+function doc(changes: DraftChange[]): DraftChanges {
+  return {
+    draft: 1, ref: 'draft/1', author: { kind: 'agent', name: '' }, state: 'pending', title: 'raise the bar', why: null,
+    against: { ref: 'live', version: 1 }, base_version: 1, stale: false, places: ['menu'], verify: null, unattributed: [], changes,
+  }
+}
+
+function setup(changes: DraftChange[] = [identify, action, setting]) {
+  setActivePinia(createPinia())
+  const run = useRun()
+  run.doc = structuredClone(toy) as unknown as UiRun
+  const asked: string[] = []
+  vi.spyOn(api, 'draftChanges').mockImplementation(async (id, n, lang) => {
+    asked.push(`${id} ${n} ${lang}`)
+    return doc(changes)
+  })
+  return { asked, run, review: useReview(), canvas: useCanvas(), sel: useSelection(), layout: useLayout(), toasts: useToasts() }
+}
+
+beforeEach(() => {
+  i18n.global.locale.value = 'en'
+  localStorage.clear()
+})
+afterEach(() => {
+  useReview().leave()
+  vi.restoreAllMocks()
+})
+
+describe('review store', () => {
+  it('enter reads the changes in the panel language and opens the inspector before the first change', async () => {
+    const { review, asked, layout } = setup()
+    layout.inspectorOpen = false
+    await review.enter(1)
+    expect(asked).toEqual(['toy 1 en'])
+    expect(review.active).toBe(true)
+    expect(review.draft?.title).toBe('raise the bar')
+    expect(review.changes).toHaveLength(3)
+    expect(review.at).toBe(-1)
+    expect(review.seen.size).toBe(0)
+    expect(layout.inspectorOpen).toBe(true)
+    expect(review.nav?.kind).toBe('fit')
+  })
+
+  it('each move goes to the level of the change, selects it, and counts it seen', async () => {
+    const { review, canvas, sel } = setup()
+    await review.enter(1)
+    review.next()
+    expect(review.at).toBe(0)
+    expect(canvas.level).toEqual({ kind: 'states' })
+    expect(sel.items).toEqual([{ kind: 'state', id: 'menu' }])
+    expect(review.nav).toMatchObject({ kind: 'focus', ref: { kind: 'state', id: 'menu' } })
+    review.next()
+    expect(canvas.level).toEqual({ kind: 'state', id: 'list' })
+    expect(sel.items).toEqual([{ kind: 'node', state: 'list', event: 'pick_row_0', list: 'actions', index: 0 }])
+    // a scenario setting has no node: the level stays and the selection with it
+    review.next()
+    expect(review.at).toBe(2)
+    expect(canvas.level).toEqual({ kind: 'state', id: 'list' })
+    expect(review.nav).toMatchObject({ kind: 'focus', ref: null })
+    expect([...review.seen].sort()).toEqual([0, 1, 2])
+    expect(review.corner).toEqual([2])
+  })
+
+  it('next wraps with a notice', async () => {
+    const { review, toasts } = setup()
+    await review.enter(1)
+    review.next()
+    review.next()
+    review.next()
+    expect(toasts.current).toBeNull()
+    review.next()
+    expect(review.at).toBe(0)
+    expect(toasts.current?.text).toBe('Past the last change: back to the first')
+    review.prev()
+    expect(review.at).toBe(2)
+    expect(toasts.current?.text).toBe('Before the first change: on to the last')
+  })
+
+  it('a draft of one change says so instead of moving', async () => {
+    const { review, toasts } = setup([identify])
+    await review.enter(1)
+    review.prev()
+    expect(review.at).toBe(0)
+    review.next()
+    expect(review.at).toBe(0)
+    expect(toasts.current?.text).toBe('This is the only change')
+  })
+
+  it('leave restores level, views, selection and inspector', async () => {
+    const { review, canvas, sel, layout } = setup()
+    canvas.level = { kind: 'state', id: 'result' }
+    canvas.saveView({ kind: 'states' }, { offset: [10, 20], scale: 0.5 })
+    canvas.saveView({ kind: 'state', id: 'result' }, { offset: [-3, 4], scale: 1.2 })
+    const picked = [{ kind: 'event', state: 'result', id: 'ok' } as const]
+    sel.set([...picked], picked[0])
+    layout.inspectorOpen = false
+    const views = JSON.parse(JSON.stringify(canvas.views))
+
+    await review.enter(1)
+    review.next()
+    review.next()
+    canvas.saveView({ kind: 'states' }, { offset: [0, 0], scale: 2 })
+    canvas.saveView({ kind: 'state', id: 'list' }, { offset: [5, 5], scale: 1 })
+    review.leave()
+
+    expect(review.active).toBe(false)
+    expect(canvas.level).toEqual({ kind: 'state', id: 'result' })
+    expect({ ...canvas.views }).toEqual(views)
+    expect(sel.items).toEqual(picked)
+    expect(sel.primary).toEqual(picked[0])
+    expect(layout.inspectorOpen).toBe(false)
+    expect(review.nav).toMatchObject({ kind: 'restore', level: { kind: 'state', id: 'result' }, items: picked })
+  })
+
+  it('review is an Esc layer: Esc leaves it', async () => {
+    const { review } = setup()
+    await review.enter(1)
+    expect(handleEscape()).toBe(true)
+    expect(review.active).toBe(false)
+  })
+
+  it('a second draft keeps the place to come back to', async () => {
+    const { review, canvas } = setup()
+    canvas.level = { kind: 'state', id: 'result' }
+    await review.enter(1)
+    review.next()
+    await review.enter(2)
+    expect(review.at).toBe(-1)
+    expect(review.seen.size).toBe(0)
+    review.leave()
+    expect(canvas.level).toEqual({ kind: 'state', id: 'result' })
+  })
+
+  it('marks: what carries a change, and the change shown now', async () => {
+    const { review } = setup()
+    expect(review.markFor({ kind: 'state', id: 'menu' })).toBeNull()
+    await review.enter(1)
+    expect(review.markFor({ kind: 'state', id: 'menu' })).toBe('changed')
+    expect(review.markFor({ kind: 'state', id: 'result' })).toBeNull()
+    expect(review.markFor({ kind: 'event', state: 'list', id: 'pick_row_0' })).toBe('changed')
+    expect(review.marksOn({ kind: 'state', id: 'list' })).toEqual([1])
+  })
+
+  it('a change of language reads the changes again in it, keeping the place', async () => {
+    const { review, asked } = setup()
+    await review.enter(1)
+    review.next()
+    i18n.global.locale.value = 'zh-TW'
+    await vi.waitFor(() => expect(asked).toEqual(['toy 1 en', 'toy 1 zh-TW']))
+    expect(review.at).toBe(0)
+  })
+})

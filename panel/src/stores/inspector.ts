@@ -6,7 +6,7 @@ import { ref } from 'vue'
 import type { FView } from '../domain/frameView'
 
 /** the kind of thing the inspector shows, drawn as an icon before its name */
-export type HeadIcon = 'state' | 'event' | 'node' | 'alert' | 'clock' | 'step'
+export type HeadIcon = 'state' | 'event' | 'node' | 'alert' | 'clock' | 'step' | 'review'
 
 export interface Head {
   icon?: HeadIcon

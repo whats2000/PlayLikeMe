@@ -1,0 +1,118 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import PrimeVue from 'primevue/config'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import { api } from '../api/client'
+import type { DraftChanges, DraftSummary, UiRun, VersionEntry } from '../api/contract'
+import { i18n } from '../i18n'
+import { useConnection } from '../stores/connection'
+import { useReview } from '../stores/review'
+import { useRun } from '../stores/run'
+import { useVersions } from '../stores/versions'
+import VersionChip from './VersionChip.vue'
+import VersionsPopover from './VersionsPopover.vue'
+
+const summary = (n: number, state: DraftSummary['state'] = 'pending'): DraftSummary => ({
+  n, ref: `draft/${n}`, author: { kind: 'agent', name: '' }, reason: `draft ${n} reason`, incident: null, base_version: 1,
+  state, verify: null, reject: null,
+})
+const ver = (n: number): VersionEntry => ({ n, author: { kind: 'author', name: '' }, reason: `version ${n}`, draft: null, at: null })
+function changes(n: number, verify: DraftChanges['verify']): DraftChanges {
+  return {
+    draft: n, ref: `draft/${n}`, author: { kind: 'agent', name: '' }, state: 'pending', title: `raise bar ${n}`, why: 'too many misses',
+    against: { ref: 'live', version: 2 }, base_version: 2, stale: false, places: ['menu', 'global', 'scenario'], verify, unattributed: [],
+    changes: [],
+  }
+}
+
+const mounted: { unmount(): void }[] = []
+async function make(C: typeof VersionsPopover | typeof VersionChip = VersionsPopover) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const run = useRun()
+  const d = structuredClone(toy) as unknown as UiRun
+  d.versions.live = 2
+  d.versions.history = [ver(1), ver(2)]
+  run.doc = d
+  const conn = useConnection()
+  conn.state = 'online'
+  const versions = useVersions()
+  await versions.refresh()
+  const w = mount(C, { attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
+  mounted.push(w)
+  await flushPromises()
+  return { w, versions, conn, review: useReview() }
+}
+
+beforeEach(() => {
+  i18n.global.locale.value = 'en'
+  vi.spyOn(api, 'drafts').mockResolvedValue([summary(1), summary(3), summary(2, 'rejected')])
+  vi.spyOn(api, 'versions').mockResolvedValue([ver(1), ver(2)])
+  vi.spyOn(api, 'draftChanges').mockImplementation(async (_id, n) =>
+    changes(n, n === 3 ? { checked: 40, identified: 40, changed: 2, proven: true, why_not: null } : { checked: 12, identified: 11, changed: 0, proven: true, why_not: null }),
+  )
+  vi.spyOn(api, 'goLive').mockResolvedValue({ live: 3, going_live: null, pinned: null })
+  vi.spyOn(api, 'reject').mockResolvedValue({ ok: true })
+})
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  useReview().leave()
+  document.body.innerHTML = ''
+  vi.restoreAllMocks()
+})
+
+describe('the versions list', () => {
+  it('drafts come first, newest first, each with its title, places, check and three keys', async () => {
+    const { w } = await make()
+    const rows = w.findAll('.vp-draft')
+    expect(rows.map((r) => r.find('.vp-dn').text())).toEqual(['Draft 3', 'Draft 1'])
+    const first = rows[0]
+    expect(first.find('.vp-title').text()).toBe('raise bar 3')
+    expect(first.find('.vp-places').text()).toBe('3 changes: menu, Any time, Scenario settings')
+    expect(first.find('.vp-check').text()).toBe('Recognised 40/40 screens · 2 decisions change')
+    expect(first.find('.vp-check').classes()).toContain('chg')
+    expect(rows[1].find('.vp-check').classes()).not.toContain('chg')
+    expect(first.findAll('button').map((b) => b.attributes('data-a'))).toEqual(['review', 'go-live', 'reject'])
+    expect(first.find('[data-a="go-live"]').classes()).toContain('vp-accent')
+    // then the versions, newest first, the live one tagged
+    expect(w.findAll('.vp-ver').map((r) => r.find('b').text())).toEqual(['v2', 'v1'])
+    expect(w.find('.vp-ver').text()).toContain('Live')
+    expect(w.findAll('.vp-ver')[1].find('[data-a="roll-back"]').exists()).toBe(true)
+  })
+
+  it('review closes the list and enters the review of that draft', async () => {
+    const { w, review } = await make()
+    await w.findAll('.vp-draft')[1].find('[data-a="review"]').trigger('click')
+    await flushPromises()
+    expect(w.emitted('done')).toHaveLength(1)
+    expect(review.number).toBe(1)
+  })
+
+  it('go-live never confirms', async () => {
+    const { w } = await make()
+    await w.find('.vp-draft [data-a="go-live"]').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(api.goLive).mock.calls).toEqual([['toy', { ref: 'draft/3' }]])
+  })
+
+  it('offline: go-live and send back are disabled with the reason', async () => {
+    const { w, conn } = await make()
+    conn.state = 'offline'
+    await flushPromises()
+    expect(w.find('.vp-off').text()).toBe('Offline: going live or sending back waits for the reconnect')
+    expect(w.find('.vp-draft [data-a="go-live"]').attributes('disabled')).toBeDefined()
+    expect(w.find('.vp-draft [data-a="reject"]').attributes('disabled')).toBeDefined()
+    expect(w.find('.vp-draft [data-a="review"]').attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('the version chip', () => {
+  it('names the live version and counts the drafts waiting', async () => {
+    const { w } = await make(VersionChip)
+    const chip = w.find('[data-version-chip]')
+    expect(chip.find('.vc-v').text()).toBe('v2')
+    expect(chip.find('.vc-n').text()).toBe('2')
+    expect(chip.attributes('aria-label')).toBe('Version v2, 2 drafts')
+  })
+})

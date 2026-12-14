@@ -39,6 +39,9 @@ import { liftedNodes, type MoveSession } from './level2Move'
 import { useLevel2Pointer } from './useLevel2Pointer'
 import { useLevelTransition } from './useLevelTransition'
 import { litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
+import { vTooltip } from '../directives/tooltip'
+import { useReview } from '../stores/review'
+import { useToasts } from '../stores/toasts'
 
 const { t, locale } = useI18n()
 const run = useRun()
@@ -46,6 +49,8 @@ const store = useCanvas()
 const sel = useSelection()
 const layout = useLayout()
 const conn = useConnection()
+const review = useReview()
+const toasts = useToasts()
 
 const root = ref<HTMLDivElement | null>(null)
 const cv = ref<HTMLCanvasElement | null>(null)
@@ -323,6 +328,7 @@ function keyOf(s: UiScenario): string {
 
 function paint(): void {
   env.pal = readPalette()
+  rvColor = getComputedStyle(document.documentElement).getPropertyValue('--review').trim() || rvColor
   // the selection ring is litegraph's outline: the accent, as the design's (its default is white)
   LiteGraph.NODE_BOX_OUTLINE_COLOR = env.pal.sel
   if (!lgc) return
@@ -828,8 +834,85 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
     ctx.fillText(txt, m[0], m[1] + 0.5)
     ctx.restore()
   }
+  drawMarks(ctx)
   drawGuides(ctx)
   drawFocus(ctx)
+}
+
+// ---------------------------------------------------------------- review marks
+
+/** the review's purple (`--review`), read with the palette */
+let rvColor = '#8250df'
+/** the marks' labels drawn this frame (graph units): a click on one goes to its change */
+let pills: { box: [number, number, number, number]; i: number }[] = []
+/** what the level shown draws that a change can be on, with its ref */
+function markable(): [LGraphNode | FoldGroup, SelRef][] {
+  const out: [LGraphNode | FoldGroup, SelRef][] = []
+  const add = (it: LGraphNode | FoldGroup) => {
+    const r = refOf(it)
+    if (r) out.push([it, r])
+  }
+  if (atL2()) {
+    for (const gr of g2!.groups2) if (groupShown(gr)) add(gr)
+    for (const n of L2.nodesOf(g2!)) if (!isHidden(n)) add(n)
+  } else if (g) for (const n of g._nodes) if ((n instanceof StateNode || n instanceof LaneNode) && !isHidden(n)) add(n)
+  return out
+}
+/** While a draft is reviewed, everything it changes carries a dashed purple frame and a label
+ * ("Changed 2", "New 1"); the change shown now is solid and glows. Sizes are screen pixels. */
+function drawMarks(ctx: CanvasRenderingContext2D): void {
+  pills = []
+  if (!review.active) return
+  const s = getView().s
+  const px = (v: number) => v / s
+  ctx.save()
+  for (const [it, r] of markable()) {
+    const on = review.marksOn(r)
+    if (!on.length) continue
+    const now = on.includes(review.at)
+    const b = itemRect(it)
+    const pad = px(10)
+    const x = b[0] - pad
+    const y = b[1] - pad
+    const w = b[2] + 2 * pad
+    const h = b[3] + 2 * pad
+    if (now) {
+      ctx.globalAlpha = 0.25
+      ctx.strokeStyle = rvColor
+      ctx.lineWidth = px(8)
+      ctx.setLineDash([])
+      rr(ctx, x, y, w, h, px(12))
+      ctx.stroke()
+      ctx.globalAlpha = 1
+    }
+    ctx.strokeStyle = rvColor
+    ctx.lineWidth = px(2)
+    ctx.setLineDash(now ? [] : [px(6), px(4)])
+    rr(ctx, x, y, w, h, px(12))
+    ctx.stroke()
+    ctx.setLineDash([])
+    // the label rides the top right corner
+    const text = t(review.markFor(r) === 'new' ? 'rv.markNew' : 'rv.markChanged', { n: on.length })
+    ctx.font = `600 ${px(10.5)}px system-ui, sans-serif`
+    const lw = ctx.measureText(text).width + px(12)
+    const lh = px(18)
+    const lx = x + w - lw + px(2)
+    const ly = y - lh / 2
+    ctx.fillStyle = rvColor
+    rr(ctx, lx, ly, lw, lh, lh / 2)
+    ctx.fill()
+    ctx.fillStyle = document.documentElement.classList.contains('dark') ? '#10131a' : '#fff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(text, lx + lw / 2, ly + lh / 2 + px(0.5))
+    pills.push({ box: [lx, ly, lw, lh], i: on[0] })
+  }
+  ctx.restore()
+}
+/** the change whose label is under a graph point, else -1 */
+function pillAt(gx: number, gy: number): number {
+  const p = pills.find(({ box: b }) => gx >= b[0] && gx <= b[0] + b[2] && gy >= b[1] && gy <= b[1] + b[3])
+  return p ? p.i : -1
 }
 
 /** the grid lines a drag snapped to (dashed, the accent) */
@@ -933,6 +1016,7 @@ function drawOverlay2(ctx: CanvasRenderingContext2D): void {
     ctx.stroke()
     ctx.restore()
   }
+  drawMarks(ctx)
   drawGuides(ctx)
   drawFocus(ctx)
 }
@@ -1001,31 +1085,36 @@ function fromCanvas(): void {
 watch(
   () => sel.items,
   (items) => {
-    const gr = atL2() ? g2 : g
-    if (syncing || busy || !lgc || !gr) return
-    const want = new Set(items.map(refKey))
-    // (the Any time section has no ref of its own: it stays as the canvas has it)
-    const have = new Set(
-      selItems()
-        .map(refOf)
-        .filter((r): r is SelRef => !!r)
-        .map(refKey),
-    )
-    if (want.size === have.size && [...want].every((k) => have.has(k))) return
-    // (deselecting reports an empty selection on the way: the store's must not be lost to it)
-    mirroring = true
-    try {
-      lgc.deselectAll()
-      for (const n of [...gr._nodes, ...curGroups()]) {
-        const r = refOf(n)
-        if (r && want.has(refKey(r)) && !(n instanceof LGraphNode && isHidden(n)) && !(n instanceof FoldGroup && !groupShown(n))) lgc.select(n)
-      }
-    } finally {
-      mirroring = false
-    }
-    dirty()
+    if (syncing || busy) return
+    mirror(items)
   },
 )
+/** make the canvas select what the store has */
+function mirror(items: SelRef[]): void {
+  const gr = atL2() ? g2 : g
+  if (!lgc || !gr) return
+  const want = new Set(items.map(refKey))
+  // (the Any time section has no ref of its own: it stays as the canvas has it)
+  const have = new Set(
+    selItems()
+      .map(refOf)
+      .filter((r): r is SelRef => !!r)
+      .map(refKey),
+  )
+  if (want.size === have.size && [...want].every((k) => have.has(k))) return
+  // (deselecting reports an empty selection on the way: the store's must not be lost to it)
+  mirroring = true
+  try {
+    lgc.deselectAll()
+    for (const n of [...gr._nodes, ...curGroups()]) {
+      const r = refOf(n)
+      if (r && want.has(refKey(r)) && !(n instanceof LGraphNode && isHidden(n)) && !(n instanceof FoldGroup && !groupShown(n))) lgc.select(n)
+    }
+  } finally {
+    mirroring = false
+  }
+  dirty()
+}
 
 // ---------------------------------------------------------------- pointer
 
@@ -1091,6 +1180,15 @@ function onDownCapture(e: PointerEvent): void {
     swallow()
     menuEl.value.hide()
     return
+  }
+  // a review mark's label goes to its change
+  if (e.button === 0 && !spaceDown() && review.active) {
+    const i = pillAt(...graphPoint(e))
+    if (i >= 0) {
+      swallow()
+      review.go(i)
+      return
+    }
   }
   if (atL2()) {
     swallow()
@@ -2048,6 +2146,93 @@ watch(
   () => refuse(),
 )
 
+// ---------------------------------------------------------------- review
+
+// the panel's toasts (go-live, a draft sent back) show here, in the canvas' one toast
+watch(
+  () => toasts.current,
+  (x) => {
+    if (x) showToast(x.text, x.undo, x.label)
+  },
+)
+// the marks follow the review
+watch([() => review.active, () => review.at, () => review.changes], () => dirty())
+
+/** how long the view takes to reach a change (the ticket's 0.2 s) */
+const REVIEW_MS = 200
+const fromSaved = (v: { offset: [number, number]; scale: number }): View => ({ s: v.scale, tx: v.offset[0] * v.scale, ty: v.offset[1] * v.scale })
+/** the item on screen a ref names */
+function itemOf(r: SelRef): LGraphNode | FoldGroup | null {
+  const gr = atL2() ? g2 : g
+  if (!gr) return null
+  const k = refKey(r)
+  return [...gr._nodes, ...curGroups()].find((n) => {
+    const x = refOf(n)
+    return !!x && refKey(x) === k
+  }) ?? null
+}
+/** the view that frames one item in the middle, between 60 and 160 % (a group: its own view) */
+function focusView(it: LGraphNode | FoldGroup): View {
+  if (it instanceof FoldGroup) return groupTarget(it)
+  const frame = () => {
+    const r = itemRect(it)
+    const s = clampScale(Math.max(0.6, Math.min(1.6, (size.w * 0.62) / r[2], (size.h * 0.6) / r[3])))
+    return { s, tx: size.w / 2 - (r[0] + r[2] / 2) * s, ty: size.h / 2 - (r[1] + r[3] / 2) * s }
+  }
+  let v = frame()
+  for (let i = 0; i < 4 && applyK(titleScale(v.s)); i++) v = frame()
+  return v
+}
+/** Unfold what hides an item (its group, and on level 2 the section round it); true if any did. */
+function reveal2(it: LGraphNode | FoldGroup): boolean {
+  const own = it instanceof LGraphNode ? (it as StateNode | LaneNode | PNode).fg : it
+  const closed = [own instanceof EventGroup ? own.outer : null, own].filter((x): x is FoldGroup => !!x && x.fold)
+  for (const x of closed) {
+    store.setFold(scn(), x.key, false)
+    fold.set(x, false, true)
+  }
+  return closed.length > 0
+}
+/** What the review asks of the view, once any level change it started has played. */
+watch(
+  () => review.nav,
+  (nv) => {
+    if (!nv) return
+    const act = (): void => {
+      // a level change plays first (from one state into another it is two)
+      if (busy || levelKey(at) !== levelKey(store.level)) {
+        pending.push(act)
+        return
+      }
+      if (review.nav !== nv || !lgc || size.w < 60) return
+      if (nv.kind === 'fit') return fitAll(true)
+      if (nv.kind === 'focus') {
+        if (!nv.ref) return
+        sel.set([nv.ref], nv.ref)
+        mirror(sel.items)
+        const it = itemOf(nv.ref)
+        if (!it) return
+        const go = () => {
+          if (review.nav === nv) tweenTo(focusView(it), scaled(REVIEW_MS))
+        }
+        if (reveal2(it)) setTimeout(go, scaled(FOLD_MS) + 30)
+        else go()
+        return
+      }
+      // back where the author was: each level's view, the selection
+      for (const k of Object.keys(store.views)) delete store.views[k]
+      for (const [k, v] of Object.entries(nv.views)) store.views[k] = { offset: [v.offset[0], v.offset[1]], scale: v.scale }
+      const saved = store.viewOf(at)
+      if (saved) tweenTo(fromSaved(saved), scaled(REVIEW_MS))
+      else fitAll(true)
+      sel.set([...nv.items], nv.primary)
+      mirror(sel.items)
+    }
+    // (the level watcher above has started any change of level by now)
+    act()
+  },
+)
+
 /** the off-state hint's jump: the next step the run is in this state */
 function jumpOff(): void {
   if (off.jump >= 0) run.select(off.jump)
@@ -2093,6 +2278,11 @@ function testHook() {
     /** every node on screen, by key (to find empty space) */
     nodeKeys: () => (atL2() ? g2 : g)?._nodes.map(keyOf) ?? [],
     level: () => levelKey(at),
+    /** the review marks drawn now: the ref each is on, and its label */
+    marks: () =>
+      markable()
+        .filter(([, r]) => review.marksOn(r).length)
+        .map(([, r]) => ({ ref: refKey(r), mark: review.markFor(r), now: review.marksOn(r).includes(review.at) })),
     /** the run document, and replacing it (as a reload would) */
     doc: () => run.doc,
     setDoc: (d: UiRun) => {
@@ -2216,6 +2406,17 @@ function testHook() {
         @pointercancel="miniUp"
       />
     </Transition>
+    <button
+      v-if="review.active && review.corner.length"
+      v-tooltip.top="t('rv.cornerTip')"
+      type="button"
+      class="gc-rvc"
+      :class="{ now: review.corner.includes(review.at) }"
+      @click="review.go(review.corner.includes(review.at) ? review.at : review.corner[0])"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+      <span>{{ t('rv.corner', { n: review.corner.length }) }}</span>
+    </button>
     <Transition name="gc-toast">
       <CanvasToast v-if="toast.on" :text="toast.text" :action="toast.undo ? toast.label || t('canvas.undo') : null" @act="doUndo" @close="closeToast" />
     </Transition>
@@ -2292,6 +2493,43 @@ function testHook() {
   position: absolute;
   z-index: 4;
   max-width: min(320px, calc(100% - 8px));
+}
+/* review: the changes with no node (scenario settings) are marked in the bottom left corner */
+.gc-rvc {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: calc(100% - 16px);
+  padding: 0 10px;
+  border: 1px dashed var(--review);
+  border-radius: 6px;
+  background: var(--side);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: box-shadow var(--motion) var(--ease);
+}
+.gc-rvc.now {
+  border-style: solid;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--review) 25%, transparent);
+}
+.gc-rvc svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: var(--review);
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 .gc-mini {
   position: absolute;

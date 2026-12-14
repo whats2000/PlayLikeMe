@@ -2,7 +2,7 @@
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
   ChangeLang, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, LiveState, Mark,
-  ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun,
+  ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
 import { parseUiRun } from './parse'
@@ -55,6 +55,8 @@ export const api = {
   },
   stateFrames: (id: string) => get<StateFrames>(`${scn(id)}/state-frames`),
   incident: (id: string) => get<Incident>(`/api/incidents/${enc(id)}`),
+  /** every version of the scenario, oldest first (the run document's `versions.history`) */
+  versions: (id: string) => get<VersionEntry[]>(`${scn(id)}/versions`),
   drafts: (id: string) => get<DraftSummary[]>(`${scn(id)}/drafts`),
   /** what draft `n` changes, worded in the panel's current language unless `lang` is given */
   draftChanges: (id: string, n: number, lang: ChangeLang = currentLocale()) =>

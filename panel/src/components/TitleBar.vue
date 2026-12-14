@@ -9,6 +9,7 @@ import { useRun } from '../stores/run'
 import RunControls from './RunControls.vue'
 import SettingsMenu from './SettingsMenu.vue'
 import StatusSentence from './StatusSentence.vue'
+import VersionChip from './VersionChip.vue'
 
 defineEmits<{ 'open-run-start': [] }>()
 const { t } = useI18n()
@@ -34,6 +35,7 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
     </div>
     <StatusSentence :status="status" />
     <span class="tb-gap" />
+    <VersionChip />
     <RunControls @open-run-start="$emit('open-run-start')" />
     <Button
       v-tooltip.bottom="inspTip"

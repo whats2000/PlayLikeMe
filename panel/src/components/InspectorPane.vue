@@ -70,6 +70,7 @@ const ICONS: Record<HeadIcon, string> = {
   alert: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   step: '<path d="M12 2v20M5 9l7-7 7 7"/>',
+  review: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
 }
 const word = (d: Dock) => t(`inspector.${d}`)
 /** the header's tip says where the inspector is docked and why */
