@@ -256,6 +256,10 @@
   },
   "settings": {
     "tip": "Settings",
-    "language": "Language"
+    "language": "Language",
+    "theme": "Theme",
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark"
   }
 }

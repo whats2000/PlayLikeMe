@@ -256,6 +256,10 @@
   },
   "settings": {
     "tip": "設定 · Settings",
-    "language": "語言 · Language"
+    "language": "語言 · Language",
+    "theme": "主題 · Theme",
+    "themeSystem": "系統",
+    "themeLight": "淺色",
+    "themeDark": "深色"
   }
 }

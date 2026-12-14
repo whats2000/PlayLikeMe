@@ -256,6 +256,10 @@
   },
   "settings": {
     "tip": "設定 · Settings",
-    "language": "言語 · Language"
+    "language": "言語 · Language",
+    "theme": "テーマ · Theme",
+    "themeSystem": "システム",
+    "themeLight": "ライト",
+    "themeDark": "ダーク"
   }
 }

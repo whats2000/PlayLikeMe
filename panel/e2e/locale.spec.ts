@@ -31,7 +31,7 @@ async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light')
 }
 
 const gear = (p: Page) => p.locator('.tb button.tb-set')
-const menu = (p: Page) => p.locator('.lc-menu')
+const menu = (p: Page) => p.locator('.sm-menu')
 const option = (p: Page, name: string) => menu(p).getByRole('menuitemradio', { name })
 const lang = (p: Page) => p.evaluate(() => document.documentElement.lang)
 const anyTitle = async (p: Page) => (await cv(p).groups()).find((g) => g.key === 'g:any')?.title
@@ -63,8 +63,9 @@ test('the menu: header, each language in its own script, the current checked, fo
   await gear(page).click()
   await expect(menu(page)).toBeVisible()
   await expect(gear(page)).toHaveAttribute('aria-expanded', 'true')
-  await expect(menu(page).locator('.lc-head')).toHaveText('Language')
-  await expect(menu(page).locator('.lc-label')).toHaveText(['English', '繁體中文', '简体中文', '日本語'])
+  await expect(menu(page).getByRole('menu')).toHaveAccessibleName('Settings')
+  await expect(menu(page).locator('.sm-head')).toHaveText(['Theme', 'Language'])
+  await expect(menu(page).locator('.sm-label')).toHaveText(['English', '繁體中文', '简体中文', '日本語'])
   await expect(option(page, 'English')).toHaveAttribute('aria-checked', 'true')
   await expect(option(page, '日本語')).toHaveAttribute('aria-checked', 'false')
   await expect(option(page, '日本語')).toHaveAttribute('lang', 'ja')
@@ -93,7 +94,7 @@ test('the menu: header, each language in its own script, the current checked, fo
     const w = window as unknown as { __op: number[] }
     w.__op = []
     const loop = () => {
-      const m = document.querySelector('.lc-menu')
+      const m = document.querySelector('.sm-menu')
       if (!m) return
       w.__op.push(+getComputedStyle(m).opacity)
       requestAnimationFrame(loop)
@@ -170,6 +171,9 @@ test('keyboard: ↓ on the gear opens on the current option; ↑ ↓ Home End mo
   await page.keyboard.press('End')
   await expect(list).toHaveAttribute('aria-activedescendant', await id('日本語'))
   await page.keyboard.press('Home')
+  // the theme row comes first, then the languages
+  await expect(list).toHaveAttribute('aria-activedescendant', (await menu(page).getByRole('group').getAttribute('id'))!)
+  await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowUp')
