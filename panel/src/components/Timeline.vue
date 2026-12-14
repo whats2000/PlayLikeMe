@@ -246,6 +246,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
         <path class="bar" d="M14 3v10" />
       </svg>
     </Button>
+    <!-- the far right of the row: the connection dot -->
+    <slot name="end" />
     <Teleport to="body">
       <div
         v-if="tip"

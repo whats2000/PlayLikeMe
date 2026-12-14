@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GraphCanvas from './canvas/GraphCanvas.vue'
+import HealthDot from './components/HealthDot.vue'
 import HealthStrip from './components/HealthStrip.vue'
 import InspectorPane from './components/InspectorPane.vue'
 import Sash from './components/Sash.vue'
@@ -193,7 +194,9 @@ onBeforeUnmount(() => {
         <InspectorPane :area="work" :title="selTitle" />
       </section>
     </div>
-    <Timeline class="region" data-region="timeline" :aria-label="t('region.timeline')" />
+    <Timeline class="region" data-region="timeline" :aria-label="t('region.timeline')">
+      <template #end><HealthDot /></template>
+    </Timeline>
     <HealthStrip data-region="health" :aria-label="t('region.health')" />
   </div>
 </template>
@@ -311,7 +314,7 @@ onBeforeUnmount(() => {
   background-color: color-mix(in srgb, var(--past) 5%, var(--side));
 }
 
-/* Offline: the whole panel greys out; the health strip stays in colour. */
+/* Offline: the whole panel greys out; the health dot and row stay in colour. */
 .region {
   transition:
     filter var(--motion) ease-out,
@@ -320,7 +323,13 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-html.is-offline .shell > .region {
+.shell > .tl > :not(.hs) {
+  transition:
+    filter var(--motion) ease-out,
+    opacity var(--motion) ease-out;
+}
+html.is-offline .shell > .region:not(.tl),
+html.is-offline .shell > .tl > :not(.hs) {
   filter: grayscale(1);
   opacity: 0.6;
 }

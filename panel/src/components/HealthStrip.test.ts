@@ -1,12 +1,17 @@
 import { createTestingPinia } from '@pinia/testing'
 import { mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
+import HealthDot from './HealthDot.vue'
 import HealthStrip from './HealthStrip.vue'
 
+/** the dot (in the timeline row) and the bottom row, side by side as in the panel */
+const Both = defineComponent({ components: { HealthDot, HealthStrip }, template: '<div><HealthDot /><HealthStrip /></div>' })
+
 function make(initial: Record<string, unknown>) {
-  const w = mount(HealthStrip, {
+  const w = mount(Both, {
     attachTo: document.body,
     global: { plugins: [createTestingPinia({ createSpy: vi.fn, stubActions: true, initialState: { connection: initial } }), i18n] },
   })
