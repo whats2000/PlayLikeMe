@@ -721,3 +721,25 @@ test('level 1 drag-select: a press selects only it, a drag moves the selection a
   await expect(head).toHaveText('menu')
   expect(await cv(page).level()).toBe('states')
 })
+
+// C5: a state's title starts with the quiet status dot, as level 2's titles do (the demo's).
+const DOT = { light: [0xa3, 0xa3, 0xaa], dark: [0x6e, 0x76, 0x81] }
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: every state title starts with the grey status dot`, async ({ page }) => {
+    await open(page, 1400, theme)
+    const s = (await cv(page).view()).s
+    const th = (await cv(page).groupTitle('g:any'))!.height
+    for (const k of ['s:menu', 's:list', 's:result']) {
+      const r = (await cv(page).nodeRect(k))!
+      const px = await page.evaluate(
+        ([x, y]) => {
+          const c = document.querySelector<HTMLCanvasElement>('canvas.gc-cv')!
+          const b = c.getBoundingClientRect()
+          const q = c.width / b.width
+          return Array.from(c.getContext('2d')!.getImageData(Math.round((x - b.left) * q), Math.round((y - b.top) * q), 1, 1).data.slice(0, 3))
+        },
+        [r.x + 15 * s, r.y + th / 2],
+      )
+      expect(px.every((v, i) => Math.abs(v - DOT[theme][i]) <= 28), `${k} dot ${px}`).toBe(true)
+    }
+  })

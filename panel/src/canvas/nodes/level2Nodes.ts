@@ -6,7 +6,7 @@ import type { Check, UiEvent, UiExpect, UiNode } from '../../api/contract'
 import type { Verdict } from '../../domain/verdict'
 import { env, type SlotType } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
-import { drawPlaceholder, fitText, rr, titleFont, type NodeShadow } from './draw'
+import { drawPlaceholder, fitText, rr, statusDot, titleFont, TITLE_X, type NodeShadow } from './draw'
 import { FoldGroup, groupTitleH } from './FoldGroup'
 import { membersGone } from '../groupFold'
 
@@ -144,12 +144,7 @@ export class PNode extends LGraphNode {
   }
   /** the quiet status dot before the title (litegraph's title box, in the faint colour) */
   override onDrawTitleBox(ctx: CanvasRenderingContext2D, th: number): void {
-    ctx.save()
-    ctx.fillStyle = env.pal.faint
-    ctx.beginPath()
-    ctx.arc(th / 2, -th / 2, 5, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
+    statusDot(ctx, th)
   }
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
     ctx.save()
@@ -158,7 +153,7 @@ export class PNode extends LGraphNode {
     ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textBaseline = 'middle'
-    ctx.fillText(fitText(ctx, this.title, size[0] - th - 10), th, -th / 2 + 0.5)
+    ctx.fillText(fitText(ctx, this.title, size[0] - TITLE_X - 10), TITLE_X, -th / 2 + 0.5)
     ctx.restore()
   }
   /** each slot: a dot in its type's colour and its name beside it, inside the node */

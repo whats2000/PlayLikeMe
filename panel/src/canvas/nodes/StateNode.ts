@@ -4,7 +4,7 @@
 import { formatDuration } from '../../domain/timelineBands'
 import { env, stateColor } from '../env'
 import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
-import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, tagChip, titleFont, EDGE_A, type NodeShadow } from './draw'
+import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, statusDot, tagChip, titleFont, TITLE_X, EDGE_A, type NodeShadow } from './draw'
 import type { FoldGroup } from './FoldGroup'
 import { STATE_MIN } from '../../stores/canvas'
 import { membersGone } from '../groupFold'
@@ -112,8 +112,9 @@ export class StateNode extends LGraphNode {
     return this.lit ? null : { y: 1, blur: 3, a: 0.14, line: EDGE_A }
   }
 
-  override onDrawTitleBox(): void {
-    // no collapse dot: level 1 folds groups, not nodes
+  /** the quiet status dot, as every level-2 title (level 1 folds groups, so it is not a fold box) */
+  override onDrawTitleBox(ctx: CanvasRenderingContext2D, th: number): void {
+    statusDot(ctx, th)
   }
 
   /** the ⤵ at the right of the title bar, which enters the state: its width (graph units). It keeps
@@ -146,7 +147,7 @@ export class StateNode extends LGraphNode {
     const base = TITLE_BASE
     ctx.font = `${base}px ${FONT}`
     const baseW = ctx.measureText(this.title).width
-    const roomFor = (d: string) => w - 14 - ew - badgeW - (d ? dwW + 10 : 0)
+    const roomFor = (d: string) => w - TITLE_X - 4 - ew - badgeW - (d ? dwW + 10 : 0)
     if (baseW > roomFor(dw)) dw = ''
     const room = roomFor(dw)
     const fs = Math.max(Math.min(base, titleFont()), Math.min(titleFont(), (base * room) / Math.max(1, baseW)))
@@ -155,7 +156,7 @@ export class StateNode extends LGraphNode {
     ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textAlign = 'left'
-    ctx.fillText(fitText(ctx, this.title, room), 10, y + 0.5)
+    ctx.fillText(fitText(ctx, this.title, room), TITLE_X, y + 0.5)
     // ⤵ enter: an arrow down and into the state
     const ex = w - ew / 2 - 2
     if (this.hoverEnter) {

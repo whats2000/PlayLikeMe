@@ -109,6 +109,20 @@ export function countFont(): number {
   return Math.round(11 * env.k)
 }
 
+/** where a title's status dot sits from the node's left (graph units), and where its text starts */
+export const DOT_X = 15
+export const TITLE_X = 28
+/** The quiet status dot that starts every node title on both levels (the demo's title box): the
+ * faint colour, centred on the bar however tall it has grown. */
+export function statusDot(ctx: CanvasRenderingContext2D, th: number): void {
+  ctx.save()
+  ctx.fillStyle = env.pal.faint
+  ctx.beginPath()
+  ctx.arc(DOT_X, -th / 2, 5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
 /** `text` cut with an ellipsis to fit `w` in the current font. */
 export function fitText(ctx: CanvasRenderingContext2D, text: string, w: number): string {
   if (ctx.measureText(text).width <= w) return text
