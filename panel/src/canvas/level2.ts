@@ -8,7 +8,6 @@ import { formatDuration } from '../domain/timelineBands'
 import { verdictOf, verdictWords, type Verdict } from '../domain/verdict'
 import { env } from './env'
 import { autoFold, foldPhase, membersGone } from './groupFold'
-import { snapNear } from '../domain/viewport'
 import { FONT, LGraph, LiteGraph } from './lg'
 import { GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
 import { EventGroup, NODE_W, PNode, type Cat, type List, type Region } from './nodes/level2Nodes'
@@ -344,70 +343,6 @@ function fitFrame(gr: EventGroup, left: number, top: number): void {
   gr.size = [Math.max(x1 + GROUP_PAD - l, gr.minW), full + (th - full) * foldPhase(gr).shrink]
 }
 
-/** one thing a drag carries: its offset when the drag began; `yOn` false for a selected group
- * below another selected group (the groups below a moved group are pushed along anyway) */
-export interface Grab {
-  key: string
-  kind: 'n' | 'g'
-  o: Off
-  yOn: boolean
-  /** the lowest offset y it may reach: a node's top just under its group's title, a group its slot */
-  min: number
-}
-export interface Drag2 {
-  items: Grab[]
-  /** the first item's top-left when the drag began (what snaps to the grid) */
-  w0: [number, number]
-}
-
-/** What dragging `lead` carries: the selection when it is in it, else just it; a node whose group
- * is also carried moves with its group (not twice); hidden nodes stay. The lead comes first. */
-export function startDrag(g: Level2Graph, lead: PNode | EventGroup, selected: readonly unknown[]): Drag2 {
-  const sel = (selected.includes(lead) ? [lead, ...selected.filter((x) => x !== lead)] : [lead]).filter(
-    (x): x is PNode | EventGroup => x instanceof PNode || x instanceof EventGroup,
-  )
-  const groups = new Set(sel.filter((x): x is EventGroup => x instanceof EventGroup))
-  const carried = sel.filter((x) => (x instanceof EventGroup ? true : !x.hidden && !(x.fg && groups.has(x.fg))))
-  const firstGroup = g.groups2.find((gr) => groups.has(gr))
-  const items = carried.map((x) => ({
-    key: offKey(x),
-    kind: x instanceof PNode ? ('n' as const) : ('g' as const),
-    o: [...(g.off.get(offKey(x)) ?? [0, 0])] as Off,
-    yOn: x instanceof PNode || x === firstGroup,
-    min: x instanceof PNode && x.fg ? (g.off.get(offKey(x))?.[1] ?? 0) - (x.pos[1] - TH() - (x.fg.pos[1] + groupTitleH())) : 0,
-  }))
-  const f = carried[0]
-  const w0: [number, number] = f ? (f instanceof PNode ? [f.pos[0], f.pos[1] - TH()] : [f.pos[0], f.pos[1]]) : [0, 0]
-  return { items, w0 }
-}
-
-/** how far past its slot (screen px) a group is pulled up before that counts as a reorder */
-export const REORDER_PX = 28
-
-/** Move a drag by (dx, dy) graph units at scale `s`: the first item's corner snaps near a grid line
- * (the guide lights); a node stops just under its group's title, a group at its own slot. Pulling
- * a dragged group further up than REORDER_PX past its slot is a reorder (an edit): `refused`. */
-export function dragBy(g: Level2Graph, d: Drag2, dx: number, dy: number, s: number): { refused: boolean; guides: { x?: number; y?: number }[] } {
-  const sx = snapNear(d.w0[0] + dx, s)
-  const sy = snapNear(d.w0[1] + dy, s)
-  const ddx = sx.v - d.w0[0]
-  const ddy = sy.v - d.w0[1]
-  const gx = sx.line
-  let gy = sy.line
-  let push = false
-  d.items.forEach((it, k) => {
-    const min = it.min
-    let y = it.o[1] + (it.yOn ? ddy : 0)
-    if (it.yOn && y < min) {
-      if (it.o[1] + dy < min - REORDER_PX / s) push = true
-      y = min
-      if (k === 0) gy = null
-    }
-    g.off.set(it.key, [it.o[0] + ddx, y])
-  })
-  relayout(g)
-  return { refused: push && d.items[0]?.kind === 'g', guides: [...(gx !== null ? [{ x: gx }] : []), ...(gy !== null ? [{ y: gy }] : [])] }
-}
 /** The fold of a group at this step: a global event's group opens when it fired and folds when it
  * did not (the author's own choice wins until it fires again); a state's event follows the author. */
 export function foldRule(gr: EventGroup, user: boolean | null, stepChanged: boolean): { fold: boolean; user: boolean | null } {

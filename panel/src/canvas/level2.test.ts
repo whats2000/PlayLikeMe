@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, dragBy, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, startDrag, update, wantFold } from './level2'
+import { build, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, update, wantFold } from './level2'
+import { beginMove, moveTo, type MoveSession } from './level2Move'
+
+/** a move to (dx, dy) and whether the pointer, there, asks for a reorder */
+const dragBy = (_g: unknown, s: MoveSession, dx: number, dy: number, scale: number) => ({ ...moveTo(s, dx, dy, scale), refused: s.reorder })
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
 const stateOf = (d: UiRun, id: string) => d.scenario.states.find((s) => s.id === id)!
@@ -239,8 +243,8 @@ describe('level 2 drag', () => {
   it('a drag moves the pressed node and snaps its corner near a grid line; a node stops under its title', () => {
     const g = listGraph()
     const n = node(g, KEY)
-    const d = startDrag(g, n, [n])
-    const left0 = d.w0[0]
+    const d = beginMove(g, n, [n])
+    const left0 = d.anchor[0]
     // to 3 graph units right of a grid line: caught (within 5 at 100 %)
     const line = Math.ceil(left0 / 20) * 20 + 40
     const r = dragBy(g, d, line + 3 - left0, 0, 1)
@@ -257,8 +261,8 @@ describe('level 2 drag', () => {
     const g = listGraph()
     const n = node(g, KEY)
     const gr = grp(g, 'pick_row_1')
-    const d = startDrag(g, n, [n, gr])
-    expect(d.items.map((x) => x.key)).toEqual(['g:pick_row_1'])
+    const d = beginMove(g, n, [n, gr])
+    expect(d.carried.map((x) => x.key)).toEqual(['g:pick_row_1'])
   })
 })
 
@@ -275,7 +279,7 @@ describe('level 2 group drag', () => {
     const n = gr.members[0]
     const [x0, y0] = [gr.pos[0], gr.pos[1]]
     const n0 = [n.pos[0], n.pos[1]]
-    const d = startDrag(g, gr, [gr])
+    const d = beginMove(g, gr, [gr])
     expect(dragBy(g, d, 63, 47, 1).refused).toBe(false)
     const dx = gr.pos[0] - x0
     const dy = gr.pos[1] - y0
@@ -292,22 +296,22 @@ describe('level 2 group drag', () => {
     const g = listGraph()
     const gr = grp(g, 'pick_row_2')
     const y0 = gr.pos[1]
-    const d = startDrag(g, gr, [gr])
+    const d = beginMove(g, gr, [gr])
     expect(dragBy(g, d, 0, -27, 1).refused).toBe(false)
     expect(dragBy(g, d, 0, -29, 1).refused).toBe(true)
     // it stays clamped at its slot while held
     expect(gr.pos[1]).toBe(y0)
     // at half zoom the 28 is screen px: 56 graph units
-    expect(dragBy(g, startDrag(g, gr, [gr]), 0, -50, 0.5).refused).toBe(false)
-    expect(dragBy(g, startDrag(g, gr, [gr]), 0, -60, 0.5).refused).toBe(true)
+    expect(dragBy(g, beginMove(g, gr, [gr]), 0, -50, 0.5).refused).toBe(false)
+    expect(dragBy(g, beginMove(g, gr, [gr]), 0, -60, 0.5).refused).toBe(true)
   })
 
   it('several selected groups move together; only the first takes the vertical move (the ones below are pushed)', () => {
     const g = listGraph()
     const a = grp(g, 'pick_row_1')
     const b = grp(g, 'pick_row_2')
-    const d = startDrag(g, b, [a, b])
-    expect(d.items.map((x) => [x.key, x.yOn])).toEqual([
+    const d = beginMove(g, b, [a, b])
+    expect(d.carried.map((x) => [x.key, x.followsY])).toEqual([
       ['g:pick_row_2', false],
       ['g:pick_row_1', true],
     ])

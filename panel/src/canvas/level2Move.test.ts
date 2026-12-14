@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import type { UiRule, UiRun } from '../api/contract'
+import { build, nodesOf, offKey, relayout } from './level2'
+import { beginMove, endMove, liftedNodes, moveTo, REORDER_PULL_PX } from './level2Move'
+
+const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
+const listGraph = () => {
+  const d = doc()
+  const st = d.scenario.states.find((s) => s.id === 'list')!
+  return build(st, d.scenario.global_events, [], d.run!.steps[1].rules as UiRule[], 'run/x/f')
+}
+type G = ReturnType<typeof listGraph>
+const grp = (g: G, eid: string) => g.groups2.find((x) => x.eid === eid)!
+const node = (g: G, key: string) => nodesOf(g).find((n) => offKey(n) === key)!
+const ACT = 'n:pick_row_1:actions:0'
+
+describe('a level-2 move session', () => {
+  it('a move that comes back where it began is unchanged, and leaves the offsets exactly as they were', () => {
+    const g = listGraph()
+    // an offset that puts the node's corner midway between grid lines (nothing to snap to there)
+    const a = beginMove(g, node(g, ACT), []).anchor
+    const mid = (v: number) => 10 - (((v % 20) + 20) % 20) + 20
+    const off: [number, number] = [mid(a[0]), mid(a[1])]
+    g.off.set(ACT, off)
+    relayout(g)
+    const s = beginMove(g, node(g, ACT), [])
+    moveTo(s, 80, 40, 1)
+    moveTo(s, 0.2, -0.3, 1)
+    expect(endMove(s)).toEqual({ outcome: 'unchanged' })
+    expect(g.off.get(ACT)).toEqual(off)
+  })
+
+  it('a move that goes somewhere is kept', () => {
+    const g = listGraph()
+    const s = beginMove(g, node(g, ACT), [])
+    moveTo(s, 60, 70, 1)
+    expect(endMove(s)).toEqual({ outcome: 'kept' })
+  })
+
+  it('a refused reorder says where every carried thing goes back to; a zero offset is dropped, others untouched', () => {
+    const g = listGraph()
+    g.off.set('g:pick_row_2', [30, 0])
+    g.off.set(ACT, [5, 5])
+    const gr = grp(g, 'pick_row_2')
+    const s = beginMove(g, gr, [gr])
+    moveTo(s, 0, -(REORDER_PULL_PX + 10), 1)
+    const end = endMove(s)
+    expect(end.outcome).toBe('refused')
+    const restore = end.outcome === 'refused' ? end.restore : new Map()
+    expect(restore.get('g:pick_row_2')).toEqual([30, 0])
+    expect(restore.get(ACT)).toEqual([5, 5])
+    const fresh = beginMove(g, grp(g, 'pick_row_1'), [])
+    moveTo(fresh, 0, -100, 1)
+    const e2 = endMove(fresh)
+    expect(e2.outcome === 'refused' && e2.restore.has('g:pick_row_1')).toBe(false)
+  })
+
+  it('only a group can ask for a reorder: a carried node held under its title does not refuse the move', () => {
+    const g = listGraph()
+    // pick_row_2 was moved down earlier: pulling it up 60 stays within its slot
+    g.off.set('g:pick_row_2', [0, 100])
+    const gr = grp(g, 'pick_row_2')
+    const n = node(g, ACT)
+    const s = beginMove(g, gr, [gr, n])
+    moveTo(s, 0, -60, 1)
+    // the node of pick_row_1 is held under its title, the group is not at its slot
+    expect(g.off.get(ACT)![1]).toBeGreaterThan(-60)
+    expect(s.reorder).toBe(false)
+    expect(endMove(s).outcome).toBe('kept')
+  })
+
+  it('the y guide does not light while the pressed thing is held at its floor', () => {
+    const g = listGraph()
+    const gr = grp(g, 'pick_row_2')
+    const s = beginMove(g, gr, [gr])
+    expect(moveTo(s, 0, -500, 1).guides.some((x) => x.y !== undefined)).toBe(false)
+  })
+
+  it('lifts the carried nodes and the members of carried groups', () => {
+    const g = listGraph()
+    const gr = grp(g, 'pick_row_2')
+    const n = node(g, ACT)
+    const keys = liftedNodes(beginMove(g, gr, [gr, n])).map(offKey).sort()
+    expect(keys).toEqual([...gr.members.map((m) => offKey(m as never)), ACT].sort())
+  })
+})

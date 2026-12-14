@@ -7,6 +7,7 @@ import type { Level } from '../stores/canvas'
 import type { FoldGroup } from './nodes/FoldGroup'
 import type * as L1 from './level1'
 import type * as L2 from './level2'
+import type { MoveSession } from './level2Move'
 import type { LGraphCanvas, LGraphNode } from './lg'
 
 export type Item = LGraphNode | FoldGroup
@@ -69,7 +70,7 @@ export interface CanvasHost {
   /** the snap guides drawn while something is dragged */
   setGuides(gs: { x?: number; y?: number }[]): void
   /** a level-2 drag starts (lift what it carries: shadow, drawn on top) or ends */
-  liftL2(d: L2.Drag2, on: boolean): void
+  liftL2(s: MoveSession, on: boolean): void
   /** keep level 2's offsets (panel layout) for its state */
   saveL2(): void
   /** level 2's offsets slide to `to` (200 ms), then are kept */

@@ -303,3 +303,37 @@ test('the first move says it only changes the layout and offers Reset layout; â‹
   await enter(page, 'list')
   expect(await cv(page).pos(K)).toEqual(p0)
 })
+
+test('with the inspector open, pressing an unselected node selects only it and the inspector shows it', async ({ page }) => {
+  await open(page)
+  await enter(page, 'list')
+  const g = await groupBar(page, 'l2:list:pick_row_2')
+  await page.mouse.click(g.x, g.y)
+  await expect.poll(() => inspectorOpen(page)).toBe(true)
+  await expect(page.locator('.ih-t')).toContainText('pick_row_2')
+  await dragBy(page, await titleOf(page, B), 25, 15)
+  expect(await cv(page).selected()).toEqual(['node:list:pick_row_1:decide:0'])
+  await expect(page.locator('.ih-t')).not.toContainText('pick_row_2')
+  expect(await inspectorOpen(page)).toBe(true)
+  expect(await cv(page).level()).toBe('state:list')
+})
+
+test('leaving level 2 while an undone reset is still sliding keeps the undo', async ({ page }) => {
+  await open(page)
+  await enter(page, 'list')
+  const K = 'n:pick_row_1:actions:0'
+  await dragBy(page, await titleOf(page, K), 60, 80)
+  const p1 = (await cv(page).pos(K))!
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.locator('.cc-menu .p-menu-item').filter({ hasText: 'Reset layout' }).click()
+  await settle(page)
+  const toast = page.locator('.gc-toast')
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  // straight away, mid-slide: back up a level
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await settle(page)
+  await enter(page, 'list')
+  expect(await cv(page).pos(K)).toEqual(p1)
+})

@@ -34,6 +34,7 @@ import { LaneNode } from './nodes/LaneNode'
 import { EventGroup, PNode } from './nodes/level2Nodes'
 import { STATE_MIN, StateNode } from './nodes/StateNode'
 import type { CanvasHost } from './host'
+import { liftedNodes, type MoveSession } from './level2Move'
 import { useLevel2Pointer } from './useLevel2Pointer'
 import { useLevelTransition } from './useLevelTransition'
 import { litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
@@ -54,8 +55,8 @@ const tip = reactive({ text: '', x: 0, y: 0, on: false })
 const toast = reactive({ on: false, text: '', undo: false, label: '' })
 /** what ⋯ › Reset layout does here: level 1's, or level 2's with nothing / something moved */
 const resetFor = ref<'l1' | 'none' | 'some'>('l1')
-/** the one-time "layout only" note after the first level-2 move (this page's session) */
-let toldL2 = false
+/** the "layout only" note was shown (after the first kept level-2 move of this page's session) */
+let layoutNoteShown = false
 let undo: (() => void) | null = null
 /** the zoom the readout names while the level changes: the level being reached */
 const readout = ref<number | null>(null)
@@ -484,6 +485,7 @@ function afterL2(stepChanged: boolean, animate: boolean): void {
   // a new step brings the group that decided into view (none decided: the view stays)
   const decided = focus && (focus.verdict?.kind === 'fired' || focus.verdict?.kind === 'blocked')
   if (stepChanged && animate && decided && size.w >= 60) tweenTo(groupTarget(focus))
+  syncReset()
   dirty()
 }
 
@@ -596,6 +598,7 @@ const host: CanvasHost = {
   animateNodes,
   clearLevel2: () => {
     nodeAnim.clear()
+    resetFor.value = 'l1'
     off.on = false
     crumb.groups = []
     crumb.stepRef = null
@@ -621,8 +624,8 @@ const host: CanvasHost = {
   saveL2,
   slideL2,
   movedL2: () => {
-    if (toldL2) return
-    toldL2 = true
+    if (layoutNoteShown) return
+    layoutNoteShown = true
     showToast(t('canvas.layoutOnly'), resetL2, t('canvas.resetLayout'))
   },
 }
@@ -924,7 +927,6 @@ function onFrame(ctx: CanvasRenderingContext2D): void {
     L1.zoomed(s)
     zoom.value = s
   }
-  resetFor.value = atL2() ? (l2Moved() ? 'some' : 'none') : 'l1'
   if (atL2()) {
     ctx.save()
     lgc.ds.toCanvasContext(ctx)
@@ -1159,6 +1161,11 @@ function onMove(e: PointerEvent): void {
     n.pos = [p[0] + dx, p[1] + dy]
   }
   dirty()
+}
+
+/** a cancelled pointer ends a level-2 press without a click (level 1's litegraph ends its own) */
+function onCancel(): void {
+  l2p.cancel()
 }
 
 function onUpCapture(e: PointerEvent): void {
@@ -1451,11 +1458,9 @@ function showTipFor(n: LGraphNode | FoldGroup): void {
 
 /** A level-2 drag lifts what it carries (a node, or a group's members): a deeper shadow, drawn on
  * top of the others; the release sets it down. */
-function liftL2(d: L2.Drag2, on: boolean): void {
+function liftL2(session: MoveSession, on: boolean): void {
   if (!g2) return
-  const keys = new Set(d.items.map((x) => x.key))
-  const ns = L2.nodesOf(g2).filter((n) => keys.has(L2.offKey(n)) || (n.fg && keys.has(L2.offKey(n.fg))))
-  for (const n of ns) {
+  for (const n of liftedNodes(session)) {
     n.lifted = on
     if (on) lgc?.bringToFront(n)
   }
@@ -1468,6 +1473,11 @@ function saveL2(): void {
   for (const [k, v] of g2.off) g2.off.set(k, [Math.round(v[0]), Math.round(v[1])])
   L2.relayout(g2)
   store.saveL2Offsets(scn(), g2.sid, Object.fromEntries(g2.off))
+  syncReset()
+}
+/** what ⋯ › Reset layout offers, after level 2's offsets changed or a level was shown */
+function syncReset(): void {
+  resetFor.value = atL2() ? (l2Moved() ? 'some' : 'none') : 'l1'
 }
 
 /** something on level 2 stands away from the automatic layout */
@@ -1487,13 +1497,14 @@ function resetL2(): void {
   })
 }
 
-/** the demo's slide back to the automatic layout (or back from a refused drag) */
+/** how long level 2's places take to slide back (a reset, its undo, a refused reorder) */
 const SLIDE2_MS = 200
-/** Level 2's offsets slide to `to` (everything follows: frames, wires, the groups below), then
- * they are kept. */
+/** Level 2's offsets slide to `to` (everything follows: frames, wires, the groups below). `to` is
+ * kept at once: the slide is only the picture, so leaving the level mid-slide loses nothing. */
 function slideL2(to: Map<string, L2.Off>, done?: () => void): void {
   const gg = g2
   if (!gg) return
+  store.saveL2Offsets(scn(), gg.sid, Object.fromEntries(to))
   const from = new Map(gg.off)
   const keys = [...new Set([...from.keys(), ...to.keys()])]
   const ms = scaled(SLIDE2_MS)
@@ -1856,6 +1867,7 @@ onMounted(() => {
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('keydown', onWinKey)
   window.addEventListener('pointerup', onUpCapture, true)
+  window.addEventListener('pointercancel', onCancel, true)
   ro = new ResizeObserver(resize)
   ro.observe(el)
   mo = new MutationObserver(paint)
@@ -1885,6 +1897,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('keydown', onWinKey)
   window.removeEventListener('pointerup', onUpCapture, true)
+  window.removeEventListener('pointercancel', onCancel, true)
 })
 
 watch(
