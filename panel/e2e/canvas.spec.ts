@@ -139,6 +139,67 @@ test('dragging a node title moves it, does not open the inspector, and the place
   expect(await cv(page).pos('s:list')).toEqual([Math.round(after[0]), Math.round(after[1])])
 })
 
+test('dragging two selected nodes moves only them; a reload puts every node where the drag left it', async ({ page }) => {
+  await open(page)
+  const keys = ['s:menu', 's:list', 's:result', 'e:close_popup']
+  const all = async () => Object.fromEntries(await Promise.all(keys.map(async (k) => [k, (await cv(page).pos(k))!] as const)))
+  const before = await all()
+  const s = (await cv(page).view()).s
+  // menu, then Ctrl+click result; drag result's title 70 px down: both move
+  const m = await title(page, 's:menu')
+  await page.mouse.click(m.x, m.y)
+  await page.keyboard.down('Control')
+  const r = await title(page, 's:result')
+  await page.mouse.click(r.x, r.y)
+  await page.keyboard.up('Control')
+  expect((await cv(page).selected()).sort()).toEqual(['state:menu', 'state:result'])
+  await page.mouse.move(r.x, r.y)
+  await page.mouse.down()
+  await page.mouse.move(r.x, r.y + 35, { steps: 5 })
+  await page.mouse.move(r.x, r.y + 70, { steps: 5 })
+  await page.mouse.up()
+  await page.waitForTimeout(100)
+  await settle(page)
+  const after = await all()
+  const dy = after['s:result'][1] - before['s:result'][1]
+  // snapping may pull it at most 8 screen px towards a grid line
+  expect(Math.abs(dy * s - 70)).toBeLessThanOrEqual(8)
+  for (const k of ['s:menu', 's:result']) expect(after[k], k).toEqual([before[k][0], before[k][1] + dy])
+  // the nodes not dragged stay exactly where they were
+  for (const k of ['s:list', 'e:close_popup']) expect(after[k], k).toEqual(before[k])
+
+  await page.reload()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  await settle(page)
+  const back = await all()
+  for (const k of keys) expect(back[k], k).toEqual([Math.round(after[k][0]), Math.round(after[k][1])])
+})
+
+test('a drag pressed right after a click is still kept: every dragged node is saved where it was dropped', async ({ page }) => {
+  await open(page)
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('plm.canvas.layout') ?? '{}').toy ?? {})
+  // quick hands: Ctrl+click adds result, and the drag starts with no pause after that click
+  for (let i = 0; i < 8; i++) {
+    const m = await title(page, 's:menu')
+    await page.mouse.click(m.x, m.y)
+    await page.keyboard.down('Control')
+    const r = await title(page, 's:result')
+    await page.mouse.click(r.x, r.y)
+    await page.keyboard.up('Control')
+    await page.mouse.down()
+    const dy = i % 2 ? -60 : 60
+    await page.mouse.move(r.x, r.y + dy / 2, { steps: 3 })
+    await page.mouse.move(r.x, r.y + dy, { steps: 3 })
+    await page.mouse.up()
+    await page.waitForTimeout(50)
+    const at = await saved()
+    for (const k of ['s:menu', 's:result']) {
+      const p = (await cv(page).pos(k))!
+      expect(at[k], `round ${i}: ${k}`).toEqual([Math.round(p[0]), Math.round(p[1])])
+    }
+  }
+})
+
 // litegraph calls a press a drag once it is held past 150 ms with any move, or drifts over 6 px;
 // the inspector must agree with it, or a held press with a little jitter opens it
 test('a held press with a few px of jitter is a drag: the inspector stays closed', async ({ page }) => {

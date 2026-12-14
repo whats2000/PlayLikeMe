@@ -1149,8 +1149,13 @@ function onUpCapture(e: PointerEvent): void {
   if (!p) return
   press = null
   p.moved = dragged(e, p)
+  // this press's drag, taken now: a press that follows at once (quick hands) sets its own before
+  // the timeout runs, and that one must not be dropped as this press's, nor this one lost
+  const d = drag
+  drag = null
+  guides = []
   // after litegraph has handled the click (its selection) on this same event
-  setTimeout(() => afterUp(p), 0)
+  setTimeout(() => afterUp(p, d), 0)
 }
 
 /**
@@ -1165,10 +1170,7 @@ function dragged(e: PointerEvent, p: Press): boolean {
   return Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > CanvasPointer.maxClickDrift
 }
 
-function afterUp(p: Press): void {
-  const d = drag
-  drag = null
-  guides = []
+function afterUp(p: Press, d: Drag | null): void {
   if (!g || !lgc) return
   const id = scn()
   const moved = (d?.moved ?? []).filter((n) => !isHidden(n))

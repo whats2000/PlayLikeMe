@@ -192,7 +192,10 @@ const hit = (a: readonly number[], b: readonly number[], gap: number) =>
 /** Lay level 1 out from the nodes' sizes and the groups' fold. Nodes the author placed keep their
  * place; an automatically placed node they now cover moves down. Groups fit their members. */
 export function relayout(g: Level1Graph): void {
-  const states = statesOf(g)
+  // in the scenario's order, not `_nodes`': litegraph moves what it selects to the end of that to
+  // draw it on top, and the layout's first state is its first column, so selecting and dragging
+  // nodes moved others that were never touched (and a reload put them back)
+  const states = g.order.filter((n): n is StateNode => n instanceof StateNode)
   const inGroup = new Set(g.groups1.flatMap((gr) => gr.members))
   const flow = states.filter((n) => !inGroup.has(n))
   const sw = Math.max(STATE_W, ...flow.map((n) => n.size[0]))

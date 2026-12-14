@@ -3,7 +3,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { titleBarH, titleScale } from '../domain/viewport'
 import { LiteGraph } from './lg'
-import { build, groupsOf, lanesOf, nodeRect, PORT_Y, routeLinks, setTitleK, statesOf, update, zoomed, type Level1Graph } from './level1'
+import { build, groupsOf, lanesOf, nodeKey, nodeRect, PORT_Y, relayout, routeLinks, setTitleK, statesOf, update, zoomed, type Level1Graph } from './level1'
 import { countFont, titleFont } from './nodes/draw'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
@@ -85,6 +85,32 @@ describe('level 1', () => {
     const d = doc()
     const g = build(d, {}, { positions: { 's:list': { pos: [999, 888] } }, fold: () => null })
     expect([...statesOf(g).find((n) => n.sid === 'list')!.pos]).toEqual([999, 888])
+  })
+
+  it('moving nodes leaves every other node where it was, and a reload lays out the same', () => {
+    const d = doc()
+    const g = build(d, {}, prefs)
+    const at = (gr: Level1Graph) => Object.fromEntries(gr._nodes.map((n) => [nodeKey(n), [n.pos[0], n.pos[1]]]))
+    const before = at(g)
+    const st = (sid: string) => statesOf(g).find((n) => n.sid === sid)!
+    // select menu and result, then drag them 100 down: litegraph draws what it selects on top,
+    // so it moves them to the end of the node list
+    for (const sid of ['menu', 'result']) {
+      const n = st(sid)
+      g._nodes.splice(g._nodes.indexOf(n), 1)
+      g._nodes.push(n)
+      n.pos = [n.pos[0], n.pos[1] + 100]
+      g.userPos.add(n)
+    }
+    relayout(g)
+    const after = at(g)
+    for (const k of Object.keys(before)) {
+      if (k === 's:menu' || k === 's:result') expect(after[k], k).toEqual([before[k][0], before[k][1] + 100])
+      else expect(after[k], k).toEqual(before[k])
+    }
+    // a reload with those two places saved puts every node where it was before the reload
+    const positions = { 's:menu': { pos: after['s:menu'] as [number, number] }, 's:result': { pos: after['s:result'] as [number, number] } }
+    expect(at(build(d, {}, { positions, fold: () => null }))).toEqual(after)
   })
 })
 
