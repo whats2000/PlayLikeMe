@@ -1890,7 +1890,8 @@ function testHook() {
   display: none;
   pointer-events: none;
   z-index: 1;
-  transform-origin: 50% 50%;
+  /* the level change moves it as a screen similarity: translate(x, y) scale(k) about the corner */
+  transform-origin: 0 0;
 }
 .gc-off {
   position: absolute;

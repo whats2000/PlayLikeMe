@@ -249,3 +249,112 @@ for (const theme of ['light', 'dark'] as const)
     await expectNoSidewaysScroll(page)
     await page.screenshot({ path: `test-results/level2-400-${theme}.png` })
   })
+
+interface Frame {
+  t: number
+  s: number
+  tx: number
+  ty: number
+  cv: number
+  /** the picture of the level left: its opacity and scale, null while it is hidden */
+  shot: number | null
+  k: number | null
+  x: number | null
+  y: number | null
+  level: string
+}
+/** Every frame for 450 ms from `act`: the live view, the canvas's opacity and the picture's. */
+async function levelFrames(page: Page, act: () => Promise<void>): Promise<Frame[]> {
+  const rec = page.evaluate(
+    () =>
+      new Promise<Frame[]>((done) => {
+        const c = (window as unknown as W).__plm.canvas
+        const cvEl = document.querySelector('.gc-cv')!
+        const shot = document.querySelector('.gc-shot')!
+        const out: Frame[] = []
+        const t0 = performance.now()
+        const tick = () => {
+          const v = c.view()
+          const on = getComputedStyle(shot).display !== 'none'
+          const m = on ? new DOMMatrixReadOnly(getComputedStyle(shot).transform) : null
+          out.push({
+            t: performance.now() - t0,
+            s: v.s,
+            tx: v.tx,
+            ty: v.ty,
+            cv: +getComputedStyle(cvEl).opacity,
+            shot: on ? +getComputedStyle(shot).opacity : null,
+            k: m ? m.a : null,
+            x: m ? m.e : null,
+            y: m ? m.f : null,
+            level: c.level(),
+          })
+          if (performance.now() - t0 < 450) requestAnimationFrame(tick)
+          else done(out)
+        }
+        requestAnimationFrame(tick)
+      }),
+  )
+  await act()
+  const all = await rec
+  // from the first frame that changed to the first frame where everything is still again
+  const same = (a: Frame, b: Frame) => a.s === b.s && a.tx === b.tx && a.cv === b.cv && a.shot === b.shot && a.k === b.k && a.level === b.level
+  const i0 = all.findIndex((f, i) => i > 0 && !same(f, all[i - 1]))
+  let i1 = all.length - 1
+  while (i1 > i0 && same(all[i1], all[i1 - 1])) i1--
+  return all.slice(i0, i1 + 1)
+}
+const moving = (a: Frame, b: Frame) => Math.abs(a.s / b.s - 1) > 1e-4 || Math.abs(a.tx - b.tx) > 0.05 || Math.abs(a.ty - b.ty) > 0.05
+
+// The demo's level change is one camera move (the scale geometric, the anchor straight):
+// entering, the picture of level 1 zooms into the node and level 2 then fades in where it stands;
+// leaving, level 2 shrinks back into its node while level 1 fades in, the camera never pausing.
+test('entering is one zoom into the node, then level 2 fades in place; leaving shrinks back in one move', async ({ page }) => {
+  await open(page)
+  const node = (await cv(page).nodeRect('s:list'))!
+  const area = (await page.locator('.gc-cv').boundingBox())!
+  const [x, y] = (await cv(page).enterPoint('list'))!
+  const enter = await levelFrames(page, () => page.mouse.click(x, y))
+  expect(enter.at(-1)!.level).toBe('state:list')
+  expect(enter.at(-1)!.cv).toBe(1)
+  // within the motion budget (200 ms plus a frame or two)
+  expect(enter.at(-1)!.t - enter[0].t).toBeLessThan(240)
+  // the picture of level 1 grows with the camera from the first frame: no zoom that is not it
+  const zoom = enter.filter((f) => f.cv === 0)
+  expect(zoom.length).toBeGreaterThanOrEqual(3)
+  for (const f of zoom) expect(f.shot).toBe(1)
+  for (let i = 1; i < zoom.length; i++) expect(zoom[i].k!).toBeGreaterThanOrEqual(zoom[i - 1].k! - 1e-6)
+  // it zooms into the node: at the end of the zoom the node covers most of the canvas
+  const z = zoom.at(-1)!
+  const nx = node.x - area.x
+  const ny = node.y - area.y
+  const left = z.x! + nx * z.k!
+  const top = z.y! + ny * z.k!
+  const w = node.width * z.k!
+  const h = node.height * z.k!
+  expect(Math.max(w / area.width, h / area.height)).toBeGreaterThan(0.75)
+  expect(left).toBeLessThan(area.width / 2)
+  expect(left + w).toBeGreaterThan(area.width / 2)
+  expect(top).toBeLessThan(area.height / 2)
+  expect(top + h).toBeGreaterThan(area.height / 2)
+  // then level 2 fades in with the camera standing still
+  const fade = enter.filter((f) => f.cv > 0 && f.cv < 1)
+  expect(fade.length).toBeGreaterThanOrEqual(3)
+  for (let i = 1; i < fade.length; i++) {
+    expect(moving(fade[i], fade[i - 1])).toBe(false)
+    expect(fade[i].cv).toBeGreaterThan(fade[i - 1].cv)
+  }
+  await settle(page)
+
+  await page.locator('.gc-cv').focus()
+  const leave = await levelFrames(page, () => page.keyboard.press('Backspace'))
+  expect(leave.at(-1)!.level).toBe('states')
+  expect(leave.at(-1)!.t - leave[0].t).toBeLessThan(240)
+  // the camera moves on every frame of the change, zooming out, and the fade runs inside the move
+  const live = leave.slice(0, -1)
+  expect(live.length).toBeGreaterThanOrEqual(6)
+  for (let i = 1; i < live.length - 1; i++) expect(moving(live[i], live[i - 1])).toBe(true)
+  const scales = live.map((f) => (f.k ?? 1) * f.s)
+  for (let i = 1; i < scales.length; i++) expect(scales[i]).toBeLessThanOrEqual(scales[i - 1] * 1.0001)
+  await settle(page)
+})

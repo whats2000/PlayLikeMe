@@ -1,33 +1,23 @@
-// Entering a state (level 1 zooms into its node, then its level 2 fades in) and leaving it (level 2
-// shrinks into the node while level 1 zooms back out). While a change plays the host is `busy`:
-// clicks, keys and the wheel wait in `pending` / `wheelQ` and happen when it settles.
+// Entering a state and leaving it, as one camera move each (levelCamera): entering, level 1's
+// picture zooms into the node and level 2 then fades in where it stands; leaving, level 2 shrinks
+// back into the node while level 1 fades in, the camera never pausing. While a change plays the
+// host is `busy`: clicks, keys and the wheel wait in `pending` / `wheelQ` and happen when it settles.
 import type { UiRun, UiScenario } from '../api/contract'
-import { titleScale, zoomAbout, type Box, type View } from '../domain/viewport'
+import { titleScale, zoomAbout, type View } from '../domain/viewport'
 import { levelKey, useCanvas, type Level } from '../stores/canvas'
 import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
-import { env } from './env'
 import type { CanvasHost } from './host'
 import * as L1 from './level1'
 import * as L2 from './level2'
+import { enterFrame, leaveFrame, LEVEL_MS, mapInto, type Camera, type Rect, type Similar } from './levelCamera'
 import { LGraph } from './lg'
 import { motionMs, scaled } from './motion'
 
-const ZOOM_MS = 150
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-interface Rect {
-  x: number
-  y: number
-  w: number
-  h: number
-}
 const onScreen = (r: readonly number[], v: View): Rect => ({ x: r[0] * v.s + v.tx, y: r[1] * v.s + v.ty, w: r[2] * v.s, h: r[3] * v.s })
-/** the view that puts graph box `b` inside screen rect `r` */
-function mapInto(b: Box, r: Rect): View {
-  const s = Math.max(0.02, Math.min(r.w / Math.max(1, b[2]), r.h / Math.max(1, b[3])))
-  return { s, tx: r.x + r.w / 2 - (b[0] + b[2] / 2) * s, ty: r.y + r.h / 2 - (b[1] + b[3] / 2) * s }
-}
+const mid = (r: Rect): [number, number] => [r.x + r.w / 2, r.y + r.h / 2]
 const toSaved = (v: View) => ({ offset: [v.tx / v.s, v.ty / v.s] as [number, number], scale: v.s })
 const fromSaved = (v: { offset: [number, number]; scale: number }): View => ({ s: v.scale, tx: v.offset[0] * v.scale, ty: v.offset[1] * v.scale })
 
@@ -36,16 +26,6 @@ export function useLevelTransition(h: CanvasHost) {
   const store = useCanvas()
   const sel = useSelection()
   const layout = useLayout()
-
-  /** the view that makes screen rect `r` (seen at `v`) fill the pane, with a margin */
-  function zoomOn(r: Rect, v: View): View {
-    const M = 24
-    const { w, h: hh } = h.size
-    const s = v.s * Math.min((w - 2 * M) / Math.max(1, r.w), (hh - 2 * M) / Math.max(1, r.h))
-    const gx = (r.x + r.w / 2 - v.tx) / v.s
-    const gy = (r.y + r.h / 2 - v.ty) / v.s
-    return { s, tx: w / 2 - gx * s, ty: hh / 2 - gy * s }
-  }
 
   /** The picture on screen now, laid over the canvas (it fades out over the level coming in). */
   function shoot(): HTMLCanvasElement | null {
@@ -59,26 +39,35 @@ export function useLevelTransition(h: CanvasHost) {
     o.style.display = 'block'
     return o
   }
-  /** the level coming in fades in while the picture of the one left fades out (and shrinks, going up) */
-  function crossFade(shot: HTMLCanvasElement, ms: number, shrink: boolean): Promise<void> {
-    const ease = 'ease-out'
-    h.cv.value?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: ease })
-    const a = shot.animate(
-      [
-        { opacity: 1, transform: 'scale(1)' },
-        { opacity: 0, transform: shrink ? 'scale(0.85)' : 'scale(1)' },
-      ],
-      { duration: ms, easing: ease, fill: 'forwards' },
-    )
-    return a.finished.then(
-      () => {
-        shot.style.display = 'none'
-        a.cancel()
-      },
-      () => {
-        shot.style.display = 'none'
-      },
-    )
+  /** Play a level change frame by frame for `ms`: each frame sets the live view, the picture's
+   * place and both opacities, and draws at once so the two never part. */
+  function fly(ms: number, shot: HTMLCanvasElement, frame: (t: number) => { view: View; shot: Similar; shotOpacity: number; live: number }): Promise<void> {
+    const c = h.cv.value
+    const put = (t: number) => {
+      const f = frame(t)
+      h.setView(f.view)
+      h.lgc?.draw(true, true)
+      shot.style.transform = `translate(${f.shot.x}px, ${f.shot.y}px) scale(${f.shot.k})`
+      shot.style.opacity = String(f.shotOpacity)
+      if (c) c.style.opacity = String(f.live)
+    }
+    put(0)
+    return new Promise((done) => {
+      const t0 = performance.now()
+      const tick = () => {
+        const t = Math.min(1, (performance.now() - t0) / ms)
+        put(t)
+        if (t < 1) requestAnimationFrame(tick)
+        else {
+          shot.style.display = 'none'
+          shot.style.transform = ''
+          shot.style.opacity = ''
+          if (c) c.style.opacity = ''
+          done()
+        }
+      }
+      requestAnimationFrame(tick)
+    })
   }
 
   /** Entering or leaving ends what is in progress: a drag, the menus, the tip; a maximised
@@ -91,7 +80,8 @@ export function useLevelTransition(h: CanvasHost) {
     }
   }
 
-  /** Zoom into the state's node (150 ms), then its level 2 fades in (150 ms). */
+  /** One move into the state (LEVEL_MS): level 1's picture zooms into the node over the first
+   * half, then level 2 fades in where it stands. */
   async function enter(sid: string): Promise<void> {
     const d = run.doc
     const g = h.g
@@ -124,13 +114,14 @@ export function useLevelTransition(h: CanvasHost) {
     if (!lgc || !g || !d || !st || !n) return
     const v0 = h.target()
     h.stopTween()
+    h.setView(v0)
     store.saveView({ kind: 'states' }, toSaved(v0))
-    const ms = scaled(ZOOM_MS)
+    const ms = scaled(LEVEL_MS)
+    // the node on screen now, and level 1's picture to zoom into it
+    const r0 = onScreen(L1.nodeRect(n), v0)
+    const shot = ms > 0 ? shoot() : null
     const gg = makeL2(d, st)
     // where level 2 will stand: its own last view, else the group that decided, laid out at that zoom
-    const k1 = env.k
-    const prev = h.g2
-    const prevAt = h.at
     h.g2 = gg
     h.at = { kind: 'state', id: sid }
     h.lastIndex = -1
@@ -140,30 +131,26 @@ export function useLevelTransition(h: CanvasHost) {
     h.applyK(titleScale(to.s))
     const fb = L2.focusGroup(gg)
     const box = fb ? h.boxOf(fb) : L2.contentBox(gg)
-    // level 1 stays on screen while it zooms in
-    h.g2 = prev
-    h.at = prevAt
-    L1.setTitleK(null, k1)
     h.readout.value = to.s
-    if (ms > 0) await h.tweenP(zoomOn(onScreen(L1.nodeRect(n), v0), v0), ms)
-    const shot = ms > 0 ? shoot() : null
-    h.g2 = gg
-    h.at = { kind: 'state', id: sid }
     lgc.deselectAll()
     lgc.setGraph(gg)
     h.paint()
-    h.applyK(titleScale(to.s))
     if (shot) {
-      h.setView(mapInto(box, { x: 24, y: 24, w: h.size.w - 48, h: h.size.h - 48 }))
-      lgc.draw(true, true)
-      void crossFade(shot, ms, false)
-      await h.tweenP(to, ms)
-    } else h.setView(to)
+      // level 2 starts inside the node's rect and grows with level 1's picture
+      const from = mapInto(box, r0)
+      const g0: [number, number] = [box[0] + box[2] / 2, box[1] + box[3] / 2]
+      const cam: Camera = { from, to, g: g0, c0: mid(r0), c1: [g0[0] * to.s + to.tx, g0[1] * to.s + to.ty] }
+      await fly(ms, shot, (t) => {
+        const f = enterFrame(cam, t)
+        return { view: f.view, shot: f.shot, shotOpacity: 1 - f.live, live: f.live }
+      })
+    }
+    h.setView(to)
     h.readout.value = null
   }
 
-  /** Level 2 shrinks and fades into its node while level 1 zooms back out of it to its own view
-   * (about 300 ms); the node is selected. */
+  /** One move out (LEVEL_MS): level 2 shrinks into its node and fades over the first half while
+   * level 1 zooms back out to its own view and fades in over the second; the node is selected. */
   async function leaveLevel(): Promise<void> {
     if (!h.lgc || !h.g || !h.g2) {
       dropLevel2()
@@ -188,8 +175,12 @@ export function useLevelTransition(h: CanvasHost) {
     const sid = g2.sid
     const vc = h.target()
     h.stopTween()
+    h.setView(vc)
     store.saveView(h.at, toSaved(vc))
-    const ms = scaled(ZOOM_MS)
+    const ms = scaled(LEVEL_MS)
+    // what level 2 shrinks by: the group it is about (else all of it)
+    const fb = L2.focusGroup(g2)
+    const box = fb ? h.boxOf(fb) : L2.contentBox(g2)
     const shot = ms > 0 ? shoot() : null
     dropLevel2()
     lgc.deselectAll()
@@ -207,11 +198,12 @@ export function useLevelTransition(h: CanvasHost) {
     h.readout.value = v1.s
     const n = L1.statesOf(graph).find((x) => x.sid === sid)
     if (shot && n) {
-      h.setView(zoomOn(onScreen(L1.nodeRect(n), v1), v1))
-      lgc.draw(true, true)
-      await crossFade(shot, ms, true)
-      await h.tweenP(v1, ms)
-    } else h.setView(v1)
+      const r1 = onScreen(L1.nodeRect(n), v1)
+      const g0: [number, number] = [box[0] + box[2] / 2, box[1] + box[3] / 2]
+      const cam: Camera = { from: vc, to: mapInto(box, r1), g: g0, c0: [g0[0] * vc.s + vc.tx, g0[1] * vc.s + vc.ty], c1: mid(r1) }
+      await fly(ms, shot, (t) => leaveFrame(cam, t, v1))
+    } else if (shot) shot.style.display = 'none'
+    h.setView(v1)
     h.readout.value = null
     h.leftAt = performance.now()
     h.busy = false
