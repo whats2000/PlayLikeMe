@@ -1,0 +1,50 @@
+<script setup lang="ts">
+// The inspector's content: what the selection is decides the view (the spec's Inspector table);
+// with nothing selected it shows the run at its step. A new step or a new selection opens the
+// deciding rule again; the frame viewer's zoom stays.
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useInspector } from '../stores/inspector'
+import { useRun } from '../stores/run'
+import { refKey, useSelection } from '../stores/selection'
+import InspectorEvent from './InspectorEvent.vue'
+import InspectorIncident from './InspectorIncident.vue'
+import InspectorNode from './InspectorNode.vue'
+import InspectorRun from './InspectorRun.vue'
+import InspectorState from './InspectorState.vue'
+import './inspector.css'
+
+const { t } = useI18n()
+const sel = useSelection()
+const run = useRun()
+const ins = useInspector()
+
+const p = computed(() => sel.primary)
+watch([() => run.index, () => (p.value ? refKey(p.value) : '')], () => {
+  ins.reset()
+  if (p.value?.kind === 'change') ins.head = {}
+})
+
+// the body's height: the frame viewer keeps a header, a rule row and its first line in view
+const el = ref<HTMLDivElement | null>(null)
+const height = ref(Infinity)
+provide('inspectorBodyHeight', height)
+let ro: ResizeObserver | undefined
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined' || !el.value) return
+  ro = new ResizeObserver(() => (height.value = el.value?.clientHeight || Infinity))
+  ro.observe(el.value)
+})
+onBeforeUnmount(() => ro?.disconnect())
+</script>
+
+<template>
+  <div ref="el" class="ib">
+    <InspectorState v-if="p?.kind === 'state'" :sid="p.id" />
+    <InspectorEvent v-else-if="p?.kind === 'event'" :state="p.state" :id="p.id" />
+    <InspectorNode v-else-if="p?.kind === 'node'" :state="p.state" :event="p.event" :list="p.list" :index="p.index" />
+    <InspectorIncident v-else-if="p?.kind === 'incident'" :id="p.id" />
+    <div v-else-if="p?.kind === 'change'" class="iv"><p class="note">{{ t('insp.changeLater') }}</p></div>
+    <InspectorRun v-else />
+  </div>
+</template>

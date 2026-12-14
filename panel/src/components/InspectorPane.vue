@@ -7,8 +7,10 @@ import { useI18n } from 'vue-i18n'
 import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '../domain/dock'
 import { register } from '../domain/escStack'
 import { useCanvas } from '../stores/canvas'
+import { useInspector } from '../stores/inspector'
 import { clampTo, inspectorBounds, useLayout } from '../stores/layout'
 import { useSelection } from '../stores/selection'
+import InspectorBody from './InspectorBody.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +26,7 @@ const { t } = useI18n()
 const layout = useLayout()
 const canvas = useCanvas()
 const sel = useSelection()
+const ins = useInspector()
 
 /** 進入: the selected state's wiring (level 2), from the state graph. A maximised inspector
  * gives the canvas back first (the canvas does that before it zooms in). */
@@ -35,7 +38,9 @@ function enter() {
   if (enterable.value) canvas.enterState(enterable.value)
 }
 
-const heading = computed(() => props.title ?? t('inspector.none'))
+const heading = computed(() => props.title ?? ins.head.title ?? t('inspector.none'))
+/** the line beside the heading: where the step is, a verdict, a dwell (the view shown sets it) */
+const sub = computed(() => ins.head.sub ?? '')
 const word = (d: Dock) => t(`inspector.${d}`)
 /** the header's tip says where the inspector is docked and why */
 const dockTip = computed(() => {
@@ -195,6 +200,7 @@ const dropLabel = computed(() => {
       @dblclick="onDblclick"
     >
       <span v-tooltip.bottom="{ value: dockTip, showDelay: 400 }" class="ih-t" :aria-description="dockTip">{{ heading }}</span>
+      <span v-if="sub" v-tooltip.bottom="{ value: ins.head.tip ?? sub, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ sub }}</span>
       <span class="ih-btns">
         <Button
           v-if="enterable"
@@ -268,9 +274,7 @@ const dropLabel = computed(() => {
         </template>
       </Menu>
     </header>
-    <div class="ib">
-      <p class="ib-empty">{{ t('inspector.placeholder') }}</p>
-    </div>
+    <InspectorBody />
     <Teleport to="body">
       <div
         v-if="drag.on"
@@ -322,9 +326,23 @@ const dropLabel = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
+.ih-sub {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ih-sub.warn {
+  color: var(--warn);
+}
+
 .ih-btns {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -354,17 +372,6 @@ const dropLabel = computed(() => {
 .ih-btns svg.dots {
   fill: currentColor;
   stroke: none;
-}
-.ib {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px;
-}
-.ib-empty {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
 }
 </style>
 

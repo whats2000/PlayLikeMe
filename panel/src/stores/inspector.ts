@@ -1,0 +1,35 @@
+// What the inspector keeps while its content changes: the rule the author opened, the condition
+// whose evidence they asked for, the frame viewer's zoom (kept across steps), and the header line
+// the view shows under the selection's name.
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import type { FView } from '../domain/frameView'
+
+export interface Head {
+  /** the heading when nothing is selected (the step) */
+  title?: string
+  /** the line beside the heading: a verdict, a dwell, where the step is */
+  sub?: string
+  /** a longer reason, in the line's tooltip */
+  tip?: string
+  /** the line warns (an unknown screen) */
+  warn?: boolean
+}
+
+export const useInspector = defineStore('inspector', () => {
+  /** the rule open in the list: undefined = the featured one (what fired); null = all closed */
+  const pick = ref<string | null | undefined>(undefined)
+  /** the condition whose evidence is open (its index in the open rule), else null */
+  const evidence = ref<number | null>(null)
+  /** the frame viewer's view; null = fitted (it fits again when the frame or its size changes) */
+  const view = ref<FView | null>(null)
+  const head = ref<Head>({})
+
+  /** A new step or a new selection: the open rule goes back to the one that decided. */
+  function reset(): void {
+    pick.value = undefined
+    evidence.value = null
+  }
+
+  return { pick, evidence, view, head, reset }
+})

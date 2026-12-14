@@ -151,7 +151,8 @@
     "cooling": "冷却中",
     "disabled": "停用",
     "error": "错误",
-    "none": "没评估"
+    "none": "没评估",
+    "blockedAt": "挡在 {i}"
   },
   "check": {
     "true": "成立",
@@ -191,5 +192,63 @@
     "deleteEvent": "删除事件",
     "addEvent": "新增事件",
     "aria": "画布菜单"
+  },
+  "cond": {
+    "need": "{v} · 需 {n}",
+    "set": "已设",
+    "unset": "未设",
+    "every": "每 {t}"
+  },
+  "fv": {
+    "aria": "画面。滚轮缩放、拖曳平移、双击看全部；聚焦后 + - 0",
+    "tip": "滚轮缩放 · 拖曳平移 · 双击看全部",
+    "zoom": "缩放 {p}%，按一下看全部",
+    "zoomTip": "缩放比例 · 按一下看全部（或双击画面）",
+    "noFrame": "没有画面",
+    "noneTip": "这一步没有存过画面\n录制还没开始，不是被清掉的",
+    "cleared": "已清除",
+    "clearedTip": "只保留异常前后",
+    "notMet": "这次执行没遇到这个画面",
+    "recorded": "录制时的",
+    "recordedTip": "{r} 第 {n} 步；这次还没遇到",
+    "from": "画面取自 #{n}",
+    "fromTip": "这一步没有自己的画面：显示前一张，不画框",
+    "recordedCleared": "已清除 · 录制时的画面"
+  },
+  "insp": {
+    "rules": "规则",
+    "next": "下一个",
+    "timeout": "超时 {t}",
+    "identify": "识别",
+    "params": "参数",
+    "conds": "条件",
+    "acts": "动作",
+    "memory": "记忆",
+    "incidents": "事故",
+    "recovered": "已恢复",
+    "stuck": "卡住",
+    "noRun": "这个情境还没执行过",
+    "dwell": "#{n} · 停留 {d}",
+    "never": "没遇到",
+    "stepAt": "#{n}",
+    "stepSub": "{s} · {t}",
+    "unknown": "未知画面",
+    "before": "之前",
+    "after": "之后",
+    "incident": "事故",
+    "loading": "…",
+    "offline": "断线中：重新连线后再读",
+    "loadErr": "读不到：{e}",
+    "opAnd": "全部都要成立",
+    "opOr": "任一成立即可",
+    "score": "分数",
+    "observe": "观察模式：不会真的动作",
+    "changeLater": "变更在之后的版本查看",
+    "expect": "→ {s} · 超时 {t}",
+    "evidenceTip": "点一下只在画面上看这个证据",
+    "frameNode": "画面",
+    "decide": "决定",
+    "expectNode": "预期",
+    "waitFor": "等了 {e} / {l}"
   }
 }

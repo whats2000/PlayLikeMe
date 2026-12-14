@@ -151,7 +151,8 @@
     "cooling": "冷卻中",
     "disabled": "停用",
     "error": "錯誤",
-    "none": "沒評估"
+    "none": "沒評估",
+    "blockedAt": "擋在 {i}"
   },
   "check": {
     "true": "成立",
@@ -191,5 +192,63 @@
     "deleteEvent": "刪除事件",
     "addEvent": "新增事件",
     "aria": "畫布選單"
+  },
+  "cond": {
+    "need": "{v} · 需 {n}",
+    "set": "已設",
+    "unset": "未設",
+    "every": "每 {t}"
+  },
+  "fv": {
+    "aria": "畫面。滾輪縮放、拖曳平移、雙擊看全部；聚焦後 + - 0",
+    "tip": "滾輪縮放 · 拖曳平移 · 雙擊看全部",
+    "zoom": "縮放 {p}%，按一下看全部",
+    "zoomTip": "縮放比例 · 按一下看全部（或雙擊畫面）",
+    "noFrame": "沒有畫面",
+    "noneTip": "這一步沒有存過畫面\n錄製還沒開始，不是被清掉的",
+    "cleared": "已清除",
+    "clearedTip": "只保留異常前後",
+    "notMet": "這次執行沒遇到這個畫面",
+    "recorded": "錄製時的",
+    "recordedTip": "{r} 第 {n} 步；這次還沒遇到",
+    "from": "畫面取自 #{n}",
+    "fromTip": "這一步沒有自己的畫面：顯示前一張，不畫框",
+    "recordedCleared": "已清除 · 錄製時的畫面"
+  },
+  "insp": {
+    "rules": "規則",
+    "next": "下一個",
+    "timeout": "逾時 {t}",
+    "identify": "識別",
+    "params": "參數",
+    "conds": "條件",
+    "acts": "動作",
+    "memory": "記憶",
+    "incidents": "事故",
+    "recovered": "已恢復",
+    "stuck": "卡住",
+    "noRun": "這個情境還沒執行過",
+    "dwell": "#{n} · 停留 {d}",
+    "never": "沒遇到",
+    "stepAt": "#{n}",
+    "stepSub": "{s} · {t}",
+    "unknown": "未知畫面",
+    "before": "之前",
+    "after": "之後",
+    "incident": "事故",
+    "loading": "…",
+    "offline": "斷線中：重新連線後再讀",
+    "loadErr": "讀不到：{e}",
+    "opAnd": "全部都要成立",
+    "opOr": "任一成立即可",
+    "score": "分數",
+    "observe": "觀察模式：不會真的動作",
+    "changeLater": "變更在之後的版本檢視",
+    "expect": "→ {s} · 逾時 {t}",
+    "evidenceTip": "點一下只在畫面上看這個證據",
+    "frameNode": "畫面",
+    "decide": "決定",
+    "expectNode": "預期",
+    "waitFor": "等了 {e} / {l}"
   }
 }

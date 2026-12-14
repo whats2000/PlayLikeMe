@@ -883,9 +883,11 @@ function dropHidden(): void {
   for (const it of [...lgc.selectedItems])
     if ((it instanceof LGraphNode && isHidden(it)) || (it instanceof FoldGroup && many)) lgc.deselect(it)
 }
+/** the canvas is being made to show the store's selection: its own changes are not reports */
+let mirroring = false
 function fromCanvas(): void {
   // a level change clears the canvas' selection; the author's stays
-  if (busy) return
+  if (busy || mirroring) return
   dropHidden()
   const ns = selItems()
   const refs = ns.map(refOf).filter((r): r is SelRef => !!r)
@@ -901,10 +903,16 @@ watch(
     const want = new Set(items.map(refKey))
     const have = new Set(selItems().map((n) => refKey(refOf(n)!)))
     if (want.size === have.size && [...want].every((k) => have.has(k))) return
-    lgc.deselectAll()
-    for (const n of [...gr._nodes, ...curGroups()]) {
-      const r = refOf(n)
-      if (r && want.has(refKey(r)) && !(n instanceof LGraphNode && isHidden(n))) lgc.select(n)
+    // (deselecting reports an empty selection on the way: the store's must not be lost to it)
+    mirroring = true
+    try {
+      lgc.deselectAll()
+      for (const n of [...gr._nodes, ...curGroups()]) {
+        const r = refOf(n)
+        if (r && want.has(refKey(r)) && !(n instanceof LGraphNode && isHidden(n))) lgc.select(n)
+      }
+    } finally {
+      mirroring = false
     }
     dirty()
   },
@@ -1695,6 +1703,10 @@ watch(
 watch(
   () => store.level,
   (l) => goTo(l),
+)
+watch(
+  () => store.refused,
+  () => refuse(),
 )
 
 /** the off-state hint's jump: the next step the run is in this state */

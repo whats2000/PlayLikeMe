@@ -7,6 +7,7 @@ import InspectorPane from './components/InspectorPane.vue'
 import Sash from './components/Sash.vue'
 import TitleBar from './components/TitleBar.vue'
 import Timeline from './components/Timeline.vue'
+import { useStepSelection } from './composables/useStepSelection'
 import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
 import { useConnection } from './stores/connection'
@@ -19,6 +20,8 @@ const conn = useConnection()
 const layout = useLayout()
 const run = useRun()
 const sel = useSelection()
+// scrubbing moves the selection to the step's state: the inspector follows with no click
+useStepSelection()
 /** the inspector names the primary selection; the others ride along as +N */
 const selTitle = computed(() => {
   const p = sel.primary

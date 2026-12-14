@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import type { FrameRange, UiRule, UiRun, UiStep } from '../api/contract'
+import { boxesOf, condNeed, dwellUpTo, featured, frameOf, lastIn, ruleWords } from './inspect'
+
+const doc = toy as unknown as UiRun
+const steps = doc.run!.steps
+const rulesAt = (i: number) => steps[i].rules as UiRule[]
+const listEvents = Object.fromEntries(doc.scenario.states.flatMap((s) => s.events.map((e) => [e.id, e])))
+
+const step = (seq: number, state: string | null, frame: string | null): UiStep => ({
+  seq, t_ms: seq * 100, state, fired: [], refused: [], status: 'running', pause: null, frame,
+  swapped: false, version: 1, rules: null, memory: {}, reads: null, identify: null, lookalikes: null,
+})
+
+describe('inspect', () => {
+  it('featured opens what fired', () => {
+    expect(featured(rulesAt(0), undefined)?.event_id).toBe('start')
+    expect(featured(rulesAt(1), undefined)?.event_id).toBe('pick_row_1')
+  })
+
+  it('featured opens the rule nearest to firing when none fired', () => {
+    const rules: UiRule[] = [
+      { event_id: 'a', kind: 'screen', outcome: 'blocked', blocker: 0, conditions: [] },
+      { event_id: 'b', kind: 'screen', outcome: 'blocked', blocker: 2, conditions: [] },
+      { event_id: 'c', kind: 'screen', outcome: 'not_reached', blocker: null, conditions: [] },
+    ]
+    expect(featured(rules, undefined)?.event_id).toBe('b')
+    expect(featured(rules.slice(2), undefined)).toBeNull()
+  })
+
+  it("featured follows the author's pick; null closes them all", () => {
+    expect(featured(rulesAt(1), 'pick_row_0')?.event_id).toBe('pick_row_0')
+    expect(featured(rulesAt(1), null)).toBeNull()
+    // a pick the step does not have falls back to what fired
+    expect(featured(rulesAt(1), 'start')?.event_id).toBe('pick_row_1')
+    expect(featured(null, undefined)).toBeNull()
+  })
+
+  it('boxesOf takes the evidence from conditions[].region, score and bar', () => {
+    const r = rulesAt(1).find((x) => x.event_id === 'pick_row_1')!
+    expect(boxesOf(r)).toEqual([
+      { rect: [96, 156, 32, 48], label: '1.00 / 0.85', ok: true, index: 0 },
+      { rect: [450, 155, 80, 40], label: '1.00 / 0.9', ok: true, index: 2 },
+    ])
+    const blocked = rulesAt(1).find((x) => x.event_id === 'close_popup')!
+    expect(boxesOf(blocked)[0].ok).toBe(false)
+    expect(boxesOf(null)).toEqual([])
+  })
+
+  it('condNeed says the value and what the condition needs', () => {
+    const r = rulesAt(1).find((x) => x.event_id === 'pick_row_0')!
+    const ev = listEvents.pick_row_0
+    // compare reads the value the glyph read produced (as "v")
+    expect(condNeed(r.conditions[1], ev.conditions[1], r, {}, [])).toEqual({ v: '12', n: '>= 50' })
+    // a timer says how often it fires
+    const timer = { index: 0, node: 'core.timer', as: null, check: 'false', value: 'False', score: null, bar: null, region: null } as const
+    const tspec = { node: 'core.timer', params: { every_ms: 5000 }, template: null, as: null, irreversible: false }
+    expect(condNeed(timer, tspec, null, {}, [])).toEqual({ v: { key: 'check.false' }, n: { key: 'cond.every', args: { t: '5.0s' } } })
+    // a node it cannot say more about: nothing
+    expect(condNeed(r.conditions[0], ev.conditions[0], r, {}, [])).toBeNull()
+    // a flag from memory
+    const flag = { index: 0, node: 'core.flag_is', as: null, check: 'false', value: 'False', score: null, bar: null, region: null } as const
+    const spec = { node: 'core.flag_is', params: { name: 'done', is_set: true }, template: null, as: null, irreversible: false }
+    const names = [{ key: 'f.done', name: 'done', kind: 'flag' as const, default: 0, display: null }]
+    expect(condNeed(flag, spec, null, { 'f.done': 0 }, names)).toEqual({ v: { key: 'cond.unset' }, n: { key: 'cond.set' } })
+  })
+
+  it('ruleWords: blocked reads short, a missing record is pending', () => {
+    expect(ruleWords({ kind: 'blocked', at: 1 })).toEqual(['verdict.blockedAt', { i: 2 }])
+    expect(ruleWords({ kind: 'fired' })).toEqual(['verdict.fired', {}])
+    expect(ruleWords(null)).toEqual(['l2.pending', {}])
+  })
+
+  it('lastIn finds the latest step of a state at or before i', () => {
+    expect(lastIn(steps, 'menu', 7)).toBe(3)
+    expect(lastIn(steps, 'list', 0)).toBe(-1)
+    expect(lastIn(steps, 'list', 5)).toBe(1)
+  })
+
+  it('frameOf: kept own, earlier, cleared with the recorded frame, none', () => {
+    const ss = [step(0, 'a', 'run/r/0'), step(1, 'b', 'run/r/1'), step(2, 'b', null), step(3, 'c', 'run/r/3'), step(4, 'a', null)]
+    const ranges: FrameRange[] = [[0, 0, null], [1, 2, true], [3, 3, false], [4, 4, true]]
+    const rec = { b: { frame: 'run/old/b', run: 'old', seq: 9 }, c: { frame: 'run/old/c', run: 'old', seq: 5 } }
+    expect(frameOf(ss, ranges, 1, rec)).toEqual({ ref: 'run/r/1', state: 'kept', own: true, seq: 1, recorded: null })
+    // a step without its own frame shows the nearest earlier one: not its own, so no boxes
+    expect(frameOf(ss, ranges, 2, rec)).toEqual({ ref: 'run/r/1', state: 'kept', own: false, seq: 1, recorded: null })
+    // cleared: the state's recorded frame stands in; the deleted file is never asked for
+    expect(frameOf(ss, ranges, 3, rec)).toEqual({ ref: 'run/old/c', state: 'cleared', own: false, seq: null, recorded: rec.c })
+    // never had one: no frame at all
+    expect(frameOf(ss, ranges, 0, rec)).toEqual({ ref: null, state: 'none', own: false, seq: null, recorded: null })
+    // no step in this state yet: the recorded frame, if any
+    expect(frameOf(ss, ranges, -1, rec, 'b')).toEqual({ ref: 'run/old/b', state: 'kept', own: false, seq: null, recorded: rec.b })
+    expect(frameOf(ss, ranges, -1, rec, 'z')).toEqual({ ref: null, state: 'none', own: false, seq: null, recorded: null })
+  })
+  it('dwellUpTo sums the time spent in a state up to step i', () => {
+    const ss = [step(0, 'a', null), step(1, 'b', null), step(2, 'a', null), step(3, 'a', null), step(4, 'b', null)]
+    // a: 0-100 and 200-400 at step 4; at step 2 only 0-100 (the step itself has not ended)
+    expect(dwellUpTo(ss, 'a', 4)).toBe(300)
+    expect(dwellUpTo(ss, 'a', 2)).toBe(100)
+    expect(dwellUpTo(ss, 'z', 4)).toBe(0)
+  })
+})

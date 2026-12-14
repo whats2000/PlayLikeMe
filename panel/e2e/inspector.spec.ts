@@ -1,0 +1,204 @@
+import type { Locator, Page } from '@playwright/test'
+import { expect, expectNoSidewaysScroll, openPanel, test } from './helpers'
+
+const slider = (page: Page) => page.locator('[data-region="timeline"] [role="slider"]')
+const LOAD = { timeout: 30_000 }
+const insp = (page: Page) => page.locator('[data-region="inspector"]')
+const viewer = (page: Page) => insp(page).locator('.fv')
+const openRules = (page: Page) => insp(page).locator('.ru.open .ru-name')
+type W = { __plm: { canvas: { selected(): string[]; view(): { s: number } } } }
+
+async function open(page: Page, opts: { width?: number; theme?: 'light' | 'dark'; run?: string } = {}) {
+  await openPanel(page, { width: opts.width ?? 1200, theme: opts.theme ?? 'light', scenario: 'toy', run: opts.run ?? 'toy-0001', e2e: true })
+  await expect(slider(page)).toHaveAttribute('aria-valuemax', /^[1-9]\d*$/, LOAD)
+  await expect(page.locator('.work.ready')).toBeVisible()
+}
+/** go to step `i` from the timeline's keyboard */
+async function stepTo(page: Page, i: number) {
+  await slider(page).focus()
+  await page.keyboard.press('Home')
+  for (let k = 0; k < i; k++) await page.keyboard.press('ArrowRight')
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', String(i))
+}
+const rectOf = async (l: Locator) => (await l.boundingBox())!
+const inside = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+  a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.width <= b.x + b.width + 0.5 && a.y + a.height <= b.y + b.height + 0.5
+/** the transform scale of the viewer's stage */
+const stageScale = (page: Page) =>
+  viewer(page).locator('.fv-stage').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)
+
+test('scrubbing to the first fired step shows an expanded rule containing start', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 0)
+  await expect(openRules(page)).toHaveCount(1)
+  await expect(insp(page).locator('.ru.open')).toContainText('start')
+  // the selection moved to the step's state: the header names it, the canvas ring is on it
+  await expect(page.locator('.ih-t')).toHaveText('menu')
+  await expect(page.locator('.ih-sub')).toContainText('#0')
+  expect(await page.evaluate(() => (window as unknown as W).__plm.canvas.selected())).toEqual(['state:menu'])
+  // the next step: header, frame and rules change with no click
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.ih-t')).toHaveText('list')
+  await expect(openRules(page)).toHaveText(['pick_row_1'])
+  await expect(viewer(page).locator('img')).toHaveAttribute('src', /9576c1c359dac51b$/)
+  await expect(viewer(page).locator('rect.bx')).toHaveCount(2)
+})
+
+test('after zooming the viewer twice, the box stays inside the image', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 0)
+  const box = viewer(page).locator('rect.bx').first()
+  await expect(box).toBeVisible()
+  const img = viewer(page).locator('img')
+  await expect.poll(async () => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  const s0 = await stageScale(page)
+  for (let k = 0; k < 2; k++) {
+    const b = await rectOf(box)
+    // zoom at the box's top-left corner: what is under the pointer stays under it
+    await page.mouse.move(b.x, b.y)
+    await page.mouse.wheel(0, -240)
+    await expect.poll(() => stageScale(page)).toBeGreaterThan(s0 * (k + 1.2))
+    const a = await rectOf(box)
+    expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1.5)
+    expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1.5)
+    expect(inside(a, await rectOf(img))).toBe(true)
+  }
+  // zoomed: the percentage shows; the zoom is kept on the next step
+  await expect(viewer(page).locator('.fv-zoom')).toBeVisible()
+  const zoomed = await stageScale(page)
+  await slider(page).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.ih-t')).toHaveText('list')
+  expect(await stageScale(page)).toBeCloseTo(zoomed, 5)
+  // a double-click fits again (and does not maximise the inspector)
+  await viewer(page).dblclick()
+  await expect.poll(() => stageScale(page)).toBeCloseTo(s0, 3)
+  await expect(page.locator('.work.max')).toHaveCount(0)
+})
+
+test('the viewer pans by dragging, zooms with + - 0, and the wheel never moves the canvas', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 0)
+  const canvasView = () => page.evaluate(() => (window as unknown as W).__plm.canvas.view())
+  const before = await canvasView()
+  const v = await rectOf(viewer(page))
+  await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2)
+  await page.mouse.wheel(0, -200)
+  expect(await canvasView()).toEqual(before)
+  const img = viewer(page).locator('img')
+  const i0 = await rectOf(img)
+  await page.mouse.down()
+  await page.mouse.move(v.x + v.width / 2 + 30, v.y + v.height / 2 + 12, { steps: 4 })
+  await page.mouse.up()
+  const i1 = await rectOf(img)
+  expect(i1.x - i0.x).toBeCloseTo(30, 0)
+  expect(i1.y - i0.y).toBeCloseTo(12, 0)
+  // the drag neither selected anything nor dragged the dock
+  await expect(page.locator('.dock-drop')).toHaveCount(0)
+  await viewer(page).focus()
+  const s = await stageScale(page)
+  await page.keyboard.press('+')
+  await expect.poll(() => stageScale(page)).toBeCloseTo(s * 1.25, 3)
+  await page.keyboard.press('-')
+  await expect.poll(() => stageScale(page)).toBeCloseTo(s, 3)
+  await page.keyboard.press('0')
+  await expect(viewer(page)).not.toHaveClass(/zoomed/)
+  // the percentage fits too
+  await page.mouse.wheel(0, -200)
+  await expect(viewer(page)).toHaveClass(/zoomed/)
+  await viewer(page).locator('.fv-zoom').click()
+  await expect(viewer(page)).not.toHaveClass(/zoomed/)
+})
+
+test('one rule open at a time; the clicked row stays where it was', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 1)
+  const row = (name: string) => insp(page).locator('.ru', { has: page.locator('.ru-name', { hasText: new RegExp(`^${name}$`) }) })
+  // blocked reads "blocked at N", grey
+  await expect(row('pick_row_0').locator('.ru-verdict')).toHaveText('blocked at 2')
+  const y0 = (await rectOf(row('pick_row_0').locator('.rh'))).y
+  await row('pick_row_0').locator('.rh').click()
+  await expect(openRules(page)).toHaveText(['pick_row_0'])
+  await page.waitForTimeout(400)
+  expect(Math.abs((await rectOf(row('pick_row_0').locator('.rh'))).y - y0)).toBeLessThanOrEqual(2)
+  // its condition reads value · need
+  await expect(row('pick_row_0').locator('.cd').nth(1)).toContainText('12 · need >= 50')
+  // a condition with a region opens its evidence: only its box
+  await row('pick_row_0').locator('.cd').first().click()
+  await expect(viewer(page).locator('rect.bx')).toHaveCount(1)
+  // the step changes: back to the rule that fired there
+  await slider(page).focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(openRules(page)).toHaveText(['start'])
+})
+
+test('a cleared step shows the recorded frame faint; a step that never had one a placeholder', async ({ page }) => {
+  await open(page, { run: 'toy-0002' })
+  await stepTo(page, 0)
+  // nothing is selected on an unknown first step? the run shows the step; either way the frame says why
+  await expect(viewer(page).locator('.fv-note')).toHaveText('No frame')
+  await expect(viewer(page).locator('img')).toHaveCount(0)
+  await expect(viewer(page).locator('.fv-zoom')).toHaveCount(0)
+  await page.keyboard.press('ArrowRight')
+  await expect(viewer(page).locator('.fv-note')).toHaveText('Cleared')
+  await expect(viewer(page)).toHaveClass(/faint/)
+  await expect(viewer(page).locator('rect.bx')).toHaveCount(0)
+  await expect(viewer(page).locator('.fv-zoom')).toHaveCount(0)
+  // it cannot zoom
+  const s = await viewer(page).locator('.fv-stage').count() ? await stageScale(page) : null
+  const v = await rectOf(viewer(page))
+  await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2)
+  await page.mouse.wheel(0, -300)
+  if (s !== null) expect(await stageScale(page)).toBeCloseTo(s, 5)
+})
+
+test("the frame's lower edge is a sash; its height is remembered", async ({ page }) => {
+  await open(page)
+  await stepTo(page, 0)
+  const sash = insp(page).locator('.fv-sash')
+  const h0 = (await rectOf(viewer(page))).height
+  const sb = await rectOf(sash)
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2 - 60, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(async () => (await rectOf(viewer(page))).height).toBeCloseTo(h0 - 60, 0)
+  await page.reload()
+  await expect(slider(page)).toHaveAttribute('aria-valuemax', /^[1-9]\d*$/, LOAD)
+  await expect.poll(async () => (await rectOf(viewer(page))).height).toBeCloseTo(h0 - 60, 0)
+})
+
+test('the pen beside parameters is locked and says why', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 0)
+  const pen = insp(page).locator('button.pen').first()
+  await expect(pen).toHaveAttribute('aria-disabled', 'true')
+  await expect(pen).toHaveAttribute('aria-description', 'Editing comes in the next stage (view only for now)')
+  // aria-disabled: Playwright would wait for it to be enabled; a person can still click it
+  await pen.click({ force: true })
+  await expect(page.locator('.gc-toast')).toContainText('Editing comes in the next stage')
+})
+
+test('an incident from the run view shows its reason and frames', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 6)
+  // an unknown screen: nothing selected, the step itself with why the run stopped
+  await expect(page.locator('.ih-t')).toHaveText('#6')
+  await expect(insp(page).locator('.alert')).toContainText('does not know')
+  await insp(page).locator('button.row', { hasText: '#6' }).click()
+  await expect(page.locator('.ih-sub')).toContainText('unknown_state')
+  await expect(insp(page).locator('.thumb').first()).toBeVisible()
+  await expect(viewer(page).locator('img')).toHaveAttribute('src', /^\/frames\/incident\//)
+})
+
+for (const theme of ['light', 'dark'] as const)
+  test(`400 px ${theme}: the inspector content fits with no sideways scroll`, async ({ page }) => {
+    await open(page, { width: 400, theme })
+    await stepTo(page, 1)
+    await expect(openRules(page)).toHaveText(['pick_row_1'])
+    await expectNoSidewaysScroll(page)
+    const ib = await rectOf(insp(page))
+    const v = await rectOf(viewer(page))
+    expect(v.x).toBeGreaterThanOrEqual(ib.x)
+    expect(v.x + v.width).toBeLessThanOrEqual(ib.x + ib.width + 0.5)
+  })

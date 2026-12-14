@@ -1,0 +1,110 @@
+import { createTestingPinia } from '@pinia/testing'
+import { flushPromises, mount } from '@vue/test-utils'
+import PrimeVue from 'primevue/config'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import type { UiRun } from '../api/contract'
+import { i18n } from '../i18n'
+import { useCanvas } from '../stores/canvas'
+import { useInspector } from '../stores/inspector'
+import { useRun } from '../stores/run'
+import { useSelection } from '../stores/selection'
+import InspectorBody from './InspectorBody.vue'
+
+const mounted: { unmount(): void }[] = []
+const doc = () => JSON.parse(JSON.stringify(toy)) as UiRun
+
+async function make(index: number) {
+  const w = mount(InspectorBody, {
+    attachTo: document.body,
+    global: { plugins: [createTestingPinia({ createSpy: vi.fn, stubActions: false }), i18n, PrimeVue] },
+  })
+  mounted.push(w)
+  const run = useRun()
+  run.doc = doc()
+  run.index = index
+  await flushPromises()
+  return { w, run, sel: useSelection(), canvas: useCanvas(), ins: useInspector() }
+}
+const openRule = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('.ru.open').map((x) => x.find('.ru-name').text())
+
+beforeEach(() => {
+  i18n.global.locale.value = 'en'
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })))
+})
+afterEach(() => {
+  mounted.splice(0).forEach((w) => w.unmount())
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+})
+
+describe('InspectorBody', () => {
+  it('rules accordion opens the fired rule on step change', async () => {
+    const { w, run } = await make(1)
+    expect(openRule(w)).toEqual(['pick_row_1'])
+    // another rule: the open one folds, the clicked one opens (one at a time)
+    const row0 = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
+    await row0.find('button.rh').trigger('click')
+    expect(openRule(w)).toEqual(['pick_row_0'])
+    expect(row0.find('button.rh').attributes('aria-expanded')).toBe('true')
+    // a new step: the rule that fired there opens again
+    run.index = 0
+    await flushPromises()
+    expect(openRule(w)).toEqual(['start'])
+    // the author opens a rule that the next step also has: the step change still goes back to
+    // the one that fired there
+    const close = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
+    await close.find('button.rh').trigger('click')
+    expect(openRule(w)).toEqual(['close_popup'])
+    run.index = 3
+    await flushPromises()
+    expect(openRule(w)).toEqual(['start'])
+  })
+
+  it('a blocked rule reads "blocked at N" and a condition reads value · need', async () => {
+    const { w } = await make(1)
+    const row0 = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
+    expect(row0.find('.ru-verdict').text()).toBe('blocked at 2')
+    expect(row0.classes()).toContain('v-blocked')
+    await row0.find('button.rh').trigger('click')
+    expect(row0.findAll('.cd')[1].text()).toContain('12 · need >= 50')
+  })
+
+  it('a state shows its own step: header, frame and rules follow the step', async () => {
+    const { w, run, sel, ins } = await make(7)
+    sel.set([{ kind: 'state', id: 'list' }])
+    await flushPromises()
+    // list was last seen at step 1: its rules there, pick_row_1 open, its frame and boxes
+    expect(openRule(w)).toEqual(['pick_row_1'])
+    expect(w.find('.fv img').attributes('src')).toBe('/frames/run/toy-0001/9576c1c359dac51b')
+    expect(w.findAll('.fv rect.bx')).toHaveLength(2)
+    expect(ins.head.sub).toMatch(/^#1/)
+    // the global event first, then the state's own, in priority order
+    expect(w.findAll('.ru-name').map((x) => x.text())).toEqual(['close_popup', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
+    run.index = 0
+    await flushPromises()
+    // list not reached by step 0: no verdicts, the placeholder
+    expect(openRule(w)).toEqual([])
+    expect(w.find('.fv img').exists()).toBe(false)
+  })
+
+  it('clicking a condition opens its evidence: only its box', async () => {
+    const { w, ins } = await make(1)
+    const open = w.find('.ru.open')
+    expect(w.findAll('.fv rect.bx')).toHaveLength(2)
+    await open.findAll('.cd')[2].trigger('click')
+    expect(ins.evidence).toBe(2)
+    expect(w.findAll('.fv rect.bx')).toHaveLength(1)
+    expect(w.find('.fv rect.bx').attributes('x')).toBe('450')
+  })
+
+  it('a node shows its parameters with the pen locked', async () => {
+    const { w, sel } = await make(1)
+    sel.set([{ kind: 'node', state: 'list', event: 'pick_row_1', list: 'conditions', index: 2 }])
+    await flushPromises()
+    const pen = w.find('button.pen')
+    expect(pen.exists()).toBe(true)
+    expect(pen.attributes('aria-disabled')).toBe('true')
+    expect(pen.attributes('aria-description')).toBe('Editing comes in the next stage (view only for now)')
+  })
+})

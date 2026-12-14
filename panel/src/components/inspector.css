@@ -1,0 +1,370 @@
+/* The inspector's content (InspectorBody and its views). Not scoped: the views share it. */
+.ib {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 8px 10px 0;
+  font-size: 12.5px;
+}
+.ib .iv {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ib .note {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ib .alert {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ib .alert svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ib .sec {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  scroll-snap-align: start;
+}
+.ib .sec:first-child {
+  margin-top: 4px;
+}
+.ib .sec .n {
+  font-weight: 400;
+}
+.ib .kv {
+  display: grid;
+  grid-template-columns: minmax(64px, max-content) minmax(0, 1fr);
+  gap: 2px 10px;
+  font-size: 12px;
+}
+.ib .kv > :nth-child(odd) {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ib .kv > :nth-child(even) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+}
+.ib .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.ib .row.static {
+  cursor: default;
+}
+.ib button.row:hover {
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+.ib .row-nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+.ib .row-v {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+/* the check and verdict dots */
+.ib .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.ib .dot.v-fired,
+.ib .dot.c-true {
+  background: var(--ok);
+}
+.ib .dot.v-blocked,
+.ib .dot.c-false {
+  background: var(--border-strong);
+}
+.ib .dot.c-unknown,
+.ib .dot.v-cooling {
+  background: var(--warn);
+}
+.ib .dot.v-error {
+  background: var(--danger);
+}
+.ib .dot.v-not_reached,
+.ib .dot.c-not_reached,
+.ib .dot.v-none,
+.ib .dot.v-pending,
+.ib .dot.c-pending {
+  background: transparent;
+  border: 1.5px solid var(--border-strong);
+  box-sizing: border-box;
+}
+.ib .dot.v-disabled {
+  background: var(--border);
+}
+/* ---- the rules: one open at a time; the arrow has its own column, left of the dot */
+.ib .rules {
+  display: flex;
+  flex-direction: column;
+}
+.ib .ru {
+  scroll-snap-align: start;
+}
+.ib .rh {
+  display: grid;
+  grid-template-columns: 16px 8px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ib .rh.static {
+  cursor: default;
+}
+.ib button.rh:hover {
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+.ib .ru.open > .rh {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ib .chv {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform var(--motion) ease-out;
+}
+.ib .chv svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ib .ru.open .chv {
+  transform: rotate(90deg);
+}
+.ib .ru-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+.ib .ru-verdict {
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.ib .ru.v-fired .ru-verdict {
+  color: var(--ok);
+}
+.ib .ru.v-error .ru-verdict {
+  color: var(--danger);
+}
+.ib .ru.v-not_reached .ru-name,
+.ib .ru.v-disabled .ru-name,
+.ib .ru.v-not_reached .ru-verdict {
+  color: var(--muted);
+}
+/* the body unfolds from under its row */
+.ib .rbw {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion) ease-out;
+}
+.ib .ru.open > .rbw {
+  grid-template-rows: 1fr;
+}
+.ib .rb {
+  min-height: 0;
+  overflow: hidden;
+}
+.ib .cd {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 22px;
+  padding: 0 6px 0 6px;
+  border-radius: 4px;
+  font-size: 11.5px;
+}
+.ib .rb .cd {
+  padding-left: 24px;
+}
+.ib .cd.ev {
+  cursor: pointer;
+}
+.ib .cd.ev:hover {
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+.ib .cd.on {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ib .cd:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: -2px;
+}
+.ib .cd-nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.ib .cd-v {
+  justify-self: end;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.ib .cd-v.c-true {
+  color: var(--ok);
+}
+.ib .cd-v.c-unknown {
+  color: var(--warn);
+}
+.ib .meter {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ib .meter-bar {
+  position: relative;
+  width: 56px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+  flex: none;
+}
+.ib .meter-bar i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+.ib .meter-bar i.ok {
+  background: var(--ok);
+}
+.ib .meter-bar b {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--fg);
+}
+.ib .act {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0 6px 0 24px;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ib .act .q,
+.ib .q {
+  color: var(--muted);
+}
+.ib .act-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+/* ---- an incident's frames */
+.ib .strip {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.ib .thumb {
+  flex: none;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.ib .thumb.after {
+  border-style: dashed;
+  border-color: var(--border);
+}
+.ib .thumb.on {
+  border: 2px solid var(--accent);
+}
+.ib .thumb img {
+  display: block;
+  height: 64px;
+  border-radius: 3px;
+}

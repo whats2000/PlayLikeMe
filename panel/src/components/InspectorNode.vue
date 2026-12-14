@@ -1,0 +1,113 @@
+<script setup lang="ts">
+// A level-2 node: its large preview (the frame framed on its evidence), its score against the
+// bar, and its parameters with the locked pen beside them.
+import { computed, watchEffect } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { UiNode } from '../api/contract'
+import { boxesOf, type FrameBox } from '../domain/inspect'
+import { formatDuration } from '../domain/timelineBands'
+import { verdictWords } from '../domain/verdict'
+import { useEventStep } from '../composables/useInspect'
+import { useInspector } from '../stores/inspector'
+import { useRun } from '../stores/run'
+import FrameViewer from './FrameViewer.vue'
+import InspectorScroll from './InspectorScroll.vue'
+import LockedPen from './LockedPen.vue'
+import RuleConditions from './RuleConditions.vue'
+
+const props = defineProps<{ state: string; event: string; list: string; index: number }>()
+const { t } = useI18n()
+const run = useRun()
+const ins = useInspector()
+const { steps, def, k, pending, rule, verdict, shown } = useEventStep(
+  () => props.state,
+  () => props.event,
+)
+
+const short = (n: string) => n.replace(/^[\w-]+\./, '')
+const spec = computed<UiNode | null>(() => {
+  const d = def.value
+  if (!d) return null
+  if (props.list === 'conditions') return d.conditions[props.index] ?? null
+  if (props.list === 'actions') return d.actions[props.index] ?? null
+  return null
+})
+const cond = computed(() => (props.list === 'conditions' ? (rule.value?.conditions.find((c) => c.index === props.index) ?? null) : null))
+
+/** the evidence on the frame: a condition's own box; the frame node shows all; an action that
+ * aims at a condition's result shows that box */
+const boxes = computed<FrameBox[]>(() => {
+  if (!shown.value.own) return []
+  const all = boxesOf(rule.value)
+  if (props.list === 'frame') return all
+  if (props.list === 'conditions') return all.filter((b) => b.index === props.index)
+  const at = spec.value?.params.at
+  if (props.list === 'actions' && typeof at === 'string' && at.startsWith('result.')) {
+    const src = rule.value?.conditions.find((c) => c.as === at.slice(7))
+    return all.filter((b) => b.index === src?.index)
+  }
+  return []
+})
+const focus = computed(() => (props.list !== 'frame' ? (boxes.value[0]?.rect ?? null) : null))
+const note = computed(() => (shown.value.state === 'kept' && !shown.value.own && shown.value.seq !== null ? t('fv.from', { n: shown.value.seq }) : null))
+const paramRows = computed(() => {
+  const p: Record<string, unknown> = spec.value?.params ?? (props.list === 'expect' && def.value?.expect ? { ...def.value.expect } : {})
+  return Object.entries(p).map(([key, v]) => ({ key, v: typeof v === 'object' ? JSON.stringify(v) : String(v) }))
+})
+
+watchEffect(() => {
+  const name = spec.value
+    ? `${short(spec.value.node)}${spec.value.template ? ` · ${spec.value.template}` : ''}`
+    : t(props.list === 'frame' ? 'insp.frameNode' : props.list === 'decide' ? 'insp.decide' : 'insp.expectNode')
+  let what: string
+  if (cond.value) what = t(`check.${cond.value.check}`)
+  else if (pending.value) what = t('l2.pending')
+  else if (props.list === 'conditions') what = t('check.not_reached')
+  else {
+    const [w, a] = verdictWords(verdict.value)
+    what = t(w, a)
+  }
+  ins.head = { sub: `${name} · ${k.value >= 0 ? `#${steps.value[k.value].seq} · ` : ''}${what}` }
+})
+</script>
+
+<template>
+  <div class="iv">
+    <FrameViewer
+      :frame-ref="shown.ref"
+      :frame-state="shown.state"
+      :boxes="boxes"
+      :viewport="run.doc?.scenario.viewport"
+      :faint="!shown.own"
+      :note="note"
+      :note-tip="note ? t('fv.fromTip') : null"
+      :focus="focus"
+      :empty-tip="t('fv.notMet')"
+    />
+    <InspectorScroll>
+      <template v-if="props.list === 'conditions' && def">
+        <RuleConditions
+          :defs="spec ? [spec] : null"
+          :rule="cond ? { ...rule!, conditions: [{ ...cond, index: 0 }] } : null"
+          :pending="pending"
+          :memory="k >= 0 ? steps[k].memory : undefined"
+          :names="run.doc?.memory_names"
+        />
+      </template>
+      <template v-if="props.list === 'decide' && def">
+        <div class="sec">{{ t('insp.conds') }} <span class="n">{{ t(def.operator === 'or' ? 'insp.opOr' : 'insp.opAnd') }}</span></div>
+      </template>
+      <template v-if="props.list === 'expect' && def?.expect">
+        <div class="row static">
+          <span class="row-nm">{{ t('insp.expect', { s: def.expect.state, t: formatDuration(def.expect.timeout_ms) }) }}</span>
+        </div>
+      </template>
+      <template v-if="paramRows.length">
+        <div class="sec">{{ t('insp.params') }}<LockedPen /></div>
+        <div class="kv">
+          <template v-for="r in paramRows" :key="r.key"><span>{{ r.key }}</span><span>{{ r.v }}</span></template>
+        </div>
+      </template>
+    </InspectorScroll>
+  </div>
+</template>

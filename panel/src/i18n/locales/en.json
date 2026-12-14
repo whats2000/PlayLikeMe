@@ -151,7 +151,8 @@
     "cooling": "cooling down",
     "disabled": "disabled",
     "error": "error",
-    "none": "not evaluated"
+    "none": "not evaluated",
+    "blockedAt": "blocked at {i}"
   },
   "check": {
     "true": "met",
@@ -191,5 +192,63 @@
     "deleteEvent": "Delete event",
     "addEvent": "Add event",
     "aria": "Canvas menu"
+  },
+  "cond": {
+    "need": "{v} · need {n}",
+    "set": "set",
+    "unset": "unset",
+    "every": "every {t}"
+  },
+  "fv": {
+    "aria": "Frame. Wheel zooms, drag pans, double-click fits; + - 0 when focused",
+    "tip": "Wheel zooms · drag pans · double-click fits",
+    "zoom": "Zoom {p}%, click to fit",
+    "zoomTip": "Zoom · click to fit (or double-click the frame)",
+    "noFrame": "No frame",
+    "noneTip": "No frame was saved for this step\nRecording had not started; nothing was cleared",
+    "cleared": "Cleared",
+    "clearedTip": "Only the frames around an incident are kept",
+    "notMet": "This run has not met this screen",
+    "recorded": "Recorded",
+    "recordedTip": "From {r}, step {n}; this run has not met it yet",
+    "from": "Frame from #{n}",
+    "fromTip": "This step has no frame of its own: the one before it, without boxes",
+    "recordedCleared": "Cleared · recorded frame"
+  },
+  "insp": {
+    "rules": "Rules",
+    "next": "Next",
+    "timeout": "timeout {t}",
+    "identify": "Identify",
+    "params": "Parameters",
+    "conds": "Conditions",
+    "acts": "Actions",
+    "memory": "Memory",
+    "incidents": "Incidents",
+    "recovered": "recovered",
+    "stuck": "stuck",
+    "noRun": "This scenario has not run yet",
+    "dwell": "#{n} · stayed {d}",
+    "never": "not met yet",
+    "stepAt": "#{n}",
+    "stepSub": "{s} · {t}",
+    "unknown": "unknown screen",
+    "before": "Before",
+    "after": "After",
+    "incident": "Incident",
+    "loading": "…",
+    "offline": "Offline: it loads again when the connection is back",
+    "loadErr": "Could not load: {e}",
+    "opAnd": "all must hold",
+    "opOr": "any one holds",
+    "score": "Score",
+    "observe": "Observe mode: nothing is clicked",
+    "changeLater": "Changes are reviewed in a later version",
+    "expect": "→ {s} · timeout {t}",
+    "evidenceTip": "Click to show only this evidence on the frame",
+    "frameNode": "Frame",
+    "decide": "Decide",
+    "expectNode": "Expect",
+    "waitFor": "waiting {e} / {l}"
   }
 }

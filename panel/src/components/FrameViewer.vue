@@ -1,0 +1,445 @@
+<script setup lang="ts">
+// The frame in the inspector: the wheel zooms at the pointer, a drag pans, a double-click (or the
+// percentage, or 0) fits; + and - zoom while it has focus. The image and its boxes sit in one
+// transformed stage, so the boxes never leave their pixels. The zoom is kept across steps (in the
+// inspector store); a fitted view fits again when the frame or the viewer's size changes. A
+// cleared step shows its state's recorded frame faint and a step that never had a frame shows a
+// placeholder: neither zooms, draws boxes or shows a percentage, and a missing frame is never
+// asked for. The lower edge is a sash for the viewer's height.
+import vTooltip from 'primevue/tooltip'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { frameUrl } from '../api/client'
+import type { FrameState } from '../domain/frameRanges'
+import { clampPan, fit, focusFit, toScreen, zoomAt, ZOOM_MAX, type FView, type Rect } from '../domain/frameView'
+import { motionMs } from '../canvas/motion'
+import { useInspector } from '../stores/inspector'
+import { DEFAULT_SIZES, useLayout } from '../stores/layout'
+import Sash from './Sash.vue'
+
+export interface ViewerBox {
+  rect: readonly [number, number, number, number]
+  label: string
+  ok: boolean
+}
+
+const props = withDefaults(
+  defineProps<{
+    frameRef: string | null
+    frameState: FrameState
+    boxes?: ViewerBox[]
+    /** the image's pixel size (the scenario's viewport); the natural size when not given */
+    viewport?: [number, number] | null
+    /** a note at the lower left (where the frame is from) and its reason */
+    note?: string | null
+    noteTip?: string | null
+    /** a stand-in frame (an earlier step's, a recorded run's): faint, no boxes */
+    faint?: boolean
+    /** fit around this region instead of the whole frame */
+    focus?: Rect | null
+    /** the placeholder's tooltip when there is no frame for another reason than `none` */
+    emptyTip?: string | null
+  }>(),
+  { boxes: () => [], viewport: null, note: null, noteTip: null, faint: false, focus: null, emptyTip: null },
+)
+
+const { t } = useI18n()
+const ins = useInspector()
+const layout = useLayout()
+
+const el = ref<HTMLDivElement | null>(null)
+const box = ref({ w: 0, h: 0 })
+const natural = ref<[number, number] | null>(null)
+const anim = ref(false)
+const grabbing = ref(false)
+const sizing = ref(false)
+
+/** what is loaded: never a step that had no frame */
+const url = computed(() => (props.frameRef && props.frameState !== 'none' ? frameUrl(props.frameRef) : null))
+const zoomable = computed(() => !!url.value && props.frameState === 'kept')
+const dim = computed(() => props.faint || props.frameState === 'cleared')
+const shownBoxes = computed(() => (zoomable.value && !dim.value ? props.boxes : []))
+const img = computed(() => {
+  const v = props.viewport ?? natural.value ?? [640, 360]
+  return { w: v[0], h: v[1] }
+})
+
+const fitted = computed<FView>(() => (props.focus && zoomable.value ? focusFit(img.value, props.focus, box.value) : fit(img.value, box.value)))
+/** the view drawn: the author's zoom, else the fit; a frame that cannot zoom always fits */
+const view = computed<FView>(() => (zoomable.value && ins.view ? ins.view : fitted.value))
+const minScale = () => fit(img.value, box.value).scale * 0.5
+const pct = computed(() => Math.round(view.value.scale * 100))
+
+const stage = computed(() => ({
+  width: `${img.value.w}px`,
+  height: `${img.value.h}px`,
+  transform: `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.scale})`,
+}))
+
+/** the reason in the lower left: the frame state's own, else the caller's */
+const noteText = computed(() =>
+  props.frameState === 'none' ? t('fv.noFrame') : props.frameState === 'cleared' ? t('fv.cleared') : (props.note ?? (!url.value ? t('fv.noFrame') : null)),
+)
+const noteTipText = computed(() =>
+  props.frameState === 'none' ? t('fv.noneTip') : props.frameState === 'cleared' ? t('fv.clearedTip') : (props.noteTip ?? (!url.value ? props.emptyTip : null)),
+)
+
+// ---- labels: in screen space at their box's top left, so they stay readable at any zoom
+const LH = 15
+const labels = computed(() =>
+  shownBoxes.value.map((b) => {
+    const r = toScreen(view.value, b.rect)
+    const w = Math.max(24, b.label.length * 6.6 + 8)
+    const above = r.top - LH - 1
+    const top = above >= 0 ? above : Math.min(box.value.h - LH, r.top + r.height + 1)
+    const left = Math.max(0, Math.min(box.value.w - w, r.left))
+    return { text: b.label, ok: b.ok, style: { transform: `translate(${left}px, ${top}px)` } }
+  }),
+)
+/** the percentage sits top right unless a box is there; then bottom right */
+const zoomLow = computed(() => {
+  const z = { left: box.value.w - 64, top: 0, right: box.value.w, bottom: 30 }
+  return shownBoxes.value.some((b) => {
+    const r = toScreen(view.value, b.rect)
+    return r.left < z.right && r.left + r.width > z.left && r.top < z.bottom && r.top + r.height + LH > z.top
+  })
+})
+
+// ---- the author's zoom and pan
+function setView(v: FView, animate = false): void {
+  ins.view = clampPan(v, img.value, box.value)
+  flash(animate)
+}
+let animTimer: ReturnType<typeof setTimeout> | undefined
+function flash(on: boolean): void {
+  clearTimeout(animTimer)
+  const ms = motionMs()
+  anim.value = on && ms > 0
+  if (anim.value) animTimer = setTimeout(() => (anim.value = false), ms + 20)
+}
+function fitNow(animate: boolean): void {
+  ins.view = null
+  flash(animate)
+}
+function zoomBy(f: number, px: number, py: number, animate = false): void {
+  setView(zoomAt(view.value, f, px, py, { min: minScale(), max: ZOOM_MAX }), animate)
+}
+
+function onWheel(e: WheelEvent): void {
+  if (!zoomable.value || !el.value) return
+  const r = el.value.getBoundingClientRect()
+  zoomBy(Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top)
+}
+let press: { x: number; y: number; v: FView; id: number; moved: boolean } | null = null
+function onDown(e: PointerEvent): void {
+  if (!zoomable.value || e.button !== 0 || (e.target as Element).closest('button')) return
+  press = { x: e.clientX, y: e.clientY, v: view.value, id: e.pointerId, moved: false }
+  el.value?.setPointerCapture?.(e.pointerId)
+}
+function onMove(e: PointerEvent): void {
+  if (!press) return
+  const dx = e.clientX - press.x
+  const dy = e.clientY - press.y
+  if (!press.moved && Math.hypot(dx, dy) < 3) return
+  press.moved = true
+  grabbing.value = true
+  setView({ scale: press.v.scale, x: press.v.x + dx, y: press.v.y + dy })
+}
+function onUp(): void {
+  if (press && el.value?.hasPointerCapture?.(press.id)) el.value.releasePointerCapture(press.id)
+  press = null
+  grabbing.value = false
+}
+function onDbl(e: MouseEvent): void {
+  if (zoomable.value && !(e.target as Element).closest('button')) fitNow(true)
+}
+function onKey(e: KeyboardEvent): void {
+  if (!zoomable.value || e.target !== el.value || e.ctrlKey || e.metaKey || e.altKey) return
+  const cx = box.value.w / 2
+  const cy = box.value.h / 2
+  if (e.key === '+' || e.key === '=') zoomBy(1.25, cx, cy, true)
+  else if (e.key === '-') zoomBy(0.8, cx, cy, true)
+  else if (e.key === '0') fitNow(true)
+  else return
+  e.preventDefault()
+  e.stopPropagation()
+}
+function onLoad(e: Event): void {
+  const i = e.target as HTMLImageElement
+  if (i.naturalWidth) natural.value = [i.naturalWidth, i.naturalHeight]
+}
+
+// ---- height: the remembered one, shown clamped so the header, a rule row and its first line stay
+const PV_MIN = 70
+const bodyH = inject<Ref<number>>('inspectorBodyHeight', ref(Infinity))
+const maxH = computed(() => Math.max(PV_MIN, bodyH.value - 133))
+const height = computed({
+  get: () => Math.max(PV_MIN, Math.min(layout.sizes.frame, maxH.value)),
+  set: (v: number) => {
+    layout.sizes.frame = v
+  },
+})
+
+let ro: ResizeObserver | undefined
+function measure(): void {
+  const e = el.value
+  if (e) box.value = { w: e.clientWidth, h: e.clientHeight }
+}
+onMounted(() => {
+  measure()
+  if (typeof ResizeObserver !== 'undefined' && el.value) {
+    ro = new ResizeObserver(measure)
+    ro.observe(el.value)
+  }
+})
+onBeforeUnmount(() => {
+  ro?.disconnect()
+  clearTimeout(animTimer)
+})
+// another image size: a kept zoom no longer means the same pixels
+watch(img, (a, b) => {
+  if (a.w !== b.w || a.h !== b.h) ins.view = null
+})
+
+defineExpose({ view })
+</script>
+
+<template>
+  <div class="fvw">
+    <div
+      ref="el"
+      v-tooltip.top="{ value: zoomable ? t('fv.tip') : null, showDelay: 600 }"
+      class="fv"
+      :class="{ empty: !url, faint: dim, zoomed: zoomable && !!ins.view, anim, grab: grabbing, sizing, fixed: !zoomable }"
+      :style="url ? { height: `${height}px` } : undefined"
+      tabindex="0"
+      :aria-label="t('fv.aria')"
+      @wheel.prevent.stop="onWheel"
+      @pointerdown.stop="onDown"
+      @pointermove="onMove"
+      @pointerup="onUp"
+      @pointercancel="onUp"
+      @lostpointercapture="onUp"
+      @dblclick.stop="onDbl"
+      @keydown="onKey"
+    >
+      <div v-if="url" class="fv-stage" :style="stage">
+        <img :src="url" alt="" draggable="false" :width="img.w" :height="img.h" @load="onLoad" />
+        <svg :viewBox="`0 0 ${img.w} ${img.h}`" :width="img.w" :height="img.h" aria-hidden="true">
+          <rect
+            v-for="(b, i) in shownBoxes"
+            :key="i"
+            class="bx"
+            :class="b.ok ? 'ok' : 'no'"
+            :x="b.rect[0]"
+            :y="b.rect[1]"
+            :width="b.rect[2]"
+            :height="b.rect[3]"
+            rx="2"
+          />
+        </svg>
+      </div>
+      <div v-else class="fv-ph" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
+      </div>
+      <div v-if="labels.length" class="fv-lbls" aria-hidden="true">
+        <span v-for="(l, i) in labels" :key="i" class="fv-lbl" :class="l.ok ? 'ok' : 'no'" :style="l.style">{{ l.text }}</span>
+      </div>
+      <button
+        v-if="zoomable"
+        v-tooltip.left="t('fv.zoomTip')"
+        type="button"
+        class="fv-zoom"
+        :class="{ low: zoomLow }"
+        :aria-label="t('fv.zoom', { p: pct })"
+        @click.stop="fitNow(true)"
+      >
+        {{ pct }}%
+      </button>
+      <span
+        v-if="noteText"
+        v-tooltip.top="noteTipText ? { value: noteTipText, showDelay: 200 } : null"
+        class="fv-note"
+        :tabindex="noteTipText ? 0 : undefined"
+        :aria-description="noteTipText ?? undefined"
+      >{{ noteText }}</span>
+    </div>
+    <Sash
+      v-if="url"
+      v-model="height"
+      class="fv-sash"
+      orientation="horizontal"
+      :min="PV_MIN"
+      :max="maxH"
+      :default-value="DEFAULT_SIZES.frame"
+      :label="t('sash.frame')"
+      @drag="sizing = $event"
+    />
+  </div>
+</template>
+
+<style scoped>
+.fvw {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fv {
+  position: relative;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--track);
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+  user-select: none;
+  box-sizing: border-box;
+  transition: height var(--motion) ease-out;
+}
+.fv.sizing {
+  transition: none;
+}
+.fv:focus-visible {
+  border-color: var(--accent);
+}
+.fv.grab {
+  cursor: grabbing;
+}
+.fv.fixed {
+  cursor: default;
+}
+.fv.empty {
+  height: 120px;
+}
+.fv-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.fv.anim .fv-stage,
+.fv.anim .fv-lbl {
+  transition: transform var(--motion) ease-out;
+}
+.fv-stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  -webkit-user-drag: none;
+}
+.fv.faint .fv-stage img {
+  opacity: 0.5;
+}
+.fv-stage svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.bx {
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.bx.ok {
+  stroke: var(--ok);
+}
+.bx.no {
+  stroke: var(--muted);
+}
+.fv-lbls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.fv-lbl {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font: 600 10.5px/15px ui-monospace, SFMono-Regular, Consolas, monospace;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: #fff;
+  white-space: nowrap;
+}
+.fv-lbl.ok {
+  background: var(--ok);
+}
+.fv-lbl.no {
+  background: var(--muted);
+}
+.fv-ph {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  opacity: 0.7;
+}
+.fv-ph svg {
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fv-zoom {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  z-index: 2;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--side) 88%, transparent);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--motion) ease-out;
+}
+.fv-zoom.low {
+  top: auto;
+  bottom: 4px;
+}
+.fv:hover .fv-zoom,
+.fv:focus-within .fv-zoom,
+.fv.zoomed .fv-zoom {
+  opacity: 1;
+}
+.fv-note {
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  z-index: 2;
+  max-width: calc(100% - 80px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--side) 88%, transparent);
+  padding: 0 6px;
+  border-radius: 4px;
+  cursor: default;
+}
+.fv.empty .fv-note {
+  max-width: calc(100% - 12px);
+}
+.fv-sash {
+  margin: 0;
+  height: 8px;
+}
+</style>

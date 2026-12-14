@@ -165,5 +165,12 @@ export const useCanvas = defineStore('canvas', () => {
     return views[levelKey(l)] ?? null
   }
 
-  return { level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, keepFolds, keepStates, collapsed }
+  /** an editing control outside the canvas was used (the inspector's locked pen): the canvas
+   * shows its one view-only note */
+  const refused = ref(0)
+  function refuse(): void {
+    refused.value++
+  }
+
+  return { level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse }
 })

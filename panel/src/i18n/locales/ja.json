@@ -151,7 +151,8 @@
     "cooling": "クールダウン中",
     "disabled": "無効",
     "error": "エラー",
-    "none": "未評価"
+    "none": "未評価",
+    "blockedAt": "{i} で停止"
   },
   "check": {
     "true": "成立",
@@ -191,5 +192,63 @@
     "deleteEvent": "イベントを削除",
     "addEvent": "イベントを追加",
     "aria": "キャンバスメニュー"
+  },
+  "cond": {
+    "need": "{v} · 必要 {n}",
+    "set": "オン",
+    "unset": "オフ",
+    "every": "{t} ごと"
+  },
+  "fv": {
+    "aria": "画面。ホイールで拡大縮小、ドラッグで移動、ダブルクリックで全体；フォーカス中は + - 0",
+    "tip": "ホイールで拡大縮小 · ドラッグで移動 · ダブルクリックで全体",
+    "zoom": "{p}%、クリックで全体",
+    "zoomTip": "倍率 · クリックで全体（画面のダブルクリックでも）",
+    "noFrame": "画面なし",
+    "noneTip": "このステップの画面は保存されていません\n録画前で、消されたわけではありません",
+    "cleared": "削除済み",
+    "clearedTip": "異常の前後だけ残します",
+    "notMet": "この実行ではまだこの画面に出会っていません",
+    "recorded": "録画時",
+    "recordedTip": "{r} の {n} ステップ目；今回はまだ",
+    "from": "#{n} の画面",
+    "fromTip": "このステップ自身の画面はありません：前の画面を枠なしで表示",
+    "recordedCleared": "削除済み · 録画時の画面"
+  },
+  "insp": {
+    "rules": "ルール",
+    "next": "次",
+    "timeout": "タイムアウト {t}",
+    "identify": "識別",
+    "params": "パラメーター",
+    "conds": "条件",
+    "acts": "アクション",
+    "memory": "メモリー",
+    "incidents": "インシデント",
+    "recovered": "復旧",
+    "stuck": "停止中",
+    "noRun": "このシナリオはまだ実行されていません",
+    "dwell": "#{n} · 滞在 {d}",
+    "never": "未到達",
+    "stepAt": "#{n}",
+    "stepSub": "{s} · {t}",
+    "unknown": "不明な画面",
+    "before": "前",
+    "after": "後",
+    "incident": "インシデント",
+    "loading": "…",
+    "offline": "オフライン：再接続後に読み込みます",
+    "loadErr": "読み込めません：{e}",
+    "opAnd": "すべて成立",
+    "opOr": "どれか一つ",
+    "score": "スコア",
+    "observe": "観察モード：実際には操作しません",
+    "changeLater": "変更は後のバージョンで確認できます",
+    "expect": "→ {s} · タイムアウト {t}",
+    "evidenceTip": "クリックでこの根拠だけを画面に表示",
+    "frameNode": "画面",
+    "decide": "判定",
+    "expectNode": "期待",
+    "waitFor": "待機 {e} / {l}"
   }
 }

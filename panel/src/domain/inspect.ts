@@ -1,0 +1,140 @@
+// What the inspector says about one step: which rule it opens, the evidence boxes, how a condition
+// reads ("value · need ..."), and which frame it shows.
+import type { FrameRange, MemoryName, StateFrames, UiCondition, UiNode, UiRule, UiStep } from '../api/contract'
+import { frameRefFor, frameStateAt, type FrameState } from './frameRanges'
+import { formatDuration } from './timelineBands'
+import type { Verdict } from './verdict'
+
+/** A box on the frame: an image rect, its label, and whether its condition held. */
+export interface FrameBox {
+  rect: [number, number, number, number]
+  label: string
+  ok: boolean
+  /** the condition it is the evidence of */
+  index: number
+}
+
+/** The rule open by default: the author's pick when the step has it (null: they closed them all),
+ * else what fired, else the blocked one that got furthest. */
+export function featured(rules: readonly UiRule[] | null, pick: string | null | undefined): UiRule | null {
+  if (!rules || pick === null) return null
+  if (pick) {
+    const r = rules.find((x) => x.event_id === pick)
+    if (r) return r
+  }
+  const fired = rules.find((r) => r.outcome === 'fired')
+  if (fired) return fired
+  let best: UiRule | null = null
+  for (const r of rules) if (r.outcome === 'blocked' && (!best || (r.blocker ?? 0) >= (best.blocker ?? 0))) best = r
+  return best
+}
+
+/** The evidence of a rule: one box per condition that looked at a region, labelled with its score
+ * and bar. */
+export function boxesOf(rule: UiRule | null | undefined): FrameBox[] {
+  if (!rule) return []
+  return rule.conditions
+    .filter((c) => c.region)
+    .map((c) => ({
+      rect: [...c.region!] as FrameBox['rect'],
+      label: c.score !== null ? `${c.score.toFixed(2)}${c.bar !== null ? ` / ${c.bar}` : ''}` : c.check,
+      ok: c.check === 'true',
+      index: c.index,
+    }))
+}
+
+/** a word: text as it is, or an i18n key */
+export type Word = string | { key: string; args?: Record<string, unknown> }
+
+const unquote = (s: string) => s.replace(/^'(.*)'$/, '$1')
+
+/** What a condition needs and what it saw, as "value · need ...", for the nodes whose parameters
+ * say it (compare, flag_is, timer). Null: say only met / not met. */
+export function condNeed(
+  c: UiCondition,
+  spec: UiNode | undefined,
+  rule: UiRule | null,
+  memory: Record<string, number>,
+  names: readonly MemoryName[],
+): { v: Word; n: Word } | null {
+  const p = spec?.params ?? {}
+  const node = c.node.replace(/^[\w-]+\./, '')
+  /** a name's value: a result of an earlier condition (`result.x`), else memory, else the name */
+  const val = (x: unknown): Word => {
+    if (typeof x !== 'string') return String(x)
+    if (x.startsWith('result.')) {
+      const src = rule?.conditions.find((y) => y.as === x.slice(7))
+      return src?.value != null ? unquote(src.value) : x
+    }
+    const m = names.find((y) => y.name === x || y.key === x)
+    if (m && memory[m.key] !== undefined) return m.kind === 'flag' ? { key: memory[m.key] ? 'cond.set' : 'cond.unset' } : String(memory[m.key])
+    return x
+  }
+  if (node === 'compare' && p.op != null) return { v: val(p.left), n: `${String(p.op)} ${String(p.right)}` }
+  if (node === 'flag_is' && p.name != null) return { v: val(p.name), n: { key: p.is_set === false ? 'cond.unset' : 'cond.set' } }
+  if (node === 'timer' && typeof p.every_ms === 'number') return { v: { key: `check.${c.check}` }, n: { key: 'cond.every', args: { t: formatDuration(p.every_ms) } } }
+  return null
+}
+
+/** The words of a rule's verdict in the inspector's list: short ("blocked at N"); no verdict yet
+ * (its record has not come) is pending, never "not reached". */
+export function ruleWords(v: Verdict | null): [string, Record<string, unknown>] {
+  if (!v) return ['l2.pending', {}]
+  if (v.kind === 'blocked') return v.at !== undefined ? ['verdict.blockedAt', { i: v.at + 1 }] : ['verdict.blockedAny', {}]
+  return [`verdict.${v.kind}`, {}]
+}
+
+/** The latest step at or before `i` that was in state `sid`, or -1. */
+export function lastIn(steps: readonly UiStep[], sid: string, i: number): number {
+  for (let j = Math.min(i, steps.length - 1); j >= 0; j--) if (steps[j].state === sid) return j
+  return -1
+}
+
+export interface ShownFrame {
+  /** what to load; null: nothing (a placeholder) */
+  ref: string | null
+  /** the frame state of the step (`kept` also for a recorded frame of a state not reached) */
+  state: FrameState
+  /** the frame is the step's own: its boxes belong on it */
+  own: boolean
+  /** the seq of the step the frame is from (this run), else null */
+  seq: number | null
+  /** the recorded frame (an earlier run) standing in, else null */
+  recorded: StateFrames[string] | null
+}
+
+/** The frame the inspector shows for step `k`. A kept step shows its own frame, else the nearest
+ * earlier one; a cleared step shows its state's recorded frame (never the deleted file); a step
+ * that never had one shows none. With no step (`k` < 0), the recorded frame of `sid`. */
+export function frameOf(
+  steps: readonly UiStep[],
+  ranges: readonly FrameRange[],
+  k: number,
+  recorded: StateFrames,
+  sid?: string | null,
+): ShownFrame {
+  const none: ShownFrame = { ref: null, state: 'none', own: false, seq: null, recorded: null }
+  if (k < 0 || k >= steps.length) {
+    const rec = sid ? recorded[sid] : undefined
+    return rec ? { ref: rec.frame, state: 'kept', own: false, seq: null, recorded: rec } : none
+  }
+  const state = frameStateAt(ranges, k)
+  if (state === 'none') return none
+  if (state === 'cleared') {
+    const s = steps[k].state
+    const rec = s ? recorded[s] : undefined
+    return { ref: rec?.frame ?? null, state, own: false, seq: null, recorded: rec ?? null }
+  }
+  const ref = frameRefFor(steps, ranges, k)
+  let from = k
+  while (from > 0 && !steps[from].frame) from--
+  return { ref, state, own: !!steps[k].frame && ref === steps[k].frame, seq: ref ? steps[from].seq : null, recorded: null }
+}
+
+/** The time spent in state `sid` up to step `i` (each step lasts until the next one starts; step
+ * `i` itself has not ended). */
+export function dwellUpTo(steps: readonly UiStep[], sid: string, i: number): number {
+  let ms = 0
+  for (let j = 0; j < Math.min(i, steps.length - 1); j++) if (steps[j].state === sid) ms += steps[j + 1].t_ms - steps[j].t_ms
+  return ms
+}
