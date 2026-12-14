@@ -82,11 +82,33 @@ test('the menu: header, each language in its own script, the current checked, fo
     expect(Math.abs(m.x + m.width - (g.x + g.width))).toBeLessThanOrEqual(1)
   }).toPass()
   expect(await menu(page).evaluate((e) => getComputedStyle(e).transformOrigin)).toMatch(/px 0px$/)
-  // the gear again closes it, no change
+  // open, the gear looks pressed, also under the pointer (as the inspector toggle does when on)
+  await gear(page).hover()
+  const bg = (sel: string) => page.locator(sel).evaluate((e) => getComputedStyle(e).backgroundColor)
+  // (polled: the button's background has its own short transition)
+  const on = await bg('.tb button.tb-insp')
+  await expect.poll(() => bg('.tb button.tb-set')).toBe(on)
+  // the gear again closes it, no change; the shrink starts on the very next frames
+  await page.evaluate(() => {
+    const w = window as unknown as { __op: number[] }
+    w.__op = []
+    const loop = () => {
+      const m = document.querySelector('.lc-menu')
+      if (!m) return
+      w.__op.push(+getComputedStyle(m).opacity)
+      requestAnimationFrame(loop)
+    }
+    requestAnimationFrame(loop)
+  })
   await gear(page).click()
   await expect(menu(page)).toHaveCount(0)
   await expect(gear(page)).toHaveAttribute('aria-expanded', 'false')
   expect(await lang(page)).toBe('en')
+  // ease-out: within the first ~5 frames of the shrink the menu is already well on its way out
+  const op = await page.evaluate(() => (window as unknown as { __op: number[] }).__op)
+  const start = op.findIndex((o) => o < 1)
+  expect(start).toBeGreaterThanOrEqual(0)
+  expect(op[start + 4] ?? 0).toBeLessThan(0.75)
 })
 
 test('picking a language switches the whole panel at once, keeps selection, zoom and step, and survives a reload', async ({ page }) => {

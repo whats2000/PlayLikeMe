@@ -152,7 +152,11 @@ defineExpose({ isOpen: () => open.value })
   padding: 0;
   flex: none;
 }
-.tb-set[aria-expanded='true'] {
+/* open: pressed, as the inspector toggle is when on; also under the pointer (PrimeVue's hover
+   would otherwise win) */
+.tb-set[aria-expanded='true'],
+.tb-set[aria-expanded='true']:not(:disabled):hover {
+  color: var(--fg);
   background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
 .tb-set svg {
@@ -205,8 +209,15 @@ defineExpose({ isOpen: () => open.value })
   animation: lc-grow var(--motion) var(--ease);
 }
 .lc-menu.p-anchored-overlay-leave-active {
-  animation: lc-grow var(--motion) var(--ease) reverse forwards;
+  animation: lc-shrink var(--motion) var(--ease) forwards;
   pointer-events: none;
+}
+/* its own ease-out, not the grow reversed: a reversed ease-out starts flat and the close lags */
+@keyframes lc-shrink {
+  to {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
 }
 @keyframes lc-grow {
   from {
