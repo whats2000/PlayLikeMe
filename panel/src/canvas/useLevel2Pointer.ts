@@ -14,7 +14,7 @@ import type { View } from '../domain/viewport'
 import type { CanvasHost, Item } from './host'
 import { shown } from './level2'
 import { beginMove, endMove, moveTo, type MoveSession } from './level2Move'
-import { EventGroup, PNode } from './nodes/level2Nodes'
+import { AnySection, EventGroup, PNode } from './nodes/level2Nodes'
 
 /** what a press did to the selection: selected what it is on, or found it already selected */
 type PressEffect = 'newlySelected' | 'wasSelected'
@@ -62,7 +62,7 @@ export function useLevel2Pointer(h: CanvasHost) {
     const item = h.space || e.button !== 0 ? null : h.itemAt(gx, gy)
     const mods = e.ctrlKey || e.metaKey || e.shiftKey
     const effect = item ? pressSelect(item, mods) : null
-    const movable = item instanceof PNode || item instanceof EventGroup
+    const movable = item instanceof PNode || item instanceof EventGroup || item instanceof AnySection
     press = {
       x: e.clientX,
       y: e.clientY,
@@ -176,7 +176,8 @@ export function useLevel2Pointer(h: CanvasHost) {
       h.picked = it
     }
     h.fromCanvas()
-    if (it && !mods) layout.open()
+    // the section has nothing of its own to inspect: selecting it leaves the inspector as it is
+    if (it && !mods && !(it instanceof AnySection)) layout.open()
     h.animateNodes(true)
   }
 

@@ -8,7 +8,7 @@ import { snapNear } from '../domain/viewport'
 import { offKey, relayout, type Level2Graph, type Off } from './level2'
 import { LiteGraph } from './lg'
 import { groupTitleH } from './nodes/FoldGroup'
-import { EventGroup, PNode } from './nodes/level2Nodes'
+import { AnySection, EventGroup, PNode } from './nodes/level2Nodes'
 
 /** How far (screen px) a group may be pulled above its slot before the pull counts as a reorder. */
 export const REORDER_PULL_PX = 28
@@ -53,20 +53,25 @@ const offsetOf = (graph: Level2Graph, key: string): Off => {
 }
 
 /** Start moving `pressed`: with it the rest of `selection` when it is part of it, else just it.
- * Hidden nodes stay; a node whose own group is carried rides with the group. */
-export function beginMove(graph: Level2Graph, pressed: PNode | EventGroup, selection: readonly unknown[]): MoveSession {
+ * Hidden nodes stay; a node whose own group is carried rides with the group, and a group whose
+ * Any time section is carried rides with the section. */
+export function beginMove(graph: Level2Graph, pressed: PNode | EventGroup | AnySection, selection: readonly unknown[]): MoveSession {
   const things = (selection.includes(pressed) ? selection : [pressed]).filter(
-    (x): x is PNode | EventGroup => x instanceof PNode || x instanceof EventGroup,
+    (x): x is PNode | EventGroup | AnySection => x instanceof PNode || x instanceof EventGroup || x instanceof AnySection,
   )
   // the pressed one leads
   things.sort((a, b) => Number(b === pressed) - Number(a === pressed))
-  const groups = new Set(things.filter((x): x is EventGroup => x instanceof EventGroup))
-  const highest = graph.groups2.find((gr) => groups.has(gr)) ?? null
-  const moving = things.filter((x) => x instanceof EventGroup || (!x.hidden && !(x.fg && groups.has(x.fg))))
+  const section = things.find((x): x is AnySection => x instanceof AnySection) ?? null
+  const groups = new Set(things.filter((x): x is EventGroup => x instanceof EventGroup && !(section && x.outer === section)))
+  // the one highest in the order takes the vertical move (the layout pushes the rest): the section
+  // stands above every group
+  const highest = section ?? graph.groups2.find((gr) => groups.has(gr)) ?? null
+  const rides = (n: PNode) => !!n.fg && (groups.has(n.fg) || (!!section && n.fg.outer === section))
+  const moving = things.filter((x) => x === section || (x instanceof EventGroup && groups.has(x)) || (x instanceof PNode && !x.hidden && !rides(x)))
   const carried = moving.map((x): Carried => {
     const key = offKey(x)
     const from = offsetOf(graph, key)
-    if (x instanceof EventGroup) return { key, isGroup: true, from, followsY: x === highest, lowestY: 0 }
+    if (!(x instanceof PNode)) return { key, isGroup: true, from, followsY: x === highest, lowestY: 0 }
     // room between the node's top and its group's title bar, in graph units
     const room = x.fg ? x.pos[1] - titleBar() - (x.fg.pos[1] + groupTitleH()) : 0
     return { key, isGroup: false, from, followsY: true, lowestY: from[1] - room }
@@ -126,8 +131,10 @@ export function endMove(s: MoveSession): MoveEnd {
   return { outcome: 'unchanged' }
 }
 
-/** The nodes a move lifts: the carried nodes and the members of carried groups. */
+/** The nodes a move lifts: the carried nodes and the members of carried groups (and of a carried
+ * section's groups). */
 export function liftedNodes(s: MoveSession): PNode[] {
   const keys = new Set(s.carried.map((c) => c.key))
-  return s.graph._nodes.filter((n): n is PNode => n instanceof PNode && (keys.has(offKey(n)) || (!!n.fg && keys.has(offKey(n.fg)))))
+  const carriedGroup = (n: PNode) => !!n.fg && (keys.has(offKey(n.fg)) || (!!n.fg.outer && keys.has(offKey(n.fg.outer))))
+  return s.graph._nodes.filter((n): n is PNode => n instanceof PNode && (keys.has(offKey(n)) || carriedGroup(n)))
 }

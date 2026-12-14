@@ -267,7 +267,7 @@ function selectedNodes(): LGraphNode[] {
 function selItems(): (LGraphNode | FoldGroup)[] {
   if (!lgc) return []
   return [...lgc.selectedItems].filter(
-    (x): x is LGraphNode | FoldGroup => (x instanceof LGraphNode && !isHidden(x)) || (x instanceof EventGroup && atL2()),
+    (x): x is LGraphNode | FoldGroup => (x instanceof LGraphNode && !isHidden(x)) || ((x instanceof EventGroup || x instanceof L2.AnySection) && atL2()),
   )
 }
 
@@ -913,12 +913,13 @@ function drawLinks2(ctx: CanvasRenderingContext2D): void {
   }
 }
 
-/** level 2 above the nodes: the selected groups' outline and the focus ring */
+/** level 2 above the nodes: the selected groups' (and the Any time section's) outline and the
+ * focus ring */
 function drawOverlay2(ctx: CanvasRenderingContext2D): void {
   if (!lgc || !g2) return
   const s = getView().s
   for (const it of lgc.selectedItems) {
-    if (!(it instanceof EventGroup)) continue
+    if (!(it instanceof EventGroup || it instanceof L2.AnySection)) continue
     ctx.save()
     ctx.strokeStyle = env.pal.sel
     ctx.lineWidth = 2 / s
@@ -997,7 +998,13 @@ watch(
     const gr = atL2() ? g2 : g
     if (syncing || busy || !lgc || !gr) return
     const want = new Set(items.map(refKey))
-    const have = new Set(selItems().map((n) => refKey(refOf(n)!)))
+    // (the Any time section has no ref of its own: it stays as the canvas has it)
+    const have = new Set(
+      selItems()
+        .map(refOf)
+        .filter((r): r is SelRef => !!r)
+        .map(refKey),
+    )
     if (want.size === have.size && [...want].every((k) => have.has(k))) return
     // (deselecting reports an empty selection on the way: the store's must not be lost to it)
     mirroring = true
@@ -1320,7 +1327,9 @@ function itemAt(gx: number, gy: number): LGraphNode | FoldGroup | null {
   const n = gr.getNodeOnPos(gx, gy)
   if (n) return n
   if (!atL2()) return null
-  return g2!.groups2.find((x) => L2.shown(x) && gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH()) ?? null
+  const onBar = (x: FoldGroup) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH()
+  // an event group's title, else the Any time section's header (a move handle, as the board's)
+  return g2!.groups2.find((x) => L2.shown(x) && onBar(x)) ?? (g2!.section && onBar(g2!.section) ? g2!.section : null)
 }
 
 // ---------------------------------------------------------------- tooltip
@@ -2057,6 +2066,8 @@ function testHook() {
       const gr = curGroups().find((x) => x.key === key)
       return gr ? gr.arrowW() * getView().s : 0
     },
+    /** the groups litegraph has selected (event groups and the Any time section), by key */
+    selectedGroups: () => (lgc ? [...lgc.selectedItems].filter((x): x is FoldGroup => x instanceof FoldGroup).map((x) => x.key) : []),
     canvasSelected: () =>
       lgc ? [...lgc.selectedItems].map((x) => (x instanceof LGraphNode ? refOf(x) : null)).filter((r): r is SelRef => !!r).map(refKey) : [],
     busy: () => busy || !!tween || fold.busy() || sliding || nodeAnim.size > 0,

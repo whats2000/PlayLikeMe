@@ -330,8 +330,12 @@ export function frameFor(
   return { frame: null, seq: null, own: false, recorded: false }
 }
 
-/** The key a node's or a group's offset is kept under: `n:<event>:<list>:<index>`, `g:<event>`. */
-export const offKey = (x: PNode | EventGroup): string => (x instanceof PNode ? `n:${x.ev}:${x.list}:${x.index}` : `g:${x.eid}`)
+/** The key a node's or a group's offset is kept under: `n:<event>:<list>:<index>`, `g:<event>`,
+ * and the Any time section's `g:@any`. */
+export const offKey = (x: PNode | EventGroup | AnySection): string =>
+  x instanceof PNode ? `n:${x.ev}:${x.list}:${x.index}` : x instanceof EventGroup ? `g:${x.eid}` : SECTION_KEY
+/** the Any time section's offset key (no event id is '@any') */
+const SECTION_KEY = 'g:@any'
 
 /** Lay level 2 out from the nodes' current sizes, the groups' fold and the author's offsets: each
  * group stands in its slot under the one before (moved by its own offset), its nodes at their
@@ -344,9 +348,11 @@ export function relayout(g: Level2Graph): void {
   // the any-time section first: its title bar, its groups inside it, then its frame round them
   if (sec) {
     sec.minW = Math.ceil(26 * env.k + textW(sec.title) * 1.08 * env.k + 12)
-    let iy = groupTitleH() + SECTION_PAD
-    for (const gr of sec.groups) iy = place(gr, SECTION_PAD, iy, at) + SECTION_GAP
-    fitSection(sec, iy - SECTION_GAP + SECTION_PAD)
+    // its slot is the top left, moved by its own offset; its groups come with it
+    const so = at(offKey(sec))
+    let iy = so[1] + groupTitleH() + SECTION_PAD
+    for (const gr of sec.groups) iy = place(gr, so[0] + SECTION_PAD, iy, at) + SECTION_GAP
+    fitSection(sec, so, iy - SECTION_GAP + SECTION_PAD)
     y = sec.pos[1] + sec.size[1] + GROUP_GAP
   }
   for (const gr of g.groups2) {
@@ -387,20 +393,21 @@ function place(gr: EventGroup, left: number, y: number, at: (k: string) => Off):
   return gr.pos[1] + gr.size[1]
 }
 
-/** The section's frame: from the origin to `full` high and round its groups wherever they were
- * dragged; folding shrinks it to its title bar, as a group's. */
-function fitSection(sec: AnySection, full: number): void {
-  let x0 = 0
-  let x1 = 0
-  let y1 = full
+/** The section's frame: from its slot (`at`, the origin moved by its offset) down to `bottom` and
+ * round its groups wherever they were dragged; folding shrinks it to its title bar, as a group's. */
+function fitSection(sec: AnySection, at: Off, bottom: number): void {
+  let x0 = at[0]
+  let x1 = at[0]
+  let y1 = bottom
   for (const gr of sec.groups) {
     x0 = Math.min(x0, gr.pos[0] - SECTION_PAD)
     x1 = Math.max(x1, gr.pos[0] + gr.size[0] + SECTION_PAD)
     y1 = Math.max(y1, gr.pos[1] + gr.size[1] + SECTION_PAD)
   }
   const th = groupTitleH()
-  sec.pos = [x0, 0]
-  sec.size = [Math.max(x1 - x0, sec.minW), y1 + (th - y1) * foldPhase(sec).shrink]
+  const full = y1 - at[1]
+  sec.pos = [x0, at[1]]
+  sec.size = [Math.max(x1 - x0, sec.minW), full + (th - full) * foldPhase(sec).shrink]
 }
 
 /** whether a group can be seen: not inside a folded section (its own fold leaves its title) */

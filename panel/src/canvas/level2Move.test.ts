@@ -109,3 +109,42 @@ describe('a level-2 move session', () => {
     expect(keys).toEqual([...gr.members.map((m) => offKey(m as never)), ACT].sort())
   })
 })
+
+describe('the Any time section moves as one (fix round 1, the board)', () => {
+  it('its offset is kept under its own key', () => {
+    const g = listGraph()
+    expect(offKey(g.section!)).toBe('g:@any')
+  })
+
+  it('dragging its header carries its groups and pushes the groups below', () => {
+    const g = listGraph()
+    const sec = g.section!
+    const inner = grp(g, 'close_popup')
+    const below = grp(g, 'pick_row_0')
+    const [s0, i0, b0] = [[...sec.pos], [...inner.pos], [...below.pos]]
+    const s = beginMove(g, sec, [sec])
+    moveTo(s, 30, 40, 1, false)
+    expect(sec.pos[0] - s0[0]).toBeCloseTo(30)
+    expect(sec.pos[1] - s0[1]).toBeCloseTo(40)
+    expect(inner.pos[0] - i0[0]).toBeCloseTo(30)
+    expect(inner.pos[1] - i0[1]).toBeCloseTo(40)
+    expect(below.pos[1] - b0[1]).toBeCloseTo(40)
+    expect(endMove(s)).toEqual({ outcome: 'kept' })
+    expect(g.off.get('g:@any')).toEqual([30, 40])
+    // a group of its own selected with it rides with it (it is not moved twice)
+    const t = beginMove(g, sec, [sec, inner])
+    expect(t.carried.map((c) => c.key)).toEqual(['g:@any'])
+    // the members of its groups are lifted
+    expect(liftedNodes(t).length).toBe(inner.members.length)
+  })
+
+  it('pulled well above its slot it is held there and the move is refused', () => {
+    const g = listGraph()
+    const sec = g.section!
+    const y0 = sec.pos[1]
+    const s = beginMove(g, sec, [sec])
+    moveTo(s, 0, -(REORDER_PULL_PX + 12), 1, false)
+    expect(sec.pos[1]).toBeCloseTo(y0)
+    expect(endMove(s).outcome).toBe('refused')
+  })
+})

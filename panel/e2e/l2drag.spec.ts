@@ -337,3 +337,54 @@ test('leaving level 2 while an undone reset is still sliding keeps the undo', as
   await enter(page, 'list')
   expect(await cv(page).pos(K)).toEqual(p1)
 })
+
+// Fix round 1 (the board): the Any time section's header is a move handle. Pressing it selects the
+// section (its ring shows); dragging it moves the section with its groups, the groups below make
+// room, and the place is kept like any level-2 move; the chevron still folds it.
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: the Any time section's header selects it, and drags it with its groups`, async ({ page }) => {
+    await open(page, 1400, theme)
+    await enter(page, 'list')
+    await page.locator('.gc-cv').focus()
+    await page.keyboard.press('.')
+    await settle(page)
+    const sel = () => page.evaluate(() => (window as unknown as { __plm: { canvas: { selectedGroups(): string[] } } }).__plm.canvas.selectedGroups())
+    const S = 'l2:list:@any'
+    const s0 = (await cv(page).groupTitle(S))!
+    const below0 = (await cv(page).groupTitle('l2:list:pick_row_0'))!
+    // a click on the header (not the chevron) selects the section and leaves its fold alone
+    await page.mouse.click(s0.x + s0.width / 2, s0.y + s0.height / 2)
+    await settle(page)
+    expect(await sel()).toEqual([S])
+    expect((await cv(page).groupTitle(S))!.folded).toBe(s0.folded)
+    // its ring: the selection colour just outside its top edge
+    const ring = await page.evaluate(([x, y]) => {
+      const c = document.querySelector<HTMLCanvasElement>('canvas.gc-cv')!
+      const b = c.getBoundingClientRect()
+      const k = c.width / b.width
+      const out: number[][] = []
+      for (let d = 0; d <= 6; d++) out.push(Array.from(c.getContext('2d')!.getImageData(Math.round((x - b.left) * k), Math.round((y - d - b.top) * k), 1, 1).data.slice(0, 3)))
+      return out
+    }, [s0.x + s0.width / 2, s0.y])
+    expect(ring.some((c) => c[2] > c[0] + 60 && c[2] > c[1] + 20), ring.join(' ')).toBe(true)
+    // dragged by its header: it moves, and the groups below are pushed by the same
+    await dragBy(page, { x: s0.x + s0.width / 2, y: s0.y + s0.height / 2 }, 40, 60)
+    const s1 = (await cv(page).groupTitle(S))!
+    const v = (await cv(page).view()).s
+    expect(s1.x - s0.x).toBeCloseTo(40, 0)
+    expect(s1.y - s0.y).toBeCloseTo(60, 0)
+    expect((await cv(page).groupTitle('l2:list:pick_row_0'))!.y - below0.y).toBeCloseTo(60, 0)
+    await expect(page.locator('.gc-toast')).toContainText('Layout only')
+    // kept across leaving and entering again
+    await page.keyboard.press('Backspace')
+    await expect.poll(() => cv(page).level()).toBe('states')
+    await settle(page)
+    await enter(page, 'list')
+    await page.locator('.gc-cv').focus()
+    await page.keyboard.press('.')
+    await settle(page)
+    const sA = (await cv(page).groupTitle(S))!
+    const bA = (await cv(page).groupTitle('l2:list:pick_row_0'))!
+    // the section stands 40 px (at the old zoom) right of where it began, against the groups below
+    expect((sA.x - bA.x) / (await cv(page).view()).s).toBeCloseTo((s0.x - below0.x + 40) / v, 0)
+  })
