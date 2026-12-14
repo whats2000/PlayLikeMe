@@ -13,7 +13,7 @@ const { t } = useI18n()
   <div class="gc-toast" role="status">
     <span class="gt-text">{{ text }}</span>
     <Button v-if="action" class="gt-act" :label="action" variant="outlined" severity="secondary" size="small" @click="emit('act')" />
-    <Button class="gt-x" variant="text" severity="secondary" size="small" :aria-label="t('canvas.toastClose')" @click="emit('close')">
+    <Button class="gt-x" variant="outlined" severity="secondary" size="small" :aria-label="t('canvas.toastClose')" @click="emit('close')">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
     </Button>
   </div>
@@ -64,10 +64,19 @@ const { t } = useI18n()
 }
 .gc-toast :deep(.p-button.gt-x) {
   flex: none;
-  width: 26px;
+  width: 28px;
   height: 26px;
   padding: 0;
-  color: var(--muted);
+  /* outlined as the action (the board's toast): two buttons side by side, not a button and a glyph */
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--fg);
+}
+.gc-toast :deep(.p-button.gt-x:not(:disabled):hover) {
+  background: color-mix(in srgb, var(--fg) 7%, var(--card));
+  border-color: var(--border-strong);
+  color: var(--fg);
 }
 .gt-x svg {
   width: 14px;

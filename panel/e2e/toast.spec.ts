@@ -33,6 +33,8 @@ for (const theme of ['light', 'dark'] as const)
     // × closes it straight away, without undoing anything
     const x = toast.getByRole('button', { name: 'Close' })
     await expect(x).toBeVisible()
+    // the × is a button of the same kind, outlined beside the action (the board's toast)
+    expect(await x.evaluate((b) => getComputedStyle(b).borderTopStyle)).toBe('solid')
     await x.click()
     await expect(toast).toBeHidden({ timeout: 500 })
   })
