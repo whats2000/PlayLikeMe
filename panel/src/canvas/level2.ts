@@ -489,6 +489,25 @@ export function wireRoute(p: Pt, q: Pt): { pts: Pt[]; mid: Pt } {
   return { pts: [p, [a, p[1]], [a, my], [b, my], [b, q[1]], q], mid: [mx, my] }
 }
 
+/** Whether graph point (x, y) is on a drawn wire or its dot, within 6 screen px. */
+export function wireNear(g: Level2Graph, x: number, y: number, scale: number): boolean {
+  const tol = 6 / scale
+  for (const l of g.links2) {
+    const e = linkEnds(l)
+    if (e.alpha <= 0.01) continue
+    const r = wireRoute(e.p, e.q)
+    if (Math.hypot(x - r.mid[0], y - r.mid[1]) <= tol + 4.5) return true
+    for (let i = 1; i < r.pts.length; i++) {
+      const [a, b] = [r.pts[i - 1], r.pts[i]]
+      // a run is horizontal or vertical: the distance to it is the gap outside its span
+      const dx = Math.max(Math.min(a[0], b[0]) - x, 0, x - Math.max(a[0], b[0]))
+      const dy = Math.max(Math.min(a[1], b[1]) - y, 0, y - Math.max(a[1], b[1]))
+      if (Math.hypot(dx, dy) <= tol) return true
+    }
+  }
+  return false
+}
+
 /** Everything drawn, in graph space. */
 export function contentBox(g: Level2Graph): [number, number, number, number] {
   let x0 = Infinity

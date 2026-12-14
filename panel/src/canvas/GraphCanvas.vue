@@ -95,6 +95,8 @@ let raf = 0
 let guides: { x?: number; y?: number }[] = []
 let focusNode: LGraphNode | FoldGroup | null = null
 let space = false
+/** Space is held: litegraph takes the key itself (read_only while it is down) and stops it, so `space` is never set by a real key */
+const spaceDown = (): boolean => space || !!lgc?.read_only
 let lastIndex = -1
 let posSig = ''
 let flash: { link: L1.Link1; fromA: boolean; t0: number } | null = null
@@ -578,6 +580,9 @@ const host: CanvasHost = {
   get space() {
     return space
   },
+  get spaceDown() {
+    return spaceDown()
+  },
   get size() {
     return size
   },
@@ -599,6 +604,7 @@ const host: CanvasHost = {
   paint,
   boxOf,
   itemAt,
+  wireAt: (gx, gy) => !!g2 && L2.wireNear(g2, gx, gy, getView().s),
   fromCanvas,
   animateNodes,
   clearLevel2: () => {
@@ -1029,6 +1035,8 @@ interface Press {
   node: LGraphNode | null
   mods: boolean
   btn: number
+  /** Space was held at the press (a pan, never a click) */
+  space: boolean
   /** set on release: litegraph took this press as a drag (see dragged) */
   moved: boolean
 }
@@ -1107,7 +1115,7 @@ function onDownCapture(e: PointerEvent): void {
   if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
-  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, moved: false }
+  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), moved: false }
   drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
 }
 
@@ -1277,7 +1285,20 @@ function afterUp(p: Press, d: Drag | null): void {
   fromCanvas()
   // a click (not a drag) on a node opens the inspector; Ctrl/Shift+click only adds or removes
   if (!p.moved && p.btn === 0 && p.node && !p.mods && !space) layout.open()
+  // a click on empty space (no node, group title or wire) closes it, as its x does; a drag, Space or a modifier never
+  else if (!p.moved && p.btn === 0 && !p.node && !p.mods && !p.space && !onSomething(p)) closeInspector()
   dirty()
+}
+
+/** the press was on a group's title bar or a wire (level 1): something, not empty space */
+function onSomething(p: Press): boolean {
+  const [gx, gy] = graphPoint({ clientX: p.x, clientY: p.y })
+  if (g && L1.linkAt(g, gx, gy, getView().s)) return true
+  return curGroups().some((x) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH())
+}
+/** the inspector's own close path (its x, Esc); a maximised one covers the canvas, so is never here */
+function closeInspector(): void {
+  if (layout.inspectorOpen && !layout.maximised) layout.close()
 }
 
 /** A double-click on a node does nothing (it never enters); on empty space it shows everything. */
@@ -2050,6 +2071,10 @@ function testHook() {
       const s = getView().s
       return { x, y, width: r[2] * s, height: r[3] * s, hidden: isHidden(n) }
     },
+    /** every node on screen, by key (to find empty space) */
+    /** Space is held (a press made now is a pan) */
+    spaceHeld: () => spaceDown(),
+    nodeKeys: () => (atL2() ? g2 : g)?._nodes.map(keyOf) ?? [],
     level: () => levelKey(at),
     /** the run document, and replacing it (as a reload would) */
     doc: () => run.doc,

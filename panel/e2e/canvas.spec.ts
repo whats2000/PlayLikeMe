@@ -89,7 +89,8 @@ test('. fits: after zooming away the percentage comes back to the fit', async ({
   await open(page)
   const fit = await pct(page).textContent()
   const e = await empty(page)
-  await page.mouse.click(e.x, e.y)
+  // focus the canvas without clicking it: a click on empty space now closes the inspector, which resizes the canvas and so the fit
+  await page.locator('.gc-cv').focus()
   await page.mouse.move(e.x, e.y)
   await page.mouse.wheel(0, -300)
   await expect(pct(page)).not.toHaveText(fit!)

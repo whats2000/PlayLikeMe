@@ -3,8 +3,8 @@
 // already selected keeps the selection, and either stays selected after a drag; a press never
 // expands, enters or opens a closed inspector. A drag on empty space pans. Releasing without moving
 // is a click: a node is selected and its preview opens (a second click closes it); a group's title
-// selects the group; Ctrl/Shift adds or removes; empty space clears the selection.
-// Dragging a node or a group's title moves it, or the whole selection when it is in it (plm2-l2-drag):
+// selects the group; Ctrl/Shift adds or removes; empty space clears the selection and closes the
+// inspector (as its x does). Dragging a node or a group's title moves it, or the whole selection when it is in it (plm2-l2-drag):
 // panel layout only, kept as offsets from the automatic layout (level2Move). It snaps near a grid line
 // only while Shift is held (ComfyUI), and Shift pressed or released mid-drag switches at once; Shift
 // at the press still adds to the selection.
@@ -29,6 +29,8 @@ interface Press2 {
   item: Item | null
   mods: boolean
   btn: number
+  /** Space was held at the press (a pan, never a click) */
+  space: boolean
   moved: boolean
   id: number
   effect: PressEffect | null
@@ -71,6 +73,7 @@ export function useLevel2Pointer(h: CanvasHost) {
       item,
       mods,
       btn: e.button,
+      space: h.spaceDown,
       moved: false,
       id: e.pointerId,
       effect,
@@ -128,6 +131,9 @@ export function useLevel2Pointer(h: CanvasHost) {
     }
     if (cancelled || p.moved || p.btn !== 0 || !h.lgc) return
     click(p.item, p.mods, p.effect)
+    // empty space (no node, no group title): the click closes the inspector, as its x does; a drag
+    // (above), Space or a modifier never; a maximised one covers the canvas, so is never here
+    if (!p.item && !p.mods && !p.space && layout.inspectorOpen && !layout.maximised && !h.wireAt(p.at[0], p.at[1])) layout.close()
   }
   /** The press selects (ComfyUI): an unselected item becomes the selection, or is added to it with
    * Ctrl/Shift; a selected one keeps the selection, so a drag moves all of it. The inspector, if

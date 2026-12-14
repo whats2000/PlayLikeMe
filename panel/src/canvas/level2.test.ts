@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, contentBox, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireRoute } from './level2'
+import { build, contentBox, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 import { setupLiteGraph } from './lg'
 
@@ -491,5 +491,21 @@ describe('level 2 group headers and the any-time section (parity C2)', () => {
     // it opens and clears the author's own fold on that step; the author's choice wins until then
     expect(sectionRule(sec, true, true)).toEqual({ fold: false, user: null })
     expect(sectionRule(sec, true, false).fold).toBe(true)
+  })
+})
+
+describe('level 2 wire hit (a click on a wire is not on empty space)', () => {
+  it('finds a point on a wire or its dot, and not one away from every wire', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const l = g.links2.find((x) => linkEnds(x).alpha > 0.01)!
+    const e = linkEnds(l)
+    const r = wireRoute(e.p, e.q)
+    expect(wireNear(g, r.mid[0], r.mid[1], 1)).toBe(true)
+    expect(wireNear(g, e.p[0], e.p[1], 1)).toBe(true)
+    // a few pixels off the line is still on it; the tolerance is in screen pixels
+    expect(wireNear(g, r.pts[1][0], r.pts[1][1] + 4, 1)).toBe(true)
+    expect(wireNear(g, r.pts[1][0], r.pts[1][1] + 4, 4)).toBe(false)
+    expect(wireNear(g, -5000, -5000, 1)).toBe(false)
   })
 })

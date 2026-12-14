@@ -30,6 +30,8 @@ export interface CanvasHost {
   picked: Item | null
   syncing: boolean
   readonly space: boolean
+  /** Space is held, however it was seen (litegraph keeps it to itself): a press made now pans */
+  readonly spaceDown: boolean
   readonly size: { w: number; h: number }
 
   // ---- elements
@@ -56,6 +58,8 @@ export interface CanvasHost {
   paint(): void
   boxOf(gr: FoldGroup): Box
   itemAt(gx: number, gy: number): Item | null
+  /** a drawn wire is under this graph point (level 2: wires are not items, but they are not empty space) */
+  wireAt(gx: number, gy: number): boolean
   fromCanvas(): void
   animateNodes(animate: boolean): void
   /** forget level 2's node animations, hints and breadcrumb */

@@ -1,0 +1,245 @@
+// Click outside dismisses the inspector (owner, 2026-12-14): a click (no drag) on empty canvas space
+// closes it by the same path as its x and clears the selection; a pan drag, a wheel zoom or
+// Space+drag never closes; a click on a node, a group title or the panel's other controls never
+// does. Both levels. Real pointer throughout.
+import type { Page } from '@playwright/test'
+import { expect, openPanel, test } from './helpers'
+
+interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+interface Hook {
+  view(): { s: number; tx: number; ty: number }
+  level(): string
+  nodeKeys(): string[]
+  nodeRect(key: string): Rect | null
+  groups(): { key: string }[]
+  groupTitle(key: string): Rect | null
+  enterPoint(sid: string): [number, number] | null
+  busy(): boolean
+  selected(): string[]
+}
+type W = { __plm: { canvas: Hook } }
+const cv = (p: Page) => ({
+  view: () => p.evaluate(() => (window as unknown as W).__plm.canvas.view()),
+  level: () => p.evaluate(() => (window as unknown as W).__plm.canvas.level()),
+  nodeKeys: () => p.evaluate(() => (window as unknown as W).__plm.canvas.nodeKeys()),
+  nodeRect: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.nodeRect(key), k),
+  groups: () => p.evaluate(() => (window as unknown as W).__plm.canvas.groups()),
+  groupTitle: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.groupTitle(key), k),
+  enterPoint: (sid: string) => p.evaluate((s) => (window as unknown as W).__plm.canvas.enterPoint(s), sid),
+  selected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.selected()),
+})
+const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
+const isOpen = (p: Page) => p.locator('.work').evaluate((e) => !e.classList.contains('closed'))
+const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
+
+async function open(page: Page, width = 1400) {
+  await openPanel(page, { width, theme: 'light', e2e: true })
+  await expect(page.locator('.work.ready')).toBeVisible()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  await settle(page)
+}
+async function enter(page: Page, sid: string) {
+  const [x, y] = (await cv(page).enterPoint(sid))!
+  await page.mouse.click(x, y)
+  await expect.poll(() => cv(page).level()).toBe(`state:${sid}`)
+  await settle(page)
+}
+/** a click on a node's title opens the inspector (the same way an author does) */
+async function titleOf(page: Page, key: string) {
+  const r = (await cv(page).nodeRect(key))!
+  return { x: r.x + 30, y: r.y + 8 }
+}
+async function openOn(page: Page, key: string) {
+  const t = await titleOf(page, key)
+  await page.mouse.click(t.x, t.y)
+  await settle(page)
+  await expect.poll(() => isOpen(page)).toBe(true)
+  expect(await cv(page).selected()).toHaveLength(1)
+}
+/** a point on the canvas that is on nothing: clear of every node and group title, and the canvas
+ * itself (not a control over it) is what is there */
+async function thingRects(page: Page): Promise<Rect[]> {
+  const keys = await cv(page).nodeKeys()
+  const rects: Rect[] = []
+  for (const k of keys) {
+    const r = await cv(page).nodeRect(k)
+    if (r) rects.push(r)
+  }
+  for (const gr of await cv(page).groups()) {
+    const r = await cv(page).groupTitle(gr.key)
+    if (r) rects.push(r)
+  }
+  return rects
+}
+async function emptyPoint(page: Page): Promise<{ x: number; y: number }> {
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  const rects = await thingRects(page)
+  const pad = 40
+  for (let y = box.y + 90; y < box.y + box.height - 90; y += 24)
+    for (let x = box.x + 40; x < box.x + box.width - 40; x += 24) {
+      if (rects.some((r) => x > r.x - pad && x < r.x + r.width + pad && y > r.y - pad && y < r.y + r.height + pad)) continue
+      const onCanvas = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.classList.contains('gc-cv') ?? false, [x, y])
+      if (onCanvas) return { x, y }
+    }
+  throw new Error('no empty canvas space')
+}
+async function dragFrom(page: Page, at: { x: number; y: number }, dx: number, dy: number) {
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.move(at.x + dx / 2, at.y + dy / 2, { steps: 5 })
+  await page.mouse.move(at.x + dx, at.y + dy, { steps: 5 })
+  await page.mouse.up()
+  await page.waitForTimeout(80)
+  await settle(page)
+}
+
+for (const level of [1, 2] as const) {
+  const A = level === 1 ? 's:menu' : 'n:pick_row_2:conditions:0'
+  const B = level === 1 ? 's:result' : 'n:pick_row_1:decide:0'
+  const where = level === 1 ? 'level 1' : 'level 2'
+  const prep = async (page: Page) => {
+    await open(page)
+    if (level === 2) await enter(page, 'list')
+  }
+
+  test.describe(where, () => {
+    test('a click on empty space closes the inspector and clears the selection, focus to the canvas', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      const at = await emptyPoint(page)
+      await page.mouse.click(at.x, at.y)
+      await expect.poll(() => isOpen(page)).toBe(false)
+      expect(await cv(page).selected()).toEqual([])
+      // nothing else happened: still the same level, no step or fold change
+      expect(await cv(page).level()).toBe(level === 1 ? 'states' : 'state:list')
+      await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('gc-cv') || document.activeElement?.closest('.gc-cv') !== null || document.activeElement?.tagName === 'CANVAS')).toBe(true)
+    })
+
+    test('a drag to pan, a wheel zoom and Space+drag never close it', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      const at = await emptyPoint(page)
+      const v0 = await cv(page).view()
+      await dragFrom(page, at, 60, 30)
+      const v1 = await cv(page).view()
+      expect(Math.abs(v1.tx - v0.tx) + Math.abs(v1.ty - v0.ty)).toBeGreaterThan(20)
+      expect(await isOpen(page)).toBe(true)
+      expect(await cv(page).selected()).toHaveLength(1)
+      // wheel zoom
+      const at2 = await emptyPoint(page)
+      await page.mouse.move(at2.x, at2.y)
+      await page.mouse.wheel(0, -200)
+      await page.waitForTimeout(150)
+      expect((await cv(page).view()).s).not.toBe(v1.s)
+      expect(await isOpen(page)).toBe(true)
+      // Space held while dragging
+      const at3 = await emptyPoint(page)
+      await page.locator('.gc-cv').focus()
+      await page.keyboard.down('Space')
+      await dragFrom(page, at3, -40, 20)
+      await page.keyboard.up('Space')
+      expect(await isOpen(page)).toBe(true)
+      // Space held for a click without a drag does not close it either (empty space, found again)
+      const at4 = await emptyPoint(page)
+      await page.keyboard.down('Space')
+      expect(await page.evaluate(() => (window as unknown as { __plm: { canvas: { spaceHeld(): boolean } } }).__plm.canvas.spaceHeld())).toBe(true)
+      await page.mouse.click(at4.x, at4.y)
+      await page.keyboard.up('Space')
+      expect(await isOpen(page)).toBe(true)
+    })
+
+    test('a click on another node switches the inspector to it and keeps it open', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      const first = (await cv(page).selected())[0]
+      await openOn(page, B)
+      expect(await isOpen(page)).toBe(true)
+      expect((await cv(page).selected())[0]).not.toBe(first)
+      await expect(page.locator('.ih-t')).toBeVisible()
+    })
+
+    test('a click on a wire never closes it', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      // the middle of a wire (level 1 where its count sits, level 2 its dot)
+      const mids = await page.evaluate((lv) => {
+        const c = (window as unknown as { __plm: { canvas: { wires(): { mid: [number, number] }[]; wires2(): { p: [number, number]; q: [number, number] }[] } } }).__plm.canvas
+        if (lv === 1) return c.wires().map((w) => w.mid)
+        return c.wires2().map((w) => [(w.p[0] + w.q[0]) / 2, (w.p[1] + w.q[1]) / 2])
+      }, level)
+      // one whose middle is clear of every node and group title, and is the canvas itself
+      const rects = await thingRects(page)
+      const clear = (m: number[]) => !rects.some((r) => m[0] >= r.x && m[0] <= r.x + r.width && m[1] >= r.y && m[1] <= r.y + r.height)
+      let pt: number[] | null = null
+      for (const m of mids.filter(clear)) {
+        if (await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.classList.contains('gc-cv') ?? false, m)) {
+          pt = m
+          break
+        }
+      }
+      expect(pt, 'a wire with a clear middle').not.toBeNull()
+      await page.mouse.click(pt![0], pt![1])
+      await settle(page)
+      expect(await isOpen(page)).toBe(true)
+    })
+
+    test('a click on a group title never closes it', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      const gs = await cv(page).groups()
+      const gr = gs.find((x) => x.key.startsWith('l2:') || x.key.startsWith('g:'))
+      test.skip(!gr, 'no group here')
+      const r = (await cv(page).groupTitle(gr!.key))!
+      // the middle of the bar, clear of the fold arrow at its left
+      await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
+      await settle(page)
+      expect(await isOpen(page)).toBe(true)
+    })
+
+    test('the timeline, the zoom bar and the toolbar menu never close it', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      // the timeline
+      const tb = (await slider(page).boundingBox())!
+      await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2)
+      expect(await isOpen(page)).toBe(true)
+      // the zoom bar
+      await page.getByRole('button', { name: /^Zoom in/ }).click()
+      expect(await isOpen(page)).toBe(true)
+      // the ⋯ menu opens, and a click on its item
+      await page.getByRole('button', { name: /^More/ }).first().click()
+      expect(await isOpen(page)).toBe(true)
+      await page.keyboard.press('Escape')
+      expect(await isOpen(page)).toBe(true)
+    })
+
+    test('after a dismiss, the next click on a node opens it again', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      const at = await emptyPoint(page)
+      await page.mouse.click(at.x, at.y)
+      await expect.poll(() => isOpen(page)).toBe(false)
+      await openOn(page, B)
+      expect(await isOpen(page)).toBe(true)
+    })
+  })
+}
+
+test('maximised, nothing is outside to click: it stays as it is until its x or Esc', async ({ page }) => {
+  await open(page, 1200)
+  await openOn(page, 's:menu')
+  await page.locator('button.ih-max').click()
+  await expect(async () => expect((await page.locator('[data-region="inspector"]').boundingBox())!.width).toBeGreaterThan(1150)).toPass()
+  const b = (await page.locator('[data-region="inspector"]').boundingBox())!
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height - 30)
+  expect(await isOpen(page)).toBe(true)
+  await expect(page.locator('button.ih-max')).toHaveAttribute('aria-label', /Restore/)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('button.ih-max')).toHaveAttribute('aria-label', /Maximi[sz]e/)
+  expect(await isOpen(page)).toBe(true)
+})
