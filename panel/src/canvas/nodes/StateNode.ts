@@ -4,7 +4,7 @@
 import { formatDuration } from '../../domain/timelineBands'
 import { env, stateColor } from '../env'
 import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
-import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, tagChip, titleFont, type NodeShadow } from './draw'
+import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, tagChip, titleFont, EDGE_A, type NodeShadow } from './draw'
 import type { FoldGroup } from './FoldGroup'
 import { STATE_MIN } from '../../stores/canvas'
 import { membersGone } from '../groupFold'
@@ -100,9 +100,10 @@ export class StateNode extends LGraphNode {
     this.bgcolor = env.pal.node
   }
 
-  /** the design's 0 1px 3px rgba(0,0,0,.14); the state the run stands in shows its ring instead */
+  /** the design's 0 1px 3px rgba(0,0,0,.14) and the thin line the board renders; the state the run
+   * stands in shows its ring instead */
   shadow(): NodeShadow | null {
-    return this.lit ? null : { y: 1, blur: 3, a: 0.14 }
+    return this.lit ? null : { y: 1, blur: 3, a: 0.14, line: EDGE_A }
   }
 
   override onDrawTitleBox(): void {

@@ -118,11 +118,13 @@ export function fitText(ctx: CanvasRenderingContext2D, text: string, w: number):
 }
 
 /** The soft shadow a node casts, as the approved design draws it (a CSS box-shadow: 0, y, blur,
- * black at `a`), in graph units. It is what sets a white node off the light canvas. */
+ * black at `a`), in graph units. It is what sets a white node off the light canvas. `line`: the
+ * alpha of the thin line that rings it (EDGE_A, or 0 for none). */
 export interface NodeShadow {
   y: number
   blur: number
   a: number
+  line: number
 }
 
 type Shadowed = { shadow?: () => NodeShadow | null; boundingRect: ArrayLike<number>; pos: ArrayLike<number> }
@@ -148,9 +150,10 @@ export function castShadow(node: Pick<Shadowed, 'shadow'>, ctx: CanvasRenderingC
 
 /** The 1 device px line just outside a node's shape, title band included: it makes the board's
  * crisp edge where the shadow alone is too soft (zoomed out). Not drawn for a node that shows a
- * ring instead. */
+ * ring instead, nor for one whose shadow has no line. */
 export function nodeEdge(node: Shadowed, ctx: CanvasRenderingContext2D, dpr = devicePixelRatio()): void {
-  if (!node.shadow?.()) return
+  const s = node.shadow?.()
+  if (!s || !s.line) return
   const k = ctx.getTransform().a
   const z = k / dpr
   const b = node.boundingRect
@@ -159,7 +162,7 @@ export function nodeEdge(node: Shadowed, ctx: CanvasRenderingContext2D, dpr = de
   ctx.beginPath()
   ctx.roundRect(b[0] - node.pos[0] - e, b[1] - node.pos[1] - e, b[2] + 2 * e, b[3] + 2 * e, LiteGraph.ROUND_RADIUS + e)
   ctx.lineWidth = 1 / k
-  ctx.strokeStyle = `rgba(0,0,0,${EDGE_A * Math.min(1, 1 / (z * z))})`
+  ctx.strokeStyle = `rgba(0,0,0,${s.line * Math.min(1, 1 / (z * z))})`
   ctx.stroke()
   ctx.restore()
 }

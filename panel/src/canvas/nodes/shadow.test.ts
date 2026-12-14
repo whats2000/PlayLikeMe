@@ -128,4 +128,19 @@ describe('node edge line', () => {
     s.lit = true
     expect(edgeOf(s, 1)).toHaveLength(0)
   })
+
+  it('an any-time member draws the line too (its edge reads like a state on the group tint)', () => {
+    const l = new LaneNode('e')
+    l.size = [200, 62]
+    expect(edgeOf(l, 1)[0]?.strokeStyle).toBe('rgba(0,0,0,0.06)')
+  })
+
+  it('a level-2 node draws no line: on its group tint the board shows the soft shadow alone', () => {
+    // with the line, at its fit (zoom 1, edge on a pixel boundary) the edge was 24 levels under
+    // the tint beside it and 32 under it; the board's is about 10 and 20
+    const p = new PNode('n')
+    p.size = [200, 58]
+    expect(edgeOf(p, 1)).toHaveLength(0)
+    expect(shadowOn(p, 1).color).toBe('rgba(0,0,0,0.12)')
+  })
 })
