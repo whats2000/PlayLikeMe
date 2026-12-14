@@ -65,4 +65,10 @@ export interface CanvasHost {
   showToast(text: string, undo: (() => void) | null): void
   foldArrowHit(gr: FoldGroup, gx: number, gy: number): boolean
   toggleFold(gr: FoldGroup): void
+  /** the snap guides drawn while something is dragged */
+  setGuides(gs: { x?: number; y?: number }[]): void
+  /** a level-2 drag starts (lift what it carries: shadow, drawn on top) or ends */
+  liftL2(d: L2.Drag2, on: boolean): void
+  /** keep level 2's offsets (panel layout) for its state */
+  saveL2(): void
 }

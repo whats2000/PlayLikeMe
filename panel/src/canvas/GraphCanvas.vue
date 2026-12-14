@@ -2,8 +2,8 @@
 // The canvas host: one LGraphCanvas showing level 1 (the state graph) or, inside a state, level 2
 // (its event wiring). On level 1 litegraph does the pointer work (wheel zoom at the pointer, pan
 // on empty space or Space+drag, node drag, Ctrl/Shift+click, Ctrl+drag box select, Ctrl+A, corner
-// resize); on level 2 litegraph only zooms and draws: a drag anywhere pans, a click selects and
-// opens a preview. This host maps the selection into the stores, snaps near grid lines, folds
+// resize); on level 2 litegraph only zooms and draws: a drag on a node or a group's title moves
+// it (useLevel2Pointer), on empty space pans; a click selects and opens a preview. This host maps the selection into the stores, snaps near grid lines, folds
 // groups, draws the wires, animates the view and moves between the levels.
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -610,6 +610,11 @@ const host: CanvasHost = {
   showToast,
   foldArrowHit: (gr, gx, gy) => fold.arrowHit(boxOf(gr), TH(), gx, gy, getView().s),
   toggleFold: (gr) => fold.toggle(gr),
+  setGuides: (gs) => {
+    guides = gs
+  },
+  liftL2,
+  saveL2,
 }
 const l2p = useLevel2Pointer(host)
 const { goTo, dropLevel2, rebuild2, l2KeyOf } = useLevelTransition(host)
@@ -758,7 +763,6 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
   if (atL2()) return drawOverlay2(ctx)
   if (!g) return
   const P = env.pal
-  const s = getView().s
   drawLinkEnds(ctx)
   for (const l of g.links1) {
     if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
@@ -800,26 +804,32 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
     ctx.fillText(txt, m[0], m[1] + 0.5)
     ctx.restore()
   }
-  if (guides.length) {
-    const va = lgc.visible_area
-    ctx.save()
-    ctx.strokeStyle = P.sel
-    ctx.lineWidth = 1 / s
-    ctx.setLineDash([4 / s, 3 / s])
-    for (const gd of guides) {
-      ctx.beginPath()
-      if (gd.x !== undefined) {
-        ctx.moveTo(gd.x, va[1])
-        ctx.lineTo(gd.x, va[1] + va[3])
-      } else if (gd.y !== undefined) {
-        ctx.moveTo(va[0], gd.y)
-        ctx.lineTo(va[0] + va[2], gd.y)
-      }
-      ctx.stroke()
-    }
-    ctx.restore()
-  }
+  drawGuides(ctx)
   drawFocus(ctx)
+}
+
+/** the grid lines a drag snapped to (dashed, the accent) */
+function drawGuides(ctx: CanvasRenderingContext2D): void {
+  if (!lgc || !guides.length) return
+  const P = env.pal
+  const s = getView().s
+  const va = lgc.visible_area
+  ctx.save()
+  ctx.strokeStyle = P.sel
+  ctx.lineWidth = 1 / s
+  ctx.setLineDash([4 / s, 3 / s])
+  for (const gd of guides) {
+    ctx.beginPath()
+    if (gd.x !== undefined) {
+      ctx.moveTo(gd.x, va[1])
+      ctx.lineTo(gd.x, va[1] + va[3])
+    } else if (gd.y !== undefined) {
+      ctx.moveTo(va[0], gd.y)
+      ctx.lineTo(va[0] + va[2], gd.y)
+    }
+    ctx.stroke()
+  }
+  ctx.restore()
 }
 
 /** the state the run stands in: a soft 6 px green halo just outside its ring (the demo's), which
@@ -892,6 +902,7 @@ function drawOverlay2(ctx: CanvasRenderingContext2D): void {
     ctx.stroke()
     ctx.restore()
   }
+  drawGuides(ctx)
   drawFocus(ctx)
 }
 
@@ -1425,6 +1436,29 @@ function showTipFor(n: LGraphNode | FoldGroup): void {
   tip.on = true
 }
 
+// ---------------------------------------------------------------- level 2: dragged places
+
+/** A level-2 drag lifts what it carries (a node, or a group's members): a deeper shadow, drawn on
+ * top of the others; the release sets it down. */
+function liftL2(d: L2.Drag2, on: boolean): void {
+  if (!g2) return
+  const keys = new Set(d.items.map((x) => x.key))
+  const ns = L2.nodesOf(g2).filter((n) => keys.has(L2.offKey(n)) || (n.fg && keys.has(L2.offKey(n.fg))))
+  for (const n of ns) {
+    n.lifted = on
+    if (on) lgc?.bringToFront(n)
+  }
+  dirty()
+}
+/** Keep level 2's offsets for its state (panel layout, never the script). */
+function saveL2(): void {
+  if (!g2) return
+  // whole units, as kept: the place does not shift when the state is entered again
+  for (const [k, v] of g2.off) g2.off.set(k, [Math.round(v[0]), Math.round(v[1])])
+  L2.relayout(g2)
+  store.saveL2Offsets(scn(), g2.sid, Object.fromEntries(g2.off))
+}
+
 // ---------------------------------------------------------------- reset layout
 
 function slide(nodes: LGraphNode[], from: { pos: number[]; size: number[] }[], to: { pos: number[]; size: number[] }[], done: () => void): void {
@@ -1902,6 +1936,12 @@ function testHook() {
       const n = find(key)
       return n ? [n.size[0], n.size[1]] : null
     },
+    /** level 2's wires: the nodes they join and their two ends, on screen */
+    wires2: () =>
+      (g2 && atL2() ? g2.links2 : []).map((l) => {
+        const e = L2.linkEnds(l)
+        return { a: keyOf(l.a), b: keyOf(l.b), p: client(...e.p), q: client(...e.q) }
+      }),
     /** level 1's wires: their two ends and the middle (where the count sits), on screen */
     wires: () =>
       (g && !atL2() ? g.links1 : [])

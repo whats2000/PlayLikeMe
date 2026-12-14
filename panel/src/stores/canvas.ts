@@ -26,6 +26,7 @@ const minOf = (key: string) => (key.startsWith('e:') ? LANE_MIN : STATE_MIN)
 const LAYOUT = 'canvas.layout'
 const FOLDS = 'canvas.folds'
 const MINI = 'canvas.minimap'
+const L2LAYOUT = 'canvas.l2layout'
 
 /** a stored entry: [x, y] or [x, y, w, h] */
 type Entry = number[]
@@ -51,6 +52,25 @@ function readLayouts(): Layouts {
   return out
 }
 
+/** level 2's offsets from its automatic layout: scenario → state → item key → [dx, dy] */
+type L2Layouts = Record<string, Record<string, Record<string, [number, number]>>>
+function readL2(): L2Layouts {
+  const raw = prefs.load<unknown>(L2LAYOUT, {}, (x): x is unknown => isObj(x))
+  const out: L2Layouts = {}
+  if (!isObj(raw)) return out
+  for (const [scn, states] of Object.entries(raw)) {
+    if (!isObj(states)) continue
+    out[scn] = {}
+    for (const [sid, items] of Object.entries(states)) {
+      if (!isObj(items)) continue
+      const keep: Record<string, [number, number]> = {}
+      for (const [k, v] of Object.entries(items)) if (Array.isArray(v) && num(v[0], -1e5, 1e5) && num(v[1], -1e5, 1e5)) keep[k] = [v[0], v[1]]
+      out[scn][sid] = keep
+    }
+  }
+  return out
+}
+
 function readFolds(): Record<string, boolean> {
   const raw = prefs.load<unknown>(FOLDS, {}, (x): x is unknown => isObj(x))
   const out: Record<string, boolean> = {}
@@ -68,6 +88,7 @@ export const useCanvas = defineStore('canvas', () => {
   const views = reactive<Record<string, SavedView>>({})
   const layouts = reactive<Layouts>(readLayouts())
   const folds = reactive<Record<string, boolean>>(readFolds())
+  const l2 = reactive<L2Layouts>(readL2())
   const minimap = ref(prefs.load<boolean>(MINI, false, (x): x is boolean => typeof x === 'boolean'))
 
   const persist = () => prefs.save(LAYOUT, layouts)
@@ -116,6 +137,32 @@ export const useCanvas = defineStore('canvas', () => {
     persist()
   }
 
+  /** Level 2 of a state: where the author dragged its nodes and groups, as offsets from the
+   * automatic layout (a copy). */
+  function l2Offsets(scenario: string, sid: string): Record<string, [number, number]> {
+    const mine = l2[scenario]?.[sid] ?? {}
+    return Object.fromEntries(Object.entries(mine).map(([k, v]) => [k, [v[0], v[1]] as [number, number]]))
+  }
+  /** Keep a state's level-2 offsets (rounded; zero offsets and an empty state are not kept). */
+  function saveL2Offsets(scenario: string, sid: string, off: Record<string, readonly number[]>): void {
+    const keep: Record<string, [number, number]> = {}
+    for (const [k, v] of Object.entries(off)) {
+      const r: [number, number] = [Math.round(v[0]), Math.round(v[1])]
+      if (r[0] || r[1]) keep[k] = r
+    }
+    const mine = (l2[scenario] ??= {})
+    if (Object.keys(keep).length) mine[sid] = keep
+    else delete mine[sid]
+    if (!Object.keys(mine).length) delete l2[scenario]
+    prefs.save(L2LAYOUT, l2)
+  }
+  /** Forget a state's level-2 offsets; returns them so a toast can undo (saveL2Offsets). */
+  function resetL2Layout(scenario: string, sid: string): Record<string, [number, number]> {
+    const old = l2Offsets(scenario, sid)
+    saveL2Offsets(scenario, sid, {})
+    return old
+  }
+
   /** The author's own fold of a group: true folded, false open, null when they never chose. */
   function foldOf(scenario: string, key: string): boolean | null {
     const v = folds[`${scenario}:${key}`]
@@ -132,10 +179,16 @@ export const useCanvas = defineStore('canvas', () => {
     const keep = new Set(keys.map((k) => `${scenario}:${k}`))
     drop(Object.keys(folds).filter((k) => k.startsWith(`${scenario}:${prefix}`) && !keep.has(k)))
   }
-  /** Forget the level-2 folds (`l2:<state>:`) of states the scenario no longer has. */
+  /** Forget the level-2 folds (`l2:<state>:`) and offsets of states the scenario no longer has. */
   function keepStates(scenario: string, states: string[]): void {
     const live = states.map((s) => `${scenario}:l2:${s}:`)
     drop(Object.keys(folds).filter((k) => k.startsWith(`${scenario}:l2:`) && !live.some((p) => k.startsWith(p))))
+    const mine = l2[scenario]
+    const gone = mine ? Object.keys(mine).filter((sid) => !states.includes(sid)) : []
+    if (gone.length) {
+      for (const sid of gone) delete mine![sid]
+      prefs.save(L2LAYOUT, l2)
+    }
   }
   function drop(keys: string[]): void {
     if (!keys.length) return
@@ -172,5 +225,5 @@ export const useCanvas = defineStore('canvas', () => {
     refused.value++
   }
 
-  return { level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse }
+  return { level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse }
 })

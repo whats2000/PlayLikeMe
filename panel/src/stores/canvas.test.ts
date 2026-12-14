@@ -147,4 +147,33 @@ describe('canvas store', () => {
     setActivePinia(createPinia())
     expect(useCanvas().minimap).toBe(true)
   })
+
+  it('level-2 offsets persist per scenario and state across a reload, and reset returns them for undo', () => {
+    const c = useCanvas()
+    c.saveL2Offsets('toy', 'list', { 'n:pick_row_1:actions:0': [12.4, -6], 'g:pick_row_2': [0, 0], 'g:pick_row_1': [40, 8] })
+    c.saveL2Offsets('toy', 'menu', { 'g:start': [5, 5] })
+    setActivePinia(createPinia())
+    const d = useCanvas()
+    // rounded; a zero offset is not kept
+    expect(d.l2Offsets('toy', 'list')).toEqual({ 'n:pick_row_1:actions:0': [12, -6], 'g:pick_row_1': [40, 8] })
+    expect(d.l2Offsets('toy', 'menu')).toEqual({ 'g:start': [5, 5] })
+    expect(d.l2Offsets('other', 'list')).toEqual({})
+    const old = d.resetL2Layout('toy', 'list')
+    expect(old).toEqual({ 'n:pick_row_1:actions:0': [12, -6], 'g:pick_row_1': [40, 8] })
+    expect(d.l2Offsets('toy', 'list')).toEqual({})
+    expect(d.l2Offsets('toy', 'menu')).toEqual({ 'g:start': [5, 5] })
+    d.saveL2Offsets('toy', 'list', old)
+    setActivePinia(createPinia())
+    expect(useCanvas().l2Offsets('toy', 'list')).toEqual(old)
+  })
+
+  it('a corrupt level-2 offset is ignored; states the scenario no longer has are forgotten', () => {
+    localStorage.setItem('plm.canvas.l2layout', JSON.stringify({ toy: { list: { 'g:a': [1, 2], 'g:b': ['x', 1], 'g:c': [1e9, 0] }, gone: { 'g:a': [1, 1] } } }))
+    const c = useCanvas()
+    expect(c.l2Offsets('toy', 'list')).toEqual({ 'g:a': [1, 2] })
+    c.keepStates('toy', ['list', 'menu'])
+    setActivePinia(createPinia())
+    expect(useCanvas().l2Offsets('toy', 'gone')).toEqual({})
+    expect(JSON.parse(localStorage.getItem('plm.canvas.l2layout')!).toy.gone).toBeUndefined()
+  })
 })

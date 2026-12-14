@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, focusGroup, frameFor, level2Key, linkEnds, nodesOf, update, wantFold } from './level2'
+import { build, dragBy, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, startDrag, update, wantFold } from './level2'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
 const stateOf = (d: UiRun, id: string) => d.scenario.states.find((s) => s.id === id)!
@@ -203,5 +203,61 @@ describe('level 2, typed slots', () => {
       expect(n.slotsH()).toBeGreaterThanOrEqual(rows * 20)
       expect(n.sizeAt(0)[1]).toBe(n.slotsH() + 28)
     }
+  })
+})
+
+// plm2-l2-drag: positions on level 2 are offsets from the automatic layout, per node and group
+describe('level 2 drag', () => {
+  const listGraph = () => {
+    const d = doc()
+    return build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+  }
+  const grp = (g: ReturnType<typeof listGraph>, eid: string) => g.groups2.find((x) => x.eid === eid)!
+  const node = (g: ReturnType<typeof listGraph>, key: string) => nodesOf(g).find((n) => offKey(n) === key)!
+  const KEY = 'n:pick_row_1:actions:0'
+
+  it('a node offset moves it from its automatic place; its frame grows to hold it and pushes the groups below', () => {
+    const g = listGraph()
+    const n = node(g, KEY)
+    const p0 = [n.pos[0], n.pos[1]]
+    const gr = grp(g, 'pick_row_1')
+    const top0 = gr.pos[1]
+    const next0 = grp(g, 'pick_row_2').pos[1]
+    g.off.set(KEY, [30, 300])
+    relayout(g)
+    expect([...n.pos]).toEqual([p0[0] + 30, p0[1] + 300])
+    // the frame keeps its top, grows down to its member, and the next group moves down by as much
+    expect(gr.pos[1]).toBe(top0)
+    expect(gr.pos[1] + gr.size[1]).toBeGreaterThanOrEqual(n.pos[1] + n.size[1])
+    expect(grp(g, 'pick_row_2').pos[1]).toBeGreaterThan(next0)
+    // dragged left of the frame, the frame grows left: the node never leaves its group
+    g.off.set(KEY, [-900, 0])
+    relayout(g)
+    expect(gr.pos[0]).toBeLessThan(n.pos[0])
+  })
+
+  it('a drag moves the pressed node and snaps its corner near a grid line; a node stops under its title', () => {
+    const g = listGraph()
+    const n = node(g, KEY)
+    const d = startDrag(g, n, [n])
+    const left0 = d.w0[0]
+    // to 3 graph units right of a grid line: caught (within 5 at 100 %)
+    const line = Math.ceil(left0 / 20) * 20 + 40
+    const r = dragBy(g, d, line + 3 - left0, 0, 1)
+    expect(n.pos[0]).toBeCloseTo(line, 6)
+    expect(r.guides).toContainEqual({ x: line })
+    // far up: it stops just under its group's title bar, and that is no refusal
+    const gr = grp(g, 'pick_row_1')
+    const up = dragBy(g, d, 0, -2000, 1)
+    expect(up.refused).toBe(false)
+    expect(n.pos[1] - 30).toBeCloseTo(gr.pos[1] + 30, 6)
+  })
+
+  it('a selected node whose group is also selected moves with its group, not twice', () => {
+    const g = listGraph()
+    const n = node(g, KEY)
+    const gr = grp(g, 'pick_row_1')
+    const d = startDrag(g, n, [n, gr])
+    expect(d.items.map((x) => x.key)).toEqual(['g:pick_row_1'])
   })
 })

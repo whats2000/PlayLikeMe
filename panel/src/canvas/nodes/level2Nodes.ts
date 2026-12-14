@@ -88,6 +88,8 @@ export class PNode extends LGraphNode {
   drawnFs = 0
   ins: Slot[] = []
   outs: Slot[] = []
+  /** being dragged: lifted off the canvas (a deeper shadow) */
+  lifted = false
 
   constructor(title = '') {
     super(title, 'plm/pipe')
@@ -137,6 +139,7 @@ export class PNode extends LGraphNode {
    * soft shadow alone (with the line the edge was twice as dark); a node of the event that fired
    * shows its ring instead */
   shadow(): NodeShadow | null {
+    if (this.lifted) return { y: 6, blur: 14, a: 0.22, line: 0 }
     return this.lit ? null : { y: 1, blur: 3, a: 0.12, line: 0 }
   }
   /** the quiet status dot before the title (litegraph's title box, in the faint colour) */

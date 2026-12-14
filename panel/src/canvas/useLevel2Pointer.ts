@@ -4,10 +4,13 @@
 // expands, enters or opens a closed inspector. A drag on empty space pans. Releasing without moving
 // is a click: a node is selected and its preview opens (a second click closes it); a group's title
 // selects the group; Ctrl/Shift adds or removes; empty space clears the selection.
+// Dragging a node or a group's title moves it, or the whole selection when it is in it (plm2-l2-drag):
+// panel layout only, kept as offsets from the automatic layout (level2.dragBy).
 import { useLayout } from '../stores/layout'
 import type { View } from '../domain/viewport'
 import type { CanvasHost, Item } from './host'
-import { PNode } from './nodes/level2Nodes'
+import * as L2 from './level2'
+import { EventGroup, PNode } from './nodes/level2Nodes'
 
 interface Press2 {
   x: number
@@ -20,6 +23,8 @@ interface Press2 {
   id: number
   /** the press itself selected the item ('added'), or found it selected ('was') */
   pre: 'added' | 'was' | null
+  /** what the press drags, when it is on a node or a group's title */
+  drag: L2.Drag2 | null
 }
 
 export function useLevel2Pointer(h: CanvasHost) {
@@ -52,14 +57,26 @@ export function useLevel2Pointer(h: CanvasHost) {
       moved: false,
       id: e.pointerId,
       pre: item ? pressSelect(item, mods) : null,
+      drag: null,
     }
+    if (item instanceof PNode || item instanceof EventGroup) press.drag = L2.startDrag(g2, item, [...(h.lgc?.selectedItems ?? [])])
     h.cv.value?.setPointerCapture?.(e.pointerId)
   }
   function move(e: PointerEvent): void {
     const p = press!
     if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return
-    p.moved = true
-    h.hideTip()
+    if (!p.moved) {
+      p.moved = true
+      h.hideTip()
+      if (p.drag) h.liftL2(p.drag, true)
+    }
+    if (p.drag && h.g2) {
+      const s = p.v.s
+      const r = L2.dragBy(h.g2, p.drag, (e.clientX - p.x) / s, (e.clientY - p.y) / s, s)
+      h.setGuides(r.guides)
+      h.dirty()
+      return
+    }
     h.setView({ s: p.v.s, tx: p.v.tx + e.clientX - p.x, ty: p.v.ty + e.clientY - p.y })
   }
   function up(): void {
@@ -67,6 +84,13 @@ export function useLevel2Pointer(h: CanvasHost) {
     press = null
     const cv = h.cv.value
     if (cv?.hasPointerCapture?.(p.id)) cv.releasePointerCapture(p.id)
+    if (p.moved && p.drag) {
+      h.liftL2(p.drag, false)
+      h.setGuides([])
+      h.saveL2()
+      h.dirty()
+      return
+    }
     if (p.moved || p.btn !== 0 || !h.lgc) return
     click(p.item, p.mods, p.pre)
   }
