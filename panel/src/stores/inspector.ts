@@ -5,7 +5,11 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { FView } from '../domain/frameView'
 
+/** the kind of thing the inspector shows, drawn as an icon before its name */
+export type HeadIcon = 'state' | 'event' | 'node' | 'alert' | 'clock'
+
 export interface Head {
+  icon?: HeadIcon
   /** the heading when nothing is selected (the step) */
   title?: string
   /** the line beside the heading: a verdict, a dwell, where the step is */

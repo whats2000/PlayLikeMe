@@ -90,7 +90,9 @@ describe('InspectorBody', () => {
     expect(openRule(w)).toEqual(['pick_row_1'])
     expect(w.find('.fv img').attributes('src')).toMatch(/^\/frames\/run\/toy-0001\/9576c1c359dac51b\?max=\d+$/)
     expect(w.findAll('.fv rect.bx')).toHaveLength(2)
-    expect(ins.head.sub).toMatch(/^#1/)
+    // the dwell, not the step (the demo's header)
+    expect(ins.head.sub).toMatch(/^stayed \S+$/)
+    expect(ins.head.icon).toBe('state')
     // the global event first, then the state's own, in priority order
     expect(w.findAll('.ru-name').map((x) => x.text())).toEqual(['close_popup', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
     run.index = 0

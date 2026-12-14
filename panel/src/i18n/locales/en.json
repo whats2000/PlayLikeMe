@@ -230,7 +230,7 @@
     "recovered": "recovered",
     "stuck": "stuck",
     "noRun": "This scenario has not run yet",
-    "dwell": "#{n} · stayed {d}",
+    "dwell": "stayed {d}",
     "never": "not met yet",
     "stepAt": "#{n}",
     "stepSub": "{s} · {t}",

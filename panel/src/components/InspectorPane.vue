@@ -8,6 +8,7 @@ import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '.
 import { register } from '../domain/escStack'
 import { motionMs } from '../canvas/motion'
 import { useInspectorReset } from '../composables/useInspect'
+import type { HeadIcon } from '../stores/inspector'
 import { useCanvas } from '../stores/canvas'
 import { useInspector } from '../stores/inspector'
 import { clampTo, inspectorBounds, useLayout } from '../stores/layout'
@@ -59,6 +60,16 @@ function enter() {
 const heading = computed(() => props.title ?? ins.head.title ?? t('inspector.none'))
 /** the line beside the heading: where the step is, a verdict, a dwell (the view shown sets it) */
 const sub = computed(() => ins.head.sub ?? '')
+/** the kind's icon before the name: a state, an event, a node, an incident, the step */
+const icon = computed(() => ins.head.icon ?? null)
+// the demo's icons (24 px grid, 2 px strokes), drawn at 16 px
+const ICONS: Record<HeadIcon, string> = {
+  state: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18"/>',
+  event: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
+  node: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16"/>',
+  alert: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+}
 const word = (d: Dock) => t(`inspector.${d}`)
 /** the header's tip says where the inspector is docked and why */
 const dockTip = computed(() => {
@@ -218,22 +229,17 @@ const dropLabel = computed(() => {
       @lostpointercapture="end(true)"
       @dblclick="onDblclick"
     >
+      <span v-if="icon" class="ih-ic" aria-hidden="true">
+        <svg viewBox="0 0 24 24" v-html="ICONS[icon]" />
+      </span>
       <span v-tooltip.bottom="{ value: dockTip, showDelay: 400 }" class="ih-t" :aria-description="dockTip">{{ heading }}</span>
       <span v-if="sub" v-tooltip.bottom="{ value: ins.head.tip ?? sub, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ sub }}</span>
+      <span class="ih-sp" />
+      <button v-if="enterable" v-tooltip.bottom="t('inspector.enterTip')" type="button" class="ih-enter" :aria-description="t('inspector.enterTip')" @click="enter">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 10 5 5-5 5" /><path d="M4 4v7a4 4 0 0 0 4 4h12" /></svg>
+        <span>{{ t('inspector.enter') }}</span>
+      </button>
       <span class="ih-btns">
-        <Button
-          v-if="enterable"
-          v-tooltip.bottom="t('inspector.enterTip')"
-          class="ih-enter"
-          variant="text"
-          severity="secondary"
-          size="small"
-          :aria-description="t('inspector.enterTip')"
-          @click="enter"
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v5.5a2.5 2.5 0 0 0 2.5 2.5h6M10 7.5l3 3-3 3" /></svg>
-          <span>{{ t('inspector.enter') }}</span>
-        </Button>
         <Button
           v-tooltip.bottom="menuOpen ? null : t('inspector.more')"
           class="ih-more"
@@ -326,6 +332,7 @@ const dropLabel = computed(() => {
 .ih {
   height: 36px;
   flex: none;
+  font-size: 13px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -339,6 +346,21 @@ const dropLabel = computed(() => {
 .lifted .ih {
   cursor: grabbing;
 }
+.ih-ic {
+  display: flex;
+  flex: none;
+  color: var(--muted);
+}
+.ih-ic svg,
+.ih-enter svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .ih-t {
   font-weight: 600;
   white-space: nowrap;
@@ -348,7 +370,7 @@ const dropLabel = computed(() => {
   flex: 0 1 auto;
 }
 .ih-sub {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -360,8 +382,43 @@ const dropLabel = computed(() => {
   color: var(--warn);
 }
 
+.ih-sp {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* the demo's outlined button: icon and word, 26 px, the strong border on the card colour */
+.ih-enter {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.ih-enter svg {
+  width: 14px;
+  height: 14px;
+}
+.ih-enter:hover {
+  background: color-mix(in srgb, var(--fg) 7%, var(--card));
+}
+.ih-enter:active {
+  background: color-mix(in srgb, var(--fg) 12%, var(--card));
+}
+.ih-enter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .ih-btns {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -371,6 +428,7 @@ const dropLabel = computed(() => {
   width: 28px;
   height: 28px;
   padding: 0;
+  color: var(--muted);
   cursor: pointer;
 }
 .ih-btns svg {
@@ -381,12 +439,6 @@ const dropLabel = computed(() => {
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.ih-btns :deep(.p-button.ih-enter) {
-  width: auto;
-  padding: 0 8px 0 6px;
-  gap: 4px;
-  font-size: 12.5px;
 }
 .ih-btns svg.dots {
   fill: currentColor;

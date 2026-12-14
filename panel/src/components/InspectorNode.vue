@@ -67,7 +67,7 @@ watchEffect(() => {
     const [w, a] = verdictWords(verdict.value)
     what = t(w, a)
   }
-  ins.head = { sub: `${name} · ${k.value >= 0 ? `#${steps.value[k.value].seq} · ` : ''}${what}` }
+  ins.head = { icon: 'node', sub: `${name} · ${what}` }
 })
 </script>
 

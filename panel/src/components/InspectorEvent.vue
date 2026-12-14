@@ -35,8 +35,7 @@ const params = (p: Record<string, unknown>) =>
 
 watchEffect(() => {
   const [w, a] = pending.value ? ['l2.pending', {}] : verdictWords(verdict.value)
-  const j = k.value
-  ins.head = { sub: `${j >= 0 ? `#${steps.value[j].seq} · ` : ''}${t(w, a)}` }
+  ins.head = { icon: 'event', sub: t(w, a) }
 })
 function onEvidence(i: number): void {
   ins.evidence = ins.evidence === i ? null : i

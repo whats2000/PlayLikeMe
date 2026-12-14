@@ -34,7 +34,8 @@ test('scrubbing to the first fired step shows an expanded rule containing start'
   await expect(insp(page).locator('.ru.open')).toContainText('start')
   // the selection moved to the step's state: the header names it, the canvas ring is on it
   await expect(page.locator('.ih-t')).toHaveText('menu')
-  await expect(page.locator('.ih-sub')).toContainText('#0')
+  // the line beside it is how long it stayed, not the step (the timeline says which step)
+  await expect(page.locator('.ih-sub')).toHaveText(/^stayed \S+$/)
   expect(await page.evaluate(() => (window as unknown as W).__plm.canvas.selected())).toEqual(['state:menu'])
   // the next step: header, frame and rules change with no click
   await page.keyboard.press('ArrowRight')
@@ -262,3 +263,56 @@ test('a rule and evidence opened, closed, another step, reopened: the deciding r
   await expect(openRules(page)).toHaveText(['start'])
   await expect(insp(page).locator('.cd.on')).toHaveCount(0)
 })
+
+// The demo's header for a state: its kind's icon, the name, the dwell in muted small text, an
+// outlined Enter button (icon + word, 26 px, 6 px corners, the strong border on the card colour),
+// then ⋯ ⤢ ✕ as plain 28 px buttons, 6 px after Enter.
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: a state's header has the demo's icon, dwell and outlined Enter`, async ({ page }) => {
+    await open(page, { theme })
+    await stepTo(page, 0)
+    await expect(page.locator('.ih-t')).toHaveText('menu')
+    const css = (sel: string) =>
+      page.locator(sel).evaluate((e) => {
+        const c = getComputedStyle(e)
+        const r = e.getBoundingClientRect()
+        const root = getComputedStyle(document.documentElement)
+        const probe = document.createElement('i')
+        document.body.append(probe)
+        const col = (v: string) => ((probe.style.color = root.getPropertyValue(v)), getComputedStyle(probe).color)
+        const vars = { fg: col('--fg'), muted: col('--muted'), strong: col('--border-strong'), card: col('--card') }
+        probe.remove()
+        return { x: r.x, y: r.y, w: r.width, h: r.height, size: c.fontSize, weight: c.fontWeight, color: c.color, bg: c.backgroundColor, border: c.border, radius: c.borderRadius, pad: c.padding, gap: c.gap, stroke: c.stroke, sw: c.strokeWidth, vars }
+      })
+    const ih = await css('.ih')
+    const ic = await css('.ih .ih-ic svg')
+    expect([ic.w, ic.h]).toEqual([16, 16])
+    expect(ic.x - ih.x).toBeCloseTo(10, 0)
+    expect(ic.stroke).toBe(ic.vars.muted)
+    const title = await css('.ih-t')
+    expect(title.size).toBe('13px')
+    expect(title.weight).toBe('600')
+    expect(title.x - (ic.x + ic.w)).toBeCloseTo(6, 0)
+    const sub = await css('.ih-sub')
+    expect(sub.size).toBe('12px')
+    expect(sub.color).toBe(sub.vars.muted)
+    const enter = await css('.ih-enter')
+    expect(enter.h).toBe(26)
+    expect(enter.border).toBe(`1px solid ${enter.vars.strong}`)
+    expect(enter.radius).toBe('6px')
+    expect(enter.pad).toBe('0px 10px')
+    expect(enter.gap).toBe('6px')
+    expect(enter.size).toBe('12px')
+    expect(enter.color).toBe(enter.vars.fg)
+    expect(enter.bg).toBe(enter.vars.card)
+    const eic = await css('.ih-enter svg')
+    expect([eic.w, eic.h]).toEqual([14, 14])
+    await expect(page.locator('.ih-enter')).toContainText('Enter')
+    const more = await css('.ih-more')
+    expect(more.x - (enter.x + enter.w)).toBeCloseTo(6, 0)
+    expect([more.w, more.h]).toEqual([28, 28])
+    expect(more.color).toBe(more.vars.muted)
+    // still enters
+    await page.locator('.ih-enter').click()
+    await expect(page.locator('.bc-state')).toHaveText('menu')
+  })

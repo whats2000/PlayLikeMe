@@ -60,8 +60,10 @@ const params = (p: Record<string, unknown>) =>
 
 watchEffect(() => {
   const j = k.value
+  // as in the demo: how long it stayed, not the step (the timeline says which step)
   ins.head = {
-    sub: j >= 0 ? t('insp.dwell', { n: steps.value[j].seq, d: formatDuration(dwellUpTo(steps.value, props.sid, run.index)) }) : t('insp.never'),
+    icon: 'state',
+    sub: j >= 0 ? t('insp.dwell', { d: formatDuration(dwellUpTo(steps.value, props.sid, run.index)) }) : t('insp.never'),
   }
 })
 </script>

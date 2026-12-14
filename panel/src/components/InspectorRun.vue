@@ -63,6 +63,7 @@ watchEffect(() => {
   }
   const at = formatDuration(x.t_ms - (steps.value[0]?.t_ms ?? 0))
   ins.head = {
+    icon: 'clock',
     title: t('insp.stepAt', { n: x.seq }),
     sub: t('insp.stepSub', { s: x.state ?? t('insp.unknown'), t: at }),
     warn: !x.state,

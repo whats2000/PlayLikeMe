@@ -230,7 +230,7 @@
     "recovered": "已恢復",
     "stuck": "卡住",
     "noRun": "這個情境還沒執行過",
-    "dwell": "#{n} · 停留 {d}",
+    "dwell": "停留 {d}",
     "never": "沒遇到",
     "stepAt": "#{n}",
     "stepSub": "{s} · {t}",
