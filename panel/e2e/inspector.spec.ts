@@ -40,7 +40,7 @@ test('scrubbing to the first fired step shows an expanded rule containing start'
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('.ih-t')).toHaveText('list')
   await expect(openRules(page)).toHaveText(['pick_row_1'])
-  await expect(viewer(page).locator('img')).toHaveAttribute('src', /9576c1c359dac51b$/)
+  await expect(viewer(page).locator('img')).toHaveAttribute('src', /9576c1c359dac51b\?max=\d+$/)
   await expect(viewer(page).locator('rect.bx')).toHaveCount(2)
 })
 
@@ -202,3 +202,36 @@ for (const theme of ['light', 'dark'] as const)
     expect(v.x).toBeGreaterThanOrEqual(ib.x)
     expect(v.x + v.width).toBeLessThanOrEqual(ib.x + ib.width + 0.5)
   })
+
+test('a closed inspector asks no frames while scrubbing; an open one asks them at its own size', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect(page.locator('.work')).toHaveClass(/closed/)
+  await expect(insp(page).locator('.ib')).toHaveCount(0)
+  // the canvas's thumbnails are its own (max=640); anything else would be the inspector's
+  const asked: string[] = []
+  page.on('request', (r) => {
+    const u = new URL(r.url())
+    if (u.pathname.startsWith('/frames/') && u.searchParams.get('max') !== '640') asked.push(u.pathname + u.search)
+  })
+  await stepTo(page, 6)
+  await stepTo(page, 2)
+  await page.waitForTimeout(400)
+  expect(asked).toEqual([])
+
+  // open: at fit the frame is asked scaled to the viewer
+  await page.locator('.tb-insp').click()
+  await expect(page.locator('.work')).not.toHaveClass(/closed/)
+  await stepTo(page, 0)
+  const img = viewer(page).locator('img')
+  await expect(img).toHaveAttribute('src', /\?max=\d+$/)
+  const box = await rectOf(viewer(page))
+  const dpr = await page.evaluate(() => devicePixelRatio)
+  const max = Number(new URL((await img.getAttribute('src'))!, 'http://x').searchParams.get('max'))
+  expect(max).toBeGreaterThanOrEqual(Math.max(box.width, box.height) * dpr - 1)
+  // zoomed past the fit, the full frame comes once the view settles
+  const b = await rectOf(viewer(page))
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  await page.mouse.wheel(0, -400)
+  await expect(img).toHaveAttribute('src', /^\/frames\/[^?]+$/)
+})

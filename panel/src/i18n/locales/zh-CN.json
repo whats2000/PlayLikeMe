@@ -213,7 +213,9 @@
     "recordedTip": "{r} 第 {n} 步；这次还没遇到",
     "from": "画面取自 #{n}",
     "fromTip": "这一步没有自己的画面：显示前一张，不画框",
-    "recordedCleared": "已清除 · 录制时的画面"
+    "recordedCleared": "已清除 · 录制时的画面",
+    "failed": "画面加载失败",
+    "failedTip": "daemon 没有送来（离线，或画面已被清除）。重新连接后会再要一次"
   },
   "insp": {
     "rules": "规则",

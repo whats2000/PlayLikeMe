@@ -2,10 +2,11 @@
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import vTooltip from 'primevue/tooltip'
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '../domain/dock'
 import { register } from '../domain/escStack'
+import { motionMs } from '../canvas/motion'
 import { useCanvas } from '../stores/canvas'
 import { useInspector } from '../stores/inspector'
 import { clampTo, inspectorBounds, useLayout } from '../stores/layout'
@@ -24,6 +25,19 @@ const props = withDefaults(
 
 const { t } = useI18n()
 const layout = useLayout()
+
+// the body (and every frame in it) exists only while the inspector is open: a closed one loads
+// nothing as the step moves. It goes once the close has played, so the panel slides out whole.
+const bodyOn = ref(layout.inspectorOpen)
+let bodyTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => layout.inspectorOpen,
+  (on) => {
+    clearTimeout(bodyTimer)
+    if (on) bodyOn.value = true
+    else bodyTimer = setTimeout(() => (bodyOn.value = false), motionMs() + 20)
+  },
+)
 const canvas = useCanvas()
 const sel = useSelection()
 const ins = useInspector()
@@ -180,6 +194,7 @@ onBeforeUnmount(() => {
   end(true)
   offMenuEsc()
   clearTimeout(hintTimer)
+  clearTimeout(bodyTimer)
 })
 
 const dropLabel = computed(() => {
@@ -274,7 +289,7 @@ const dropLabel = computed(() => {
         </template>
       </Menu>
     </header>
-    <InspectorBody />
+    <InspectorBody v-if="bodyOn" />
     <Teleport to="body">
       <div
         v-if="drag.on"

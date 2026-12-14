@@ -213,7 +213,9 @@
     "recordedTip": "From {r}, step {n}; this run has not met it yet",
     "from": "Frame from #{n}",
     "fromTip": "This step has no frame of its own: the one before it, without boxes",
-    "recordedCleared": "Cleared · recorded frame"
+    "recordedCleared": "Cleared · recorded frame",
+    "failed": "Frame could not be loaded",
+    "failedTip": "The daemon did not send it (offline, or the frame was removed). Asked again on reconnect"
   },
   "insp": {
     "rules": "Rules",

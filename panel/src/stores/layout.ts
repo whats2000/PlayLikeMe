@@ -16,6 +16,10 @@ export interface Sizes {
 
 export const DEFAULT_SIZES: Readonly<Sizes> = { inspectorSide: 380, inspectorBottom: 290, frame: 240, log: 156 }
 
+/** Until the author sets it, the frame viewer takes this share of the inspector body, at most
+ * FRAME_AUTO.max px. */
+export const FRAME_AUTO = { share: 0.5, max: 360 } as const
+
 /** The canvas keeps this much beside (side dock) or above (bottom dock) the inspector. */
 export const CANVAS_MIN = { side: 200, bottom: 110 } as const
 /** The inspector keeps its header and some content. */
@@ -26,6 +30,8 @@ interface Saved {
   /** the author's choice; null until they make one */
   preferredDock: Dock | null
   sizes: Sizes
+  /** the author set the frame viewer's height; until then it follows the inspector (FRAME_AUTO) */
+  frameSet?: boolean
 }
 
 const KEY = 'layout'
@@ -39,6 +45,7 @@ function isSaved(x: unknown): x is Saved {
   return (
     typeof o.inspectorOpen === 'boolean' &&
     (o.preferredDock === null || isDock(o.preferredDock)) &&
+    (o.frameSet === undefined || typeof o.frameSet === 'boolean') &&
     typeof s === 'object' &&
     s !== null &&
     (Object.keys(DEFAULT_SIZES) as (keyof Sizes)[]).every((k) => posNum(s[k]))
@@ -54,6 +61,7 @@ export const useLayout = defineStore('layout', () => {
   const preferredDock = ref<Dock | null>(saved.preferredDock)
   const maximised = ref(false)
   const sizes = reactive<Sizes>({ ...DEFAULT_SIZES, ...saved.sizes })
+  const frameSet = ref(saved.frameSet === true)
   /** window width the dock is decided from; App keeps it current */
   const width = ref(typeof window === 'undefined' ? 1200 : window.innerWidth)
 
@@ -70,6 +78,14 @@ export const useLayout = defineStore('layout', () => {
     if (inspectorOpen.value) close()
     else open()
   }
+  /** the frame viewer's height as the author sets it; null goes back to following the inspector */
+  function frameHeight(v: number | null) {
+    if (v === null) frameSet.value = false
+    else {
+      sizes.frame = v
+      frameSet.value = true
+    }
+  }
   function setDock(side: Dock) {
     maximised.value = false
     preferredDock.value = side
@@ -81,12 +97,13 @@ export const useLayout = defineStore('layout', () => {
   })
 
   watch(
-    [inspectorOpen, preferredDock, sizes],
-    () => prefs.save(KEY, { inspectorOpen: inspectorOpen.value, preferredDock: preferredDock.value, sizes: { ...sizes } }),
+    [inspectorOpen, preferredDock, sizes, frameSet],
+    () =>
+      prefs.save(KEY, { inspectorOpen: inspectorOpen.value, preferredDock: preferredDock.value, sizes: { ...sizes }, frameSet: frameSet.value }),
     { deep: true, flush: 'sync' },
   )
 
-  return { inspectorOpen, preferredDock, maximised, sizes, width, dock, open, close, toggle, setDock }
+  return { inspectorOpen, preferredDock, maximised, sizes, frameSet, width, dock, open, close, toggle, setDock, frameHeight }
 })
 
 /** The inspector's size range in an area of `w` x `h`: it keeps its own minimum

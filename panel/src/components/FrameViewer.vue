@@ -6,6 +6,9 @@
 // cleared step shows its state's recorded frame faint and a step that never had a frame shows a
 // placeholder: neither zooms, draws boxes or shows a percentage, and a missing frame is never
 // asked for. The lower edge is a sash for the viewer's height.
+// The frame is asked at the viewer's own size (its px x dpr) while it fits or the step moves; the
+// full frame only once a zoom past fit has settled. A frame that fails to load says so and is
+// asked again on the next snapshot (a reconnect).
 import vTooltip from 'primevue/tooltip'
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -13,8 +16,9 @@ import { frameUrl } from '../api/client'
 import type { FrameState } from '../domain/frameRanges'
 import { clampPan, fit, focusFit, toScreen, zoomAt, ZOOM_MAX, type FView, type Rect } from '../domain/frameView'
 import { motionMs } from '../canvas/motion'
+import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
-import { DEFAULT_SIZES, useLayout } from '../stores/layout'
+import { FRAME_AUTO, useLayout } from '../stores/layout'
 import Sash from './Sash.vue'
 
 export interface ViewerBox {
@@ -54,9 +58,12 @@ const anim = ref(false)
 const grabbing = ref(false)
 const sizing = ref(false)
 
-/** what is loaded: never a step that had no frame */
-const url = computed(() => (props.frameRef && props.frameState !== 'none' ? frameUrl(props.frameRef) : null))
-const zoomable = computed(() => !!url.value && props.frameState === 'kept')
+/** the frame shown: never a step that had no frame */
+const url = computed(() => (props.frameRef && props.frameState !== 'none' ? props.frameRef : null))
+const failed = ref<string | null>(null)
+/** the frame did not load (the daemon went away mid-scrub, or the frame was purged) */
+const broken = computed(() => !!url.value && failed.value === url.value)
+const zoomable = computed(() => !!url.value && !broken.value && props.frameState === 'kept')
 const dim = computed(() => props.faint || props.frameState === 'cleared')
 const shownBoxes = computed(() => (zoomable.value && !dim.value ? props.boxes : []))
 const img = computed(() => {
@@ -67,6 +74,42 @@ const img = computed(() => {
 const fitted = computed<FView>(() => (props.focus && zoomable.value ? focusFit(img.value, props.focus, box.value) : fit(img.value, box.value)))
 /** the view drawn: the author's zoom, else the fit; a frame that cannot zoom always fits */
 const view = computed<FView>(() => (zoomable.value && ins.view ? ins.view : fitted.value))
+/** zoomed in past the fit: only then is the full frame worth its bytes */
+const zoomedIn = computed(() => zoomable.value && !!ins.view && ins.view.scale > fitted.value.scale * 1.01)
+
+// ---- what is asked: the viewer's size, the full frame once a zoom has settled
+const SETTLE_MS = 300
+/** the long side asked at fit, in device px, in steps so a resize does not ask again each px */
+const fitMax = computed(() => {
+  const px = Math.max(box.value.w, box.value.h) * (globalThis.devicePixelRatio || 1)
+  return px > 0 ? Math.ceil(px / 128) * 128 : 0
+})
+const full = ref<string | null>(null)
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  [url, zoomedIn],
+  ([u, z]) => {
+    clearTimeout(settleTimer)
+    if (full.value !== u) full.value = null
+    if (u && z && full.value !== u) settleTimer = setTimeout(() => (full.value = u), SETTLE_MS)
+  },
+  { immediate: true },
+)
+/** the image's address: none until the viewer has a size, or after it failed to load */
+const src = computed(() => {
+  const u = url.value
+  if (!u || failed.value === u) return null
+  if (full.value === u) return frameUrl(u)
+  return fitMax.value ? frameUrl(u, fitMax.value) : null
+})
+function onError(): void {
+  failed.value = url.value
+}
+const conn = useConnection()
+const offSnap = conn.on('snapshot', () => {
+  failed.value = null
+})
+
 const minScale = () => fit(img.value, box.value).scale * 0.5
 const pct = computed(() => Math.round(view.value.scale * 100))
 
@@ -78,10 +121,14 @@ const stage = computed(() => ({
 
 /** the reason in the lower left: the frame state's own, else the caller's */
 const noteText = computed(() =>
-  props.frameState === 'none' ? t('fv.noFrame') : props.frameState === 'cleared' ? t('fv.cleared') : (props.note ?? (!url.value ? t('fv.noFrame') : null)),
+  broken.value
+    ? t('fv.failed')
+    : props.frameState === 'none' ? t('fv.noFrame') : props.frameState === 'cleared' ? t('fv.cleared') : (props.note ?? (!url.value ? t('fv.noFrame') : null)),
 )
 const noteTipText = computed(() =>
-  props.frameState === 'none' ? t('fv.noneTip') : props.frameState === 'cleared' ? t('fv.clearedTip') : (props.noteTip ?? (!url.value ? props.emptyTip : null)),
+  broken.value
+    ? t('fv.failedTip')
+    : props.frameState === 'none' ? t('fv.noneTip') : props.frameState === 'cleared' ? t('fv.clearedTip') : (props.noteTip ?? (!url.value ? props.emptyTip : null)),
 )
 
 // ---- labels: in screen space at their box's top left, so they stay readable at any zoom
@@ -166,18 +213,19 @@ function onKey(e: KeyboardEvent): void {
 }
 function onLoad(e: Event): void {
   const i = e.target as HTMLImageElement
-  if (i.naturalWidth) natural.value = [i.naturalWidth, i.naturalHeight]
+  // a scaled frame's pixels are not the frame's: only a full one tells its size
+  if (i.naturalWidth && full.value === url.value) natural.value = [i.naturalWidth, i.naturalHeight]
 }
 
 // ---- height: the remembered one, shown clamped so the header, a rule row and its first line stay
 const PV_MIN = 70
 const bodyH = inject<Ref<number>>('inspectorBodyHeight', ref(Infinity))
 const maxH = computed(() => Math.max(PV_MIN, bodyH.value - 133))
+/** until the author sets one: half the body, at most FRAME_AUTO.max */
+const autoH = computed(() => Math.min(FRAME_AUTO.max, Math.round(bodyH.value * FRAME_AUTO.share)))
 const height = computed({
-  get: () => Math.max(PV_MIN, Math.min(layout.sizes.frame, maxH.value)),
-  set: (v: number) => {
-    layout.sizes.frame = v
-  },
+  get: () => Math.max(PV_MIN, Math.min(layout.frameSet ? layout.sizes.frame : autoH.value, maxH.value)),
+  set: (v: number) => layout.frameHeight(v === autoH.value ? null : v),
 })
 
 let ro: ResizeObserver | undefined
@@ -195,6 +243,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   ro?.disconnect()
   clearTimeout(animTimer)
+  clearTimeout(settleTimer)
+  offSnap?.()
 })
 // another image size: a kept zoom no longer means the same pixels
 watch(img, (a, b) => {
@@ -223,8 +273,8 @@ defineExpose({ view })
       @dblclick.stop="onDbl"
       @keydown="onKey"
     >
-      <div v-if="url" class="fv-stage" :style="stage">
-        <img :src="url" alt="" draggable="false" :width="img.w" :height="img.h" @load="onLoad" />
+      <div v-if="url && !broken" class="fv-stage" :style="stage">
+        <img v-if="src" :src="src" alt="" draggable="false" :width="img.w" :height="img.h" @load="onLoad" @error="onError" />
         <svg :viewBox="`0 0 ${img.w} ${img.h}`" :width="img.w" :height="img.h" aria-hidden="true">
           <rect
             v-for="(b, i) in shownBoxes"
@@ -239,7 +289,7 @@ defineExpose({ view })
           />
         </svg>
       </div>
-      <div v-else class="fv-ph" aria-hidden="true">
+      <div v-if="!url || broken" class="fv-ph" aria-hidden="true">
         <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
       </div>
       <div v-if="labels.length" class="fv-lbls" aria-hidden="true">
@@ -271,7 +321,7 @@ defineExpose({ view })
       orientation="horizontal"
       :min="PV_MIN"
       :max="maxH"
-      :default-value="DEFAULT_SIZES.frame"
+      :default-value="autoH"
       :label="t('sash.frame')"
       @drag="sizing = $event"
     />

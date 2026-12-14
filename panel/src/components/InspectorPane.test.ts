@@ -77,6 +77,22 @@ describe('InspectorPane', () => {
     expect(make({}, { ...sel, canvas: { level: { kind: 'state', id: 'menu' } } }).w.find('button.ih-enter').exists()).toBe(false)
   })
 
+  it('while closed the body is not mounted, so nothing in it loads; opening mounts it', async () => {
+    const { w, l } = make({ inspectorOpen: false })
+    await flushPromises()
+    expect(w.find('.ib').exists()).toBe(false)
+    l.inspectorOpen = true
+    await flushPromises()
+    expect(w.find('.ib').exists()).toBe(true)
+    // closing unmounts it once the close has played (no motion in jsdom: at once)
+    vi.useFakeTimers()
+    l.inspectorOpen = false
+    await flushPromises()
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(w.find('.ib').exists()).toBe(false)
+  })
+
   it('× closes the inspector', async () => {
     const { w, l } = make()
     await w.find('button.ih-close').trigger('click')

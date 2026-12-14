@@ -1,10 +1,12 @@
 import { createTestingPinia } from '@pinia/testing'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FrameState } from '../domain/frameRanges'
 import { i18n } from '../i18n'
+import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
+import { useLayout } from '../stores/layout'
 import FrameViewer from './FrameViewer.vue'
 
 const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', ok: true, index: 0 }]
@@ -20,13 +22,23 @@ function make(props: { frameRef: string | null; frameState: FrameState }) {
   return w
 }
 
+// jsdom lays nothing out: the viewer is 300 x 240 css px on a 2x screen
+const W = 300
+const H = 240
 beforeEach(() => {
   i18n.global.locale.value = 'en'
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(W)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(H)
+  vi.stubGlobal('devicePixelRatio', 2)
 })
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount())
   document.body.innerHTML = ''
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
+const maxOf = (src: string | undefined) => Number(new URL(src ?? '', 'http://x').searchParams.get('max'))
 
 describe('FrameViewer', () => {
   it('viewer shows no-frame label without fetching', () => {
@@ -41,9 +53,14 @@ describe('FrameViewer', () => {
     expect(w.findAll('rect.bx')).toHaveLength(0)
   })
 
-  it('a kept frame loads at full size with its boxes', () => {
+  it('a kept frame at fit loads scaled to the viewer (its px x dpr) with its boxes', async () => {
     const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
-    expect(w.find('img').attributes('src')).toBe('/frames/run/r/abc')
+    await flushPromises()
+    const src = w.find('img').attributes('src')
+    expect(src).toMatch(/^\/frames\/run\/r\/abc\?max=\d+$/)
+    // enough for the viewer on this screen, not much more
+    expect(maxOf(src)).toBeGreaterThanOrEqual(W * 2)
+    expect(maxOf(src)).toBeLessThan(W * 2 + 200)
     expect(w.findAll('rect.bx')).toHaveLength(1)
     expect(w.find('rect.bx').attributes('x')).toBe('270')
     expect(w.find('.fv-zoom').exists()).toBe(true)
@@ -51,7 +68,8 @@ describe('FrameViewer', () => {
 
   it('cleared shows the recorded frame faint, labelled, without boxes, and cannot zoom', async () => {
     const w = make({ frameRef: 'run/old/xyz', frameState: 'cleared' })
-    expect(w.find('img').attributes('src')).toBe('/frames/run/old/xyz')
+    await flushPromises()
+    expect(w.find('img').attributes('src')).toMatch(/^\/frames\/run\/old\/xyz\?max=\d+$/)
     expect(w.find('.fv').classes()).toContain('faint')
     expect(w.find('.fv-note').text()).toBe('Cleared')
     expect(w.find('.fv-note').attributes('aria-description')).toBe('Only the frames around an incident are kept')
@@ -66,5 +84,55 @@ describe('FrameViewer', () => {
     const w = make({ frameRef: null, frameState: 'cleared' })
     expect(w.find('img').exists()).toBe(false)
     expect(w.find('.fv-note').text()).toBe('Cleared')
+  })
+
+  it('full size loads only after a settle, and only when zoomed past fit', async () => {
+    vi.useFakeTimers()
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    const fitted = w.find('img').attributes('src')
+    // a long wait at fit never asks the full frame
+    vi.advanceTimersByTime(2000)
+    await flushPromises()
+    expect(w.find('img').attributes('src')).toBe(fitted)
+    // zoomed in: still the scaled one until the view settles
+    await w.find('.fv').trigger('wheel', { deltaY: -300, clientX: 100, clientY: 100 })
+    expect(useInspector().view).not.toBeNull()
+    vi.advanceTimersByTime(100)
+    await flushPromises()
+    expect(w.find('img').attributes('src')).toBe(fitted)
+    vi.advanceTimersByTime(400)
+    await flushPromises()
+    expect(w.find('img').attributes('src')).toBe('/frames/run/r/abc')
+    // another step while zoomed: scaled first, full again after the settle
+    await w.setProps({ frameRef: 'run/r/def' })
+    expect(w.find('img').attributes('src')).toMatch(/^\/frames\/run\/r\/def\?max=/)
+    vi.advanceTimersByTime(500)
+    await flushPromises()
+    expect(w.find('img').attributes('src')).toBe('/frames/run/r/def')
+  })
+
+  it('a frame that fails to load says so, and is asked again on the next snapshot', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    await w.find('img').trigger('error')
+    // no broken image: a message instead
+    expect(w.find('img').exists()).toBe(false)
+    expect(w.find('.fv-note').text()).toBe('Frame could not be loaded')
+    useConnection().receive({ type: 'snapshot' })
+    await flushPromises()
+    expect(w.find('img').exists()).toBe(true)
+    expect(w.find('.fv-note').exists()).toBe(false)
+  })
+
+  it('without a height of its own the viewer takes half the body, at most 360', async () => {
+    const tall = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    // no body height provided: the cap
+    expect(tall.find('.fv').attributes('style')).toContain('height: 360px')
+    const layout = useLayout()
+    layout.frameHeight(200)
+    await flushPromises()
+    expect(tall.find('.fv').attributes('style')).toContain('height: 200px')
   })
 })

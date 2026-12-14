@@ -31,11 +31,14 @@ const openRule = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('.ru.op
 beforeEach(() => {
   i18n.global.locale.value = 'en'
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })))
+  // jsdom lays nothing out: give the frame viewer a size, so it asks a frame
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
 })
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount())
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('InspectorBody', () => {
@@ -76,7 +79,7 @@ describe('InspectorBody', () => {
     await flushPromises()
     // list was last seen at step 1: its rules there, pick_row_1 open, its frame and boxes
     expect(openRule(w)).toEqual(['pick_row_1'])
-    expect(w.find('.fv img').attributes('src')).toBe('/frames/run/toy-0001/9576c1c359dac51b')
+    expect(w.find('.fv img').attributes('src')).toMatch(/^\/frames\/run\/toy-0001\/9576c1c359dac51b\?max=\d+$/)
     expect(w.findAll('.fv rect.bx')).toHaveLength(2)
     expect(ins.head.sub).toMatch(/^#1/)
     // the global event first, then the state's own, in priority order

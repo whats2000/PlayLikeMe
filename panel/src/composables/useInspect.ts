@@ -62,18 +62,23 @@ function publish(): void {
 const loader = createFramesLoader((id) => api.stateFrames(id), publish)
 
 /** The recorded frame of each state of the scenario shown (from earlier runs). A load that
- * failed is asked again on the next step. */
+ * failed is asked again on the next snapshot (a reconnect), not on every step. */
 export function useRecordedFrames(): Ref<StateFrames> {
   const run = useRun()
+  const conn = useConnection()
   watch(
-    () => [run.doc?.scenario.id, run.index] as const,
-    ([id]) => {
+    () => run.doc?.scenario.id,
+    (id) => {
       shownId = id ?? null
       if (id) loader.want(id)
       publish()
     },
     { immediate: true },
   )
+  const off = conn.on('snapshot', () => {
+    if (shownId) loader.want(shownId)
+  })
+  onBeforeUnmount(() => off?.())
   return recorded
 }
 
