@@ -316,3 +316,60 @@ for (const theme of ['light', 'dark'] as const)
     await page.locator('.ih-enter').click()
     await expect(page.locator('.bc-state')).toHaveText('menu')
   })
+
+// The demo's zoom chip at the viewer's top-right: a fit icon before the percentage, 28 px high,
+// 6 px sides, 4 px gap, muted 11.5 px text on the side colour; a click fits the frame.
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: the viewer's zoom chip shows the fit icon before the percentage`, async ({ page }) => {
+    await open(page, { theme })
+    await stepTo(page, 0)
+    const fv = viewer(page)
+    const img = fv.locator('img')
+    await expect.poll(async () => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    const f = await rectOf(fv)
+    await page.mouse.move(f.x + f.width / 2, f.y + f.height / 2)
+    const chip = fv.locator('.fv-zoom')
+    await expect(chip).toHaveCSS('opacity', '1')
+    const css = await chip.evaluate((e) => {
+      const c = getComputedStyle(e)
+      const r = e.getBoundingClientRect()
+      const svg = e.querySelector('svg')
+      const sr = svg?.getBoundingClientRect()
+      const txt = e.querySelector('span')
+      const root = getComputedStyle(document.documentElement)
+      const probe = document.createElement('i')
+      document.body.append(probe)
+      probe.style.color = root.getPropertyValue('--muted')
+      const muted = getComputedStyle(probe).color
+      probe.style.color = `color-mix(in srgb, ${root.getPropertyValue('--side')} 85%, transparent)`
+      const side = getComputedStyle(probe).color
+      probe.remove()
+      return {
+        r: { x: r.x, y: r.y, w: r.width, h: r.height },
+        svg: sr ? { x: sr.x, w: sr.width, h: sr.height, stroke: getComputedStyle(svg!).stroke, sw: getComputedStyle(svg!).strokeWidth } : null,
+        txt: txt ? { x: txt.getBoundingClientRect().x, text: txt.textContent } : null,
+        pad: c.padding, gap: c.gap, size: c.fontSize, color: c.color, bg: c.backgroundColor, radius: c.borderRadius, muted, side,
+      }
+    })
+    expect(css.svg).not.toBeNull()
+    expect([css.svg!.w, css.svg!.h]).toEqual([14, 14])
+    expect(css.svg!.stroke).toBe(css.muted)
+    expect(css.svg!.x - css.r.x).toBeCloseTo(6, 0)
+    expect(css.txt!.text).toMatch(/^\d+%$/)
+    expect(css.txt!.x - (css.svg!.x + css.svg!.w)).toBeCloseTo(4, 0)
+    expect(css.r.h).toBe(28)
+    expect(css.pad).toBe('0px 6px')
+    expect(css.size).toBe('11.5px')
+    expect(css.color).toBe(css.muted)
+    expect(css.bg).toBe(css.side)
+    expect(css.radius).toBe('6px')
+    // at the top-right, 4 px in
+    expect(f.x + f.width - (css.r.x + css.r.w)).toBeLessThanOrEqual(6)
+    expect(css.r.y - f.y).toBeLessThanOrEqual(6)
+    // a click still fits: zoom in, click, back to the fitted scale
+    const s0 = await stageScale(page)
+    await page.mouse.wheel(0, -240)
+    await expect.poll(() => stageScale(page)).toBeGreaterThan(s0 * 1.2)
+    await chip.click()
+    await expect.poll(() => stageScale(page)).toBeCloseTo(s0, 2)
+  })

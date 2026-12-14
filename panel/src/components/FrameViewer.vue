@@ -306,7 +306,10 @@ defineExpose({ view })
         :aria-label="t('fv.zoom', { p: pct })"
         @click.stop="fitNow(true)"
       >
-        {{ pct }}%
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />
+        </svg>
+        <span>{{ pct }}%</span>
       </button>
       <span
         v-if="noteText"
@@ -443,23 +446,42 @@ defineExpose({ view })
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* the demo's chip: the fit icon, then the percentage; muted on the side colour */
 .fv-zoom {
   position: absolute;
   right: 4px;
   top: 4px;
   z-index: 2;
-  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
   padding: 0 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   font: inherit;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  color: var(--fg);
-  background: color-mix(in srgb, var(--side) 88%, transparent);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--side) 85%, transparent);
   cursor: pointer;
   opacity: 0;
   transition: opacity var(--motion) var(--ease);
+}
+.fv-zoom svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fv-zoom:hover,
+.fv-zoom:focus-visible {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, var(--side));
 }
 .fv-zoom.low {
   top: auto;
