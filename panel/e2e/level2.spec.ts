@@ -602,3 +602,39 @@ test('right-click on empty canvas offers fold all and unfold all; locked items a
   await expect(menu).toBeVisible()
   await page.screenshot({ path: 'test-results/parityB/b4-ship-light-1400.png' })
 })
+
+// B7: on level 2, Tab walks level 2's groups and nodes only, never the level-1 nodes behind it
+// (the demo had that bug and fixed it).
+test('Tab on level 2 walks its own groups and nodes, never the hidden level-1 nodes', async ({ page }) => {
+  await open(page, 1400)
+  // enter by keyboard: focus the canvas, Tab onto menu, Enter selects it, Enter enters
+  const box = (await page.locator('canvas.gc-cv').boundingBox())!
+  await page.mouse.click(box.x + 20, box.y + box.height - 20)
+  const focused = () => page.evaluate(() => (window as unknown as { __plm: { canvas: { focused(): string | null } } }).__plm.canvas.focused())
+  for (let i = 0; i < 6 && (await focused()) !== 's:menu'; i++) await page.keyboard.press('Tab')
+  expect(await focused()).toBe('s:menu')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => cv(page).level()).toBe('state:menu')
+  await settle(page)
+  await expect(page.locator('canvas.gc-cv')).toBeFocused()
+  const seen: string[] = []
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab')
+    const f = await focused()
+    if (!f) break
+    seen.push(f)
+  }
+  expect(seen.length).toBeGreaterThan(2)
+  for (const k of seen) expect(k, k).toMatch(/^(n:|l2:)/)
+  // then Shift+Tab walks back the same way
+  await page.locator('canvas.gc-cv').focus()
+  const back: string[] = []
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Shift+Tab')
+    const f = await focused()
+    if (!f) break
+    back.push(f)
+  }
+  for (const k of back) expect(k, k).toMatch(/^(n:|l2:)/)
+})

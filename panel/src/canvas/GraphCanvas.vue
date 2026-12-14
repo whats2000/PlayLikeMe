@@ -1882,6 +1882,8 @@ function testHook() {
       const n = find(key) as StateNode | LaneNode | null
       return n ? n.drawnFs * getView().s : 0
     },
+    /** what Tab is on: a node's key or a group's key, null when nothing */
+    focused: () => (focusNode instanceof LGraphNode ? keyOf(focusNode) : focusNode ? focusNode.key : null),
     /** the dwell drawn in a state's title ('' when there was no room for it) */
     dwellDrawn: (key: string) => (find(key) as StateNode | null)?.drawnDwell ?? null,
     arrowPx: (key: string) => {
