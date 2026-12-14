@@ -656,3 +656,70 @@ test('one wheel notch zooms x1.16 at the pointer; a trackpad delta zooms a littl
   await expect.poll(async () => (await cv(page).view()).s).not.toBe(s2)
   expect((await cv(page).view()).s / s2).toBeCloseTo(Math.exp(0.015), 3)
 })
+
+// B6: selection on level 1 follows the owner's ComfyUI ruling (2026-12-14) and plm2-node-move:
+// pressing an unselected node selects only it (Shift/Ctrl adds), dragging a selected node moves the
+// whole selection, the selection stays after the drag, and a drag never enters a state nor opens a
+// closed inspector (an open one shows the node the drag selected).
+async function dragBy(page: Page, at: { x: number; y: number }, dx: number, dy: number, mods: ('Shift' | 'Control')[] = []) {
+  for (const m of mods) await page.keyboard.down(m)
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.move(at.x + dx / 2, at.y + dy / 2, { steps: 5 })
+  await page.mouse.move(at.x + dx, at.y + dy, { steps: 5 })
+  await page.mouse.up()
+  for (const m of mods) await page.keyboard.up(m)
+  await page.waitForTimeout(80)
+  await settle(page)
+}
+test('level 1 drag-select: a press selects only it, a drag moves the selection and keeps it, never opens or enters', async ({ page }) => {
+  await open(page, 1400)
+  const head = page.locator('.ih-t')
+  // a click on menu selects it and opens the inspector; close it
+  const m = await title(page, 's:menu')
+  await page.mouse.click(m.x, m.y)
+  expect(await cv(page).selected()).toEqual(['state:menu'])
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  await settle(page)
+
+  // dragging the unselected list selects only it (menu is dropped), moves only it, stays closed
+  const p0 = await Promise.all(['s:menu', 's:list', 's:result'].map((k) => cv(page).pos(k)))
+  await dragBy(page, await title(page, 's:list'), 0, 60)
+  expect(await cv(page).selected()).toEqual(['state:list'])
+  expect(await cv(page).canvasSelected()).toEqual(['state:list'])
+  const p1 = await Promise.all(['s:menu', 's:list', 's:result'].map((k) => cv(page).pos(k)))
+  expect(p1[0]).toEqual(p0[0])
+  expect(p1[1]![1]).toBeGreaterThan(p0[1]![1])
+  expect(p1[2]).toEqual(p0[2])
+  expect(await inspectorOpen(page)).toBe(false)
+  expect(await cv(page).level()).toBe('states')
+
+  // Shift+press-and-drag on the unselected result adds it, and the whole selection moves
+  await dragBy(page, await title(page, 's:result'), 0, 40, ['Shift'])
+  expect((await cv(page).selected()).sort()).toEqual(['state:list', 'state:result'])
+  const p2 = await Promise.all(['s:menu', 's:list', 's:result'].map((k) => cv(page).pos(k)))
+  expect(p2[0]).toEqual(p1[0])
+  expect(p2[1]![1] - p1[1]![1]).toBeCloseTo(p2[2]![1] - p1[2]![1], 5)
+  expect(p2[1]![1]).toBeGreaterThan(p1[1]![1])
+
+  // dragging a selected one (no keys) moves both and keeps both selected
+  await dragBy(page, await title(page, 's:list'), 0, -50)
+  expect((await cv(page).selected()).sort()).toEqual(['state:list', 'state:result'])
+  expect(await cv(page).canvasSelected().then((x) => x.sort())).toEqual(['state:list', 'state:result'])
+  const p3 = await Promise.all(['s:menu', 's:list', 's:result'].map((k) => cv(page).pos(k)))
+  expect(p3[1]![1]).toBeLessThan(p2[1]![1])
+  expect(p3[1]![1] - p2[1]![1]).toBeCloseTo(p3[2]![1] - p2[2]![1], 5)
+  expect(p3[0]).toEqual(p2[0])
+  expect(await inspectorOpen(page)).toBe(false)
+  expect(await cv(page).level()).toBe('states')
+
+  // with the inspector open, dragging the unselected menu selects only it and the inspector shows it
+  await page.mouse.click((await title(page, 's:list')).x, (await title(page, 's:list')).y)
+  await expect.poll(() => inspectorOpen(page)).toBe(true)
+  await expect(head).toHaveText('list')
+  await dragBy(page, await title(page, 's:menu'), 30, 0)
+  expect(await cv(page).selected()).toEqual(['state:menu'])
+  await expect(head).toHaveText('menu')
+  expect(await cv(page).level()).toBe('states')
+})

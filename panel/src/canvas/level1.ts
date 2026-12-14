@@ -58,6 +58,11 @@ export class Level1Graph extends LGraph {
   base = new Map<LGraphNode, [number, number]>()
   /** the scenario-order of the nodes (litegraph reorders `_nodes` to draw a dragged node on top) */
   order: LGraphNode[] = []
+  /** litegraph's own grid snap is off (its Shift+drag snaps each node to the grid on release, so a
+   * selection would not move as one): the panel snaps a drag itself, only near a grid line */
+  override getSnapToGridSize(): number {
+    return 0
+  }
 }
 
 export const statesOf = (g: LGraph) => g._nodes.filter((n): n is StateNode => n instanceof StateNode)

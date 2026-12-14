@@ -232,3 +232,16 @@ describe('level 1, events that keep the state', () => {
     expect(list().keepFired).toBeNull()
   })
 })
+
+describe('level 1, litegraph grid snap', () => {
+  it("litegraph's own Shift snap is off: the panel's 8 px snap moves the selection as one", () => {
+    const d = doc()
+    const g = build(d, {}, prefs)
+    const ns = statesOf(g)
+    ns[0].pos = [3.5, 41.25]
+    ns[1].pos = [287.75, 99.125]
+    g.snapToGrid(new Set(ns))
+    expect(Array.from(ns[0].pos)).toEqual([3.5, 41.25])
+    expect(Array.from(ns[1].pos)).toEqual([287.75, 99.125])
+  })
+})
