@@ -71,7 +71,10 @@
     "releaseLive": "松开：回到实时",
     "following": "实时：跟随最新一步",
     "since": "开始后 {d}",
-    "back": "回看中：End 回到实时"
+    "back": "回看中：End 回到实时",
+    "match": "符合筛选",
+    "noMatch": "不符合筛选",
+    "f8": "F8 下一个符合"
   },
   "status": {
     "idle": "尚无运行",
@@ -270,5 +273,56 @@
     "themeSystem": "系统",
     "themeLight": "浅色",
     "themeDark": "深色"
+  },
+  "log": {
+    "button": "事件日志",
+    "tip": "事件日志",
+    "tipWarn": "事件日志（{w} 个警告）",
+    "tipFiltered": "事件日志（筛选中）",
+    "region": "事件日志",
+    "tree": "事件列表",
+    "close": "关闭",
+    "filter": "筛选",
+    "filterTip": "筛选事件：逗号分隔多个词，!词 排除",
+    "clear": "清除筛选",
+    "countTip": "符合筛选 {n} 条，共 {t} 条",
+    "prev": "上一个符合的步",
+    "next": "下一个符合的步",
+    "none": "没有符合的事件",
+    "noneQ": "没有符合“{q}”的事件",
+    "noneLevels": "错误、警告、信息都关掉了",
+    "empty": "还没有事件",
+    "fresh": "{n} 条新的",
+    "level": {
+      "error": "错误",
+      "warn": "警告",
+      "info": "信息"
+    },
+    "levelHide": "{l} {n} 条 · 点击隐藏",
+    "levelShow": "{l} {n} 条 · 点击显示",
+    "sectionMeta": "{n} 条 · {d}",
+    "badgeWarn": "这个状态里有 {n} 条警告",
+    "badgeError": "这个状态里有 {n} 条错误",
+    "repeat": "连续 {n} 条相同，只列第一条",
+    "enter": "→ {s}",
+    "unknown": "未知画面",
+    "fire": "{e}",
+    "refuse": "拒绝：{e} · {why}",
+    "refuseBare": "拒绝：{e}",
+    "pause": "暂停：{r}",
+    "swap": "换成 v{n}",
+    "swapBare": "换版本",
+    "wait": "过场 · 等待中",
+    "waitFor": "过场 · 等待 {s}",
+    "end": "执行{s} · {r}",
+    "endBare": "执行{s}",
+    "st": {
+      "running": "中",
+      "held": "已暂停",
+      "yielded": "已交出",
+      "paused": "需要你",
+      "stopped": "已停止",
+      "error": "失败"
+    }
   }
 }

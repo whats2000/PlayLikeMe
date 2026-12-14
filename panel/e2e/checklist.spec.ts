@@ -595,25 +595,24 @@ test.describe('Timeline and log', () => {
     await expect(page.locator('.tl-tip')).toHaveText(/^#\d+ · [\d.:]+\S* · (menu|list|result|unknown screen)/)
   })
 
-  // GAP: there is no event log yet (plan Task 12, EventLog.vue): nothing opens above the timeline.
-  // The hooks this test holds Task 12 to: a button named /log/i in the timeline region opens
+  // The hooks: a button named /log/i in the timeline region opens
   // [data-region="log"] above the timeline; its rows scroll in its [role="tree"]; it reads the run
   // document (__plm.canvas.doc), so steps added with __plm.canvas.setDoc arrive as a live run's would.
   test('the event log opens above the timeline and follows the run unless scrolled', async ({ page }) => {
-    test.fail()
     await open(page, 1200, 'light', { run: 'toy-0001' })
-    /** the run grows by `n` steps, each a copy of its last one, as a live run's next steps arrive */
+    /** the run grows by `n` steps, each a copy of its last one firing an event of its own, as a
+     * live run's next steps arrive (a step that does nothing writes no log line; equal lines merge) */
     const grow = (n: number) =>
       page.evaluate((n) => {
         const c = (window as unknown as W).__plm.canvas
         // the run document is { scenario, run: { steps, ... }, runs }
-        const d = structuredClone(c.doc()) as { run: { steps: { seq: number }[] } }
+        const d = structuredClone(c.doc()) as { run: { steps: { seq: number; fired: string[] }[] } }
         const steps = d.run.steps
         const last = steps[steps.length - 1]
-        for (let k = 1; k <= n; k++) steps.push({ ...structuredClone(last), seq: last.seq + k })
+        for (let k = 1; k <= n; k++) steps.push({ ...structuredClone(last), seq: last.seq + k, fired: [`tick${last.seq + k}`] })
         c.setDoc(d)
       }, n)
-    // the run grows first, so the only reason this test fails today is the missing button
+    // the run grows first: the log opens on a run already long enough to scroll
     await grow(200)
     expect(((await page.evaluate(() => (window as unknown as W).__plm.canvas.doc())) as { run: { steps: unknown[] } }).run.steps.length).toBeGreaterThan(200)
     const btn = page.locator('[data-region="timeline"]').getByRole('button', { name: /log/i })

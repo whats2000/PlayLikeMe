@@ -62,6 +62,7 @@ function stepText(j: number): string {
   if (view.value.ticks.includes(j)) parts.push(t('timeline.incident'))
   const f = frameStateAt(ranges.value, j)
   if (f !== 'kept') parts.push(t(f === 'cleared' ? 'timeline.cleared' : 'timeline.none'))
+  if (props.match) parts.push(t(props.match(j) ? 'timeline.match' : 'timeline.noMatch'))
   return parts.join(' · ')
 }
 
@@ -152,7 +153,7 @@ function onLeave(): void {
 function keyTip(): void {
   const r = track.value?.getBoundingClientRect()
   if (!r || !n.value) return
-  void showTip(`${current.value}\n${t('timeline.keys')}`, r.left + mid(run.index) * r.width)
+  void showTip(`${current.value}\n${t('timeline.keys')}${props.match ? ` · ${t('timeline.f8')}` : ''}`, r.left + mid(run.index) * r.width)
 }
 
 /** ← → step one at a time (never skipping cleared or no-frame steps); Home and End go to the ends. */
@@ -197,6 +198,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 
 <template>
   <div class="tl" :class="{ past: run.past }">
+    <!-- the far left of the row: the event log's button -->
+    <slot name="start" />
     <div
       ref="track"
       class="tl-track"
@@ -225,6 +228,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
         :changes="changes"
         :ticks="view.ticks"
         :hues="hueOf"
+        :match="props.match ?? null"
       />
       <i v-if="hoverX != null" class="tl-hov" :style="{ left: `${hoverX}px` }" />
       <div v-if="n" class="tl-cur" :style="{ left: pct(mid(run.index)) }" />

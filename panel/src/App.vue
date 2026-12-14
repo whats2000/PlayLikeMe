@@ -2,9 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GraphCanvas from './canvas/GraphCanvas.vue'
+import EventLog from './components/EventLog.vue'
 import HealthDot from './components/HealthDot.vue'
 import HealthStrip from './components/HealthStrip.vue'
 import InspectorPane from './components/InspectorPane.vue'
+import LogButton from './components/LogButton.vue'
 import Sash from './components/Sash.vue'
 import TitleBar from './components/TitleBar.vue'
 import Timeline from './components/Timeline.vue'
@@ -12,6 +14,7 @@ import { useStepSelection } from './composables/useStepSelection'
 import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
 import { useConnection } from './stores/connection'
+import { useLog } from './stores/log'
 import { clampTo, DEFAULT_SIZES, inspectorBounds, useLayout } from './stores/layout'
 import { useRun } from './stores/run'
 import { useSelection } from './stores/selection'
@@ -21,6 +24,7 @@ const conn = useConnection()
 const layout = useLayout()
 const run = useRun()
 const sel = useSelection()
+const log = useLog()
 // scrubbing moves the selection to the step's state: the inspector follows with no click
 useStepSelection()
 /** the inspector names the primary selection; the others ride along as +N */
@@ -32,6 +36,29 @@ const selTitle = computed(() => {
   const more = sel.items.length - 1
   return more > 0 ? `${name} ${t('canvas.more1', { n: more })}` : name
 })
+// -- the event log, above the timeline -----------------------------------------------------------
+
+/** the log never takes more than leaves the canvas and the inspector 280 px together */
+const LOG_MIN = 80
+const LOG_ROOM = 280
+const logEl = ref<{ $el: HTMLElement } | null>(null)
+/** the log's height on screen (mid-animation too): with the work area's, the room the two share */
+const logNow = ref(0)
+const logMax = computed(() => Math.max(LOG_MIN, area.h + (log.open ? logNow.value : 0) - LOG_ROOM))
+const logH = computed({
+  get: () => Math.round(Math.max(LOG_MIN, Math.min(layout.sizes.log, logMax.value))),
+  set: (v: number) => {
+    layout.sizes.log = v
+  },
+})
+/** closing hands focus back to the button that opened it */
+async function closeLog(): Promise<void> {
+  const inside = !!document.activeElement?.closest?.('[data-region="log"]')
+  log.open = false
+  await nextTick()
+  if (inside) document.querySelector<HTMLElement>('[data-log-button]')?.focus({ preventScroll: true })
+}
+
 let offStep: (() => void) | undefined
 let offRun: (() => void) | undefined
 
@@ -65,6 +92,7 @@ const inspStyle = computed(() => ({ flexBasis: `${basis.value}px`, '--isz': `${s
 const measure = () => {
   const r = work.value?.getBoundingClientRect()
   if (r) Object.assign(area, { w: r.width, h: r.height })
+  logNow.value = logEl.value?.$el?.getBoundingClientRect?.().height ?? 0
 }
 const onResize = () => {
   layout.width = window.innerWidth
@@ -195,7 +223,28 @@ onBeforeUnmount(() => {
         <InspectorPane :area="work" :title="selTitle" />
       </section>
     </div>
-    <Timeline class="region" data-region="timeline" :aria-label="t('region.timeline')">
+    <Sash
+      v-if="log.open"
+      v-model="logH"
+      orientation="horizontal"
+      :min="LOG_MIN"
+      :max="logMax"
+      :default-value="DEFAULT_SIZES.log"
+      invert
+      :label="t('sash.log')"
+    />
+    <Transition name="log-grow">
+      <EventLog
+        v-if="log.open"
+        ref="logEl"
+        class="region"
+        data-region="log"
+        :style="{ '--logh': `${logH}px` }"
+        @close="closeLog"
+      />
+    </Transition>
+    <Timeline class="region" data-region="timeline" :aria-label="t('region.timeline')" :match="log.match">
+      <template #start><LogButton /></template>
       <template #end><HealthDot /></template>
     </Timeline>
     <HealthStrip data-region="health" :aria-label="t('region.health')" />
@@ -318,6 +367,22 @@ onBeforeUnmount(() => {
 }
 .shell.past .insp > .ii {
   background-color: color-mix(in srgb, var(--past) 5%, var(--side));
+}
+
+/* The event log grows up out of the timeline and shrinks back into it. */
+.log-grow-enter-active {
+  animation: log-up var(--motion) var(--ease);
+}
+.log-grow-leave-active {
+  animation: log-up var(--motion) var(--ease) reverse forwards;
+}
+@keyframes log-up {
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--logh);
+  }
 }
 
 /* Offline: the whole panel greys out; the health dot and row stay in colour. */

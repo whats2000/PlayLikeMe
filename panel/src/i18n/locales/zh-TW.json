@@ -71,7 +71,10 @@
     "releaseLive": "放開：回到即時",
     "following": "即時：跟著最新一步",
     "since": "開始後 {d}",
-    "back": "回看中：End 回到即時"
+    "back": "回看中：End 回到即時",
+    "match": "符合篩選",
+    "noMatch": "不符合篩選",
+    "f8": "F8 下一個符合"
   },
   "status": {
     "idle": "尚無執行",
@@ -270,5 +273,56 @@
     "themeSystem": "系統",
     "themeLight": "淺色",
     "themeDark": "深色"
+  },
+  "log": {
+    "button": "事件記錄",
+    "tip": "事件記錄",
+    "tipWarn": "事件記錄（{w} 個警告）",
+    "tipFiltered": "事件記錄（篩選中）",
+    "region": "事件記錄",
+    "tree": "事件列表",
+    "close": "關閉",
+    "filter": "篩選",
+    "filterTip": "篩選事件：逗號分開多個詞，!詞 排除",
+    "clear": "清除篩選",
+    "countTip": "符合篩選 {n} 筆，共 {t} 筆",
+    "prev": "上一個符合的步",
+    "next": "下一個符合的步",
+    "none": "沒有符合的事件",
+    "noneQ": "沒有符合「{q}」的事件",
+    "noneLevels": "錯誤、警告、資訊都關掉了",
+    "empty": "還沒有事件",
+    "fresh": "{n} 筆新的",
+    "level": {
+      "error": "錯誤",
+      "warn": "警告",
+      "info": "資訊"
+    },
+    "levelHide": "{l} {n} 筆 · 點一下隱藏",
+    "levelShow": "{l} {n} 筆 · 點一下顯示",
+    "sectionMeta": "{n} 筆 · {d}",
+    "badgeWarn": "這個狀態裡有 {n} 筆警告",
+    "badgeError": "這個狀態裡有 {n} 筆錯誤",
+    "repeat": "連續 {n} 筆相同，只列第一筆",
+    "enter": "→ {s}",
+    "unknown": "未知畫面",
+    "fire": "{e}",
+    "refuse": "拒絕：{e} · {why}",
+    "refuseBare": "拒絕：{e}",
+    "pause": "暫停：{r}",
+    "swap": "換成 v{n}",
+    "swapBare": "換版本",
+    "wait": "過場 · 等待中",
+    "waitFor": "過場 · 等待 {s}",
+    "end": "執行{s} · {r}",
+    "endBare": "執行{s}",
+    "st": {
+      "running": "中",
+      "held": "已暫停",
+      "yielded": "已交出",
+      "paused": "需要你",
+      "stopped": "已停止",
+      "error": "失敗"
+    }
   }
 }

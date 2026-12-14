@@ -71,7 +71,10 @@
     "releaseLive": "Release: back to live",
     "following": "live: following the newest step",
     "since": "{d} since start",
-    "back": "looking back: End returns to live"
+    "back": "looking back: End returns to live",
+    "match": "matches the filter",
+    "noMatch": "does not match the filter",
+    "f8": "F8 next match"
   },
   "status": {
     "idle": "No run",
@@ -270,5 +273,56 @@
     "themeSystem": "System",
     "themeLight": "Light",
     "themeDark": "Dark"
+  },
+  "log": {
+    "button": "Event log",
+    "tip": "Event log",
+    "tipWarn": "Event log ({w} warnings and errors)",
+    "tipFiltered": "Event log (filtered)",
+    "region": "Event log",
+    "tree": "Events",
+    "close": "Close",
+    "filter": "Filter",
+    "filterTip": "Filter events: commas separate terms, !term excludes",
+    "clear": "Clear filter",
+    "countTip": "{n} of {t} lines match",
+    "prev": "Previous matching step",
+    "next": "Next matching step",
+    "none": "No events match",
+    "noneQ": "No events match “{q}”",
+    "noneLevels": "Errors, warnings and info are all hidden",
+    "empty": "No events yet",
+    "fresh": "{n} new",
+    "level": {
+      "error": "Errors",
+      "warn": "Warnings",
+      "info": "Info"
+    },
+    "levelHide": "{l} {n} · click to hide",
+    "levelShow": "{l} {n} · click to show",
+    "sectionMeta": "{n} lines · {d}",
+    "badgeWarn": "{n} warnings in this state",
+    "badgeError": "{n} errors in this state",
+    "repeat": "{n} identical lines in a row; only the first is listed",
+    "enter": "→ {s}",
+    "unknown": "Unknown screen",
+    "fire": "{e}",
+    "refuse": "Refused: {e} · {why}",
+    "refuseBare": "Refused: {e}",
+    "pause": "Paused: {r}",
+    "swap": "Switched to v{n}",
+    "swapBare": "Switched version",
+    "wait": "Between screens · waiting",
+    "waitFor": "Between screens · waiting for {s}",
+    "end": "Run {s} · {r}",
+    "endBare": "Run {s}",
+    "st": {
+      "running": "running",
+      "held": "paused",
+      "yielded": "handed over",
+      "paused": "needs you",
+      "stopped": "stopped",
+      "error": "failed"
+    }
   }
 }
