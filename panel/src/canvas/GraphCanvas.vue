@@ -311,6 +311,8 @@ function keyOf(s: UiScenario): string {
 
 function paint(): void {
   env.pal = readPalette()
+  // the selection ring is litegraph's outline: the accent, as the design's (its default is white)
+  LiteGraph.NODE_BOX_OUTLINE_COLOR = env.pal.sel
   if (!lgc) return
   lgc.clear_background_color = env.pal.bg
   for (const gr of [g, g2]) if (gr) for (const n of gr._nodes) (n as StateNode | LaneNode | PNode).paint?.()
@@ -1665,6 +1667,7 @@ onMounted(() => {
   env.img = cache.img
   env.failed = cache.failed
   env.pal = readPalette()
+  LiteGraph.NODE_BOX_OUTLINE_COLOR = env.pal.sel
   const c = cv.value!
   const lc = new LGraphCanvas(c, new LGraph(), {})
   lgc = lc
