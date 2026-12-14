@@ -23,6 +23,7 @@ interface Hook {
   arrowPx(key: string): number
   /** what litegraph itself has selected */
   canvasSelected(): string[]
+  wires(): { a: string; b: string; count: number; sa: string; sb: string; ends: [number, number][]; mid: [number, number] }[]
 }
 type W = { __plm: { canvas: Hook } }
 
@@ -38,6 +39,7 @@ const cv = (p: Page) => ({
   titlePx: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.titlePx(key), k),
   arrowPx: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.arrowPx(key), k),
   canvasSelected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.canvasSelected()),
+  wires: () => p.evaluate(() => (window as unknown as W).__plm.canvas.wires()),
 })
 
 async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light') {
@@ -264,10 +266,10 @@ test('Reset layout puts a moved node back and Undo returns it', async ({ page })
 
 test('wire tooltip lists event (from→to) ×n; node tooltip names the frame source', async ({ page }) => {
   await open(page)
-  const a = (await cv(page).nodeRect('s:menu'))!
   const b = (await cv(page).nodeRect('s:list'))!
-  // the menu-list wire runs between the two nodes' facing sides
-  await page.mouse.move((a.x + a.width + b.x) / 2, a.y + a.height / 2)
+  // the menu-list wire runs between the two nodes' facing sides: hover its middle, beside the count
+  const w = (await cv(page).wires()).find((x) => [x.a, x.b].sort().join() === 'list,menu')!
+  await page.mouse.move(w.mid[0], w.mid[1] + 3)
   await expect(page.locator('.gc-tip')).toHaveText('start (menu→list) ×2')
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
   await expect(page.locator('.gc-tip')).toContainText('list')
@@ -359,4 +361,23 @@ test('Esc outside the canvas leaves its selection; inside it clears the canvas t
   await page.keyboard.press('Escape')
   await expect.poll(() => cv(page).selected()).toEqual([])
   expect(await cv(page).canvasSelected()).toEqual([])
+})
+
+// The demo's wires leave and enter a state beside its title, on the first slot line (14 px under
+// the title bar), so the count between two neighbours sits at title height, not halfway down.
+test('wires between neighbours run at the title line; the count sits on it, above the nodes', async ({ page }) => {
+  await open(page)
+  const w = (await cv(page).wires()).find((x) => [x.a, x.b].sort().join() === 'list,menu')!
+  expect(w).toBeTruthy()
+  expect([w.sa, w.sb].sort().join()).toBe('l,r')
+  const s = (await cv(page).view()).s
+  const [, menuBody] = await cv(page).toClient(...((await cv(page).pos('s:menu'))!))
+  const [, listBody] = await cv(page).toClient(...((await cv(page).pos('s:list'))!))
+  const port = 14 * s
+  expect(Math.abs(w.ends[0][1] - (w.a === 'menu' ? menuBody : listBody) - port)).toBeLessThan(1)
+  expect(Math.abs(w.ends[1][1] - (w.b === 'menu' ? menuBody : listBody) - port)).toBeLessThan(1)
+  expect(Math.abs(w.mid[1] - menuBody - port)).toBeLessThan(1)
+  // in the top third of the node, not halfway down
+  const r = (await cv(page).nodeRect('s:menu'))!
+  expect(w.mid[1] - r.y).toBeLessThan(r.height / 3)
 })

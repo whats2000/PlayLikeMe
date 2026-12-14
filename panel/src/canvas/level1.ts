@@ -348,9 +348,14 @@ export const anyFiredNow = (g: Level1Graph) => lanesOf(g).some((n) => n.firedNow
 
 const SIDES: Record<Side, [number, number]> = { r: [1, 0], l: [-1, 0], b: [0, 1], t: [0, -1] }
 
+/** where a wire meets a state's side: the first slot line, just under the title bar (litegraph's
+ * slot 0), so the count between two neighbours sits at title height */
+export const PORT_Y = 14
+
 function sidePoint(r: readonly number[], s: Side): [number, number] {
-  if (s === 'r') return [r[0] + r[2], r[1] + r[3] / 2]
-  if (s === 'l') return [r[0], r[1] + r[3] / 2]
+  const y = Math.min(r[1] + r[3], r[1] + TH() + PORT_Y)
+  if (s === 'r') return [r[0] + r[2], y]
+  if (s === 'l') return [r[0], y]
   if (s === 'b') return [r[0] + r[2] / 2, r[1] + r[3]]
   return [r[0] + r[2] / 2, r[1]]
 }

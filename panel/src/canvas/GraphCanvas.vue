@@ -1803,6 +1803,11 @@ function testHook() {
       const n = find(key)
       return n ? [n.size[0], n.size[1]] : null
     },
+    /** level 1's wires: their two ends and the middle (where the count sits), on screen */
+    wires: () =>
+      (g && !atL2() ? g.links1 : [])
+        .filter((l) => l.route)
+        .map((l) => ({ a: l.edge.a, b: l.edge.b, count: l.edge.count, sa: l.sa, sb: l.sb, ends: [client(...l.route![0]), client(...l.route![3])], mid: client(...L1.bezierAt(l.route!, 0.5)) })),
   }
 }
 
