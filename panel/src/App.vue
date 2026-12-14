@@ -250,8 +250,13 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: hidden;
 }
+/* The minimum moves with the basis: opening slides out of the docked edge from nothing instead
+   of snapping to the minimum on the first frame, and closing slides all the way back. */
 .work.ready .insp {
-  transition: flex-basis var(--motion) ease-out;
+  transition:
+    flex-basis var(--motion) ease-out,
+    min-width var(--motion) ease-out,
+    min-height var(--motion) ease-out;
 }
 .work.resizing .insp,
 .work.moving .insp {

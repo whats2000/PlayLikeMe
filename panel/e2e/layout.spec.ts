@@ -266,3 +266,52 @@ for (const width of [400, 600, 750, 1000, 1200])
       await expect(inspector(page)).toBeVisible()
       await expectNoSidewaysScroll(page)
     })
+
+/** Click `sel` in the page and record the inspector's size along the dock axis on every frame for 400 ms. */
+async function inspectorFrames(page: Page, sel: string, axis: 'width' | 'height'): Promise<number[]> {
+  return page.evaluate(
+    ([sel, axis]) =>
+      new Promise<number[]>((done) => {
+        const el = document.querySelector('[data-region="inspector"]')!
+        const out: number[] = []
+        ;(document.querySelector(sel) as HTMLElement).click()
+        const t0 = performance.now()
+        const tick = () => {
+          out.push(Math.round(el.getBoundingClientRect()[axis]))
+          if (performance.now() - t0 < 400) requestAnimationFrame(tick)
+          else done(out)
+        }
+        requestAnimationFrame(tick)
+      }),
+    [sel, axis] as const,
+  )
+}
+
+// The demo slides the inspector out of its docked edge from nothing: its first frames are below the
+// inspector's minimum (240 px tall at the bottom, 260 px wide at a side), never a jump to it.
+for (const [dock, width, height, axis, min] of [
+  ['bottom', 800, 900, 'height', 240],
+  ['right', 1200, 800, 'width', 260],
+] as const) {
+  test(`${dock} dock: opening slides out from nothing, closing slides back, frame by frame`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await openPanel(page, { width, theme: 'light' })
+    await page.setViewportSize({ width, height })
+    await expect(page.locator('.work.ready')).toHaveAttribute('data-dock', dock)
+    await expect(async () => expect((await box(page, inspector))[axis]).toBeGreaterThan(min)).toPass()
+    const full = Math.round((await box(page, inspector))[axis])
+
+    const close = await inspectorFrames(page, 'button.tb-insp', axis)
+    expect(close.at(-1)).toBeLessThanOrEqual(1)
+    for (let i = 1; i < close.length; i++) expect(close[i]).toBeLessThanOrEqual(close[i - 1] + 1)
+    expect(close.filter((v) => v > 1 && v < min).length).toBeGreaterThanOrEqual(3)
+
+    const open = await inspectorFrames(page, 'button.tb-insp', axis)
+    for (let i = 1; i < open.length; i++) expect(open[i]).toBeGreaterThanOrEqual(open[i - 1] - 1)
+    expect(Math.abs(open.at(-1)! - full)).toBeLessThanOrEqual(1)
+    // the first frames that moved are below the minimum: no snap to it
+    const moved = open.filter((v) => v > 1)
+    expect(moved[0]).toBeLessThan(min)
+    expect(moved.filter((v) => v < min).length).toBeGreaterThanOrEqual(3)
+  })
+}
