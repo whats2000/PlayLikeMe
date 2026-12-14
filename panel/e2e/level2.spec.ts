@@ -182,6 +182,37 @@ test('pressing Delete with a node selected leaves the drafts unchanged', async (
   for (const k of ['s:menu', 's:list', 's:result']) expect(await cv(page).nodeRect(k)).not.toBeNull()
 })
 
+for (const key of ['Delete', 'Backspace', 'Control+c', 'Control+x']) {
+  test(`${key} alone with a state selected on level 1 says this version only views`, async ({ page }) => {
+    await open(page)
+    const r = (await cv(page).nodeRect('s:menu'))!
+    await page.mouse.click(r.x + 40, r.y + 12)
+    expect(await cv(page).selected()).toEqual(['state:menu'])
+    await page.keyboard.press(key)
+    await expect(page.locator('.gc-toast')).toContainText('view only')
+    // nothing else happened: still level 1, the state still selected
+    expect(await cv(page).level()).toBe('states')
+    expect(await cv(page).selected()).toEqual(['state:menu'])
+  })
+}
+
+test('Delete and Ctrl+C with a node selected on level 2 say this version only views', async ({ page }) => {
+  await open(page)
+  await enterMenu(page)
+  for (const key of ['Delete', 'Control+c']) {
+    const r = (await cv(page).nodeRect('n:start:decide:0'))!
+    if (!(await cv(page).selected()).length) await page.mouse.click(r.x + r.width / 2, r.y + 8)
+    await settle(page)
+    expect(await cv(page).selected()).not.toEqual([])
+    await page.keyboard.press(key)
+    await expect(page.locator('.gc-toast'), key).toContainText('view only')
+    expect(await cv(page).level()).toBe('state:menu')
+    // the note says it once per 1.5 s: let it go before the next key
+    await expect(page.locator('.gc-toast')).toBeHidden({ timeout: 8000 })
+    await page.waitForTimeout(1600)
+  }
+})
+
 test('right-click opens a menu whose editing items are locked with the reason', async ({ page }) => {
   await open(page)
   const r = (await cv(page).nodeRect('s:list'))!

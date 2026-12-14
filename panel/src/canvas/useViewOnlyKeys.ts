@@ -6,11 +6,13 @@ import { useCanvas } from '../stores/canvas'
 import type { CanvasHost } from './host'
 
 /** Whether litegraph's own key handler may have this key. It does not get the keys this panel
- * answers itself: litegraph would take Backspace as "delete the selection" and stop it, so on
- * level 2 it never went back up. */
+ * answers itself: with something selected litegraph takes Delete and Backspace as "delete the
+ * selection" and Ctrl+C as "copy", and stops the key, so Backspace never went back up from
+ * level 2 and none of the three said this version only views. */
 export function litegraphKey(e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey'>): boolean {
   if (e.type !== 'keydown') return true
-  return e.key !== 'Backspace'
+  if (e.key === 'Delete' || e.key === 'Backspace') return false
+  return !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c')
 }
 
 export function useViewOnlyKeys(h: CanvasHost) {
