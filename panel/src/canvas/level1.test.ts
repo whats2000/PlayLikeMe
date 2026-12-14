@@ -84,3 +84,17 @@ describe('level 1', () => {
     expect([...statesOf(g).find((n) => n.sid === 'list')!.pos]).toEqual([999, 888])
   })
 })
+
+describe('state node body (the demo’s)', () => {
+  it('keeps the port line in a band above the picture, inset 8, with a 30 px footer', async () => {
+    const { pictureRect, BAND, FOOT } = await import('./nodes/StateNode')
+    const { PORT_Y, STATE_H } = await import('./level1')
+    const [x, y, w, h] = pictureRect(200, STATE_H)
+    expect(BAND).toBe(24)
+    expect(FOOT).toBe(30)
+    expect([x, y, w]).toEqual([8, 24, 184])
+    // a 3.6 px ring on the port line clears the picture
+    expect(PORT_Y + 3.6).toBeLessThan(y)
+    expect(y + h + FOOT).toBe(STATE_H)
+  })
+})

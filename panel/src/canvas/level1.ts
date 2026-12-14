@@ -12,10 +12,11 @@ import { TITLE_H } from '../domain/viewport'
 import { env } from './env'
 import { FoldGroup, GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
 import { LaneNode } from './nodes/LaneNode'
-import { FOOT, StateNode } from './nodes/StateNode'
+import { BAND, FOOT, StateNode } from './nodes/StateNode'
 
 export const STATE_W = 200
-export const STATE_H = 116 + FOOT
+/** the body: the port band, a 108 px picture and the footer */
+export const STATE_H = BAND + 108 + FOOT
 export const LANE_H = 32
 const TH = () => LiteGraph.NODE_TITLE_HEIGHT
 const GROUP_GAP = 30

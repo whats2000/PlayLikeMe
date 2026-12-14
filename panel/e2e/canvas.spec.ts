@@ -398,8 +398,9 @@ test('a wire end ring is drawn above the node it touches', async ({ page }) => {
   const [x, y] = w.sa === 'r' ? w.ends[0] : w.ends[1]
   const s = (await cv(page).view()).s
   expect(s).toBeGreaterThan(2)
+  const left = (await cv(page).nodeRect(`s:${w.sa === 'r' ? w.a : w.b}`))!
   const px = await page.evaluate(
-    ([x, y, r]) => {
+    ([x, y, r, lx]) => {
       const c = document.querySelector<HTMLCanvasElement>('.gc-cv')!
       const b = c.getBoundingClientRect()
       const k = c.width / b.width
@@ -408,9 +409,12 @@ test('a wire end ring is drawn above the node it touches', async ({ page }) => {
       // the stroke, just above the wire, on the node's side (left) and on the outside (right)
       const dy = r * 0.7
       const dx = Math.sqrt(r * r - dy * dy)
-      return { inside: at(x - dx, y - dy), outside: at(x + dx, y - dy) }
+      // and beside the ring inside the node: the node's own padding (as the ring's fill), never its picture
+      // (the body colour, read 3 px under the title bar, above any picture)
+      return { inside: at(x - dx, y - dy), outside: at(x + dx, y - dy), body: at(x - r - 6, y - 11 * (r / 3.6)), beside: at(x - 16 * (r / 3.6), y) }
     },
-    [x, y, 3.6 * s] as const,
+    [x, y, 3.6 * s, left.x] as const,
   )
   for (let i = 0; i < 3; i++) expect(Math.abs(px.inside[i] - px.outside[i])).toBeLessThan(40)
+  for (let i = 0; i < 3; i++) expect(Math.abs(px.beside[i] - px.body[i])).toBeLessThan(12)
 })

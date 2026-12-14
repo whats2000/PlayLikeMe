@@ -12,7 +12,16 @@ import { STATE_MIN } from '../../stores/canvas'
 export type FrameSource = 'now' | 'prev' | 'never'
 
 export { STATE_MIN }
-export const FOOT = 26
+/** the body, as on the approved demo: a 24 px band on top that the wires' ports sit in (so a port
+ * ring is never over the picture), the picture inset 8 px, and a 30 px footer whose bar sits 14 px
+ * under the picture */
+export const BAND = 24
+export const FOOT = 30
+const INSET = 8
+const BAR_Y = 14
+
+/** the picture's rect in the body, from the body's size */
+export const pictureRect = (W: number, H: number): [number, number, number, number] => [INSET, BAND, W - 2 * INSET, Math.max(10, H - BAND - FOOT)]
 
 /** The resize corner under (x, y), as litegraph names it: within about 15 screen px of a corner;
  * the two top corners only count their outer 6 px, so the title stays free. */
@@ -171,19 +180,19 @@ export class StateNode extends LGraphNode {
 
   override onDrawForeground(ctx: CanvasRenderingContext2D): void {
     const [W, H] = this.size
-    const ph = Math.max(10, H - 8 - FOOT)
+    const [px, py, pw0, ph] = pictureRect(W, H)
     const t = env.t
     ctx.save()
     const im = this.frame && this.src !== 'never' ? env.img(this.frame) : null
     if (im) {
-      drawFit(ctx, im, 8, 8, W - 16, ph)
-      if (this.src === 'prev') tagChip(ctx, W - 12, 12, t('canvas.recorded'))
+      drawFit(ctx, im, px, py, pw0, ph)
+      if (this.src === 'prev') tagChip(ctx, W - 12, py + 4, t('canvas.recorded'))
     } else {
       const loading = !!this.frame && !env.failed(this.frame)
-      drawPlaceholder(ctx, 8, 8, W - 16, ph, loading ? '…' : t('canvas.noFrame'))
+      drawPlaceholder(ctx, px, py, pw0, ph, loading ? '…' : t('canvas.noFrame'))
     }
     // footer: the share of the run's time spent here
-    const fy = H - FOOT + 9
+    const fy = py + ph + BAR_Y
     ctx.font = `11px ${MONO}`
     const pct = this.dwell != null ? `${Math.round(this.share * 100)}%` : ''
     const pw = pct ? ctx.measureText(pct).width + 8 : 0
