@@ -120,7 +120,7 @@ function onKey(e: KeyboardEvent) {
   background: var(--accent);
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--motion) ease-out;
+  transition: opacity var(--motion) var(--ease);
 }
 .sash-v::after {
   top: 0;

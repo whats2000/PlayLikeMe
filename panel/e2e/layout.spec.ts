@@ -312,6 +312,8 @@ for (const [dock, width, height, axis, min] of [
     // the first frames that moved are below the minimum: no snap to it
     const moved = open.filter((v) => v > 1)
     expect(moved[0]).toBeLessThan(min)
-    expect(moved.filter((v) => v < min).length).toBeGreaterThanOrEqual(3)
+    expect(moved.filter((v) => v < min).length).toBeGreaterThanOrEqual(2)
+    // the demo's curve: quick off the mark, a long soft landing
+    expect(await inspector(page).evaluate((e) => getComputedStyle(e).transitionTimingFunction)).toContain('cubic-bezier(0.2, 0.7, 0.3, 1)')
   })
 }

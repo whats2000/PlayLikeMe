@@ -31,7 +31,7 @@ const { offline, full, banner, announce, tone } = useHealth()
 .banw {
   height: 0;
   overflow: hidden;
-  transition: height var(--motion) ease-out;
+  transition: height var(--motion) var(--ease);
 }
 .banw.on {
   height: var(--hs-ban-h);
@@ -53,8 +53,8 @@ const { offline, full, banner, announce, tone } = useHealth()
   opacity: 0.4;
   pointer-events: none;
   transition:
-    clip-path var(--motion) ease-out,
-    opacity var(--motion) ease-out;
+    clip-path var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 .hs-ban.on {
   clip-path: inset(0 0 0 0);
@@ -86,7 +86,7 @@ const { offline, full, banner, announce, tone } = useHealth()
   flex: none;
   border-radius: 50%;
   background: var(--ok);
-  transition: background-color var(--motion) ease-out;
+  transition: background-color var(--motion) var(--ease);
 }
 [data-tone='warn'] .hs-dot {
   background: var(--warn);

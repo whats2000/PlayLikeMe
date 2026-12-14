@@ -409,11 +409,11 @@ const dropLabel = computed(() => {
   align-items: center;
   justify-content: center;
   transition:
-    left var(--motion) ease-out,
-    top var(--motion) ease-out,
-    width var(--motion) ease-out,
-    height var(--motion) ease-out,
-    opacity var(--motion) ease-out;
+    left var(--motion) var(--ease),
+    top var(--motion) var(--ease),
+    width var(--motion) var(--ease),
+    height var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 .dock-drop.on {
   opacity: 1;

@@ -97,6 +97,8 @@ test('at rest the dot ends the timeline row; offline a 30 px row grows below it 
   expect(g.at(-1)!.top).toBeCloseTo(800 - 36 - 30, 0)
   // several in-between frames, the timeline only going up
   expect(g.filter((r) => r.ban > 1 && r.ban < 29).length).toBeGreaterThanOrEqual(3)
+  // the demo's curve
+  expect(await page.locator('.banw').evaluate((e) => getComputedStyle(e).transitionTimingFunction)).toBe('cubic-bezier(0.2, 0.7, 0.3, 1)')
   for (let i = 1; i < g.length; i++) expect(g[i].top).toBeLessThanOrEqual(g[i - 1].top + 0.5)
   // the dot is still the timeline's last item, in colour
   await expect(dot).toBeVisible()

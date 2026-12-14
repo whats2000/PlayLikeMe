@@ -2,6 +2,8 @@
 
 :root {
   --motion: 180ms;
+  /* the approved demo's curve: quick off the mark, a long soft landing */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
   --bg: #ffffff;
   --fg: #1f2328;
   --muted: #656d76;

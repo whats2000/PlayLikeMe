@@ -219,7 +219,8 @@ Live and honest
 - the health strip is always visible; a disconnect greys the panel with the last update time
 - a stuck run turns the status red with its reason and offers Debug with agent
 
-Motion (all 120-200 ms ease-out; none with reduced motion)
+Motion (the approved demo's: 180 ms with the `--ease` curve `cubic-bezier(.2,.7,.3,1)`; a level
+enter or leave is one 300 ms camera move; tooltips fade in 120 ms ease-out; none with reduced motion)
 - inspector open, close, dock change; group and node collapse; level enter and leave (zoom into the
   state node, then cross-fade); selection ring; the fired path lighting; status changes
 

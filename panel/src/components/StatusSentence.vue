@@ -120,8 +120,8 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
   color: var(--c, var(--muted));
   overflow: hidden;
   transition:
-    color var(--motion) ease-out,
-    background-color var(--motion) ease-out;
+    color var(--motion) var(--ease),
+    background-color var(--motion) var(--ease);
 }
 .st:focus-visible {
   outline: 2px solid var(--accent);
@@ -188,8 +188,8 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
 .stv-enter-active,
 .stv-leave-active {
   transition:
-    transform var(--motion) ease-out,
-    opacity var(--motion) ease-out;
+    transform var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 .stv-enter-from {
   transform: translateY(8px);

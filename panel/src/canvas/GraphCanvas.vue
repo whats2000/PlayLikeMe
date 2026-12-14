@@ -1988,8 +1988,8 @@ function testHook() {
 .gc-mini-enter-active,
 .gc-mini-leave-active {
   transition:
-    transform var(--motion) ease-out,
-    opacity var(--motion) ease-out;
+    transform var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 .gc-mini-enter-from,
 .gc-mini-leave-to {
@@ -2027,8 +2027,8 @@ function testHook() {
 .gc-toast-enter-active,
 .gc-toast-leave-active {
   transition:
-    opacity var(--motion) ease-out,
-    transform var(--motion) ease-out;
+    opacity var(--motion) var(--ease),
+    transform var(--motion) var(--ease);
 }
 .gc-toast-enter-from,
 .gc-toast-leave-to {

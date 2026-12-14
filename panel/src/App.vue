@@ -90,7 +90,7 @@ watch(
       const after = el.getBoundingClientRect()
       el.animate(
         [{ transform: `translate(${before.left - after.left}px, ${before.top - after.top}px)` }, { transform: 'none' }],
-        { duration: ms, easing: 'ease-out' },
+        { duration: ms, easing: getComputedStyle(document.documentElement).getPropertyValue('--ease').trim() || 'ease-out' },
       )
     }
     before = null
@@ -254,9 +254,9 @@ onBeforeUnmount(() => {
    of snapping to the minimum on the first frame, and closing slides all the way back. */
 .work.ready .insp {
   transition:
-    flex-basis var(--motion) ease-out,
-    min-width var(--motion) ease-out,
-    min-height var(--motion) ease-out;
+    flex-basis var(--motion) var(--ease),
+    min-width var(--motion) var(--ease),
+    min-height var(--motion) var(--ease);
 }
 .work.resizing .insp,
 .work.moving .insp {
@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
 /* Looking back at an earlier step: the panel is tinted a little blue (the timeline tints itself). */
 .cv,
 .insp > .ii {
-  transition: background-color var(--motion) ease-out;
+  transition: background-color var(--motion) var(--ease);
 }
 .shell.past .cv {
   background-color: color-mix(in srgb, var(--past) 6%, var(--bg));
@@ -322,16 +322,16 @@ onBeforeUnmount(() => {
 /* Offline: the whole panel greys out; the health dot and row stay in colour. */
 .region {
   transition:
-    filter var(--motion) ease-out,
-    opacity var(--motion) ease-out;
+    filter var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 </style>
 
 <style>
 .shell > .tl > :not(.hs) {
   transition:
-    filter var(--motion) ease-out,
-    opacity var(--motion) ease-out;
+    filter var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 html.is-offline .shell > .region:not(.tl),
 html.is-offline .shell > .tl > :not(.hs) {

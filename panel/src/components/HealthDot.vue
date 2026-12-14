@@ -66,7 +66,7 @@ const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown
   flex: none;
   border-radius: 50%;
   background: var(--ok);
-  transition: background-color var(--motion) ease-out;
+  transition: background-color var(--motion) var(--ease);
 }
 [data-tone='warn'] .hs-dot {
   background: var(--warn);

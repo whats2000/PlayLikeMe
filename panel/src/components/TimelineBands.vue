@@ -87,7 +87,7 @@ const pct = (f: number) => `${f * 100}%`
   border-radius: 4px;
 }
 .tl-band {
-  transition: opacity var(--motion) ease-out;
+  transition: opacity var(--motion) var(--ease);
 }
 /* never had a frame: no fill, no state colour, a dashed grey line above and below */
 .tl-band[data-frame='none'] line {

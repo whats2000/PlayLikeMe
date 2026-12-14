@@ -94,7 +94,7 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
   flex: none;
   border-radius: 50%;
   background: var(--c);
-  transition: background-color var(--motion) ease-out;
+  transition: background-color var(--motion) var(--ease);
 }
 .scn-name {
   overflow: hidden;

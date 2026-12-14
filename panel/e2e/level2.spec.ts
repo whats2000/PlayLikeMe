@@ -297,7 +297,7 @@ async function levelFrames(page: Page, act: () => Promise<void>): Promise<Frame[
             y: m ? m.f : null,
             level: c.level(),
           })
-          if (performance.now() - t0 < 450) requestAnimationFrame(tick)
+          if (performance.now() - t0 < 600) requestAnimationFrame(tick)
           else done(out)
         }
         requestAnimationFrame(tick)
@@ -329,8 +329,9 @@ test('entering is one zoom into the node, then level 2 fades in place; leaving s
   const enter = await levelFrames(page, () => page.mouse.click(x, y))
   expect(enter.at(-1)!.level).toBe('state:list')
   expect(enter.at(-1)!.cv).toBe(1)
-  // within the motion budget (200 ms plus a frame or two)
-  expect(enter.at(-1)!.t - enter[0].t).toBeLessThan(240)
+  // the demo's 300 ms (a frame or two either way)
+  expect(enter.at(-1)!.t - enter[0].t).toBeGreaterThan(260)
+  expect(enter.at(-1)!.t - enter[0].t).toBeLessThan(340)
   // the picture of level 1 grows with the camera from the first frame: no zoom that is not it
   const zoom = enter.filter((f) => f.cv === 0)
   expect(zoom.length).toBeGreaterThanOrEqual(3)
@@ -361,11 +362,14 @@ test('entering is one zoom into the node, then level 2 fades in place; leaving s
   await page.locator('.gc-cv').focus()
   const leave = await levelFrames(page, () => page.keyboard.press('Backspace'))
   expect(leave.at(-1)!.level).toBe('states')
-  expect(leave.at(-1)!.t - leave[0].t).toBeLessThan(240)
+  expect(leave.at(-1)!.t - leave[0].t).toBeGreaterThan(260)
+  expect(leave.at(-1)!.t - leave[0].t).toBeLessThan(340)
   // the camera moves on every frame of the change, zooming out, and the fade runs inside the move
   const live = leave.slice(0, -1)
   expect(live.length).toBeGreaterThanOrEqual(6)
-  for (let i = 1; i < live.length - 1; i++) expect(moving(live[i], live[i - 1])).toBe(true)
+  // (the last tenth of an ease-out moves by less than the threshold per frame)
+  const span = live.at(-1)!.t - live[0].t
+  for (let i = 1; i < live.length && live[i].t - live[0].t < 0.9 * span; i++) expect(moving(live[i], live[i - 1])).toBe(true)
   const scales = live.map((f) => (f.k ?? 1) * f.s)
   for (let i = 1; i < scales.length; i++) expect(scales[i]).toBeLessThanOrEqual(scales[i - 1] * 1.0001)
   await settle(page)

@@ -191,7 +191,7 @@
   width: 16px;
   height: 16px;
   color: var(--muted);
-  transition: transform var(--motion) ease-out;
+  transition: transform var(--motion) var(--ease);
 }
 .ib .chv svg {
   width: 13px;
@@ -233,7 +233,7 @@
 .ib .rbw {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--motion) ease-out;
+  transition: grid-template-rows var(--motion) var(--ease);
 }
 .ib .ru.open > .rbw {
   grid-template-rows: 1fr;

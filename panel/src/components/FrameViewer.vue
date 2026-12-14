@@ -349,7 +349,7 @@ defineExpose({ view })
   outline: none;
   user-select: none;
   box-sizing: border-box;
-  transition: height var(--motion) ease-out;
+  transition: height var(--motion) var(--ease);
 }
 .fv.sizing {
   transition: none;
@@ -374,7 +374,7 @@ defineExpose({ view })
 }
 .fv.anim .fv-stage,
 .fv.anim .fv-lbl {
-  transition: transform var(--motion) ease-out;
+  transition: transform var(--motion) var(--ease);
 }
 .fv-stage img {
   display: block;
@@ -459,7 +459,7 @@ defineExpose({ view })
   background: color-mix(in srgb, var(--side) 88%, transparent);
   cursor: pointer;
   opacity: 0;
-  transition: opacity var(--motion) ease-out;
+  transition: opacity var(--motion) var(--ease);
 }
 .fv-zoom.low {
   top: auto;

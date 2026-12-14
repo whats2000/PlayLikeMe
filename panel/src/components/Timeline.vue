@@ -269,9 +269,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   background: var(--side);
   /* filter and opacity: the offline greying of every region (App), kept alongside the tint */
   transition:
-    background-color var(--motion) ease-out,
-    filter var(--motion) ease-out,
-    opacity var(--motion) ease-out;
+    background-color var(--motion) var(--ease),
+    filter var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 /* looking back: tinted a little blue, and the way back to live shows */
 .tl.past {
@@ -315,7 +315,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   background: var(--fg);
   box-shadow: 0 0 0 2px var(--side);
   pointer-events: none;
-  transition: left var(--motion) ease-out;
+  transition: left var(--motion) var(--ease);
 }
 .tl-track.drag .tl-cur {
   transition: none;
@@ -350,7 +350,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   fill: none;
 }
 .tl-live:not(.ghost) {
-  animation: tl-live-in var(--motion) ease-out;
+  animation: tl-live-in var(--motion) var(--ease);
 }
 .tl-live.ghost {
   visibility: hidden;

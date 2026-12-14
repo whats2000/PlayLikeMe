@@ -25,8 +25,9 @@ export interface Camera {
   c1: readonly [number, number]
 }
 
-/** the whole change: entering zooms over the first half and fades over the second; leaving zooms throughout */
-export const LEVEL_MS = 200
+/** the whole change, as measured on the approved demo: entering zooms over the first half and
+ * fades over the second; leaving zooms throughout */
+export const LEVEL_MS = 300
 
 /** the view that puts graph box `b` inside screen rect `r` */
 export function mapInto(b: Box, r: Rect): View {
