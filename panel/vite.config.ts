@@ -2,7 +2,8 @@ import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 
-const daemon = 'http://127.0.0.1:47690'
+// the daemon `pnpm dev` talks to; PLM_DAEMON points it at another one
+const daemon = process.env.PLM_DAEMON ?? 'http://127.0.0.1:47690'
 
 export default defineConfig({
   base: './',
