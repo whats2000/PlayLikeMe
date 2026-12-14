@@ -23,6 +23,7 @@ import {
   test,
   title,
 } from './checklist-kit'
+import { guards } from './helpers'
 
 /** 180 ms ±40; with a curve, the length that fits every frame to it, and no frame far off it */
 function expectMotion(c: ReturnType<typeof changeOf>, what: string, curve?: (t: number) => number, ms = 180) {
@@ -305,6 +306,8 @@ test.describe('Motion', () => {
   })
 
   test('none with reduced motion (each motion is seen without the setting, then happens at once with it)', async ({ page, browser }) => {
+    // every motion twice, two status waits among them: about 28 s unloaded
+    test.setTimeout(120_000)
     // without the setting every probe catches its motion, so a pass below is not a probe seeing nothing
     await waiting(page, 3000)
     await open(page, 1400, 'light', { run: 'toy-0001' })
@@ -317,6 +320,8 @@ test.describe('Motion', () => {
     const ctx = await browser.newContext({ reducedMotion: 'reduce' })
     try {
       const p2 = await ctx.newPage()
+      // the same guards as the test's own page: no console or page error, no sideways scroll
+      const errors = guards(p2)
       await waiting(p2, 3000)
       await open(p2, 1400, 'light', { run: 'toy-0001' })
       const still = await everyMotion(p2)
@@ -324,6 +329,13 @@ test.describe('Motion', () => {
         expect.soft(r.changed, `${what}: it happened`).toBe(true)
         expect.soft(r.between, `${what}: in-between frames with reduced motion`).toBeLessThanOrEqual(1)
       }
+      await p2.waitForTimeout(100) // let a late error reach the listeners
+      expect(errors).toEqual([])
+      const sw = await p2.evaluate(() => {
+        const e = document.scrollingElement ?? document.documentElement
+        return { sw: e.scrollWidth, cw: e.clientWidth }
+      })
+      expect(sw.sw, 'sideways scroll').toBeLessThanOrEqual(sw.cw)
     } finally {
       await ctx.close()
     }

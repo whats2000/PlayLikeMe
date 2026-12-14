@@ -360,6 +360,46 @@ test.describe('Canvas', () => {
     expect((await cv(page).pos('s:result'))![1]).toBeGreaterThan(p0[1] + 20)
   })
 
+  test('a click on ⤵ with Ctrl, Shift or Space held does not enter (Ctrl/Shift only add to or take from the selection)', async ({ page }) => {
+    await open(page, 1400)
+    for (const key of ['Control', 'Shift', 'Space']) {
+      const [x, y] = (await cv(page).enterPoint('result'))!
+      await page.locator('.gc-cv').focus()
+      await page.keyboard.down(key)
+      await page.mouse.click(x, y)
+      await page.keyboard.up(key)
+      await page.waitForTimeout(150)
+      await settle(page)
+      expect(await cv(page).level(), `${key} + click on ⤵`).toBe('states')
+      // past litegraph's double-click window, so the next press is a click of its own
+      await page.waitForTimeout(450)
+    }
+    // and a plain click still enters
+    await enter(page, 'result')
+  })
+
+  test('the ⤵ wins over the resize corner it overlaps: a drag from its top-right edge moves the state, a click there enters', async ({ page }) => {
+    await open(page, 1400)
+    const r = (await cv(page).nodeRect('s:result'))!
+    const size0 = (await cv(page).size('s:result'))!
+    const p0 = (await cv(page).pos('s:result'))!
+    // 2 px inside the node's top-right corner: litegraph's NE resize corner, and inside the ⤵
+    const at = { x: r.x + r.width - 2, y: r.y + 2 }
+    const [ex] = (await cv(page).enterPoint('result'))!
+    expect(Math.abs(at.x - ex)).toBeLessThan(20)
+    // no resize cursor there
+    await page.mouse.move(at.x, at.y)
+    await expect.poll(() => page.locator('.gc-cv').evaluate((c) => getComputedStyle(c).cursor)).not.toMatch(/resize/)
+    await dragBy(page, at, 0, 40)
+    expect(await cv(page).size('s:result'), 'not resized').toEqual(size0)
+    expect((await cv(page).pos('s:result'))![1]).toBeGreaterThan(p0[1] + 20)
+    expect(await cv(page).level()).toBe('states')
+    await page.waitForTimeout(450)
+    const r1 = (await cv(page).nodeRect('s:result'))!
+    await page.mouse.click(r1.x + r1.width - 2, r1.y + 2)
+    await expect.poll(() => cv(page).level()).toBe('state:result')
+  })
+
   test('right-click: node menu or canvas menu; keyboard Delete, Ctrl+Z, Ctrl+Y (editing phase)', async ({ page }) => {
     await open(page, 1400)
     // on a node: its own menu (Enter first), editing items locked
@@ -562,18 +602,22 @@ test.describe('Timeline and log', () => {
   test('the event log opens above the timeline and follows the run unless scrolled', async ({ page }) => {
     test.fail()
     await open(page, 1200, 'light', { run: 'toy-0001' })
-    const btn = page.locator('[data-region="timeline"]').getByRole('button', { name: /log/i })
-    await expect(btn).toBeVisible({ timeout: 2000 })
     /** the run grows by `n` steps, each a copy of its last one, as a live run's next steps arrive */
     const grow = (n: number) =>
       page.evaluate((n) => {
         const c = (window as unknown as W).__plm.canvas
-        const d = structuredClone(c.doc()) as { steps: { seq: number }[] }
-        const last = d.steps[d.steps.length - 1]
-        for (let k = 1; k <= n; k++) d.steps.push({ ...structuredClone(last), seq: last.seq + k })
+        // the run document is { scenario, run: { steps, ... }, runs }
+        const d = structuredClone(c.doc()) as { run: { steps: { seq: number }[] } }
+        const steps = d.run.steps
+        const last = steps[steps.length - 1]
+        for (let k = 1; k <= n; k++) steps.push({ ...structuredClone(last), seq: last.seq + k })
         c.setDoc(d)
       }, n)
+    // the run grows first, so the only reason this test fails today is the missing button
     await grow(200)
+    expect(((await page.evaluate(() => (window as unknown as W).__plm.canvas.doc())) as { run: { steps: unknown[] } }).run.steps.length).toBeGreaterThan(200)
+    const btn = page.locator('[data-region="timeline"]').getByRole('button', { name: /log/i })
+    await expect(btn).toBeVisible({ timeout: 2000 })
     await btn.click()
     const log = page.locator('[data-region="log"]')
     await expect(log).toBeVisible()
