@@ -25,7 +25,7 @@ import { autoFold, createGroupFold, FOLD_MS } from './groupFold'
 import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
 import * as L2 from './level2'
-import { LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
+import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
 import { motionMs, scaled } from './motion'
@@ -926,6 +926,7 @@ interface Press {
   node: LGraphNode | null
   mods: boolean
   btn: number
+  /** set on release: litegraph took this press as a drag (see dragged) */
   moved: boolean
 }
 interface Drag {
@@ -1004,7 +1005,6 @@ function onDownCapture(e: PointerEvent): void {
 
 function onMove(e: PointerEvent): void {
   if (l2p.active()) return l2p.move(e)
-  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 4) press.moved = true
   if (!e.buttons) return hover(e)
   hideTip()
   if (!drag || !lgc || !g || !(e.buttons & 1) || space) return
@@ -1078,13 +1078,26 @@ function onMove(e: PointerEvent): void {
   dirty()
 }
 
-function onUpCapture(): void {
+function onUpCapture(e: PointerEvent): void {
   if (l2p.active()) return l2p.up()
   const p = press
   if (!p) return
   press = null
+  p.moved = dragged(e, p)
   // after litegraph has handled the click (its selection) on this same event
   setTimeout(() => afterUp(p), 0)
+}
+
+/**
+ * Whether litegraph took this press as a drag, so the inspector never disagrees with what the
+ * node did: held past CanvasPointer.bufferTime with any move, or drifted past maxClickDrift,
+ * counting the release point too. This runs before litegraph resets its pointer on the same up.
+ */
+function dragged(e: PointerEvent, p: Press): boolean {
+  const ptr = lgc?.pointer
+  const down = ptr?.eDown ?? { clientX: p.x, clientY: p.y }
+  if (ptr?.dragStarted) return true
+  return Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > CanvasPointer.maxClickDrift
 }
 
 function afterUp(p: Press): void {

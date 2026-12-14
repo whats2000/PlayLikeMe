@@ -133,6 +133,61 @@ test('dragging a node title moves it, does not open the inspector, and the place
   expect(await cv(page).pos('s:list')).toEqual([Math.round(after[0]), Math.round(after[1])])
 })
 
+// litegraph calls a press a drag once it is held past 150 ms with any move, or drifts over 6 px;
+// the inspector must agree with it, or a held press with a little jitter opens it
+test('a held press with a few px of jitter is a drag: the inspector stays closed', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  await settle(page)
+  const before = (await cv(page).pos('s:list'))!
+  const s = (await cv(page).view()).s
+  const t = await title(page, 's:list')
+  await page.mouse.move(t.x, t.y)
+  await page.mouse.down()
+  await page.waitForTimeout(300)
+  await page.mouse.move(t.x + 1, t.y, { steps: 1 })
+  await page.mouse.move(t.x + 2, t.y, { steps: 1 })
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  expect(await inspectorOpen(page)).toBe(false)
+  const after = (await cv(page).pos('s:list'))!
+  // snapping may pull it at most 8 screen px towards a grid line
+  expect(Math.abs(after[0] - before[0]) * s).toBeLessThanOrEqual(8)
+  expect(Math.abs(after[1] - before[1]) * s).toBeLessThanOrEqual(8)
+})
+
+test('a slow 30 px drag of a node does not open the inspector', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  await settle(page)
+  const t = await title(page, 's:list')
+  await page.mouse.move(t.x, t.y)
+  await page.mouse.down()
+  for (let i = 1; i <= 10; i++) {
+    await page.mouse.move(t.x + i * 3, t.y)
+    await page.waitForTimeout(40)
+  }
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  expect(await inspectorOpen(page)).toBe(false)
+})
+
+test('a quick click on a node (no movement) still opens the inspector', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  await settle(page)
+  const t = await title(page, 's:list')
+  await page.mouse.move(t.x, t.y)
+  await page.mouse.down()
+  await page.waitForTimeout(50)
+  await page.mouse.up()
+  await expect.poll(() => inspectorOpen(page)).toBe(true)
+  expect(await cv(page).selected()).toEqual(['state:list'])
+})
+
 test('a click selects and opens the inspector; Ctrl+click adds; Esc clears; Ctrl+A selects all', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: /^Close/ }).click()

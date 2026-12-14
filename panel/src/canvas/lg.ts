@@ -3,7 +3,7 @@
 import '@comfyorg/litegraph/style.css'
 import { LGraphGroup, LGraphNode, LiteGraph } from '@comfyorg/litegraph'
 
-export { LGraph, LGraphCanvas, LGraphGroup, LGraphNode, LiteGraph } from '@comfyorg/litegraph'
+export { CanvasPointer, LGraph, LGraphCanvas, LGraphGroup, LGraphNode, LiteGraph } from '@comfyorg/litegraph'
 export type { Point, Positionable } from '@comfyorg/litegraph'
 
 export const FONT = 'system-ui,"Segoe UI","Microsoft JhengHei","PingFang TC","Noto Sans CJK TC",sans-serif'
