@@ -70,6 +70,9 @@ export interface Hook {
   wires2(): { a: string; b: string; p: [number, number]; q: [number, number] }[]
   guides(): unknown[]
   flash(): { a: string; b: string; k: number } | null
+  /** the run document, and replacing it (as a live run's next poll would) */
+  doc(): unknown
+  setDoc(d: unknown): void
 }
 export type W = { __plm: { canvas: Hook } }
 

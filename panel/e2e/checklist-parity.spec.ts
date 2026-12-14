@@ -1,11 +1,98 @@
-// The approved-board behaviours from the parity audit (.superpowers/sdd/2026-12-14-ship-author-panel/
-// parity-audit.md) that no other spec asserts as such, one test per row, titled "#row: what it promises".
-// Rows already asserted elsewhere are listed in the checklist report (row -> spec:test) and not
-// repeated here. Skipped rows:
-// #20 ship-only (a held, jittered press is a drag: the owner's own fix; canvas.spec asserts it)
-// #58 ship-only (the ✓ in the dock menu)
-// #75 not comparable (the fixture run is stopped, so there is no last-frame age to show)
-// #84 ship-only (level 2's extra menu items)
+// The approved-board behaviours from the parity audit (the ship compared, row by row, with the
+// approved demo) that no other spec asserts as such, one test per row, titled "#row: what it promises".
+// A row already asserted elsewhere is mapped to that test below, not repeated here. The spec's own
+// expectations checklist is in checklist.spec.ts (one test per line, titled with the line) and its
+// Motion line in checklist-motion.spec.ts.
+//
+// Row      Test ("here" = this file's #row test)
+// #1       canvas.spec "the wheel zooms at the pointer: the point under it stays put"; checklist.spec wheel line
+// #2       canvas.spec "one wheel notch zooms x1.16 at the pointer; a trackpad delta zooms a little"
+// #3       canvas.spec "zoom buttons step and animate; the percentage returns to 100 %; the range is 25-250 %"
+// #4       here
+// #5       here
+// #6       canvas.spec "dragging empty space pans without changing the selection"; checklist.spec wheel line (dx and dy 1:1)
+// #7       dismiss.spec "level 1 › a click on empty space closes the inspector and clears the selection, focus to the canvas"
+// #8       checklist.spec "wheel zoom at the pointer; pan by dragging empty space or Space + drag; `.` fits" (Space pressed on a node: pans, node still, no page scroll)
+// #9       here
+// #10      canvas.spec "1400 px: − and + stay in the bar, and ⋯ carries only what the bar lacks" (owner change: zoom items only when collapsed)
+// #11      canvas.spec "400 px: − and + move into ⋯, which zooms in, out and to 100 %"
+// #12      here
+// #13      checklist.spec "hover a node: name and dwell; ..."
+// #14      canvas.spec "wire tooltip lists event (from→to) ×n; node tooltip names the frame source"; checklist.spec hover line
+// #15      here
+// #16      level2.spec "double-clicking a node keeps level 1"
+// #17      here
+// #18      canvas.spec "a quick click on a node (no movement) still opens the inspector"
+// #19      canvas.spec "dragging a node title moves it, does not open the inspector, ..."; canvas.spec "a slow 30 px drag ..."
+// #20      skipped: ship-only (a held, jittered press is a drag: the owner's own fix; canvas.spec asserts it)
+// #21      here
+// #22      checklist.spec "click selects; Ctrl/Shift + click adds; Ctrl + drag box-selects; Esc clears"
+// #23      here
+// #24      selection.spec "{light,dark}: a selected state carries the blue selection ring ..." and "... a selected level-2 node carries the blue selection ring"
+// #25      checklist.spec "drag a node by its title to move the selection; wires follow; positions are kept"; canvas.spec "dragging two selected nodes moves only them ..."
+// #26      shiftsnap.spec "level 1: a plain drag lands off the grid with no guide; a Shift-drag snaps to the line and lights it" (owner change: Shift-only snap)
+// #27      here (top-left and bottom-left; the top-right corner is the ⤵); checklist.spec "resize a node from its corner" (bottom-right, cursor)
+// #28      canvas.spec "dragging two selected nodes moves only them; a reload puts every node where the drag left it"
+// #29      canvas.spec "Reset layout puts a moved node back and Undo returns it"
+// #30      selection.spec "{light,dark}: the current state carries the translucent green halo; the others do not"
+// #31      selection.spec "{light,dark}: a state's footer carries the keep chip, green with the event that just fired"
+// #32      canvas.spec "400 px {light,dark}: titles stay readable but never push out the dwell time"
+// #33      checklist.spec "collapse to the title ..."; fold.spec "{light,dark}: level 1, a group's contents go before its box folds ..."; canvas.spec "the any-time group folds and opens by its title arrow, and the fold is remembered"; checklist-motion.spec "group collapse"
+// #34      here
+// #35      level2.spec "clicking ⤵ on menu enters it: ..."
+// #36      level2.spec "Enter on a selected state enters it; ..." and "the inspector header Enter opens the selected state"
+// #37      level2.spec "Backspace returns to level 1 with the previous zoom percentage"; checklist.spec ⤵ line (breadcrumb)
+// #38      level2.spec "Backspace on level 2 leaves it also with a node or a group selected"
+// #39      checklist.spec "⤵, Enter or the inspector's 進入 ... the view of each level is kept" (both views compared)
+// #40      level2.spec "entering is one zoom into the node, then level 2 fades in place; leaving shrinks back in one move"; checklist-motion.spec "level enter and leave"
+// #41      canvas.spec "entering a state and leaving it moves no node and no wire end on level 1"
+// #42      canvas.spec "the wheel zooms the view, never where the wires meet the nodes"
+// #43      here
+// #44      level2.spec "level 2: a one-line node opens its preview on a click and closes on a second"
+// #45      level2.spec "level 2: a one-line node opens its preview ..." (group title click, Ctrl+click several)
+// #46      fold.spec "{light,dark}: level 2, an event group's contents go before its box folds, ..."
+// #47      here
+// #48, #49 level2.spec "{light,dark}: level-2 slots are coloured by type and every title has its status dot"
+// #50      l2drag.spec "a level-2 node drags 1:1, ..." and "a group title drag moves the group with its nodes; ... refused and slides back" (approved l2-drag replaces the old pan-only row)
+// #51      checklist.spec "docks bottom below 1000 px, right from 1000 px; close and maximise" x 5 widths x 2 themes; layout.spec "at 1200 px the inspector is right of the canvas; at 750 px it is below"
+// #52      layout.spec "{bottom,right} dock: opening slides out from nothing, closing slides back, frame by frame"; checklist-motion.spec "inspector open and close"
+// #53      checklist.spec docks line (× and the title-bar button); layout.spec "Esc closes the inspector; the canvas takes the space; the button opens it again"
+// #54      here (double-click); layout.spec "maximise grows toward the canvas over the motion time; Esc restores first" (⤢)
+// #55      here
+// #56      here
+// #57      layout.spec "dragging the header previews the dock and the choice is remembered"
+// #58      skipped: ship-only (the ✓ in the dock menu)
+// #59      checklist.spec "header icons are the same size and aligned on one baseline; every icon has a tooltip" (light, dark)
+// #60      layout.spec "dragging the sash by 80 px changes the size by 80, and it survives a reload"; checklist.spec sash line
+// #61      inspector.spec "after zooming the viewer twice, the box stays inside the image"; inspector.spec "the viewer pans by dragging, zooms with + - 0, and the wheel never moves the canvas"; checklist.spec frame viewer line
+// #62      inspector.spec "the viewer pans by dragging, ..."; checklist.spec frame viewer line
+// #63      here; inspector.spec "after zooming the viewer twice ..." (no maximise)
+// #64      inspector.spec "the viewer pans by dragging, zooms with + - 0, ..."
+// #65      inspector.spec "after zooming the viewer twice, the box stays inside the image"; checklist.spec frame viewer line (box position as a fraction of the image constant across zoom, pan, fit)
+// #66      here; inspector.spec "{light,dark}: the viewer's zoom chip shows the fit icon before the percentage"
+// #67      inspector.spec "the frame's lower edge is a sash; its height is remembered"
+// #68      inspector.spec "one rule open at a time; the clicked row stays where it was"
+// #69      here
+// #70, #71 checklist.spec "drag and click scrub; arrow keys step; hover shows the time and state under the pointer"
+// #72      here
+// #73      here
+// #74      inspector.spec "scrubbing to the first fired step shows an expanded rule containing start" (selection follows the step)
+// #75      skipped: not comparable (the fixture run is stopped, so there is no last-frame age to show)
+// #76      health.spec "at rest the dot ends the timeline row; offline a 30 px row grows below it smoothly"; checklist.spec health line
+// #77      health.spec "a dropped socket goes offline and a restored one comes back"; health.spec 30 px row test (shrink)
+// #78      status.spec "title bar never wraps and the status has a tooltip at {400,600,750} px, {light,dark}"; checklist.spec status line
+// #79      checklist-motion.spec "status changes: the old words slide out and the new slide in, ..."
+// #80      status.spec "title bar never wraps ..." (≤ 600 px: the reason gives way to the short form)
+// #81, #82 level2.spec "right-click on empty canvas offers fold all and unfold all; locked items are aria-disabled"
+// #83      here
+// #84      skipped: ship-only (level 2's extra menu items)
+// #85      level2.spec "{Delete,Backspace,Control+c,Control+x} alone with a state selected on level 1 says this version only views"; level2.spec "Delete and Ctrl+C with a node selected on level 2 ..."
+// #86      locale.spec "the gear is the last thing in the title bar, ...", "picking a language switches the whole panel at once, ...", "keyboard: ↓ on the gear opens on the current option; ... focus returns to the gear"
+// #87      locale.spec "the menu: header, each language in its own script, the current checked, focus on it; ..." (fixed since the audit)
+// #88      theme.spec "the menu has a Theme group above Language: ..." and "picking Dark repaints the canvas dark at once, ..."
+// #89      layout.spec "layout at {400..1200} {light,dark} has no sideways scroll"; every checklist-* test's sideways guard
+// #90      helpers.ts pageGuard on every spec; every checklist-* test
+
 import type { Page } from '@playwright/test'
 import {
   changeOf,

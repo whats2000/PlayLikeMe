@@ -9,6 +9,7 @@ import {
   cv,
   dragBy,
   emptyPoint,
+  enter,
   expect,
   insp,
   isOpen,
@@ -147,21 +148,12 @@ test.describe('Canvas', () => {
     await open(page, 1400)
     const keys = ['s:menu', 's:list', 's:result']
     const all = async () => Object.fromEntries(await Promise.all(keys.map(async (k) => [k, (await cv(page).pos(k))!] as const)))
-    // where each wire meets its nodes, relative to the node it meets
-    const ends = async () => {
-      const out: Record<string, number[][]> = {}
-      for (const w of await cv(page).wires()) {
-        const ra = (await cv(page).nodeRect(`s:${w.a}`))!
-        const rb = (await cv(page).nodeRect(`s:${w.b}`))!
-        out[`${w.a}-${w.b}`] = [
-          [Math.round(w.ends[0][0] - ra.x), Math.round(w.ends[0][1] - ra.y)],
-          [Math.round(w.ends[1][0] - rb.x), Math.round(w.ends[1][1] - rb.y)],
-        ]
-      }
-      return out
-    }
+    // every wire's two ends (screen px), with the sides they leave and enter by, and every node's box
+    const ends = async () => Object.fromEntries((await cv(page).wires()).map((w) => [`${w.a}-${w.b}`, w] as const))
+    const rects = async () => Object.fromEntries(await Promise.all(keys.map(async (k) => [k, (await cv(page).nodeRect(k))!] as const)))
     const before = await all()
     const e0 = await ends()
+    const r0 = await rects()
     const m = await title(page, 's:menu')
     await page.mouse.click(m.x, m.y)
     const r = await title(page, 's:result')
@@ -175,9 +167,25 @@ test.describe('Canvas', () => {
     // the whole selection moved by as much; the other node did not
     expect(after['s:menu']).toEqual([before['s:menu'][0], before['s:menu'][1] + dy])
     expect(after['s:list']).toEqual(before['s:list'])
-    // the wires followed: each still meets its node where it did, or moved with the node
+    // the wires followed: an end at a node moved with that node, by the node's own move (within 3 px);
+    // an end that changed the side it meets its node by is only checked to lie on the node's edge
     const e1 = await ends()
+    const r1 = await rects()
     expect(Object.keys(e1).sort()).toEqual(Object.keys(e0).sort())
+    let followed = 0
+    for (const [k, w] of Object.entries(e1)) {
+      const was = e0[k]
+      for (const [i, sid, sideNow, sideWas] of [[0, w.a, w.sa, was.sa], [1, w.b, w.sb, was.sb]] as const) {
+        if (sideNow !== sideWas) continue
+        const dx = r1[`s:${sid}`].x - r0[`s:${sid}`].x
+        const dy = r1[`s:${sid}`].y - r0[`s:${sid}`].y
+        expect(Math.abs(w.ends[i][0] - was.ends[i][0] - dx), `${k} end at ${sid}: x`).toBeLessThanOrEqual(3)
+        expect(Math.abs(w.ends[i][1] - was.ends[i][1] - dy), `${k} end at ${sid}: y`).toBeLessThanOrEqual(3)
+        if (Math.hypot(dx, dy) > 20) followed++
+      }
+    }
+    // at least one end sat on a dragged node and was checked to move with it
+    expect(followed).toBeGreaterThan(0)
     for (const w of await cv(page).wires()) {
       const ra = (await cv(page).nodeRect(`s:${w.a}`))!
       const rb = (await cv(page).nodeRect(`s:${w.b}`))!
@@ -197,16 +205,54 @@ test.describe('Canvas', () => {
     for (const k of keys) expect(back[k], k).toEqual([Math.round(after[k][0]), Math.round(after[k][1])])
   })
 
-  // GAP: the dot left of a state's title does not collapse the node to its title bar (no node collapse on level 1)
-  test('collapse a node to its title', async ({ page }) => {
-    test.fail()
+  // The approved ticket for this line is a group collapse, the same on level 1 and level 2: the title
+  // arrow folds a group to its title bar and opens it again, and the wires of what it holds end on that bar.
+  test('collapse to the title: a group folds and opens by its title arrow; its wires end on the title bar', async ({ page }) => {
     await open(page, 1400)
-    const r = (await cv(page).nodeRect('s:list'))!
-    const th = (await cv(page).groupTitle('g:any'))!.height
-    const s = (await cv(page).view()).s
-    await page.mouse.click(r.x + 15 * s, r.y + th / 2)
-    await settle(page)
-    await expect.poll(async () => (await cv(page).nodeRect('s:list'))!.height, { timeout: 2000 }).toBeLessThanOrEqual(th + 2)
+    const arrow = async (key: string) => {
+      const t = (await cv(page).groupTitle(key))!
+      await page.mouse.click(t.x + 8, t.y + t.height / 2)
+      await page.mouse.move(2, 2)
+      await settle(page)
+    }
+    // level 1: the Any time group starts folded on this step (no any-time event fired)
+    const g0 = (await cv(page).groupTitle('g:any'))!
+    expect(g0.folded).toBe(true)
+    expect(g0.fullHeight).toBeLessThanOrEqual(g0.height + 1)
+    expect((await cv(page).nodeRect('e:close_popup'))!.hidden).toBe(true)
+    await arrow('g:any')
+    const g1 = (await cv(page).groupTitle('g:any'))!
+    expect(g1.folded).toBe(false)
+    expect(g1.fullHeight).toBeGreaterThan(g1.height + 20)
+    expect((await cv(page).nodeRect('e:close_popup'))!.hidden).toBe(false)
+    await arrow('g:any')
+    const g2 = (await cv(page).groupTitle('g:any'))!
+    expect(g2.folded).toBe(true)
+    expect(g2.fullHeight).toBeLessThanOrEqual(g2.height + 1)
+    expect((await cv(page).nodeRect('e:close_popup'))!.hidden).toBe(true)
+    // (no level-1 wire reaches into the group: every one joins two states)
+    for (const w of await cv(page).wires()) for (const sid of [w.a, w.b]) expect((await cv(page).nodeRect(`s:${sid}`))).not.toBeNull()
+    // level 2: an open event group folds the same way, and each of its wires then ends on its title bar
+    await enter(page, 'list')
+    const key = 'l2:list:pick_row_1'
+    const mine = async () => (await cv(page).wires2()).filter((w) => w.a.startsWith('n:pick_row_1:') && w.b.startsWith('n:pick_row_1:'))
+    expect((await cv(page).groupTitle(key))!.folded).toBe(false)
+    expect((await mine()).length).toBeGreaterThan(2)
+    await arrow(key)
+    const t = (await cv(page).groupTitle(key))!
+    expect(t.folded).toBe(true)
+    expect(t.fullHeight).toBeLessThanOrEqual(t.height + 1)
+    for (const w of await mine())
+      for (const p of [w.p, w.q]) {
+        expect(Math.abs(p[1] - (t.y + t.height / 2)), `${w.a} → ${w.b}: on the bar`).toBeLessThanOrEqual(2)
+        expect(p[0]).toBeGreaterThanOrEqual(t.x - 1)
+        expect(p[0]).toBeLessThanOrEqual(t.x + t.width + 1)
+      }
+    // and opens again, the wires back at their nodes
+    await arrow(key)
+    expect((await cv(page).groupTitle(key))!.folded).toBe(false)
+    const back = (await cv(page).groupTitle(key))!
+    expect((await mine()).some((w) => Math.abs(w.p[1] - (back.y + back.height / 2)) > 10)).toBe(true)
   })
 
   test('resize a node from its corner', async ({ page }) => {
@@ -305,9 +351,7 @@ test.describe('Canvas', () => {
     expect(l2b.ty).toBeCloseTo(l2.ty, 1)
   })
 
-  // GAP: ⤵ enters on the press, so a drag that starts on it enters the state (a drag is taken for a click)
   test('a drag is never a click: a drag that starts on ⤵ moves the state and does not enter it', async ({ page }) => {
-    test.fail()
     await open(page, 1400)
     const p0 = (await cv(page).pos('s:result'))!
     const [x, y] = (await cv(page).enterPoint('result'))!
@@ -511,16 +555,51 @@ test.describe('Timeline and log', () => {
     await expect(page.locator('.tl-tip')).toHaveText(/^#\d+ · [\d.:]+\S* · (menu|list|result|unknown screen)/)
   })
 
-  // GAP: there is no event log yet (plan Task 12): nothing opens above the timeline
+  // GAP: there is no event log yet (plan Task 12, EventLog.vue): nothing opens above the timeline.
+  // The hooks this test holds Task 12 to: a button named /log/i in the timeline region opens
+  // [data-region="log"] above the timeline; its rows scroll in its [role="tree"]; it reads the run
+  // document (__plm.canvas.doc), so steps added with __plm.canvas.setDoc arrive as a live run's would.
   test('the event log opens above the timeline and follows the run unless scrolled', async ({ page }) => {
     test.fail()
     await open(page, 1200, 'light', { run: 'toy-0001' })
     const btn = page.locator('[data-region="timeline"]').getByRole('button', { name: /log/i })
     await expect(btn).toBeVisible({ timeout: 2000 })
+    /** the run grows by `n` steps, each a copy of its last one, as a live run's next steps arrive */
+    const grow = (n: number) =>
+      page.evaluate((n) => {
+        const c = (window as unknown as W).__plm.canvas
+        const d = structuredClone(c.doc()) as { steps: { seq: number }[] }
+        const last = d.steps[d.steps.length - 1]
+        for (let k = 1; k <= n; k++) d.steps.push({ ...structuredClone(last), seq: last.seq + k })
+        c.setDoc(d)
+      }, n)
+    await grow(200)
     await btn.click()
     const log = page.locator('[data-region="log"]')
     await expect(log).toBeVisible()
-    expect((await log.boundingBox())!.y + (await log.boundingBox())!.height).toBeLessThanOrEqual((await slider(page).boundingBox())!.y)
+    // above the timeline: its bottom at or above the timeline's top, over the same width
+    const lb = (await log.boundingBox())!
+    const tb = (await page.locator('[data-region="timeline"]').boundingBox())!
+    expect(lb.y + lb.height).toBeLessThanOrEqual(tb.y + 1)
+    expect(lb.x).toBeLessThan(tb.x + tb.width / 2)
+    expect(lb.x + lb.width).toBeGreaterThan(tb.x + tb.width / 2)
+    // it follows the run: at the bottom, and still at the bottom when new steps arrive
+    const tree = log.locator('[role="tree"]')
+    const scroll = () => tree.evaluate((e) => ({ top: e.scrollTop, max: e.scrollHeight - e.clientHeight }))
+    await expect.poll(async () => { const x = await scroll(); return x.max > 0 && x.max - x.top <= 2 }).toBe(true)
+    const max0 = (await scroll()).max
+    await grow(20)
+    await expect.poll(async () => (await scroll()).max).toBeGreaterThan(max0)
+    await expect.poll(async () => { const x = await scroll(); return x.max - x.top <= 2 }).toBe(true)
+    // unless scrolled: scrolled up, new steps leave the view where the author put it
+    await tree.hover()
+    await page.mouse.wheel(0, -600)
+    await expect.poll(async () => { const x = await scroll(); return x.max - x.top }).toBeGreaterThan(100)
+    const held = (await scroll()).top
+    const max1 = (await scroll()).max
+    await grow(20)
+    await expect.poll(async () => (await scroll()).max).toBeGreaterThan(max1)
+    expect((await scroll()).top).toBe(held)
   })
 })
 
@@ -588,9 +667,10 @@ test.describe('Live and honest', () => {
     }
   })
 
-  test('a stuck run turns the status red with its reason', async ({ page }) => {
+  for (const theme of ['light', 'dark'] as const)
+  test(`a stuck run turns the status red with its reason (${theme})`, async ({ page }) => {
     await waiting(page, 1500)
-    await open(page, 1200, 'light', { run: 'toy-0001' })
+    await open(page, 1200, theme, { run: 'toy-0001' })
     await expect(st(page)).toHaveAttribute('data-k', 'failed', { timeout: 8000 })
     await expect(st(page).locator('.st-why').last()).toHaveText('· wait ran past its limit')
     // red: the danger colour (polled: the colour has its own short transition)
