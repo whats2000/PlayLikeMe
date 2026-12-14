@@ -89,6 +89,7 @@
     "noReason": "没有原因记录",
     "reasonEnd": "回放结束",
     "reasonUser": "你停止的",
+    "reasonNotHere": "不在这个 daemon 运行",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "等待 {s}：已过 {e}，上限 {l}"
@@ -252,5 +253,9 @@
     "decide": "决定",
     "expectNode": "预期",
     "waitFor": "等了 {e} / {l}"
+  },
+  "settings": {
+    "tip": "设置 · Settings",
+    "language": "语言 · Language"
   }
 }

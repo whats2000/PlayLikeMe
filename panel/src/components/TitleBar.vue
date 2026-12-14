@@ -7,6 +7,7 @@ import { useRunStatus } from '../composables/useRunStatus'
 import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
 import RunControls from './RunControls.vue'
+import SettingsMenu from './SettingsMenu.vue'
 import StatusSentence from './StatusSentence.vue'
 
 defineEmits<{ 'open-run-start': [] }>()
@@ -51,6 +52,7 @@ const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('
         <path v-else d="M10 2.5v11" />
       </svg>
     </Button>
+    <SettingsMenu />
   </div>
 </template>
 

@@ -89,6 +89,7 @@
     "noReason": "no reason logged",
     "reasonEnd": "replay ended",
     "reasonUser": "stopped by you",
+    "reasonNotHere": "not running in this daemon",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "Waiting for {s}: {e} elapsed, limit {l}"
@@ -252,5 +253,9 @@
     "decide": "Decide",
     "expectNode": "Expect",
     "waitFor": "waiting {e} / {l}"
+  },
+  "settings": {
+    "tip": "Settings",
+    "language": "Language"
   }
 }

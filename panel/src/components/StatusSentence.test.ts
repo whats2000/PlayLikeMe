@@ -40,6 +40,18 @@ describe('StatusSentence', () => {
     expect(w.find('.st-sh').text()).toBe('')
   })
 
+  it('the daemon\'s fixed reasons are panel words and follow the language; others are shown as given', async () => {
+    const w = make({ kind: 'stopped', reason: 'not running in this daemon' })
+    expect(w.find('.st-why').text()).toBe('· not running in this daemon')
+    i18n.global.locale.value = 'ja'
+    await nextTick()
+    expect(w.find('.st-why').text()).not.toMatch(/[A-Za-z]/)
+    i18n.global.locale.value = 'zh-TW'
+    await nextTick()
+    expect(w.find('.st-why').text()).toBe('· 不在這個 daemon 執行')
+    expect(make({ kind: 'stopped', reason: 'some other note' }).find('.st-why').text()).toBe('· some other note')
+  })
+
   it('a timed-out wait is failed and says the wait ran past its limit', () => {
     const w = make({ kind: 'failed', reason: 'wait timed out', wait: { state: 'list', elapsedMs: 10000, limitMs: 10000 } })
     expect(w.find('.st-tx').text()).toBe('Failed')

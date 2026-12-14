@@ -38,7 +38,7 @@ import { useLevel2Pointer } from './useLevel2Pointer'
 import { useLevelTransition } from './useLevelTransition'
 import { useViewOnlyKeys } from './useViewOnlyKeys'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const run = useRun()
 const store = useCanvas()
 const sel = useSelection()
@@ -328,7 +328,7 @@ function rebuild(d: UiRun): void {
   // folds of groups the scenario no longer has are forgotten
   store.keepFolds(id, g.groups1.map((gr) => gr.key))
   store.keepStates(id, d.scenario.states.map((x) => x.id))
-  for (const gr of g.groups1) gr.title = t(gr.key === 'g:any' ? 'canvas.groupAny' : 'canvas.groupMaybe')
+  titleGroups1()
   lgc.setGraph(g)
   paint()
   lastIndex = -1
@@ -338,6 +338,21 @@ function rebuild(d: UiRun): void {
     fitAll(false)
     shown = true
   }
+}
+
+function titleGroups1(): void {
+  if (g) for (const gr of g.groups1) gr.title = t(gr.key === 'g:any' ? 'canvas.groupAny' : 'canvas.groupMaybe')
+}
+
+/** Another language: the canvas' own words are worded again (group titles, level 2's fixed node
+ * titles, every line and verdict); the view, the selection, the folds and the step stay. The names
+ * the author wrote are drawn as they are. */
+function reword(): void {
+  if (!lgc) return
+  titleGroups1()
+  if (g2) for (const n of L2.nodesOf(g2)) if (n.cat === 'frame' || n.cat === 'decide' || n.cat === 'expect') n.title = t(`l2.${n.cat}`)
+  step()
+  dirty()
 }
 
 /** The group folds for this step: the any-time group follows its rule, others the author. */
@@ -1760,6 +1775,7 @@ watch(
   () => [run.index, run.steps.length],
   () => step(),
 )
+watch(locale, reword)
 watch(
   () => store.minimap,
   () => dirty(),

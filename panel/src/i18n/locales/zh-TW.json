@@ -89,6 +89,7 @@
     "noReason": "沒有原因紀錄",
     "reasonEnd": "重播結束",
     "reasonUser": "你停止的",
+    "reasonNotHere": "不在這個 daemon 執行",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "等待 {s}：已過 {e}，上限 {l}"
@@ -252,5 +253,9 @@
     "decide": "決定",
     "expectNode": "預期",
     "waitFor": "等了 {e} / {l}"
+  },
+  "settings": {
+    "tip": "設定 · Settings",
+    "language": "語言 · Language"
   }
 }

@@ -41,6 +41,8 @@ const KNOWN: Record<string, string> = {
   'end of frames': 'status.reasonEnd',
   'stopped by the user': 'status.reasonUser',
   'stopped by the author': 'status.reasonUser',
+  // the daemon's word for a run another daemon (or none) is running (uidata.NOT_HERE)
+  'not running in this daemon': 'status.reasonNotHere',
 }
 function reasonText(s: Status): string {
   if (s.kind === 'failed' && s.wait) return t('status.timeout')

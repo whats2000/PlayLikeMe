@@ -40,11 +40,13 @@ afterEach(() => {
 const waiting = () => doc('running', [{ status: 'running' }, { status: 'expecting', fired: ['start'], state: 'menu' }])
 
 describe('TitleBar', () => {
-  it('holds the scenario, the status, the run controls and the inspector toggle, in that order', () => {
+  it('holds the scenario, the status, the run controls, the inspector toggle and the settings gear, in that order', () => {
     const w = make(waiting())
     expect(w.find('.scn-name').text()).toContain('toy')
-    const kids = ['.scn', '.stw', '.rc', 'button.tb-insp'].map((s) => [...w.element.children].findIndex((c) => c.matches(s)))
-    expect(kids).toEqual([0, 1, 3, 4])
+    const kids = ['.scn', '.stw', '.rc', 'button.tb-insp', 'button.tb-set'].map((s) => [...w.element.children].findIndex((c) => c.matches(s)))
+    expect(kids).toEqual([0, 1, 3, 4, 5])
+    // the gear is the last thing in the bar
+    expect(w.element.lastElementChild!.matches('button.tb-set')).toBe(true)
   })
 
   it('the waiting seconds tick to 0.1 s on their own', async () => {

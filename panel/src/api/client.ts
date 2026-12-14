@@ -4,6 +4,7 @@ import type {
   ChangeLang, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, LiveState, Mark,
   ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun,
 } from './contract'
+import { currentLocale } from '../i18n'
 import { parseUiRun } from './parse'
 
 export class ApiError extends Error {
@@ -55,7 +56,8 @@ export const api = {
   stateFrames: (id: string) => get<StateFrames>(`${scn(id)}/state-frames`),
   incident: (id: string) => get<Incident>(`/api/incidents/${enc(id)}`),
   drafts: (id: string) => get<DraftSummary[]>(`${scn(id)}/drafts`),
-  draftChanges: (id: string, n: number, lang: ChangeLang = 'en') =>
+  /** what draft `n` changes, worded in the panel's current language unless `lang` is given */
+  draftChanges: (id: string, n: number, lang: ChangeLang = currentLocale()) =>
     get<DraftChanges>(`${scn(id)}/drafts/${n}/changes?lang=${lang}`),
   goLive: (id: string, body: GoLiveBody) => post<LiveState>(`${scn(id)}/go-live`, body),
   /** `note` is required by the daemon. */

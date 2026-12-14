@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '../i18n'
 import { api, ApiError, frameUrl } from './client'
 
 function stub(status: number, body: unknown) {
@@ -7,7 +8,10 @@ function stub(status: number, body: unknown) {
   return fn
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  i18n.global.locale.value = 'en'
+})
 
 describe('api client', () => {
   it('maps an error body to ApiError', async () => {
@@ -20,6 +24,18 @@ describe('api client', () => {
     const fn = stub(200, [])
     await api.step('toy-0001', 3)
     expect(fn).toHaveBeenCalledWith('/api/runs/toy-0001/steps/3', expect.objectContaining({ credentials: 'same-origin' }))
+  })
+
+  it('a draft\'s changes are asked in the panel\'s current language unless one is given', async () => {
+    const fn = stub(200, { changes: [] })
+    i18n.global.locale.value = 'ja'
+    await api.draftChanges('toy', 2)
+    expect(fn).toHaveBeenLastCalledWith('/api/scenarios/toy/drafts/2/changes?lang=ja', expect.anything())
+    i18n.global.locale.value = 'zh-TW'
+    await api.draftChanges('toy', 2)
+    expect(fn).toHaveBeenLastCalledWith('/api/scenarios/toy/drafts/2/changes?lang=zh-TW', expect.anything())
+    await api.draftChanges('toy', 2, 'en')
+    expect(fn).toHaveBeenLastCalledWith('/api/scenarios/toy/drafts/2/changes?lang=en', expect.anything())
   })
 
   it('health asks /api/health and keeps both versions', async () => {

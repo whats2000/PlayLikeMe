@@ -89,6 +89,7 @@
     "noReason": "理由の記録なし",
     "reasonEnd": "再生終了",
     "reasonUser": "あなたが停止",
+    "reasonNotHere": "このデーモンでは実行されていません",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "{s} を待機中：{e} 経過、上限 {l}"
@@ -252,5 +253,9 @@
     "decide": "判定",
     "expectNode": "期待",
     "waitFor": "待機 {e} / {l}"
+  },
+  "settings": {
+    "tip": "設定 · Settings",
+    "language": "言語 · Language"
   }
 }

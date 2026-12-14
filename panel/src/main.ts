@@ -3,7 +3,7 @@ import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import { createApp } from 'vue'
 import App from './App.vue'
-import { i18n } from './i18n'
+import { currentLocale, i18n, setLocale } from './i18n'
 import './styles/tokens.css'
 import './styles/tip.css'
 
@@ -12,6 +12,9 @@ const dark = window.matchMedia('(prefers-color-scheme: dark)')
 const apply = () => document.documentElement.classList.toggle('dark', dark.matches)
 apply()
 dark.addEventListener('change', apply)
+
+// the page's language is the panel's (the saved choice, else the browser's)
+setLocale(currentLocale(), false)
 
 createApp(App)
   .use(createPinia())
