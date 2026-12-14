@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, contentBox, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
+import { build, contentBox, focusGroup, frameFor, ghostBoxes, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 import { setupLiteGraph } from './lg'
 
@@ -418,6 +418,21 @@ describe('level 2 key and result inputs', () => {
     r.events[0].conditions[1].params = { left: 'result.w' }
     expect(level2Key(r, d.scenario.global_events)).not.toBe(k0)
   })
+
+  it('its key changes when a value a node shows changes (a version went live), so the nodes show it', () => {
+    const d = doc()
+    const st = stateOf(d, 'list')
+    const k0 = level2Key(st, d.scenario.global_events)
+    const c = structuredClone(st)
+    c.events[0].conditions[0].params = { ...c.events[0].conditions[0].params, glyphs: 'letters' }
+    expect(level2Key(c, d.scenario.global_events)).not.toBe(k0)
+    const a = structuredClone(st)
+    a.events[0].actions[0].params = { at: 'result.other' }
+    expect(level2Key(a, d.scenario.global_events)).not.toBe(k0)
+    const t = structuredClone(st)
+    t.events[0].conditions[0].template = 'menu_title.png'
+    expect(level2Key(t, d.scenario.global_events)).not.toBe(k0)
+  })
 })
 
 describe('level 2 group headers and the any-time section (parity C2)', () => {
@@ -507,5 +522,16 @@ describe('level 2 wire hit (a click on a wire is not on empty space)', () => {
     expect(wireNear(g, r.pts[1][0], r.pts[1][1] + 4, 1)).toBe(true)
     expect(wireNear(g, r.pts[1][0], r.pts[1][1] + 4, 4)).toBe(false)
     expect(wireNear(g, -5000, -5000, 1)).toBe(false)
+  })
+})
+
+describe('ghosts of new events', () => {
+  it('stack under what level 2 draws, from its left edge, one under another', () => {
+    const b = ghostBoxes([10, 20, 500, 300], 2)
+    expect(b).toHaveLength(2)
+    expect(b[0][0]).toBe(10)
+    expect(b[0][1]).toBeGreaterThan(320)
+    expect(b[1][1]).toBeGreaterThan(b[0][1] + b[0][3])
+    expect(ghostBoxes([0, 0, 1, 1], 0)).toEqual([])
   })
 })

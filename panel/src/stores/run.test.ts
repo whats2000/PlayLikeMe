@@ -13,6 +13,24 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('run store', () => {
+  it('reread replaces the scenario and versions but keeps the run, the step and following', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    r.select(3)
+    const run = r.doc!.run
+    const next = doc()
+    next.versions.live = 2
+    uiRun.mockResolvedValue(next)
+    await r.reread()
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    expect(r.doc!.versions.live).toBe(2)
+    expect(r.doc!.scenario).toBe(next.scenario)
+    expect(r.doc!.run).toBe(run)
+    expect(r.index).toBe(3)
+    expect(r.follow).toBe(false)
+  })
+
   it('load reads the run and stands on its last step, following', async () => {
     const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
     const r = useRun()

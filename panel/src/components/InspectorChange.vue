@@ -26,7 +26,7 @@ watchEffect(() => {
   ins.head = {
     icon: 'review',
     title: t('rv.title', { n: review.number }),
-    sub: c.value ? t('rv.sub', { i: review.at + 1, n: total.value, p: c.value.place }) : t('rv.count', { n: total.value }),
+    sub: c.value ? t('rv.sub', { i: review.at + 1, n: total.value, p: c.value.place }) : t('rv.count', { n: total.value }, total.value),
   }
 })
 
@@ -81,7 +81,7 @@ const verify = computed(() => d.value?.verify ?? null)
         </div>
         <div v-if="c.hits === null" class="ic-vf">{{ t('rv.unverifiedHits') }}</div>
         <div v-else-if="hits.length" class="ic-vf chg">
-          <span>{{ t('rv.hits', { n: hits.length }) }}</span>
+          <span>{{ t('rv.hits', { n: hits.length }, hits.length) }}</span>
           <button
             v-for="h in hits.slice(0, 6)"
             :key="h.i"
@@ -113,7 +113,7 @@ const verify = computed(() => d.value?.verify ?? null)
         <span v-if="pairs(x).length" class="ic-rv"><del>{{ pairs(x)[0][0] }}</del><ins>{{ pairs(x)[0][1] }}</ins></span>
       </button>
       <div v-if="verify" class="ic-vf" :class="verify.changed ? 'chg' : 'same'">
-        {{ t('rv.verifyFoot', { b: verify.checked, n: verify.changed }) }}
+        {{ t('rv.verifyFoot', { b: verify.checked, n: verify.changed }, verify.changed) }}
       </div>
     </InspectorScroll>
   </div>

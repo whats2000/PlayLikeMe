@@ -3,7 +3,9 @@
 // in a toast whose action undoes it (the undo of a go-live is a rollback version plus restoring
 // the draft: versions are never removed). Nothing is sent offline, and nothing is ever sent twice:
 // an action in flight when the socket drops is not repeated, and the reconnect's snapshot re-reads
-// what happened.
+// what happened. An undo that cannot be sent says so: the author never believes a go-live was
+// withdrawn when it was not. Each change of the live version re-reads the scenario, so level 2,
+// the status bar and the next review work on what is live now.
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -71,25 +73,39 @@ export const useVersions = defineStore('versions', () => {
   watch(scenario, () => void refresh())
 
   // (the store lives as long as the panel: the subscriptions are never dropped)
+  /** the live version moved: read the lists and the scenario again */
+  function moved(): void {
+    void refresh()
+    void run.reread()
+  }
   conn.on('live', (item: WsItem) => {
     if (item.scenario !== scenario.value) return
-    const before = live.value
+    const before = [live.value, goingLive.value]
     apply(item as unknown as LiveState)
-    if (live.value !== before) void refresh()
+    if (live.value !== before[0] || goingLive.value !== before[1]) moved()
   })
   conn.on('pending', () => void refresh())
   // a reconnect re-reads what happened meanwhile (an action in flight is never sent again)
-  conn.on('snapshot', () => void refresh())
+  conn.on('snapshot', moved)
 
-  /** Run one action: never offline, never while another is in flight, never again on its own. */
-  async function act<T>(send: (id: string) => Promise<T>): Promise<T | null> {
+  /** why an action cannot be sent now, or null */
+  function blocked(): 'offline' | 'busy' | null {
+    if (conn.offline) return 'offline'
+    if (busy.value) return 'busy'
+    return null
+  }
+
+  /** Run one action: never offline, never while another is in flight, never again on its own.
+   * `unknown` is what to say when the socket drops before the answer: the action may have been done. */
+  async function act<T>(send: (id: string) => Promise<T>, unknown = 'ver.unknown'): Promise<T | null> {
     const id = scenario.value
     if (!id || !canAct.value) return null
     busy.value = true
     try {
       return await send(id)
     } catch (e) {
-      toasts.show(t('ver.failed', { e: e instanceof Error ? e.message : String(e) }))
+      if (conn.offline) toasts.show(t(unknown))
+      else toasts.show(t('ver.failed', { e: e instanceof Error ? e.message : String(e) }))
       return null
     } finally {
       busy.value = false
@@ -111,8 +127,9 @@ export const useVersions = defineStore('versions', () => {
    * draft back to waiting). */
   async function goLive(n: number): Promise<void> {
     const before = live.value
-    const s = await act((id) => liveWith(id, `draft/${n}`))
+    const s = await act((id) => liveWith(id, `draft/${n}`), 'ver.unknownLive')
     if (!s) return
+    void run.reread()
     const id = scenario.value!
     toasts.show(t('ver.goingLive', { v: s.going_live ?? s.live }), {
       label: t('ver.withdraw'),
@@ -120,20 +137,28 @@ export const useVersions = defineStore('versions', () => {
     })
   }
   async function withdraw(id: string, back: number, draft: number | null): Promise<void> {
+    const why = blocked()
+    if (why) {
+      toasts.show(t(`ver.notWithdrawn.${why}`, { v: goingLive.value ?? live.value }))
+      return
+    }
     const s = await act(async () => {
       const s = await liveWith(id, `v${back}`)
       if (draft !== null) await api.restore(id, draft)
       return s
-    })
-    if (s) toasts.show(t('ver.withdrawn', { v: back }))
+    }, 'ver.unknownWithdraw')
+    if (!s) return
+    void run.reread()
+    toasts.show(t('ver.withdrawn', { v: s.going_live ?? s.live, was: back }))
   }
   /** An earlier version goes live again (a rollback version); the toast withdraws it. */
   async function rollBack(v: number): Promise<void> {
     const before = live.value
-    const s = await act((id) => liveWith(id, `v${v}`))
+    const s = await act((id) => liveWith(id, `v${v}`), 'ver.unknownLive')
     if (!s) return
+    void run.reread()
     const id = scenario.value!
-    toasts.show(t('ver.goingLive', { v }), {
+    toasts.show(t('ver.rolledBack', { v: s.going_live ?? s.live, was: v }), {
       label: t('ver.withdraw'),
       undo: before === null ? undefined : () => void withdraw(id, before, null),
     })
@@ -146,6 +171,11 @@ export const useVersions = defineStore('versions', () => {
     toasts.show(t('ver.rejected'), { label: t('ver.restoreAct'), undo: () => void restore(n, true) })
   }
   async function restore(n: number, say = false): Promise<void> {
+    const why = say ? blocked() : null
+    if (why) {
+      toasts.show(t(`ver.notRestored.${why}`))
+      return
+    }
     const ok = await act((id) => api.restore(id, n))
     if (ok && say) toasts.show(t('ver.restored'))
   }

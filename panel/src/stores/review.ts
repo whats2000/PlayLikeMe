@@ -8,7 +8,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
 import type { DraftChanges } from '../api/contract'
 import { register } from '../domain/escStack'
-import { changesOn, markOf, offCanvas, targetOf } from '../domain/review'
+import { changesOn, markOf, offCanvas, stepFrom, targetOf, tipLines } from '../domain/review'
 import { currentLocale, i18n, t } from '../i18n'
 import { useCanvas, type Level, type SavedView } from './canvas'
 import { useLayout } from './layout'
@@ -73,7 +73,7 @@ export const useReview = defineStore('review', () => {
    * back to. */
   async function enter(n: number): Promise<void> {
     const id = run.doc?.scenario.id
-    if (!id) return
+    if (!id || (active.value && number.value === n)) return // already under review: keep the place
     const d = await read(id, n)
     if (!d) return
     if (!saved)
@@ -107,17 +107,12 @@ export const useReview = defineStore('review', () => {
     layout.flash()
     say({ kind: 'focus', ref: to.ref })
   }
+  const PAST = { end: 'rv.wrapNext', start: 'rv.wrapPrev', only: 'rv.onlyOne' } as const
   function move(dir: 1 | -1): void {
-    const n = changes.value.length
-    if (!n) return
-    if (n === 1 && at.value === 0) {
-      toasts.show(t('rv.onlyOne'))
-      return
-    }
-    const to = at.value < 0 ? (dir > 0 ? 0 : n - 1) : at.value + dir
-    const wrapped = to < 0 || to >= n
-    go((to + n) % n)
-    if (wrapped) toasts.show(t(dir > 0 ? 'rv.wrapNext' : 'rv.wrapPrev'))
+    const step = stepFrom(at.value, changes.value.length, dir)
+    if (!step) return
+    if (step.past !== 'only') go(step.to)
+    if (step.past) toasts.show(t(PAST[step.past]))
   }
   const next = () => move(1)
   const prev = () => move(-1)
@@ -145,6 +140,13 @@ export const useReview = defineStore('review', () => {
   const marksOn = (r: Ref): number[] => (active.value ? changesOn(r, changes.value) : [])
   /** its mark: changed, new, or none */
   const markFor = (r: Ref): 'changed' | 'new' | null => markOf(marksOn(r), changes.value)
+  /** its mark's tip: the draft, how many changes are here, each before → after; '' with none */
+  function tipFor(r: Ref): string {
+    const on = marksOn(r)
+    if (!on.length) return ''
+    const lines = tipLines(on.map((i) => changes.value[i]), t('rv.none')).join('\n')
+    return t('rv.markTip', { d: number.value, k: on.length, lines }, on.length)
+  }
   // the changes are worded in the panel's language: a switch reads them again, in place
   watch(
     () => i18n.global.locale.value,
@@ -159,5 +161,5 @@ export const useReview = defineStore('review', () => {
 
   register('review', () => active.value, leave)
 
-  return { number, draft, active, changes, at, seen, allSeen, corner, nav, enter, go, next, prev, leave, marksOn, markFor }
+  return { number, draft, active, changes, at, seen, allSeen, corner, nav, enter, go, next, prev, leave, marksOn, markFor, tipFor }
 })

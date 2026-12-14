@@ -12,6 +12,7 @@ import type { HeadIcon } from '../stores/inspector'
 import { useCanvas } from '../stores/canvas'
 import { useInspector } from '../stores/inspector'
 import { clampTo, inspectorBounds, useLayout } from '../stores/layout'
+import { useReview } from '../stores/review'
 import { useSelection } from '../stores/selection'
 import InspectorBody from './InspectorBody.vue'
 
@@ -42,6 +43,7 @@ watch(
 )
 const canvas = useCanvas()
 const sel = useSelection()
+const review = useReview()
 const ins = useInspector()
 // a new step or a new selection opens the deciding rule again: watched here, not in the body,
 // so it holds while the body is unmounted (closed)
@@ -49,7 +51,9 @@ useInspectorReset()
 
 /** 進入: the selected state's wiring (level 2), from the state graph. A maximised inspector
  * gives the canvas back first (the canvas does that before it zooms in). */
+// not while a draft is reviewed: the header is the change's, and the review moves the canvas itself
 const enterable = computed(() => {
+  if (review.active) return null
   const p = sel.primary
   return p?.kind === 'state' && canvas.level.kind === 'states' ? p.id : null
 })

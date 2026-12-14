@@ -9,6 +9,7 @@ import { i18n } from '../i18n'
 import { useCanvas } from '../stores/canvas'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
+import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
 import InspectorPane from './InspectorPane.vue'
@@ -79,6 +80,11 @@ describe('InspectorPane', () => {
     expect(make({}, node).w.find('button.ih-enter').exists()).toBe(false)
     reset()
     expect(make({}, { ...sel, canvas: { level: { kind: 'state', id: 'menu' } } }).w.find('button.ih-enter').exists()).toBe(false)
+    reset()
+    // nor while a draft is reviewed: the header is the change's, and the review moves the canvas
+    const review = { review: { number: 1, draft: { draft: 1, changes: [] } } }
+    expect(make({}, { ...sel, ...review }).w.find('button.ih-enter').exists()).toBe(false)
+    useReview().draft = null // its Esc layer is global: leave no review behind
   })
 
   it('while closed the body is not mounted, so nothing in it loads; opening mounts it', async () => {

@@ -1,7 +1,7 @@
 // Where a draft's change is shown on the canvas while it is reviewed: the level to stand on and the
 // thing to select, and which changes each thing on the canvas carries (its purple mark). The
-// canvas shows the live scenario, so what the draft adds is not on it yet: a new event is shown on
-// the state that gets it, a new node on its event.
+// canvas shows the live scenario, so what the draft adds is not on it yet: a new event is drawn as
+// a dashed ghost group on level 2 of the state that gets it (ghostsIn), a new node on its event.
 import type { DraftChange, UiScenario } from '../api/contract'
 import type { Level } from '../stores/canvas'
 import type { Ref } from '../stores/selection'
@@ -24,14 +24,14 @@ export function targetOf(c: DraftChange, s: UiScenario): Target {
   }
   const st = c.state ? s.states.find((x) => x.id === c.state) : undefined
   if (!st) return NONE
-  const onState: Target = { level: L1, ref: { kind: 'state', id: st.id } }
-  const ev = c.event ? st.events.find((e) => e.id === c.event) : undefined
-  if (!ev) return onState
   const inside: Level = { kind: 'state', id: st.id }
+  // a new event: its ghost, in place on level 2
+  if (c.scope === 'event' && c.kind === 'new' && c.event) return { level: inside, ref: { kind: 'event', state: st.id, id: c.event } }
+  const ev = c.event ? st.events.find((e) => e.id === c.event) : undefined
+  if (!ev) return { level: L1, ref: { kind: 'state', id: st.id } }
   const list = c.node?.list
   if (c.scope === 'node' && c.kind !== 'new' && (list === 'conditions' || list === 'actions') && ev[list][c.node!.index])
     return { level: inside, ref: { kind: 'node', state: st.id, event: ev.id, list, index: c.node!.index } }
-  if (c.scope === 'event' && c.kind === 'new') return onState
   return { level: inside, ref: { kind: 'event', state: st.id, id: ev.id } }
 }
 
@@ -68,4 +68,38 @@ export function changesOn(r: Ref, cs: readonly DraftChange[]): number[] {
 export function markOf(on: readonly number[], cs: readonly DraftChange[]): 'changed' | 'new' | null {
   if (!on.length) return null
   return on.every((i) => cs[i]?.kind === 'new') ? 'new' : 'changed'
+}
+
+/** the new events (their change indices) a state's level 2 draws as ghost groups, in reading order */
+export function ghostsIn(state: string, cs: readonly DraftChange[]): number[] {
+  return cs.flatMap((c, i) => (c.scope === 'event' && c.kind === 'new' && c.lane === 'state' && c.state === state && c.event ? [i] : []))
+}
+
+/** Where the review goes from change `at` (-1: none shown yet) among `count`, one step in `dir`.
+ * `past` names what the step ran into: the end or the start (it came round to the other end), or
+ * `only` (a single change, already shown). Null when there is nothing to step through. */
+export function stepFrom(at: number, count: number, dir: 1 | -1): { to: number; past: 'end' | 'start' | 'only' | null } | null {
+  if (count === 0) return null
+  if (at < 0) return { to: dir === 1 ? 0 : count - 1, past: null }
+  if (count === 1) return { to: at, past: 'only' }
+  const ahead = at + dir
+  if (ahead >= count) return { to: 0, past: 'end' }
+  if (ahead < 0) return { to: count - 1, past: 'start' }
+  return { to: ahead, past: null }
+}
+
+const said = (v: unknown, none: string): string => (v === null || v === undefined ? none : typeof v === 'string' ? v : JSON.stringify(v))
+
+/** Every changed field of `cs` as its label, what it was and what it becomes (`none` stands for
+ * nothing). A change with no fields (a new event, a removed one) gives none. */
+export function beforeAfter(cs: readonly DraftChange[], none: string): { label: string; before: string; after: string }[] {
+  return cs.flatMap((c) => c.fields.map((f) => ({ label: f.label, before: said(f.before, none), after: said(f.after, none) })))
+}
+
+/** A mark's tip, a line per change: each field as `label: before → after`, else the change's sentence. */
+export function tipLines(cs: readonly DraftChange[], none: string): string[] {
+  return cs.flatMap((c) => {
+    const fs = beforeAfter([c], none)
+    return fs.length ? fs.map((f) => `· ${f.label}: ${f.before} → ${f.after}`) : [`· ${c.summary.text}`]
+  })
 }

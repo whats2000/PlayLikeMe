@@ -44,14 +44,14 @@ function placesOf(d: DraftSummary): string | null {
   const c = detail[d.n]
   if (!c) return null
   const word = (p: string) => (p === 'global' || p === 'unknown' || p === 'scenario' ? t(`ver.place.${p}`) : p)
-  return t('ver.changes', { n: c.places.length, p: c.places.map(word).join(t('ver.placeSep')) })
+  return t('ver.changes', { n: c.places.length, p: c.places.map(word).join(t('ver.placeSep')) }, c.places.length)
 }
 function checkOf(d: DraftSummary): { text: string; tip: string; changed: boolean } | null {
   const v = detail[d.n]?.verify
   if (!v) return null
   return {
-    text: t('ver.verify', { a: v.identified, b: v.checked, n: v.changed }),
-    tip: v.changed > 0 ? t('ver.verifyTip', { b: v.checked, n: v.changed }) : t('ver.verifySameTip', { b: v.checked }),
+    text: t('ver.verify', { a: v.identified, b: v.checked, n: v.changed }, v.changed),
+    tip: v.changed > 0 ? t('ver.verifyTip', { b: v.checked, n: v.changed }, v.changed) : t('ver.verifySameTip', { b: v.checked }),
     changed: v.changed > 0,
   }
 }

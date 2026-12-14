@@ -22,6 +22,12 @@ Scenario `toy`:
          deleted (cleared), and the stored range index is removed so the daemon rebuilds it
          from the log and the files: [[0, 0, null], [1, 1, false], [2, last, true]].
   draft  one pending draft raising the `menu` identify bar to 0.9.
+
+Scenario `toy-versions` (the versions e2e takes drafts live and back; `toy` stays as built):
+  run 1  menu, list, result, menu.
+  draft 1  raises the `menu` identify bar to 0.9.
+  draft 2  raises it to 0.95, gives `start` 3 s to reach `list` and adds an event `later` to
+           `menu`; made from v1 like draft 1, so once draft 1 is live it reads against that.
 """
 import argparse
 import json
@@ -64,8 +70,12 @@ def _rmtree(path: Path) -> None:
     shutil.rmtree(path, onexc=unlock)
 
 
-def _doc() -> dict:
+VERSIONS = "toy-versions"
+
+
+def _doc(scenario: str = "toy") -> dict:
     doc = toy_doc()
+    doc["id"] = scenario
     doc["limits"] = {"unknown_grace_ms": 200}  # short enough for blank frames to pause the run
     return doc
 
@@ -84,6 +94,7 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
         _rmtree(workspace)
     scratch = Path(tempfile.mkdtemp(prefix="plm-e2e-"))   # frames only; outside the repo
     write_toy_scenario(workspace / "scenarios" / "toy", _doc())
+    write_toy_scenario(workspace / "scenarios" / VERSIONS, _doc(VERSIONS))
     root = workspace
     auth = Authoring(root, FakeClock())
     bus = Bus()
@@ -92,9 +103,9 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
     headers = {"Authorization": f"Bearer {BUILD_TOKEN}"}
     client = TestClient(create_app(auth, BUILD_TOKEN, BUILD_PORT, host, bus), base_url=base)
     try:
-        def replay(frames_dir) -> str:
+        def replay(frames_dir, scenario="toy") -> str:
             r = client.post("/api/runs/replay", headers=headers,
-                            json={"scenario": "toy", "frames_dir": str(frames_dir)})
+                            json={"scenario": scenario, "frames_dir": str(frames_dir)})
             assert r.status_code == 200, r.text
             return r.json()["run"]
 
@@ -116,6 +127,23 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
             "patch": {"toy.yaml": {"text": yaml.safe_dump(raised, sort_keys=False)}},
             "reason": "raise the menu identify bar to 0.9"})
         assert r.status_code == 200, r.text
+
+        three = replay(frames(scratch, 4, "run3", ("menu", "list", "result", "menu")), VERSIONS)
+        _wait(sub, ended(three))
+        drafts = []
+        raised = _doc(VERSIONS)
+        raised["states"]["menu"]["identify"][0]["params"]["threshold"] = 0.9
+        drafts.append((raised, "raise the menu identify bar to 0.9"))
+        more = _doc(VERSIONS)
+        menu = more["states"]["menu"]
+        menu["identify"][0]["params"]["threshold"] = 0.95
+        menu["events"][0]["expect"]["timeout_ms"] = 3000
+        menu["events"].append(dict(json.loads(json.dumps(menu["events"][0])), id="later"))
+        drafts.append((more, "raise the bar to 0.95, wait longer and add a later event"))
+        for doc, reason in drafts:
+            r = client.post(f"/api/scenarios/{VERSIONS}/drafts", headers=headers, json={
+                "patch": {"toy.yaml": {"text": yaml.safe_dump(doc, sort_keys=False)}}, "reason": reason})
+            assert r.status_code == 200, r.text
 
         if dump is not None:
             r = client.get("/api/ui/run", headers=headers, params={"scenario": "toy", "run": one})

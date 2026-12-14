@@ -52,6 +52,12 @@ function stubApi() {
     calls.push(`restore ${id} ${n}`)
     return { ok: true }
   })
+  vi.spyOn(api, 'uiRun').mockImplementation(async (id, r) => {
+    calls.push(`uiRun ${id} ${r}`)
+    const d = structuredClone(toy) as unknown as UiRun
+    d.versions = { ...d.versions, live: state.live, going_live: state.going_live, pinned: state.pinned }
+    return d
+  })
   return { calls, state }
 }
 
@@ -95,7 +101,8 @@ describe('versions store', () => {
     toasts.current!.undo!()
     await flush()
     expect(calls.slice(0, 2)).toEqual(['goLive toy v1', 'restore toy 1'])
-    expect(toasts.current?.text).toBe('Withdrawn · v1 is live again')
+    // the chip shows the version live now: the toast names it, and what it repeats
+    expect(toasts.current?.text).toBe('Withdrawn · v3 (same as v1) is live')
   })
 
   it('going live while pinned moves the pin', async () => {
@@ -111,7 +118,7 @@ describe('versions store', () => {
     state.movesPin = false
     calls.length = 0
     await versions.goLive(1)
-    expect(calls.filter((c) => !c.startsWith('drafts') && !c.startsWith('versions'))).toEqual(['goLive toy draft/1', 'pin toy 3'])
+    expect(calls.filter((c) => !/^(drafts|versions|uiRun) /.test(c))).toEqual(['goLive toy draft/1', 'pin toy 3'])
     expect(versions.pinned).toBe(3)
     await versions.unpin()
     expect(versions.pinned).toBeNull()
@@ -141,7 +148,7 @@ describe('versions store', () => {
   })
 
   it('a go-live in flight when the socket drops is not sent again; the snapshot re-syncs', async () => {
-    const { versions, calls, conn } = await setup()
+    const { versions, calls, conn, state } = await setup()
     let answer: (s: LiveState) => void = () => {}
     vi.mocked(api.goLive).mockImplementationOnce(async (id, body) => {
       calls.push(`goLive ${id} ${body.ref}`)
@@ -153,6 +160,7 @@ describe('versions store', () => {
     // a second press while it is in flight sends nothing
     await versions.goLive(1)
     conn.state = 'offline'
+    state.live = 2
     answer({ live: 2, going_live: null, pinned: null })
     await p
     conn.receive({ type: 'snapshot', status: [], pending: 0, live: { toy: { live: 2, going_live: null, pinned: null } } })
@@ -174,5 +182,69 @@ describe('versions store', () => {
     conn.receive({ type: 'pending', count: 0 })
     await flush()
     expect(calls).toContain('drafts toy')
+  })
+
+  it('an undo pressed offline sends nothing and says plainly that it did not happen', async () => {
+    const { versions, calls, toasts, conn } = await setup()
+    await versions.goLive(1)
+    const undo = toasts.current!.undo!
+    conn.state = 'offline'
+    calls.length = 0
+    undo()
+    await flush()
+    expect(calls).toEqual([])
+    expect(toasts.current?.text).toBe('Not withdrawn: offline. v2 is still live')
+    expect(toasts.current?.undo).toBeFalsy()
+  })
+
+  it('an undo pressed while another action is in flight sends nothing and says so', async () => {
+    const { versions, calls, toasts } = await setup()
+    await versions.reject(1)
+    const undo = toasts.current!.undo!
+    let answer: (s: LiveState) => void = () => {}
+    vi.mocked(api.goLive).mockImplementationOnce(async () => new Promise<LiveState>((r) => (answer = r)))
+    const p = versions.goLive(1)
+    calls.length = 0
+    undo()
+    await flush()
+    expect(calls).toEqual([])
+    expect(toasts.current?.text).toBe('Not restored: another action is still running')
+    answer({ live: 2, going_live: null, pinned: null })
+    await p
+  })
+
+  it('a failure while the socket is down says the result is unknown, not that it failed', async () => {
+    const { versions, toasts, conn } = await setup()
+    vi.mocked(api.goLive).mockImplementationOnce(async () => {
+      conn.state = 'offline'
+      throw new Error('network')
+    })
+    await versions.goLive(1)
+    expect(toasts.current?.text).toBe('Offline: whether it went live is not known yet; the panel re-reads it on reconnect')
+  })
+
+  it('a rollback names the new version and the one it repeats', async () => {
+    const { versions, toasts } = await setup()
+    await versions.goLive(1)
+    await versions.rollBack(1)
+    expect(toasts.current?.text).toBe('v3 (same as v1) is going live')
+  })
+
+  it('every change of the live version re-reads the scenario, so level 2 and a next review see it', async () => {
+    const { versions, calls, run, conn } = await setup()
+    calls.length = 0
+    await versions.goLive(1)
+    await flush()
+    expect(calls).toContain('uiRun toy toy-0001')
+    expect(run.doc!.versions.live).toBe(2)
+    calls.length = 0
+    await versions.rollBack(1)
+    await flush()
+    expect(calls).toContain('uiRun toy toy-0001')
+    // someone else's go-live, from the socket
+    calls.length = 0
+    conn.receive({ type: 'live', scenario: 'toy', live: 7, going_live: null, pinned: null })
+    await flush()
+    expect(calls).toContain('uiRun toy toy-0001')
   })
 })

@@ -289,22 +289,26 @@ test.describe('Canvas', () => {
 
   test("⤵, Enter or the inspector's 進入 enters a state; a click acts at once; a drag is never a click; breadcrumb and Backspace go back; the view of each level is kept", async ({ page }) => {
     await open(page, 1400)
-    // ⤵: a click acts at once (no double-click wait): the change starts within a frame or two
+    // ⤵: a click acts at once (no double-click wait): the change starts within a few frames of the
+    // release. Counted in animation frames, not milliseconds, so a loaded machine (slow frames) does
+    // not fail it: a double-click wait (>= 250 ms) is 15 frames at 60 Hz, and still 5 at 20 Hz.
     const [x, y] = (await cv(page).enterPoint('menu'))!
     await page.evaluate(() => {
-      const w = window as unknown as W & { __upAt: number; __actedAt: number }
+      const w = window as unknown as W & { __upAt: number; __frames: number; __acted: boolean }
       w.__upAt = 0
-      w.__actedAt = 0
+      w.__frames = 0
+      w.__acted = false
       window.addEventListener('pointerup', () => (w.__upAt = performance.now()), { once: true, capture: true })
       const tick = () => {
-        if (w.__upAt && (w.__plm.canvas.busy() || w.__plm.canvas.level() !== 'states')) w.__actedAt = performance.now()
+        if (w.__upAt) w.__frames++
+        if (w.__upAt && (w.__plm.canvas.busy() || w.__plm.canvas.level() !== 'states')) w.__acted = true
         else requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     })
     await page.mouse.click(x, y)
-    await page.waitForFunction(() => (window as unknown as { __actedAt: number }).__actedAt > 0)
-    expect(await page.evaluate(() => (window as unknown as { __actedAt: number; __upAt: number }).__actedAt - (window as unknown as { __upAt: number }).__upAt)).toBeLessThan(120)
+    await page.waitForFunction(() => (window as unknown as { __acted: boolean }).__acted)
+    expect(await page.evaluate(() => (window as unknown as { __frames: number }).__frames)).toBeLessThanOrEqual(4)
     await expect.poll(() => cv(page).level()).toBe('state:menu')
     await settle(page)
     // the breadcrumb goes back

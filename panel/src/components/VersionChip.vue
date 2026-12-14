@@ -25,9 +25,9 @@ const open = ref(false)
 const v = computed(() => versions.live ?? '—')
 const n = computed(() => versions.pending)
 const tip = computed(() =>
-  conn.offline ? t('ver.chipTipOff', { v: v.value }) : n.value ? t('ver.chipTipDrafts', { v: v.value, n: n.value }) : t('ver.chipTip', { v: v.value }),
+  conn.offline ? t('ver.chipTipOff', { v: v.value }) : n.value ? t('ver.chipTipDrafts', { v: v.value, n: n.value }, n.value) : t('ver.chipTip', { v: v.value }),
 )
-const label = computed(() => (n.value ? t('ver.chipAriaDrafts', { v: v.value, n: n.value }) : t('ver.chipAria', { v: v.value })))
+const label = computed(() => (n.value ? t('ver.chipAriaDrafts', { v: v.value, n: n.value }, n.value) : t('ver.chipAria', { v: v.value })))
 
 function toggle(e: Event): void {
   pop.value?.toggle(e, chip.value ?? undefined)

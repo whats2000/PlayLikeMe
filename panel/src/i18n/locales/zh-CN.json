@@ -371,11 +371,24 @@
     "offlineReject": "断线中：重新连线前不能退回",
     "goingLive": "v{v} 上线中",
     "withdraw": "撤回",
-    "withdrawn": "已撤回 · v{v} 上线中",
+    "withdrawn": "已撤回 · v{v}（同 v{was}）上线中",
     "rejected": "已退回草稿",
     "restoreAct": "复原",
     "restored": "已复原草稿",
-    "failed": "没做成：{e}"
+    "failed": "没做成：{e}",
+    "rolledBack": "v{v}（同 v{was}）上线中",
+    "notWithdrawn": {
+      "offline": "没有撤回：断线中，v{v} 仍在上线",
+      "busy": "没有撤回：另一个动作还在进行"
+    },
+    "notRestored": {
+      "offline": "没有复原：断线中，草稿仍是退回",
+      "busy": "没有复原：另一个动作还在进行"
+    },
+    "unknown": "断线了：还不知道有没有做成，重新连线后会再读一次",
+    "unknownLive": "断线了：还不知道有没有上线，重新连线后会再读一次",
+    "unknownWithdraw": "断线了：还不知道有没有撤回，重新连线后会再读一次",
+    "busy": "等上一个动作做完"
   },
   "rv": {
     "title": "审阅 草稿 {n}",
@@ -389,7 +402,7 @@
     "seenTip": "已看 {s}/{n} 处\n不用看完也可以上线",
     "allSeenTip": "每一处都看过了，可以上线",
     "goLiveTip": "成为 v{v} 并上线\n{left}\n下一步就生效；提示里可撤回",
-    "left": "还有 {k} 处没看；不用看完也可以上线",
+    "left": "还有 {n} 处没看；不用看完也可以上线",
     "allSeen": "每一处都看过了",
     "close": "离开审阅 · Esc",
     "wrapNext": "已到最后一处，回到第一处",
@@ -418,6 +431,8 @@
     "none": "（无）",
     "start": "画布上紫色虚线标的就是改动；按 ▾ 或 F7 从第一处开始看",
     "stale": "这份草稿从旧版本做的：上线也会撤掉之后版本的改动",
-    "raw": "原始设定的差异"
+    "raw": "原始设定的差异",
+    "markTip": "草稿 {d} 在此改了 {k} 处：\n{lines}\n点一下跳过去",
+    "ghost": "新"
   }
 }

@@ -169,7 +169,9 @@ test('the inspector header Enter opens the selected state', async ({ page }) => 
 
 test('pressing Delete with a node selected leaves the drafts unchanged', async ({ page }) => {
   await open(page)
-  const drafts = async () => (await page.request.get(`${BASE}/api/scenarios/toy/drafts`)).json()
+  // which drafts exist (a new one would be an edit); their states are other tests' business
+  const drafts = async () =>
+    ((await (await page.request.get(`${BASE}/api/scenarios/toy/drafts`)).json()) as { n: number; reason: string }[]).map((d) => [d.n, d.reason])
   const before = await drafts()
   const r = (await cv(page).nodeRect('s:menu'))!
   await page.mouse.click(r.x + 40, r.y + 12)

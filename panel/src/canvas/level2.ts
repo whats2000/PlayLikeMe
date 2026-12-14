@@ -305,12 +305,11 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
   relayout(g)
 }
 
-/** What level 2 is built from: the events it draws and the shape of each (conditions, actions,
- * expect, the results each condition reads) and the values the state reads every step. When it
- * changes the level is built again. */
+/** What level 2 is built from: the events it draws and everything each shows (conditions,
+ * actions, expect, their params and templates) and the values the state reads every step. When it
+ * changes (a reload, or a version went live) the level is built again. */
 export function level2Key(state: UiState, globals: UiEvent[]): string {
-  const ev = (e: UiEvent) => [e.id, e.conditions.length, e.actions.length, !!e.expect, e.conditions.map(isDetector).join(''), e.conditions.map((c) => resultsRead(c.params))]
-  return JSON.stringify([state.id, state.perceive.map((p) => p.as), globals.map(ev), state.events.map(ev)])
+  return JSON.stringify([state.id, state.identify, state.perceive, globals, state.events])
 }
 
 type FrameStep = { seq: number; state: string | null; frame: string | null }
@@ -555,4 +554,13 @@ export function lastEvaluated(
     }
   }
   return null
+}
+
+/** a new event's ghost on level 2 (graph units) */
+export const GHOST = { w: 300, h: 72, gap: 22, below: 44 }
+/** Where `n` ghosts of new events go: under what level 2 draws (`content`), from its left edge,
+ * one under another. */
+export function ghostBoxes(content: readonly number[], n: number): [number, number, number, number][] {
+  const top = content[1] + content[3] + GHOST.below
+  return Array.from({ length: n }, (_, i) => [content[0], top + i * (GHOST.h + GHOST.gap), GHOST.w, GHOST.h])
 }

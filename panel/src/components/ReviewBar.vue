@@ -3,7 +3,8 @@
 // title bar). Left, the draft; then ▴ n/N ▾ (F7 / Shift+F7 from anywhere; ← → stay the timeline's),
 // a cell per change that lights once seen, 上線 (a text button until every change was seen, then the
 // accent: always clickable, reviewing never holds going live back), 退回草稿 and ×. Offline the
-// review still reads, but going live and sending back wait for the reconnect.
+// review still reads, but going live and sending back wait for the reconnect; while an action is in
+// flight they wait for its answer.
 import Button from 'primevue/button'
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -19,15 +20,17 @@ const conn = useConnection()
 
 const total = computed(() => review.changes.length)
 const offline = computed(() => conn.offline)
-const pos = computed(() => (review.at < 0 ? t('rv.count', { n: total.value }) : `${review.at + 1}/${total.value}`))
-const posTip = computed(() => (review.at < 0 ? t('rv.startTip', { n: total.value }) : t('rv.posTip', { i: review.at + 1, n: total.value })))
+const pos = computed(() => (review.at < 0 ? t('rv.count', { n: total.value }, total.value) : `${review.at + 1}/${total.value}`))
+const posTip = computed(() => (review.at < 0 ? t('rv.startTip', { n: total.value }, total.value) : t('rv.posTip', { i: review.at + 1, n: total.value })))
 const seenTip = computed(() => (review.allSeen ? t('rv.allSeenTip') : t('rv.seenTip', { s: review.seen.size, n: total.value })))
 const liveTip = computed(() =>
   t('rv.goLiveTip', {
     v: versions.nextVersion,
-    left: review.allSeen ? t('rv.allSeen') : t('rv.left', { k: total.value - review.seen.size }),
+    left: review.allSeen ? t('rv.allSeen') : t('rv.left', { n: total.value - review.seen.size }, total.value - review.seen.size),
   }),
 )
+/** going live and sending back wait: offline, or another action is in flight (the reason is the tip) */
+const held = computed(() => (offline.value ? 'offline' : versions.busy ? 'busy' : null))
 const by = computed(() => (review.draft?.author.kind === 'author' ? t('ver.byAuthor') : t('ver.byAgent')))
 
 function chipFocus(): void {
@@ -43,13 +46,13 @@ watch(
 /** going live or sending back ends the review first (back where the author was) */
 async function goLive(): Promise<void> {
   const n = review.number
-  if (n === null || offline.value) return
+  if (n === null || held.value) return
   review.leave()
   await versions.goLive(n)
 }
 async function reject(): Promise<void> {
   const n = review.number
-  if (n === null || offline.value) return
+  if (n === null || held.value) return
   review.leave()
   await versions.reject(n)
 }
@@ -104,30 +107,30 @@ watch(
         <i v-for="(_c, i) in review.changes" :key="i" class="rvb-cell" :class="{ on: review.seen.has(i), cur: i === review.at }" />
         <span class="rvb-seen">{{ t('rv.seen', { s: review.seen.size, n: total }) }}</span>
       </span>
-      <span v-tooltip.bottom="offline ? t('ver.offlineLive') : undefined" :tabindex="offline ? 0 : undefined" class="rvb-ibw">
+      <span v-tooltip.bottom="held ? t(held === 'offline' ? 'ver.offlineLive' : 'ver.busy') : undefined" :tabindex="held ? 0 : undefined" class="rvb-ibw">
         <Button
-          v-tooltip.bottom="offline ? undefined : liveTip"
+          v-tooltip.bottom="held ? undefined : liveTip"
           class="rvb-live"
           :class="review.allSeen ? 'rvb-accent' : 'rvb-text'"
           size="small"
           data-a="go-live"
-          :disabled="offline"
+          :disabled="!!held"
           @click="goLive"
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
           <span>{{ t('ver.goLive') }}</span>
         </Button>
       </span>
-      <span v-tooltip.bottom="offline ? t('ver.offlineReject') : undefined" :tabindex="offline ? 0 : undefined" class="rvb-ibw">
+      <span v-tooltip.bottom="held ? t(held === 'offline' ? 'ver.offlineReject' : 'ver.busy') : undefined" :tabindex="held ? 0 : undefined" class="rvb-ibw">
         <Button
-          v-tooltip.bottom="offline ? undefined : t('ver.rejectTip')"
+          v-tooltip.bottom="held ? undefined : t('ver.rejectTip')"
           class="rvb-ib"
           variant="text"
           severity="secondary"
           size="small"
           data-a="reject"
           :aria-label="t('ver.reject')"
-          :disabled="offline"
+          :disabled="!!held"
           @click="reject"
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>

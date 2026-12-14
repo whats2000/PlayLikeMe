@@ -156,6 +156,26 @@ describe('review store', () => {
     expect(canvas.level).toEqual({ kind: 'state', id: 'result' })
   })
 
+  it('entering the draft already under review keeps where the review is', async () => {
+    const { review, asked } = setup()
+    await review.enter(1)
+    review.next()
+    review.next()
+    await review.enter(1)
+    expect(asked).toEqual(['toy 1 en'])
+    expect(review.at).toBe(1)
+    expect([...review.seen]).toEqual([0, 1])
+  })
+
+  it('a mark tip names the draft, how many changes are here, each before → after, and where a click goes', async () => {
+    const bar = { ...identify, fields: [{ name: 'threshold', label: 'Bar', before: 0.8, after: 0.9 }] }
+    const { review } = setup([bar, action, setting])
+    await review.enter(1)
+    const r = { kind: 'state', id: 'menu' } as const
+    expect(review.tipFor(r)).toBe('Draft 1 changes 1 thing here:\n· Bar: 0.8 → 0.9\nClick to go there')
+    expect(review.tipFor({ kind: 'state', id: 'nowhere' })).toBe('')
+  })
+
   it('marks: what carries a change, and the change shown now', async () => {
     const { review } = setup()
     expect(review.markFor({ kind: 'state', id: 'menu' })).toBeNull()

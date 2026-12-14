@@ -126,4 +126,19 @@ describe('ReviewBar', () => {
     expect(review.active).toBe(false)
     expect(document.activeElement).toBe(chip)
   })
+
+  it('one change reads in the singular', async () => {
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, changes: [ch(1, 'menu')] })
+    const { w } = await make()
+    expect(w.find('[data-a="pos"]').text()).toBe('1 change')
+  })
+
+  it('while an action is in flight, going live and sending back wait for it', async () => {
+    const { w, versions } = await make()
+    versions.busy = true
+    await flushPromises()
+    expect(goLive(w).attributes('disabled')).toBeDefined()
+    expect(w.find('[data-a="reject"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-a="next"]').attributes('disabled')).toBeUndefined()
+  })
 })

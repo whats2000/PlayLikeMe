@@ -1,16 +1,33 @@
 import type { Page } from '@playwright/test'
-import { BASE, expect, openPanel, test } from './helpers'
+import { BASE, expect, openPanel, test, token } from './helpers'
 
-// The fixture's pending draft raises the `menu` identify bar to 0.9 (e2e/fixture.py). The last test
-// takes it live and withdraws it again; the fixture is built afresh for every run.
-test.describe.configure({ mode: 'serial' })
+// Scenario `toy-versions` is this spec's own (e2e/fixture.py): draft 1 raises the `menu` identify
+// bar to 0.9; draft 2 raises it to 0.95, gives `start` 3 s and adds an event `later`. The tests
+// take drafts live and back, so `toy` is never touched; each puts back what it changed (the
+// version numbers only grow), so the spec can run again on the same daemon.
+// Every daemon call here grows slower with the number of versions (about 0.15 s per version on a
+// read, measured), and each run of the spec adds four: the time allowed is generous.
+test.describe.configure({ mode: 'serial', timeout: 90_000 })
 
+const SCN = 'toy-versions'
+const API = `${BASE}/api/scenarios/${SCN}`
+const ONE = 'raise the menu identify bar to 0.9'
+const TWO = 'raise the bar to 0.95, wait longer and add a later event'
+
+interface Mark {
+  ref: string
+  mark: string
+  now: boolean
+  ghost: boolean
+  ba: string[]
+}
 interface Hook {
   level(): string
   enterPoint(sid: string): [number, number] | null
   busy(): boolean
   selected(): string[]
-  marks(): { ref: string; mark: string; now: boolean }[]
+  marks(): Mark[]
+  doc(): { versions: { live: number } } | null
 }
 type W = { __plm: { canvas: Hook } }
 const cv = (p: Page) => ({
@@ -18,11 +35,12 @@ const cv = (p: Page) => ({
   enterPoint: (sid: string) => p.evaluate((s) => (window as unknown as W).__plm.canvas.enterPoint(s), sid),
   selected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.selected()),
   marks: () => p.evaluate(() => (window as unknown as W).__plm.canvas.marks()),
+  live: () => p.evaluate(() => (window as unknown as W).__plm.canvas.doc()?.versions.live ?? null),
 })
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
 
 async function open(page: Page, width = 1200) {
-  await openPanel(page, { width, theme: 'light', e2e: true })
+  await openPanel(page, { width, theme: 'light', e2e: true, scenario: SCN })
   await expect(page.locator('.work.ready')).toBeVisible()
   await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.enterPoint('menu'))
   await settle(page)
@@ -30,26 +48,37 @@ async function open(page: Page, width = 1200) {
 const chip = (p: Page) => p.locator('[data-version-chip]')
 const bar = (p: Page) => p.locator('.rvb')
 const pos = (p: Page) => p.locator('.rvb [data-a="pos"]')
+const draftRow = (p: Page, title: string) => p.locator('.vp-draft').filter({ has: p.locator('.vp-title', { hasText: title }) })
 
-async function startReview(page: Page) {
-  await chip(page).click()
-  const draft = page.locator('.vp-draft').first()
+const auth = () => ({ headers: { Authorization: `Bearer ${token()}` } })
+const yaml = async (p: Page) => (await (await p.request.get(API, auth())).json()).yaml as string
+const liveNow = async (p: Page) => (await (await p.request.get(`${BASE}/api/status`, auth())).json()).find((s: { id: string }) => s.id === SCN).live.live as number
+const drafts = async (p: Page) => (await (await p.request.get(`${API}/drafts`, auth())).json()) as { n: number; state: string }[]
+const stateOf = async (p: Page, n: number) => (await drafts(p)).find((d) => d.n === n)?.state
+
+/** Whatever a test left behind (it failed half way): the script live at its start, draft 1 waiting. */
+async function putBack(p: Page, live: number, before: string) {
+  if ((await yaml(p)) !== before) await p.request.post(`${API}/go-live`, { ...auth(), data: { ref: `v${live}` } })
+  if ((await stateOf(p, 1)) !== 'pending') await p.request.post(`${API}/drafts/1/restore`, { ...auth(), data: {} })
+}
+
+async function startReview(page: Page, title: string) {
+  if (!(await page.locator('.vp').isVisible())) await chip(page).click()
+  const draft = draftRow(page, title)
   await expect(draft).toBeVisible()
   await draft.locator('[data-a="review"]').click()
   await expect(page.locator('.vp')).toBeHidden()
   await expect(bar(page)).toBeVisible()
 }
 
-test('the chip shows the pending draft; review marks it, F7 selects it, Esc puts everything back', async ({ page }) => {
+test('the chip shows the drafts; review marks the change, F7 selects it, Esc puts everything back', async ({ page }) => {
+  const live = await liveNow(page)
   await open(page)
-  await expect(chip(page).locator('.vc-v')).toHaveText('v1')
-  await expect(chip(page).locator('.vc-n')).toHaveText('1')
-  // the list: the draft first, what it changes, then the versions
+  await expect(chip(page).locator('.vc-v')).toHaveText(`v${live}`)
+  await expect(chip(page).locator('.vc-n')).toHaveText('2')
+  // the list: the drafts, what each changes, then the versions
   await chip(page).click()
-  const draft = page.locator('.vp-draft').first()
-  await expect(draft.locator('.vp-title')).toHaveText('raise the menu identify bar to 0.9')
-  await expect(draft.locator('.vp-places')).toHaveText('1 changes: menu')
-  await expect(page.locator('.vp-ver')).toHaveCount(1)
+  await expect(draftRow(page, ONE).locator('.vp-places')).toHaveText('1 change: menu')
   await page.keyboard.press('Escape')
   await expect(page.locator('.vp')).toBeHidden()
   await expect(chip(page)).toBeFocused()
@@ -59,19 +88,26 @@ test('the chip shows the pending draft; review marks it, F7 selects it, Esc puts
   await expect(page.locator('.work.closed')).toHaveCount(1)
   expect(await cv(page).selected()).toEqual([])
 
-  await startReview(page)
+  await startReview(page, ONE)
   // entering marks the change and opens the inspector on the review
-  await expect(pos(page)).toHaveText('1 changes')
+  await expect(pos(page)).toHaveText('1 change')
   await expect(page.locator('.work.closed')).toHaveCount(0)
-  await expect.poll(() => cv(page).marks()).toEqual([{ ref: 'state:menu', mark: 'changed', now: false }])
-
-  await page.keyboard.press('F7')
+  await expect.poll(() => cv(page).marks()).toEqual([{ ref: 'state:menu', mark: 'changed', now: false, ghost: false, ba: [] }])
+  // the mark's label is a button: hovering it says what changes there, Enter goes to it
+  const label = page.locator('.gc-rvm[data-ref="state:menu"]')
+  await expect(label).toHaveText('Changed 1')
+  await label.hover()
+  await expect(page.locator('.plm-tip').filter({ hasText: 'Match bar: (none) → 0.9' })).toBeVisible()
+  await label.focus()
+  await page.keyboard.press('Enter')
   await expect(pos(page)).toHaveText('1/1')
   await expect.poll(() => cv(page).selected()).toEqual(['state:menu'])
   await expect(page.locator('.ic-card .ic-ba ins')).toHaveText('0.9')
   await expect(page.locator('.rvb-cell.on')).toHaveCount(1)
   await expect(page.locator('.rvb [data-a="go-live"]')).toHaveClass(/rvb-accent/)
-  await expect.poll(() => cv(page).marks()).toEqual([{ ref: 'state:menu', mark: 'changed', now: true }])
+  await expect.poll(() => cv(page).marks()).toEqual([{ ref: 'state:menu', mark: 'changed', now: true, ghost: false, ba: [] }])
+  // the header is the change's: no Enter there while reviewing
+  await expect(page.locator('button.ih-enter')).toHaveCount(0)
 
   await page.keyboard.press('Escape')
   await expect(page.locator('.rvb-w.on')).toHaveCount(0)
@@ -80,6 +116,7 @@ test('the chip shows the pending draft; review marks it, F7 selects it, Esc puts
   await expect.poll(() => cv(page).selected()).toEqual([])
   await expect(page.locator('.work.closed')).toHaveCount(1)
   await expect.poll(() => cv(page).marks()).toEqual([])
+  await expect(page.locator('.gc-rvm')).toHaveCount(0)
 })
 
 test('from inside a state, the change takes the canvas out to it and Esc brings the canvas back in', async ({ page }) => {
@@ -88,7 +125,7 @@ test('from inside a state, the change takes the canvas out to it and Esc brings 
   await page.mouse.click(x, y)
   await expect.poll(() => cv(page).level()).toBe('state:list')
   await settle(page)
-  await startReview(page)
+  await startReview(page, ONE)
   await page.keyboard.press('F7')
   await expect.poll(() => cv(page).level()).toBe('states')
   await settle(page)
@@ -100,25 +137,86 @@ test('from inside a state, the change takes the canvas out to it and Esc brings 
 })
 
 test('going live shows the toast; its withdraw puts the live script and the draft back', async ({ page }) => {
+  const live = await liveNow(page)
   await open(page)
-  const live = async () => (await (await page.request.get(`${BASE}/api/scenarios/toy`)).json()).yaml as string
-  const drafts = async () => ((await (await page.request.get(`${BASE}/api/scenarios/toy/drafts`)).json()) as { n: number; state: string }[])
-  const before = await live()
+  const before = await yaml(page)
   expect(before).not.toContain('0.9')
+  try {
+    await goLiveAndWithdraw(page, live, before)
+  } finally {
+    await putBack(page, live, before)
+  }
+})
 
-  await startReview(page)
+async function goLiveAndWithdraw(page: Page, live: number, before: string) {
+  await startReview(page, ONE)
   await page.keyboard.press('F7')
   await page.locator('.rvb [data-a="go-live"]').click()
   // the review ends; the toast says what happened and can withdraw it
   await expect(page.locator('.rvb-w.on')).toHaveCount(0)
   const toast = page.locator('.gc-toast')
-  await expect(toast.locator('.gt-text')).toHaveText('v2 is going live')
-  await expect.poll(live).toContain('0.9')
-  await expect(chip(page).locator('.vc-n')).toHaveCount(0)
-
+  await expect(toast.locator('.gt-text')).toHaveText(`v${live + 1} is going live`)
+  // (the toast lasts a few seconds: withdraw first, look at the daemon after)
   await toast.getByRole('button', { name: 'Withdraw' }).click()
-  await expect(toast.locator('.gt-text')).toHaveText('Withdrawn · v1 is live again')
-  await expect.poll(live).toBe(before)
-  await expect.poll(async () => (await drafts()).find((d) => d.n === 1)?.state).toBe('pending')
-  await expect(chip(page).locator('.vc-n')).toHaveText('1')
+  // the chip shows the version live now; the toast names it, and what it repeats
+  // (the daemon checks the waiting drafts against each new live version: an answer can take a while)
+  await expect(toast.locator('.gt-text')).toHaveText(`Withdrawn · v${live + 2} (same as v${live}) is live`, { timeout: 20_000 })
+  await expect(chip(page).locator('.vc-v')).toHaveText(`v${live + 2}`)
+  await expect.poll(() => yaml(page)).toBe(before)
+  await expect.poll(() => stateOf(page, 1)).toBe('pending')
+  await expect(chip(page).locator('.vc-n')).toHaveText('2')
+  // the panel read the scenario again: what it draws is the version live now
+  await expect.poll(() => cv(page).live(), { timeout: 20_000 }).toBe(live + 2)
+}
+
+test('after a go-live the next review reads against it, and level 2 draws its changes in place', async ({ page }) => {
+  const live = await liveNow(page)
+  await open(page)
+  const before = await yaml(page)
+  // draft 1 goes live from the list
+  await chip(page).click()
+  await draftRow(page, ONE).locator('[data-a="go-live"]').click()
+  await expect(page.locator('.gc-toast .gt-text')).toHaveText(`v${live + 1} is going live`)
+  await expect.poll(() => cv(page).live(), { timeout: 20_000 }).toBe(live + 1)
+
+  try {
+    // draft 2 now reads against v(live+1): its bar was 0.9 there, not unset
+    await startReview(page, TWO)
+    await expect(pos(page)).toHaveText('3 changes')
+    await page.keyboard.press('F7')
+    await expect(page.locator('.ic-card .ic-ba del')).toHaveText('0.9')
+    await expect(page.locator('.ic-card .ic-ba ins')).toHaveText('0.95')
+
+    // the event change: level 2 of menu, before → after drawn under its group
+    await page.keyboard.press('F7')
+    await expect.poll(() => cv(page).level()).toBe('state:menu')
+    await settle(page)
+    await expect
+      .poll(async () => (await cv(page).marks()).find((m) => m.ref === 'event:menu:start'))
+      .toEqual({ ref: 'event:menu:start', mark: 'changed', now: true, ghost: false, ba: ['Wait for it (ms) 2000 → 3000'] })
+
+    // the new event is not on level 2 yet: a dashed 新 ghost stands for it, with its own label
+    const ghost = { ref: 'event:menu:later', mark: 'new', ghost: true, ba: [] }
+    await expect.poll(async () => (await cv(page).marks()).find((m) => m.ghost)).toEqual({ ...ghost, now: false })
+    await page.keyboard.press('F7')
+    await expect(pos(page)).toHaveText('3/3')
+    await expect.poll(async () => (await cv(page).marks()).find((m) => m.ghost)).toEqual({ ...ghost, now: true })
+    const label = page.locator('.gc-rvm[data-ref="event:menu:later"]')
+    await expect(label).toHaveText('New 1')
+    await expect(label).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.rvb-w.on')).toHaveCount(0)
+
+    // a rollback: the version live before goes live again; the toast names the new version and
+    // the one it repeats
+    if (!(await page.locator('.vp').isVisible())) await chip(page).click()
+    const row = page.locator('.vp-ver').filter({ has: page.locator('b', { hasText: new RegExp(`^v${live}$`) }) })
+    await row.locator('[data-a="roll-back"]').click()
+    await expect(page.locator('.gc-toast .gt-text')).toHaveText(`v${live + 2} (same as v${live}) is going live`)
+    await expect.poll(() => yaml(page)).toBe(before)
+  } finally {
+    // and draft 1 waits again (and whatever a failure left behind is put back)
+    await putBack(page, live, before)
+    await expect.poll(() => stateOf(page, 1)).toBe('pending')
+  }
 })

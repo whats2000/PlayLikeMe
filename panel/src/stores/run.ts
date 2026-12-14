@@ -41,6 +41,24 @@ export const useRun = defineStore('run', () => {
     }
   }
 
+  let rereadSeq = 0
+  /** Read the scenario and its versions again (a version went live): the run, the step and
+   * following stay as they are. An answer older than the last asked, or for another run, is dropped. */
+  async function reread(): Promise<void> {
+    const d = doc.value
+    if (!d) return
+    const seq = ++rereadSeq
+    const at = loadSeq
+    try {
+      const n = await api.uiRun(d.scenario.id, d.run?.id)
+      const now = doc.value
+      if (seq !== rereadSeq || at !== loadSeq || !now || now.scenario.id !== d.scenario.id) return
+      doc.value = { ...now, scenario: n.scenario, versions: n.versions }
+    } catch {
+      /* offline or a refusal: what is shown stays; the next change reads again */
+    }
+  }
+
   /** The run named by `?scenario=&run=`, else the first scenario's latest run. */
   async function start(search: string = typeof location === 'undefined' ? '' : location.search): Promise<void> {
     const q = new URLSearchParams(search)
@@ -136,5 +154,5 @@ export const useRun = defineStore('run', () => {
     doc.value = { ...d, run: { ...d.run, status, reason } }
   }
 
-  return { doc, index, follow, error, steps, last, past, load, start, select, step, home, end, goLive, rulesAt, stepItem, runItem }
+  return { doc, index, follow, error, steps, last, past, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem }
 })

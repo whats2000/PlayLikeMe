@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { DraftChange, UiScenario } from '../api/contract'
-import { changesOn, markOf, offCanvas, targetOf } from './review'
+import { beforeAfter, changesOn, ghostsIn, markOf, offCanvas, stepFrom, targetOf, tipLines } from './review'
 
 const scn = toy.scenario as unknown as UiScenario
 
@@ -34,8 +34,8 @@ describe('where a change is shown', () => {
   it('an event of a state is its group, inside the state', () => {
     expect(targetOf(evt, scn)).toEqual({ level: { kind: 'state', id: 'menu' }, ref: { kind: 'event', state: 'menu', id: 'start' } })
   })
-  it('a new event is not on the canvas yet: the state that gets it', () => {
-    expect(targetOf(newEvt, scn)).toEqual({ level: { kind: 'states' }, ref: { kind: 'state', id: 'menu' } })
+  it('a new event is drawn in place on level 2 of the state that gets it (a ghost group)', () => {
+    expect(targetOf(newEvt, scn)).toEqual({ level: { kind: 'state', id: 'menu' }, ref: { kind: 'event', state: 'menu', id: 'later' } })
   })
   it('an any-time event is its lane on level 1', () => {
     expect(targetOf(glob, scn)).toEqual({ level: { kind: 'states' }, ref: { kind: 'event', state: '', id: 'close_popup' } })
@@ -66,5 +66,51 @@ describe('the marks on the canvas', () => {
     expect(markOf([3], all)).toBe('new')
     expect(markOf([0, 3], all)).toBe('changed')
     expect(markOf([], all)).toBeNull()
+  })
+})
+
+describe('ghosts of new events on level 2', () => {
+  it('a state gets one ghost per event the draft adds to it, in order', () => {
+    const more = ch({ scope: 'event', kind: 'new', state: 'menu', event: 'later2' })
+    const cs = [identify, newEvt, glob, more, ch({ scope: 'event', kind: 'new', state: 'list', event: 'x' })]
+    expect(ghostsIn('menu', cs)).toEqual([1, 3])
+    expect(ghostsIn('result', cs)).toEqual([])
+  })
+})
+
+describe('stepping through the changes', () => {
+  it('before the first change, next starts at the first and previous at the last', () => {
+    expect(stepFrom(-1, 3, 1)).toEqual({ to: 0, past: null })
+    expect(stepFrom(-1, 3, -1)).toEqual({ to: 2, past: null })
+  })
+  it('inside the list it moves by one', () => {
+    expect(stepFrom(0, 3, 1)).toEqual({ to: 1, past: null })
+    expect(stepFrom(2, 3, -1)).toEqual({ to: 1, past: null })
+  })
+  it('past either end it comes round and says which end it passed', () => {
+    expect(stepFrom(2, 3, 1)).toEqual({ to: 0, past: 'end' })
+    expect(stepFrom(0, 3, -1)).toEqual({ to: 2, past: 'start' })
+  })
+  it('a single change has nowhere to go once shown; no changes, nothing', () => {
+    expect(stepFrom(0, 1, 1)).toEqual({ to: 0, past: 'only' })
+    expect(stepFrom(-1, 1, 1)).toEqual({ to: 0, past: null })
+    expect(stepFrom(-1, 0, 1)).toBeNull()
+  })
+})
+
+describe('a change in words, before and after', () => {
+  const bar = ch({ fields: [{ name: 'threshold', label: 'Bar', before: 0.8, after: 0.9 }], summary: { key: '', args: {}, text: 'Bar raised', consequence: null } })
+  const both = ch({ fields: [{ name: 'a', label: 'A', before: null, after: { x: 1 } }, { name: 'b', label: 'B', before: 'p', after: 'q' }] })
+  const said = ch({ kind: 'new', summary: { key: '', args: {}, text: 'A new event', consequence: null } })
+  it('each changed field: its label, what it was and what it becomes (nothing: the word given)', () => {
+    expect(beforeAfter([bar], '(none)')).toEqual([{ label: 'Bar', before: '0.8', after: '0.9' }])
+    expect(beforeAfter([both], '(none)')).toEqual([
+      { label: 'A', before: '(none)', after: '{"x":1}' },
+      { label: 'B', before: 'p', after: 'q' },
+    ])
+    expect(beforeAfter([said], '(none)')).toEqual([])
+  })
+  it('the lines of a mark tip: a field as before → after, a change with no fields as its sentence', () => {
+    expect(tipLines([bar, said], '(none)')).toEqual(['· Bar: 0.8 → 0.9', '· A new event'])
   })
 })

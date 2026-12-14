@@ -5,7 +5,7 @@
 // resize); on level 2 litegraph only zooms and draws: a drag on a node or a group's title moves
 // it (useLevel2Pointer), on empty space pans; a click selects and opens a preview. This host maps the selection into the stores, snaps a drag near grid lines while Shift is held, folds
 // groups, draws the wires, animates the view and moves between the levels.
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
 import type { UiRun, UiScenario } from '../api/contract'
@@ -40,6 +40,7 @@ import { useLevel2Pointer } from './useLevel2Pointer'
 import { useLevelTransition } from './useLevelTransition'
 import { litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
 import { vTooltip } from '../directives/tooltip'
+import { beforeAfter, ghostsIn } from '../domain/review'
 import { useReview } from '../stores/review'
 import { useToasts } from '../stores/toasts'
 
@@ -111,7 +112,14 @@ const TH = () => LiteGraph.NODE_TITLE_HEIGHT
 const dirty = () => lgc?.setDirty(true, true)
 const scn = () => run.doc?.scenario.id ?? ''
 /** what is shown: its box, its groups, and laying it out again */
-const curBox = (): Box => (atL2() ? L2.contentBox(g2!) : g ? L1.contentBox(g) : [0, 0, 100, 100])
+const curBox = (): Box => (atL2() ? withGhosts(L2.contentBox(g2!)) : g ? L1.contentBox(g) : [0, 0, 100, 100])
+/** level 2's box grown to take in the ghosts of new events a review draws under it */
+function withGhosts(b: Box): Box {
+  const gs = ghosts()
+  if (!gs.length) return b
+  const last = gs[gs.length - 1].box
+  return [b[0], b[1], Math.max(b[2], last[2]), last[1] + last[3] - b[1]]
+}
 /** the level's groups; on level 2 the any-time section first, then every event group (those the
  * folded section hides too: see L2.shown) */
 const curGroups = (): FoldGroup[] => (atL2() ? [...(g2!.section ? [g2!.section] : []), ...g2!.groups2] : (g?.groups1 ?? []))
@@ -843,8 +851,10 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
 
 /** the review's purple (`--review`), read with the palette */
 let rvColor = '#8250df'
-/** the marks' labels drawn this frame (graph units): a click on one goes to its change */
-let pills: { box: [number, number, number, number]; i: number }[] = []
+/** a mark's label: a button over the canvas (hover for before → after, Tab and Enter reach it) */
+type MarkBtn = { key: string; x: number; y: number; text: string; tip: string; i: number; now: boolean }
+const markBtns = shallowRef<MarkBtn[]>([])
+let markSig = ''
 /** what the level shown draws that a change can be on, with its ref */
 function markable(): [LGraphNode | FoldGroup, SelRef][] {
   const out: [LGraphNode | FoldGroup, SelRef][] = []
@@ -858,61 +868,172 @@ function markable(): [LGraphNode | FoldGroup, SelRef][] {
   } else if (g) for (const n of g._nodes) if ((n instanceof StateNode || n instanceof LaneNode) && !isHidden(n)) add(n)
   return out
 }
-/** While a draft is reviewed, everything it changes carries a dashed purple frame and a label
- * ("Changed 2", "New 1"); the change shown now is solid and glows. Sizes are screen pixels. */
-function drawMarks(ctx: CanvasRenderingContext2D): void {
-  pills = []
-  if (!review.active) return
-  const s = getView().s
-  const px = (v: number) => v / s
-  ctx.save()
-  for (const [it, r] of markable()) {
-    const on = review.marksOn(r)
-    if (!on.length) continue
-    const now = on.includes(review.at)
-    const b = itemRect(it)
-    const pad = px(10)
-    const x = b[0] - pad
-    const y = b[1] - pad
-    const w = b[2] + 2 * pad
-    const h = b[3] + 2 * pad
-    if (now) {
-      ctx.globalAlpha = 0.25
-      ctx.strokeStyle = rvColor
-      ctx.lineWidth = px(8)
-      ctx.setLineDash([])
-      rr(ctx, x, y, w, h, px(12))
-      ctx.stroke()
-      ctx.globalAlpha = 1
-    }
+/** level 2 while reviewing: a ghost for each event the draft adds to the state, under the rest */
+function ghosts(): { box: [number, number, number, number]; i: number; ref: SelRef }[] {
+  if (!review.active || !atL2()) return []
+  const sid = g2!.sid
+  const is = ghostsIn(sid, review.changes)
+  const boxes = L2.ghostBoxes(L2.contentBox(g2!), is.length)
+  return is.map((i, k) => ({ box: boxes[k], i, ref: { kind: 'event', state: sid, id: review.changes[i].event ?? '' } }))
+}
+/** the frame round a marked thing: dashed purple; the change shown now solid, with a glow */
+function drawFrame(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, now: boolean, px: (v: number) => number): void {
+  if (now) {
+    ctx.globalAlpha = 0.25
     ctx.strokeStyle = rvColor
-    ctx.lineWidth = px(2)
-    ctx.setLineDash(now ? [] : [px(6), px(4)])
+    ctx.lineWidth = px(8)
+    ctx.setLineDash([])
     rr(ctx, x, y, w, h, px(12))
     ctx.stroke()
-    ctx.setLineDash([])
-    // the label rides the top right corner
-    const text = t(review.markFor(r) === 'new' ? 'rv.markNew' : 'rv.markChanged', { n: on.length })
-    ctx.font = `600 ${px(10.5)}px system-ui, sans-serif`
-    const lw = ctx.measureText(text).width + px(12)
-    const lh = px(18)
-    const lx = x + w - lw + px(2)
-    const ly = y - lh / 2
-    ctx.fillStyle = rvColor
-    rr(ctx, lx, ly, lw, lh, lh / 2)
-    ctx.fill()
-    ctx.fillStyle = document.documentElement.classList.contains('dark') ? '#10131a' : '#fff'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(text, lx + lw / 2, ly + lh / 2 + px(0.5))
-    pills.push({ box: [lx, ly, lw, lh], i: on[0] })
+    ctx.globalAlpha = 1
+  }
+  ctx.strokeStyle = rvColor
+  ctx.lineWidth = px(2)
+  ctx.setLineDash(now ? [] : [px(6), px(4)])
+  rr(ctx, x, y, w, h, px(12))
+  ctx.stroke()
+  ctx.setLineDash([])
+}
+/** the most before → after lines drawn under one thing (the tip has them all) */
+const BA_LINES = 3
+/** Level 2 draws a change where it is: under the node (or group) each changed value, the old one
+ * struck through in red, the new one bold in green. Returns the height it took (graph units). */
+function drawBeforeAfter(ctx: CanvasRenderingContext2D, x: number, y: number, on: number[], px: (v: number) => number): number {
+  const all = beforeAfter(on.map((i) => review.changes[i]), t('rv.none'))
+  if (!all.length) return 0
+  const P = env.pal
+  const lh = px(17)
+  const fz = px(11)
+  const lines = all.slice(0, BA_LINES)
+  ctx.save()
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  lines.forEach((f, k) => {
+    let cx = x
+    const cy = y + lh * (k + 0.5)
+    const put = (text: string, color: string, weight: number, strike = false) => {
+      ctx.font = `${weight} ${fz}px ${MONO}`
+      ctx.fillStyle = color
+      const w = ctx.measureText(text).width
+      ctx.fillText(text, cx, cy)
+      if (strike) {
+        ctx.strokeStyle = color
+        ctx.lineWidth = px(1.2)
+        ctx.beginPath()
+        ctx.moveTo(cx, cy)
+        ctx.lineTo(cx + w, cy)
+        ctx.stroke()
+      }
+      cx += w
+    }
+    put(`${f.label} `, P.sub, 500)
+    put(clip(f.before), P.bad, 500, true)
+    put(' → ', P.sub, 500)
+    put(clip(f.after), P.ok, 700)
+  })
+  if (all.length > lines.length) {
+    ctx.font = `500 ${fz}px ${MONO}`
+    ctx.fillStyle = P.sub
+    ctx.fillText(`+${all.length - lines.length}`, x, y + lh * (lines.length + 0.5))
   }
   ctx.restore()
+  return lh * (lines.length + (all.length > lines.length ? 1 : 0))
 }
-/** the change whose label is under a graph point, else -1 */
-function pillAt(gx: number, gy: number): number {
-  const p = pills.find(({ box: b }) => gx >= b[0] && gx <= b[0] + b[2] && gy >= b[1] && gy <= b[1] + b[3])
-  return p ? p.i : -1
+const clip = (v: string) => (v.length > 24 ? `${v.slice(0, 23)}…` : v)
+/** a new event's ghost: a dashed purple group marked 新, with what the draft says it does */
+function drawGhost(ctx: CanvasRenderingContext2D, b: readonly number[], i: number): void {
+  const c = review.changes[i]
+  const P = env.pal
+  ctx.save()
+  ctx.globalAlpha = 0.08
+  ctx.fillStyle = rvColor
+  rr(ctx, b[0], b[1], b[2], b[3], 10)
+  ctx.fill()
+  ctx.globalAlpha = 1
+  ctx.strokeStyle = rvColor
+  ctx.lineWidth = 1.6
+  ctx.setLineDash([6, 4])
+  rr(ctx, b[0], b[1], b[2], b[3], 10)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  const tag = t('rv.ghost')
+  ctx.font = `700 12px system-ui, sans-serif`
+  const tw = ctx.measureText(tag).width + 12
+  ctx.fillStyle = rvColor
+  rr(ctx, b[0] + 10, b[1] + 10, tw, 18, 9)
+  ctx.fill()
+  ctx.fillStyle = P.dark ? '#10131a' : '#fff'
+  ctx.fillText(tag, b[0] + 16, b[1] + 19.5)
+  ctx.fillStyle = P.text
+  ctx.font = `600 12.5px ${MONO}`
+  ctx.fillText(clipTo(ctx, c.event ?? '', b[2] - tw - 30), b[0] + tw + 18, b[1] + 19.5)
+  ctx.fillStyle = P.sub
+  ctx.font = `500 11.5px system-ui, sans-serif`
+  ctx.fillText(clipTo(ctx, c.summary.text, b[2] - 20), b[0] + 10, b[1] + 46)
+  ctx.restore()
+}
+/** `text` cut to fit `w` (graph units) in the font set */
+function clipTo(ctx: CanvasRenderingContext2D, text: string, w: number): string {
+  if (ctx.measureText(text).width <= w) return text
+  let n = text.length
+  while (n > 1 && ctx.measureText(`${text.slice(0, n)}…`).width > w) n--
+  return `${text.slice(0, n)}…`
+}
+/** While a draft is reviewed, everything it changes carries a dashed purple frame and a label
+ * ("Changed 2", "New 1", a button over the canvas); the change shown now is solid and glows. On
+ * level 2 the change is drawn in place: before → after under what it changes, and a new event as a
+ * ghost group under the rest. Sizes are screen pixels unless said. */
+function drawMarks(ctx: CanvasRenderingContext2D): void {
+  const btns: MarkBtn[] = []
+  if (review.active && !busy) {
+    const v = getView()
+    const px = (n: number) => n / v.s
+    const l2 = atL2()
+    /** the label of a frame (graph box x, y, w, h): on its top right corner, kept inside the canvas
+     * while any of the frame is on screen; none when the frame is off it */
+    const label = (r: SelRef, on: number[], x: number, y: number, w: number, h: number) => {
+      const [l, t0, rt, b] = [x * v.s + v.tx, y * v.s + v.ty, (x + w) * v.s + v.tx, (y + h) * v.s + v.ty]
+      if (rt < 0 || b < 0 || l > size.w || t0 > size.h) return
+      btns.push({
+        key: refKey(r),
+        x: Math.round(Math.min(rt, size.w - 6)),
+        y: Math.round(Math.max(12, Math.min(t0, size.h - 12))),
+        text: t(review.markFor(r) === 'new' ? 'rv.markNew' : 'rv.markChanged', { n: on.length }),
+        tip: review.tipFor(r),
+        i: on[0],
+        now: on.includes(review.at),
+      })
+    }
+    ctx.save()
+    for (const [it, r] of markable()) {
+      const on = review.marksOn(r)
+      if (!on.length) continue
+      const b = itemRect(it)
+      const pad = px(10)
+      const ba = l2 ? drawBeforeAfter(ctx, b[0], b[1] + b[3] + px(6), on, px) : 0
+      const x = b[0] - pad
+      const y = b[1] - pad
+      const w = b[2] + 2 * pad
+      const h = b[3] + 2 * pad + (ba ? ba + px(6) : 0)
+      drawFrame(ctx, x, y, w, h, on.includes(review.at), px)
+      label(r, on, x, y, w, h)
+    }
+    for (const gh of ghosts()) {
+      const b = gh.box
+      drawGhost(ctx, b, gh.i)
+      const pad = px(8)
+      drawFrame(ctx, b[0] - pad, b[1] - pad, b[2] + 2 * pad, b[3] + 2 * pad, review.at === gh.i, px)
+      label(gh.ref, [gh.i], b[0] - pad, b[1] - pad, b[2] + 2 * pad, b[3] + 2 * pad)
+    }
+    ctx.restore()
+  }
+  const sig = JSON.stringify(btns)
+  if (sig !== markSig) {
+    markSig = sig
+    markBtns.value = btns
+  }
 }
 
 /** the grid lines a drag snapped to (dashed, the accent) */
@@ -1180,15 +1301,6 @@ function onDownCapture(e: PointerEvent): void {
     swallow()
     menuEl.value.hide()
     return
-  }
-  // a review mark's label goes to its change
-  if (e.button === 0 && !spaceDown() && review.active) {
-    const i = pillAt(...graphPoint(e))
-    if (i >= 0) {
-      swallow()
-      review.go(i)
-      return
-    }
   }
   if (atL2()) {
     swallow()
@@ -2172,10 +2284,10 @@ function itemOf(r: SelRef): LGraphNode | FoldGroup | null {
   }) ?? null
 }
 /** the view that frames one item in the middle, between 60 and 160 % (a group: its own view) */
-function focusView(it: LGraphNode | FoldGroup): View {
+function focusView(it: LGraphNode | FoldGroup | readonly number[]): View {
   if (it instanceof FoldGroup) return groupTarget(it)
   const frame = () => {
-    const r = itemRect(it)
+    const r = it instanceof LGraphNode ? itemRect(it) : it
     const s = clampScale(Math.max(0.6, Math.min(1.6, (size.w * 0.62) / r[2], (size.h * 0.6) / r[3])))
     return { s, tx: size.w / 2 - (r[0] + r[2] / 2) * s, ty: size.h / 2 - (r[1] + r[3] / 2) * s }
   }
@@ -2211,7 +2323,13 @@ watch(
         sel.set([nv.ref], nv.ref)
         mirror(sel.items)
         const it = itemOf(nv.ref)
-        if (!it) return
+        if (!it) {
+          // a new event is not on level 2 yet: its ghost is
+          const k = refKey(nv.ref)
+          const gh = ghosts().find((x) => refKey(x.ref) === k)
+          if (gh) tweenTo(focusView(gh.box), scaled(REVIEW_MS))
+          return
+        }
         const go = () => {
           if (review.nav === nv) tweenTo(focusView(it), scaled(REVIEW_MS))
         }
@@ -2261,6 +2379,9 @@ function testHook() {
   }
   const keyOf = (n: LGraphNode) => (n instanceof PNode ? `n:${n.ev}:${n.list}:${n.index}` : L1.nodeKey(n))
   const find = (key: string) => (atL2() ? g2 : g)?._nodes.find((n) => keyOf(n) === key) ?? null
+  /** the before → after lines level 2 draws under a marked thing */
+  const baOf = (r: SelRef) =>
+    atL2() ? beforeAfter(review.marksOn(r).map((i) => review.changes[i]), t('rv.none')).map((f) => `${f.label} ${f.before} → ${f.after}`) : []
   return {
     view: () => getView(),
     toGraph: (x: number, y: number) => graphPoint({ clientX: x, clientY: y }),
@@ -2282,7 +2403,8 @@ function testHook() {
     marks: () =>
       markable()
         .filter(([, r]) => review.marksOn(r).length)
-        .map(([, r]) => ({ ref: refKey(r), mark: review.markFor(r), now: review.marksOn(r).includes(review.at) })),
+        .map(([, r]) => ({ ref: refKey(r), mark: review.markFor(r), now: review.marksOn(r).includes(review.at), ghost: false, ba: baOf(r) }))
+        .concat(ghosts().map((x) => ({ ref: refKey(x.ref), mark: 'new' as const, now: review.at === x.i, ghost: true, ba: [] }))),
     /** the run document, and replacing it (as a reload would) */
     doc: () => run.doc,
     setDoc: (d: UiRun) => {
@@ -2407,6 +2529,20 @@ function testHook() {
       />
     </Transition>
     <button
+      v-for="m in markBtns"
+      :key="m.key"
+      v-tooltip.top="m.tip"
+      type="button"
+      class="gc-rvm"
+      :class="{ now: m.now }"
+      :style="{ left: `${m.x}px`, top: `${m.y}px` }"
+      :data-ref="m.key"
+      :aria-label="m.tip.replaceAll('\n', ' ')"
+      @click="review.go(m.i)"
+    >
+      {{ m.text }}
+    </button>
+    <button
       v-if="review.active && review.corner.length"
       v-tooltip.top="t('rv.cornerTip')"
       type="button"
@@ -2415,7 +2551,7 @@ function testHook() {
       @click="review.go(review.corner.includes(review.at) ? review.at : review.corner[0])"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-      <span>{{ t('rv.corner', { n: review.corner.length }) }}</span>
+      <span>{{ t('rv.corner', { n: review.corner.length }, review.corner.length) }}</span>
     </button>
     <Transition name="gc-toast">
       <CanvasToast v-if="toast.on" :text="toast.text" :action="toast.undo ? toast.label || t('canvas.undo') : null" @act="doUndo" @close="closeToast" />
@@ -2495,6 +2631,28 @@ function testHook() {
   max-width: min(320px, calc(100% - 8px));
 }
 /* review: the changes with no node (scenario settings) are marked in the bottom left corner */
+/* a review mark's label, on the top right corner of its frame */
+.gc-rvm {
+  position: absolute;
+  z-index: 2;
+  transform: translate(calc(-100% + 2px), -50%);
+  height: 18px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--review);
+  color: var(--bg);
+  font: 600 10.5px/18px system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gc-rvm.now {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--review) 30%, transparent);
+}
+.gc-rvm:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .gc-rvc {
   position: absolute;
   left: 8px;
