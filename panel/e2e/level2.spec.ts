@@ -263,8 +263,16 @@ interface Frame {
   y: number | null
   level: string
 }
-/** Every frame for 450 ms from `act`: the live view, the canvas's opacity and the picture's. */
+/** Every frame for 450 ms (page time) from `act`: the live view, the canvas's opacity and the
+ * picture's. The page's clock runs 4x slower meanwhile, so a loaded machine still shows enough
+ * frames of a 200 ms change to see its shape; every time below is in page time. */
 async function levelFrames(page: Page, act: () => Promise<void>): Promise<Frame[]> {
+  await page.evaluate(() => {
+    const p = performance as Performance & { realNow?: () => number }
+    const real = (p.realNow ??= performance.now.bind(performance))
+    const t0 = real()
+    performance.now = () => t0 + (real() - t0) / 4
+  })
   const rec = page.evaluate(
     () =>
       new Promise<Frame[]>((done) => {
@@ -297,6 +305,10 @@ async function levelFrames(page: Page, act: () => Promise<void>): Promise<Frame[
   )
   await act()
   const all = await rec
+  await page.evaluate(() => {
+    const p = performance as Performance & { realNow?: () => number }
+    if (p.realNow) performance.now = p.realNow
+  })
   // from the first frame that changed to the first frame where everything is still again
   const same = (a: Frame, b: Frame) => a.s === b.s && a.tx === b.tx && a.cv === b.cv && a.shot === b.shot && a.k === b.k && a.level === b.level
   const i0 = all.findIndex((f, i) => i > 0 && !same(f, all[i - 1]))

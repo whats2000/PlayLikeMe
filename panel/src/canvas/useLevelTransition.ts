@@ -53,9 +53,13 @@ export function useLevelTransition(h: CanvasHost) {
     }
     put(0)
     return new Promise((done) => {
-      const t0 = performance.now()
+      // the clock starts on the first frame shown, so a slow first frame (the switch of graphs)
+      // does not eat the zoom
+      let t0 = -1
       const tick = () => {
-        const t = Math.min(1, (performance.now() - t0) / ms)
+        const now = performance.now()
+        if (t0 < 0) t0 = now
+        const t = Math.min(1, (now - t0) / ms)
         put(t)
         if (t < 1) requestAnimationFrame(tick)
         else {
