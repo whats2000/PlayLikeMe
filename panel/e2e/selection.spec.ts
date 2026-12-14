@@ -109,3 +109,33 @@ for (const theme of ['light', 'dark'] as const) {
     }
   })
 }
+
+// B2: the state the run stands in is lit by the demo's soft halo (6 px, translucent green) outside
+// its 2 px ring, not by the thin ring alone; no other state has it.
+const green = (px: number[]) => px[1] > px[0] + 25 && px[1] > px[2] + 8
+async function haloSides(page: Page, r: Rect, s: number) {
+  const d = 5 * s
+  const cx = r.x + r.width * 0.3
+  const cy = r.y + r.height * 0.6
+  const [L, R, B, T] = await pixels(page, [
+    [r.x - d, cy],
+    [r.x + r.width + d, cy],
+    [cx, r.y + r.height + d],
+    [cx, r.y - d],
+  ])
+  return { L: green(L), R: green(R), B: green(B), T: green(T) }
+}
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: the current state carries the translucent green halo; the others do not`, async ({ page }) => {
+    await open(page, theme)
+    const s = (await view(page)).s
+    expect(await haloSides(page, (await rect(page, 's:menu'))!, s), 'menu (current)').toEqual(ALL)
+    for (const key of ['s:list', 's:result']) expect(await haloSides(page, (await rect(page, key))!, s), key).toEqual(NONE)
+    // selected, the blue ring sits in the halo, and the halo stays
+    const r = (await rect(page, 's:menu'))!
+    await page.mouse.click(r.x + 40, r.y + 12)
+    await page.mouse.move(2, 2)
+    await settle(page)
+    expect(await ringSides(page, (await rect(page, 's:menu'))!), 'menu selected').toEqual(ALL)
+    await page.screenshot({ path: `test-results/parityB/b2-ship-${theme}-1400.png` })
+  })

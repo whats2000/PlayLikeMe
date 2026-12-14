@@ -822,6 +822,25 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
   drawFocus(ctx)
 }
 
+/** the state the run stands in: a soft 6 px green halo just outside its ring (the demo's), which
+ * fades with its group when that folds. Drawn under the nodes, so the selection ring litegraph
+ * draws with the node stays its own blue on top of it. */
+function drawHalo(ctx: CanvasRenderingContext2D): void {
+  if (!g) return
+  for (const n of L1.statesOf(g)) {
+    if (!n.lit || isHidden(n)) continue
+    const fa = 1 - fadeOf(n)
+    if (fa <= 0) continue
+    ctx.save()
+    ctx.strokeStyle = env.pal.ok
+    ctx.globalAlpha = 0.35 * fa
+    ctx.lineWidth = 6
+    rr(ctx, n.pos[0] - 5, n.pos[1] - TH() - 5, n.size[0] + 10, n.size[1] + TH() + 10, LiteGraph.ROUND_RADIUS + 5)
+    ctx.stroke()
+    ctx.restore()
+  }
+}
+
 /** the Tab focus ring (dashed; the selection is the solid one) */
 function drawFocus(ctx: CanvasRenderingContext2D): void {
   const P = env.pal
@@ -903,6 +922,7 @@ function onFrame(ctx: CanvasRenderingContext2D): void {
   ctx.save()
   lgc.ds.toCanvasContext(ctx)
   drawLinks(ctx)
+  drawHalo(ctx)
   ctx.restore()
   if (store.minimap) drawMini()
 }
