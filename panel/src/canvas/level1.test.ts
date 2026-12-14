@@ -202,3 +202,33 @@ describe('zooming level 1', () => {
     }
   })
 })
+
+describe('level 1, events that keep the state', () => {
+  const withKeep = () => {
+    const d = doc()
+    const list = d.scenario.states.find((s) => s.id === 'list')!
+    const base = list.events[0]
+    list.events.push({ ...structuredClone(base), id: 'scroll', expect: null }, { ...structuredClone(base), id: 'retry', expect: { ...base.expect!, state: 'list' } })
+    d.run!.steps[1].fired = ['scroll']
+    return d
+  }
+  it("a state lists its own events that keep it there (no expect, or expecting itself), not its other events", () => {
+    const d = withKeep()
+    const g = build(d, {}, prefs)
+    update(g, d, 0, {})
+    const list = statesOf(g).find((n) => n.sid === 'list')!
+    expect(list.keep).toEqual(['scroll', 'retry'])
+    expect(list.keepFired).toBeNull()
+    expect(statesOf(g).find((n) => n.sid === 'menu')!.keep).toEqual([])
+  })
+  it('the one that fired at the step is named while the run stands in the state', () => {
+    const d = withKeep()
+    const g = build(d, {}, prefs)
+    update(g, d, 1, {})
+    const list = () => statesOf(g).find((n) => n.sid === 'list')!
+    expect(list().lit).toBe(true)
+    expect(list().keepFired).toBe('scroll')
+    update(g, d, 2, {})
+    expect(list().keepFired).toBeNull()
+  })
+})

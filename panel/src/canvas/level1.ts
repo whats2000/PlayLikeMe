@@ -306,6 +306,8 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     return null
   }
   const incidents = run?.incidents ?? []
+  const firedNow = new Set(i >= 0 ? firedAt(steps[i]) : [])
+  const byId = new Map(s.states.map((x) => [x.id, x]))
 
   for (const n of statesOf(g)) {
     const sid = n.sid
@@ -333,6 +335,10 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     n.share = dw.total > 0 ? (dw.by[sid] ?? 0) / dw.total : 0
     const mine = incidents.filter((x) => incidentState(x.seq) === sid)
     n.badge = mine.length ? (mine.every((x) => x.recovered) ? 'ok' : 'bad') : null
+    // the events that keep the state (no expect, or expecting the state itself): listed in the node,
+    // not wired; the one that fired at the step is named while the run stands here
+    n.keep = (byId.get(sid)?.events ?? []).filter((e) => !e.expect || e.expect.state === sid).map((e) => e.id)
+    n.keepFired = n.lit ? (n.keep.find((id) => firedNow.has(id)) ?? null) : null
   }
 
   const counts = new Map<string, number>()

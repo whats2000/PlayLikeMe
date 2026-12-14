@@ -63,6 +63,9 @@ export class StateNode extends LGraphNode {
   dwell: number | null = null
   share = 0
   badge: 'bad' | 'ok' | null = null
+  /** its events that keep it (no expect, or expecting itself), and the one that fired at the step */
+  keep: string[] = []
+  keepFired: string | null = null
   anyTime = false
   /** the title's font size as last drawn (graph units) */
   drawnFs = 0
@@ -198,12 +201,36 @@ export class StateNode extends LGraphNode {
       const loading = !!this.frame && !env.failed(this.frame)
       drawPlaceholder(ctx, px, py, pw0, ph, loading ? '…' : t('canvas.noFrame'))
     }
-    // footer: the share of the run's time spent here
+    // footer: the share of the run's time spent here, then the events that keep the state: a
+    // count, or the one that fired at the step by name, in green
     const fy = py + ph + BAR_Y
+    const ktxt = this.keep.length ? `⟲ ${this.keepFired ?? this.keep.length}` : ''
+    ctx.font = `11px ${FONT}`
+    const kw = ktxt ? Math.min(W - 60, ctx.measureText(ktxt).width + 12) : 0
+    if (kw > 0) {
+      const kx = W - 8 - kw
+      const ky = fy + 2.5 - 9
+      ctx.save()
+      rr(ctx, kx, ky, kw, 18, 9)
+      ctx.fillStyle = env.pal.chip
+      ctx.fill()
+      if (this.keepFired) {
+        ctx.strokeStyle = env.pal.ok
+        ctx.lineWidth = 1.2
+        ctx.stroke()
+      }
+      ctx.clip()
+      ctx.fillStyle = this.keepFired ? env.pal.ok : env.pal.sub
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(ktxt, kx + 6, ky + 9.5)
+      ctx.restore()
+    }
+    const kr = kw > 0 ? kw + 6 : 0
     ctx.font = `11px ${MONO}`
     const pct = this.dwell != null ? `${Math.round(this.share * 100)}%` : ''
     const pw = pct ? ctx.measureText(pct).width + 8 : 0
-    const bw = W - 16 - pw
+    const bw = W - 16 - pw - kr
     ctx.fillStyle = env.pal.ph
     rr(ctx, 8, fy, bw, 5, 2.5)
     ctx.fill()
@@ -216,7 +243,7 @@ export class StateNode extends LGraphNode {
       ctx.fillStyle = env.pal.sub
       ctx.textAlign = 'right'
       ctx.textBaseline = 'middle'
-      ctx.fillText(fitText(ctx, pct, pw), W - 8, fy + 3)
+      ctx.fillText(fitText(ctx, pct, pw), W - 8 - kr, fy + 3)
     }
     if (this.lit) {
       ctx.strokeStyle = env.pal.ok

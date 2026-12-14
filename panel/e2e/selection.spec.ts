@@ -139,3 +139,30 @@ for (const theme of ['light', 'dark'] as const)
     expect(await ringSides(page, (await rect(page, 's:menu'))!), 'menu selected').toEqual(ALL)
     await page.screenshot({ path: `test-results/parityB/b2-ship-${theme}-1400.png` })
   })
+
+// B3: the events that keep a state (no expect, or expecting the state itself) are listed in the
+// node, as the demo's footer chip: "⟲ n", or the one that fired at the step by name, in green.
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: a state's footer carries the keep chip, green with the event that just fired`, async ({ page }) => {
+    await open(page, theme)
+    const sid = await page.evaluate(() => {
+      const c = (window as unknown as { __plm: { canvas: { doc(): any; setDoc(d: unknown): void } } }).__plm.canvas
+      const d = structuredClone(c.doc())
+      const steps = d.run.steps
+      const last = steps.length - 1
+      const st = d.scenario.states.find((s: { id: string }) => s.id === steps[last].state)
+      const base = st.events[0]
+      st.events.push({ ...structuredClone(base), id: 'scroll', expect: null }, { ...structuredClone(base), id: 'again', expect: { ...base.expect, state: st.id } })
+      steps[last].fired = ['scroll']
+      c.setDoc(d)
+      return st.id as string
+    })
+    await settle(page)
+    const s = (await view(page)).s
+    const r = (await rect(page, `s:${sid}`))!
+    const xs = Array.from({ length: 40 }, (_, i) => r.x + r.width - (10 + i * 1.5) * s)
+    const ys = [20.5, 21.5, 22.5].map((d) => r.y + r.height - d * s)
+    const pts = ys.flatMap((y) => xs.map((x) => [x, y] as [number, number]))
+    expect((await pixels(page, pts)).some(green), 'a green chip outline over the footer').toBe(true)
+    await page.screenshot({ path: `test-results/parityB/b3-ship-${theme}-1400.png` })
+  })
