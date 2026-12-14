@@ -7,6 +7,7 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MenuEntry } from '../canvas/menu'
+import { MENU_ICONS } from './menuIcons'
 import { register } from '../domain/escStack'
 
 const props = defineProps<{ entries: MenuEntry[] }>()
@@ -24,6 +25,7 @@ const model = computed(() =>
           label: t(e.label),
           key: e.key,
           locked: !!e.locked,
+          glyph: e.icon ? MENU_ICONS[e.icon] : null,
           on: e.on,
           tip: e.tip ? t(e.tip) : undefined,
           // a view item that does not apply is greyed but not PrimeVue-disabled (that turns pointer
@@ -46,13 +48,20 @@ function hide() {
 function onHide() {
   setTimeout(() => (open.value = false), 0)
 }
+// a locked or greyed item is aria-disabled for assistive tech, on its menuitem, without
+// PrimeVue's own disabled (which turns pointer events off: its reason would never show)
+const pt = {
+  item: ({ context }: { context: { item: { locked?: boolean; dis?: boolean } } }) => ({
+    'aria-disabled': context.item.locked || context.item.dis ? 'true' : undefined,
+  }),
+}
 const offEsc = register('popover', () => open.value, hide)
 onBeforeUnmount(offEsc)
 defineExpose({ show, hide, isOpen: () => open.value })
 </script>
 
 <template>
-  <ContextMenu ref="cm" class="gc-menu" :model="model" :aria-label="t('menu.aria')" @hide="onHide">
+  <ContextMenu ref="cm" class="gc-menu" :model="model" :pt="pt" :aria-label="t('menu.aria')" @hide="onHide">
     <template #item="{ item, props: p }">
       <a
         v-tooltip.right="item.tip ? { value: item.tip, showDelay: 150 } : null"
@@ -61,6 +70,8 @@ defineExpose({ show, hide, isOpen: () => open.value })
         :class="{ locked: item.locked, dis: item.dis }"
         :aria-description="item.tip"
       >
+        <svg v-if="item.glyph" class="gm-icon" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in item.glyph" :key="d" :d="d" /></svg>
+        <span v-else class="gm-icon" aria-hidden="true" />
         <span class="gm-label">{{ item.label }}</span>
         <kbd v-if="item.key" class="gm-key">{{ item.key }}</kbd>
         <span v-if="item.on" class="gm-check" aria-hidden="true">✓</span>
@@ -92,6 +103,16 @@ defineExpose({ show, hide, isOpen: () => open.value })
 .gc-menu .gm-item.dis {
   color: var(--muted);
   cursor: default;
+}
+.gc-menu .gm-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .gc-menu .gm-label {
   flex: 1;

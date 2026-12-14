@@ -1620,6 +1620,10 @@ function onMenuPick(id: string): void {
   else if (id === 'reset') resetLayout()
   else if (id === 'minimap') store.minimap = !store.minimap
   else if (id === 'fold' && it instanceof FoldGroup) fold.toggle(it)
+  else if (id === 'foldAll' || id === 'unfoldAll') {
+    const want = id === 'foldAll'
+    for (const gr of curGroups()) if (gr.fold !== want) fold.toggle(gr)
+  }
   else if (id === 'preview' && it instanceof PNode) {
     it.manual = !it.manual
     animateNodes(true)

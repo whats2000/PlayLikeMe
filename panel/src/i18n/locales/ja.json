@@ -192,7 +192,9 @@
     "disableEvent": "イベントを無効にする",
     "deleteEvent": "イベントを削除",
     "addEvent": "イベントを追加",
-    "aria": "キャンバスメニュー"
+    "aria": "キャンバスメニュー",
+    "foldAll": "すべて折りたたむ",
+    "unfoldAll": "すべて展開"
   },
   "cond": {
     "need": "{v} · 必要 {n}",

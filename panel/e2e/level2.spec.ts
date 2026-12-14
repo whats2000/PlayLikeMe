@@ -576,3 +576,29 @@ for (const theme of ['light', 'dark'] as const)
     expect(near(dot, C.dot), `title dot ${dot}`).toBe(true)
     await page.screenshot({ path: `test-results/parityB/b1-ship-${theme}-1400.png` })
   })
+
+// B4: the empty canvas' menu, as the demo's: fold all and unfold all after fit, an icon on every
+// view item, and the locked items marked aria-disabled for assistive tech.
+test('right-click on empty canvas offers fold all and unfold all; locked items are aria-disabled', async ({ page }) => {
+  await open(page, 1400)
+  const box = (await page.locator('canvas.gc-cv').boundingBox())!
+  const at = { x: box.x + 30, y: box.y + box.height - 40 }
+  const menu = page.locator('.gc-menu')
+  await page.mouse.click(at.x, at.y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  const items = menu.locator('[role=menuitem]')
+  await expect(items).toHaveCount(8)
+  await expect(menu.locator('[role=menuitem][aria-disabled=true]')).toHaveCount(3)
+  // every item that acts shows its icon
+  for (const it of await menu.locator('[role=menuitem]:not([aria-disabled=true])').all()) await expect(it.locator('svg.gm-icon')).toHaveCount(1)
+  await menu.locator('.gm-item', { hasText: /^Fold all$/ }).click()
+  await expect.poll(async () => (await cv(page).groups()).every((g) => g.folded)).toBe(true)
+  await settle(page)
+  await page.mouse.click(at.x, at.y, { button: 'right' })
+  await menu.locator('.gm-item', { hasText: /^Unfold all$/ }).click()
+  await expect.poll(async () => (await cv(page).groups()).every((g) => !g.folded)).toBe(true)
+  await settle(page)
+  await page.mouse.click(at.x, at.y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  await page.screenshot({ path: 'test-results/parityB/b4-ship-light-1400.png' })
+})

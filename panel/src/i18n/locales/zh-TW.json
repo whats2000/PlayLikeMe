@@ -192,7 +192,9 @@
     "disableEvent": "停用事件",
     "deleteEvent": "刪除事件",
     "addEvent": "新增事件",
-    "aria": "畫布選單"
+    "aria": "畫布選單",
+    "foldAll": "全部收合",
+    "unfoldAll": "全部展開"
   },
   "cond": {
     "need": "{v} · 需 {n}",

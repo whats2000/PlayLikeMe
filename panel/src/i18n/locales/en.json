@@ -192,7 +192,9 @@
     "disableEvent": "Disable event",
     "deleteEvent": "Delete event",
     "addEvent": "Add event",
-    "aria": "Canvas menu"
+    "aria": "Canvas menu",
+    "foldAll": "Fold all",
+    "unfoldAll": "Unfold all"
   },
   "cond": {
     "need": "{v} · need {n}",

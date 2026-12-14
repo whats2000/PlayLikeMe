@@ -46,4 +46,28 @@ describe('canvas menu', () => {
     expect(it.disabled).toBe(true)
     expect(it.tip).toBe('menu.previewMust')
   })
+
+  it('the empty level-1 canvas offers fold all and unfold all after fit, as the demo menu', () => {
+    expect(canvasMenu({ level: 1, target: 'empty', minimap: false }).map((x) => x.id)).toEqual([
+      'addNode',
+      'addGroup',
+      'paste',
+      'sep',
+      'fit',
+      'foldAll',
+      'unfoldAll',
+      'reset',
+      'minimap',
+    ])
+  })
+
+  it('every view item carries an icon; editing items carry none (only the lock)', () => {
+    for (const [level, target] of targets)
+      for (const evaluated of [false, true])
+        for (const x of canvasMenu({ level, target, minimap: false, evaluated })) {
+          if (x.sep) continue
+          if (x.edit) expect(x.icon, `${level}/${target} ${x.id}`).toBeUndefined()
+          else expect(x.icon, `${level}/${target} ${x.id}`).toBeTruthy()
+        }
+  })
 })

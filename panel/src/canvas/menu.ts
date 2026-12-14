@@ -1,5 +1,7 @@
 // The canvas' right-click menu. This version only views: every editing item is listed (so the
-// author learns where it will be), locked, and says why. Labels are i18n keys.
+// author learns where it will be), locked, and says why. Labels are i18n keys. Every view item
+// carries an icon; editing items carry only their lock.
+import type { MenuIcon } from '../components/menuIcons'
 
 /** what was right-clicked: on level 1 a state, an any-time lane, a group or empty space; on
  * level 2 a pipeline node, an event group or empty space */
@@ -9,6 +11,8 @@ export interface MenuEntry {
   id: string
   /** i18n key */
   label: string
+  /** drawn before the label (view items only) */
+  icon?: MenuIcon
   /** the shortcut shown at the right */
   key?: string
   /** an editing item: always locked in this version */
@@ -41,14 +45,15 @@ const edit = (id: string, key?: string): MenuEntry => ({ id, label: `menu.${id}`
 const SEP: MenuEntry = { id: 'sep', label: '', sep: true }
 
 export function canvasMenu(c: MenuContext): MenuEntry[] {
-  const fit: MenuEntry = { id: 'fit', label: 'menu.fit', key: '.' }
-  const back: MenuEntry = { id: 'back', label: 'menu.back', key: 'Backspace' }
-  const mini: MenuEntry = { id: 'minimap', label: 'canvas.minimap', on: c.minimap }
-  const fold: MenuEntry = { id: 'fold', label: c.folded ? 'canvas.unfold' : 'canvas.fold' }
+  const fit: MenuEntry = { id: 'fit', label: 'menu.fit', key: '.', icon: 'fit' }
+  const back: MenuEntry = { id: 'back', label: 'menu.back', key: 'Backspace', icon: 'back' }
+  const mini: MenuEntry = { id: 'minimap', label: 'canvas.minimap', on: c.minimap, icon: 'map' }
+  const fold: MenuEntry = { id: 'fold', label: c.folded ? 'canvas.unfold' : 'canvas.fold', icon: c.folded ? 'plus' : 'minus' }
+  const reset: MenuEntry = { id: 'reset', label: 'canvas.resetLayout', icon: 'reset' }
   if (c.level === 1) {
     if (c.target === 'state' || c.target === 'lane')
       return [
-        ...(c.target === 'state' ? [{ id: 'enter', label: 'menu.enter', key: 'Enter' }] : []),
+        ...(c.target === 'state' ? [{ id: 'enter', label: 'menu.enter', key: 'Enter', icon: 'enter' as const }] : []),
         fit,
         SEP,
         edit('rename'),
@@ -58,12 +63,22 @@ export function canvasMenu(c: MenuContext): MenuEntry[] {
         edit('delete', 'Del'),
       ]
     if (c.target === 'group') return [fold, fit, SEP, edit('addNode'), edit('addGroup'), edit('deleteGroup', 'Del')]
-    return [edit('addNode'), edit('addGroup'), edit('paste', 'Ctrl+V'), SEP, fit, { id: 'reset', label: 'canvas.resetLayout' }, mini]
+    return [
+      edit('addNode'),
+      edit('addGroup'),
+      edit('paste', 'Ctrl+V'),
+      SEP,
+      fit,
+      { id: 'foldAll', label: 'menu.foldAll', icon: 'minus' },
+      { id: 'unfoldAll', label: 'menu.unfoldAll', icon: 'plus' },
+      reset,
+      mini,
+    ]
   }
   if (c.target === 'node') {
     const preview: MenuEntry = c.evaluated
-      ? { id: 'preview', label: 'menu.previewOff', disabled: true, tip: 'menu.previewMust' }
-      : { id: 'preview', label: c.expanded ? 'menu.previewOff' : 'menu.previewOn' }
+      ? { id: 'preview', label: 'menu.previewOff', disabled: true, tip: 'menu.previewMust', icon: 'minus' }
+      : { id: 'preview', label: c.expanded ? 'menu.previewOff' : 'menu.previewOn', icon: c.expanded ? 'minus' : 'plus' }
     return [preview, fit, back, SEP, edit('params'), edit('bypass'), edit('copy', 'Ctrl+C'), edit('delete', 'Del')]
   }
   if (c.target === 'group')
