@@ -6,7 +6,7 @@ import type { Check, UiEvent, UiExpect, UiNode } from '../../api/contract'
 import type { Verdict } from '../../domain/verdict'
 import { env } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
-import { drawPlaceholder, fitText, rr, titleFont } from './draw'
+import { drawPlaceholder, fitText, rr, titleFont, type NodeShadow } from './draw'
 import { FoldGroup, groupTitleH } from './FoldGroup'
 import { membersGone } from '../groupFold'
 
@@ -115,6 +115,10 @@ export class PNode extends LGraphNode {
   paint(): void {
     this.color = catColor(this.cat, env.pal.dark)
     this.bgcolor = env.pal.node
+  }
+  /** the design's 0 1px 3px rgba(0,0,0,.12); a node of the event that fired shows its ring instead */
+  shadow(): NodeShadow | null {
+    return this.lit ? null : { y: 1, blur: 3, a: 0.12 }
   }
   override onDrawTitleBox(): void {}
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {

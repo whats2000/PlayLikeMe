@@ -116,3 +116,24 @@ export function fitText(ctx: CanvasRenderingContext2D, text: string, w: number):
   while (t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1)
   return t + '…'
 }
+
+/** The soft shadow a node casts, as the approved design draws it (a CSS box-shadow: 0, y, blur,
+ * black at `a`), in graph units. It is what sets a white node off the light canvas. */
+export interface NodeShadow {
+  y: number
+  blur: number
+  a: number
+}
+
+/** Set the node's shadow on `ctx` for the fill of its shape (none for a node that shows a ring
+ * instead). Canvas shadows are in device px, outside the transform, so the graph units are
+ * scaled by it: the shadow grows and shrinks with the zoom, as the design's does. */
+export function castShadow(node: { shadow?: () => NodeShadow | null }, ctx: CanvasRenderingContext2D): void {
+  const s = node.shadow?.()
+  if (!s) return
+  const k = ctx.getTransform().a
+  ctx.shadowColor = `rgba(0,0,0,${s.a})`
+  ctx.shadowOffsetX = 0
+  ctx.shadowOffsetY = s.y * k
+  ctx.shadowBlur = s.blur * k
+}

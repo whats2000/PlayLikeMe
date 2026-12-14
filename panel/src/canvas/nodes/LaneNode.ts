@@ -3,7 +3,7 @@
 // step where it fired.
 import { env } from '../env'
 import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
-import { fitText, rr, titleFont } from './draw'
+import { fitText, rr, titleFont, type NodeShadow } from './draw'
 import type { FoldGroup } from './FoldGroup'
 import { LANE_MIN } from '../../stores/canvas'
 import { resizeCorner } from './StateNode'
@@ -45,6 +45,10 @@ export class LaneNode extends LGraphNode {
   paint(): void {
     this.color = env.pal.chip
     this.bgcolor = env.pal.node
+  }
+  /** the design's pill shadow, 0 1px 2px rgba(0,0,0,.1); one that fired shows its ring instead */
+  shadow(): NodeShadow | null {
+    return this.firedNow ? null : { y: 1, blur: 2, a: 0.1 }
   }
   override onDrawTitleBox(): void {}
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
