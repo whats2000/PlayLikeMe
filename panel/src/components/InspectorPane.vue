@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '../domain/dock'

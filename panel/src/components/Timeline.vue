@@ -3,7 +3,7 @@
 // thin where it was cleared, hollow where the step never had one; red ticks at incidents; a
 // playhead on the current step. Dragging, clicking and the arrow keys scrub.
 import Button from 'primevue/button'
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameStateAt } from '../domain/frameRanges'
@@ -249,13 +249,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
     <!-- the far right of the row: the connection dot -->
     <slot name="end" />
     <Teleport to="body">
-      <div
-        v-if="tip"
-        ref="tipEl"
-        class="tl-tip"
-        role="tooltip"
-        :style="{ left: `${tipLeft}px`, top: `${tip.y}px` }"
-      >{{ tip.text }}</div>
+      <div v-if="tip" class="tl-tip-at" :style="{ left: `${tipLeft}px`, top: `${tip.y}px` }">
+        <div ref="tipEl" class="tl-tip plm-tip above" role="tooltip">{{ tip.text }}</div>
+      </div>
     </Teleport>
   </div>
 </template>
@@ -369,17 +365,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 
 <style>
 /* teleported to <body>, so not scoped */
-.tl-tip {
+/* placed above the track; the look is the shared tip's (tip.css) */
+.tl-tip-at {
   position: fixed;
   z-index: 20;
-  transform: translateY(calc(-100% - 8px));
-  white-space: pre;
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--bg);
-  background: var(--fg);
+  transform: translateY(calc(-100% - 6px));
   pointer-events: none;
+}
+.tl-tip {
+  width: max-content;
+  font-variant-numeric: tabular-nums;
 }
 </style>

@@ -2,7 +2,7 @@
 // A state: its latest step at or before the current one. That step's frame with the deciding
 // rule's boxes, where it goes next and how long it waits, every rule in priority order (global
 // events first) with its verdict, and how the state is recognised.
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { boxesOf, dwellUpTo, featured, frameOf, lastIn } from '../domain/inspect'

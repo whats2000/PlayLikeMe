@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The pen beside parameters: there, locked, and it says why (this version only views). Hover and
 // a click say the same sentence; a click shows the canvas's view-only note.
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { useI18n } from 'vue-i18n'
 import { useCanvas } from '../stores/canvas'
 

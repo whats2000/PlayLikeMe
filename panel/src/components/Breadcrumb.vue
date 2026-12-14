@@ -2,7 +2,7 @@
 // Where the canvas stands: the scenario, then the state when its level 2 is open (with the step
 // it shows when that is not the current one) and ☰ to jump to one of its event groups.
 import Menu from 'primevue/menu'
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { register } from '../domain/escStack'

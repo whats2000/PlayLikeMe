@@ -28,7 +28,7 @@ const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown
     @blur="tipShown = false"
     @keydown.esc="tipShown = false"
   >
-    <div v-if="tipShown" :id="tipId" class="hs-tip" role="tooltip">{{ tip }}</div>
+    <div v-if="tipShown" :id="tipId" class="hs-tip plm-tip above" role="tooltip">{{ tip }}</div>
     <span class="hs-dot" aria-hidden="true" />
     <span v-if="offline" class="hs-tx">{{ t('health.offline') }}</span>
     <span v-else-if="age != null" class="hs-tx">{{ t('health.age', { n: age }) }}</span>
@@ -77,17 +77,12 @@ const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown
 [data-tone='wait'] .hs-dot {
   background: var(--muted);
 }
+/* the look is the shared tip's (tip.css) */
 .hs-tip {
   position: absolute;
   right: 0;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + 6px);
   z-index: 10;
-  white-space: pre;
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--bg);
-  background: var(--fg);
-  pointer-events: none;
+  width: max-content;
 }
 </style>

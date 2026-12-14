@@ -1848,7 +1848,7 @@ function testHook() {
       </div>
     </Transition>
     <CanvasMenu ref="menuEl" :entries="menuEntries" @pick="onMenuPick" @locked="refuse" />
-    <div v-if="tip.on" class="gc-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
+    <div v-if="tip.on" class="gc-tip plm-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
     <Transition name="gc-mini">
       <canvas
         v-show="store.minimap"
@@ -1934,19 +1934,11 @@ function testHook() {
   cursor: pointer;
   padding: 2px 4px;
 }
+/* the look is the shared tip's (tip.css) */
 .gc-tip {
   position: absolute;
   z-index: 4;
   max-width: min(320px, calc(100% - 8px));
-  padding: 6px 9px;
-  border-radius: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
-  font-size: 12px;
-  line-height: 1.45;
-  white-space: pre-line;
-  pointer-events: none;
 }
 .gc-mini {
   position: absolute;

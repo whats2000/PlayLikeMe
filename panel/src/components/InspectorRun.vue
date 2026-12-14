@@ -2,7 +2,7 @@
 // Nothing selected: the run at its current step. Where it is and when, why it stopped there (a
 // pause or an incident), the step's frame with the deciding rule's boxes, the rules, the memory
 // (counters and flags) and the run's incidents.
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'

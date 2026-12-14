@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // An incident: why the run stopped, and the frames before and after it (a strip; the one picked
 // is in the viewer).
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, frameUrl } from '../api/client'

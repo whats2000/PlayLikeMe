@@ -1,0 +1,64 @@
+/* One tooltip look for the whole panel (PrimeVue's v-tooltip and the panel's own tips): small
+   text in the page's colours inverted, no arrow, no shadow; it fades in over 120 ms while it
+   slides 3 px into place. */
+:root {
+  --tip-ms: 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tip-ms: 0ms;
+  }
+}
+
+.plm-tip,
+.p-tooltip .p-tooltip-text {
+  box-sizing: border-box;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 0;
+  box-shadow: none;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  animation: plm-tip-in var(--tip-ms) ease-out;
+}
+.plm-tip kbd,
+.p-tooltip .p-tooltip-text kbd {
+  font: 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent);
+  border-radius: 3px;
+  padding: 0 3px;
+  margin-left: 3px;
+}
+@keyframes plm-tip-in {
+  from {
+    opacity: 0;
+    transform: var(--tip-from, translateY(-3px));
+  }
+}
+/* above its anchor it slides down into place, below it up, beside it sideways */
+.p-tooltip-top .p-tooltip-text,
+.plm-tip.above {
+  --tip-from: translateY(3px);
+}
+.p-tooltip-left .p-tooltip-text {
+  --tip-from: translateX(3px);
+}
+.p-tooltip-right .p-tooltip-text {
+  --tip-from: translateX(-3px);
+}
+
+/* PrimeVue's tooltip: its own fade is replaced by the one above; no arrow */
+.p-tooltip {
+  opacity: 1 !important;
+  max-width: min(320px, calc(100vw - 16px));
+}
+.p-tooltip .p-tooltip-arrow {
+  display: none;
+}

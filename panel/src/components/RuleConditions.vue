@@ -2,7 +2,7 @@
 // The conditions of one event at one step: a dot for the check, the node, and what it saw: a score
 // against its bar, else "value · need ...", else met / not met. A condition that looked at a
 // region opens its evidence on the frame when clicked.
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MemoryName, UiCondition, UiNode, UiRule } from '../api/contract'

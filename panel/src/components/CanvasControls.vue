@@ -3,7 +3,7 @@
 // clicking it returns to 100 %.
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { register } from '../domain/escStack'

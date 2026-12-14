@@ -3,7 +3,7 @@
 // opened; ↑ ↓ move, Esc or a click outside closes it. An editing item is greyed with a lock and its
 // reason shows beside the menu; choosing one only repeats the reason (a toast), nothing changes.
 import ContextMenu from 'primevue/contextmenu'
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MenuEntry } from '../canvas/menu'

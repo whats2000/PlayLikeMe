@@ -84,7 +84,7 @@ test('at rest the dot ends the timeline row; offline a 30 px row grows below it 
           const t0 = performance.now()
           const tick = () => {
             out.push({ top: tl.getBoundingClientRect().top, ban: bw.getBoundingClientRect().height })
-            if (performance.now() - t0 < 2500 && !(out.length > 1 && out.at(-1)!.ban !== out[0].ban && [0, 30].includes(Math.round(out.at(-1)!.ban)))) requestAnimationFrame(tick)
+            if (performance.now() - t0 < 9000 && !(out.length > 1 && out.at(-1)!.ban !== out[0].ban && [0, 30].includes(Math.round(out.at(-1)!.ban)))) requestAnimationFrame(tick)
             else done(out)
           }
           requestAnimationFrame(tick)

@@ -9,7 +9,7 @@
 // The frame is asked at the viewer's own size (its px x dpr) while it fits or the step moves; the
 // full frame only once a zoom past fit has settled. A frame that fails to load says so and is
 // asked again on the next snapshot (a reconnect).
-import vTooltip from 'primevue/tooltip'
+import { vTooltip } from '../directives/tooltip'
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameUrl } from '../api/client'

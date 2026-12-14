@@ -97,7 +97,7 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
         </span>
       </Transition>
     </div>
-    <div v-if="tipShown" :id="tipId" ref="tipEl" class="st-tip" role="tooltip" :style="{ left: shift + 'px' }">{{ words.tip }}</div>
+    <div v-if="tipShown" :id="tipId" ref="tipEl" class="st-tip plm-tip" role="tooltip" :style="{ left: shift + 'px' }">{{ words.tip }}</div>
   </div>
 </template>
 
@@ -228,19 +228,12 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
   }
 }
 
+/* the look is the shared tip's (tip.css) */
 .st-tip {
   position: absolute;
   left: 0;
   top: calc(100% + 6px);
   z-index: 20;
-  white-space: pre-line;
   width: max-content;
-  max-width: calc(100vw - 16px);
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--bg);
-  background: var(--fg);
-  pointer-events: none;
 }
 </style>
