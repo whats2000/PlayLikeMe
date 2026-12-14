@@ -9,13 +9,22 @@ import { useCanvas } from '../stores/canvas'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
+import { defineComponent, h } from 'vue'
+import { useInspectorReset } from '../composables/useInspect'
 import InspectorBody from './InspectorBody.vue'
 
 const mounted: { unmount(): void }[] = []
 const doc = () => JSON.parse(JSON.stringify(toy)) as UiRun
 
 async function make(index: number) {
-  const w = mount(InspectorBody, {
+  // the reset on a new step or selection is the pane's; mount it beside the body as the pane does
+  const Host = defineComponent({
+    setup() {
+      useInspectorReset()
+      return () => h(InspectorBody)
+    },
+  })
+  const w = mount(Host, {
     attachTo: document.body,
     global: { plugins: [createTestingPinia({ createSpy: vi.fn, stubActions: false }), i18n, PrimeVue] },
   })

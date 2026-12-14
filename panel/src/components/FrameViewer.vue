@@ -74,8 +74,9 @@ const img = computed(() => {
 const fitted = computed<FView>(() => (props.focus && zoomable.value ? focusFit(img.value, props.focus, box.value) : fit(img.value, box.value)))
 /** the view drawn: the author's zoom, else the fit; a frame that cannot zoom always fits */
 const view = computed<FView>(() => (zoomable.value && ins.view ? ins.view : fitted.value))
-/** zoomed in past the fit: only then is the full frame worth its bytes */
-const zoomedIn = computed(() => zoomable.value && !!ins.view && ins.view.scale > fitted.value.scale * 1.01)
+/** the view drawn is larger than the whole frame fitted (the author's zoom, or an evidence focus):
+ * only then is the full frame worth its bytes */
+const zoomedIn = computed(() => zoomable.value && view.value.scale > fit(img.value, box.value).scale * 1.01)
 
 // ---- what is asked: the viewer's size, the full frame once a zoom has settled
 const SETTLE_MS = 300
@@ -86,8 +87,9 @@ const fitMax = computed(() => {
 })
 const full = ref<string | null>(null)
 let settleTimer: ReturnType<typeof setTimeout> | undefined
+// any change of the view (each wheel step, a pan) starts the settle again
 watch(
-  [url, zoomedIn],
+  [url, zoomedIn, () => view.value.scale, () => view.value.x, () => view.value.y],
   ([u, z]) => {
     clearTimeout(settleTimer)
     if (full.value !== u) full.value = null

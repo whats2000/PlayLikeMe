@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleEscape } from '../domain/escStack'
 import { i18n } from '../i18n'
 import { useCanvas } from '../stores/canvas'
+import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
+import { useRun } from '../stores/run'
+import { useSelection } from '../stores/selection'
 import InspectorPane from './InspectorPane.vue'
 
 // the canvas + inspector area: 1000 x 600 at (0, 40)
@@ -19,11 +22,11 @@ function areaEl() {
 
 const mounted: { unmount(): void }[] = []
 
-function make(layout: Record<string, unknown> = {}, state: Record<string, unknown> = {}) {
+function make(layout: Record<string, unknown> = {}, state: Record<string, unknown> = {}, stubActions = true) {
   const w = mount(InspectorPane, {
     attachTo: document.body,
     props: { area: areaEl() },
-    global: { plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { layout: { width: 1200, ...layout }, ...state } }), i18n, PrimeVue] },
+    global: { plugins: [createTestingPinia({ createSpy: vi.fn, stubActions, initialState: { layout: { width: 1200, ...layout }, ...state } }), i18n, PrimeVue] },
   })
   mounted.push(w)
   return { w, l: useLayout() }
@@ -91,6 +94,34 @@ describe('InspectorPane', () => {
     vi.advanceTimersByTime(300)
     await flushPromises()
     expect(w.find('.ib').exists()).toBe(false)
+  })
+
+  it('a rule or evidence opened, then close, a new step or selection, reopen: back to the deciding rule', async () => {
+    for (const change of ['step', 'selection', 'change'] as const) {
+      const { l } = make({}, {}, false)
+      const ins = useInspector()
+      const run = useRun()
+      const sel = useSelection()
+      await flushPromises()
+      ins.pick = 'pick_row_0'
+      ins.evidence = 1
+      ins.head = { sub: 'old' }
+      vi.useFakeTimers()
+      l.close()
+      await flushPromises()
+      vi.advanceTimersByTime(300)
+      await flushPromises()
+      vi.useRealTimers()
+      if (change === 'step') run.index = run.index + 1
+      else if (change === 'selection') sel.set([{ kind: 'state', id: 'list' }])
+      else sel.set([{ kind: 'change', n: 1 }])
+      await flushPromises()
+      l.open()
+      await flushPromises()
+      expect([change, ins.pick, ins.evidence]).toEqual([change, undefined, null])
+      if (change === 'change') expect(ins.head).toEqual({})
+      reset()
+    }
   })
 
   it('× closes the inspector', async () => {

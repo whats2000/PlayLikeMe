@@ -1,12 +1,10 @@
 <script setup lang="ts">
 // The inspector's content: what the selection is decides the view (the spec's Inspector table);
-// with nothing selected it shows the run at its step. A new step or a new selection opens the
-// deciding rule again; the frame viewer's zoom stays.
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+// with nothing selected it shows the run at its step. (A new step or a new selection opening the
+// deciding rule again is InspectorPane's: this body is not mounted while the inspector is closed.)
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useInspector } from '../stores/inspector'
-import { useRun } from '../stores/run'
-import { refKey, useSelection } from '../stores/selection'
+import { useSelection } from '../stores/selection'
 import InspectorEvent from './InspectorEvent.vue'
 import InspectorIncident from './InspectorIncident.vue'
 import InspectorNode from './InspectorNode.vue'
@@ -16,14 +14,8 @@ import './inspector.css'
 
 const { t } = useI18n()
 const sel = useSelection()
-const run = useRun()
-const ins = useInspector()
 
 const p = computed(() => sel.primary)
-watch([() => run.index, () => (p.value ? refKey(p.value) : '')], () => {
-  ins.reset()
-  if (p.value?.kind === 'change') ins.head = {}
-})
 
 // the body's height: the frame viewer keeps a header, a rule row and its first line in view
 const el = ref<HTMLDivElement | null>(null)

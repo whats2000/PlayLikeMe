@@ -12,7 +12,7 @@ import FrameViewer from './FrameViewer.vue'
 const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', ok: true, index: 0 }]
 const mounted: { unmount(): void }[] = []
 
-function make(props: { frameRef: string | null; frameState: FrameState }) {
+function make(props: { frameRef: string | null; frameState: FrameState; focus?: [number, number, number, number] }) {
   const w = mount(FrameViewer, {
     attachTo: document.body,
     props: { viewport: [640, 360] as [number, number], boxes, ...props },
@@ -134,5 +134,33 @@ describe('FrameViewer', () => {
     layout.frameHeight(200)
     await flushPromises()
     expect(tall.find('.fv').attributes('style')).toContain('height: 200px')
+  })
+
+  it('an evidence focus is a zoom past fit: the full frame loads after the settle', async () => {
+    vi.useFakeTimers()
+    // a small box: its focus fit is several times the whole frame's
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept', focus: [270, 260, 100, 50] })
+    await flushPromises()
+    expect(useInspector().view).toBeNull()
+    expect(w.find('img').attributes('src')).toMatch(/\?max=/)
+    vi.advanceTimersByTime(400)
+    await flushPromises()
+    expect(w.find('img').attributes('src')).toBe('/frames/run/r/abc')
+  })
+
+  it('the settle starts again while the wheel keeps going', async () => {
+    vi.useFakeTimers()
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    const fitted = w.find('img').attributes('src')
+    for (let i = 0; i < 4; i++) {
+      await w.find('.fv').trigger('wheel', { deltaY: -100, clientX: 100, clientY: 100 })
+      vi.advanceTimersByTime(200)
+      await flushPromises()
+      expect(w.find('img').attributes('src')).toBe(fitted)
+    }
+    vi.advanceTimersByTime(200)
+    await flushPromises()
+    expect(w.find('img').attributes('src')).toBe('/frames/run/r/abc')
   })
 })

@@ -9,7 +9,9 @@ import { frameOf, lastIn } from '../domain/inspect'
 import { verdictOf, type Verdict } from '../domain/verdict'
 import { useCanvas } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
+import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
+import { refKey, useSelection } from '../stores/selection'
 
 /** The rules of step `k` (-1: none). `pending` while a record that should come has not: being
  * fetched, or the fetch failed (asked again on the next snapshot from the daemon). Never a false
@@ -105,4 +107,17 @@ export function useEventStep(state: () => string, id: () => string) {
   )
   const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], k.value, recorded.value, sid.value))
   return { steps, sid, def, k, rules, pending, rule, verdict, shown }
+}
+
+/** A new step or a new selection: the open rule and evidence go back to the deciding ones (the
+ * frame viewer's zoom stays); a change selection clears the header line. The caller must be
+ * mounted whenever these can change, open inspector or not. */
+export function useInspectorReset(): void {
+  const run = useRun()
+  const sel = useSelection()
+  const ins = useInspector()
+  watch([() => run.index, () => (sel.primary ? refKey(sel.primary) : '')], () => {
+    ins.reset()
+    if (sel.primary?.kind === 'change') ins.head = {}
+  })
 }
