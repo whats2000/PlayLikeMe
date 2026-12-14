@@ -17,6 +17,8 @@ export interface Foldable {
   fold: boolean
   /** 0 open .. 1 folded, even in time; between while it moves (see foldPhase) */
   k: number
+  /** a fold that holds this one (level 2's any-time section): folding it hides this one too */
+  outer?: Foldable | null
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
@@ -28,11 +30,13 @@ const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t
  * `fade` 0 = contents drawn .. 1 = gone, over the first half of k; `shrink` 0 = the box at its full
  * size .. 1 = down to its title, over the second half. */
 export function foldPhase(g: Foldable): { fade: number; shrink: number } {
-  return { fade: easeInOut(clamp01(2 * g.k)), shrink: easeInOut(clamp01(2 * g.k - 1)) }
+  const fade = easeInOut(clamp01(2 * g.k))
+  // inside a folding outer group the contents fade with it; the box keeps its own size
+  return { fade: g.outer ? Math.max(fade, foldPhase(g.outer).fade) : fade, shrink: easeInOut(clamp01(2 * g.k - 1)) }
 }
 
 /** whether a group's members are out of sight (their fade is done): not drawn, hit or tabbed to */
-export const membersGone = (g: Foldable): boolean => g.k >= 0.5
+export const membersGone = (g: Foldable): boolean => g.k >= 0.5 || (!!g.outer && membersGone(g.outer))
 
 export interface FoldOptions {
   /** keep the author's choice (true folded, false open) */

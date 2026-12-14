@@ -172,7 +172,9 @@
     "expect": "预期",
     "pending": "…",
     "recordedFrame": "上次的画面",
-    "earlierFrame": "画面取自 #{n}"
+    "earlierFrame": "画面取自 #{n}",
+    "anyNone": "没触发",
+    "anyFired": "{e} 触发"
   },
   "menu": {
     "enter": "进入",

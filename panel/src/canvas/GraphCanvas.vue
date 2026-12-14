@@ -105,7 +105,11 @@ const dirty = () => lgc?.setDirty(true, true)
 const scn = () => run.doc?.scenario.id ?? ''
 /** what is shown: its box, its groups, and laying it out again */
 const curBox = (): Box => (atL2() ? L2.contentBox(g2!) : g ? L1.contentBox(g) : [0, 0, 100, 100])
-const curGroups = (): FoldGroup[] => (atL2() ? g2!.groups2 : (g?.groups1 ?? []))
+/** the level's groups; on level 2 the any-time section first, then every event group (those the
+ * folded section hides too: see L2.shown) */
+const curGroups = (): FoldGroup[] => (atL2() ? [...(g2!.section ? [g2!.section] : []), ...g2!.groups2] : (g?.groups1 ?? []))
+/** a group drawn and hit: not one a folded section hides */
+const groupShown = (x: FoldGroup) => !(x instanceof EventGroup) || L2.shown(x)
 function relayoutCur(): void {
   if (atL2()) L2.relayout(g2!)
   else if (g) {
@@ -118,7 +122,7 @@ function relayoutCur(): void {
 function applyK(k: number): boolean {
   if (!atL2()) return L1.setTitleK(g, k)
   if (!L1.setTitleK(null, k)) return false
-  for (const gr of g2!.groups2) gr.fitTitle()
+  for (const gr of curGroups()) gr.fitTitle()
   L2.relayout(g2!)
   return true
 }
@@ -458,9 +462,9 @@ function afterL2(stepChanged: boolean, animate: boolean): void {
   const d = run.doc
   if (!gg || !d) return
   const id = scn()
-  for (const gr of gg.groups2) {
+  for (const gr of [...(gg.section ? [gg.section] : []), ...gg.groups2]) {
     const user = store.foldOf(id, gr.key)
-    const r = L2.foldRule(gr, user, stepChanged)
+    const r = gr instanceof L2.AnySection ? L2.sectionRule(gr, user, stepChanged) : L2.foldRule(gr, user, stepChanged)
     if (r.user !== user) store.setFold(id, gr.key, r.user)
     if (r.fold !== gr.fold) fold.set(gr, r.fold, animate)
   }
@@ -968,7 +972,7 @@ let syncing = false
 function dropHidden(): void {
   if (!lgc) return
   if (atL2()) {
-    for (const it of [...lgc.selectedItems]) if (it instanceof LGraphNode && isHidden(it)) lgc.deselect(it)
+    for (const it of [...lgc.selectedItems]) if ((it instanceof LGraphNode && isHidden(it)) || (it instanceof EventGroup && !L2.shown(it))) lgc.deselect(it)
     return
   }
   const many = lgc.selectedItems.size > 1
@@ -1001,7 +1005,7 @@ watch(
       lgc.deselectAll()
       for (const n of [...gr._nodes, ...curGroups()]) {
         const r = refOf(n)
-        if (r && want.has(refKey(r)) && !(n instanceof LGraphNode && isHidden(n))) lgc.select(n)
+        if (r && want.has(refKey(r)) && !(n instanceof LGraphNode && isHidden(n)) && !(n instanceof FoldGroup && !groupShown(n))) lgc.select(n)
       }
     } finally {
       mirroring = false
@@ -1292,7 +1296,7 @@ function itemAt(gx: number, gy: number): LGraphNode | FoldGroup | null {
   const n = gr.getNodeOnPos(gx, gy)
   if (n) return n
   if (!atL2()) return null
-  return g2!.groups2.find((x) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH()) ?? null
+  return g2!.groups2.find((x) => L2.shown(x) && gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH()) ?? null
 }
 
 // ---------------------------------------------------------------- tooltip
@@ -1661,7 +1665,7 @@ function drawMini(): void {
   const { k, ox, oy } = miniCalc
   ctx.strokeStyle = P.group
   ctx.lineWidth = 1
-  for (const x of curGroups()) ctx.strokeRect(x.pos[0] * k + ox, x.pos[1] * k + oy, x.size[0] * k, x.size[1] * k)
+  for (const x of curGroups().filter(groupShown)) ctx.strokeRect(x.pos[0] * k + ox, x.pos[1] * k + oy, x.size[0] * k, x.size[1] * k)
   for (const n of gr._nodes) {
     if (isHidden(n)) continue
     const r = L1.nodeRect(n)
@@ -1957,11 +1961,14 @@ function jumpTo(key: string): void {
   const gr = g2?.groups2.find((x) => x.key === key)
   if (!gr) return
   const go = () => tweenTo(groupTarget(gr))
-  if (gr.fold) {
-    store.setFold(scn(), gr.key, false)
-    fold.set(gr, false, true)
-    setTimeout(go, scaled(FOLD_MS) + 30)
-  } else go()
+  // a global event's group opens its section too
+  const closed = [gr.outer, gr].filter((x): x is EventGroup | L2.AnySection => !!x && x.fold)
+  for (const x of closed) {
+    store.setFold(scn(), x.key, false)
+    fold.set(x, false, true)
+  }
+  if (closed.length) setTimeout(go, scaled(FOLD_MS) + 30)
+  else go()
 }
 
 /** `window.__plm.canvas`, only with `?e2e=1`: read the view and where things are on screen */
@@ -2008,7 +2015,7 @@ function testHook() {
       const [x, y] = client(gr.pos[0], gr.pos[1])
       const s = getView().s
       const ph = foldPhase(gr)
-      return { x, y, width: gr.size[0] * s, height: TH() * s, folded: gr.fold, k: gr.k, fade: ph.fade, shrink: ph.shrink, fullHeight: gr.size[1] * s }
+      return { x, y, width: gr.size[0] * s, height: TH() * s, folded: gr.fold, k: gr.k, fade: ph.fade, shrink: ph.shrink, fullHeight: gr.size[1] * s, hidden: !groupShown(gr) }
     },
     titlePx: (key: string) => {
       const n = find(key) as StateNode | LaneNode | null

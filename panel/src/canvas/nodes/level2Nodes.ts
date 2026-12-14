@@ -2,13 +2,13 @@
 // Expect), inside one group per event. A node shows one line (its score or verdict) and, when it
 // was evaluated at the current step or the author opened it, a large preview: the frame, or the
 // frame cropped to where its condition looked, with the box.
-import type { Check, UiEvent, UiExpect, UiNode } from '../../api/contract'
+import type { Check, Outcome, UiEvent, UiExpect, UiNode } from '../../api/contract'
 import type { Verdict } from '../../domain/verdict'
 import { env, type SlotType } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
 import { drawPlaceholder, fitText, rr, statusDot, titleFont, TITLE_X, type NodeShadow } from './draw'
 import { FoldGroup, groupTitleH } from './FoldGroup'
-import { membersGone } from '../groupFold'
+import { foldPhase, membersGone } from '../groupFold'
 
 export type Cat = 'frame' | 'det' | 'cond' | 'decide' | 'act' | 'expect'
 /** where the node sits in the event: its list in the scenario and its index there */
@@ -27,6 +27,103 @@ export const NODE_W = 200
 /** a slot's dot sits this far in from the node's side (litegraph's half slot height) */
 const SLOT_X = 10
 
+/** what a header's status says, for its colour: a verdict's kind, or still being fetched */
+export type Tone = Outcome | 'pending'
+
+/** a header status' colour: fired green, blocked grey, an error red, cooling the past's blue, the
+ * rest (not reached, disabled, being fetched) faint */
+export function toneColor(t: Tone): string {
+  const P = env.pal
+  if (t === 'fired') return P.ok
+  if (t === 'blocked') return P.sub
+  if (t === 'error') return P.bad
+  if (t === 'cooling') return P.past
+  return P.faint
+}
+
+/** What a level-2 header shows: the box, its title bar (the band) and the words on it. */
+interface Band {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** 0 open .. 1 folded: the chevron turns with it */
+  k: number
+  head: string
+  status: string
+  tone: Tone
+  /** the tint: the run lit the group (its event fired) */
+  lit: boolean
+  /** the any-time section: a dashed frame with no fill of its own, and a lighter band */
+  section: boolean
+  /** how much of it is drawn (a group fades with its folding section) */
+  alpha: number
+}
+
+/** A level-2 group as the demo heads it: its tint, and across its top a band a shade deeper with
+ * the fold chevron, "<head> · " in grey and the status in its tone's colour. */
+function paintBand(ctx: CanvasRenderingContext2D, b: Band): void {
+  const P = env.pal
+  const col = b.lit ? P.ok : P.group
+  const th = groupTitleH()
+  const k = env.k
+  const a = b.alpha
+  ctx.save()
+  rr(ctx, b.x, b.y, b.w, b.h, 8)
+  if (!b.section) {
+    ctx.globalAlpha = a * (P.dark ? 0.16 : 0.1)
+    ctx.fillStyle = col
+    ctx.fill()
+  }
+  ctx.globalAlpha = a * 0.55
+  ctx.strokeStyle = col
+  ctx.lineWidth = 1
+  if (b.section) ctx.setLineDash([5, 4])
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.clip()
+  ctx.globalAlpha = a * (b.section ? (P.dark ? 0.22 : 0.18) : P.dark ? 0.36 : 0.3)
+  ctx.fillStyle = col
+  ctx.fillRect(b.x, b.y, b.w, Math.min(th, b.h))
+  ctx.restore()
+  // the chevron: down open, right folded, turning with the fold
+  ctx.save()
+  ctx.globalAlpha = a
+  ctx.translate(b.x + 13 * k, b.y + th / 2)
+  ctx.scale(k, k)
+  ctx.rotate((-Math.PI / 2) * b.k)
+  ctx.strokeStyle = P.sub
+  ctx.lineWidth = 1.6
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  ctx.moveTo(-4, -2)
+  ctx.lineTo(0, 2)
+  ctx.lineTo(4, -2)
+  ctx.stroke()
+  ctx.restore()
+  // the words: the head in grey, then the status in its colour, cut to the band together
+  ctx.save()
+  ctx.globalAlpha = a
+  const fs = titleFont(12.5)
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'left'
+  const x0 = b.x + 26 * k
+  const room = b.w - 26 * k - 8
+  const ty = b.y + th / 2 + 0.5
+  ctx.font = `${fs}px ${FONT}`
+  const head = fitText(ctx, `${b.head} · `, room)
+  ctx.fillStyle = P.sub
+  ctx.fillText(head, x0, ty)
+  const hw = ctx.measureText(head).width
+  if (hw < room) {
+    ctx.font = `${b.tone === 'fired' ? 600 : 400} ${fs}px ${FONT}`
+    ctx.fillStyle = toneColor(b.tone)
+    ctx.fillText(fitText(ctx, b.status, room - hw), x0 + hw, ty)
+  }
+  ctx.restore()
+}
+
 /** An event's group: its priority, whether it can act in any state, and its verdict at the step. */
 export class EventGroup extends FoldGroup {
   eid = ''
@@ -36,8 +133,41 @@ export class EventGroup extends FoldGroup {
   def: UiEvent | null = null
   verdict: Verdict | null = null
   firedNow = false
+  /** the header's words: "<n> · <event>" and the status, whose tone colours it */
+  head = ''
+  status = ''
+  tone: Tone = 'pending'
+  /** the any-time section it sits in (a global event), else null */
+  outer: AnySection | null = null
   titleH(): number {
     return groupTitleH()
+  }
+  override draw(_canvas: unknown, ctx: CanvasRenderingContext2D): void {
+    // inside a folding section the whole group fades with it, title and all
+    const gone = this.outer ? foldPhase(this.outer).fade : 0
+    if (gone >= 1) return
+    const [x, y] = this.pos
+    const [w, h] = this.size
+    paintBand(ctx, { x, y, w, h, k: this.k, head: this.head, status: this.status, tone: this.tone, lit: this.lit, section: false, alpha: 1 - gone })
+  }
+}
+
+/** Level 2's "Any time" section: the global events' groups, which can act in every state, under
+ * one header above the state's own. It folds while none of them fired at the step and opens on a
+ * step where one did, naming it; the author's own fold or open wins until the next such step. */
+export class AnySection extends FoldGroup {
+  /** the global events' groups it holds, in their order */
+  groups: EventGroup[] = []
+  head = ''
+  status = ''
+  tone: Tone = 'not_reached'
+  titleH(): number {
+    return groupTitleH()
+  }
+  override draw(_canvas: unknown, ctx: CanvasRenderingContext2D): void {
+    const [x, y] = this.pos
+    const [w, h] = this.size
+    paintBand(ctx, { x, y, w, h, k: this.k, head: this.head, status: this.status, tone: this.tone, lit: false, section: true, alpha: 1 })
   }
 }
 

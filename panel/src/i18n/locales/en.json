@@ -172,7 +172,9 @@
     "expect": "Expect",
     "pending": "…",
     "recordedFrame": "recorded frame",
-    "earlierFrame": "frame from #{n}"
+    "earlierFrame": "frame from #{n}",
+    "anyNone": "none fired",
+    "anyFired": "{e} fired"
   },
   "menu": {
     "enter": "Enter",

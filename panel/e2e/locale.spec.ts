@@ -217,7 +217,9 @@ test('level 2: the canvas words follow the language too', async ({ page }) => {
   await expect.poll(async () => (await cv(page).groups()).find((g) => g.eid === 'start')!.title).not.toBe(before)
   const after = (await cv(page).groups()).find((g) => g.eid === 'start')!.title
   // the event's own name stays as written
-  expect(after).toMatch(/^2 start · /)
+  expect(after).toMatch(/^2 · start · /)
+  // the Any time section is worded again too
+  expect((await cv(page).groups())[0].title).toMatch(/^いつでも · /)
   expect(await cv(page).level()).toBe('state:menu')
 })
 

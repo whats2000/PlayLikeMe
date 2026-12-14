@@ -10,14 +10,17 @@ import { env } from './env'
 import { autoFold, foldPhase, membersGone } from './groupFold'
 import { FONT, LGraph, LiteGraph } from './lg'
 import { GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
-import { EventGroup, NODE_W, PNode, type Cat, type List, type Region } from './nodes/level2Nodes'
+import { AnySection, EventGroup, NODE_W, PNode, type Cat, type List, type Region } from './nodes/level2Nodes'
 
-export { EventGroup, PNode }
+export { AnySection, EventGroup, PNode }
 
 const TH = () => LiteGraph.NODE_TITLE_HEIGHT
 const COL_GAP = 40
 const ROW_GAP = 14
 const GROUP_GAP = 30
+/** the any-time section's padding round its groups, and the gap between them */
+const SECTION_PAD = 10
+const SECTION_GAP = 12
 
 export interface Link2 {
   a: PNode
@@ -37,6 +40,8 @@ export class Level2Graph extends LGraph {
   /** what it was built from (level2Key) */
   key = ''
   groups2: EventGroup[] = []
+  /** the "Any time" section holding the global events' groups (null: there are none) */
+  section: AnySection | null = null
   links2: Link2[] = []
   viewport: [number, number] = [640, 360]
 }
@@ -99,12 +104,21 @@ export function build(state: UiState, globals: UiEvent[], unknown: UiEvent[], ru
   // the values the state reads every step (perceive): a condition reading one shows it as an input
   // named after it (the demo's result slots); they are not drawn here, so no wire comes to it
   const everyStep = new Set(state.perceive.map((p) => p.as).filter((a): a is string => !!a))
+  // the global events sit in one section above the state's own (drawn under its groups)
+  if (globals.length) {
+    g.section = new AnySection('', `l2:${state.id}:@any`)
+    g.add(g.section)
+  }
   evs.forEach(([e, any], i) => {
     const gr = new EventGroup('', `l2:${state.id}:${e.id}`)
     gr.eid = e.id
     gr.prio = i + 1
     gr.anyTime = any
     gr.def = e
+    if (any && g.section) {
+      gr.outer = g.section
+      g.section.groups.push(gr)
+    }
     const mk = (cat: Cat, title: string, list: List, index: number, spec: UiNode | UiExpect | null) => {
       const n = new PNode(title)
       n.cat = cat
@@ -207,7 +221,10 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
     gr.firedNow = v?.kind === 'fired'
     gr.lit = gr.firedNow
     const [k, a] = o.pending && !rules ? ['l2.pending', {}] : verdictWords(v)
-    gr.title = `${gr.prio} ${gr.eid}${gr.anyTime ? ` · ${t('canvas.laneGlobal')}` : ''} · ${t(k as string, a as Record<string, unknown>)}`
+    gr.head = `${gr.prio} · ${gr.eid}${gr.anyTime ? ` · ${t('canvas.laneGlobal')}` : ''}`
+    gr.status = t(k as string, a as Record<string, unknown>)
+    gr.tone = v ? v.kind : 'pending'
+    gr.title = `${gr.head} · ${gr.status}`
     const fired = gr.firedNow
     const own = o.own !== false && !o.recorded
     const regions = own ? (rule?.conditions ?? []).filter((c) => c.region).map((c) => ({ region: c.region as Region, check: c.check })) : []
@@ -275,6 +292,16 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
       }
     }
   }
+  const sec = g.section
+  if (sec) {
+    // the section names the global event that fired at the step, else says none did
+    const fired = sec.groups.find((x) => x.firedNow)
+    sec.head = t('canvas.groupAny')
+    sec.status = fired ? t('l2.anyFired', { e: fired.eid }) : t('l2.anyNone')
+    sec.tone = fired ? 'fired' : 'not_reached'
+    sec.title = `${sec.head} · ${sec.status}`
+    sec.members = sec.groups.flatMap((x) => x.members)
+  }
   relayout(g)
 }
 
@@ -313,33 +340,76 @@ export const offKey = (x: PNode | EventGroup): string => (x instanceof PNode ? `
 export function relayout(g: Level2Graph): void {
   let y = 0
   const at = (k: string): Off => g.off.get(k) ?? [0, 0]
-  for (const gr of g.groups2) {
-    gr.minW = Math.ceil(26 * env.k + textW(gr.title) * 1.08 * env.k + 12)
-    const go = at(offKey(gr))
-    const cols: PNode[][] = []
-    const order: List[] = ['frame', 'conditions', 'decide', 'actions', 'expect']
-    for (const l of order) {
-      const c = gr.members.filter((n) => (n as PNode).list === l) as PNode[]
-      if (c.length) cols.push(c)
-    }
-    const slotTop = y + go[1]
-    const top = slotTop + groupTitleH() + 6
-    let x = go[0] + GROUP_PAD
-    for (const col of cols) {
-      let cy = top
-      let w = 0
-      for (const n of col) {
-        const no = at(offKey(n))
-        n.size = n.sizeAt(n.m)
-        n.pos = [x + no[0], cy + TH() + no[1]]
-        cy += n.size[1] + TH() + ROW_GAP
-        w = Math.max(w, n.size[0])
-      }
-      x += w + COL_GAP
-    }
-    fitFrame(gr, go[0], slotTop)
-    y = gr.pos[1] + gr.size[1] + GROUP_GAP
+  const sec = g.section
+  // the any-time section first: its title bar, its groups inside it, then its frame round them
+  if (sec) {
+    sec.minW = Math.ceil(26 * env.k + textW(sec.title) * 1.08 * env.k + 12)
+    let iy = groupTitleH() + SECTION_PAD
+    for (const gr of sec.groups) iy = place(gr, SECTION_PAD, iy, at) + SECTION_GAP
+    fitSection(sec, iy - SECTION_GAP + SECTION_PAD)
+    y = sec.pos[1] + sec.size[1] + GROUP_GAP
   }
+  for (const gr of g.groups2) {
+    if (gr.outer) continue
+    y = place(gr, 0, y, at) + GROUP_GAP
+  }
+  // the section's band runs as wide as the groups under it (its own groups may be folded narrow)
+  if (sec) for (const gr of g.groups2) if (!gr.outer) sec.size = [Math.max(sec.size[0], gr.pos[0] + gr.size[0] - sec.pos[0]), sec.size[1]]
+}
+
+/** Lay one group out with its slot's top-left at (`left`, `y`), moved by its offset; returns where
+ * its frame ends. */
+function place(gr: EventGroup, left: number, y: number, at: (k: string) => Off): number {
+  gr.minW = Math.ceil(26 * env.k + textW(gr.title) * 1.08 * env.k + 12)
+  const go = at(offKey(gr))
+  const cols: PNode[][] = []
+  const order: List[] = ['frame', 'conditions', 'decide', 'actions', 'expect']
+  for (const l of order) {
+    const c = gr.members.filter((n) => (n as PNode).list === l) as PNode[]
+    if (c.length) cols.push(c)
+  }
+  const slotTop = y + go[1]
+  const top = slotTop + groupTitleH() + 6
+  let x = left + go[0] + GROUP_PAD
+  for (const col of cols) {
+    let cy = top
+    let w = 0
+    for (const n of col) {
+      const no = at(offKey(n))
+      n.size = n.sizeAt(n.m)
+      n.pos = [x + no[0], cy + TH() + no[1]]
+      cy += n.size[1] + TH() + ROW_GAP
+      w = Math.max(w, n.size[0])
+    }
+    x += w + COL_GAP
+  }
+  fitFrame(gr, left + go[0], slotTop)
+  return gr.pos[1] + gr.size[1]
+}
+
+/** The section's frame: from the origin to `full` high and round its groups wherever they were
+ * dragged; folding shrinks it to its title bar, as a group's. */
+function fitSection(sec: AnySection, full: number): void {
+  let x0 = 0
+  let x1 = 0
+  let y1 = full
+  for (const gr of sec.groups) {
+    x0 = Math.min(x0, gr.pos[0] - SECTION_PAD)
+    x1 = Math.max(x1, gr.pos[0] + gr.size[0] + SECTION_PAD)
+    y1 = Math.max(y1, gr.pos[1] + gr.size[1] + SECTION_PAD)
+  }
+  const th = groupTitleH()
+  sec.pos = [x0, 0]
+  sec.size = [Math.max(x1 - x0, sec.minW), y1 + (th - y1) * foldPhase(sec).shrink]
+}
+
+/** whether a group can be seen: not inside a folded section (its own fold leaves its title) */
+export const shown = (gr: EventGroup): boolean => !gr.outer || !membersGone(gr.outer)
+
+/** The section's fold at this step: open on a step where one of its events fired, folded when none
+ * did; the author's own choice wins until the next step where one fires. */
+export function sectionRule(sec: AnySection, user: boolean | null, stepChanged: boolean): { fold: boolean; user: boolean | null } {
+  return autoFold({ user, firedNow: sec.groups.some((x) => x.firedNow), stepChanged })
 }
 
 /** A group's frame: from its slot (left, top) to its members plus padding, grown left or down to
@@ -371,9 +441,9 @@ export const wantFold = (gr: EventGroup, user: boolean | null, stepChanged: bool
 
 /** The group that decided at this step: the one that fired, else the first blocked, else the first. */
 export function focusGroup(g: Level2Graph): EventGroup | null {
-  return (
-    g.groups2.find((gr) => gr.verdict?.kind === 'fired') ?? g.groups2.find((gr) => gr.verdict?.kind === 'blocked') ?? g.groups2[0] ?? null
-  )
+  // never one the section is folding away (its fold, not how far it has got)
+  const gs = g.groups2.filter((gr) => !gr.outer || !gr.outer.fold)
+  return gs.find((gr) => gr.verdict?.kind === 'fired') ?? gs.find((gr) => gr.verdict?.kind === 'blocked') ?? gs[0] ?? null
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -418,7 +488,7 @@ export function contentBox(g: Level2Graph): [number, number, number, number] {
   let y0 = Infinity
   let x1 = -Infinity
   let y1 = -Infinity
-  for (const gr of g.groups2) {
+  for (const gr of [...(g.section ? [g.section] : []), ...g.groups2.filter(shown)]) {
     x0 = Math.min(x0, gr.pos[0])
     y0 = Math.min(y0, gr.pos[1])
     x1 = Math.max(x1, gr.pos[0] + gr.size[0])
@@ -431,6 +501,7 @@ export function contentBox(g: Level2Graph): [number, number, number, number] {
 export function tabOrder(g: Level2Graph): (EventGroup | PNode)[] {
   const out: (EventGroup | PNode)[] = []
   for (const gr of g.groups2) {
+    if (!shown(gr)) continue
     out.push(gr)
     if (!membersGone(gr)) out.push(...(gr.members as PNode[]))
   }

@@ -10,6 +10,7 @@ import { useCanvas } from '../stores/canvas'
 import { useLayout } from '../stores/layout'
 import type { View } from '../domain/viewport'
 import type { CanvasHost, Item } from './host'
+import { shown } from './level2'
 import { beginMove, endMove, moveTo, type MoveSession } from './level2Move'
 import { EventGroup, PNode } from './nodes/level2Nodes'
 
@@ -47,7 +48,7 @@ export function useLevel2Pointer(h: CanvasHost) {
     if (!g2) return
     const [gx, gy] = h.graphPoint(e)
     if (e.button === 0 && !h.space)
-      for (const gr of g2.groups2)
+      for (const gr of [...(g2.section ? [g2.section] : []), ...g2.groups2.filter(shown)])
         if (h.foldArrowHit(gr, gx, gy)) {
           h.toggleFold(gr)
           return

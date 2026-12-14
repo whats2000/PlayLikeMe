@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, update, wantFold, wireRoute } from './level2'
+import { build, contentBox, focusGroup, frameFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireRoute } from './level2'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
+import { setupLiteGraph } from './lg'
 
 /** a move to (dx, dy) and whether the pointer, there, asks for a reorder */
 const dragBy = (_g: unknown, s: MoveSession, dx: number, dy: number, scale: number) => ({ ...moveTo(s, dx, dy, scale), refused: s.reorder })
@@ -22,8 +23,8 @@ describe('level 2', () => {
     // stacked top to bottom
     const tops = g.groups2.map((gr) => gr.pos[1])
     expect([...tops].sort((a, b) => a - b)).toEqual(tops)
-    // the title: <n> <event id> · <verdict>
-    expect(g.groups2[1].title).toBe('2 pick_row_0 · verdict.blocked')
+    // the title: <n> · <event id> · <verdict>
+    expect(g.groups2[1].title).toBe('2 · pick_row_0 · verdict.blocked')
   })
 
   it('a group runs left to right: Frame, conditions, Decide, actions, Expect', () => {
@@ -415,5 +416,79 @@ describe('level 2 key and result inputs', () => {
     const r = structuredClone(st)
     r.events[0].conditions[1].params = { left: 'result.w' }
     expect(level2Key(r, d.scenario.global_events)).not.toBe(k0)
+  })
+})
+
+describe('level 2 group headers and the any-time section (parity C2)', () => {
+  it("a group's header reads <n> · <event> and its status, toned by the verdict", () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const [any, p0, p1] = g.groups2
+    expect([any.head, any.status, any.tone]).toEqual(['1 · close_popup · canvas.laneGlobal', 'verdict.blocked', 'blocked'])
+    expect([p0.head, p0.tone]).toEqual(['2 · pick_row_0', 'blocked'])
+    expect([p1.head, p1.status, p1.tone]).toEqual(['3 · pick_row_1', 'verdict.fired', 'fired'])
+    expect(p1.title).toBe('3 · pick_row_1 · verdict.fired')
+    // a state never reached: every group is not reached
+    const n = build(stateOf(d, 'result'), d.scenario.global_events, [], null, null)
+    expect(n.groups2.every((gr) => gr.tone === 'not_reached')).toBe(true)
+  })
+
+  it('the global events sit in one any-time section above the state\'s own groups', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const sec = g.section!
+    expect(sec.key).toBe('l2:list:@any')
+    expect(sec.groups.map((x) => x.eid)).toEqual(['close_popup'])
+    expect(g.groups2[0].outer).toBe(sec)
+    expect(g.groups2.slice(1).every((x) => x.outer === null)).toBe(true)
+    expect(sec.head).toBe('canvas.groupAny')
+    expect(sec.status).toBe('l2.anyNone')
+    // the section's box holds its groups, under its own title bar
+    const inner = g.groups2[0]
+    expect(inner.pos[1]).toBeGreaterThan(sec.pos[1] + sec.titleH())
+    expect(inner.pos[0]).toBeGreaterThan(sec.pos[0])
+    expect(inner.pos[0] + inner.size[0]).toBeLessThan(sec.pos[0] + sec.size[0])
+    expect(inner.pos[1] + inner.size[1]).toBeLessThan(sec.pos[1] + sec.size[1])
+    // the state's own groups start under it
+    for (const gr of g.groups2.slice(1)) expect(gr.pos[1]).toBeGreaterThan(sec.pos[1] + sec.size[1])
+    // no global event: no section
+    expect(build(stateOf(d, 'list'), [], [], rulesAt(d, 1), 'run/x/f').section).toBeNull()
+  })
+
+  it('a folded section is one title bar: its groups and their nodes are hidden and skipped', () => {
+    // the panel's own litegraph settings (a group may be as low as its title bar)
+    setupLiteGraph()
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const sec = g.section!
+    const inner = g.groups2[0]
+    const below = g.groups2[1].pos[1]
+    sec.fold = true
+    sec.k = 1
+    relayout(g)
+    expect(sec.size[1]).toBeCloseTo(sec.titleH())
+    expect(shown(inner)).toBe(false)
+    expect(inner.members.every((n) => (n as PNode).hidden)).toBe(true)
+    expect(g.groups2[1].pos[1]).toBeLessThan(below)
+    expect(tabOrder(g).some((x) => x === inner || inner.members.includes(x as PNode))).toBe(false)
+    const box = contentBox(g)
+    expect(box[1] + box[3]).toBeLessThanOrEqual(Math.max(...g.groups2.slice(1).map((x) => x.pos[1] + x.size[1])) + 0.001)
+    // the view never goes to a group the folded section hides
+    update(g, rulesAt(d, 1).filter((r) => r.event_id !== 'pick_row_1'), 'run/x/f')
+    expect(focusGroup(g)!.eid).toBe('pick_row_0')
+  })
+
+  it('the section opens on a step where one of its events fired, naming it, and folds when none did', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'menu'), d.scenario.global_events, [], rulesAt(d, 0), 'run/x/f')
+    const sec = g.section!
+    expect(sectionRule(sec, null, false).fold).toBe(true)
+    const fired = rulesAt(d, 0).map((r) => (r.event_id === 'close_popup' ? { ...r, outcome: 'fired' as const, blocker: null } : r))
+    update(g, fired, 'run/x/f')
+    expect(sec.status).toBe('l2.anyFired')
+    expect(sec.tone).toBe('fired')
+    // it opens and clears the author's own fold on that step; the author's choice wins until then
+    expect(sectionRule(sec, true, true)).toEqual({ fold: false, user: null })
+    expect(sectionRule(sec, true, false).fold).toBe(true)
   })
 })

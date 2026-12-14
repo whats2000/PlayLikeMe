@@ -172,7 +172,9 @@
     "expect": "期待",
     "pending": "…",
     "recordedFrame": "前回の画面",
-    "earlierFrame": "#{n} の画面"
+    "earlierFrame": "#{n} の画面",
+    "anyNone": "どれも発火していません",
+    "anyFired": "{e} が発火"
   },
   "menu": {
     "enter": "開く",

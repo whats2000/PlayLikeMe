@@ -48,11 +48,12 @@ test('clicking ⤵ on menu enters it: the breadcrumb reads toy › menu and a gr
   await expect(crumb(page).locator('.bc-state')).toHaveText('menu')
   const groups = await cv(page).groups()
   expect(groups.map((g) => g.eid)).toContain('start')
-  // the global event comes first, the state's own after
-  expect(groups.map((g) => g.eid)).toEqual(['close_popup', 'start'])
+  // the global event comes first (in the Any time section, listed before it), the state's own after
+  expect(groups.map((g) => g.eid)).toEqual([null, 'close_popup', 'start'])
+  expect(groups[0].key).toBe('l2:menu:@any')
   // the group that fired has a large preview on its evaluated detector; a group title names the verdict
   const start = groups.find((g) => g.eid === 'start')!
-  expect(start.title).toMatch(/^2 start · /)
+  expect(start.title).toMatch(/^2 · start · /)
 })
 
 test('Backspace returns to level 1 with the previous zoom percentage', async ({ page }) => {
@@ -697,4 +698,53 @@ for (const theme of ['light', 'dark'] as const)
     const r = (await cv(page).nodeRect('n:pick_row_1:conditions:1'))!
     const [dot] = await px2(page, [[r.x + 10 * s, r.y + th + 0.7 * 20 * s]])
     expect(near(dot, RESULT[theme]), `input ${dot}`).toBe(true)
+  })
+
+// C2: each event group is headed by a full-width band, darker than its tint, reading
+// "<n> · <event> · <status>"; the global events sit in one "Any time" section above, folded while
+// none of them fired, and opened by its chevron (the choice is kept).
+const lum = (c: number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: level-2 groups are headed by a band, and the global events sit in an Any time section`, async ({ page }) => {
+    await open(page, 1400, theme)
+    await enterMenu(page)
+    const gs = await cv(page).groups()
+    expect(gs.map((g) => g.key)).toEqual(['l2:menu:@any', 'l2:menu:close_popup', 'l2:menu:start'])
+    expect(gs[0].title).toBe('Any time · none fired')
+    expect(gs[0].folded).toBe(true)
+    expect(gs[2].title).toBe('2 · start · fired')
+    type T = { x: number; y: number; width: number; height: number; fullHeight: number; hidden?: boolean }
+    const gt = (k: string) => page.evaluate((key) => (window as unknown as W).__plm.canvas.groupTitle(key), k) as Promise<T>
+    const sec = await gt('l2:menu:@any')
+    const start = await gt('l2:menu:start')
+    expect((await gt('l2:menu:close_popup')).hidden).toBe(true)
+    expect(sec.y + sec.fullHeight).toBeLessThan(start.y)
+    // the band: darker than the tint under it in light, lighter in dark, all the way across
+    const s = (await cv(page).view()).s
+    const right = start.x + start.width
+    const [bandL, bandR, body] = await px2(page, [
+      [start.x + start.width * 0.6, start.y + start.height * 0.2],
+      [right - 4 * s, start.y + start.height / 2],
+      [right - 4 * s, start.y + start.height + 4 * s],
+    ])
+    for (const b of [bandL, bandR]) {
+      const d = lum(b) - lum(body)
+      if (theme === 'light') expect(d, `band ${b} vs tint ${body}`).toBeLessThan(-8)
+      else expect(d, `band ${b} vs tint ${body}`).toBeGreaterThan(6)
+    }
+    // the chevron opens the section: its group shows under its bar, above the state's own
+    await page.mouse.click(sec.x + 8, sec.y + sec.height / 2)
+    await page.mouse.move(2, 2)
+    await settle(page)
+    const inner = await gt('l2:menu:close_popup')
+    expect(inner.hidden).toBe(false)
+    expect(inner.y).toBeGreaterThan(sec.y + sec.height - 1)
+    expect(inner.y + inner.fullHeight).toBeLessThan((await gt('l2:menu:start')).y)
+    // kept across a reload
+    await page.reload()
+    await expect(page.locator('.work.ready')).toBeVisible()
+    await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+    await settle(page)
+    await enterMenu(page)
+    expect((await cv(page).groups())[0].folded).toBe(false)
   })

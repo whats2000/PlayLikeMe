@@ -259,7 +259,7 @@ export function useLevelTransition(h: CanvasHost) {
     // where the author dragged its nodes and groups (panel layout)
     gg.off = new Map(Object.entries(store.l2Offsets(d.scenario.id, st.id)))
     L2.relayout(gg)
-    store.keepFolds(d.scenario.id, gg.groups2.map((x) => x.key), `l2:${st.id}:`)
+    store.keepFolds(d.scenario.id, [...(gg.section ? [gg.section.key] : []), ...gg.groups2.map((x) => x.key)], `l2:${st.id}:`)
     return gg
   }
 

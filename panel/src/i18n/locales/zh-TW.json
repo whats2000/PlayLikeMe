@@ -172,7 +172,9 @@
     "expect": "預期",
     "pending": "…",
     "recordedFrame": "上次的畫面",
-    "earlierFrame": "畫面取自 #{n}"
+    "earlierFrame": "畫面取自 #{n}",
+    "anyNone": "沒觸發",
+    "anyFired": "{e} 觸發"
   },
   "menu": {
     "enter": "進入",
