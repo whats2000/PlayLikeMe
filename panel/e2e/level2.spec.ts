@@ -370,3 +370,50 @@ test('entering is one zoom into the node, then level 2 fades in place; leaving s
   for (let i = 1; i < scales.length; i++) expect(scales[i]).toBeLessThanOrEqual(scales[i - 1] * 1.0001)
   await settle(page)
 })
+
+// The demo's breadcrumb: a quiet pill (2 px padding, 2 px gaps, 7 px corners, the side colour, a
+// thin border, no shadow) of 28 px buttons with 8 px sides; the scenario in the normal text colour,
+// the state bold, the step muted, the jump button spaced like the others.
+for (const theme of ['light', 'dark'] as const)
+  test(`${theme}: the level-2 breadcrumb has the demo's spacing and colours`, async ({ page }) => {
+    await openPanel(page, { width: 1200, theme, e2e: true })
+    await expect(page.locator('.work.ready')).toBeVisible()
+    await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+    await settle(page)
+    await enterMenu(page)
+    const css = (sel: string) =>
+      page.locator(sel).evaluate((e) => {
+        const c = getComputedStyle(e)
+        const r = e.getBoundingClientRect()
+        const root = getComputedStyle(document.documentElement)
+        const probe = document.createElement('i')
+        document.body.append(probe)
+        const col = (v: string) => ((probe.style.color = root.getPropertyValue(v)), getComputedStyle(probe).color)
+        const vars = { fg: col('--fg'), muted: col('--muted'), side: col('--side') }
+        probe.remove()
+        return { h: r.height, pad: c.padding, gap: c.gap, radius: c.borderRadius, shadow: c.boxShadow, bg: c.backgroundColor, color: c.color, weight: c.fontWeight, size: c.fontSize, vars }
+      })
+    const bc = await css('.bc')
+    expect(bc.pad).toBe('2px')
+    expect(bc.gap).toBe('2px')
+    expect(bc.radius).toBe('7px')
+    expect(bc.shadow).toBe('none')
+    expect(bc.bg).toBe(bc.vars.side)
+    const up = await css('.bc-up')
+    expect(up.h).toBe(28)
+    expect(up.pad).toBe('0px 8px')
+    expect(up.color).toBe(up.vars.fg)
+    expect(up.weight).toBe('400')
+    const st = await css('.bc-state')
+    expect(st.h).toBe(28)
+    expect(st.weight).toBe('600')
+    expect(st.color).toBe(st.vars.fg)
+    const jump = await css('.bc-jump')
+    expect(jump.h).toBe(28)
+    expect(jump.pad).toBe('0px 8px')
+    expect(jump.size).toBe('13px')
+    expect(jump.color).toBe(jump.vars.muted)
+    // clicking the scenario still goes back up
+    await page.locator('.bc-up').click()
+    await expect.poll(() => cv(page).level()).toBe('states')
+  })

@@ -79,6 +79,8 @@ onBeforeUnmount(offEsc)
 </template>
 
 <style scoped>
+/* A quiet pill over the canvas: 28 px items with 8 px sides, 2 px apart; the scenario in the
+   normal text colour, the state bold, the step and the jump button muted. */
 .bc {
   position: absolute;
   top: 8px;
@@ -86,23 +88,28 @@ onBeforeUnmount(offEsc)
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   max-width: calc(100% - 200px);
   min-width: 0;
   height: 32px;
-  padding: 0 10px;
+  padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.08);
+  border-radius: 7px;
+  background: var(--side);
   font-size: 13px;
   box-sizing: border-box;
 }
 .bc-i {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
+  box-sizing: border-box;
 }
 .bc-cur {
   font-weight: 600;
@@ -113,21 +120,21 @@ onBeforeUnmount(offEsc)
   border: 0;
   background: none;
   cursor: pointer;
-  padding: 0;
   font: inherit;
-  color: inherit;
+  color: var(--fg);
 }
 .bc-up {
-  color: var(--accent);
   flex: 0 1 auto;
+  font-weight: 400;
 }
 .bc-state {
   font-weight: 600;
 }
 .bc-sep {
-  color: var(--muted);
+  color: color-mix(in srgb, var(--muted) 65%, var(--bg));
 }
 .bc-step {
+  padding: 0 4px;
   color: var(--muted);
   font-size: 11.5px;
   white-space: nowrap;
@@ -135,19 +142,24 @@ onBeforeUnmount(offEsc)
 .bc-jump {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex: none;
-  height: 24px;
-  padding: 0 5px;
-  margin-left: 2px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: 5px;
   color: var(--muted);
-  font-size: 12px;
 }
 .bc-jump:hover,
 .bc-up:hover,
 .bc-state:hover {
+  color: var(--fg);
   background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.bc-up:focus-visible,
+.bc-state:focus-visible,
+.bc-jump:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .bc-jump svg {
   width: 14px;
@@ -160,7 +172,6 @@ onBeforeUnmount(offEsc)
 @media (max-width: 480px) {
   .bc {
     max-width: calc(100% - 180px);
-    padding: 0 8px;
   }
 }
 </style>
