@@ -421,3 +421,64 @@ for (const theme of ['light', 'dark'] as const)
     await page.locator('.bc-up').click()
     await expect.poll(() => cv(page).level()).toBe('states')
   })
+
+// A long scenario and state name do not push the pill out of a narrow canvas: each name is cut
+// with an ellipsis inside its button (a flex box would clip it mid-glyph into the padding).
+test('long names in the breadcrumb end in an ellipsis and the pill stays inside the canvas', async ({ page }) => {
+  await open(page, 400)
+  const scen = 'a-very-long-toy-scenario-name-that-cannot-fit'
+  const state = 'a-very-long-toy-state-name-that-cannot-fit-either'
+  // the renamed doc still shows the toy's frames: ask the server for them under the old names
+  const back = (u: string) => u.replaceAll(scen, 'toy').replaceAll(state, 'menu')
+  await page.route(/\/(frames|api\/scenarios)\//, (r) => r.continue({ url: back(r.request().url()) }))
+  const old = await page.evaluate(() => (window as unknown as { __plm: { canvas: { doc(): any } } }).__plm.canvas.doc().scenario.id)
+  expect(old).toBe('toy')
+  await page.evaluate(
+    ([s, st]) => {
+      const c = (window as unknown as { __plm: { canvas: { doc(): any; setDoc(d: unknown): void } } }).__plm.canvas
+      const d = JSON.parse(JSON.stringify(c.doc()).replaceAll('"menu"', JSON.stringify(st)))
+      d.scenario.id = s
+      c.setDoc(d)
+    },
+    [scen, state],
+  )
+  await page.waitForFunction((k) => !!(window as unknown as W).__plm.canvas.nodeRect(k), `s:${state}`)
+  await settle(page)
+  const [x, y] = (await cv(page).enterPoint(state))!
+  await page.mouse.click(x, y)
+  await expect.poll(() => cv(page).level()).toBe(`state:${state}`)
+  await settle(page)
+  const cut = (sel: string, name: string) =>
+    page.locator(sel).evaluate((b, n) => {
+      // the innermost element holding the name is the one that must cut it
+      let e = b as HTMLElement
+      for (;;) {
+        const inner = [...e.children].find((k) => k.textContent?.trim() === n) as HTMLElement | undefined
+        if (!inner) break
+        e = inner
+      }
+      const c = getComputedStyle(e)
+      const br = b.getBoundingClientRect()
+      const er = e.getBoundingClientRect()
+      return {
+        text: e.textContent?.trim(),
+        over: e.scrollWidth > e.clientWidth,
+        overflow: c.textOverflow,
+        display: c.display,
+        // the cut text stays inside the button's 8 px sides
+        insideRight: er.right <= br.right - parseFloat(getComputedStyle(b).paddingRight) + 0.5,
+      }
+    }, name)
+  for (const [sel, name] of [['.bc-up', scen], ['.bc-state', state]] as const) {
+    const r = await cut(sel, name)
+    expect(r.text).toBe(name)
+    expect(r.over).toBe(true)
+    expect(r.overflow).toBe('ellipsis')
+    expect(r.display).not.toMatch(/flex|grid/)
+    expect(r.insideRight).toBe(true)
+  }
+  const pill = await crumb(page).boundingBox()
+  const pane = await page.locator('[data-region="canvas"]').boundingBox()
+  expect(pill!.x).toBeGreaterThanOrEqual(pane!.x)
+  expect(pill!.x + pill!.width).toBeLessThanOrEqual(pane!.x + pane!.width)
+})

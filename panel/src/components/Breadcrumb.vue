@@ -47,12 +47,14 @@ onBeforeUnmount(offEsc)
 <template>
   <nav class="bc" :aria-label="t('canvas.states')">
     <button v-if="inState" v-tooltip.bottom="t('canvas.backTip')" type="button" class="bc-i bc-up" @click="emit('up')">
-      {{ scenario ?? t('canvas.states') }}
+      <span class="bc-tx">{{ scenario ?? t('canvas.states') }}</span>
     </button>
-    <span v-else class="bc-i bc-cur" aria-current="page">{{ scenario ?? t('canvas.states') }}</span>
+    <span v-else class="bc-i bc-cur" aria-current="page"><span class="bc-tx">{{ scenario ?? t('canvas.states') }}</span></span>
     <template v-if="inState">
       <span class="bc-sep" aria-hidden="true">›</span>
-      <button v-tooltip.bottom="t('canvas.fit')" type="button" class="bc-i bc-cur bc-state" aria-current="page" @click="emit('fit')">{{ inState }}</button>
+      <button v-tooltip.bottom="t('canvas.fit')" type="button" class="bc-i bc-cur bc-state" aria-current="page" @click="emit('fit')">
+        <span class="bc-tx">{{ inState }}</span>
+      </button>
       <span v-if="stepRef" class="bc-step">{{ stepRef }}</span>
       <button
         v-if="groups.length"
@@ -105,11 +107,17 @@ onBeforeUnmount(offEsc)
   height: 28px;
   padding: 0 8px;
   border-radius: 5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   min-width: 0;
   box-sizing: border-box;
+}
+/* the name is cut here, not on the flex box: text-overflow only applies to a block, so a flex
+   button would clip the name mid-glyph and run it into its own padding */
+.bc-tx {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .bc-cur {
   font-weight: 600;
