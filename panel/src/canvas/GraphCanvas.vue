@@ -1202,16 +1202,20 @@ function placeDrag(snap: boolean): void {
   dirty()
 }
 
-/** the Shift keys held (ShiftLeft, ShiftRight), forgotten when the window loses focus */
+/** the Shift keys held (ShiftLeft, ShiftRight), forgotten when the window loses focus or the page
+ * is hidden or shown (their keyups went elsewhere) */
 const shiftsDown = new Set<string>()
 const forgetShifts = () => shiftsDown.clear()
 
 /** Shift pressed or released while a node is dragged: it snaps or goes free at once, where the
- * pointer stands (a resize keeps its own snap) */
+ * pointer stands. A resize reads Shift only on its next pointer move (litegraph recomputes a resize
+ * only on moves). */
 function onShiftKey(e: KeyboardEvent): void {
   if (e.key !== 'Shift' || e.repeat) return
   // which Shift keys are down, not the event's kind: with both held, releasing one keeps it on
   if (e.type === 'keydown') shiftsDown.add(e.code)
+  // a keyup that says no Shift is down forgets them all: one whose keyup was lost is not stuck on
+  else if (!e.shiftKey) shiftsDown.clear()
   else shiftsDown.delete(e.code)
   const on = shiftsDown.size > 0
   if (l2p.active()) return l2p.shift(on)
@@ -1934,6 +1938,7 @@ onMounted(() => {
   window.addEventListener('keydown', onShiftKey)
   window.addEventListener('keyup', onShiftKey)
   window.addEventListener('blur', forgetShifts)
+  document.addEventListener('visibilitychange', forgetShifts)
   window.addEventListener('pointerup', onUpCapture, true)
   window.addEventListener('pointercancel', onCancel, true)
   ro = new ResizeObserver(resize)
@@ -1967,6 +1972,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onShiftKey)
   window.removeEventListener('keyup', onShiftKey)
   window.removeEventListener('blur', forgetShifts)
+  document.removeEventListener('visibilitychange', forgetShifts)
   window.removeEventListener('pointerup', onUpCapture, true)
   window.removeEventListener('pointercancel', onCancel, true)
 })

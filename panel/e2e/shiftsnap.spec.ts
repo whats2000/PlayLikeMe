@@ -196,6 +196,21 @@ test('level 1: a Shift resize of a lane by its top corner keeps the lane minimum
   expect(Math.abs((await cv(page).nodeRect(K))!.height / s - h0)).toBeLessThanOrEqual(4)
 })
 
+/** A Shift key event as a real browser sends it: `held` is whether any Shift is still down after it
+ * (Playwright's own keyboard reports shiftKey false when either Shift is released). */
+async function shiftKey(page: Page, type: 'keyDown' | 'keyUp', code: 'ShiftLeft' | 'ShiftRight', held: boolean) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchKeyEvent', {
+    type,
+    key: 'Shift',
+    code,
+    windowsVirtualKeyCode: 16,
+    location: code === 'ShiftLeft' ? 1 : 2,
+    modifiers: held ? 8 : 0,
+  })
+  await cdp.detach()
+}
+
 test('level 1: with both Shift keys held, releasing one keeps the snap; releasing the other frees it', async ({ page }) => {
   await open(page)
   const K = 's:result'
@@ -204,14 +219,42 @@ test('level 1: with both Shift keys held, releasing one keeps the snap; releasin
   const a = nearLine(x0, s)
   await holdDrag(page, await titleOf(page, K), a.dx)
   const free = (await cv(page).pos(K))![0]
-  await page.keyboard.down('ShiftLeft')
-  await page.keyboard.down('ShiftRight')
+  await shiftKey(page, 'keyDown', 'ShiftLeft', true)
+  await shiftKey(page, 'keyDown', 'ShiftRight', true)
   await expect.poll(async () => (await cv(page).pos(K))![0]).toBe(a.line)
-  await page.keyboard.up('ShiftLeft')
+  await shiftKey(page, 'keyUp', 'ShiftLeft', true)
   await page.waitForTimeout(80)
   expect((await cv(page).pos(K))![0]).toBe(a.line)
   expect(await cv(page).guides()).toContainEqual({ x: a.line })
-  await page.keyboard.up('ShiftRight')
+  await shiftKey(page, 'keyUp', 'ShiftRight', false)
+  await expect.poll(async () => (await cv(page).pos(K))![0]).toBeCloseTo(free, 6)
+  await release(page)
+})
+
+// review round 1: a Shift keyup that never reached the window left its key counted as held, so
+// snapping stayed on; a keyup that says no Shift is down, or the page being hidden, forgets them
+test('level 1: a lost Shift keyup cannot leave snapping stuck on', async ({ page }) => {
+  await open(page)
+  const K = 's:result'
+  const s = (await cv(page).view()).s
+  const x0 = (await cv(page).pos(K))![0]
+  const a = nearLine(x0, s)
+  await holdDrag(page, await titleOf(page, K), a.dx)
+  const free = (await cv(page).pos(K))![0]
+  // ShiftRight's keyup is lost; ShiftLeft's says nothing is held any more
+  await shiftKey(page, 'keyDown', 'ShiftLeft', true)
+  await shiftKey(page, 'keyDown', 'ShiftRight', true)
+  await expect.poll(async () => (await cv(page).pos(K))![0]).toBe(a.line)
+  await shiftKey(page, 'keyUp', 'ShiftLeft', false)
+  await expect.poll(async () => (await cv(page).pos(K))![0]).toBeCloseTo(free, 6)
+  // the page hidden and shown again (keys released elsewhere): the next Shift release frees it
+  await shiftKey(page, 'keyDown', 'ShiftLeft', true)
+  await shiftKey(page, 'keyDown', 'ShiftRight', true)
+  await expect.poll(async () => (await cv(page).pos(K))![0]).toBe(a.line)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  // (this keyup claims a Shift is still down, so only the forgetting on visibilitychange frees it)
+  await shiftKey(page, 'keyDown', 'ShiftLeft', true)
+  await shiftKey(page, 'keyUp', 'ShiftLeft', true)
   await expect.poll(async () => (await cv(page).pos(K))![0]).toBeCloseTo(free, 6)
   await release(page)
 })
