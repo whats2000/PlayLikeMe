@@ -618,6 +618,8 @@ function pathOf(B: L1.Bezier, reverse = false): Path2D {
 }
 const INTO: Record<L1.Side, [number, number]> = { r: [-1, 0], l: [1, 0], b: [0, -1], t: [0, 1] }
 const LIT = [1, 0.55, 0.28]
+/** a wire end's ring (graph px) */
+const RING_R = 3.6
 
 function arrowHead(ctx: CanvasRenderingContext2D, at: readonly number[], d: readonly number[]): void {
   const tx = at[0] - d[0] * 3
@@ -673,17 +675,30 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
       ctx.stroke(pathOf(l.route, !flash!.fromA))
       ctx.restore()
     }
-    // ends and direction: an arrow at each end some event runs towards
+  }
+}
+
+/** the wires' ends and direction, above the nodes (a ring half under a node's edge reads as a
+ * cut-off port): a hollow ring at each end and an arrow at each end some event runs towards */
+function drawLinkEnds(ctx: CanvasRenderingContext2D): void {
+  if (!g) return
+  const P = env.pal
+  const now = performance.now()
+  for (const l of g.links1) {
+    if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
+    const unfired = l.edge.count === 0
+    const lit = l.rank >= 0
+    const drawing = !!flash && flash.link === l && (now - flash.t0) / flashMs() < 1
     const B = l.route
     const col = lit && !drawing ? P.ok : P.link
     ctx.save()
     ctx.globalAlpha = unfired ? 0.5 : lit && !drawing ? Math.max(0.55, LIT[l.rank]) : 1
     ctx.fillStyle = P.node
     ctx.strokeStyle = unfired ? P.faint : col
-    ctx.lineWidth = 1.5
+    ctx.lineWidth = 1.6
     for (const q of [B[0], B[3]]) {
       ctx.beginPath()
-      ctx.arc(q[0], q[1], 3.4, 0, Math.PI * 2)
+      ctx.arc(q[0], q[1], RING_R, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
     }
@@ -712,6 +727,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
   if (!g) return
   const P = env.pal
   const s = getView().s
+  drawLinkEnds(ctx)
   for (const l of g.links1) {
     if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
     const m = L1.bezierAt(l.route, 0.5)
@@ -805,6 +821,22 @@ function drawLinks2(ctx: CanvasRenderingContext2D): void {
     ctx.moveTo(e.p[0], e.p[1])
     ctx.bezierCurveTo(e.p[0] + dx, e.p[1], e.q[0] - dx, e.q[1], e.q[0], e.q[1])
     ctx.stroke()
+    ctx.restore()
+  }
+}
+
+/** level 2: the wires' end rings, above the nodes */
+function drawLinkEnds2(ctx: CanvasRenderingContext2D): void {
+  if (!g2) return
+  const P = env.pal
+  for (const l of g2.links2) {
+    const e = L2.linkEnds(l)
+    if (e.alpha <= 0.01) continue
+    const lit = l.a.lit && l.b.lit
+    ctx.save()
+    ctx.globalAlpha = e.alpha * (lit ? 1 : 0.85)
+    ctx.strokeStyle = lit ? P.ok : P.link
+    ctx.lineWidth = 1.6
     ctx.fillStyle = P.node
     for (const q of [e.p, e.q]) {
       ctx.beginPath()
@@ -820,6 +852,7 @@ function drawLinks2(ctx: CanvasRenderingContext2D): void {
 function drawOverlay2(ctx: CanvasRenderingContext2D): void {
   if (!lgc || !g2) return
   const s = getView().s
+  drawLinkEnds2(ctx)
   for (const it of lgc.selectedItems) {
     if (!(it instanceof EventGroup)) continue
     ctx.save()

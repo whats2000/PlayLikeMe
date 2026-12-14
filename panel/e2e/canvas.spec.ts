@@ -381,3 +381,36 @@ test('wires between neighbours run at the title line; the count sits on it, abov
   const r = (await cv(page).nodeRect('s:menu'))!
   expect(w.mid[1] - r.y).toBeLessThan(r.height / 3)
 })
+
+// A wire's end ring is drawn above the nodes, as in the demo: zoomed in on the ring at a node's
+// edge, its stroke shows the same on the node's side as on the outside (under the node, the
+// node's side would be the node's own colour).
+test('a wire end ring is drawn above the node it touches', async ({ page }) => {
+  await open(page)
+  let w = (await cv(page).wires()).find((x) => [x.a, x.b].sort().join() === 'list,menu')!
+  // zoom in about the ring on the left node's right edge
+  const end = w.sa === 'r' ? w.ends[0] : w.ends[1]
+  await page.mouse.move(end[0], end[1])
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -120)
+  await settle(page)
+  await page.waitForTimeout(300)
+  w = (await cv(page).wires()).find((x) => [x.a, x.b].sort().join() === 'list,menu')!
+  const [x, y] = w.sa === 'r' ? w.ends[0] : w.ends[1]
+  const s = (await cv(page).view()).s
+  expect(s).toBeGreaterThan(2)
+  const px = await page.evaluate(
+    ([x, y, r]) => {
+      const c = document.querySelector<HTMLCanvasElement>('.gc-cv')!
+      const b = c.getBoundingClientRect()
+      const k = c.width / b.width
+      const ctx = c.getContext('2d')!
+      const at = (cx: number, cy: number) => Array.from(ctx.getImageData(Math.round((cx - b.left) * k), Math.round((cy - b.top) * k), 1, 1).data)
+      // the stroke, just above the wire, on the node's side (left) and on the outside (right)
+      const dy = r * 0.7
+      const dx = Math.sqrt(r * r - dy * dy)
+      return { inside: at(x - dx, y - dy), outside: at(x + dx, y - dy) }
+    },
+    [x, y, 3.6 * s] as const,
+  )
+  for (let i = 0; i < 3; i++) expect(Math.abs(px.inside[i] - px.outside[i])).toBeLessThan(40)
+})
