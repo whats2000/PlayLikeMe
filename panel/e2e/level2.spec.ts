@@ -89,6 +89,27 @@ test('Backspace on level 2 leaves only from the canvas, not from the ☰ button'
   await expect.poll(() => cv(page).level()).toBe('states')
 })
 
+test('Backspace on level 2 leaves it also with a node or a group selected', async ({ page }) => {
+  await open(page)
+  await enterMenu(page)
+  // a node selected (a click on it, so the canvas has focus)
+  const r = (await cv(page).nodeRect('n:start:decide:0'))!
+  await page.mouse.click(r.x + r.width / 2, r.y + 8)
+  await settle(page)
+  expect(await cv(page).selected()).not.toEqual([])
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await settle(page)
+  // a group selected
+  await enterMenu(page)
+  const t = (await page.evaluate(() => (window as unknown as W).__plm.canvas.groupTitle('l2:menu:start')))
+  expect(t).not.toBeNull()
+  await page.mouse.click(t!.x + t!.width / 2, t!.y + t!.height / 2)
+  await settle(page)
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+})
+
 /** a reload in which state `sid` gained an event `extra` (a copy of its first, acting on nothing) */
 const addEvent = (p: Page, sid: string) =>
   p.evaluate((s) => {

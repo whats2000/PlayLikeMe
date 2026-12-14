@@ -5,6 +5,14 @@ import { useI18n } from 'vue-i18n'
 import { useCanvas } from '../stores/canvas'
 import type { CanvasHost } from './host'
 
+/** Whether litegraph's own key handler may have this key. It does not get the keys this panel
+ * answers itself: litegraph would take Backspace as "delete the selection" and stop it, so on
+ * level 2 it never went back up. */
+export function litegraphKey(e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey'>): boolean {
+  if (e.type !== 'keydown') return true
+  return e.key !== 'Backspace'
+}
+
 export function useViewOnlyKeys(h: CanvasHost) {
   const { t } = useI18n()
   const store = useCanvas()

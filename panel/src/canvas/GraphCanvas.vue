@@ -36,7 +36,7 @@ import { STATE_MIN, StateNode } from './nodes/StateNode'
 import type { CanvasHost } from './host'
 import { useLevel2Pointer } from './useLevel2Pointer'
 import { useLevelTransition } from './useLevelTransition'
-import { useViewOnlyKeys } from './useViewOnlyKeys'
+import { litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
 
 const { t, locale } = useI18n()
 const run = useRun()
@@ -1690,6 +1690,19 @@ onMounted(() => {
   lc.deleteSelected = () => {}
   lc.copyToClipboard = () => {}
   lc.pasteFromClipboard = () => {}
+  // litegraph's own key handler (capture, on the canvas) deletes on Delete / Backspace and copies
+  // on Ctrl+C, then stops the key, so the panel's (useViewOnlyKeys, on the window) never saw it.
+  // These keys edit nothing here: litegraph is not given them and the panel answers them. (Its
+  // handler was bound at construction, so it is swapped on the canvas, not on `lc`.)
+  const lgKey = lc._key_callback
+  if (lgKey) {
+    c.removeEventListener('keydown', lgKey, true)
+    lc._key_callback = (e: KeyboardEvent) => {
+      if (!litegraphKey(e)) return
+      lgKey.call(lc, e)
+    }
+    c.addEventListener('keydown', lc._key_callback, true)
+  }
   lc.showSearchBox = (() => null) as never
   lc.showLinkMenu = () => false
   // the right-click menu is the panel's own (onContextMenu)
