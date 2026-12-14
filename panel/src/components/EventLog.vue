@@ -143,7 +143,7 @@ function open(p: number): void {
   if (!r) return
   log.selected = r.line
   fromList = true
-  if (r.line.i >= run.last) run.goLive()
+  if (r.line.i >= run.last) run.end() // this run's newest step, never another run
   else run.select(r.line.i)
   // an event's line features that event's rule, after the step change resets the inspector
   const k = r.line.kind

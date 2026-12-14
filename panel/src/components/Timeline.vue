@@ -128,7 +128,8 @@ function hoverAt(e: PointerEvent): void {
 function go(e: PointerEvent): void {
   const a = at(e.clientX)
   if (!a) return
-  if (a.live) run.goLive()
+  // the far right is this run's newest step; only ⏭ and End go to another (the hosted) run
+  if (a.live) run.end()
   else run.select(a.j)
   hoverAt(e)
 }

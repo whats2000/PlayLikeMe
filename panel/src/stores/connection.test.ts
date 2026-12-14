@@ -122,6 +122,16 @@ describe('connection store', () => {
     expect(c.status).toHaveLength(2)
   })
 
+  it('a step of the run an entry names moves its state', () => {
+    const c = useConnection()
+    c.start()
+    FakeWS.last().emit({ type: 'snapshot', status: [{ id: 'toy', run: 'toy-0003', run_status: 'running', state: 'menu' }], pending: 0, live: {} })
+    FakeWS.last().emit({ type: 'step', scenario: 'toy', run: 'toy-0003', seq: 4, state: 'list' })
+    expect(c.status[0].state).toBe('list')
+    FakeWS.last().emit({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 9, state: 'result' })
+    expect(c.status[0].state).toBe('list')
+  })
+
   it('reloads the page on ui_changed', () => {
     const reload = vi.fn()
     vi.stubGlobal('location', { ...location, reload, protocol: 'http:', host: 'x' })

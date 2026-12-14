@@ -67,6 +67,25 @@ export function statusOf(i: StatusInput): Status {
   }
 }
 
+/** What the daemon's status entry says of the run it hosts: used while another run is viewed,
+ * whose steps are not loaded (so a wait is not timed, it reads running). */
+export function statusOfEntry(entry: StatusEntry): Status {
+  const reason = entry.reason ?? ''
+  switch (entry.run_status) {
+    case 'running':
+      return { kind: 'running', reason: entry.state ?? '' }
+    case 'held':
+    case 'yielded':
+      return { kind: 'held', reason }
+    case 'paused':
+      return { kind: 'paused', reason }
+    case 'error':
+      return { kind: 'failed', reason }
+    default:
+      return { kind: 'stopped', reason }
+  }
+}
+
 /** The step that began the wait the newest step is part of: walking back over steps that are
  * still expecting, the one that fired an event. Null if the newest step is not expecting. */
 export function waitBegan(steps: readonly UiStep[]): UiStep | null {

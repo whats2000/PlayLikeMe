@@ -51,12 +51,14 @@ export interface Launch {
   mode: RunMode
   tab: string
   v: number | null
+  /** drafts waiting when it started: the run does not use them */
+  drafts?: number
 }
 const LAUNCH = 'runStart.launch'
 const isLaunch = (x: unknown): x is Launch => {
   const l = x as Launch
   return !!x && typeof x === 'object' && typeof l.run === 'string' && isMode(l.mode) && typeof l.tab === 'string' &&
-    (l.v === null || typeof l.v === 'number')
+    (l.v === null || typeof l.v === 'number') && (l.drafts === undefined || typeof l.drafts === 'number')
 }
 export const saveLaunch = (l: Launch): void => prefs.save(LAUNCH, l)
 /** The record for `run`, or null (another run's, or unreadable). */

@@ -145,6 +145,18 @@ describe('RunStartPopover', () => {
     expect(labels[2]).toMatch(/every/i)
   })
 
+  it('an open popover says why start is off while the daemon is disconnected', async () => {
+    const { w, rs } = await make()
+    rs.mode = 'observe'
+    useConnection().state = 'offline'
+    await flushPromises()
+    expect(go(w).attributes('disabled')).toBeDefined()
+    expect(w.find('[data-offline]').text()).toMatch(/Disconnected/)
+    useConnection().state = 'online'
+    await flushPromises()
+    expect(w.find('[data-offline]').exists()).toBe(false)
+  })
+
   it('an error is shown in the popover with focus on it', async () => {
     const { w, rs } = await make()
     rs.phase = 'error'

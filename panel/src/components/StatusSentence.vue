@@ -58,7 +58,8 @@ function reasonText(s: Status): string {
 
 const words = computed(() => {
   const s = props.status
-  const tx = s.kind === 'waiting' && s.wait ? `${t('status.waiting')} ${s.wait.state}` : t(`status.${s.kind}`)
+  // 開始中: a start of this panel, connecting to the tab it names
+  const tx = s.kind === 'waiting' && s.wait ? `${t('status.waiting')} ${s.wait.state}` : s.kind === 'starting' && s.reason ? t('status.begin') : t(`status.${s.kind}`)
   const w = s.kind === 'waiting' ? s.wait : undefined
   const why = w ? t('status.waitFull', { e: secs(w.elapsedMs), l: limitText(w.limitMs) }) : reasonText(s)
   const reason = reasonText(s)

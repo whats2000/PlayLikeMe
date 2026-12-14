@@ -97,7 +97,8 @@
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "等待 {s}：已过 {e}，上限 {l}",
-    "connecting": "连上「{t}」"
+    "connecting": "连上「{t}」",
+    "begin": "开始中"
   },
   "ctl": {
     "hold": "暂停运行（可恢复）",
@@ -332,7 +333,8 @@
     "linesAll": " · {t} 条",
     "linesMatch": " · 符合 {m} / {t} 条",
     "start": "开始 {r} · {m} · {t} · 运行 v{v}",
-    "startNoTab": "开始 {r} · {m} · 运行 v{v}"
+    "startNoTab": "开始 {r} · {m} · 运行 v{v}",
+    "startDrafts": "（草稿不用）"
   },
   "ver": {
     "chipTip": "上线中 v{v}",
@@ -472,14 +474,19 @@
       "tabGone": "「{t}」这个标签页已经关掉了：选另一个，或按 ⟳ 重新列出。",
       "elsewhere": "{s} 已经在运行：别处刚刚开始了它。这次没有开始。",
       "noChrome": "找不到 debug Chrome：没有开始。",
-      "failed": "没有开始：{e}"
+      "failed": "没有开始：{e}",
+      "droppedStarted": "{r} 连上标签页途中与 daemon 断开：它的状态重新连接后会显示。不会再发送一次。",
+      "offlineOpen": "断开中：重新连接后才能开始，这段时间什么都不会发送。"
     },
     "cancelled": "已取消开始：什么都没发送",
-    "cancelledStopped": "已取消开始：刚开始的 {r} 已停止",
+    "cancelledStopped": "已取消开始：{r} 在第一步之前已停止",
     "elsewhere": "别处开始了 {r}（{m}），现在跟着看",
     "elsewhereClosed": "别处开始了 {r}（{m}）：开始框已关闭，现在跟着看",
     "tagTip": "{r} 的模式：{d}",
-    "tagElsewhere": "正在看 {v}；状态说的是运行中的 {r}"
+    "tagElsewhere": "正在看 {v}；状态说的是运行中的 {r}",
+    "cancelledAfter": "已取消开始：{r} 走了 {n} 步后已停止",
+    "cancelStopFailed": "已取消开始，但停止 {r} 没有得到确认：请用 ■ 停止它",
+    "cancelUnknown": "开始的请求已发送后才取消：有没有开始，daemon 重新连接后会显示"
   },
   "runs": {
     "list": "运行",

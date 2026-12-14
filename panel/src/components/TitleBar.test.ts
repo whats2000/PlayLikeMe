@@ -2,11 +2,13 @@ import { createTestingPinia } from '@pinia/testing'
 import { mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { RunStatus, UiRun, UiStep } from '../api/contract'
 import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
+import { useRunStart } from '../stores/runStart'
 import TitleBar from './TitleBar.vue'
 
 const mounted: { unmount(): void }[] = []
@@ -112,6 +114,27 @@ describe('TitleBar', () => {
     const w = make(doc('stopped'), { state: 'online', status: [{ id: 'toy', run: 'toy-0003', run_status: 'running', mode: 'live' }] })
     expect(w.find('.mt').text()).toBe('#0003 · Live')
     expect(w.find('.mt').attributes('data-mode')).toBe('live')
+  })
+
+  it('viewing a past run while another is hosted, the status speaks of the hosted run', async () => {
+    const w = make(doc('stopped'), { state: 'online', status: [{ id: 'toy', run: 'toy-0003', run_status: 'running', state: 'menu', mode: 'safe' }] })
+    expect(w.find('.st-tx').text()).toBe('Running')
+    expect(w.find('.st-why').text()).toBe('· in menu')
+    expect(w.find('.scn').attributes('data-k')).toBe('running')
+    const held = make(doc('stopped'), { state: 'online', status: [{ id: 'toy', run: 'toy-0003', run_status: 'held', state: 'menu', mode: 'safe' }] })
+    expect(held.find('.st-tx').text()).toBe('Paused')
+  })
+
+  it('while a start connects to its tab the status reads 開始中 · 連上「tab」', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    const w = make(doc('stopped'))
+    const rs = useRunStart()
+    rs.targets = [{ id: 'T1', title: 'Example', url: 'https://app.example.test/' }]
+    rs.target = 'T1'
+    rs.phase = 'starting'
+    await nextTick()
+    expect(w.find('.st-tx').text()).toBe('開始中')
+    expect(w.find('.st-why').text()).toBe('· 連上「Example」')
   })
 
   it('emits open-run-start from the lone play button', async () => {

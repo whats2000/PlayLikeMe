@@ -1,7 +1,7 @@
 // The title bar's status: `statusOf` over the run store and the connection, with the clock that
 // lets a wait count up to the 0.1 s between the daemon's steps.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { statusOf, waitBegan, type Status } from '../domain/status'
+import { statusOf, statusOfEntry, waitBegan, type Status } from '../domain/status'
 import { useRun } from '../stores/run'
 import { useConnection } from '../stores/connection'
 import { useRunStart } from '../stores/runStart'
@@ -51,10 +51,12 @@ export function useRunStatus() {
 
   const status = computed<Status>(() => {
     const d = run.doc
-    // a start this panel sent: connecting to the tab, nothing sent to it yet
+    // a start this panel sent: the run is connecting to its tab and has taken no step yet
     if (start.phase === 'starting') return { kind: 'starting', reason: start.chosen?.title ?? '' }
     if (!d) return { kind: 'idle', reason: '' }
     const entry = conn.status.find((e) => e.id === d.scenario.id) ?? null
+    // a past run viewed while another runs: the status is the running one's (the tag names it)
+    if (run.elsewhere && entry) return statusOfEntry(entry)
     const last = began.value ?? newest.value
     const since = counting.value ? Math.max(0, wall.value - clock.value.at) : 0
     return statusOf({

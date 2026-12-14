@@ -187,6 +187,10 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
       <span>{{ t('start.mismatch', { d: conn.daemon, k: conn.disk }) }}</span>
     </div>
+    <div v-if="conn.offline && !rs.error" class="rsp-err" role="status" data-offline>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m15 9-6 6M9 9l6 6" /></svg>
+      <span>{{ t('start.err.offlineOpen') }}</span>
+    </div>
     <div v-if="rs.error" ref="errEl" class="rsp-err" role="alert" tabindex="-1">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m15 9-6 6M9 9l6 6" /></svg>
       <span>{{ t(rs.error.key, rs.error.args) }}</span>

@@ -97,7 +97,8 @@
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "Waiting for {s}: {e} elapsed, limit {l}",
-    "connecting": "connecting to “{t}”"
+    "connecting": "connecting to “{t}”",
+    "begin": "Starting"
   },
   "ctl": {
     "hold": "Pause the run (can resume)",
@@ -332,7 +333,8 @@
     "linesAll": " · {t} lines",
     "linesMatch": " · {m} / {t} lines",
     "start": "Start {r} · {m} · {t} · runs v{v}",
-    "startNoTab": "Start {r} · {m} · runs v{v}"
+    "startNoTab": "Start {r} · {m} · runs v{v}",
+    "startDrafts": " (drafts not used)"
   },
   "ver": {
     "chipTip": "Live: v{v}",
@@ -472,14 +474,19 @@
       "tabGone": "The tab “{t}” has closed: pick another, or press ⟳ to list them again.",
       "elsewhere": "{s} is already running: it was just started elsewhere. This one did not start.",
       "noChrome": "No debug Chrome: nothing started.",
-      "failed": "Did not start: {e}"
+      "failed": "Did not start: {e}",
+      "droppedStarted": "The daemon dropped while {r} was connecting to its tab: its state shows once it reconnects. Nothing is sent again.",
+      "offlineOpen": "Disconnected: start once the daemon reconnects. Nothing is sent meanwhile."
     },
     "cancelled": "Start cancelled: nothing was sent",
-    "cancelledStopped": "Start cancelled: {r} was stopped as it began",
+    "cancelledStopped": "Start cancelled: {r} was stopped before its first step",
     "elsewhere": "{r} ({m}) was started elsewhere: now following it",
     "elsewhereClosed": "{r} ({m}) was started elsewhere: the start box closed, now following it",
     "tagTip": "Mode of {r}: {d}",
-    "tagElsewhere": "Viewing {v}; the status is about {r}"
+    "tagElsewhere": "Viewing {v}; the status is about {r}",
+    "cancelledAfter": "Start cancelled: {r} was stopped after {n} step | Start cancelled: {r} was stopped after {n} steps",
+    "cancelStopFailed": "Start cancelled, but stopping {r} was not confirmed: use ■ to stop it",
+    "cancelUnknown": "Start cancelled after the request was sent: whether the run began shows once the daemon reconnects"
   },
   "runs": {
     "list": "Runs",

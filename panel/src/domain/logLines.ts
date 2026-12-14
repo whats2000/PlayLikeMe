@@ -101,10 +101,11 @@ export function endLine(run: UiRunInfo | null): LogLine | null {
   }
 }
 
-/** The run's first line, "Start #0012 · safe · tab · runs v3": for the run this panel started
- * (`launch`, which knows the tab and the version live then) or a live run its daemon hosts (its
- * mode, and the version of its first step). Null for a replay, or a run nothing is known of. */
-export function startLine(doc: UiRun, launch: Launch | null): LogLine | null {
+/** The run's first line, "Start #0012 · safe · tab · runs v3 (drafts not used)": for the run this
+ * panel started (`launch`, which knows the tab, the version live then and the drafts waiting) or a
+ * live run its daemon hosts (its mode, `tab` the daemon names, the version of its first step).
+ * Null for a replay, or a run nothing is known of. */
+export function startLine(doc: UiRun, launch: Launch | null, tab: string | null = null): LogLine | null {
   const run = doc.run
   if (!run) return null
   const mode = launch?.mode ?? (run.kind === 'live' ? run.mode : null)
@@ -112,7 +113,9 @@ export function startLine(doc: UiRun, launch: Launch | null): LogLine | null {
   const first = run.steps[0]
   const v = launch?.v ?? first?.version ?? doc.versions.live
   const args: Record<string, string | number> = { r: runLabel(doc.scenario.id, run.id), m: mode, v }
-  if (launch?.tab) args.t = launch.tab
+  const t = launch?.tab || tab
+  if (t) args.t = t
+  if (launch?.drafts) args.dr = launch.drafts
   return {
     i: 0,
     seq: first?.seq ?? 0,
@@ -120,7 +123,7 @@ export function startLine(doc: UiRun, launch: Launch | null): LogLine | null {
     level: 'info',
     kind: 'start',
     state: null,
-    key: launch?.tab ? 'log.start' : 'log.startNoTab',
+    key: t ? 'log.start' : 'log.startNoTab',
     args,
   }
 }

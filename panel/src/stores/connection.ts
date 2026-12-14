@@ -78,6 +78,15 @@ export const useConnection = defineStore('connection', () => {
     status.value = status.value.map((x, j) => (j === k ? next : x))
   }
 
+  /** A step of the run an entry names: the entry's state follows it (for a run viewed elsewhere). */
+  function stepState(item: WsItem): void {
+    const k = status.value.findIndex((e) => e.id === item.scenario && e.run === item.run)
+    if (k < 0 || !('state' in item)) return
+    const state = typeof item.state === 'string' ? item.state : null
+    if (status.value[k].state === state) return
+    status.value = status.value.map((x, j) => (j === k ? { ...x, state } : x))
+  }
+
   function receive(item: WsItem): void {
     lastUpdateAt.value = Date.now()
     switch (item.type) {
@@ -90,6 +99,7 @@ export const useConnection = defineStore('connection', () => {
         break
       case 'step':
         lastStepAt.value = Date.now()
+        stepState(item)
         break
       case 'run':
         patchStatus(item)

@@ -5,6 +5,13 @@
 // said in the popover rather than started on. A drop while the request is out is said too: the
 // request is not repeated, and the reconnect's snapshot shows whether the run began.
 //
+// 開始中 lasts until the daemon says the run is attached to its tab and running (its first `run`
+// item, sent before any step): Esc until then stops the run, and the toast says how far it got.
+// Every toast says what is known: a stop that was not confirmed is not called a stop.
+//
+// The run the panel started is remembered in localStorage (`plm.runStart.launch`: run, mode, tab,
+// version, waiting drafts) only for the log's first line: the run document does not carry them.
+//
 // The tab and an observe or safe mode are remembered for next time; live never is, and is cleared
 // whenever the popover closes.
 import { defineStore } from 'pinia'
@@ -17,6 +24,7 @@ import { t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
 import { HOSTED, useRun } from './run'
 import { useToasts } from './toasts'
+import { useVersions } from './versions'
 
 const MODE_KEY = 'runStart.mode'
 const TARGET_KEY = 'runStart.target'
@@ -35,6 +43,7 @@ export const useRunStart = defineStore('runStart', () => {
   const conn = useConnection()
   const run = useRun()
   const toasts = useToasts()
+  const versions = useVersions()
 
   const isOpen = ref(false)
   /** when the popover opened (ms): keys right after it belong to the key that opened it */
@@ -54,7 +63,7 @@ export const useRunStart = defineStore('runStart', () => {
   /** a start request is out (its answer not back yet) */
   const inFlight = ref(false)
   const canStart = computed(
-    () => !inFlight.value && phase.value !== 'starting' && !conn.offline && !!scenario.value && !!chosen.value && !!mode.value,
+    () => !inFlight.value && phase.value !== 'starting' && conn.state === 'online' && !!scenario.value && !!chosen.value && !!mode.value,
   )
 
   const rememberedMode = (): Remembered | null => prefs.load<Remembered | null>(MODE_KEY, null, isRemembered)
@@ -104,12 +113,21 @@ export const useRunStart = defineStore('runStart', () => {
 
   /** a cancel asked while a start was in flight: its answer is undone */
   let cancelled = false
+  /** the run started and not yet attached to its tab (開始中 lasts until it is) */
+  let connecting: { scenario: string; run: string } | null = null
+  /** steps seen of the run being cancelled: the toast says how far it got */
+  let stepsOf: { run: string; n: number } | null = null
   /** Close the popover (Esc, a click outside, a start done). Live is never kept; a start in flight
    * is cancelled: if its answer names a run, that run is stopped. */
   function close(): void {
     if (!isOpen.value) return
     isOpen.value = false
     if (inFlight.value) cancelled = true
+    if (connecting) {
+      const c = connecting
+      connecting = null
+      void cancelRun(c.scenario, c.run)
+    }
     if (mode.value === 'live') mode.value = null
     phase.value = 'idle'
     error.value = null
@@ -130,10 +148,51 @@ export const useRunStart = defineStore('runStart', () => {
   /** the run this panel started last, while its answer may still be on the way */
   let mine: string | null = null
 
+  /** Stop a run whose start was cancelled; the toast says whether the stop was confirmed and how
+   * many steps the run had taken. Unconfirmed, the run is shown so ■ is at hand. */
+  async function cancelRun(id: string, rid: string): Promise<void> {
+    stepsOf = { run: rid, n: stepsOf?.run === rid ? stepsOf.n : 0 }
+    const r = runLabel(id, rid)
+    try {
+      await api.stop(rid)
+    } catch {
+      toasts.show(t('start.cancelStopFailed', { r }))
+      void run.load(id, rid)
+      return
+    }
+    const n = stepsOf?.run === rid ? stepsOf.n : 0
+    stepsOf = null
+    toasts.show(n ? t('start.cancelledAfter', { r, n }, n) : t('start.cancelledStopped', { r }))
+  }
+
+  /** The started run's status from the daemon: running (or waiting) means attached, the start is
+   * done; stopped or failed before that is an error in the popover. */
+  function settle(rid: string, status: string | null | undefined, reason: string | null | undefined): void {
+    const c = connecting
+    if (!c || c.run !== rid || !status) return
+    if (HOSTED.includes(status)) {
+      connecting = null
+      stepsOf = null
+      phase.value = 'idle'
+      close()
+      void run.load(c.scenario, rid)
+    } else {
+      connecting = null
+      stepsOf = null
+      fail('failed', { e: reason || status })
+    }
+  }
+  conn.on('run', (item: WsItem) => {
+    if (typeof item.run === 'string') settle(item.run, item.status as string, item.reason as string)
+  })
+  conn.on('step', (item: WsItem) => {
+    if (stepsOf && item.run === stepsOf.run) stepsOf.n++
+  })
+
   /** Start a run on the chosen tab and mode: one POST, or none. */
   async function start(): Promise<void> {
     if (inFlight.value || phase.value === 'starting') return
-    if (conn.offline) return fail('offline')
+    if (conn.state !== 'online') return fail('offline')
     const id = scenario.value
     const tab = chosen.value
     const m = mode.value
@@ -164,29 +223,32 @@ export const useRunStart = defineStore('runStart', () => {
         target.value = null
         return fail('tabGone', { t: tab.title })
       }
-      if (conn.offline) return fail('offline')
+      if (conn.state !== 'online') return fail('offline')
       sent = true
+      stepsOf = null
       const { run: rid } = await api.startRun({ scenario: id, target: tab.id, mode: m })
       mine = rid
-      if (cancelled) {
-        try {
-          await api.stop(rid)
-        } catch {
-          /* the run's own status says it still runs; ■ stops it */
-        }
-        toasts.show(t('start.cancelledStopped', { r: runLabel(id, rid) }))
-        return
-      }
+      stepsOf = { run: rid, n: 0 }
+      if (cancelled) return void (await cancelRun(id, rid))
       prefs.save(TARGET_KEY, { id: tab.id, url: tab.url } satisfies LastTarget)
       if (isRemembered(m)) prefs.save(MODE_KEY, m)
       // the version live now (the socket's newest word on it), which the run starts on
-      saveLaunch({ run: rid, mode: m, tab: tab.title, v: conn.live[id]?.live ?? run.doc?.versions.live ?? null })
-      phase.value = 'idle'
+      saveLaunch({
+        run: rid, mode: m, tab: tab.title, v: conn.live[id]?.live ?? run.doc?.versions.live ?? null,
+        drafts: versions.all.length ? versions.pending : (run.doc?.versions.pending ?? 0),
+      })
       inFlight.value = false
-      close()
-      await run.load(id, rid)
+      connecting = { scenario: id, run: rid }
+      // its first item may have come before this answer
+      const known = conn.status.find((e) => e.run === rid)
+      settle(rid, known?.run_status, known?.reason)
     } catch (e) {
-      if (cancelled) return void toasts.show(t('start.cancelled'))
+      if (cancelled) {
+        if (!sent) return void toasts.show(t('start.cancelled'))
+        // sent, and no answer: it may have started; the reconnect (or the status) shows it
+        unsure = true
+        return void toasts.show(t('start.cancelUnknown'))
+      }
       if (!(e instanceof ApiError)) return fail(sent ? 'dropped' : 'offline')
       if (/already running|is paused/.test(e.message)) {
         fail('elsewhere', { s: id })
@@ -204,9 +266,11 @@ export const useRunStart = defineStore('runStart', () => {
   watch(
     () => conn.offline,
     (off) => {
-      if (!off || !inFlight.value) return
+      if (!off || (!inFlight.value && !connecting)) return
       unsure = true
-      if (isOpen.value) fail('dropped')
+      const c = connecting
+      connecting = null
+      if (isOpen.value) fail(c ? 'droppedStarted' : 'dropped', c ? { r: runLabel(c.scenario, c.run) } : {})
     },
   )
   conn.on('snapshot', () => {

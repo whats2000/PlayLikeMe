@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun, UiStep } from '../api/contract'
+import { api } from '../api/client'
 import { i18n } from '../i18n'
+import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
 import { useLog } from '../stores/log'
@@ -159,6 +161,19 @@ describe('EventLog', () => {
     await w.findAll('[role="treeitem"]')[3].trigger('click')
     expect(run.index).toBe(2)
     expect(run.follow).toBe(false)
+  })
+
+  it('a click on the last line of a past run stays on that run', async () => {
+    height = 2000
+    const load = vi.spyOn(api, 'uiRun')
+    const { w, run } = make(bigRun(12))
+    useConnection().status = [{ id: 'toy', run: 'toy-0009', run_status: 'running' } as never]
+    await settle()
+    run.select(0)
+    const rows = w.findAll('[role="treeitem"]')
+    await rows[rows.length - 1].trigger('click')
+    expect(load).not.toHaveBeenCalled()
+    expect([run.index, run.follow]).toEqual([11, true])
   })
 
   it('↓ and Enter move in the list and jump', async () => {

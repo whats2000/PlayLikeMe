@@ -108,6 +108,19 @@ describe('Timeline', () => {
     expect(load).toHaveBeenLastCalledWith('toy', 'toy-0003')
   })
 
+  it('dragging to the far right of a past run stays on that run: its newest step, followed', async () => {
+    const load = vi.spyOn(api, 'uiRun')
+    const { w, r } = make({ doc: structuredClone(toy) as unknown as UiRun, index: 2, follow: false })
+    useConnection().status = [{ id: 'toy', run: 'toy-0003', run_status: 'running' } as never]
+    await nextTick()
+    const track = w.get('[role=slider]')
+    sized(track.element)
+    await track.trigger('pointerdown', { button: 0, clientX: 799, clientY: 110, pointerId: 1 })
+    await track.trigger('pointerup', { clientX: 799, clientY: 110, pointerId: 1 })
+    expect(load).not.toHaveBeenCalled()
+    expect([r.index, r.follow]).toEqual([7, true])
+  })
+
   it('the slider says the step it is on, with the frame state', async () => {
     const { w } = make({ doc: withRanges([[0, 1, null], [2, 3, false], [4, 7, true]]), index: 2, follow: false })
     const track = w.get('[role=slider]')

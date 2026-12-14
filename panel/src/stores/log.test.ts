@@ -5,6 +5,7 @@ import type { UiRun } from '../api/contract'
 import { i18n } from '../i18n'
 import { saveLaunch } from '../domain/runStart'
 import { useCanvas } from './canvas'
+import { useConnection } from './connection'
 import { useLog } from './log'
 import { useRun } from './run'
 
@@ -131,6 +132,24 @@ describe('the log store', () => {
     expect(log.lines[0]).toMatchObject({ kind: 'start', level: 'info', i: 0 })
     expect(log.lines.length).toBe(8)
     expect(log.count.info).toBe(6)
+  })
+
+  it('drafts waiting at the start are said not to be used', () => {
+    i18n.global.locale.value = 'zh-TW'
+    saveLaunch({ run: 'toy-0001', mode: 'observe', tab: 'Example', v: 1, drafts: 2 })
+    const { log } = setup()
+    expect(log.say(log.lines[0])).toBe('開始 #0001 · 觀察 · Example · 跑 v1（草稿不用）')
+  })
+
+  it('a hosted live run with no launch record takes its tab from the daemon', () => {
+    setActivePinia(createPinia())
+    useConnection().status = [{ id: 'toy', run: 'toy-0001', run_status: 'running', title: 'Example' } as never]
+    const run = useRun()
+    const d = structuredClone(toy) as unknown as UiRun
+    d.run!.kind = 'live'
+    d.run!.mode = 'safe'
+    run.doc = d
+    expect(useLog().say(useLog().lines[0])).toBe('Start #0001 · Safe · Example · runs v1')
   })
 
   it('a hosted live run with no launch record still names its mode and version', () => {

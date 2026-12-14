@@ -13,6 +13,7 @@ import { loadLaunch } from '../domain/runStart'
 import * as prefs from '../domain/prefs'
 import { formatDuration } from '../domain/timelineBands'
 import { useCanvas } from './canvas'
+import { useConnection } from './connection'
 import { useRun } from './run'
 
 export const LEVELS: readonly LogLevel[] = ['error', 'warn', 'info']
@@ -36,6 +37,7 @@ const isKept = (x: unknown): x is Kept => {
 
 export const useLog = defineStore('log', () => {
   const run = useRun()
+  const conn = useConnection()
   const kept = prefs.load<Kept>(KEY, { text: '', off: [] }, isKept)
 
   /** folded by default */
@@ -57,7 +59,7 @@ export const useLog = defineStore('log', () => {
   function say(l: LogLine): string {
     const t = i18n.global.t
     if (l.kind === 'stop') return t(l.key, { ...l.args, s: t(`log.st.${l.args.s}`) })
-    if (l.kind === 'start') return t(l.key, { ...l.args, m: t(`start.modes.${l.args.m}`) })
+    if (l.kind === 'start') return t(l.key, { ...l.args, m: t(`start.modes.${l.args.m}`) }) + (l.args.dr ? t('log.startDrafts') : '')
     if (l.kind === 'wait' && 'e' in l.args) return t(l.key, { ...l.args, e: formatDuration(Number(l.args.e)), l: formatDuration(Number(l.args.l)) })
     return t(l.key, l.args)
   }
@@ -108,7 +110,8 @@ export const useLog = defineStore('log', () => {
         selected.value = null
       }
       from = r ? { run: r.id, steps: 0, lastSeq: -1, end: null } : null
-      const start = d && r ? startLine(d, loadLaunch(r.id)) : null
+      const tab = conn.status.find((e) => e.run === r?.id)?.title ?? null
+      const start = d && r ? startLine(d, loadLaunch(r.id), tab) : null
       if (start) index.push([start])
     }
     if (!d || !r || !from) return bump()

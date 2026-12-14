@@ -97,7 +97,8 @@
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "{s} を待機中：{e} 経過、上限 {l}",
-    "connecting": "「{t}」に接続中"
+    "connecting": "「{t}」に接続中",
+    "begin": "開始中"
   },
   "ctl": {
     "hold": "実行を一時停止（再開できます）",
@@ -332,7 +333,8 @@
     "linesAll": " · {t} 件",
     "linesMatch": " · 一致 {m} / {t} 件",
     "start": "開始 {r} · {m} · {t} · v{v} を実行",
-    "startNoTab": "開始 {r} · {m} · v{v} を実行"
+    "startNoTab": "開始 {r} · {m} · v{v} を実行",
+    "startDrafts": "（下書きは使いません）"
   },
   "ver": {
     "chipTip": "公開中 v{v}",
@@ -472,14 +474,19 @@
       "tabGone": "タブ「{t}」は閉じられました：別のタブを選ぶか、⟳ で再取得してください。",
       "elsewhere": "{s} はすでに実行中です：別の場所で開始されました。今回は開始していません。",
       "noChrome": "debug Chrome が見つかりません：開始していません。",
-      "failed": "開始できませんでした：{e}"
+      "failed": "開始できませんでした：{e}",
+      "droppedStarted": "{r} がタブに接続中に daemon との接続が切れました：状態は再接続後に表示されます。再送はしません。",
+      "offlineOpen": "切断中：再接続後に開始できます。その間は何も送りません。"
     },
     "cancelled": "開始を取り消しました：何も送っていません",
-    "cancelledStopped": "開始を取り消しました：始まったばかりの {r} を停止しました",
+    "cancelledStopped": "開始を取り消しました：{r} は最初のステップの前に停止しました",
     "elsewhere": "別の場所で {r}（{m}）が開始されました：その実行を追います",
     "elsewhereClosed": "別の場所で {r}（{m}）が開始されました：開始ボックスを閉じ、その実行を追います",
     "tagTip": "{r} のモード：{d}",
-    "tagElsewhere": "{v} を表示中。状態は実行中の {r} のものです"
+    "tagElsewhere": "{v} を表示中。状態は実行中の {r} のものです",
+    "cancelledAfter": "開始を取り消しました：{r} は {n} ステップ後に停止しました",
+    "cancelStopFailed": "開始を取り消しましたが、{r} の停止を確認できませんでした：■ で停止してください",
+    "cancelUnknown": "開始リクエストの送信後に取り消しました：開始したかどうかは daemon の再接続後に表示されます"
   },
   "runs": {
     "list": "実行",
