@@ -2136,6 +2136,8 @@ function testHook() {
       const n = find(key)
       return n ? [n.size[0], n.size[1]] : null
     },
+    /** the newest transition's lighting: its wire and how far it has drawn (0..1), null when none ran */
+    flash: () => (flash ? { a: flash.link.edge.a, b: flash.link.edge.b, k: Math.min(1, (performance.now() - flash.t0) / flashMs()) } : null),
     /** level 2's wires: the nodes they join and their two ends, on screen */
     wires2: () =>
       (g2 && atL2() ? g2.links2 : []).map((l) => {
