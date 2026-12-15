@@ -429,6 +429,8 @@ function rebuild(d: UiRun): void {
   store.keepStates(id, d.scenario.states.map((x) => x.id))
   // and collapses of states and any-time events it no longer has
   store.keepFolds(id, [...L1.statesOf(g), ...L1.lanesOf(g)].map((n) => `c:${L1.nodeKey(n)}`), 'c:')
+  // and overlaps of nodes it no longer has
+  store.keepFolds(id, [...g.okOver].map((k) => `o:${k}`), 'o:')
   titleGroups1()
   if (keep) {
     rebuild2(d)
@@ -1742,6 +1744,19 @@ function afterUp(p: Press, d: Drag | null): void {
     const open = n instanceof StateNode || n instanceof LaneNode ? n.openSize() : [n.size[0], n.size[1]]
     store.savePosition(id, key, [n.pos[0], n.pos[1]], g.userSize.has(n) ? [open[0], open[1]] : undefined)
   }
+  // a node dropped onto another keeps that overlap (neither is moved off); one dragged off it loses it
+  for (const n of moved) {
+    const now = new Set(L1.overlapsOf(g, n).map((f) => L1.overlapKey(n, f)))
+    const mine = L1.nodeKey(n)
+    for (const k of [...g.okOver]) if (k.split('|').includes(mine) && !now.has(k)) {
+      g.okOver.delete(k)
+      store.setFold(id, `o:${k}`, null)
+    }
+    for (const k of now) if (!g.okOver.has(k)) {
+      g.okOver.add(k)
+      store.setFold(id, `o:${k}`, true)
+    }
+  }
   if (d?.resized) {
     const n = d.resized
     g.userPos.add(n)
@@ -2180,6 +2195,8 @@ function resetLayout(): void {
   const opens = ns.map((n) => (n instanceof StateNode || n instanceof LaneNode ? n.openSize() : [n.size[0], n.size[1]]))
   const userPos = new Set(graph.userPos)
   const userSize = new Set(graph.userSize)
+  const okOver = new Set(graph.okOver)
+  for (const k of okOver) store.setFold(id, `o:${k}`, null)
   const old = store.resetLayout(id)
   L1.forgetPlaces(graph)
   // the fit may grow the titles and so lay out again: take the places after it
@@ -2195,6 +2212,10 @@ function resetLayout(): void {
     const cur = snapshot(ns)
     for (const n of userPos) graph.userPos.add(n)
     for (const n of userSize) graph.userSize.add(n)
+    for (const k of okOver) {
+      graph.okOver.add(k)
+      store.setFold(id, `o:${k}`, true)
+    }
     // a collapsed node unfolds to the size it had before the reset, not the automatic one
     ns.forEach((n, i) => {
       if ((n instanceof StateNode || n instanceof LaneNode) && n.ck > 0) n.setOpenSize(opens[i][0], opens[i][1])

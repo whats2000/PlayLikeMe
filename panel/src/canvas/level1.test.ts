@@ -4,7 +4,7 @@ import type { UiRun } from '../api/contract'
 import { titleBarH, titleScale } from '../domain/viewport'
 import { LiteGraph } from './lg'
 import { env } from './env'
-import { build, groupsOf, lanesOf, nodeKey, nodeRect, PORT_Y, relayout, routeLinks, setTitleK, statesOf, update, zoomed, type Level1Graph } from './level1'
+import { build, groupsOf, lanesOf, nodeKey, nodeRect, overlapKey, PORT_Y, relayout, routeLinks, setTitleK, statesOf, update, zoomed, type Level1Graph } from './level1'
 import { countFont, titleFont } from './nodes/draw'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
@@ -376,5 +376,31 @@ describe('level 1: an any-time event says its verdict at the step (the demo\'s l
     update(g, d, 5, {})
     expect(a.verdict).toBeNull()
     expect(a.verdictText).toBe('verdict.none')
+  })
+})
+
+describe('level 1: a node the author dropped onto another keeps the overlap (the demo\'s okOver)', () => {
+  it('the node under it is not moved away; without the mark it is', () => {
+    const run = (ok: boolean) => {
+      const d = doc()
+      const g = build(d, {}, prefs)
+      const [menu, list] = statesOf(g)
+      const y0 = list.pos[1]
+      menu.pos = [list.pos[0] + 10, list.pos[1] + 10]
+      g.userPos.add(menu)
+      if (ok) g.okOver.add(overlapKey(menu, list))
+      relayout(g)
+      return list.pos[1] === y0
+    }
+    expect(run(false)).toBe(false)
+    expect(run(true)).toBe(true)
+  })
+  it('is built from the marks the author left', () => {
+    const d = doc()
+    const g0 = build(d, {}, prefs)
+    const [m0, l0] = statesOf(g0)
+    const k = overlapKey(m0, l0)
+    const g = build(d, {}, { positions: {}, fold: (key) => (key === `o:${k}` ? true : null) })
+    expect([...g.okOver]).toEqual([k])
   })
 })

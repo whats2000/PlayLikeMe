@@ -58,6 +58,8 @@ export class Level1Graph extends LGraph {
   /** nodes the author moved or resized */
   userPos = new Set<LGraphNode>()
   userSize = new Set<LGraphNode>()
+  /** pairs the author left overlapping on purpose (one dropped onto the other): neither is moved off */
+  okOver = new Set<string>()
   /** the size each node has before the author resizes it */
   base = new Map<LGraphNode, [number, number]>()
   /** the scenario-order of the nodes (litegraph reorders `_nodes` to draw a dragged node on top) */
@@ -150,6 +152,13 @@ export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs):
     gr.k = gr.fold ? 1 : 0
   }
   g.order = [...g._nodes]
+  // the overlaps the author made on purpose
+  const all = [...statesOf(g), ...lanesOf(g)]
+  for (let x = 0; x < all.length; x++)
+    for (let y = x + 1; y < all.length; y++) {
+      const k = overlapKey(all[x], all[y])
+      if (prefs.fold(`o:${k}`)) g.okOver.add(k)
+    }
   // the states and any-time events the author left collapsed
   for (const n of [...statesOf(g), ...lanesOf(g)])
     if (prefs.fold(`c:${nodeKey(n)}`)) {
@@ -196,6 +205,7 @@ export function zoomed(s: number): void {
 export function forgetPlaces(g: Level1Graph): void {
   g.userPos.clear()
   g.userSize.clear()
+  g.okOver.clear()
   for (const [n, s] of g.base) {
     if (n instanceof StateNode || n instanceof LaneNode) n.setOpenSize(s[0], s[1])
     else n.size = [s[0], s[1]]
@@ -269,7 +279,7 @@ export function relayout(g: Level1Graph): void {
       if (isHidden(n)) continue
       for (let guard = 0; guard < 40; guard++) {
         const a = rectOf(n)
-        const o = done.find((f) => f !== n && hit(a, rectOf(f), 16))
+        const o = done.find((f) => f !== n && hit(a, rectOf(f), 16) && !g.okOver.has(overlapKey(n, f)))
         if (!o) break
         const b = rectOf(o)
         n.pos = [n.pos[0], n.pos[1] + (b[1] + b[3] + 16 - a[1])]
@@ -280,6 +290,11 @@ export function relayout(g: Level1Graph): void {
   }
 }
 
+/** the name of a pair of nodes, the same either way round (an overlap the author made) */
+export const overlapKey = (a: LGraphNode, b: LGraphNode): string => [nodeKey(a), nodeKey(b)].sort().join('|')
+/** the nodes the author's node `n` now overlaps */
+export const overlapsOf = (g: Level1Graph, n: LGraphNode): LGraphNode[] =>
+  [...statesOf(g), ...lanesOf(g)].filter((f) => f !== n && !isHidden(f) && hit(rectOf(n), rectOf(f), 0))
 const isHidden = (n: LGraphNode) => (n instanceof StateNode || n instanceof LaneNode) && n.hidden
 
 /** The group's box: its members plus padding, the title above; folding shrinks it to the title. */

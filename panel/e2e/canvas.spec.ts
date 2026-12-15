@@ -875,3 +875,24 @@ test('a resize fits an untouched view again, and keeps one the author moved', as
   await settle(page)
   await expect(pct).toHaveText(p1!)
 })
+
+// The demo keeps an overlap the author made (graph.js:693-701): a node dropped onto another stays
+// there, and the other is not moved away, also after a reload.
+test('a node dropped onto another keeps the overlap; the other is not moved away', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await settle(page)
+  const before = (await cv(page).pos('s:list'))!
+  const t = await title(page, 's:result')
+  const l = (await cv(page).nodeRect('s:list'))!
+  await page.mouse.move(t.x, t.y)
+  await page.mouse.down()
+  await page.mouse.move(l.x + 50, l.y + 20, { steps: 10 })
+  await page.mouse.up()
+  await settle(page)
+  expect(await cv(page).pos('s:list')).toEqual(before)
+  await page.reload()
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  await settle(page)
+  expect(await cv(page).pos('s:list')).toEqual(before)
+})
