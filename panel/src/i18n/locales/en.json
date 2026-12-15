@@ -522,7 +522,7 @@
     "frame": "frame #{n} {f}",
     "cleared": "frame cleared, no image to attach",
     "none": "no frame, no image to attach",
-    "mark": "mark {i}: {l} ({f})",
+    "mark": "mark {i}: {x}",
     "runLine": "Run: {r} ({m})",
     "runLineTab": "Run: {r} ({m} · {t})",
     "runLineBare": "Run: {r}",
@@ -541,7 +541,12 @@
       "node": "node “{x}”",
       "incident": "incident {x}",
       "change": "change {x}"
-    }
+    },
+    "markIn": "{tok} ({x})",
+    "mFrame": "box on frame {f}, frame px {b}",
+    "mDom": "{x} ({r})",
+    "mBox": "box on the panel, screen px {b}",
+    "shot": "screenshot: the panel with the marks drawn (read with get_handoff_image(handoff id, \"screenshot\" or \"mark N\"))"
   },
   "ag": {
     "open": "Hand to the agent: where you are is attached",
@@ -580,5 +585,33 @@
     "line": "Step #{n} is really: {s}",
     "remove": "Do not send this judgement",
     "transition": "Transition (normal)"
+  },
+  "mk": {
+    "word": "image",
+    "pin": "Mark",
+    "pinTip": "Point at things for the agent · Alt+click",
+    "picking": "Marking",
+    "count0": "No marks yet",
+    "countN": "{n} line added to the message | {n} lines added to the message",
+    "done": "Done",
+    "doneTip": "Stop marking · Esc",
+    "barPinTip": "Stop marking · Esc",
+    "otherRun": "another run",
+    "inState": "in {s}",
+    "level1": "level 1",
+    "viewerClosed": "viewer closed",
+    "logClosed": "log closed",
+    "gone": "Its place is no longer there",
+    "badgeTip": "{tok}: {x} · click to go back there",
+    "again": "Click again to remove {tok}",
+    "note": "Note",
+    "noteAria": "Note for {tok}",
+    "noteClose": "Close the note",
+    "timeline": "Timeline #{n}",
+    "logRow": "Log #{n}: {x}",
+    "frame": "Frame #{n}",
+    "box": "Box",
+    "minimap": "Minimap",
+    "frameBox": "Frame {b}"
   }
 }

@@ -143,19 +143,21 @@ def images(h) -> dict[str, tuple[str, tuple]]:
     if h.shot:
         out["screenshot"] = ("the panel screenshot with the marks drawn", ("shot",))
     ctx = h.context if isinstance(h.context, dict) else {}
-    for p in ctx.get("pins") or []:
+    # "pins": an older pointed handoff; "marks": the panel composer's (its screen box beside the target)
+    for p in [*(ctx.get("pins") or []), *(ctx.get("marks") or [])]:
         if not isinstance(p, dict):
             continue
         n = int(p.get("n") or 0)
         _, box_target = _pin_line(p)
         t = p.get("target") if isinstance(p.get("target"), dict) else {}
+        screen = t.get("screen_box", p.get("screen_box"))
         if box_target is not None:
             out[f"mark {n}"] = (f"crop of {box_target['frame']} at mark {_n(n)} (+{CROP_PAD} px)",
                                 ("crop", box_target["frame"], box_target["box"]))
-        elif h.shot and _is_box(t.get("screen_box")):
+        elif h.shot and _is_box(screen):
             # A mark on a panel element: the element as the author saw it.
             out[f"mark {n}"] = (f"crop of the screenshot at mark {_n(n)} (+{CROP_PAD} px)",
-                                ("shotcrop", list(t["screen_box"])))
+                                ("shotcrop", list(screen)))
     return out
 
 

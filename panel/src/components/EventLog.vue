@@ -306,6 +306,8 @@ void nextTick(() => filterBar.value?.focus())
             :aria-expanded="log.rows[p].type === 'head' ? 'true' : undefined"
             :aria-selected="isPicked(log.rows[p])"
             :data-step="log.rows[p].line.i"
+            :data-mark="`log:${log.rows[p].line.seq}:${log.rows[p].type}:${log.rows[p].line.key}`"
+            :data-mark-name="t('mk.logRow', { n: log.rows[p].line.seq, x: log.rows[p].type === 'head' ? sectionName(log.rows[p].line) : log.cols(log.rows[p].line)[2] })"
             class="evl-row"
             :class="{
               'evl-row--head': log.rows[p].type === 'head',

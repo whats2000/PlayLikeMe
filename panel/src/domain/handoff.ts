@@ -3,9 +3,10 @@
 // composer's 預覽 shows this exact text. A step whose frame was cleared or never taken says so
 // instead of giving a reference that cannot be opened. The panel only records the handoff with its
 // own daemon; nothing here talks to anything else.
-import type { Mark } from '../api/contract'
 import { t as globalT } from '../i18n'
 import type { FrameState } from './frameRanges'
+import { expandTokens } from './markText'
+import type { MarkTarget } from './markTarget'
 
 /** the judgement "this frame is no state: a transition between two (normal)" */
 export const TRANSITION = 'transition'
@@ -18,6 +19,15 @@ export interface Judgement {
   was?: string | null
   frameRef?: string | null
   frameState?: FrameState
+}
+
+/** a feedback mark as the agent gets it: its number, what it points at, the author's note on it;
+ * `screen_box`: where it was in the attached screenshot (CSS px), when it was on screen */
+export interface MarkItem {
+  n: number
+  target: MarkTarget
+  text: string
+  screen_box?: [number, number, number, number]
 }
 
 export interface ReviewContext {
@@ -73,7 +83,7 @@ export interface HandoffContext {
     decision?: Decision | null
   } | null
   judgements: Judgement[]
-  marks: Mark[]
+  marks: MarkItem[]
   review?: ReviewContext
   incident?: string
 }
@@ -102,6 +112,24 @@ function frameLine(seq: number, ref: string | null | undefined, state: FrameStat
   return `#${seq} ${tr(state === 'cleared' ? 'ho.cleared' : 'ho.none')}`
 }
 
+const px = (b: readonly number[]) => `[${b.map((v) => Math.round(v)).join(', ')}]`
+
+/** what a mark points at, in words: the thing by kind, a box on a frame in frame pixels */
+export function markWhat(tg: MarkTarget, tr: Tr = globalT as Tr): string {
+  switch (tg.kind) {
+    case 'node': {
+      const kind = tg.ref.kind === 'event' && !tg.ref.state ? 'anyEvent' : tg.ref.kind
+      return tr(`ho.kind.${kind}`, { x: tg.name })
+    }
+    case 'frame':
+      return tr('ho.mFrame', { f: tg.frame, b: px(tg.box) })
+    case 'dom':
+      return tr('ho.mDom', { x: tg.name, r: tg.ref })
+    case 'box':
+      return tr('ho.mBox', { b: px([tg.rect.x, tg.rect.y, tg.rect.width, tg.rect.height]) })
+  }
+}
+
 function decided(d: Decision, tr: Tr): string {
   const args = { e: d.event, s: d.score === null ? '—' : d.score.toFixed(2), b: d.bar === null ? '—' : String(d.bar) }
   if (d.kind === 'best') return tr('ho.best', args)
@@ -112,12 +140,18 @@ function decided(d: Decision, tr: Tr): string {
  * and the context as data. */
 export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr): Handoff {
   const said = c.said.trim()
+  // each @圖片N said in place as what it points at
+  const byN = new Map(c.marks.map((m) => [m.n, m]))
+  const spoken = expandTokens(said, (n) => {
+    const m = byN.get(n)
+    return m ? tr('ho.markIn', { tok: `@${tr('mk.word')}${n}`, x: markWhat(m.target, tr) }) : null
+  })
   const line = (k: (typeof SECTIONS)[number], v: string) => tr('ho.line', { k: tr(`ho.${k}`), v })
   const sub = (v: string) => `  ${v}`
   const out: string[] = ['[PlayLikeMe → Agent]']
 
   // 作者說: the words, then the judgements (also the author's)
-  out.push(line('said', said || tr('ho.blank')))
+  out.push(line('said', spoken || tr('ho.blank')))
   for (const j of c.judgements) out.push(sub(judged(j, tr)))
 
   // 腳本與版本: the scenario, the live version, the drafts; the review, when reviewing
@@ -170,7 +204,8 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr): Handoff
   if (s) out.push(sub(frameLine(s.seq, s.frameRef, s.frameState, tr)))
   else out.push(sub(tr('ho.none')))
   for (const j of c.judgements) if (!s || j.seq !== s.seq) out.push(sub(frameLine(j.seq, j.frameRef, j.frameState, tr)))
-  c.marks.forEach((m, i) => out.push(sub(tr('ho.mark', { i: i + 1, l: m.label, f: m.frame }))))
+  for (const m of c.marks) out.push(sub(tr('ho.mark', { i: m.n, x: markWhat(m.target, tr) })))
+  if (c.marks.length) out.push(sub(tr('ho.shot')))
 
   const { said: _said, ...rest } = c
   void _said

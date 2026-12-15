@@ -8,9 +8,15 @@ import { TRANSITION } from '../domain/handoff'
 import { i18n } from '../i18n'
 import { useAgent } from './agent'
 import { useConnection } from './connection'
+import { useMarks } from './marks'
 import { useRun } from './run'
 import { useSelection } from './selection'
 import { useToasts } from './toasts'
+
+vi.mock('../composables/markShot', () => ({
+  thumbOf: vi.fn(async () => null),
+  panelShot: vi.fn(async () => 'iVBORw0KGgo='),
+}))
 
 function setup() {
   setActivePinia(createPinia())
@@ -193,5 +199,41 @@ describe('useAgent', () => {
     undo()
     await flushPromises()
     expect(agent.text).toBe('first\nsecond')
+  })
+  it('marks go with the handoff: in the context, the preview and a screenshot; 復原 brings them back', async () => {
+    const { run, agent, sent, toasts } = setup()
+    const marks = useMarks()
+    run.select(2)
+    agent.text = 'stuck'
+    marks.start()
+    marks.pick({ kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' })
+    marks.pick({ kind: 'frame', frame: 'toy-0001/000002.png', box: [1, 2, 3, 4] })
+    marks.setNote(2, 'this frame')
+    marks.stop()
+    // marks alone are something to send
+    expect(agent.hasSomething).toBe(true)
+    expect(agent.preview).toContain('@image2 (box on frame toy-0001/000002.png, frame px [1, 2, 3, 4]) this frame')
+    await agent.send()
+    expect(sent).toHaveLength(1)
+    const [b] = sent
+    expect(b.screenshot).toBe('iVBORw0KGgo=')
+    expect((b.context as { marks: { n: number; target: { kind: string } }[] }).marks.map((m) => [m.n, m.target.kind])).toEqual([
+      [1, 'node'],
+      [2, 'frame'],
+    ])
+    expect(marks.marks).toEqual([])
+    toasts.current!.undo!()
+    await flushPromises()
+    expect(marks.marks.map((m) => [m.n, m.text])).toEqual([
+      [1, ''],
+      [2, 'this frame'],
+    ])
+  })
+
+  it('no marks, no screenshot', async () => {
+    const { agent, sent } = setup()
+    agent.text = 'plain'
+    await agent.send()
+    expect(sent[0].screenshot).toBeUndefined()
   })
 })

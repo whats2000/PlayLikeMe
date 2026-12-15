@@ -14,6 +14,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch, type Ref } fr
 import { useI18n } from 'vue-i18n'
 import { frameUrl } from '../api/client'
 import type { FrameState } from '../domain/frameRanges'
+import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { clampPan, fit, focusFit, toScreen, zoomAt, ZOOM_MAX, type FView, type Rect } from '../domain/frameView'
 import { motionMs } from '../canvas/motion'
 import { useConnection } from '../stores/connection'
@@ -230,6 +231,52 @@ const height = computed({
   set: (v: number) => layout.frameHeight(v === autoH.value ? null : v),
 })
 
+// ---- feedback marks: this viewer answers for its frame's pixels (a click marks the frame, a drag
+// a box on it, both in frame pixels), and says where such a mark is on screen
+/** client px to frame px, through the view drawn */
+function toFrame(x: number, y: number): [number, number] | null {
+  const e = el.value
+  if (!e) return null
+  const r = e.getBoundingClientRect()
+  const v = view.value
+  return [(x - r.left - v.x) / v.scale, (y - r.top - v.y) / v.scale]
+}
+/** the point is on this viewer's frame (not on a control drawn over it) */
+function onFrame(x: number, y: number): boolean {
+  const e = el.value
+  if (!e || !zoomable.value || !url.value) return false
+  const top = document.elementFromPoint?.(x, y)
+  if (!top || !e.contains(top) || top.closest('button, .fv-note')) return false
+  const p = toFrame(x, y)
+  return !!p && p[0] >= 0 && p[1] >= 0 && p[0] <= img.value.w && p[1] <= img.value.h
+}
+const offMark = addSurface('frame', {
+  hit: (x, y) => (onFrame(x, y) ? { kind: 'frame', frame: url.value!, box: [0, 0, img.value.w, img.value.h] } : null),
+  rect: (tg: MarkTarget): ClientRect | null => {
+    const e = el.value
+    if (tg.kind !== 'frame' || !e || !zoomable.value || tg.frame !== url.value) return null
+    const r = e.getBoundingClientRect()
+    const s = toScreen(view.value, tg.box)
+    // only the part inside the viewer is on screen
+    const x0 = Math.max(r.left, r.left + s.left)
+    const y0 = Math.max(r.top, r.top + s.top)
+    const x1 = Math.min(r.left + r.width, r.left + s.left + s.width)
+    const y1 = Math.min(r.top + r.height, r.top + s.top + s.height)
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null
+  },
+  boxed: (b) => {
+    if (!onFrame(b.x + b.width / 2, b.y + b.height / 2)) return null
+    const a = toFrame(b.x, b.y)!
+    const z = toFrame(b.x + b.width, b.y + b.height)!
+    const { w, h } = img.value
+    const x0 = Math.max(0, Math.min(w - 1, Math.round(a[0])))
+    const y0 = Math.max(0, Math.min(h - 1, Math.round(a[1])))
+    const x1 = Math.max(x0 + 1, Math.min(w, Math.round(z[0])))
+    const y1 = Math.max(y0 + 1, Math.min(h, Math.round(z[1])))
+    return { kind: 'frame', frame: url.value!, box: [x0, y0, x1 - x0, y1 - y0] }
+  },
+})
+
 let ro: ResizeObserver | undefined
 function measure(): void {
   const e = el.value
@@ -243,6 +290,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  offMark()
   ro?.disconnect()
   clearTimeout(animTimer)
   clearTimeout(settleTimer)
@@ -257,7 +305,7 @@ defineExpose({ view })
 </script>
 
 <template>
-  <div class="fvw">
+  <div class="fvw" data-mark="viewer" :data-mark-name="t('fv.aria')">
     <div
       ref="el"
       v-tooltip.top="{ value: zoomable ? t('fv.tip') : null, showDelay: 600 }"

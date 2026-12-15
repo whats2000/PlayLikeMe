@@ -7,6 +7,7 @@ import HealthDot from './components/HealthDot.vue'
 import HealthStrip from './components/HealthStrip.vue'
 import InspectorPane from './components/InspectorPane.vue'
 import LogButton from './components/LogButton.vue'
+import MarkLayer from './components/MarkLayer.vue'
 import ReviewBar from './components/ReviewBar.vue'
 import Sash from './components/Sash.vue'
 import TitleBar from './components/TitleBar.vue'
@@ -204,6 +205,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="shell" :class="{ past: run.past }">
     <TitleBar />
+    <MarkLayer />
     <ReviewBar class="region" />
     <div
       ref="work"

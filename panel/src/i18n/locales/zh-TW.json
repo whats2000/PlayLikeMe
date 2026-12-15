@@ -522,7 +522,7 @@
     "frame": "#{n} 的畫面 {f}",
     "cleared": "畫面已清除，沒有圖片可附",
     "none": "沒有畫面，沒有圖片可附",
-    "mark": "標記 {i}：{l}（{f}）",
+    "mark": "標記 {i}：{x}",
     "runLine": "執行：{r}（{m}）",
     "runLineTab": "執行：{r}（{m} · {t}）",
     "runLineBare": "執行：{r}",
@@ -541,7 +541,12 @@
       "node": "節點「{x}」",
       "incident": "事故 {x}",
       "change": "改動 {x}"
-    }
+    },
+    "markIn": "{tok}（{x}）",
+    "mFrame": "畫面 {f} 上的框，畫面像素 {b}",
+    "mDom": "{x}（{r}）",
+    "mBox": "面板上的框，螢幕像素 {b}",
+    "shot": "螢幕截圖：面板與標記（用 get_handoff_image(交接編號, \"screenshot\" 或 \"mark N\") 讀取）"
   },
   "ag": {
     "open": "交給 Agent：自動附上目前位置",
@@ -580,5 +585,33 @@
     "line": "第 #{n} 步這張是：{s}",
     "remove": "不要送出這個判斷",
     "transition": "過場（正常）"
+  },
+  "mk": {
+    "word": "圖片",
+    "pin": "標記",
+    "pinTip": "標記：指出面板上的東西給 agent · Alt+點",
+    "picking": "標記中",
+    "count0": "還沒有標記",
+    "countN": "已加 {n} 行到對話框",
+    "done": "完成",
+    "doneTip": "結束標記 · Esc",
+    "barPinTip": "結束標記 · Esc",
+    "otherRun": "另一次執行",
+    "inState": "在 {s} 裡",
+    "level1": "第 1 層",
+    "viewerClosed": "檢視器關著",
+    "logClosed": "記錄關著",
+    "gone": "原本的位置已不在",
+    "badgeTip": "{tok}：{x} · 點一下回到這裡",
+    "again": "再點一下取消 {tok}",
+    "note": "說明",
+    "noteAria": "{tok} 的說明",
+    "noteClose": "關閉說明",
+    "timeline": "時間軸 #{n}",
+    "logRow": "記錄 #{n}：{x}",
+    "frame": "畫面 #{n}",
+    "box": "框",
+    "minimap": "小地圖",
+    "frameBox": "畫面 {b}"
   }
 }

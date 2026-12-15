@@ -92,6 +92,18 @@ afterEach(() => {
 })
 
 describe('EventLog', () => {
+  it('each row can be marked, by its step and line', async () => {
+    const { w } = make(bigRun(20))
+    await settle()
+    const rows = w.findAll('[role="treeitem"]')
+    expect(rows.length).toBeGreaterThan(0)
+    for (const r of rows) {
+      expect(r.attributes('data-mark')).toMatch(/^log:\d+:/)
+      expect(r.attributes('data-mark-name')).toMatch(/^Log #\d+/)
+    }
+    expect(new Set(rows.map((r) => r.attributes('data-mark'))).size).toBe(rows.length)
+  })
+
   it('5000 lines render under 60 row elements', async () => {
     const { w, log } = make(bigRun(5000))
     await settle()

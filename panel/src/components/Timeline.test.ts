@@ -58,6 +58,13 @@ function sized(el: Element, width = 800) {
 }
 
 describe('Timeline', () => {
+  it('the track can be marked, named by the step it stands on', () => {
+    const { w } = make({ doc: withRanges([[0, 7, true]]), index: 2, follow: false })
+    const tr = w.get('.tl-track')
+    expect(tr.attributes('data-mark')).toBe('timeline')
+    expect(tr.attributes('data-mark-name')).toBe('Timeline #2')
+  })
+
   it('timeline renders empty for a null run', () => {
     const { w, errors, warns } = make({ doc: null, index: 0, follow: true })
     expect(w.findAll('.tl-band')).toHaveLength(0)

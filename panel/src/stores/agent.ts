@@ -6,9 +6,11 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
+import { panelShot } from '../composables/markShot'
 import type { DraftChange, UiRule } from '../api/contract'
 import { frameRefFor, frameStateAt } from '../domain/frameRanges'
-import { buildHandoff, type Decision, type HandoffContext, type Judgement } from '../domain/handoff'
+import { buildHandoff, type Decision, type HandoffContext, type Judgement, type MarkItem } from '../domain/handoff'
+import { rectOf, type MarkTarget } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
 import type { Status } from '../domain/status'
 import { statusWords } from '../domain/statusWords'
@@ -16,11 +18,17 @@ import { formatDuration } from '../domain/timelineBands'
 import { t } from '../i18n'
 import { useCanvas } from './canvas'
 import { useConnection } from './connection'
+import { useMarks } from './marks'
 import { useReview } from './review'
 import { useRun } from './run'
 import { refKey, useSelection, type Ref } from './selection'
 import { useToasts } from './toasts'
 import { useVersions } from './versions'
+
+/** a mark's target as plain data (a dragged box's DOMRect is not) */
+function plain(tg: MarkTarget): MarkTarget {
+  return tg.kind === 'box' ? { kind: 'box', rect: { x: tg.rect.x, y: tg.rect.y, width: tg.rect.width, height: tg.rect.height } } : tg
+}
 
 /** a judgement as kept: the run it is about, so another run's step is never mistaken for it */
 interface Kept {
@@ -83,6 +91,7 @@ export const useAgent = defineStore('agent', () => {
   const versions = useVersions()
   const conn = useConnection()
   const toasts = useToasts()
+  const marks = useMarks()
 
   const open = ref(false)
   const text = ref('')
@@ -90,6 +99,13 @@ export const useAgent = defineStore('agent', () => {
   const incident = ref<string | null>(null)
   const kept = ref<Record<string, Kept>>({})
   const sending = ref(false)
+  /** the mark the composer is open beside (a badge's goTo), null in its usual place */
+  const beside = ref<number | null>(null)
+  /** where the caret goes next: the end of mark n's line; `k` tells repeats apart */
+  const caret = shallowRef<{ n: number; k: number } | null>(null)
+  function caretTo(n: number): void {
+    caret.value = { n, k: (caret.value?.k ?? 0) + 1 }
+  }
   /** the title bar's status (its composable runs where a component can host its clock) */
   const runStatus = shallowRef<Status | null>(null)
 
@@ -200,7 +216,7 @@ export const useAgent = defineStore('agent', () => {
           }
         : null,
       judgements: judgements.value,
-      marks: [],
+      marks: marks.marks.map((m) => ({ n: m.n, target: plain(m.target), text: m.text })),
     }
     const dr = review.draft
     if (review.active && review.number !== null && dr) {
@@ -240,20 +256,27 @@ export const useAgent = defineStore('agent', () => {
     return bits.join(' · ')
   })
 
-  const hasSomething = computed(() => !!text.value.trim() || judgements.value.length > 0)
+  const hasSomething = computed(() => !!text.value.trim() || judgements.value.length > 0 || marks.marks.length > 0)
   const canSend = computed(() => hasSomething.value && !conn.offline && !sending.value && !!run.doc)
 
   /** the last handoff sent, and what to put back if it is taken back */
-  let last: { id: number; text: string; kept: Record<string, Kept>; incident: string | null } | null = null
+  let last: { id: number; text: string; kept: Record<string, Kept>; incident: string | null; marks: ReturnType<typeof marks.clear> } | null = null
 
   async function send(): Promise<void> {
     if (!canSend.value) return
     const h = buildHandoff(context.value)
     const was = { text: text.value, kept: { ...kept.value }, incident: incident.value }
+    // with marks: where each is in the screenshot, and the screenshot with the badges drawn
+    const items = h.context.marks as MarkItem[]
+    for (const m of items) {
+      const r = rectOf(m.target)
+      if (r && r.width > 0 && r.height > 0) m.screen_box = [r.x, r.y, r.width, r.height].map((v) => Math.round(v)) as MarkItem['screen_box']
+    }
     const sentKeys = judgements.value.map((j) => keyOf(runId.value ?? '', j.seq))
     sending.value = true
     let id: number
     try {
+      const shot = items.length ? await panelShot() : null
       id = (
         await api.handoff({
           note: h.note,
@@ -261,6 +284,7 @@ export const useAgent = defineStore('agent', () => {
           context: h.context,
           scenario: h.scenario,
           ...(h.incident ? { incident: h.incident } : {}),
+          ...(shot ? { screenshot: shot } : {}),
         })
       ).id
     } catch (e) {
@@ -269,13 +293,14 @@ export const useAgent = defineStore('agent', () => {
     } finally {
       sending.value = false
     }
-    last = { id, ...was }
+    last = { id, ...was, marks: marks.clear() }
     text.value = ''
     incident.value = null
     const rest = { ...kept.value }
     for (const k of sentKeys) delete rest[k]
     kept.value = rest
     open.value = false
+    beside.value = null
     toasts.show(t('ag.sent'), { label: t('ag.undo'), undo: () => void undo() })
   }
 
@@ -291,6 +316,8 @@ export const useAgent = defineStore('agent', () => {
       return
     }
     last = null
+    // the marks first: their tokens come back with the words
+    if (!marks.marks.length) marks.put(l.marks)
     const now = text.value.trim()
     text.value = now && now !== l.text.trim() ? `${l.text}\n${text.value}` : l.text
     incident.value = l.incident ?? incident.value
@@ -306,6 +333,6 @@ export const useAgent = defineStore('agent', () => {
   }
 
   return {
-    open, text, incident, runStatus, judgements, here, judge, drop, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
+    open, text, incident, beside, caret, caretTo, runStatus, judgements, here, judge, drop, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
   }
 })

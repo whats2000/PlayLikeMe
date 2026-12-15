@@ -4,6 +4,7 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import type { UiScenario } from '../api/contract'
+import type { Ref } from './selection'
 import * as prefs from '../domain/prefs'
 
 export type Level = { kind: 'states' } | { kind: 'state'; id: string }
@@ -223,6 +224,13 @@ export const useCanvas = defineStore('canvas', () => {
     return views[levelKey(l)] ?? null
   }
 
+  /** a thing to bring into view (a feedback mark's goTo): the canvas opens what hides it and pans
+   * to it once any level change has played; `n` tells repeats apart */
+  const reveal = shallowRef<{ ref: Ref; n: number } | null>(null)
+  function revealRef(ref: Ref): void {
+    reveal.value = { ref, n: (reveal.value?.n ?? 0) + 1 }
+  }
+
   /** an editing control outside the canvas was used (the inspector's locked pen): the canvas
    * shows its one view-only note */
   const refused = ref(0)
@@ -230,5 +238,5 @@ export const useCanvas = defineStore('canvas', () => {
     refused.value++
   }
 
-  return { notice, notify, level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse }
+  return { notice, notify, level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse, reveal, revealRef }
 })

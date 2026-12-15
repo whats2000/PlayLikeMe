@@ -165,6 +165,28 @@ describe('buildHandoff', () => {
     ])
   })
 
+  it('marks: each @圖片N is said in place as what it points at; the images list them and the screenshot', () => {
+    const { prompt, context, note } = buildHandoff(
+      ctx({
+        said: '整體卡住了\n@圖片1 這個標錯了\n@圖片2 畫面',
+        marks: [
+          { n: 1, target: { kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' }, text: '這個標錯了' },
+          { n: 2, target: { kind: 'frame', frame: 'toy-0001/000012.png', box: [10, 20, 30, 40] }, text: '畫面' },
+          { n: 3, target: { kind: 'dom', ref: 'timeline', name: '時間軸 #12' }, text: '' },
+        ],
+      }),
+    )
+    expect(prompt).toContain('@圖片1（狀態「menu」） 這個標錯了')
+    expect(prompt).toContain('@圖片2（畫面 toy-0001/000012.png 上的框，畫面像素 [10, 20, 30, 40]） 畫面')
+    // a mark the words do not mention is still listed
+    expect(prompt).toMatch(/可讀的圖片：[\s\S]*標記 3：時間軸 #12（timeline）/)
+    expect(prompt).toMatch(/可讀的圖片：[\s\S]*標記 1：狀態「menu」/)
+    expect(prompt).toMatch(/可讀的圖片：[\s\S]*螢幕截圖/)
+    // the note keeps the author's own words; the context carries the marks as data
+    expect(note).toBe('整體卡住了\n@圖片1 這個標錯了\n@圖片2 畫面')
+    expect((context.marks as unknown[]).length).toBe(3)
+  })
+
   it('the context is what was summarised, without the words', () => {
     const h = buildHandoff(ctx())
     expect(h.context).toMatchObject({ scenario: { id: 'toy', version: 3 }, step: { seq: 12 }, place: { selection: ['state:menu'] } })

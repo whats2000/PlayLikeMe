@@ -13,6 +13,7 @@ import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
 import CanvasToast from '../components/CanvasToast.vue'
+import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { formatDuration } from '../domain/timelineBands'
 import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, wheelZoomLog, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
@@ -2396,6 +2397,69 @@ watch(
   },
 )
 
+// ---------------------------------------------------------------- feedback marks
+
+/** a thing's name as a mark shows it */
+function markName(r: SelRef): string {
+  return r.kind === 'node' ? `${r.event} · ${r.list} ${r.index + 1}` : r.kind === 'change' ? String(r.n) : r.id
+}
+/** the canvas answers marks for its nodes and groups (litegraph's own hit tests), and says where a
+ * marked one is on screen; a thing on another level, or out of view, is not on screen */
+const offMark = addSurface('canvas', {
+  hit: (x, y) => {
+    const c = cv.value
+    if (!c || !lgc || document.elementFromPoint?.(x, y) !== c) return null
+    const [gx, gy] = graphPoint({ clientX: x, clientY: y })
+    const gr = atL2() ? g2 : g
+    const it = itemAt(gx, gy) ?? (gr?.getGroupOnPos(gx, gy) as FoldGroup | undefined) ?? null
+    if (!it || (it instanceof LGraphNode && isHidden(it))) return null
+    const r = refOf(it)
+    return r ? { kind: 'node', ref: r, name: markName(r) } : null
+  },
+  rect: (tg: MarkTarget): ClientRect | null => {
+    const c = cv.value
+    if (tg.kind !== 'node' || !c || !lgc || busy) return null
+    const it = itemOf(tg.ref)
+    if (!it || (it instanceof LGraphNode && isHidden(it))) return null
+    const b = itemRect(it)
+    const v = getView()
+    const cr = c.getBoundingClientRect()
+    const x0 = Math.max(cr.left, cr.left + b[0] * v.s + v.tx)
+    const y0 = Math.max(cr.top, cr.top + b[1] * v.s + v.ty)
+    const x1 = Math.min(cr.right, cr.left + (b[0] + b[2]) * v.s + v.tx)
+    const y1 = Math.min(cr.bottom, cr.top + (b[1] + b[3]) * v.s + v.ty)
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null
+  },
+})
+onBeforeUnmount(offMark)
+
+/** A mark's goTo: once any level change has played, the selection is drawn and the view pans to the
+ * thing (its folded group opened first). */
+watch(
+  () => store.reveal,
+  (rv) => {
+    if (!rv) return
+    const act = (): void => {
+      if (busy || levelKey(at) !== levelKey(store.level)) {
+        pending.push(act)
+        return
+      }
+      if (store.reveal !== rv || !lgc || size.w < 60) return
+      // leaving a level selects the state left: the mark's thing is what is selected
+      sel.set([rv.ref], rv.ref)
+      mirror(sel.items)
+      const it = itemOf(rv.ref)
+      if (!it) return
+      const go = () => {
+        if (store.reveal === rv) tweenTo(focusView(it), scaled(REVIEW_MS))
+      }
+      if (reveal2(it)) setTimeout(go, scaled(FOLD_MS) + 30)
+      else go()
+    }
+    act()
+  },
+)
+
 /** the off-state hint's jump: the next step the run is in this state */
 function jumpOff(): void {
   if (off.jump >= 0) run.select(off.jump)
@@ -2576,6 +2640,8 @@ function testHook() {
         v-show="store.minimap"
         ref="miniEl"
         class="gc-mini"
+        data-mark="minimap"
+        :data-mark-name="t('mk.minimap')"
         :style="{ width: `${MW}px`, height: `${MH}px` }"
         :aria-label="t('canvas.minimap')"
         @pointerdown="miniDown"

@@ -320,6 +320,8 @@ def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
             lines.append(f"  mark {m.label} {m.template}: box {list(m.box)} on {m.frame}")
         if h.context is not None:
             lines.append("context: " + _cut(json.dumps(h.context, ensure_ascii=False), CONTEXT_TEXT))
+        lines += [f'image: get_handoff_image({h.id}, "{name}") - {what}'
+                  for name, (what, _) in handoff_text.images(h).items()]
         if h.reply:
             lines.append(f"reply: {h.reply}")
         if h.draft:

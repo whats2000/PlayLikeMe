@@ -226,3 +226,25 @@ def test_render_lists_all_changes_when_none_is_current(auth):
 def test_review_context_is_optional_and_malformed_is_ignored(auth):
     for bad in ("nope", {"draft": "x"}, {"draft": 2, "change": 5, "all": "x", "verify": []}):
         assert "## Rules" in _handed(auth, bad)
+
+
+def test_the_panels_marks_list_their_images_and_each_crops(auth):
+    """A handoff from the panel's composer: its marks ride in context["marks"] (beside the run as
+    the panel shows it); each one on a frame crops that frame, each one on screen crops the
+    screenshot, and get_handoffs lists every image it can read."""
+    b = BUTTONS["list"]["go0"]
+    ctx = {"run": {"id": RID, "mode": "observe"}, "step": {"seq": 1},
+           "marks": [{"n": 1, "text": "this one",
+                      "target": {"kind": "frame", "frame": f"run/{RID}/{FID}", "box": [b.x, b.y, b.w, b.h]}},
+                     {"n": 2, "text": "", "screen_box": [40, 30, 100, 50],
+                      "target": {"kind": "node", "ref": {"kind": "state", "id": "menu"}, "name": "menu"}},
+                     {"n": 3, "text": "", "target": {"kind": "dom", "ref": "timeline", "name": "Timeline"}}]}
+    auth.handoff(None, "look\n@image1 this one", [], ctx, "[PlayLikeMe → Agent] ...", "toy", screenshot=_png(render("list")))
+    text = "\n".join(i["text"] for i in tools.get_handoffs(auth) if i["type"] == "text")
+    for name in ("screenshot", "mark 1", "mark 2"):
+        assert f'get_handoff_image(1, "{name}")' in text
+    assert '"mark 3"' not in text                             # not on screen when sent: nothing to crop
+    [crop] = _imgs(tools.get_handoff_image(auth, 1, "mark 1"))
+    assert crop.shape[0] >= b.h and crop.shape[1] >= b.w      # cut from the frame, with room around it
+    [crop] = _imgs(tools.get_handoff_image(auth, 1, "mark 2"))
+    assert crop.shape[:2] == (50 + 32, 100 + 32)              # cut from the screenshot

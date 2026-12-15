@@ -7,6 +7,7 @@ import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
+import { boxTarget, hitTest, rectOf } from '../domain/markTarget'
 import FrameViewer from './FrameViewer.vue'
 
 const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', ok: true, index: 0 }]
@@ -41,6 +42,26 @@ afterEach(() => {
 const maxOf = (src: string | undefined) => Number(new URL(src ?? '', 'http://x').searchParams.get('max'))
 
 describe('FrameViewer', () => {
+  it('answers marks in frame pixels: a click marks the frame, a drag a box on it', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    const el = w.get('.fv').element as HTMLElement
+    el.getBoundingClientRect = () => new DOMRect(100, 50, W, H)
+    document.elementFromPoint = () => el
+    // fitted: 640 x 360 into 300 x 240 less 4 px each side is 292/640 a px, centred
+    const k = (W - 8) / 640
+    const y0 = 50 + (H - 360 * k) / 2
+    expect(hitTest(104 + 1, y0 + 1)).toEqual({ kind: 'frame', frame: 'run/r/abc', box: [0, 0, 640, 360] })
+    const t = boxTarget({ x: 104 + 64 * k, y: y0 + 36 * k, width: 128 * k, height: 72 * k })
+    expect(t).toEqual({ kind: 'frame', frame: 'run/r/abc', box: [64, 36, 128, 72] })
+    const r = rectOf(t)!
+    expect(Math.round(r.width)).toBe(Math.round(128 * k))
+    // off the image (the margin above it): not a frame pixel
+    expect(hitTest(104 + 1, 50 + 1)?.kind).not.toBe('frame')
+    // the viewer itself can be marked when there is no frame
+    expect(w.get('.fvw').attributes('data-mark')).toBe('viewer')
+  })
+
   it('viewer shows no-frame label without fetching', () => {
     const w = make({ frameRef: 'run/r/abc', frameState: 'none' })
     // nothing asks /frames: no image at all

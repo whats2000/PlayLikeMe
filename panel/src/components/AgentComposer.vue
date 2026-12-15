@@ -2,16 +2,21 @@
 // The title bar's agent icon and the composer it opens. The composer grows out of the icon with the
 // focus in its text field; ×, Esc or a click outside fold it back into the icon and keep the words
 // and judgements. Its header says where the author is (attached for them); 預覽 shows the exact
-// text the agent receives; 交給 agent (or Ctrl+Enter) records the handoff with the daemon. Tab
-// stays inside it: × → text → 預覽 → 交給 agent, round again.
+// text the agent receives; 📍 starts marking things on the panel (the composer folds into it while
+// marking and grows back with a line per mark); 交給 agent (or Ctrl+Enter) records the handoff with
+// the daemon. Tab stays inside it: × → text → 預覽 → 📍 → 交給 agent, round again. A badge's goTo
+// opens it beside its mark, the caret at the end of that mark's line.
 import Button from 'primevue/button'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { numberRuns, TRANSITION } from '../domain/handoff'
 import { register } from '../domain/escStack'
+import { lineEnd } from '../domain/markText'
+import { rectOf } from '../domain/markTarget'
 import { useAgent } from '../stores/agent'
 import { useConnection } from '../stores/connection'
+import { useMarks } from '../stores/marks'
 import { useRunStart } from '../stores/runStart'
 import { useRunStatus } from '../composables/useRunStatus'
 
@@ -19,6 +24,9 @@ const { t } = useI18n()
 const agent = useAgent()
 const conn = useConnection()
 const rs = useRunStart()
+const marks = useMarks()
+/** the box is drawn: open, and not folded into 📍 while marking */
+const shown = computed(() => agent.open && !marks.picking)
 // the handoff's 執行狀態 is the title bar's status sentence (a stuck run says stuck, with why)
 const { status } = useRunStatus()
 watch(status, (s) => (agent.runStatus = s), { immediate: true })
@@ -26,6 +34,7 @@ watch(status, (s) => (agent.runStatus = s), { immediate: true })
 const btn = ref<HTMLButtonElement | null>(null)
 const box = ref<HTMLElement | null>(null)
 const ta = ref<HTMLTextAreaElement | null>(null)
+const pin = ref<{ $el: HTMLElement } | null>(null)
 const pv = ref(false)
 
 const n = computed(() => agent.judgements.length)
@@ -34,22 +43,101 @@ const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSo
 const runs = computed(() => numberRuns(agent.preview))
 const asName = (as: string) => (as === TRANSITION ? t('judge.transition') : as)
 
-// -- where it opens: under the icon, its right edge on the icon's, inside the window -------------
+// -- where it opens: under the icon, its right edge on the icon's, inside the window; beside a mark
+// when a badge opened it ---------------------------------------------------------------------------
 const pos = ref<Record<string, string>>({})
+/** the mark the composer stands beside (its badge's goTo), and whether its thing is gone */
+const besideMark = computed(() => (agent.beside === null ? null : (marks.marks.find((m) => m.n === agent.beside) ?? null)))
+const lostMark = computed(() => (besideMark.value && marks.lost === besideMark.value.n ? besideMark.value : null))
+function badgeOf(n: number): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-badge="${n}"]`)
+}
+/** beside the mark (or its badge, when its thing is gone): to its right, else its left, else below */
+function placeBeside(n: number): boolean {
+  const m = marks.marks.find((x) => x.n === n)
+  const r = (m && marks.lost !== n ? rectOf(m.target) : null) ?? badgeOf(n)?.getBoundingClientRect() ?? null
+  if (!r) return false
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const w = Math.min(360, vw - 12)
+  const h = Math.min(320, vh - 12)
+  const gap = 10
+  let left: number
+  let top = r.y
+  if (r.x + r.width + gap + w <= vw - 6) left = r.x + r.width + gap
+  else if (r.x - gap - w >= 6) left = r.x - gap - w
+  else {
+    left = r.x
+    top = r.y + r.height + gap
+  }
+  left = Math.max(6, Math.min(vw - w - 6, left))
+  top = Math.max(6, Math.min(vh - h - 6, top))
+  const next = { top: `${top}px`, left: `${left}px`, width: `${w}px`, maxHeight: `${vh - top - 6}px`, transformOrigin: 'center' }
+  if (JSON.stringify(next) !== JSON.stringify(pos.value)) pos.value = next
+  return true
+}
+/** what the box must not cover: every mark's thing on screen, and every badge */
+function obstacles(): { x: number; y: number; width: number; height: number }[] {
+  const out = marks.marks.map((m) => rectOf(m.target)).filter((r): r is NonNullable<typeof r> => !!r)
+  for (const el of document.querySelectorAll<HTMLElement>('[data-badge]')) out.push(el.getBoundingClientRect())
+  return out
+}
 function place(): void {
+  if (agent.beside !== null && placeBeside(agent.beside)) return
   const b = btn.value?.getBoundingClientRect()
   if (!b) return
   const vw = window.innerWidth
+  const vh = window.innerHeight
   const w = Math.min(360, vw - 12)
+  const h = box.value?.offsetHeight || 240
   const left = Math.max(6, Math.min(vw - w - 6, b.right - w))
-  pos.value = {
+  const usual = {
     top: `${b.bottom + 4}px`,
     left: `${left}px`,
     width: `${w}px`,
-    maxHeight: `${Math.max(160, window.innerHeight - b.bottom - 50)}px`,
+    maxHeight: `${Math.max(160, vh - b.bottom - 50)}px`,
     transformOrigin: `${b.left + b.width / 2 - left}px -4px`,
   }
+  // the usual place under the icon, unless it would cover a mark: then the canvas' nearest free
+  // corner (clear of its breadcrumb row and its zoom buttons)
+  const hits = obstacles()
+  const free = (x: number, y: number) => !hits.some((r) => x < r.x + r.width && x + w > r.x && y < r.y + r.height && y + h > r.y)
+  if (free(left, b.bottom + 4)) {
+    pos.value = usual
+    return
+  }
+  const cv = document.querySelector('[data-region="canvas"]')?.getBoundingClientRect()
+  const spots: [number, number][] = cv
+    ? [
+        [cv.right - w - 8, cv.bottom - h - 8],
+        [cv.left + 8, cv.bottom - h - 8],
+        [cv.left + 8, cv.top + 48],
+        [cv.right - w - 8, cv.top + 48],
+      ]
+    : []
+  const spot = spots
+    .map(([x, y]): [number, number] => [Math.max(6, Math.min(vw - w - 6, x)), Math.max(6, Math.min(vh - h - 6, y))])
+    .find(([x, y]) => free(x, y))
+  pos.value = spot
+    ? { top: `${spot[1]}px`, left: `${spot[0]}px`, width: `${w}px`, maxHeight: `${vh - spot[1] - 6}px`, transformOrigin: 'center' }
+    : usual
 }
+
+// beside a mark, the box goes where the mark goes (the canvas pans, a pane resizes)
+let followRaf = 0
+function follow(): void {
+  followRaf = 0
+  if (!shown.value || agent.beside === null) return
+  placeBeside(agent.beside)
+  followRaf = requestAnimationFrame(follow)
+}
+watch(
+  () => shown.value && agent.beside !== null,
+  (on) => {
+    cancelAnimationFrame(followRaf)
+    followRaf = on ? requestAnimationFrame(follow) : 0
+  },
+)
 
 // the bar reflows while it is open (a control appears or goes): the box follows the icon
 let ro: ResizeObserver | undefined
@@ -66,10 +154,34 @@ function watchBar(on: boolean): void {
 function toggle(): void {
   agent.open = !agent.open
 }
-/** fold back into the icon; `focus`: the keyboard goes back to it (×, Esc) */
+/** fold back into the icon; `focus`: the keyboard goes back to it (×, Esc), or to the badge it
+ * was opened beside (the next open is in the usual place) */
 function close(focus: boolean): void {
+  const n = agent.beside
   agent.open = false
-  if (focus) btn.value?.focus({ preventScroll: true })
+  agent.beside = null
+  if (!focus) return
+  const badge = n === null ? null : badgeOf(n)
+  ;(badge ?? btn.value)?.focus({ preventScroll: true })
+}
+
+/** 📍: marking starts and the box folds into the pin it was pressed on */
+function startMarking(): void {
+  const b = box.value?.getBoundingClientRect()
+  const p = pin.value?.$el?.getBoundingClientRect()
+  if (b && p) pos.value = { ...pos.value, transformOrigin: `${p.left + p.width / 2 - b.left}px ${p.top + p.height / 2 - b.top}px` }
+  agent.beside = null
+  marks.start()
+}
+
+/** the caret at the end of mark n's line (a badge's goTo), else at the end of the text */
+async function caretAt(n: number | null): Promise<void> {
+  await nextTick()
+  const el = ta.value
+  if (!el) return
+  const at = n === null ? el.value.length : lineEnd(el.value, n)
+  el.focus({ preventScroll: true })
+  el.setSelectionRange(at, at)
 }
 
 watch(
@@ -79,11 +191,31 @@ watch(
     if (!on) return
     // one floating box at a time: the run start box folds away (the versions list watches this too)
     if (rs.isOpen) rs.close()
+    if (marks.picking) return
     place()
     await nextTick()
     ta.value?.focus({ preventScroll: true })
   },
   { immediate: true },
+)
+// back from marking: the box grows out of 📍 again with the caret after the new lines
+watch(
+  () => marks.picking,
+  (on, was) => {
+    if (!on && was && agent.open) {
+      place()
+      void caretAt(null)
+    }
+  },
+)
+// a badge's goTo: beside its mark, the caret at the end of its line
+watch(
+  () => agent.caret,
+  (c) => {
+    if (!c || !agent.open) return
+    place()
+    void caretAt(c.n)
+  },
 )
 
 const focusables = () =>
@@ -113,18 +245,19 @@ function onKey(e: KeyboardEvent): void {
 
 // a click outside folds it; the click still does what it does there (a node is selected)
 function outside(e: PointerEvent): void {
-  if (!agent.open) return
+  if (!shown.value) return
   const el = e.target as Element | null
   if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.gc-toast')) return
   agent.open = false
 }
-const offEsc = register('popover', () => agent.open, () => close(true))
+const offEsc = register('popover', () => shown.value, () => close(true))
 onMounted(() => {
   document.addEventListener('pointerdown', outside, true)
   window.addEventListener('resize', place)
 })
 onBeforeUnmount(() => {
   offEsc()
+  cancelAnimationFrame(followRaf)
   ro?.disconnect()
   document.removeEventListener('pointerdown', outside, true)
   window.removeEventListener('resize', place)
@@ -155,7 +288,7 @@ function dropJudgement(seq: number): void {
   </button>
   <Teleport to="body">
     <Transition name="ag">
-      <div v-if="agent.open" ref="box" class="ag" role="dialog" :aria-label="t('ag.aria')" :style="pos" @keydown="onKey">
+      <div v-if="shown" ref="box" class="ag" role="dialog" :aria-label="t('ag.aria')" :style="pos" @keydown="onKey">
         <div class="ag-h">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
           <span v-tooltip.bottom="t('ag.whereTip')" class="ag-where">{{ agent.where }}</span>
@@ -171,6 +304,10 @@ function dropJudgement(seq: number): void {
           >
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </Button>
+        </div>
+        <div v-if="lostMark" class="ag-lost" data-lost role="status">
+          <img v-if="lostMark.thumb" :src="lostMark.thumb" alt="" />
+          <span>{{ t('mk.gone') }}</span>
         </div>
         <textarea ref="ta" v-model="agent.text" :placeholder="t('ag.placeholder')" :aria-label="t('ag.textAria')" />
         <div v-if="agent.judgements.length" class="ag-j">
@@ -200,6 +337,19 @@ function dropJudgement(seq: number): void {
             <span>{{ t('ag.preview') }}</span>
           </Button>
           <span class="ag-sp" />
+          <Button
+            ref="pin"
+            v-tooltip.bottom="t('mk.pinTip')"
+            class="ag-pin"
+            variant="text"
+            severity="secondary"
+            size="small"
+            data-a="pin"
+            :aria-label="t('mk.pin')"
+            @click="startMarking"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" /><circle cx="12" cy="10" r="3" /></svg>
+          </Button>
           <span v-tooltip.bottom="agent.canSend ? undefined : sendTip" class="ag-w">
             <Button
               v-tooltip.bottom="agent.canSend ? sendTip : undefined"
@@ -340,7 +490,8 @@ function dropJudgement(seq: number): void {
   white-space: nowrap;
 }
 .ag .p-button.ag-x,
-.ag .p-button.ag-jx {
+.ag .p-button.ag-jx,
+.ag .p-button.ag-pin {
   width: 28px;
   height: 28px;
   flex: none;
@@ -348,10 +499,25 @@ function dropJudgement(seq: number): void {
   color: var(--muted);
 }
 .ag .p-button.ag-x svg,
-.ag .p-button.ag-jx svg {
+.ag .p-button.ag-jx svg,
+.ag .p-button.ag-pin svg {
   width: 16px;
   height: 16px;
   stroke-width: 1.5;
+}
+/* a mark whose thing is gone: the picture kept when it was marked, and that it is gone */
+.ag-lost {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ag-lost img {
+  max-width: 96px;
+  max-height: 64px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
 }
 .ag textarea {
   width: 100%;
