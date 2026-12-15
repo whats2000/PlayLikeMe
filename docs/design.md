@@ -357,6 +357,32 @@ to do next. **Author mode** adds the graph, detectors and scores, the
 recording timeline, the hypothesis queue, incidents and version history, and
 lets the author edit all of it by hand.
 
+### The debug Chrome's port
+
+A run attaches to a tab of a debug Chrome, found by its remote-debugging
+port. The port is not fixed at the daemon's start: the start box (▶) can
+change it where it is needed, when no tab is found.
+
+- **Where.** The not-found card carries a Port field (the port in use) and a
+  ⟳. Enter or ⟳ looks again on the port typed; the field waits while it
+  looks. When tabs are found the field folds into one line, "port N ·
+  remembered · change", and *change* opens the field again on that port. A
+  port the workspace does not remember yet reads "port N · change".
+- **What is accepted.** A whole number from 1024 to 65535; anything else is
+  said under the field, never in a dialog. Esc puts the port in use back
+  without closing the box.
+- **This machine only.** There is no host to give. The daemon connects to
+  127.0.0.1 and nothing else: a debug port controls the whole browser, so the
+  panel cannot point it at another computer.
+- **Tried before kept.** `PUT /api/chrome-port {port}` connects first; only a
+  port with a debug Chrome becomes the one in use (for the tab list and for
+  runs started after it) and is saved as `chrome_port` in the workspace's
+  `workspace.json`. A port with none changes and saves nothing.
+  `GET /api/chrome-port` says the port in use and whether the workspace
+  remembers it.
+- **At start-up.** `playlikeme serve --chrome-port N` wins for that start and
+  is not saved; without it the workspace's saved port is used, else 9333.
+
 ### Distribution
 
 | Audience | Gets |
