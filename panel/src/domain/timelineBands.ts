@@ -12,12 +12,26 @@ export interface Band {
   frame: FrameState
   /** the match hook rejected these steps (the log filter dims them) */
   dim: boolean
+  /** a known state; a wait (held, paused, handed over); transit (expecting the next screen); an
+   * unknown screen */
+  kind: StepKind
+}
+
+export type StepKind = 'state' | 'wait' | 'transit' | 'unknown'
+const WAIT: readonly string[] = ['held', 'paused', 'yielded']
+/** what a step is on the timeline */
+export function stepKind(s: UiStep): StepKind {
+  if (WAIT.includes(s.status)) return 'wait'
+  if (s.state != null) return 'state'
+  return s.status === 'expecting' ? 'transit' : 'unknown'
 }
 
 export interface Bands {
   bands: Band[]
   /** step indexes of the run's incidents (the first step carrying the incident's seq) */
   ticks: number[]
+  /** the ticks whose incidents have all recovered */
+  recovered: number[]
 }
 
 /** Steps of one state, one frame state and one match result form a band. `match`, when given,
@@ -34,18 +48,22 @@ export function bands(
     const state = steps[i].state
     const frame = frameStateAt(ranges, i)
     const dim = match ? !match(i) : false
-    if (cur && cur.state === state && cur.frame === frame && cur.dim === dim) cur.to = i
-    else out.push((cur = { from: i, to: i, state, frame, dim }))
+    const kind = stepKind(steps[i])
+    if (cur && cur.state === state && cur.frame === frame && cur.dim === dim && cur.kind === kind) cur.to = i
+    else out.push((cur = { from: i, to: i, state, frame, dim, kind }))
   }
   const first = new Map<number, number>()
   steps.forEach((s, i) => { if (!first.has(s.seq)) first.set(s.seq, i) })
   const ticks: number[] = []
+  const open = new Set<number>()
   for (const inc of incidents) {
     const i = first.get(inc.seq)
-    if (i !== undefined && !ticks.includes(i)) ticks.push(i)
+    if (i === undefined) continue
+    if (!ticks.includes(i)) ticks.push(i)
+    if (!inc.recovered) open.add(i)
   }
   ticks.sort((a, b) => a - b)
-  return { bands: out, ticks }
+  return { bands: out, ticks, recovered: ticks.filter((i) => !open.has(i)) }
 }
 
 /** `N + 1` fractions of the track: step `j` spans `[p[j], p[j + 1])`. Steps sit by engine time;

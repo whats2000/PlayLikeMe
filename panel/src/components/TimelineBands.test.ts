@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Band } from '../domain/timelineBands'
 import TimelineBands from './TimelineBands.vue'
 
-const band = (from: number, to: number, frame: Band['frame'], dim: boolean): Band => ({ from, to, state: 'menu', frame, dim })
+const band = (from: number, to: number, frame: Band['frame'], dim: boolean): Band => ({ from, to, state: 'menu', frame, dim, kind: 'state' })
 
 function make(match: ((i: number) => boolean) | null) {
   return mount(TimelineBands, {
@@ -12,6 +12,7 @@ function make(match: ((i: number) => boolean) | null) {
       pos: Float64Array.from([0, 0.2, 0.4, 0.6, 0.8, 1]),
       changes: [{ x: 0.4, inset: 3 }],
       ticks: [1, 2],
+      recovered: [],
       hues: new Map([['menu', 200]]),
       match,
     },

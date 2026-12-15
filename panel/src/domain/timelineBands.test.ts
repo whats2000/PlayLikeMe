@@ -13,17 +13,29 @@ describe('timelineBands', () => {
     const steps = ['a', 'a', 'b', 'b', 'b', null].map((s, i) => step(i, s))
     const ranges: FrameRange[] = [[0, 0, null], [1, 3, false], [4, 5, true]]
     expect(bands(steps, ranges, []).bands).toEqual([
-      { from: 0, to: 0, state: 'a', frame: 'none', dim: false },
-      { from: 1, to: 1, state: 'a', frame: 'cleared', dim: false },
-      { from: 2, to: 3, state: 'b', frame: 'cleared', dim: false },
-      { from: 4, to: 4, state: 'b', frame: 'kept', dim: false },
-      { from: 5, to: 5, state: null, frame: 'kept', dim: false },
+      { from: 0, to: 0, state: 'a', frame: 'none', dim: false, kind: 'state' },
+      { from: 1, to: 1, state: 'a', frame: 'cleared', dim: false, kind: 'state' },
+      { from: 2, to: 3, state: 'b', frame: 'cleared', dim: false, kind: 'state' },
+      { from: 4, to: 4, state: 'b', frame: 'kept', dim: false, kind: 'state' },
+      { from: 5, to: 5, state: null, frame: 'kept', dim: false, kind: 'unknown' },
     ])
   })
 
   it('ticks are incident seqs as step indexes (the first step of a repeated seq)', () => {
     const steps = [step(0, 'a'), step(1, 'a'), step(2, null), step(2, null)]
     expect(bands(steps, [[0, 3, true]], [incident(2), incident(9)]).ticks).toEqual([2])
+  })
+
+  it('a held, paused or yielded step is a wait; a step expecting a screen is transit; other unknown steps are unknown', () => {
+    const steps = [step(0, 'a'), { ...step(1, null), status: 'held' as const }, { ...step(2, null), status: 'yielded' as const }, { ...step(3, null), status: 'expecting' as const }, step(4, null), { ...step(5, 'a'), status: 'paused' as const }]
+    expect(bands(steps, [[0, 5, true]], []).bands.map((b) => [b.from, b.to, b.kind])).toEqual([[0, 0, 'state'], [1, 2, 'wait'], [3, 3, 'transit'], [4, 4, 'unknown'], [5, 5, 'wait']])
+  })
+
+  it('a tick whose incidents all recovered is listed as recovered', () => {
+    const steps = [step(0, 'a'), step(1, null), step(2, null)]
+    const ok = { ...incident(2), id: 'ok', recovered: true }
+    expect(bands(steps, [[0, 2, true]], [incident(1), ok])).toMatchObject({ ticks: [1, 2], recovered: [2] })
+    expect(bands(steps, [[0, 2, true]], [ok, { ...incident(2), id: 'open' }]).recovered).toEqual([])
   })
 
   it('a match hook splits bands and dims the steps it rejects', () => {
@@ -33,7 +45,7 @@ describe('timelineBands', () => {
   })
 
   it('is empty for no steps', () => {
-    expect(bands([], [], [])).toEqual({ bands: [], ticks: [] })
+    expect(bands([], [], [])).toEqual({ bands: [], ticks: [], recovered: [] })
   })
 
   it('positions follow time; equal times fall back to even spacing', () => {

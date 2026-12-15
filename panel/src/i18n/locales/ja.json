@@ -78,7 +78,9 @@
     "match": "フィルターに一致",
     "noMatch": "フィルターに不一致",
     "f8": "F8 次の一致",
-    "toHosted": "実行中の {r} に戻る"
+    "toHosted": "実行中の {r} に戻る",
+    "transit": "遷移中 · {s} を待機 {e} / {l}",
+    "warning": "警告"
   },
   "status": {
     "idle": "実行なし",

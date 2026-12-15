@@ -151,6 +151,29 @@ describe('Timeline', () => {
     expect([r.index, r.follow]).toEqual([7, true])
   })
 
+  it('waiting, transit and unknown steps look and read apart; a recovered incident is green', () => {
+    const d = withRanges([[0, 7, true]])
+    d.run!.steps[3]!.fired = ['start']
+    d.run!.steps[3]!.status = 'expecting'
+    d.run!.steps[4]!.status = 'expecting'
+    d.run!.incidents = [{ ...d.run!.incidents[0]!, recovered: true }]
+    const { w } = make({ doc: d, index: 4, follow: false })
+    const kinds = w.findAll('rect.tl-band').map((b) => b.attributes('data-kind'))
+    expect(kinds).toEqual(expect.arrayContaining(['state', 'transit', 'unknown', 'wait']))
+    expect(w.get('rect.tl-band[data-kind="wait"]').attributes('style')).toContain('var(--border-strong)')
+    expect(w.get('rect.tl-band[data-kind="transit"]').attributes('style')).toContain('var(--faint)')
+    expect(w.get('rect.tl-band[data-kind="unknown"]').attributes('style')).toContain('var(--warn)')
+    expect(w.get('[role=slider]').attributes('aria-valuetext')).toBe('#4 · 0.4s · transit · waiting for list 0.1s / 2.0s')
+    expect(w.get('.tl-tick').attributes('data-ok')).toBe('true')
+  })
+
+  it('a paused step reads as paused; a step with a log warning says so', () => {
+    const { w, r } = make({ doc: withRanges([[0, 7, true]]), index: 6, follow: false })
+    expect(w.get('[role=slider]').attributes('aria-valuetext')).toBe('#6 · 0.6s · Needs you · incident')
+    r.index = 4
+    return nextTick().then(() => expect(w.get('[role=slider]').attributes('aria-valuetext')).toBe('#4 · 0.4s · unknown screen · warning'))
+  })
+
   it('the slider says the step it is on, with the frame state', async () => {
     const { w } = make({ doc: withRanges([[0, 1, null], [2, 3, false], [4, 7, true]]), index: 2, follow: false })
     const track = w.get('[role=slider]')

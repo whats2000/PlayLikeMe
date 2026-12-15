@@ -78,7 +78,9 @@
     "match": "matches the filter",
     "noMatch": "does not match the filter",
     "f8": "F8 next match",
-    "toHosted": "Back to the running {r}"
+    "toHosted": "Back to the running {r}",
+    "transit": "transit · waiting for {s} {e} / {l}",
+    "warning": "warning"
   },
   "status": {
     "idle": "No run",

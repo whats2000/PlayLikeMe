@@ -12,6 +12,8 @@ defineProps<{
   changes: { x: number; inset: number }[]
   /** step indexes of incidents */
   ticks: number[]
+  /** the ticks whose incidents have all recovered: green, not red */
+  recovered: number[]
   /** state id -> hue */
   hues: Map<string, number>
   /** the log filter: which steps it keeps (null: no filter). Kept stretches rise, dropped ticks dim. */
@@ -46,6 +48,7 @@ const pct = (f: number) => `${f * 100}%`
           v-else
           class="tl-band"
           :data-frame="b.frame"
+          :data-kind="b.kind"
           :data-dim="b.dim || undefined"
           :data-hit="(match && !b.dim) || undefined"
           :x="pct(pos[b.from])"
@@ -53,12 +56,17 @@ const pct = (f: number) => `${f * 100}%`
           :y="b.frame === 'kept' ? KEPT.y : THIN.y"
           :height="b.frame === 'kept' ? KEPT.h : THIN.h"
           :style="{
+            // a wait grey, transit faint, an unknown screen amber, a state its own hue
             fill:
-              b.state == null
-                ? 'var(--warn)'
-                : hues.has(b.state)
-                  ? `hsl(${hues.get(b.state)} var(--state-s) var(--state-l))`
-                  : 'var(--border-strong)',
+              b.kind === 'wait'
+                ? 'var(--border-strong)'
+                : b.kind === 'transit'
+                  ? 'var(--faint)'
+                  : b.state == null
+                    ? 'var(--warn)'
+                    : hues.has(b.state)
+                      ? `hsl(${hues.get(b.state)} var(--state-s) var(--state-l))`
+                      : 'var(--border-strong)',
           }"
         />
       </template>
@@ -76,6 +84,7 @@ const pct = (f: number) => `${f * 100}%`
       v-for="j in ticks"
       :key="j"
       class="tl-tick"
+      :data-ok="recovered.includes(j) || undefined"
       :data-dim="(match && !match(j)) || undefined"
       :style="{ left: pct((pos[j] + pos[j + 1]) / 2) }"
     />
@@ -149,6 +158,9 @@ rect.tl-band[data-hit]:not([data-frame='kept']) {
   border-radius: 1px;
   background: var(--danger);
   transition: opacity var(--motion) var(--ease);
+}
+.tl-tick[data-ok] {
+  background: var(--ok);
 }
 .tl-tick[data-dim] {
   opacity: 0.16;

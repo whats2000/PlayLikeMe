@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The run's timeline: one band per stretch of steps in one state, thick where the frame is kept,
-// thin where it was cleared, hollow where the step never had one; red ticks at incidents; a
+// thin where it was cleared, hollow where the step never had one; red ticks at open incidents, green once recovered; a
 // playhead on the current step. Dragging, clicking and the arrow keys scrub.
 import Button from 'primevue/button'
 import { vTooltip } from '../directives/tooltip'
@@ -9,7 +9,9 @@ import { useI18n } from 'vue-i18n'
 import { frameStateAt } from '../domain/frameRanges'
 import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
-import { bands, formatDuration, indexAt, positions, stateHue } from '../domain/timelineBands'
+import { findEvent } from '../domain/status'
+import { bands, formatDuration, indexAt, positions, stateHue, stepKind } from '../domain/timelineBands'
+import { useLog } from '../stores/log'
 import { useMarks } from '../stores/marks'
 import { useRun } from '../stores/run'
 import TimelineBands from './TimelineBands.vue'
@@ -58,11 +60,42 @@ const changes = computed(() => {
   return out
 })
 
+/** the worst log line of each step: an error stands for an incident, a warning is said */
+const log = useLog()
+const levelAt = computed(() => {
+  const m = new Map<number, 'warn' | 'error'>()
+  for (const l of log.lines) if (l.level === 'error' || (l.level === 'warn' && !m.has(l.i))) m.set(l.i, l.level)
+  return m
+})
+/** a step between screens: what it waits for, how long it has waited and its limit */
+function transitAt(j: number): { s: string; e: string; l: string } | null {
+  const d = run.doc
+  if (!d) return null
+  for (let k = j; k >= 0 && steps.value[k]!.status === 'expecting'; k--) {
+    const st = steps.value[k]!
+    if (!st.fired.length) continue
+    const ex = st.fired.map((id) => findEvent(d.scenario, id)?.expect).reverse().find((x) => x)
+    if (!ex) return null
+    return { s: ex.state, e: formatDuration(steps.value[j]!.t_ms - st.t_ms), l: formatDuration(ex.timeout_ms) }
+  }
+  return null
+}
+/** a step with no state, in words: the wait it is in, the screen it expects, or unknown */
+function noState(j: number): string {
+  const s = steps.value[j]!
+  const k = stepKind(s)
+  if (k === 'wait') return t(s.status === 'yielded' ? 'status.yielded' : `status.${s.status}`)
+  const tr = k === 'transit' ? transitAt(j) : null
+  return tr ? t('timeline.transit', tr) : t('timeline.unknown')
+}
+
 function stepText(j: number): string {
   const s = steps.value[j]
   if (!s) return ''
-  const parts = [`#${s.seq}`, formatDuration(s.t_ms - t0.value), s.state ?? t('timeline.unknown')]
-  if (view.value.ticks.includes(j)) parts.push(t('timeline.incident'))
+  const parts = [`#${s.seq}`, formatDuration(s.t_ms - t0.value), s.state != null && stepKind(s) === 'state' ? s.state : noState(j)]
+  const lv = levelAt.value.get(j)
+  if (view.value.ticks.includes(j) || lv === 'error') parts.push(t('timeline.incident'))
+  else if (lv === 'warn') parts.push(t('timeline.warning'))
   const f = frameStateAt(ranges.value, j)
   if (f !== 'kept') parts.push(t(f === 'cleared' ? 'timeline.cleared' : 'timeline.none'))
   if (props.match) parts.push(t(props.match(j) ? 'timeline.match' : 'timeline.noMatch'))
@@ -270,6 +303,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
         :pos="pos"
         :changes="changes"
         :ticks="view.ticks"
+        :recovered="view.recovered"
         :hues="hueOf"
         :match="props.match ?? null"
       />

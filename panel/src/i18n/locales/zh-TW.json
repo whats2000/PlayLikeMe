@@ -78,7 +78,9 @@
     "match": "符合篩選",
     "noMatch": "不符合篩選",
     "f8": "F8 下一個符合",
-    "toHosted": "回到執行中的 {r}"
+    "toHosted": "回到執行中的 {r}",
+    "transit": "過場 · 等待 {s} {e} / {l}",
+    "warning": "警告"
   },
   "status": {
     "idle": "尚無執行",

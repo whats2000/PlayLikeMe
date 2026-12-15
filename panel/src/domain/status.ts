@@ -33,7 +33,7 @@ export interface StatusInput {
   stepAt: number
 }
 
-function findEvent(scenario: UiScenario, id: string): UiEvent | null {
+export function findEvent(scenario: UiScenario, id: string): UiEvent | null {
   for (const s of scenario.states) for (const e of s.events) if (e.id === id) return e
   for (const e of scenario.global_events) if (e.id === id) return e
   for (const e of scenario.on_unknown) if (e.id === id) return e
