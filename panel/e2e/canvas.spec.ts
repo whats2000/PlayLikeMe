@@ -811,3 +811,24 @@ test('opening the inspector on a node at the right edge brings that node back in
   expect(r.x + r.width).toBeLessThanOrEqual(nb.x + nb.width)
   expect(r.x).toBeGreaterThanOrEqual(nb.x)
 })
+
+// The demo says the view-only note when a wire end's ring (level 1) or a node's slot (level 2) is
+// pressed (graph.js:753-756): that is where wiring will be edited.
+test('pressing a wire end says editing comes later, on both levels', async ({ page }) => {
+  await open(page)
+  const toast = page.locator('.gc-toast')
+  const w = (await cv(page).wires())[0]
+  await page.mouse.click(w.ends[1][0], w.ends[1][1])
+  await expect(toast).toContainText('Editing comes in the next stage')
+  const [x, y] = (await page.evaluate(() => (window as unknown as { __plm: { canvas: { enterPoint(s: string): [number, number] } } }).__plm.canvas.enterPoint('menu')))
+  await page.mouse.click(x, y)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __plm: { canvas: { level(): string } } }).__plm.canvas.level())).toBe('state:menu')
+  await settle(page)
+  await page.locator('.gc-toast').getByRole('button', { name: /close|×/i }).click().catch(() => {})
+  type K = { __plm: { canvas: { wires2(): { q: [number, number]; b: string }[]; nodeRect(k: string): { hidden?: boolean } | null } } }
+  const ends = await page.evaluate(() => (window as unknown as K).__plm.canvas.wires2())
+  let at: [number, number] | null = null
+  for (const e of ends) if (!(await cv(page).nodeRect(e.b))?.hidden) at ??= e.q
+  await page.mouse.click(at![0], at![1])
+  await expect(toast).toContainText('Editing comes in the next stage')
+})

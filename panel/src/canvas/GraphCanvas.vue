@@ -1461,6 +1461,25 @@ function graphPoint(e: { clientX: number; clientY: number }): [number, number] {
   return toGraph(getView(), e.clientX - r.left, e.clientY - r.top)
 }
 
+/** graph point (x, y) is on a wire end's ring (level 1) or a node's slot (level 2) */
+function portAt(x: number, y: number): boolean {
+  const near = (p: readonly number[]) => Math.abs(x - p[0]) <= 15 && Math.abs(y - p[1]) <= 10
+  if (atL2()) {
+    if (!g2) return false
+    for (const n of L2.nodesOf(g2)) {
+      if (n.hidden || n.ck > 0) continue
+      for (let i = 0; i < n.ins.length; i++) if (near(n.slotPos(true, i))) return true
+      for (let i = 0; i < n.outs.length; i++) if (near(n.slotPos(false, i))) return true
+    }
+    return false
+  }
+  if (!g) return false
+  for (const l of g.links1) {
+    if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
+    if (near(l.route[0]) || near(l.route[3])) return true
+  }
+  return false
+}
 function onDownCapture(e: PointerEvent): void {
   if (!lgc || e.target !== cv.value) return
   const swallow = () => {
@@ -1487,6 +1506,13 @@ function onDownCapture(e: PointerEvent): void {
   // press closes it, and as a click does nothing more; as a drag it still moves or pans
   const quiet = !!menuEl.value?.isOpen()
   if (quiet) menuEl.value!.hide()
+  // a wire end's ring (level 1) or a node's slot (level 2) is where wiring will be edited: this
+  // version only views, and says so
+  if (e.button === 0 && !spaceDown() && !quiet && portAt(...graphPoint(e))) {
+    swallow()
+    refuse()
+    return
+  }
   if (atL2()) {
     swallow()
     return l2p.down(e, quiet)
