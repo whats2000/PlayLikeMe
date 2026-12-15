@@ -286,6 +286,52 @@ describe('MarkLayer', () => {
     expect(badge.getAttribute('aria-label')).toContain('off view')
   })
 
+  it('away: the badge carries the short tag, its tip the whole reason; a mark made on another step says so beside its badge', async () => {
+    const { marks, canvas } = await make()
+    useRun().select(1)
+    marks.pick(menu)
+    canvas.enterState('list')
+    await frame()
+    await nextTick()
+    const b = document.querySelector<HTMLElement>('[data-badge="1"]')!
+    expect(b.querySelector('.mk-why')!.textContent).toBe(i18n.global.t('mk.level1'))
+    expect(b.getAttribute('aria-label')).toContain(i18n.global.t('mk.goneL1'))
+    canvas.leave()
+    useRun().select(3)
+    await frame()
+    await nextTick()
+    const seq = useRun().steps[1].seq
+    expect(b.classList.contains('away')).toBe(false)
+    expect(b.querySelector('.mk-step')!.textContent).toBe(`#${seq}`)
+    expect(b.getAttribute('aria-label')).toContain(i18n.global.t('mk.otherStep', { n: seq }))
+  })
+
+  it('grey badges line up after the breadcrumb and wrap to a new row before the canvas edge or the zoom controls', async () => {
+    const { marks, canvas } = await make()
+    const cvEl = document.createElement('div')
+    cvEl.dataset.region = 'canvas'
+    cvEl.innerHTML = '<nav class="bc"></nav><div class="cc"></div>'
+    document.body.appendChild(cvEl)
+    stubRect(cvEl, 0, 40, 400, 500)
+    stubRect(cvEl.querySelector('.bc')!, 8, 48, 60, 24)
+    stubRect(cvEl.querySelector('.cc')!, 300, 48, 92, 28)
+    for (let i = 0; i < 4; i++) marks.pick({ kind: 'node', ref: { kind: 'state', id: `s${i}` }, name: `s${i}` })
+    canvas.enterState('list')
+    await frame()
+    await nextTick()
+    const bs = [1, 2, 3, 4].map((n) => styleBox(document.querySelector<HTMLElement>(`[data-badge="${n}"]`)!))
+    const cc = { x: 300, y: 48, width: 92, height: 28 }
+    for (const b of bs) {
+      const w = { ...b, width: document.querySelector<HTMLElement>('.mk-badge')!.offsetWidth || 70, height: 20 }
+      expect(overlaps(w, cc)).toBe(false)
+      expect(b.x + w.width).toBeLessThanOrEqual(400)
+    }
+    // the first after the breadcrumb
+    expect(bs[0].x).toBeGreaterThanOrEqual(68)
+    // more than one row
+    expect(new Set(bs.map((b) => b.y)).size).toBeGreaterThan(1)
+  })
+
   it('a mark whose thing is gone says so on its grey badge, to a screen reader too', async () => {
     const { marks } = await make()
     marks.pick({ kind: 'dom', ref: 'nowhere', name: 'x' })

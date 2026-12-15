@@ -295,6 +295,10 @@ export const useMarks = defineStore('marks', () => {
 
   /** why mark `m` is not on screen now, in the panel's words; null when nothing stands between */
   function away(m: Kept): string | null {
+    return block(m)?.tag ?? null
+  }
+  /** the whole of why (a badge's tip): which run, step, level, or which pane is closed */
+  function awayWhy(m: Kept): string | null {
     return block(m)?.why ?? null
   }
   /** what a badge click opens first for mark `m` (its hover outlines it); null when nothing */
@@ -304,25 +308,36 @@ export const useMarks = defineStore('marks', () => {
   /** a ref of a thing in the log or the inspector pane (which may be closed) */
   function inPane(ref: string, pane: 'log' | 'inspector'): boolean {
     if (pane === 'log') return ref.startsWith('log:') || ref === 'log-header' || ref === 'region:log'
-    return ref === 'region:inspector' || ref === 'inspector-header' || /^(alert|section|kv|row):/.test(ref)
+    return ref === 'region:inspector' || ref === 'inspector-header' || /^(alert|section|kv|row|review-card|review-row):/.test(ref)
   }
-  function block(m: Kept): { why: string; where: Where } | null {
+  /** why mark `m` is not on screen: a short tag for its badge, the whole reason, where a click goes */
+  function block(m: Kept): { tag: string; why: string; where: Where } | null {
     const p = m.place
     const tg = m.target
-    if (p.run && p.run !== (run.doc?.run?.id ?? null)) return { why: t('mk.otherRun'), where: 'run' }
-    if (tg.kind === 'node' && levelKey(p.level) !== levelKey(canvas.level))
-      return { why: p.level.kind === 'state' ? t('mk.inState', { s: p.level.id }) : t('mk.level1'), where: 'canvas' }
-    if (tg.kind === 'area' && tg.level !== levelKey(canvas.level))
-      return { why: tg.level === 'states' ? t('mk.level1') : t('mk.inState', { s: tg.level.slice('state:'.length) }), where: 'canvas' }
+    if (p.run && p.run !== (run.doc?.run?.id ?? null)) return { tag: t('mk.otherRun'), why: t('mk.goneRun', { r: p.run }), where: 'run' }
+    const lv = tg.kind === 'node' ? levelKey(p.level) : tg.kind === 'area' ? tg.level : null
+    if (lv !== null && lv !== levelKey(canvas.level)) {
+      const s = lv.startsWith('state:') ? lv.slice('state:'.length) : null
+      return s ? { tag: t('mk.inState', { s }), why: t('mk.goneL2', { s }), where: 'canvas' } : { tag: t('mk.level1'), why: t('mk.goneL1'), where: 'canvas' }
+    }
     const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
     // a rule or a condition row is of the step it was marked at
     const ruled = /^(rule|cond):/.test(ref)
     const stepBound = tg.kind === 'frame' || ref === 'timeline' || ruled
     const s = run.steps[run.index]
-    if (stepBound && p.seq !== null && s?.seq !== p.seq) return { why: `#${p.seq}`, where: 'timeline' }
-    if ((tg.kind === 'frame' || ruled || inPane(ref, 'inspector')) && !layout.inspectorOpen) return { why: t('mk.viewerClosed'), where: 'inspector' }
-    if (inPane(ref, 'log') && !log.open) return { why: t('mk.logClosed'), where: 'log' }
+    if (stepBound && p.seq !== null && s?.seq !== p.seq)
+      return { tag: `#${p.seq}`, why: t(tg.kind === 'frame' ? 'mk.goneFrame' : 'mk.goneStep', { n: p.seq }), where: 'timeline' }
+    if ((tg.kind === 'frame' || ruled || inPane(ref, 'inspector')) && !layout.inspectorOpen) return { tag: t('mk.viewerClosed'), why: t('mk.goneInsp'), where: 'inspector' }
+    if (inPane(ref, 'log') && !log.open) return { tag: t('mk.logClosed'), why: t('mk.goneLog'), where: 'log' }
     return null
+  }
+  /** a mark made on another step than the one shown (not one of a step's own): that step, else null */
+  function otherStep(m: Kept): number | null {
+    const tg = m.target
+    const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
+    if (tg.kind === 'frame' || tg.kind === 'step' || ref === 'timeline' || /^(rule|cond):/.test(ref)) return null
+    const s = run.steps[run.index]
+    return m.place.seq !== null && s && s.seq !== m.place.seq ? m.place.seq : null
   }
 
   async function waitRect(tg: MarkTarget, ms: number): Promise<Rect | null> {
@@ -390,7 +405,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, hovered, kept, marks, editing, flash, lost, start, stop, pick, markOnce, toggle, remove, setNote, noteOfRaw, edit, moveTo, undo, redo, clear, put, away, whereTo, goTo,
+    picking, alt, hovered, kept, marks, editing, flash, lost, start, stop, pick, markOnce, toggle, remove, setNote, noteOfRaw, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

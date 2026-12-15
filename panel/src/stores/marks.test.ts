@@ -321,3 +321,26 @@ describe('useMarks, every part of the panel', () => {
     expect(layout.inspectorOpen).toBe(true)
   })
 })
+
+describe('useMarks, why a mark is away', () => {
+  it('a short tag for the badge, and the whole reason for its tip', () => {
+    const { marks, run, canvas, layout, log } = setup()
+    i18n.global.locale.value = 'en'
+    run.select(2)
+    const seq = run.steps[2].seq
+    marks.pick(frame)
+    marks.pick(node({ kind: 'state', id: 'menu' }, 'menu'))
+    marks.pick({ kind: 'dom', ref: 'log:3:line:k', name: 'row' })
+    run.select(5)
+    canvas.enterState('list')
+    expect([marks.away(marks.marks[0]), marks.awayWhy(marks.marks[0])]).toEqual([`#${seq}`, i18n.global.t('mk.goneFrame', { n: seq })])
+    expect([marks.away(marks.marks[1]), marks.awayWhy(marks.marks[1])]).toEqual([i18n.global.t('mk.level1'), i18n.global.t('mk.goneL1')])
+    log.open = false
+    expect([marks.away(marks.marks[2]), marks.awayWhy(marks.marks[2])]).toEqual([i18n.global.t('mk.logClosed'), i18n.global.t('mk.goneLog')])
+    run.select(2)
+    layout.close()
+    expect(marks.awayWhy(marks.marks[0])).toBe(i18n.global.t('mk.goneInsp'))
+    marks.kept[0].place.run = 'another'
+    expect(marks.awayWhy(marks.marks[0])).toBe(i18n.global.t('mk.goneRun', { r: 'another' }))
+  })
+})

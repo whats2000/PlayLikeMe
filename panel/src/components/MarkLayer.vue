@@ -176,7 +176,12 @@ interface Placed {
   r: Rect | null
   /** in its pane but scrolled or panned out of view: the badge at the pane's edge, pointing at it */
   edge: { x: number; y: number; dir: Dir } | null
+  /** away: the short tag on its grey badge */
   why: string | null
+  /** away: the whole reason (its tip) */
+  long: string | null
+  /** made on another step than the one shown: that step */
+  other: number | null
   where: Where | null
 }
 const placed = shallowRef<Placed[]>([])
@@ -209,21 +214,31 @@ function bottomOf(q: string): number {
   const r = el.getBoundingClientRect()
   return r.height > 0 ? r.bottom : 0
 }
+/** a thing not found on screen: the canvas folded away, a node no longer drawn, or its place gone */
+function goneWhy(m: Mark): { why: string; long: string } {
+  const tg = m.target
+  if (tg.kind === 'node' || tg.kind === 'area') {
+    const cv = document.querySelector('[data-region="canvas"]')?.getBoundingClientRect()
+    if (cv && (cv.width < 4 || cv.height < 4)) return { why: t('mk.tagCanvas'), long: t('mk.goneCanvas') }
+    if (tg.kind === 'node') return { why: t('mk.tagNode'), long: t('mk.goneNode') }
+  }
+  return { why: t('mk.gone'), long: t('mk.gone') }
+}
 function measure(): void {
   lid.value = Math.max(bottomOf('[data-region="titlebar"]'), bottomOf('.mk-w'), bottomOf('.rvb-w'))
   const was = new Map(placed.value.map((p) => [p.m.n, p]))
   const hold = settling()
   placed.value = marks.marks.map((m) => {
     const why = marks.away(m)
-    if (why) return { m, r: null, edge: null, why, where: marks.whereTo(m) }
+    if (why) return { m, r: null, edge: null, why, long: marks.awayWhy(m), other: null, where: marks.whereTo(m) }
     const seen = seenOf(m.target)
     if (!seen) {
       const old = was.get(m.n)
       if (hold && old && !old.why) return { ...old, m }
-      return { m, r: null, edge: null, why: t('mk.gone'), where: null }
+      return { m, r: null, edge: null, ...goneWhy(m), other: null, where: null }
     }
     const r = cut(seen.r, seen.clip)
-    return { m, r, edge: r || !seen.clip ? null : edgeOf(seen.r, seen.clip), why: null, where: null }
+    return { m, r, edge: r || !seen.clip ? null : edgeOf(seen.r, seen.clip), why: null, long: null, other: marks.otherStep(m), where: null }
   })  // the note box goes with its mark: off screen (grey, or at the edge), it closes
   const ed = marks.editing
   const pe = ed === null || hold ? null : placed.value.find((p) => p.m.n === ed)
@@ -263,20 +278,31 @@ function watchRegions(): void {
     }
 }
 
-/** the canvas' top left, after its breadcrumb: where badges of things not on screen line up */
-function strip(): { x: number; y: number } {
-  const cv = document.querySelector('[data-region="canvas"]')?.getBoundingClientRect()
-  const bc = document.querySelector('[data-region="canvas"] .bc')?.getBoundingClientRect()
-  if (!cv || !cv.height) return { x: 8, y: 48 }
-  return { x: (bc && bc.width ? bc.right : cv.left) + 8, y: cv.top + 8 }
+/** where badges of things not on screen line up: after the canvas' breadcrumb, inside the canvas
+ * (else the window), clear of the zoom controls, the composer and the open note box */
+function shelf(): { x: number; y: number; area: Rect; obstacles: Rect[] } {
+  const box = (q: string) => {
+    const r = document.querySelector(q)?.getBoundingClientRect()
+    return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
+  }
+  const vw = typeof window === 'undefined' ? 1200 : window.innerWidth
+  const vh = typeof window === 'undefined' ? 800 : window.innerHeight
+  const cv = box('[data-region="canvas"]')
+  const area = cv && cv.width > 60 && cv.height > 60 ? cv : { x: 0, y: lid.value, width: vw, height: vh - lid.value }
+  const bc = box('[data-region="canvas"] .bc')
+  const obstacles = [box('[data-region="canvas"] .cc'), box('.ag'), box('.mk-nb')].filter((r): r is Rect => !!r)
+  return { x: (bc ? bc.x + bc.width : area.x) + 8, y: area.y + 8, area, obstacles }
 }
+const ROW = 28
 const badges = computed(() => {
   const vw = typeof window === 'undefined' ? 1200 : window.innerWidth
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight
   const top = lid.value + 2
-  const s = strip()
-  let off = 0
-  return placed.value.map(({ m, r, edge, why }) => {
+  const sh = shelf()
+  const right = sh.area.x + sh.area.width - 8
+  let sx = sh.x
+  let sy = sh.y
+  return placed.value.map(({ m, r, edge, why, long, other }) => {
     const away = !r && !edge
     let x: number
     let y: number
@@ -286,15 +312,32 @@ const badges = computed(() => {
     } else if (edge) {
       ;({ x, y } = edge)
     } else {
-      x = s.x + off
-      y = s.y
-      off += BADGE + 6 + (why ? Math.min(160, why.length * 7 + 10) : 0)
+      // the next free place on the shelf: past a control in the way, else on a new row
+      const w = BADGE + 6 + (why ? Math.min(160, why.length * 7 + 10) : 0)
+      const hit = () => sx + w > right || sh.obstacles.some((b) => meets({ x: sx, y: sy, width: w, height: BADGE }, b))
+      for (let k = 0; k < 12 && hit(); k++) {
+        const b = sh.obstacles.find((o) => meets({ x: sx, y: sy, width: w, height: BADGE }, o))
+        if (b && sx < b.x && b.x + b.width + 8 + w <= right) sx = b.x + b.width + 8
+        else {
+          sx = sh.area.x + 8
+          sy += ROW
+        }
+      }
+      x = sx
+      y = sy
+      sx += w
     }
     x = clampN(x, 2, vw - BADGE - 2)
     y = clampN(y, top, vh - BADGE - 2)
     const base = t('mk.badgeTip', { tok: tok(m.n), x: nameOf(m.target) })
-    const tip = edge ? t('mk.edge', { tok: tok(m.n) }) : away && why ? `${base} · ${why}` : base
-    return { n: m.n, x, y, away, edge: edge?.dir ?? null, why, tip }
+    const tip = edge
+      ? t('mk.edge', { tok: tok(m.n) })
+      : away && long
+        ? `${base} · ${long}`
+        : other !== null
+          ? `${base} · ${t('mk.otherStep', { n: other })}`
+          : base
+    return { n: m.n, x, y, away, edge: edge?.dir ?? null, why, tip, other }
   })
 })
 
@@ -549,6 +592,7 @@ onBeforeUnmount(() => {
         <span class="mk-num">{{ numeral(b.n) }}</span>
         <svg v-if="b.edge" class="mk-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6M5 2l3 3-3 3" /></svg>
         <span v-if="b.away && b.why" class="mk-why">{{ b.why }}</span>
+        <span v-if="b.other !== null && !b.away" class="mk-step">#{{ b.other }}</span>
       </button>
       <div v-if="noteStyle && marks.editing !== null" class="mk-nb mk-ui" :style="noteStyle">
         <span class="mk-chip">{{ tok(marks.editing) }}</span>
@@ -781,6 +825,11 @@ body:has(.mk-layer.picking) .region :is(button, [role='separator'], a[href], inp
 .mk-badge.away {
   background: var(--muted);
   padding-right: 7px;
+}
+.mk-step {
+  padding-right: 7px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 .mk-why {
   font-size: 11px;

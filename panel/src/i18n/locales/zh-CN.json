@@ -668,6 +668,18 @@
     "pvMarkTip": "{tok} 指的东西",
     "shotNote": "缩略图只给你看；agent 只看到清单，自己决定读哪张",
     "how": "点一下加入，再点一下取消；拖拽框一块",
-    "notePh": "一句话说明（可留空）"
+    "notePh": "一句话说明（可留空）",
+    "goneRun": "标在另一次运行（{r}）",
+    "goneStep": "标在第 #{n} 步，换到那一步才看得到",
+    "goneL2": "标在 {s} 里面（第 2 层）",
+    "goneL1": "标在第 1 层",
+    "goneCanvas": "画布收起来了",
+    "goneNode": "这个节点不在画面上",
+    "goneFrame": "标在第 #{n} 步的画面上",
+    "goneLog": "记录关着或被筛掉了",
+    "goneInsp": "查看器关着，或现在没显示这一块",
+    "tagCanvas": "画布收起",
+    "tagNode": "节点不见了",
+    "otherStep": "标在第 #{n} 步"
   }
 }
