@@ -306,9 +306,9 @@
     "waitFor": "等了 {e} / {l}"
   },
   "settings": {
-    "tip": "设置 · Settings",
+    "tip": "设置",
     "language": "语言 · Language",
-    "theme": "主题 · Theme",
+    "theme": "主题",
     "themeSystem": "系统",
     "themeLight": "浅色",
     "themeDark": "深色"

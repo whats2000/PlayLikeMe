@@ -306,9 +306,9 @@
     "waitFor": "待機 {e} / {l}"
   },
   "settings": {
-    "tip": "設定 · Settings",
+    "tip": "設定",
     "language": "言語 · Language",
-    "theme": "テーマ · Theme",
+    "theme": "テーマ",
     "themeSystem": "システム",
     "themeLight": "ライト",
     "themeDark": "ダーク"

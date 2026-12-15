@@ -40,10 +40,10 @@ afterEach(() => {
 })
 
 describe('SettingsMenu', () => {
-  it('is an icon-only gear whose name always carries the English word', async () => {
+  it('is an icon-only gear named in the panel language alone', async () => {
     make()
     expect(gear().textContent!.trim()).toBe('')
-    expect(gear().getAttribute('aria-label')).toBe('設定 · Settings')
+    expect(gear().getAttribute('aria-label')).toBe('設定')
     expect(gear().getAttribute('aria-haspopup')).toBe('menu')
     expect(gear().getAttribute('aria-expanded')).toBe('false')
     setLocale('en', false)
@@ -56,7 +56,7 @@ describe('SettingsMenu', () => {
     gear().click()
     await flushPromises()
     expect(gear().getAttribute('aria-expanded')).toBe('true')
-    expect([...menuEl()!.querySelectorAll('.sm-head')].map((e) => e.textContent!.trim())).toEqual(['主題 · Theme', '語言 · Language'])
+    expect([...menuEl()!.querySelectorAll('.sm-head')].map((e) => e.textContent!.trim())).toEqual(['主題', '語言 · Language'])
     expect(items().map((e) => e.textContent!.replace('✓', '').trim())).toEqual(['English', '繁體中文', '简体中文', '日本語'])
     expect(items().map((e) => e.getAttribute('lang'))).toEqual(['en', 'zh-Hant', 'zh-Hans', 'ja'])
     expect(items().map((e) => e.getAttribute('role'))).toEqual(Array(4).fill('menuitemradio'))
@@ -73,11 +73,11 @@ describe('SettingsMenu', () => {
     expect(list.getAttribute('aria-activedescendant')).toBe(items()[1].id)
   })
 
-  it('the menu is named 設定 · Settings, whatever its groups', async () => {
+  it('the menu is named 設定, whatever its groups', async () => {
     make()
     gear().click()
     await flushPromises()
-    expect(menuEl()!.querySelector('[role="menu"]')!.getAttribute('aria-label')).toBe('設定 · Settings')
+    expect(menuEl()!.querySelector('[role="menu"]')!.getAttribute('aria-label')).toBe('設定')
   })
 
   it('picking a language switches the panel words and the page language at once, remembers it, closes and returns focus to the gear', async () => {
@@ -163,7 +163,7 @@ describe('SettingsMenu', () => {
       await open()
       expect(rows()[0]).toBe(seg().closest('li'))
       expect(rows().length).toBe(5)
-      expect(seg().getAttribute('aria-label')).toBe('主題 · Theme')
+      expect(seg().getAttribute('aria-label')).toBe('主題')
       expect(segBtns().map((b) => b.tagName + b.type)).toEqual(Array(3).fill('BUTTONbutton'))
       expect(segBtns().map((b) => b.textContent!.trim())).toEqual(['系統', '淺色', '深色'])
       expect(segBtns().every((b) => !!b.querySelector('svg[aria-hidden="true"]'))).toBe(true)
@@ -174,8 +174,8 @@ describe('SettingsMenu', () => {
       await open()
       for (const [l, head, names] of [
         ['en', 'Theme', ['System', 'Light', 'Dark']],
-        ['zh-CN', '主题 · Theme', ['系统', '浅色', '深色']],
-        ['ja', 'テーマ · Theme', ['システム', 'ライト', 'ダーク']],
+        ['zh-CN', '主题', ['系统', '浅色', '深色']],
+        ['ja', 'テーマ', ['システム', 'ライト', 'ダーク']],
       ] as const) {
         setLocale(l, false)
         await flushPromises()

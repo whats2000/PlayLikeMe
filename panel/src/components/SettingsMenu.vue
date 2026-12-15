@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The panel's settings: a gear at the right end of the title bar. Its menu has two groups.
-// "主題 · Theme" is a segmented control, System / Light / Dark: a pick applies at once and the menu
+// "主題" (theme) is a segmented control, System / Light / Dark: a pick applies at once and the menu
 // stays open, so the change can be judged and undone. "語言 · Language" lists the panel's languages,
 // each written in its own script, the current one checked: a pick switches every panel word at once
 // (no reload), remembers it and closes; the names the author wrote are never translated. The menu

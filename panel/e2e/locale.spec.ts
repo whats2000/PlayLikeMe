@@ -131,7 +131,7 @@ test('picking a language switches the whole panel at once, keeps selection, zoom
   await pick(page, '日本語')
   await expect(gear(page)).toBeFocused()
   expect(await lang(page)).toBe('ja')
-  await expect(gear(page)).toHaveAttribute('aria-label', '設定 · Settings')
+  await expect(gear(page)).toHaveAttribute('aria-label', '設定')
   await expect(page.locator('[data-region="timeline"]')).toHaveAttribute('aria-label', 'タイムライン')
   expect(tlEn).toBe('Timeline')
   // the canvas' own words follow
