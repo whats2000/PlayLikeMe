@@ -34,7 +34,8 @@ const offline = computed(() => conn.state === 'offline')
 const main = computed<Act | 'start'>(() => (!hosted.value ? 'start' : held.value ? 'resume' : 'hold'))
 
 // One command at a time: until the run's status shows the result both buttons lock.
-const pending = ref<Act | null>(null)
+// The run store holds it: the status sentence says 暫停中… / 繼續中… / 停止中… meanwhile.
+const pending = computed<Act | null>({ get: () => run.ctlPending, set: (v) => { run.ctlPending = v } })
 let lockTimer: ReturnType<typeof setTimeout> | undefined
 function unlock(): void {
   clearTimeout(lockTimer)

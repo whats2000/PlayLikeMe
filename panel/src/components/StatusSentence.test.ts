@@ -49,7 +49,15 @@ describe('StatusSentence', () => {
     i18n.global.locale.value = 'zh-TW'
     await nextTick()
     expect(w.find('.st-why').text()).toBe('· 不在這個 daemon 執行')
-    expect(make({ kind: 'stopped', reason: 'some other note' }).find('.st-why').text()).toBe('· some other note')
+    expect(make({ kind: 'stopped', reason: '自訂的說明' }).find('.st-why').text()).toBe('· 自訂的說明')
+  })
+
+  it('a raw English reason says the reason is in the tip, and the tip has it', async () => {
+    const w = make({ kind: 'failed', reason: 'the tab closed' })
+    expect(w.find('.st-why').text()).toBe('· reason in the tip')
+    w.find<HTMLElement>('.st').element.dispatchEvent(new MouseEvent('mouseenter'))
+    await nextTick()
+    expect(w.find('[role="tooltip"]').text()).toContain('the tab closed')
   })
 
   it('a timed-out wait is failed and says the wait ran past its limit', () => {

@@ -20,6 +20,8 @@ export const useRun = defineStore('run', () => {
   /** true: the index tracks the newest step as steps arrive */
   const follow = ref(true)
   const error = ref<string | null>(null)
+  /** a ■ / ⏸ / ▶ pressed whose result the run's status has not shown yet (RunControls sets it) */
+  const ctlPending = ref<'hold' | 'resume' | 'stop' | null>(null)
 
   // A fresh array per change, so readers recompute when `stepItem` appends in place.
   const steps = computed<UiStep[]>(() => doc.value?.run?.steps.slice() ?? [])
@@ -297,5 +299,5 @@ export const useRun = defineStore('run', () => {
     void reread(true)
   }
 
-  return { doc, index, follow, error, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, frameGone }
+  return { doc, index, follow, error, ctlPending, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, frameGone }
 })

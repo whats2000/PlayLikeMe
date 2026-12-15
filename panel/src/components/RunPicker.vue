@@ -152,6 +152,7 @@ onBeforeUnmount(offEsc)
 .scn[data-k='running'] { --c: var(--ok) }
 .scn[data-k='waiting'] { --c: var(--warn) }
 .scn[data-k='failed'],
+.scn[data-k='unreadable'],
 .scn[data-k='paused'] { --c: var(--danger) }
 .scn[data-k='held'] { --c: var(--past) }
 .scn-dot {

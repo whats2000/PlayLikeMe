@@ -202,7 +202,7 @@ export const useAgent = defineStore('agent', () => {
             id: r.id,
             mode: r.mode,
             status: r.status,
-            reason: words ? words.why : r.reason,
+            reason: words ? words.raw || words.why : r.reason,
             ...(words ? { statusText: words.tx } : {}),
             label: runLabel(d!.scenario.id, r.id),
             ...(r.mode ? { modeText: t(`start.modes.${r.mode}`) } : {}),

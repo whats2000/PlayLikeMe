@@ -98,7 +98,20 @@
     "waitShort": "{e}/{l}s",
     "waitTip": "等待 {s}：已過 {e}，上限 {l}",
     "connecting": "連上「{t}」",
-    "begin": "開始中"
+    "begin": "開始中",
+    "loading": "載入中",
+    "unreadable": "讀不到",
+    "yielded": "交給你",
+    "yieldTip": "交給你操作中",
+    "heldBy": "由你暫停",
+    "whyMore": "原因見提示",
+    "runId": "{r} · {n} 步",
+    "errTip": "情境檔讀不到；交給 agent 時會附上原始錯誤",
+    "kind": {
+      "unknown_state": "認不出畫面",
+      "timeout": "等太久",
+      "error": "出錯"
+    }
   },
   "ctl": {
     "hold": "暫停執行（可恢復）",
@@ -113,7 +126,12 @@
       "resume": "無法繼續執行：{e}",
       "stop": "無法停止執行：{e}"
     },
-    "unsure": "服務沒有回應：執行狀態會顯示是否生效"
+    "unsure": "服務沒有回應：執行狀態會顯示是否生效",
+    "ing": {
+      "hold": "暫停中…",
+      "resume": "繼續中…",
+      "stop": "停止中…"
+    }
   },
   "canvas": {
     "aria": "畫布。滾輪縮放，拖空白處或按住 Space 拖曳平移，. 全部放進畫面，Ctrl+拖曳框選，Tab 逐一走過節點",

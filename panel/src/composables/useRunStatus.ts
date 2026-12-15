@@ -50,10 +50,17 @@ export function useRunStatus() {
   onBeforeUnmount(stop)
 
   const status = computed<Status>(() => {
+    const s = base.value
+    // a pressed control, until the run's status answers (the colour of where it is going)
+    const p = run.ctlPending
+    if (!p || s.kind === 'loading' || s.kind === 'unreadable') return s
+    return { ...s, kind: p === 'resume' ? 'running' : p === 'stop' ? 'stopped' : 'held', pending: p }
+  })
+  const base = computed<Status>(() => {
     const d = run.doc
     // a start this panel sent: the run is connecting to its tab and has taken no step yet
     if (start.phase === 'starting') return { kind: 'starting', reason: start.chosen?.title ?? '' }
-    if (!d) return { kind: 'idle', reason: '' }
+    if (!d) return run.error ? { kind: 'unreadable', reason: run.error } : { kind: 'loading', reason: '' }
     const entry = conn.status.find((e) => e.id === d.scenario.id) ?? null
     // a past run viewed while another runs: the status is the running one's (the tag names it)
     if (run.elsewhere && entry) return statusOfEntry(entry)

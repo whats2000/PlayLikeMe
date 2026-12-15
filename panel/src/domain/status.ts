@@ -3,13 +3,23 @@
 import type { ScenarioStatus, UiEvent, UiRunInfo, UiScenario, UiStep } from '../api/contract'
 
 export type StatusEntry = ScenarioStatus
-export type StatusKind = 'idle' | 'starting' | 'running' | 'waiting' | 'paused' | 'held' | 'stopped' | 'failed'
+export type StatusKind = 'loading' | 'unreadable' | 'idle' | 'starting' | 'running' | 'waiting' | 'paused' | 'held' | 'stopped' | 'failed'
 
 export interface Status {
   kind: StatusKind
   /** raw data, not prose: the run's logged reason, a pause reason, or (running) the state id */
   reason: string
   wait?: { state: string; elapsedMs: number; limitMs: number }
+  /** running: the event the newest step fired */
+  event?: string
+  /** held: the run was handed to the author (yielded), not paused by them */
+  yielded?: boolean
+  /** paused: the pause's kind (unknown_state, transition_timeout, ...) */
+  pauseKind?: string
+  /** a stopped or failed run: its id and how many steps it took (the tooltip names them) */
+  run?: { id: string; steps: number }
+  /** a ■ / ⏸ / ▶ pressed and not yet answered by the run's status */
+  pending?: 'hold' | 'resume' | 'stop'
 }
 
 export interface StatusInput {
@@ -53,17 +63,18 @@ export function statusOf(i: StatusInput): Status {
           return { kind: 'waiting', reason: '', wait }
         }
       }
-      return { kind: 'running', reason: step.state ?? '' }
+      return { kind: 'running', reason: step.state ?? '', ...(step.fired[0] ? { event: step.fired[0] } : {}) }
     }
     case 'held':
-    case 'yielded':
       return { kind: 'held', reason }
+    case 'yielded':
+      return { kind: 'held', reason, yielded: true }
     case 'paused':
-      return { kind: 'paused', reason: step?.pause?.reason || reason }
+      return { kind: 'paused', reason: step?.pause?.reason || reason, ...(step?.pause?.kind ? { pauseKind: step.pause.kind } : {}) }
     case 'error':
-      return { kind: 'failed', reason }
+      return { kind: 'failed', reason, run: { id: run.id, steps: run.steps.length } }
     default:
-      return { kind: 'stopped', reason }
+      return { kind: 'stopped', reason, run: { id: run.id, steps: run.steps.length } }
   }
 }
 
@@ -75,8 +86,9 @@ export function statusOfEntry(entry: StatusEntry): Status {
     case 'running':
       return { kind: 'running', reason: entry.state ?? '' }
     case 'held':
-    case 'yielded':
       return { kind: 'held', reason }
+    case 'yielded':
+      return { kind: 'held', reason, yielded: true }
     case 'paused':
       return { kind: 'paused', reason }
     case 'error':

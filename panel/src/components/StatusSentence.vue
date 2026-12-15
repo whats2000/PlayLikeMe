@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Status } from '../domain/status'
-import { limitText, reasonText as reasonOf, secs, statusWords } from '../domain/statusWords'
+import { limitText, secs, statusWords } from '../domain/statusWords'
 
 // Bold status, grey reason. At 600 px and below the grey reason gives way to an icon plus a short
 // form; the whole sentence is always in the tooltip, which opens on hover and on keyboard focus.
@@ -36,20 +36,21 @@ function onEsc(e: KeyboardEvent): void {
 }
 
 const tr = t as unknown as (k: string, a?: Record<string, unknown>) => string
-const reasonText = (s: Status) => reasonOf(s, tr)
 
 const words = computed(() => {
   const s = props.status
-  const { tx, why } = statusWords(s, tr)
-  const w = s.kind === 'waiting' ? s.wait : undefined
-  const reason = reasonText(s)
-  const shortSecs = w ? t('status.waitShort', { e: Math.floor(w.elapsedMs / 1000), l: Math.round(w.limitMs / 1000) }) : ''
-  const short = w ? shortSecs : reason.length <= 6 ? reason : ''
+  const { tx, why, raw } = statusWords(s, tr)
+  const w = s.wait
+  const reason = why
+  const shortSecs = w && s.kind === 'waiting' ? t('status.waitShort', { e: Math.floor(w.elapsedMs / 1000), l: Math.round(w.limitMs / 1000) }) : ''
+  const short = w && s.kind === 'waiting' ? shortSecs : reason.length <= 6 ? reason : ''
   const tip = w && s.kind === 'waiting'
     ? t('status.waitTip', { s: w.state, e: secs(w.elapsedMs), l: limitText(w.limitMs) })
-    : `${tx}${reason ? ` · ${reason}` : ''}${s.kind === 'failed' && w ? ` (${t('status.waitFull', { e: secs(w.elapsedMs), l: limitText(w.limitMs) })})` : ''}`
-  const raw = s.kind === 'paused' || s.kind === 'failed' || s.kind === 'stopped' ? s.reason : ''
-  return { tx, why, short, tip: raw && raw !== reason && !tip.includes(raw) ? `${tip}\n${raw}` : tip, sec: !!w }
+    : `${tx}${why ? ` · ${why}` : ''}${s.kind === 'failed' && w ? ` (${t('status.waitFull', { e: secs(w.elapsedMs), l: limitText(w.limitMs) })})` : ''}${s.run ? `\n${t('status.runId', { r: s.run.id, n: s.run.steps })}` : ''}`
+  // the sentence a worded reason stands for; a scenario that cannot be read in English: what a
+  // handoff attaches
+  const more = !raw ? '' : s.kind === 'unreadable' && /[A-Za-z]{4,}/.test(raw) ? t('status.errTip') : raw
+  return { tx, why, short, tip: more && !tip.includes(more) ? `${tip}\n${more}` : tip, sec: !!(w && s.kind === 'waiting') }
 })
 // The slide is keyed on the kind (and the wait target): ticking seconds update in place.
 watch(() => [tipShown.value, words.value.tip], () => { if (tipShown.value) void place() })
@@ -116,6 +117,7 @@ const layerKey = computed(() => `${props.status.kind}:${props.status.wait?.state
 .stw[data-k='running'] { --c: var(--ok) }
 .stw[data-k='waiting'] { --c: var(--warn) }
 .stw[data-k='failed'],
+.stw[data-k='unreadable'],
 .stw[data-k='paused'] { --c: var(--danger) }
 .stw[data-k='failed'] .st {
   background: color-mix(in srgb, var(--danger) 12%, transparent);

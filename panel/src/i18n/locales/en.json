@@ -98,7 +98,20 @@
     "waitShort": "{e}/{l}s",
     "waitTip": "Waiting for {s}: {e} elapsed, limit {l}",
     "connecting": "connecting to “{t}”",
-    "begin": "Starting"
+    "begin": "Starting",
+    "loading": "Loading",
+    "unreadable": "Cannot read",
+    "yielded": "Handed to you",
+    "yieldTip": "you have control",
+    "heldBy": "paused by you",
+    "whyMore": "reason in the tip",
+    "runId": "{r} · {n} steps",
+    "errTip": "The scenario file cannot be read; a handoff to the agent attaches the raw error",
+    "kind": {
+      "unknown_state": "cannot tell the screen",
+      "timeout": "waited too long",
+      "error": "an error"
+    }
   },
   "ctl": {
     "hold": "Pause the run (can resume)",
@@ -113,7 +126,12 @@
       "resume": "Could not resume the run: {e}",
       "stop": "Could not stop the run: {e}"
     },
-    "unsure": "No answer from the service: the run's status will show whether it took effect"
+    "unsure": "No answer from the service: the run's status will show whether it took effect",
+    "ing": {
+      "hold": "Pausing…",
+      "resume": "Resuming…",
+      "stop": "Stopping…"
+    }
   },
   "canvas": {
     "aria": "Graph canvas. Wheel zooms, drag empty space or Space+drag pans, . fits, Ctrl+drag box-selects, Tab walks the nodes",

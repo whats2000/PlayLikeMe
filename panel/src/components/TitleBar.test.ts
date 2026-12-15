@@ -98,7 +98,7 @@ describe('TitleBar', () => {
   it('the scenario dot takes the status colour', () => {
     expect(make(waiting()).find('.scn').attributes('data-k')).toBe('waiting')
     expect(make(doc('stopped')).find('.scn').attributes('data-k')).toBe('stopped')
-    expect(make(null).find('.scn').attributes('data-k')).toBe('idle')
+    expect(make(null).find('.scn').attributes('data-k')).toBe('loading')
   })
 
   it('a hosted run keeps its mode tag after the status: observe grey, safe teal, live red', () => {
@@ -146,5 +146,52 @@ describe('TitleBar', () => {
   it('offline disables the controls', () => {
     const w = make(waiting(), { state: 'offline' })
     for (const b of w.findAll('.rc button')) expect(b.attributes('disabled')).toBeDefined()
+  })
+  it('a pressed ⏸ says 暫停中… in the status until the run answers', async () => {
+    const w = make(doc('running', [{ status: 'running', state: 'menu' }]))
+    await w.find('[data-a="hold"]').trigger('click')
+    expect(w.find('.st-tx').text()).toBe('Pausing…')
+    const r = useRun()
+    r.doc = { ...r.doc!, run: { ...r.doc!.run!, status: 'held' } }
+    await nextTick()
+    expect(w.find('.st-tx').text()).toBe('Paused')
+  })
+
+  it('running names the state and the event its step fired', () => {
+    const w = make(doc('running', [{ status: 'running', state: 'menu', fired: ['open_list'] }]))
+    expect(w.find('.st-why').text()).toBe('· in menu · open_list')
+  })
+
+  it('held with no reason says by you; handed over says so', () => {
+    expect(make(doc('held')).find('.st-why').text()).toBe('· paused by you')
+    const y = make(doc('yielded'))
+    expect(y.find('.st-tx').text()).toBe('Handed to you')
+    expect(y.find('.st-why').text()).toBe('· you have control')
+  })
+
+  it('a pause names its kind; the daemon sentence is in the tip', async () => {
+    const d = doc('paused', [{ status: 'paused', state: null, pause: { kind: 'unknown_state', reason: 'no state matched for 5 steps' } }])
+    const w = make(d)
+    expect(w.find('.st-why').text()).toBe('· cannot tell the screen')
+    await w.find('.st').trigger('mouseenter')
+    expect(w.find('[role="tooltip"]').text()).toContain('no state matched for 5 steps')
+  })
+
+  it('before the scenario arrives the status says loading; a scenario that cannot be read says so', async () => {
+    expect(make(null).find('.st-tx').text()).toBe('Loading')
+    const w = mount(TitleBar, {
+      attachTo: document.body,
+      global: { plugins: [createTestingPinia({ createSpy: vi.fn, stubActions: false, initialState: { run: { doc: null, error: 'Scenario file not found' }, connection: { state: 'online' } } }), i18n, PrimeVue] },
+    })
+    mounted.push(w)
+    expect(w.find('.st-tx').text()).toBe('Cannot read')
+    await w.find('.st').trigger('mouseenter')
+    expect(w.find('[role="tooltip"]').text()).toContain('a handoff to the agent attaches the raw error')
+  })
+
+  it('a stopped run names itself and its steps in the tip', async () => {
+    const w = make(doc('stopped'))
+    await w.find('.st').trigger('mouseenter')
+    expect(w.find('[role="tooltip"]').text()).toContain('toy-0001 · 8 steps')
   })
 })

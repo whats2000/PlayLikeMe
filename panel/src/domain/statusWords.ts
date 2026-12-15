@@ -15,28 +15,55 @@ const KNOWN: Record<string, string> = {
   'not running in this daemon': 'status.reasonNotHere',
 }
 
-/** the grey reason (without the wait's seconds) */
-export function reasonText(s: Status, t: Tr): string {
-  if (s.kind === 'failed' && s.wait) return t('status.timeout')
-  if (s.kind === 'running') return s.reason ? t('status.in', { s: s.reason }) : t('status.unknownScreen')
-  if (s.kind === 'idle') return t('status.noRun')
-  if (s.kind === 'starting') return s.reason ? t('status.connecting', { t: s.reason }) : ''
-  if (s.kind === 'waiting') return ''
-  const known = KNOWN[s.reason]
-  if (known) return t(known)
-  if (s.reason) return s.reason
-  return s.kind === 'paused' || s.kind === 'failed' ? t('status.noReason') : ''
+/** pause kinds with their own words (the daemon's sentence goes to the tooltip) */
+const PAUSE_KINDS: Record<string, string> = {
+  unknown_state: 'status.kind.unknown_state',
+  transition_timeout: 'status.kind.timeout',
+  node_error: 'status.kind.error',
+}
+/** a logged reason as the sentence says it: a known one in panel words; the daemon's own English
+ * sentence as "reason in the tip" (the tip, and the agent, get it whole); anything else as given */
+function whyOf(reason: string, t: Tr): { t: string; raw: string } {
+  if (!reason) return { t: '', raw: '' }
+  const known = KNOWN[reason]
+  if (known) return { t: t(known), raw: '' }
+  if (/[A-Za-z]{3,}/.test(reason)) return { t: t('status.whyMore'), raw: reason }
+  return { t: reason, raw: '' }
 }
 
-/** the bold kind, and the reason as the sentence shows it (a wait: elapsed / limit) */
-export function statusWords(s: Status, t: Tr): { tx: string; why: string } {
+/** the grey reason (without the wait's seconds), and the raw sentence it stands for */
+export function reasonOf(s: Status, t: Tr): { t: string; raw: string } {
+  if (s.pending) return { t: '', raw: '' }
+  if (s.kind === 'failed' && s.wait) return { t: t('status.timeout'), raw: '' }
+  if (s.kind === 'running') return { t: s.reason ? t('status.in', { s: s.reason }) + (s.event ? ` · ${s.event}` : '') : t('status.unknownScreen'), raw: '' }
+  if (s.kind === 'idle') return { t: t('status.noRun'), raw: '' }
+  if (s.kind === 'starting') return { t: s.reason ? t('status.connecting', { t: s.reason }) : '', raw: '' }
+  if (s.kind === 'waiting' || s.kind === 'loading') return { t: '', raw: '' }
+  if (s.kind === 'unreadable') return { t: '', raw: s.reason }
+  if (s.kind === 'paused' && s.pauseKind && PAUSE_KINDS[s.pauseKind]) return { t: t(PAUSE_KINDS[s.pauseKind]!), raw: s.reason }
+  const w = whyOf(s.reason, t)
+  if (w.t) return w
+  if (s.kind === 'held') return { t: t(s.yielded ? 'status.yieldTip' : 'status.heldBy'), raw: '' }
+  return { t: s.kind === 'paused' || s.kind === 'failed' ? t('status.noReason') : '', raw: '' }
+}
+export const reasonText = (s: Status, t: Tr): string => reasonOf(s, t).t
+
+/** the bold kind, the reason as the sentence shows it (a wait: elapsed / limit), and the raw
+ * sentence a worded reason stands for */
+export function statusWords(s: Status, t: Tr): { tx: string; why: string; raw: string } {
+  // 暫停中… / 繼續中… / 停止中…: a pressed control, until the run's status answers
+  if (s.pending) return { tx: t(`ctl.ing.${s.pending}`), why: '', raw: '' }
   // 開始中: a start of this panel, connecting to the tab it names
   const tx =
     s.kind === 'waiting' && s.wait
       ? `${t('status.waiting')} ${s.wait.state}`
       : s.kind === 'starting' && s.reason
         ? t('status.begin')
-        : t(`status.${s.kind}`)
+        : s.kind === 'held' && s.yielded
+          ? t('status.yielded')
+          : t(`status.${s.kind}`)
   const w = s.kind === 'waiting' ? s.wait : undefined
-  return { tx, why: w ? t('status.waitFull', { e: secs(w.elapsedMs), l: limitText(w.limitMs) }) : reasonText(s, t) }
+  if (w) return { tx, why: t('status.waitFull', { e: secs(w.elapsedMs), l: limitText(w.limitMs) }), raw: '' }
+  const r = reasonOf(s, t)
+  return { tx, why: r.t, raw: r.raw }
 }
