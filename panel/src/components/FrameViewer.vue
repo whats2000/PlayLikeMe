@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The frame in the inspector: the wheel zooms at the pointer, a drag pans, a double-click (or the
-// percentage, or 0) fits; + and - zoom while it has focus. The pan and the zoom at the pointer are
-// @panzoom/panzoom's (fed the pointer and the wheel; each gesture starts from the view drawn); the
-// view it answers is clamped and kept here, and drawn by this component. The image and its boxes
+// percentage, or 0) fits; + and - zoom while it has focus; two fingers on a touchscreen pinch about
+// their midpoint. The pan and the zoom are @panzoom/panzoom's (fed the pointer, the wheel and the
+// pinch; each gesture starts from the view drawn); the view it answers is clamped and kept here,
+// and drawn by this component. The image and its boxes
 // sit in one transformed stage, so the boxes never leave their pixels. The zoom is kept across steps (in the
 // inspector store); a fitted view fits again when the frame or the viewer's size changes. A
 // cleared step shows its state's recorded frame faint and a step that never had a frame shows a
@@ -244,26 +245,68 @@ watch(
   { flush: 'post' },
 )
 
-function onWheel(e: WheelEvent): void {
-  const p = zoomable.value && el.value ? seed() : null
-  if (!p || !el.value) return
+/** zoom to `to` about client point (x, y): what is under it stays under it */
+function zoomAround(p: PanzoomObject, to: number, x: number, y: number): void {
+  if (!el.value) return
   const r = el.value.getBoundingClientRect()
-  const to = Math.min(ZOOM_MAX, Math.max(minScale(), view.value.scale * Math.exp(-e.deltaY * 0.0018)))
-  // the point under the pointer, from the stage's centre, where it lands at the new scale
+  // the point, from the stage's centre, where it lands at the new scale
   const c = centre()
-  const z = p.zoom(to, { force: true, silent: true, focal: { x: (e.clientX - r.left - c.x) * to, y: (e.clientY - r.top - c.y) * to } })
+  const z = p.zoom(to, { force: true, silent: true, focal: { x: (x - r.left - c.x) * to, y: (y - r.top - c.y) * to } })
   if (z) setView(fromPz(z))
 }
+function onWheel(e: WheelEvent): void {
+  const p = zoomable.value && el.value ? seed() : null
+  if (!p) return
+  zoomAround(p, Math.min(ZOOM_MAX, Math.max(minScale(), view.value.scale * Math.exp(-e.deltaY * 0.0018))), e.clientX, e.clientY)
+}
 let press: { x: number; y: number; id: number; moved: boolean } | null = null
+// ---- two fingers on a touchscreen pinch: the scale follows the fingers' spread, about their
+// midpoint, so what is under the midpoint stays under it
+const touches = new Map<number, { x: number; y: number }>()
+let pinch: { d0: number; s0: number } | null = null
+function spread(): { d: number; x: number; y: number } {
+  const [a, b] = [...touches.values()]
+  return { d: Math.hypot(b.x - a.x, b.y - a.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+}
+/** keep the pointer's moves here (a pointer that has already gone cannot be held, and need not be) */
+function capture(id: number): void {
+  try {
+    el.value?.setPointerCapture?.(id)
+  } catch {
+    // no such active pointer
+  }
+}
 function onDown(e: PointerEvent): void {
   if (!zoomable.value || e.button !== 0 || (e.target as Element).closest('button')) return
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (touches.size === 2 && press) {
+      // the second finger: the pan the first one began gives way to the pinch
+      pz?.handleUp({ pointerId: press.id } as PointerEvent)
+      press = null
+      grabbing.value = false
+      const d = spread().d
+      if (d > 0) pinch = { d0: d, s0: view.value.scale }
+      capture(e.pointerId)
+      return
+    }
+    if (touches.size > 2) return
+  }
   const p = seed()
   if (!p) return
   press = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false }
   p.handleDown(e)
-  el.value?.setPointerCapture?.(e.pointerId)
+  capture(e.pointerId)
 }
 function onMove(e: PointerEvent): void {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (pinch) {
+    const p = touches.size === 2 ? seed() : null
+    if (!p) return
+    const m = spread()
+    zoomAround(p, Math.min(ZOOM_MAX, Math.max(minScale(), (pinch.s0 * m.d) / pinch.d0)), m.x, m.y)
+    return
+  }
   if (!press || !pz || e.pointerId !== press.id) return
   if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 3) return
   press.moved = true
@@ -272,6 +315,12 @@ function onMove(e: PointerEvent): void {
   setView(fromPz({ ...pz.getPan(), scale: pz.getScale() }))
 }
 function onUp(e?: PointerEvent): void {
+  if (e && touches.delete(e.pointerId) && pinch) {
+    // a finger lifted ends the pinch; the other one does nothing until it is lifted too
+    if (el.value?.hasPointerCapture?.(e.pointerId)) el.value.releasePointerCapture(e.pointerId)
+    if (touches.size < 2) pinch = null
+    return
+  }
   if (press && e) pz?.handleUp(e)
   if (press && el.value?.hasPointerCapture?.(press.id)) el.value.releasePointerCapture(press.id)
   press = null

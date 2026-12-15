@@ -287,6 +287,51 @@ describe('FrameViewer', () => {
     expect(ins.view).toBeNull()
   })
 
+  it('two fingers moving apart on a touchscreen zoom about their midpoint: what is under it stays put', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    const ins = useInspector()
+    const fv = w.find('.fv').element
+    const start = (w.vm as unknown as { view: { scale: number; x: number; y: number } }).view
+    const touch = (type: string, id: number, x: number, y: number) =>
+      new PointerEvent(type, { bubbles: true, button: 0, pointerId: id, pointerType: 'touch', clientX: x, clientY: y })
+    const at = new Map<number, number>()
+    const view = () => ins.view ?? start
+    /** move finger `id` to x; the pixel under the fingers' midpoint stays under it */
+    const move = (id: number, x: number) => {
+      at.set(id, x)
+      const mid = ([...at.values()].reduce((a, b) => a + b, 0)) / 2
+      const before = view()
+      const u = [(mid - before.x) / before.scale, (100 - before.y) / before.scale]
+      fv.dispatchEvent(touch('pointermove', id, x, 100))
+      const after = view()
+      expect((mid - after.x) / after.scale).toBeCloseTo(u[0], 6)
+      expect((100 - after.y) / after.scale).toBeCloseTo(u[1], 6)
+    }
+    at.set(1, 130).set(2, 170)
+    fv.dispatchEvent(touch('pointerdown', 1, 130, 100))
+    fv.dispatchEvent(touch('pointerdown', 2, 170, 100))
+    // the spread 40 -> 60 -> 80: the scale follows it
+    move(1, 120)
+    move(2, 180)
+    expect(ins.view!.scale).toBeCloseTo(start.scale * 1.5, 6)
+    move(1, 110)
+    move(2, 190)
+    const v = ins.view!
+    expect(v.scale).toBeCloseTo(start.scale * 2, 6)
+    // pinching is not a pan, and lifting the fingers leaves the zoom
+    expect(w.find('.fv').classes()).not.toContain('grab')
+    fv.dispatchEvent(touch('pointerup', 1, 110, 100))
+    fv.dispatchEvent(touch('pointerup', 2, 190, 100))
+    expect(ins.view).toEqual(v)
+    // one finger after it pans again, as a drag
+    fv.dispatchEvent(touch('pointerdown', 3, 100, 100))
+    fv.dispatchEvent(touch('pointermove', 3, 120, 100))
+    fv.dispatchEvent(touch('pointerup', 3, 120, 100))
+    expect(ins.view!.scale).toBeCloseTo(v.scale, 6)
+    expect(ins.view!.x).toBeCloseTo(v.x + 20, 6)
+  })
+
   it('a pan never loses the frame: at least 40 px of it stays in the viewer', async () => {
     const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
     await flushPromises()
