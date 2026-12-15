@@ -1001,13 +1001,19 @@ test('level 2: fit shows all until a group is picked from ☰ (✓); then it fra
 // the scenario on level 1 and goes up a level on level 2; the state crumb fits all.
 test('fit and crumb tooltips say what they do on each level', async ({ page }) => {
   await open(page, 1200)
-  const tip = page.locator('.plm-tip, .p-tooltip')
+  // the tips on screen: the shared tip element stays in the page, hidden, once it has been used
+  const tip = page.locator('.plm-tip:visible, .p-tooltip:visible')
   const hover = async (sel: string) => {
     await page.mouse.move(0, 0)
     await expect(tip).toHaveCount(0)
     await page.locator(sel).hover()
     await expect(tip.first()).toBeVisible()
-    return (await tip.first().textContent()) ?? ''
+    // the words, and a trailing key that the tip draws as a chip, read back as "words · key"
+    return tip.first().evaluate((e) => {
+      const kbd = e.querySelector('kbd')
+      const words = [...e.childNodes].filter((n) => n !== kbd).map((n) => n.textContent).join('').trim()
+      return kbd ? `${words} · ${kbd.textContent}` : (e.textContent ?? '')
+    })
   }
   let t = await hover('.cc-fit')
   expect(t).toContain('Fit everything · .')

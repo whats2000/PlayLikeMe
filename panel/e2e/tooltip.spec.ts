@@ -226,7 +226,11 @@ test('the canvas, timeline, status and health tips share that look', async ({ pa
 
 test('the canvas, timeline, status and health tips fade out over about 120 ms', async ({ page }) => {
   await open(page, 'light')
-  const away = () => page.mouse.move(600, 300, { steps: 2 })
+  // empty canvas above the states (level 1 laid out for its canvas puts result where 600, 300 is)
+  const cb = (await page.locator('.gc-cv').boundingBox())!
+  const awayAt = { x: 600, y: cb.y + 80 }
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('gc-cv'), [awayAt.x, awayAt.y])).toBe(true)
+  const away = () => page.mouse.move(awayAt.x, awayAt.y, { steps: 2 })
   const check = async (sel: string, hover: () => Promise<void>) => {
     await away()
     await hover()
