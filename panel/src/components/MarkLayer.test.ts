@@ -445,6 +445,27 @@ describe('MarkLayer', () => {
     expect(marks.marks.map((m) => m.target)).toEqual([{ kind: 'box', rect: { x: 10, y: 10, width: 50, height: 30 } }])
   })
 
+  it('a press inside a drawn box takes the box back (the smallest box wins), even over a thing it holds', async () => {
+    const { marks } = await make()
+    marks.start()
+    await nextTick()
+    const big = { kind: 'box', rect: { x: 90, y: 90, width: 200, height: 100 } } as const
+    const small = { kind: 'box', rect: { x: 95, y: 95, width: 100, height: 60 } } as const
+    marks.toggle(big)
+    marks.toggle(small)
+    // hovering inside both: the smaller box is outlined, and the words say a click takes it back
+    pointer('pointermove', 120, 110)
+    await nextTick()
+    const hl = document.querySelector<HTMLElement>('.mk-hl')!
+    expect(hl.textContent).toContain('Click again to remove @image2')
+    expect(hl.classList).toContain('again')
+    await click(120, 110)
+    expect(marks.marks.map((m) => m.target)).toEqual([big])
+    // inside the big box only, beside "menu": the big box goes, menu is not marked
+    await click(250, 170)
+    expect(marks.marks).toEqual([])
+  })
+
   it('while marking every part of the work area is marked, a button there too; the title bar and the spared controls still work', async () => {
     const { marks } = await make()
     const host = document.createElement('div')

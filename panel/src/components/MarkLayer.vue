@@ -58,12 +58,31 @@ const boxOf = (x0: number, y0: number, x1: number, y1: number): Rect => ({
   height: Math.abs(y1 - y0),
 })
 
+/** a box the author drew (not a picked thing) */
+const drawn = (t: MarkTarget): boolean =>
+  t.kind === 'box' || t.kind === 'area' || t.kind === 'around' || (t.kind === 'frame' && !t.at && !t.label)
+/** what a press here would take: a drawn box under the pointer (the smallest wins), so a second
+ * press inside it takes it back; else the thing under the pointer */
+function hitAt(x: number, y: number): MarkTarget | null {
+  let best: MarkTarget | null = null
+  let area = Infinity
+  for (const m of marks.marks) {
+    if (!drawn(m.target)) continue
+    const r = rectOf(m.target)
+    if (!r || x < r.x || x > r.x + r.width || y < r.y || y > r.y + r.height) continue
+    if (r.width * r.height < area) {
+      area = r.width * r.height
+      best = m.target
+    }
+  }
+  return best ?? hitTest(x, y)
+}
 function look(x: number, y: number, el: Element | null): void {
   if (!active.value || inUi(el) || !markable(el)) {
     hover.value = null
     return
   }
-  const tg = hitTest(x, y)
+  const tg = hitAt(x, y)
   const r = tg ? rectOf(tg) : null
   hover.value = tg && r ? { t: tg, r } : null
 }
@@ -87,7 +106,7 @@ function onDown(e: PointerEvent): void {
   e.preventDefault()
   e.stopPropagation()
   eatClick = false
-  press = { x: e.clientX, y: e.clientY, moved: false, at: hitTest(e.clientX, e.clientY) }
+  press = { x: e.clientX, y: e.clientY, moved: false, at: hitAt(e.clientX, e.clientY) }
 }
 function onUp(e: PointerEvent): void {
   const p = press
