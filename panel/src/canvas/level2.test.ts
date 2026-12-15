@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, contentBox, baAt, focusGroup, frameFor, ghostBoxes, roomFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
+import { build, contentBox, baAt, focusGroup, pickedGroup, frameFor, ghostBoxes, roomFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
 import { bezierAt, wireCurve } from './level1'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 import { LiteGraph, setupLiteGraph } from './lg'
@@ -93,6 +93,20 @@ describe('level 2', () => {
     expect(focusGroup(g)).toBe(other)
     g.focus = 'l2:list:gone'
     expect(focusGroup(g)!.eid).toBe('pick_row_1')
+  })
+
+  it('fit frames only a group picked from ☰: none picked (or one gone) is no group, and fit shows all of level 2', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    // a group fired, but nothing is picked
+    expect(pickedGroup(g)).toBeNull()
+    const other = g.groups2.find((x) => x.eid !== 'pick_row_1' && !x.anyTime)!
+    g.focus = other.key
+    expect(pickedGroup(g)).toBe(other)
+    g.focus = 'l2:list:gone'
+    expect(pickedGroup(g)).toBeNull()
+    g.focus = null
+    expect(pickedGroup(g)).toBeNull()
   })
 
   it('a state never reached shows every event as not reached', () => {

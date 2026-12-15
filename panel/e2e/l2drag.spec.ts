@@ -345,11 +345,8 @@ for (const theme of ['light', 'dark'] as const)
   test(`${theme}: the Any time section's header selects it, and drags it with its groups`, async ({ page }) => {
     await open(page, 1400, theme)
     await enter(page, 'list')
-    // fit frames the group that decided; the Any time section's global group (from ☰) brings the section's header into view
-    await page.locator('.bc .bc-jump').click()
-    await page.locator('.bc-menu [role=menuitem]').filter({ hasText: 'close_popup' }).click()
-    // the section opens first, then the view moves to the group
-    await expect.poll(async () => (await cv(page).groupTitle('l2:list:@any'))!.y).toBeGreaterThan(0)
+    await page.locator('.gc-cv').focus()
+    await page.keyboard.press('.')
     await settle(page)
     const sel = () => page.evaluate(() => (window as unknown as { __plm: { canvas: { selectedGroups(): string[] } } }).__plm.canvas.selectedGroups())
     const S = 'l2:list:@any'

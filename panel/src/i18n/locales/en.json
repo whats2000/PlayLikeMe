@@ -190,6 +190,8 @@
   },
   "menu": {
     "enter": "Enter",
+    "collapse": "Collapse",
+    "expand": "Expand",
     "fit": "Show all",
     "back": "Up a level",
     "previewOn": "Show preview",

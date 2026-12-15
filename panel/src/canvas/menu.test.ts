@@ -81,3 +81,21 @@ describe('canvas menu', () => {
     expect(some.tip).toBe('canvas.resetL2Tip')
   })
 })
+
+describe('canvas menu: a node collapses from it (the demo menu)', () => {
+  it('a level-1 state lists Collapse after Enter and before fit; collapsed it reads Expand', () => {
+    const ids = canvasMenu({ level: 1, target: 'state', minimap: false }).map((x) => x.id)
+    expect(ids.slice(0, 3)).toEqual(['enter', 'collapse', 'fit'])
+    const open = canvasMenu({ level: 1, target: 'state', minimap: false, collapsed: false }).find((x) => x.id === 'collapse')!
+    expect(open).toMatchObject({ label: 'menu.collapse', icon: 'minus' })
+    expect(open.disabled).toBeFalsy()
+    const shut = canvasMenu({ level: 1, target: 'state', minimap: false, collapsed: true }).find((x) => x.id === 'collapse')!
+    expect(shut).toMatchObject({ label: 'menu.expand', icon: 'minus' })
+  })
+  it('an any-time event lists it first, before fit', () => {
+    expect(canvasMenu({ level: 1, target: 'lane', minimap: false }).map((x) => x.id).slice(0, 2)).toEqual(['collapse', 'fit'])
+  })
+  it('level 2 keeps the demo node menu: its preview item, no collapse', () => {
+    expect(canvasMenu({ level: 2, target: 'node', minimap: false }).map((x) => x.id)).not.toContain('collapse')
+  })
+})

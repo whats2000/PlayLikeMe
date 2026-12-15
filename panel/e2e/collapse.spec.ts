@@ -21,6 +21,8 @@ interface Hook {
   enterPoint(sid: string): [number, number] | null
   collapse(key: string): { ck: number; folded: boolean; collapsed: boolean } | null
   selected(): string[]
+  groupTitle(key: string): (Rect & { folded: boolean }) | null
+  size(key: string): [number, number] | null
   view(): { s: number }
   wires(): { a: string; b: string; ends: [number, number][] }[]
   wires2(): { a: string; b: string; p: [number, number]; q: [number, number] }[]
@@ -38,9 +40,21 @@ async function open(page: Page) {
   await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
   await settle(page)
 }
+/** open the any-time group (the toy keeps it folded) so its events are on screen */
+async function openAnyTime(page: Page) {
+  const t = (await hook(page, 'groupTitle', 'g:any'))!
+  if (!t.folded) return
+  await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2, { button: 'right' })
+  await page.locator('.gc-menu').getByRole('menuitem', { name: 'Unfold' }).click()
+  await settle(page)
+  expect((await rect(page, 'e:close_popup'))!.hidden).toBe(false)
+}
 async function clickDot(page: Page, key: string) {
   const [x, y] = (await hook(page, 'dotPoint', key))!
+  const was = (await collapse(page, key))?.folded
   await page.mouse.click(x, y)
+  // the release is handled a tick later: wait for it to start before waiting for it to settle
+  await expect.poll(async () => (await collapse(page, key))?.folded).toBe(!was)
 }
 
 test('level 1: the title dot collapses a state into its title, a second click expands it; nothing is selected', async ({ page }) => {
@@ -133,4 +147,65 @@ test('level 2: the title dot collapses a node into its title and its wires follo
   await clickDot(page, key)
   await settle(page)
   expect((await collapse(page, key))!).toMatchObject({ ck: 0, folded: false })
+})
+
+// The demo's node menu: on level 1 a state lists Collapse (Expand when collapsed) after Enter, an
+// any-time event lists it first; level 2's node menu keeps its preview item.
+test('level 1: the right-click menu collapses and expands a state and an any-time event', async ({ page }) => {
+  await open(page)
+  await openAnyTime(page)
+  const menu = page.locator('.gc-menu')
+  for (const key of ['s:menu', 'e:close_popup']) {
+    const r = (await rect(page, key))!
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2, { button: 'right' })
+    await expect(menu).toBeVisible()
+    const labels = (await menu.getByRole('menuitem').allTextContents()).map((x) => x.trim())
+    expect(labels.findIndex((x) => x.startsWith('Collapse'))).toBe(key === 's:menu' ? 1 : 0)
+    await menu.getByRole('menuitem', { name: 'Collapse' }).click()
+    await settle(page)
+    expect((await collapse(page, key))!).toEqual({ ck: 1, folded: true, collapsed: true })
+    const p = (await rect(page, key))!
+    await page.mouse.click(p.x + p.width / 2, p.y + p.height / 2, { button: 'right' })
+    await menu.getByRole('menuitem', { name: 'Expand' }).click()
+    await settle(page)
+    expect((await collapse(page, key))!).toEqual({ ck: 0, folded: false, collapsed: false })
+    expect((await rect(page, key))!.height).toBeCloseTo(r.height, 0)
+  }
+})
+
+test('level 1: the title dot collapses an any-time event too, and its group closes up under it', async ({ page }) => {
+  await open(page)
+  await openAnyTime(page)
+  const r = (await rect(page, 'e:close_popup'))!
+  await clickDot(page, 'e:close_popup')
+  await settle(page)
+  expect((await collapse(page, 'e:close_popup'))!).toEqual({ ck: 1, folded: true, collapsed: true })
+  expect((await rect(page, 'e:close_popup'))!.height).toBeLessThan(r.height * 0.75)
+})
+
+// A reset of the layout keeps a collapse; its undo puts the author's open size back at once.
+test('level 1: undoing a reset of the layout gives a collapsed state its own open size back, without a reload', async ({ page }) => {
+  await open(page)
+  const r0 = (await rect(page, 's:menu'))!
+  // the author makes it bigger by its corner
+  await page.mouse.move(r0.x + r0.width - 3, r0.y + r0.height - 3)
+  await page.mouse.down()
+  await page.mouse.move(r0.x + r0.width + 57, r0.y + r0.height + 37, { steps: 8 })
+  await page.mouse.up()
+  await settle(page)
+  const big = (await hook(page, 'size', 's:menu'))!
+  expect(big[0]).toBeGreaterThan(r0.width / (await hook(page, 'view')).s + 30)
+  await clickDot(page, 's:menu')
+  await settle(page)
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Reset layout' }).click()
+  await settle(page)
+  await page.locator('.gc-toast').getByRole('button', { name: 'Undo' }).click()
+  await settle(page)
+  expect((await collapse(page, 's:menu'))!.folded).toBe(true)
+  await clickDot(page, 's:menu')
+  await settle(page)
+  const back = (await hook(page, 'size', 's:menu'))!
+  expect(back[0]).toBeCloseTo(big[0], 0)
+  expect(back[1]).toBeCloseTo(big[1], 0)
 })

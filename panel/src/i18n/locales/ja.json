@@ -190,6 +190,8 @@
   },
   "menu": {
     "enter": "開く",
+    "collapse": "折りたたむ",
+    "expand": "展開",
     "fit": "全体を表示",
     "back": "上の階層へ",
     "previewOn": "プレビューを開く",

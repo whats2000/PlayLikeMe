@@ -465,10 +465,15 @@ export function foldRule(gr: EventGroup, user: boolean | null, stepChanged: bool
 }
 export const wantFold = (gr: EventGroup, user: boolean | null, stepChanged: boolean) => foldRule(gr, user, stepChanged).fold
 
-/** The group level 2 is about: the one the author picked from ☰, else the one that decided at this
+/** The group picked from ☰, if it is still there: what fit frames (none picked, fit shows all of level 2). */
+export function pickedGroup(g: Level2Graph): EventGroup | null {
+  return (g.focus ? g.groups2.find((gr) => gr.key === g.focus) : undefined) ?? null
+}
+
+/** The group level 2 is about (where entering it looks): the one the author picked from ☰, else the one that decided at this
  * step (the one that fired, else the first blocked), else the first. */
 export function focusGroup(g: Level2Graph): EventGroup | null {
-  const picked = g.focus ? g.groups2.find((gr) => gr.key === g.focus) : undefined
+  const picked = pickedGroup(g)
   if (picked) return picked
   // never one the section is folding away (its fold, not how far it has got)
   const gs = g.groups2.filter((gr) => !gr.outer || !gr.outer.fold)

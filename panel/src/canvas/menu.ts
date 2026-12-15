@@ -33,6 +33,8 @@ export interface MenuContext {
   level: 1 | 2
   target: MenuTarget
   minimap: boolean
+  /** level 1: the node right-clicked is collapsed into its title */
+  collapsed?: boolean
   /** the group right-clicked is folded */
   folded?: boolean
   /** level 2: the node is evaluated at this step (its preview always shows) */
@@ -56,6 +58,7 @@ export function canvasMenu(c: MenuContext): MenuEntry[] {
     if (c.target === 'state' || c.target === 'lane')
       return [
         ...(c.target === 'state' ? [{ id: 'enter', label: 'menu.enter', key: 'Enter', icon: 'enter' as const }] : []),
+        { id: 'collapse', label: c.collapsed ? 'menu.expand' : 'menu.collapse', icon: 'minus' },
         fit,
         SEP,
         edit('rename'),

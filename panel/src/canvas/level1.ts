@@ -146,8 +146,8 @@ export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs):
     gr.k = gr.fold ? 1 : 0
   }
   g.order = [...g._nodes]
-  // the states the author left collapsed
-  for (const n of statesOf(g))
+  // the states and any-time events the author left collapsed
+  for (const n of [...statesOf(g), ...lanesOf(g)])
     if (prefs.fold(`c:${nodeKey(n)}`)) {
       n.folded = true
       n.ck = 1
@@ -193,7 +193,7 @@ export function forgetPlaces(g: Level1Graph): void {
   g.userPos.clear()
   g.userSize.clear()
   for (const [n, s] of g.base) {
-    if (n instanceof StateNode) n.setOpenSize(s[0], s[1])
+    if (n instanceof StateNode || n instanceof LaneNode) n.setOpenSize(s[0], s[1])
     else n.size = [s[0], s[1]]
   }
   relayout(g)
@@ -211,7 +211,7 @@ export function relayout(g: Level1Graph): void {
   // nodes moved others that were never touched (and a reload put them back)
   const states = g.order.filter((n): n is StateNode => n instanceof StateNode)
   // a collapsed (or folding) state is its title, its pill as wide as the title size asks
-  for (const n of states) if (n.ck > 0 || n.full) n.applyFold()
+  for (const n of [...states, ...lanesOf(g)]) if (n.ck > 0 || n.full) n.applyFold()
   const inGroup = new Set(g.groups1.flatMap((gr) => gr.members))
   const flow = states.filter((n) => !inGroup.has(n))
   const sw = Math.max(STATE_W, ...flow.map((n) => n.size[0]))

@@ -232,8 +232,8 @@ function fitBox(boxOf: () => readonly number[], animate: boolean, margin = 44): 
 }
 function fitAll(animate: boolean): void {
   if (!g && !g2) return
-  // level 2 fits to the group it is about: the one picked from ☰, else the one that decided
-  const focus = atL2() ? L2.focusGroup(g2!) : null
+  // level 2 frames the group picked from ☰; none picked, all of it
+  const focus = atL2() ? L2.pickedGroup(g2!) : null
   if (focus) {
     if (size.w < 60 || size.h < 60) return
     const to = groupTarget(focus)
@@ -323,9 +323,9 @@ const nodeFold = createNodeFold({
   motionMs: () => scaled(NODE_FOLD_MS),
 })
 /** where a node's collapse is kept: level 1's `c:<node>`, level 2's `l2:<state>:c:<node>` */
-const collapseKey = (n: StateNode | PNode): string => (n instanceof StateNode ? `c:${L1.nodeKey(n)}` : `l2:${g2?.sid ?? ''}:c:${L2.offKey(n)}`)
+const collapseKey = (n: StateNode | LaneNode | PNode): string => (!(n instanceof PNode) ? `c:${L1.nodeKey(n)}` : `l2:${g2?.sid ?? ''}:c:${L2.offKey(n)}`)
 /** The dot at the left of a node's title: collapse it, or expand it; the choice is kept. */
-function toggleNode(n: StateNode | PNode): void {
+function toggleNode(n: StateNode | LaneNode | PNode): void {
   const folded = !n.folded
   store.setFold(scn(), collapseKey(n), folded ? true : null)
   hideTip()
@@ -405,8 +405,8 @@ function rebuild(d: UiRun): void {
   // folds of groups the scenario no longer has are forgotten
   store.keepFolds(id, g.groups1.map((gr) => gr.key))
   store.keepStates(id, d.scenario.states.map((x) => x.id))
-  // and collapses of states it no longer has
-  store.keepFolds(id, d.scenario.states.map((x) => `c:s:${x.id}`), 'c:')
+  // and collapses of states and any-time events it no longer has
+  store.keepFolds(id, [...L1.statesOf(g), ...L1.lanesOf(g)].map((n) => `c:${L1.nodeKey(n)}`), 'c:')
   titleGroups1()
   if (keep) {
     rebuild2(d)
@@ -1384,8 +1384,8 @@ interface Press {
   enter: StateNode | null
   /** the press closed the right-click menu: as a click it does nothing more */
   quiet: boolean
-  /** the state whose title dot was pressed: it collapses or expands on release, unless the press became a drag */
-  dot: StateNode | null
+  /** the node whose title dot was pressed: it collapses or expands on release, unless the press became a drag */
+  dot: StateNode | LaneNode | null
 }
 interface Drag {
   start: Map<LGraphNode, [number, number]>
@@ -1463,7 +1463,7 @@ function onDownCapture(e: PointerEvent): void {
   if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
-  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet, dot: e.button === 0 && !space && !quiet && !enter ? (L1.statesOf(g).find((n) => n.dotHit(gx, gy)) ?? null) : null }
+  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet, dot: e.button === 0 && !space && !quiet && !enter ? ([...L1.statesOf(g), ...L1.lanesOf(g)].find((n) => n.dotHit(gx, gy)) ?? null) : null }
   // what litegraph selects on a click that only closes the menu is put back on release
   heldSel = quiet ? [...lgc.selectedItems] : null
   drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
@@ -1637,7 +1637,7 @@ function afterUp(p: Press, d: Drag | null): void {
     const key = L1.nodeKey(n)
     if (!key) continue
     g.userPos.add(n)
-    const open = n instanceof StateNode ? n.openSize() : [n.size[0], n.size[1]]
+    const open = n instanceof StateNode || n instanceof LaneNode ? n.openSize() : [n.size[0], n.size[1]]
     store.savePosition(id, key, [n.pos[0], n.pos[1]], g.userSize.has(n) ? [open[0], open[1]] : undefined)
   }
   if (d?.resized) {
@@ -2032,6 +2032,7 @@ function resetLayout(): void {
   const graph = g
   const ns = [...graph._nodes]
   const from = snapshot(ns)
+  const opens = ns.map((n) => (n instanceof StateNode || n instanceof LaneNode ? n.openSize() : [n.size[0], n.size[1]]))
   const userPos = new Set(graph.userPos)
   const userSize = new Set(graph.userSize)
   const old = store.resetLayout(id)
@@ -2049,6 +2050,10 @@ function resetLayout(): void {
     const cur = snapshot(ns)
     for (const n of userPos) graph.userPos.add(n)
     for (const n of userSize) graph.userSize.add(n)
+    // a collapsed node unfolds to the size it had before the reset, not the automatic one
+    ns.forEach((n, i) => {
+      if ((n instanceof StateNode || n instanceof LaneNode) && n.ck > 0) n.setOpenSize(opens[i][0], opens[i][1])
+    })
     slide(ns, cur, from, () => {
       L1.relayout(graph)
       L1.routeLinks(graph)
@@ -2200,6 +2205,7 @@ async function onContextMenu(e: MouseEvent): Promise<void> {
     target,
     minimap: store.minimap,
     folded: it instanceof FoldGroup ? it.fold : undefined,
+    collapsed: it instanceof StateNode || it instanceof LaneNode ? it.folded : undefined,
     evaluated: it instanceof PNode ? it.evaluated && it.hasPreview() : undefined,
     expanded: it instanceof PNode ? it.manual : undefined,
     moved: atL2() ? l2Moved() : undefined,
@@ -2215,6 +2221,7 @@ function onMenuPick(id: string): void {
   else if (id === 'reset') resetLayout()
   else if (id === 'minimap') store.minimap = !store.minimap
   else if (id === 'fold' && it instanceof FoldGroup) fold.toggle(it)
+  else if (id === 'collapse' && (it instanceof StateNode || it instanceof LaneNode)) toggleNode(it)
   else if (id === 'foldAll' || id === 'unfoldAll') {
     const want = id === 'foldAll'
     for (const gr of curGroups()) if (gr.fold !== want) fold.toggle(gr)
@@ -2613,12 +2620,20 @@ watch(
 function jumpOff(): void {
   if (off.jump >= 0) run.select(off.jump)
 }
-/** ☰'s list: level 2's groups, the one it is about (what fit returns to) marked */
+/** ☰'s list: level 2's groups, the one picked (what fit frames) marked */
 function crumbGroups(): void {
   const gg = g2
   if (!gg) return
-  const focus = L2.focusGroup(gg)
+  const focus = L2.pickedGroup(gg)
   crumb.groups = gg.groups2.map((gr) => ({ key: gr.key, title: gr.title, on: gr === focus }))
+}
+/** the current state's crumb: on level 2 it drops the group picked from ☰ and shows all of the level */
+function crumbFit(): void {
+  if (atL2() && g2) {
+    g2.focus = null
+    crumbGroups()
+  }
+  fitAll(true)
 }
 /** ☰: the group picked becomes the one level 2 is about; it opens if it is folded and comes into view */
 function jumpTo(key: string): void {
@@ -2731,7 +2746,7 @@ function testHook() {
     },
     /** a node's collapse: 0 open .. 1 its title only, and whether litegraph draws it collapsed */
     collapse: (key: string) => {
-      const n = find(key) as StateNode | PNode | null
+      const n = find(key) as StateNode | LaneNode | PNode | null
       return n && 'ck' in n ? { ck: n.ck, folded: n.folded, collapsed: !!n.flags.collapsed } : null
     },
     /** the grid lines a drag lights now (what drawGuides draws) */
@@ -2772,7 +2787,7 @@ function testHook() {
       :step-ref="crumb.stepRef"
       :groups="crumb.groups"
       @up="store.leave()"
-      @fit="fitAll(true)"
+      @fit="crumbFit"
       @jump="jumpTo"
     />
     <CanvasControls

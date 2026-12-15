@@ -903,42 +903,31 @@ for (const theme of ['light', 'dark'] as const)
     expect(greenish(tint), `tint ${tint}`).toBe(false)
   })
 
-// Fit on level 2 goes back to the group it is about (the approved demo's fit → groupView(focusGroup)):
-// the one picked from ☰, else the one that decided. ☰ marks that group with ✓.
-test('level 2: ☰ marks the focus group with ✓; picking one makes it the focus, and fit returns to it', async ({ page }) => {
+// Fit on level 2 (the owner's rule): a group picked from ☰ is what fit and `.` (nothing selected) frame,
+// and ☰ marks it with ✓; with none picked they frame all of level 2. The current state's crumb drops
+// the pick (the ✓ goes) and shows all of level 2.
+test('level 2: fit shows all until a group is picked from ☰ (✓); then it frames that group; the state crumb drops the pick', async ({ page }) => {
   await open(page, 1200)
   await enterMenu(page)
   const jump = crumb(page).locator('.bc-jump')
   const items = page.locator('.bc-menu [role=menuitem]')
-  const ticks = () =>
-    page.locator('.bc-menu .bm-item').evaluateAll((els) =>
+  const fitBtn = page.locator('.cc-fit')
+  const ticks = async () => {
+    await jump.click()
+    await expect(items.first()).toBeVisible()
+    const t = await page.locator('.bc-menu .bm-item').evaluateAll((els) =>
       els.map((e) => ({ text: e.textContent ?? '', on: e.classList.contains('on'), tick: getComputedStyle(e, '::after').content.includes('✓') })),
     )
-  await jump.click()
-  await expect(items.first()).toBeVisible()
-  // the group that decided is the focus before any pick, and carries the ✓
-  let t = await ticks()
-  expect(t.filter((x) => x.on).length).toBe(1)
-  expect(t.find((x) => x.on)!.tick).toBe(true)
-  expect(t.filter((x) => !x.on).every((x) => !x.tick)).toBe(true)
-  const auto = t.find((x) => x.on)!.text
-  const other = t.find((x) => !x.on)!.text
-  await items.filter({ hasText: other }).click()
-  await settle(page)
-  await page.waitForTimeout(400)
-  await settle(page)
-  const v1 = await cv(page).view()
-  await jump.click()
-  await expect(items.first()).toBeVisible()
-  t = await ticks()
-  expect(t.find((x) => x.text === other)!.on).toBe(true)
-  expect(t.find((x) => x.text === other)!.tick).toBe(true)
-  expect(t.find((x) => x.text === auto)!.on).toBe(false)
-  await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(items.first()).toBeHidden()
+    for (const x of t) expect(x.on, x.text).toBe(x.tick)
+    return t
+  }
   const near = (a: { s: number; tx: number; ty: number }, b: typeof a) => Math.abs(a.s - b.s) < 1e-3 && Math.abs(a.tx - b.tx) < 2 && Math.abs(a.ty - b.ty) < 2
-  // pan away, then each fit comes back to the picked group: `.` (nothing selected), the state's name
   const box = (await page.locator('.gc-cv').boundingBox())!
   const pan = async () => {
+    const v = await cv(page).view()
+    await page.locator('.gc-cv').focus()
     await page.keyboard.down(' ')
     await page.mouse.move(box.x + box.width / 2, box.y + box.height - 40)
     await page.mouse.down()
@@ -946,18 +935,63 @@ test('level 2: ☰ marks the focus group with ✓; picking one makes it the focu
     await page.mouse.up()
     await page.keyboard.up(' ')
     await settle(page)
-    expect(near(await cv(page).view(), v1)).toBe(false)
+    expect(near(await cv(page).view(), v)).toBe(false)
   }
-  await page.locator('.gc-cv').focus()
+  const dot = async () => {
+    await page.locator('.gc-cv').focus()
+    await page.keyboard.press('.')
+    await settle(page)
+    await page.waitForTimeout(300)
+  }
+  const allOnScreen = async () => {
+    for (const gr of await cv(page).groups()) {
+      const r = (await page.evaluate((k) => (window as unknown as W).__plm.canvas.groupTitle(k), gr.key))!
+      expect(r.x, gr.key).toBeGreaterThanOrEqual(box.x - 1)
+      expect(r.y, gr.key).toBeGreaterThanOrEqual(box.y - 1)
+      expect(r.x + r.width, gr.key).toBeLessThanOrEqual(box.x + box.width + 1)
+      expect(r.y + r.height, gr.key).toBeLessThanOrEqual(box.y + box.height + 1)
+    }
+  }
+  // nothing picked: no ✓ (the group that fired is not marked), and fit and `.` show all of level 2
+  expect((await ticks()).some((x) => x.on)).toBe(false)
   await pan()
-  await page.locator('.gc-cv').focus()
-  await page.keyboard.press('.')
+  await fitBtn.click()
+  await settle(page)
+  await page.waitForTimeout(300)
+  const vAll = await cv(page).view()
+  await allOnScreen()
+  await pan()
+  await dot()
+  expect(near(await cv(page).view(), vAll)).toBe(true)
+  // a group picked: it carries the ✓, and fit and `.` frame it
+  await jump.click()
+  const pick = (await items.allTextContents()).find((x) => x.includes('close_popup'))!
+  await items.filter({ hasText: pick }).click()
+  await settle(page)
+  await page.waitForTimeout(400)
+  await settle(page)
+  const v1 = await cv(page).view()
+  expect(near(v1, vAll)).toBe(false)
+  const t = await ticks()
+  expect(t.filter((x) => x.on).map((x) => x.text)).toEqual([pick])
+  await pan()
+  await dot()
+  expect(near(await cv(page).view(), v1)).toBe(true)
+  await pan()
+  await fitBtn.click()
   await settle(page)
   await page.waitForTimeout(300)
   expect(near(await cv(page).view(), v1)).toBe(true)
-  await pan()
+  // the state's crumb drops the pick and shows all of level 2
   await crumb(page).locator('.bc-state').click()
   await settle(page)
   await page.waitForTimeout(300)
-  expect(near(await cv(page).view(), v1)).toBe(true)
+  // (the pick opened the Any time section, so all of level 2 is now taller than before)
+  const vAll2 = await cv(page).view()
+  expect(near(vAll2, v1)).toBe(false)
+  await allOnScreen()
+  expect((await ticks()).some((x) => x.on)).toBe(false)
+  await pan()
+  await dot()
+  expect(near(await cv(page).view(), vAll2)).toBe(true)
 })

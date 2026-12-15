@@ -190,6 +190,8 @@
   },
   "menu": {
     "enter": "进入",
+    "collapse": "折叠",
+    "expand": "展开",
     "fit": "看全部",
     "back": "回上一层",
     "previewOn": "展开预览",

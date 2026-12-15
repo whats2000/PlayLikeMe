@@ -3,13 +3,14 @@
 // step where it fired.
 import { env } from '../env'
 import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
-import { EDGE_A, fitText, rr, titleFont, type NodeShadow } from './draw'
+import { EDGE_A, fitText, rr, statusDot, TITLE_X, titleFont, titleTextW, type NodeShadow } from './draw'
 import type { FoldGroup } from './FoldGroup'
 import { LANE_MIN } from '../../stores/canvas'
 import { resizeCorner } from './StateNode'
 import { membersGone } from '../groupFold'
+import { foldedSize, onDot, type NodeFoldable } from '../nodeFold'
 
-export class LaneNode extends LGraphNode {
+export class LaneNode extends LGraphNode implements NodeFoldable {
   static collapsable = false
   eid = ''
   lane: 'global' | 'unknown' = 'global'
@@ -18,6 +19,11 @@ export class LaneNode extends LGraphNode {
   firedNow = false
   /** the title's font size as last drawn (graph units) */
   drawnFs = 0
+  /** collapse (nodeFold): 0 open .. 1 its title only, and where it is going */
+  ck = 0
+  folded = false
+  /** its open size while it is (or is going) collapsed */
+  full: [number, number] | null = null
 
   constructor(title = '') {
     super(title, 'plm/lane')
@@ -31,7 +37,8 @@ export class LaneNode extends LGraphNode {
     return !this.hidden && super.isPointInside(x, y)
   }
   override findResizeDirection(x: number, y: number) {
-    if (this.hidden) return undefined
+    // a collapsed node does not resize
+    if (this.hidden || this.ck > 0) return undefined
     return resizeCorner(this.boundingRect, x, y, env.scale)
   }
   override computeSize(out?: [number, number]): [number, number] {
@@ -42,6 +49,39 @@ export class LaneNode extends LGraphNode {
     }
     return s as never
   }
+  /** its size open: what it unfolds to */
+  openSize(): [number, number] {
+    return this.full ? [this.full[0], this.full[1]] : [this.size[0], this.size[1]]
+  }
+  /** set its open size (a reset of the layout): a collapsed node keeps its pill until it unfolds */
+  setOpenSize(w: number, h: number): void {
+    if (this.ck > 0) this.full = [w, h]
+    else this.size = [w, h]
+  }
+  /** collapsed, it is a pill just wide enough for its name */
+  pillW(): number {
+    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 20)
+  }
+  applyFold(): void {
+    if (this.ck > 0) {
+      this.full ??= [this.size[0], this.size[1]]
+      this.size = foldedSize(this.full, this.pillW(), this.ck)
+    } else if (this.full) {
+      this.size = this.full
+      this.full = null
+    }
+    this.flags.collapsed = this.folded && this.ck >= 1
+  }
+  /** graph point (x, y) is on the dot at the left of its title (it collapses or expands it) */
+  dotHit(x: number, y: number): boolean {
+    return !this.hidden && onDot(this.pos, x, y)
+  }
+  /** collapsed, litegraph draws its title as wide as its pill */
+  onBounding(out: Float32Array | Float64Array | number[]): void {
+    if (!this.flags.collapsed) return
+    out[2] = this.size[0]
+    this._collapsed_width = this.size[0]
+  }
   paint(): void {
     this.color = env.pal.chip
     this.bgcolor = env.pal.node
@@ -51,7 +91,10 @@ export class LaneNode extends LGraphNode {
   shadow(): NodeShadow | null {
     return this.firedNow ? null : { y: 1, blur: 2, a: 0.1, line: EDGE_A }
   }
-  override onDrawTitleBox(): void {}
+  /** the quiet status dot that starts every title (the demo's title box): it collapses the node */
+  override onDrawTitleBox(ctx: CanvasRenderingContext2D, th: number): void {
+    statusDot(ctx, th)
+  }
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
     ctx.save()
     const fs = titleFont()
@@ -59,12 +102,27 @@ export class LaneNode extends LGraphNode {
     ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textBaseline = 'middle'
-    ctx.fillText(fitText(ctx, this.title, size[0] - 20), 10, -th / 2 + 0.5)
+    ctx.fillText(fitText(ctx, this.title, size[0] - TITLE_X - 8), TITLE_X, -th / 2 + 0.5)
+    // collapsed, one that fired shows a green dot where its ring cannot show
+    if (this.flags.collapsed && this.firedNow) {
+      ctx.fillStyle = env.pal.ok
+      ctx.beginPath()
+      ctx.arc(size[0] - 8, -th / 2, 3.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
     ctx.restore()
   }
   override onDrawForeground(ctx: CanvasRenderingContext2D): void {
-    const [W, H] = this.size
+    if (this.flags.collapsed) return
+    // folding: the body keeps its open height and goes up under the title (clipped to what is left)
+    const W = this.size[0]
+    const H = this.ck > 0 ? this.openSize()[1] : this.size[1]
     ctx.save()
+    if (this.ck > 0) {
+      ctx.beginPath()
+      ctx.rect(-4, 0, W + 8, this.size[1])
+      ctx.clip()
+    }
     const label = env.t(this.lane === 'global' ? 'canvas.laneGlobal' : 'canvas.laneUnknown')
     ctx.font = `11px ${FONT}`
     const lw = ctx.measureText(label).width + 12
@@ -78,13 +136,16 @@ export class LaneNode extends LGraphNode {
     ctx.textAlign = 'right'
     ctx.fillStyle = this.firedNow ? env.pal.ok : env.pal.sub
     ctx.fillText(`×${this.count}`, W - 8, H / 2 + 0.5)
+    ctx.restore()
     if (this.firedNow) {
+      // its ring, round what is left of it while it folds
+      ctx.save()
       ctx.strokeStyle = env.pal.ok
       ctx.lineWidth = 2
       const th = LiteGraph.NODE_TITLE_HEIGHT
-      rr(ctx, -1, -th - 1, W + 2, H + th + 2, 9)
+      rr(ctx, -1, -th - 1, W + 2, this.size[1] + th + 2, 9)
       ctx.stroke()
+      ctx.restore()
     }
-    ctx.restore()
   }
 }

@@ -294,3 +294,48 @@ describe('level 1: a collapsed state', () => {
     expect(nodeRect(list)[3]).toBe(TH())
   })
 })
+
+describe('level 1: a collapsed any-time event', () => {
+  const TH = () => LiteGraph.NODE_TITLE_HEIGHT
+  /** the toy with a second any-time event */
+  const two = () => {
+    const d = doc()
+    d.scenario.global_events.push({ ...structuredClone(d.scenario.global_events[0]), id: 'dismiss' })
+    return d
+  }
+  it('is its title only, a pill, and the event under it in its group moves up', () => {
+    const g = build(two(), {}, prefs)
+    const lanes = lanesOf(g)
+    expect(lanes.length).toBeGreaterThan(1)
+    const [a, b] = lanes
+    const y0 = b.pos[1]
+    const h0 = a.size[1]
+    const open = [...a.size]
+    a.ck = 1
+    a.folded = true
+    a.applyFold()
+    relayout(g)
+    expect(a.flags.collapsed).toBe(true)
+    expect(nodeRect(a)[3]).toBe(TH())
+    expect(a.size[0]).toBe(Math.min(open[0], a.pillW()))
+    expect(b.pos[1]).toBeCloseTo(y0 - h0, 5)
+    // a collapsed node does not resize
+    expect(a.findResizeDirection(a.pos[0] + a.size[0] - 1, a.pos[1] - 1)).toBeUndefined()
+    // and opens back to its size
+    a.ck = 0
+    a.folded = false
+    a.applyFold()
+    relayout(g)
+    expect([...a.size]).toEqual(open)
+    expect(b.pos[1]).toBeCloseTo(y0, 5)
+  })
+  it('is built collapsed when the author left it so, and its dot is at the left of its title', () => {
+    const first = lanesOf(build(two(), {}, prefs))[0]
+    const g = build(two(), {}, { positions: {}, fold: (k) => (k === `c:${nodeKey(first)}` ? true : null) })
+    const a = lanesOf(g)[0]
+    expect(a.folded).toBe(true)
+    expect(nodeRect(a)[3]).toBe(TH())
+    expect(a.dotHit(a.pos[0] + 15, a.pos[1] - TH() / 2)).toBe(true)
+    expect(a.dotHit(a.pos[0] + 60, a.pos[1] - TH() / 2)).toBe(false)
+  })
+})
