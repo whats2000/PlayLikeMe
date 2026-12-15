@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bezierAt, type Bezier } from './level1'
-import { arrowAt, trimBezier } from './wireEnds'
+import { arrowAt, polyArrow, trimBezier } from './wireEnds'
 
 const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
@@ -35,5 +35,23 @@ describe('wire ends', () => {
     expect(near(T[3], bezierAt(B, 0.8))).toBeLessThan(1e-9)
     expect(near(bezierAt(T, 0.5), bezierAt(B, 0.45))).toBeLessThan(1e-9)
     expect(trimBezier(B, 0, 1)).toEqual(B)
+  })
+})
+
+describe('arrowheads on right-angle wires', () => {
+  it('points along the last run and the wire stops at the head base', () => {
+    const r = polyArrow([[0, 0], [50, 0], [50, 40], [100, 40]])
+    expect(r.head.tip).toEqual([97, 40])
+    expect(r.head.base).toEqual([88, 40])
+    expect(r.head.dir).toEqual([1, 0])
+    expect(r.pts).toEqual([[0, 0], [50, 0], [50, 40], [88, 40]])
+  })
+
+  it('a last run shorter than the head keeps its corner and the head stays level', () => {
+    const r = polyArrow([[0, 0], [10, 0], [10, 30], [90, 30], [90, 60], [100, 60]])
+    expect(r.head.dir).toEqual([1, 0])
+    expect(r.head.tip).toEqual([97, 60])
+    expect(r.pts.at(-1)).toEqual([90, 60])
+    expect(r.pts).toHaveLength(5)
   })
 })

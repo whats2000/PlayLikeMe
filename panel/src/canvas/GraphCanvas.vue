@@ -26,7 +26,7 @@ import { env, imageCache, readPalette } from './env'
 import { autoFold, createGroupFold, FOLD_MS, foldPhase } from './groupFold'
 import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
-import { arrowAt, trimBezier, type ArrowHead } from './wireEnds'
+import { arrowAt, polyArrow, trimBezier, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
@@ -1169,7 +1169,7 @@ function drawFocus(ctx: CanvasRenderingContext2D): void {
 
 /** the dot in the middle of a level-2 wire (graph units) */
 const WIRE_DOT_R = 4.5
-/** level 2: its wires (under the nodes, graph space), at right angles (L2.wireRoute) */
+/** level 2: its wires (under the nodes, graph space), at right angles (L2.wireRoute), with a head at the end the flow runs to */
 function drawLinks2(ctx: CanvasRenderingContext2D): void {
   if (!g2) return
   const P = env.pal
@@ -1184,9 +1184,12 @@ function drawLinks2(ctx: CanvasRenderingContext2D): void {
     ctx.lineWidth = lit ? 2.6 : 1.6
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
+    // the head shows which way the flow runs; the wire stops at its base
+    const w = polyArrow(r.pts)
     ctx.beginPath()
-    r.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+    w.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
     ctx.stroke()
+    arrowHead(ctx, w.head)
     // the dot at the middle of the crossing (the demo's link centre)
     ctx.beginPath()
     ctx.arc(r.mid[0], r.mid[1], WIRE_DOT_R, 0, Math.PI * 2)
