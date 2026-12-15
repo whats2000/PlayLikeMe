@@ -329,3 +329,74 @@ test('a version note cut short shows its whole text on hover and on keyboard foc
     await expect(page.locator('[role="tooltip"]')).toContainText(ONE)
   })
 })
+
+// ---- the approved design's version list and review bar (written with the parity work; see the
+// report: not run in that task)
+
+test('a stale draft says so and asks before it goes live; Cancel keeps everything as it was', async ({ page }) => {
+  const live = await liveNow(page)
+  const before = await yaml(page)
+  try {
+    await open(page)
+    // draft 2 goes live: draft 1 is now made from an older version than live
+    await chip(page).click()
+    await draftRow(page, TWO).locator('[data-a="go-live"]').click()
+    await expect.poll(() => stateOf(page, 2), { timeout: 20_000 }).not.toBe('pending')
+    if (!(await page.locator('.vp').isVisible())) await chip(page).click()
+    const one = draftRow(page, ONE)
+    await expect(one.locator('.vp-stale')).toBeVisible()
+    await one.locator('[data-a="go-live"]').click()
+    const ask = page.locator('[role="alertdialog"]')
+    await expect(ask).toBeVisible()
+    await expect(ask.locator('[data-c="no"]')).toBeFocused()
+    await ask.locator('[data-c="no"]').click()
+    await expect(ask).toBeHidden()
+    await expect(one.locator('[data-a="go-live"]')).toBeFocused()
+    expect(await stateOf(page, 1)).toBe('pending')
+    // the review bar flags it too, and asks from there the same way
+    await one.locator('[data-a="review"]').click()
+    await expect(page.locator('.rvb-stale')).toBeVisible()
+    await page.locator('.rvb [data-a="go-live"]').click()
+    await expect(page.locator('[role="alertdialog"]')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[role="alertdialog"]')).toBeHidden()
+    await expect(bar(page)).toBeVisible()
+  } finally {
+    await putBack(page, live, before)
+    if ((await stateOf(page, 2)) !== 'pending') await page.request.post(`${API}/drafts/2/restore`, { ...auth(), data: {} })
+  }
+})
+
+test('an unverified draft offers 驗證; pressing it shows it at work, then the check', async ({ page }) => {
+  // the first read of draft 1's changes comes back as never verified
+  let first = true
+  await page.route(`**/api/scenarios/${SCN}/drafts/1/changes*`, async (route) => {
+    const res = await route.fetch()
+    const j = await res.json()
+    if (first) j.verify = null
+    first = false
+    await route.fulfill({ response: res, json: j })
+  })
+  await open(page)
+  await chip(page).click()
+  const one = draftRow(page, ONE)
+  const verify = one.locator('[data-a="verify"]')
+  await expect(verify).toBeVisible()
+  await verify.click()
+  await expect(one.locator('[data-a="verifying"]')).toBeVisible()
+  await expect(one.locator('[data-a="verifying"]')).toBeHidden({ timeout: 30_000 })
+  await expect(verify).toHaveCount(0)
+})
+
+test('a reload brings the review back where it was', async ({ page }) => {
+  await open(page)
+  await startReview(page, ONE)
+  await page.keyboard.press('F7')
+  await expect(pos(page)).toHaveText('1/1')
+  await page.reload()
+  await expect(page.locator('.work.ready')).toBeVisible()
+  await expect(bar(page)).toBeVisible()
+  await expect(pos(page)).toHaveText('1/1')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.rvb-w.on')).toHaveCount(0)
+})
