@@ -184,22 +184,35 @@ describe('AgentComposer', () => {
     expect(useSelection().items).toHaveLength(1)
   })
 
-  it('Tab cycles × → text → 預覽 → 標記 → send', async () => {
+  // (the Tab loop itself needs a real Tab: e2e/agent.spec.ts 'Tab goes round the composer')
+  it('Tab stays in the box by PrimeVue\'s FocusTrap: its two hidden ends round one stable child, so a part that comes (the peek card) never pulls the focus off the page', async () => {
     const { agent } = await make()
     agent.text = 'x'
     await openIt()
-    const order: string[] = []
-    const name = (el: Element | null) => (el?.hasAttribute('data-field') ? 'text' : (el?.getAttribute('data-a') ?? '?'))
-    for (let i = 0; i < 6; i++) {
-      order.push(name(document.activeElement))
-      key(document.activeElement!, 'Tab')
-      await nextTick()
-    }
-    expect(order).toEqual(['text', 'preview', 'mark', 'send', 'close', 'text'])
-    // now on 預覽: Shift+Tab goes back up, through the text to ×
-    key(document.activeElement!, 'Tab', { shiftKey: true })
-    key(document.activeElement!, 'Tab', { shiftKey: true })
-    expect(name(document.activeElement)).toBe('close')
+    const b = box()!
+    const kids = [...b.children]
+    expect(b.hasAttribute('data-pd-focustrap')).toBe(true)
+    expect(kids).toHaveLength(3)
+    expect(kids[0].getAttribute('data-pc-section')).toBe('firstfocusableelement')
+    expect(kids[2].getAttribute('data-pc-section')).toBe('lastfocusableelement')
+    expect(kids[1].classList.contains('ag-in')).toBe(true)
+    // the composer's own Tab handler is gone: a Tab is the browser's
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    ta().dispatchEvent(tab)
+    expect(tab.defaultPrevented).toBe(false)
+    // the focus on the page; a mark's card appears in the box: the focus stays on the page
+    const out = document.createElement('button')
+    document.body.append(out)
+    out.focus()
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    out.focus()
+    const chip = box()!.querySelector<HTMLElement>('.ag-chip')!
+    chip.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('.ag-card')).not.toBeNull()
+    expect(document.activeElement).toBe(out)
+    out.remove()
   })
 
   it('預覽 shows the exact text the agent will receive, numbers kept whole', async () => {

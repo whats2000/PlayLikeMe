@@ -176,3 +176,40 @@ test('Debug with agent from an incident: sent with the incident, and 復原 leav
   await expect.poll(async () => (await mine(page, words))[0]?.state).toBe('withdrawn')
   expect(await notes()).not.toContain(words)
 })
+
+test('Tab goes round the composer (PrimeVue FocusTrap): × → text → 預覽 → 標記 → send → ×, Shift+Tab back; with 預覽 open its pictures are in the round', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  await page.keyboard.type('x')
+  const name = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null
+      if (!a) return '?'
+      if (a.hasAttribute('data-field')) return 'text'
+      if (a.closest('.pv-imgs')) return 'picture'
+      return a.getAttribute('data-a') ?? a.className
+    })
+  const order: string[] = []
+  for (let i = 0; i < 6; i++) {
+    order.push(await name())
+    await page.keyboard.press('Tab')
+  }
+  expect(order).toEqual(['text', 'preview', 'mark', 'send', 'close', 'text'])
+  // on 預覽 now: back up through the text to ×, and from × round to send
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Shift+Tab')
+  expect(await name()).toBe('close')
+  await page.keyboard.press('Shift+Tab')
+  expect(await name()).toBe('send')
+  // 預覽 open: from the text the next stops are its pictures, then 預覽
+  await box(page).locator('[data-a="preview"]').click()
+  await expect(box(page).locator('.pv-imgs .pv-wait')).toHaveCount(0, { timeout: 20_000 })
+  await box(page).locator('[data-field]').focus()
+  await page.keyboard.press('Tab')
+  expect(await name()).toBe('picture')
+  // the focus never leaves the box
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => !!document.activeElement?.closest('.ag'))).toBe(true)
+  }
+})

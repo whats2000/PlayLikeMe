@@ -9,6 +9,7 @@
 // × → text → 預覽 → 標記 → 交給 agent, round again. A badge's (or a chip's) goTo opens it beside its
 // mark, the caret at the end of that mark's line - unless the author placed it.
 import Button from 'primevue/button'
+import FocusTrap from 'primevue/focustrap'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useDraggable, useEventListener, useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -284,7 +285,7 @@ function refit(): void {
 const parts = shallowRef<HTMLElement[]>([])
 useResizeObserver(parts, () => refit())
 function watchParts(): void {
-  const b = box.value
+  const b = inner.value
   const f = fieldEl()
   parts.value = b ? ([...b.children, ...(f ? [f] : [])] as HTMLElement[]).filter((el) => el !== pvPart.value) : []
 }
@@ -707,8 +708,12 @@ watch(
   },
 )
 
-const focusables = () =>
-  [...(box.value?.querySelectorAll<HTMLElement>('button:not(:disabled), [data-field]') ?? [])].filter((x) => x.tabIndex >= 0 || x.isContentEditable)
+/** Tab and Shift+Tab stay inside the box (PrimeVue's FocusTrap: its two hidden ends send the focus
+ * round), through every control in it - the field, the buttons, 預覽's pictures */
+const vFocustrap = FocusTrap
+/** the box's one child: the trap watches its own children, and a part coming or going (the card, a
+ * judgement) must never pull the focus into the box from the page */
+const inner = ref<HTMLElement | null>(null)
 
 function onKey(e: KeyboardEvent): void {
   const mod = e.ctrlKey || e.metaKey
@@ -724,13 +729,6 @@ function onKey(e: KeyboardEvent): void {
     e.preventDefault()
     e.stopPropagation()
     void agent.send()
-  } else if (e.key === 'Tab') {
-    const f = focusables()
-    if (!f.length) return
-    const i = f.indexOf(document.activeElement as HTMLElement)
-    e.preventDefault()
-    const next = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : i < 0 || i === f.length - 1 ? 0 : i + 1
-    f[next].focus({ preventScroll: true })
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
     // typing moves the caret, never the step
     e.stopPropagation()
@@ -797,6 +795,7 @@ function dropJudgement(seq: number): void {
       <div
         v-if="shown"
         ref="box"
+        v-focustrap
         class="ag"
         :class="{ ghost: marks.drawing, moving, placed: !!userAt }"
         role="dialog"
@@ -804,6 +803,7 @@ function dropJudgement(seq: number): void {
         :style="pos"
         @keydown="onKey"
       >
+        <div ref="inner" class="ag-in">
         <div ref="head" class="ag-h" @dblclick="headDouble">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
           <span v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
@@ -911,6 +911,7 @@ function dropJudgement(seq: number): void {
               <span>{{ agent.sending ? t('ag.sending') : t('ag.send') }}</span>
             </Button>
           </span>
+        </div>
         </div>
       </div>
     </Transition>
@@ -1094,6 +1095,10 @@ function dropJudgement(seq: number): void {
   width: 16px;
   height: 16px;
   stroke-width: 1.5;
+}
+/* the box's one child (the focus trap's ends go round it): laid out as if it were not there */
+.ag-in {
+  display: contents;
 }
 /* a mark whose thing is gone: the picture kept when it was marked, and that it is gone */
 .ag-lost {
