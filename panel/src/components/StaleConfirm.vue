@@ -7,6 +7,7 @@
 // closes it (a scroll or resize under it, a click outside) also answers no.
 import Button from 'primevue/button'
 import ConfirmPopup from 'primevue/confirmpopup'
+import OverlayEventBus from 'primevue/overlayeventbus'
 import { useConfirm } from 'primevue/useconfirm'
 import { computed, onBeforeUnmount, watch, type VNode } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -62,6 +63,13 @@ function gone(): void {
 function opened(v: VNode): void {
   (v.el as HTMLElement | null)?.querySelector<HTMLElement>('[data-c="no"]')?.focus({ preventScroll: true })
 }
+/** A click on 取消 or 上線 is the list's own: told so before the popup closes, as its own clicks are
+ * (once it has closed it no longer knows its 上線, and the list would take the click for one
+ * outside it and close) */
+function press(e: MouseEvent, answer: () => void): void {
+  OverlayEventBus.emit('overlay-click', { originalEvent: e, target: props.anchor() })
+  answer()
+}
 function onKey(e: KeyboardEvent, reject: () => void): void {
   if (e.key !== 'Escape') return
   // answered here: neither the popup's own Esc (which closes without an answer) nor the panel's
@@ -95,8 +103,8 @@ onBeforeUnmount(() => {
           <span>{{ message.message }}</span>
         </div>
         <div class="vsc-a">
-          <Button class="vsc-no" variant="outlined" severity="secondary" size="small" data-c="no" autofocus @click="rejectCallback">{{ t('ver.cancel') }}</Button>
-          <Button class="vsc-yes" size="small" data-c="yes" @click="acceptCallback">
+          <Button class="vsc-no" variant="outlined" severity="secondary" size="small" data-c="no" autofocus @click="press($event, rejectCallback)">{{ t('ver.cancel') }}</Button>
+          <Button class="vsc-yes" size="small" data-c="yes" @click="press($event, acceptCallback)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
             <span>{{ t('ver.staleGo') }}</span>
           </Button>

@@ -275,6 +275,28 @@ describe('the version chip', () => {
     expect(w.findAll('.vp-ver .vp-vn').map((x) => x.text())).toContain('· imported from file')
   })
 
+  it('取消 in the stale question keeps the versions list open, its go-live with the keyboard', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => ({ ...changes(n, null), stale: n === 3, base_version: 1, changes: [{ scope: 'node' }] as DraftChanges['changes'] }))
+    const { w } = await make(VersionChip, true)
+    await w.find('[data-version-chip]').trigger('click')
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 50))
+    const live = document.querySelector<HTMLElement>('.vp-draft [data-a="go-live"]')!
+    live.click()
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 50))
+    const no = document.querySelector<HTMLElement>('.p-confirmpopup.vsc-pop [data-c="no"]')!
+    expect(no).not.toBeNull()
+    no.click()
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(w.find('[data-version-chip]').attributes('aria-expanded')).toBe('true')
+    expect(document.querySelector('.vp')).not.toBeNull()
+    expect(document.activeElement).toBe(live)
+    vi.unstubAllGlobals()
+  })
+
   it('opening the agent composer closes the versions list, and the list closes the composer', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
     const { w } = await make(VersionChip, true)
