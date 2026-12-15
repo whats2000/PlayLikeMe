@@ -258,6 +258,11 @@ let refitTimer: ReturnType<typeof setTimeout> | undefined
 /** a resize's refit is waiting for the size to settle (the view is about to move) */
 let refitDue = false
 let lastLeft: number | null = null
+/** until then a resize is the inspector opening, closing or changing edge: the content stays where
+ * it is on screen and the view is not fitted again (the demo's hold, 700 ms past the motion) */
+let holdUntil = 0
+/** the window's size at the last resize: a window resize is never held */
+let lastWin = { w: 0, h: 0 }
 const itemRect = (x: LGraphNode | FoldGroup): readonly number[] =>
   x instanceof FoldGroup ? [x.pos[0], x.pos[1], x.size[0], x.size[1]] : L1.nodeRect(x)
 /** `.`: just the selection when there is one, else everything */
@@ -2416,6 +2421,9 @@ function resize(): void {
   }
   const resized = size.w !== w || size.h !== h
   const fitted = fittedNow()
+  const win = { w: window.innerWidth, h: window.innerHeight }
+  const held = performance.now() < holdUntil && win.w === lastWin.w && win.h === lastWin.h
+  lastWin = win
   size = { w, h }
   // level 1 takes the picture height and the group places the canvas' size asks for (the demo's)
   if (g && resized && w >= 60 && h >= 60 && !busy && !sliding && L1.adapt(g, w, h) && !atL2()) L1.routeLinks(g)
@@ -2425,7 +2433,7 @@ function resize(): void {
   if (!shown && g && w >= 60 && h >= 60) {
     fitAll(false)
     shown = true
-  } else if (shown && resized && fitted && !busy) {
+  } else if (shown && resized && fitted && !busy && !held) {
     clearTimeout(refitTimer)
     const f = lastFit
     refitDue = true
@@ -2439,7 +2447,7 @@ function resize(): void {
         tweenTo(to)
       } else fitAll(true)
     }, 260)
-  } else if (shown && lastLeft !== null && Math.abs(r.left - lastLeft) >= 1 && !fitted && !tween) {
+  } else if (shown && lastLeft !== null && Math.abs(r.left - lastLeft) >= 1 && (!fitted || held) && !tween) {
     const v = getView()
     setView({ s: v.s, tx: v.tx - (r.left - lastLeft), ty: v.ty })
   }
@@ -2669,6 +2677,8 @@ function focusView(it: LGraphNode | FoldGroup | readonly number[]): View {
 watch(
   () => [layout.inspectorOpen, layout.dock] as const,
   ([open]) => {
+    // opening, closing or docking it moves the view by 0 px: no refit (the demo's)
+    holdUntil = performance.now() + viewMs() + 700
     if (!open) return
     setTimeout(() => {
       if (!layout.inspectorOpen || busy || !lgc) return
