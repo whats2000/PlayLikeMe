@@ -313,6 +313,20 @@ describe('InspectorBody, as the approved design says it', () => {
     expect(w.find('.note').text()).toBe(i18n.global.t('insp.noRun'))
   })
 
+  it('a scenario that cannot load leaves the inspector empty (the canvas says why); while loading it says so', async () => {
+    const { w, run, ins } = await make(0)
+    run.doc = null
+    await flushPromises()
+    expect(ins.head.title).toBe('Loading')
+    expect(ins.head.icon).toBe('alert')
+    run.error = 'no such scenario'
+    await flushPromises()
+    expect(ins.head.title).toBe('')
+    expect(ins.head.icon).toBeUndefined()
+    expect(w.find('.note').exists()).toBe(false)
+    expect(w.find('.fv').exists()).toBe(false)
+  })
+
   it('the values read every step, selected as a group, list the Frame and each reader; a row selects it', async () => {
     const d = doc()
     d.scenario.states.find((x) => x.id === 'list')!.perceive = [{ node: 'core.read_glyphs', params: { glyphs: 'digits' }, template: null, as: 'hp', irreversible: false }]

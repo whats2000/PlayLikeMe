@@ -63,9 +63,15 @@ const incidents = computed(() => run.doc?.run?.incidents ?? [])
 const expectOf = computed(() => (run.doc ? expectsIn(run.doc) : () => null))
 watchEffect(() => {
   const x = s.value
-  if (!run.doc?.run || !x) {
+  if (!run.doc) {
+    // no scenario: loading says so; one that cannot load leaves the inspector empty (the canvas
+    // and the title say why, once)
+    ins.head = run.error ? { title: '' } : { icon: 'alert', title: t('status.loading') }
+    return
+  }
+  if (!run.doc.run || !x) {
     // nothing run yet: the run, its scenario beside it (the step's icon, as in the demo)
-    ins.head = { icon: 'step', title: run.doc ? t('insp.run') : undefined, sub: run.doc?.scenario.id }
+    ins.head = { icon: 'step', title: t('insp.run'), sub: run.doc.scenario.id }
     return
   }
   const at = formatDuration(x.t_ms - (steps.value[0]?.t_ms ?? 0))
@@ -94,7 +100,8 @@ function openIncident(id: string, seq: number): void {
 
 <template>
   <div class="iv">
-    <template v-if="!run.doc?.run">
+    <template v-if="!run.doc" />
+    <template v-else-if="!run.doc.run">
       <p class="note">{{ t('insp.noRun') }}</p>
       <FrameViewer :frame-ref="null" frame-state="kept" :viewport="run.doc?.scenario.viewport" />
     </template>
