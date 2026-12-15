@@ -28,6 +28,7 @@ import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
 import { arrowAt, startAt, wireBody, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
+import { markItemAt, markLabel } from './markHit'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
@@ -2727,7 +2728,7 @@ watch(
 
 /** a thing's name as a mark shows it */
 function markName(r: SelRef): string {
-  return r.kind === 'node' ? `${r.event} · ${r.list} ${r.index + 1}` : r.kind === 'change' ? String(r.n) : r.id
+  return markLabel(r, t)
 }
 /** the canvas answers marks for its nodes and groups (litegraph's own hit tests), and says where a
  * marked one is on screen; a thing on another level, or out of view, is not on screen */
@@ -2758,11 +2759,14 @@ const offMark = addSurface('canvas', {
     if (!c || !lgc || document.elementFromPoint?.(x, y) !== c) return null
     const [gx, gy] = graphPoint({ clientX: x, clientY: y })
     const gr = atL2() ? g2 : g
-    const it = itemAt(gx, gy) ?? (gr?.getGroupOnPos(gx, gy) as FoldGroup | undefined) ?? null
-    if (!it || (it instanceof LGraphNode && isHidden(it))) return null
-    const r = refOf(it)
-    // (a group that is no event is not marked as one: as before it had a ref)
-    return r && r.kind !== 'group' ? { kind: 'node', ref: r, name: markName(r) } : null
+    if (!gr) return null
+    // the node there, else the innermost group the level shows whose body holds the point (a
+    // group is marked anywhere in it, as the demo does; the section and the values read every
+    // step too)
+    const n = gr.getNodeOnPos(gx, gy)
+    const it = markItemAt(n && !isHidden(n) ? n : null, curGroups().filter(groupShown), gx, gy)
+    const r = it ? refOf(it) : null
+    return r ? { kind: 'node', ref: r, name: markName(r) } : null
   },
   rect: (tg: MarkTarget): ClientRect | null => {
     const f = markSeen(tg)
