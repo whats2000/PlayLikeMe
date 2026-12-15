@@ -121,7 +121,18 @@ function paintBand(ctx: CanvasRenderingContext2D, b: Band): void {
   if (hw < room) {
     ctx.font = `${b.tone === 'fired' ? 600 : 400} ${fs}px ${FONT}`
     ctx.fillStyle = toneColor(b.tone)
-    ctx.fillText(fitText(ctx, b.status, room - hw), x0 + hw, ty)
+    const status = fitText(ctx, b.status, room - hw)
+    ctx.fillText(status, x0 + hw, ty)
+    // a disabled event's verdict is struck through, as the board writes it
+    if (b.tone === 'disabled') {
+      const sy = ty - fs * 0.08
+      ctx.strokeStyle = ctx.fillStyle
+      ctx.lineWidth = Math.max(1, fs / 13)
+      ctx.beginPath()
+      ctx.moveTo(x0 + hw, sy)
+      ctx.lineTo(x0 + hw + ctx.measureText(status).width, sy)
+      ctx.stroke()
+    }
   }
   ctx.restore()
 }
