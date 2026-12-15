@@ -188,7 +188,7 @@ def images(h) -> dict[str, tuple[str, tuple]]:
         elif h.shot and _is_box(screen):
             # A mark on a panel element: the element as the author saw it.
             out[f"mark {n}"] = (f"crop of the screenshot at mark {_n(n)} (+{CROP_PAD} px)",
-                                ("shotcrop", list(screen)))
+                                ("shotcrop", list(screen), _shot_scale(ctx)))
     return out
 
 
@@ -297,11 +297,23 @@ def _is_box(box) -> bool:
             and all(isinstance(v, int) and not isinstance(v, bool) for v in box) and box[2] > 0 and box[3] > 0)
 
 
+def _shot_scale(ctx: dict) -> float:
+    """Screenshot px per css px: the panel draws it at its display's pixel ratio and says so as
+    shot_scale; an older handoff, or a value that is no plausible ratio, is 1."""
+    k = ctx.get("shot_scale")
+    if isinstance(k, (int, float)) and not isinstance(k, bool) and 1 <= k <= 4:
+        return float(k)
+    return 1.0
+
+
 def image_bytes(h, spec, frame_of, encode, shot_of) -> bytes:
     if spec[0] == "shot":
         return shot_of(h.id)
     if spec[0] == "shotcrop":
+        # screen_box and the room around it are css px; the screenshot is `k` px per css px
         img = cv2.imdecode(np.frombuffer(shot_of(h.id), np.uint8), cv2.IMREAD_COLOR)
-        return encode(img, tuple(spec[1]), CROP_SIDE, CROP_PAD)
+        k = spec[2] if len(spec) > 2 else 1.0
+        box = tuple(round(v * k) for v in spec[1])
+        return encode(img, box, CROP_SIDE, round(CROP_PAD * k))
     _, ref, box = spec
     return encode(frame_of(ref), tuple(box), CROP_SIDE, CROP_PAD)

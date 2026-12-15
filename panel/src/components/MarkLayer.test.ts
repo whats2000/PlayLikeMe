@@ -19,6 +19,7 @@ vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => null),
   panelShot: vi.fn(async () => null),
   SHOT_MAX: 8 * 1024 * 1024,
+  shotScale: vi.fn(() => 1),
 }))
 
 const menu: MarkTarget = { kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' }

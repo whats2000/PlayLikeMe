@@ -945,7 +945,8 @@ test('預覽 opens at once with the text and spinners, the composer never leaves
   await fig.click()
   const z = page.locator('.pv-zoom img')
   await expect(z).toBeVisible()
-  const nat = await z.evaluate((el: HTMLImageElement) => [el.naturalWidth, Math.round(el.getBoundingClientRect().width)])
+  // stored at device px (the pixel ratio, at most 2), shown at its own css size
+  const nat = await z.evaluate((el: HTMLImageElement) => [el.naturalWidth / Math.min(2, Math.max(1, devicePixelRatio)), el.getBoundingClientRect().width])
   expect(Math.abs(nat[0] - nat[1])).toBeLessThanOrEqual(1)
   await page.keyboard.press('Escape')
   await expect(page.locator('.pv-zoom')).toHaveCount(0)
@@ -966,4 +967,34 @@ test('預覽 opens at once with the text and spinners, the composer never leaves
   await page.keyboard.press('Backspace')
   await page.keyboard.press('Backspace')
   await expect(ag.locator('.pv-imgs figcaption')).toHaveText(['整頁', '@圖片1'])
+})
+
+test.describe('on a 200% display', () => {
+  test.use({ deviceScaleFactor: 2 })
+  test('a mark\'s peek, its 預覽 picture and the zoom are stored at device px: never scaled up by the browser', async ({ page }) => {
+    await open(page)
+    await icon(page).click()
+    const at = await title(page, 's:menu')
+    await altPress(page, at.x, at.y)
+    const ag = box(page)
+    // the peek: at least as many px as it is shown in, times 2
+    await ag.locator('.ag-chip[data-n="1"]').hover()
+    const peek = page.locator('.ag-card img')
+    await expect.poll(() => peek.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(0)
+    const [pn, pw, ph, pnh] = await peek.evaluate((e: HTMLImageElement) => {
+      const r = e.getBoundingClientRect()
+      return [e.naturalWidth, r.width, r.height, e.naturalHeight]
+    })
+    // object-fit: contain - the picture fills one side of the box
+    expect(pn >= pw * 2 - 1 || pnh >= ph * 2 - 1).toBe(true)
+    // 預覽: the mark's crop is at least twice the node's css width
+    const nr = (await cv(page).nodeRect('s:menu'))!
+    await ag.locator('[data-a="preview"]').click()
+    await expect(ag.locator('.pv-imgs .pv-wait')).toHaveCount(0, { timeout: 20_000 })
+    const crop = ag.locator('.pv-imgs figure').nth(1).locator('img')
+    expect(await crop.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThanOrEqual(Math.floor(nr.width * 2))
+    // the whole page is drawn at 2 px per css px
+    const whole = ag.locator('.pv-imgs figure').first().locator('img')
+    expect(await whole.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(page.viewportSize()!.width * 2)
+  })
 })

@@ -26,6 +26,8 @@ vi.mock('../composables/markShot', () => ({
   panelShot: vi.fn(async () => null),
   cropOf: vi.fn(async (_shot: string, r: { x: number }) => `data:image/png;base64,CROP${r.x}`),
   SHOT_MAX: 8 * 1024 * 1024,
+  shotScale: vi.fn(() => 1),
+  SHOWN: { peek: { w: 166, h: 110 }, pv: { w: 120, h: 64 }, lost: { w: 96, h: 64 } },
 }))
 
 const mounted: { unmount(): void }[] = []
@@ -913,6 +915,42 @@ describe('AgentComposer, marking v2', () => {
     key(fig, ' ')
     await nextTick()
     expect(document.querySelector('.pv-zoom')).not.toBeNull()
+  })
+
+  it('a picture is stored at device px: the zoom shows it at its own css size (natural / scale), and each small box shows it with contain at the size its picture was made for', async () => {
+    const { agent } = await make()
+    void agent
+    const shot = await import('../composables/markShot')
+    vi.mocked(shot.panelShot).mockResolvedValue('PAGE')
+    vi.mocked(shot.shotScale).mockReturnValue(2)
+    onTestFinished(() => {
+      vi.mocked(shot.panelShot).mockImplementation(async () => null)
+      vi.mocked(shot.shotScale).mockReturnValue(1)
+    })
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await shotsIn()
+    box()!.querySelector<HTMLElement>('.pv-imgs figure')!.click()
+    await nextTick()
+    const img = document.querySelector<HTMLImageElement>('.pv-zoom img')!
+    Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 2400 })
+    img.dispatchEvent(new Event('load'))
+    expect(img.style.width).toBe('1200px')
+    // (jsdom applies no stylesheet: the rules are read as written)
+    const css = (await import('./AgentComposer.vue?raw')).default as string
+    const rule = (sel: string) => new RegExp(`(^|\\n)${sel.replace(/[.[\]]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? ''
+    // the peek fills its card's width (180 - 2 x 6 padding - 2 x 1 border = SHOWN.peek.w) up to 110 high
+    expect(rule('.ag-card img')).toMatch(/width:\s*100%/)
+    expect(rule('.ag-card img')).toMatch(new RegExp(`max-height:\\s*${shot.SHOWN.peek.h}px`))
+    expect(rule('.ag-card img')).toMatch(/object-fit:\s*contain/)
+    expect(rule('.pv-th img')).toMatch(new RegExp(`height:\\s*${shot.SHOWN.pv.h}px`))
+    expect(rule('.pv-th img')).toMatch(new RegExp(`max-width:\\s*${shot.SHOWN.pv.w}px`))
+    expect(rule('.pv-th img')).toMatch(/object-fit:\s*contain/)
+    expect(rule('.ag-lost img')).toMatch(new RegExp(`height:\\s*${shot.SHOWN.lost.h}px`))
+    expect(rule('.ag-lost img')).toMatch(new RegExp(`max-width:\\s*${shot.SHOWN.lost.w}px`))
+    expect(rule('.ag-lost img')).toMatch(/object-fit:\s*contain/)
   })
 
   it('a spinner placeholder in 預覽 is not a button', async () => {

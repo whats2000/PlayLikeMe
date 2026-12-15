@@ -271,4 +271,38 @@ def test_an_area_on_the_canvas_reads_as_its_level_and_graph_box():
     m = {"n": 2, "screen_box": [40, 30, 100, 50], "target": {"kind": "area", "level": "state:list", "box": [10, 20, 300, 100]}}
     assert _pin_line(m)[0].endswith("area on the canvas (state:list), graph [10, 20, 300, 100]")
     h = SimpleNamespace(shot=b"x", context={"marks": [m]})
-    assert images(h)["mark 2"][1] == ("shotcrop", [40, 30, 100, 50])
+    assert images(h)["mark 2"][1] == ("shotcrop", [40, 30, 100, 50], 1.0)
+
+
+def test_a_screenshot_at_device_px_is_cut_where_the_mark_was():
+    """The panel draws its screenshot at its display's pixel ratio (up to 2) and says so as
+    context.shot_scale; a mark's screen_box stays in css px, so its crop (and its +16 px of room)
+    is scaled into the screenshot's px. An older handoff without a scale is one px per css px."""
+    from types import SimpleNamespace
+    import cv2
+    import numpy as np
+    from playlikeme.mcp.handoff_text import CROP_PAD, CROP_SIDE, image_bytes, images
+    m = {"n": 1, "screen_box": [40, 30, 100, 50], "target": {"kind": "area", "level": "state:list", "box": [1, 2, 3, 4]}}
+    shot = np.zeros((600, 1000, 3), np.uint8)
+    ok, png = cv2.imencode(".png", shot)
+    assert ok
+    calls = []
+
+    def encode(img, box, side, pad):
+        calls.append((img.shape[:2], box, side, pad))
+        return b"png"
+
+    for scale, box, pad in ((2, (80, 60, 200, 100), 2 * CROP_PAD), (None, (40, 30, 100, 50), CROP_PAD)):
+        ctx = {"marks": [m]} | ({"shot_scale": scale} if scale else {})
+        h = SimpleNamespace(id=7, shot=True, context=ctx)
+        spec = images(h)["mark 1"][1]
+        calls.clear()
+        assert image_bytes(h, spec, None, encode, lambda _id: png.tobytes()) == b"png"
+        assert calls == [((600, 1000), box, CROP_SIDE, pad)]
+    # a scale that is no number, or out of range, is ignored
+    for bad in ("2", True, 0, -1, 9):
+        h = SimpleNamespace(id=7, shot=True, context={"marks": [m], "shot_scale": bad})
+        calls.clear()
+        image_bytes(h, images(h)["mark 1"][1], None, encode, lambda _id: png.tobytes())
+        assert calls[0][1] == (40, 30, 100, 50)
+

@@ -6,7 +6,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
-import { panelShot, SHOT_MAX } from '../composables/markShot'
+import { panelShot, SHOT_MAX, shotScale } from '../composables/markShot'
 import type { DraftChange, UiRule } from '../api/contract'
 import { frameRefFor, frameStateAt } from '../domain/frameRanges'
 import { buildHandoff, type Decision, type HandoffContext, type Judgement, type MarkItem } from '../domain/handoff'
@@ -316,7 +316,8 @@ export const useAgent = defineStore('agent', () => {
         await api.handoff({
           note: h.note,
           prompt: h.prompt,
-          context: h.context,
+          // the screenshot is drawn at device px: the daemon scales each screen_box (css px) by this
+          context: shot ? { ...h.context, shot_scale: shotScale() } : h.context,
           scenario: h.scenario,
           ...(h.incident ? { incident: h.incident } : {}),
           ...(shot ? { screenshot: shot } : {}),

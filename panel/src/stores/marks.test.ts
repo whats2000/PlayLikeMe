@@ -19,6 +19,7 @@ vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
   panelShot: vi.fn(async () => 'iVBORw0KGgo='),
   SHOT_MAX: 8 * 1024 * 1024,
+  shotScale: vi.fn(() => 1),
 }))
 
 const PICK: Ref = { kind: 'node', state: 'list', event: 'pick_row_0', list: 'actions', index: 0 }

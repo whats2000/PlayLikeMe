@@ -18,7 +18,7 @@ import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rec
 import { revealShift } from '../domain/markReveal'
 import { loadSession, saveSession } from '../domain/session'
 import { motionMs } from '../canvas/motion'
-import { cropOf, panelShot } from '../composables/markShot'
+import { cropOf, panelShot, shotScale } from '../composables/markShot'
 import { useAgent } from '../stores/agent'
 import { useCanvas } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
@@ -169,6 +169,10 @@ function fromThumb(big: HTMLElement, thumb: Element | null | undefined): string 
   if (!a || !z.width || !z.height) return null
   return `translate(${a.left + a.width / 2 - (z.left + z.width / 2)}px, ${a.top + a.height / 2 - (z.top + z.height / 2)}px) scale(${a.width / z.width}, ${a.height / z.height})`
 }
+/** a picture is stored at device px: shown at its own css size, not one css px per stored px */
+function atSize(img: HTMLImageElement): void {
+  if (img.naturalWidth) img.style.width = `${img.naturalWidth / shotScale()}px`
+}
 async function openZoom(s: Shot, e: Event): Promise<void> {
   if (!s.src) return
   zoom.value = { src: s.src, from: e.currentTarget as HTMLElement }
@@ -184,8 +188,10 @@ async function openZoom(s: Shot, e: Event): Promise<void> {
     big.animate([{ transform: tf }, { transform: 'none' }], { duration: ms, easing: 'ease-out' })
     o.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' })
   }
-  if (big.complete) go()
-  else big.addEventListener('load', go, { once: true })
+  if (big.complete) {
+    atSize(big)
+    go()
+  } else big.addEventListener('load', go, { once: true })
 }
 function closeZoom(): void {
   const z = zoom.value
@@ -922,7 +928,7 @@ function dropJudgement(seq: number): void {
       tabindex="-1"
       @click="closeZoom"
     >
-      <div class="pv-zoom-in"><img :src="zoom.src" alt="" /></div>
+      <div class="pv-zoom-in"><img :src="zoom.src" alt="" @load="atSize($event.target as HTMLImageElement)" /></div>
     </div>
   </Teleport>
 </template>
@@ -1102,8 +1108,9 @@ function dropJudgement(seq: number): void {
   color: var(--muted);
 }
 .ag-lost img {
+  height: 64px;
   max-width: 96px;
-  max-height: 64px;
+  object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 4px;
 }
@@ -1213,7 +1220,7 @@ function dropJudgement(seq: number): void {
   pointer-events: none;
 }
 .ag-card img {
-  max-width: 100%;
+  width: 100%;
   max-height: 110px;
   object-fit: contain;
   border-radius: 4px;
@@ -1260,8 +1267,9 @@ function dropJudgement(seq: number): void {
   gap: 2px;
 }
 .pv-th img {
-  max-height: 64px;
+  height: 64px;
   max-width: 120px;
+  object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 4px;
 }

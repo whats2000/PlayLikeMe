@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { HandoffBody, UiRun } from '../api/contract'
@@ -18,6 +18,7 @@ vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => null),
   panelShot: vi.fn(async () => 'iVBORw0KGgo='),
   SHOT_MAX: 8 * 1024 * 1024,
+  shotScale: vi.fn(() => 1),
 }))
 
 function setup() {
@@ -260,6 +261,21 @@ describe('useAgent', () => {
     await agent.send()
     expect(sent).toHaveLength(1)
     expect(sent[0].screenshot).toBe('iVBORw0KGgo=')
+  })
+
+  it('the screenshot says its scale (px per css px), so the daemon cuts each mark where it was; none without a screenshot', async () => {
+    const shot = await import('../composables/markShot')
+    vi.mocked(shot.shotScale).mockReturnValue(1.25)
+    onTestFinished(() => void vi.mocked(shot.shotScale).mockReturnValue(1))
+    const { agent, sent } = setup()
+    useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await agent.send()
+    expect((sent[0].context as { shot_scale?: number }).shot_scale).toBe(1.25)
+    vi.mocked(panelShot).mockResolvedValueOnce(null)
+    agent.text = 'just words'
+    await agent.send()
+    expect(sent[1].screenshot).toBeUndefined()
+    expect((sent[1].context as { shot_scale?: number }).shot_scale).toBeUndefined()
   })
 
   it('a screenshot over 8 MB is left out: the handoff goes without it and says so', async () => {
