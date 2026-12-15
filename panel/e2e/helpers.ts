@@ -46,6 +46,9 @@ export const test = base.extend<{ pageGuard: void }>({
     async ({ page }, use) => {
       const errors = guards(page)
       await use()
+      // a route a test set (a rewritten /api/ui/run, say) may still be answering a late request as the
+      // test ends; it is dropped here, or its "Test ended" error stops the worker's next tests
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
       await page.waitForLoadState('load')
       await page.waitForTimeout(100) // let a late error reach the listeners
       expect(errors).toEqual([])
