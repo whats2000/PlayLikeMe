@@ -84,3 +84,10 @@ export function posAt(doc: PMNode, off: number): number {
   }
   return 1
 }
+
+/** the browser's resize handle of a `resize: vertical` field: the corner at its bottom right */
+const RESIZER = 16
+/** whether client point (x, y) is on the field's resize handle (`r`: the field's client rect) */
+export function onResizer(r: { left: number; top: number; right: number; bottom: number }, x: number, y: number): boolean {
+  return x <= r.right && y <= r.bottom && x >= r.right - RESIZER && y >= r.bottom - RESIZER
+}
