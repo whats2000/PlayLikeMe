@@ -6,7 +6,7 @@ import type { Check, Outcome, UiEvent, UiExpect, UiNode } from '../../api/contra
 import type { Verdict } from '../../domain/verdict'
 import { env, type SlotType } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
-import { drawPlaceholder, fitText, rr, statusDot, tagChip, titleFont, titleTextW, TITLE_X, type NodeShadow } from './draw'
+import { drawPlaceholder, HeldPicture, fitText, rr, statusDot, tagChip, titleFont, titleTextW, TITLE_X, type NodeShadow } from './draw'
 import { foldedEnd, foldedSize, onDot, type NodeFoldable } from '../nodeFold'
 import { FoldGroup, groupTitleH } from './FoldGroup'
 import { foldPhase, membersGone } from '../groupFold'
@@ -415,8 +415,13 @@ export class PNode extends LGraphNode implements NodeFoldable {
     ctx.restore()
   }
 
+  /** the last picture drawn: shown while the next frame is still loading, so a live run's previews
+   * do not blink to the placeholder every step */
+  private picture = new HeldPicture()
+
   private drawPreview(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
-    const im = this.frame ? env.img(this.frame) : null
+    // the boxes, crop, aim and score belong to the new frame: over the old picture, none of them
+    const { im, stale } = this.picture.pick(this.frame)
     if (!im) {
       const loading = !!this.frame && !env.failed(this.frame)
       return drawPlaceholder(ctx, x, y, w, h, loading ? (env.online() ? '…' : env.t('canvas.offlineShort')) : env.t('canvas.noFrame'))
@@ -448,6 +453,7 @@ export class PNode extends LGraphNode implements NodeFoldable {
       ctx.lineWidth = 2
       ctx.strokeRect(bx, by, r[2] * k, r[3] * k)
     }
+    if (stale) return ctx.restore()
     if (this.cat === 'frame') for (const b of this.boxes) box(b.region, b.check)
     else if (this.crop) box(this.crop, this.check === 'none' || this.check === 'error' ? 'not_reached' : this.check)
     if (this.aim) {

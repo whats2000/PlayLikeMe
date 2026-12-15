@@ -308,6 +308,10 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
     }
     for (const m of gr.members) {
       const n = m as PNode
+      // the record is on its way: keep each preview as it was (its size, crop, boxes and aim) until
+      // it says otherwise, or every step of a live run would fold the previews and unfold them, or
+      // widen a crop to the whole frame and zoom back in, a moment later
+      const held = o.pending ? { evaluated: n.evaluated, crop: n.crop, aim: n.aim, boxes: n.boxes } : null
       n.lit = fired
       // a crop of the step's evidence only on the step's own frame
       n.frame = own || n.cat === 'frame' ? frame : null
@@ -365,6 +369,7 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
         n.check = fired ? 'true' : 'none'
         n.line = `→ ${x.state} · ${formatDuration(x.timeout_ms)}`
       }
+      if (held) Object.assign(n, held)
     }
   }
   const sec = g.section

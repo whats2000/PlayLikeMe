@@ -197,3 +197,20 @@ export function titleTextW(s: string): number {
   mctx.font = `13px ${FONT}`
   return mctx.measureText(s).width
 }
+
+/** A node's picture across frame changes: while the next frame is still loading it keeps the last
+ * one drawn, so a live run's pictures do not blink to the placeholder every step. A frame that
+ * failed, or no frame at all, is never covered by an old picture. */
+export class HeldPicture {
+  private shown: HTMLImageElement | null = null
+  /** the picture to draw for `ref`, and whether it is the previous frame's */
+  pick(ref: string | null): { im: HTMLImageElement | null; stale: boolean } {
+    const fresh = ref ? env.img(ref) : null
+    if (fresh) {
+      this.shown = fresh
+      return { im: fresh, stale: false }
+    }
+    const stale = !!ref && !env.failed(ref) && !!this.shown
+    return { im: stale ? this.shown : null, stale }
+  }
+}

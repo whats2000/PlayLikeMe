@@ -156,6 +156,24 @@ describe('level 2, fix round 1', () => {
     expect(level2Key(st, [])).not.toBe(k0)
   })
 
+  it('while the next step\'s record is on its way, the previews keep their size (no shrink and regrow)', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    update(g, rulesAt(d, 1), 'run/x/f')
+    const before = nodesOf(g).map((n) => [n.ev, n.cat, n.index, n.target()])
+    update(g, null, 'run/x/g', { pending: true })
+    expect(nodesOf(g).map((n) => [n.ev, n.cat, n.index, n.target()])).toEqual(before)
+    // nor do they widen to the whole frame and zoom back in: crops, boxes and aims stay put too
+    const look = (n: ReturnType<typeof nodesOf>[number]) => [n.crop, n.aim, n.boxes.length]
+    update(g, rulesAt(d, 1), 'run/x/f')
+    const lookBefore = nodesOf(g).map(look)
+    update(g, null, 'run/x/g', { pending: true })
+    expect(nodesOf(g).map(look)).toEqual(lookBefore)
+    // once the record is in, the sizes follow it
+    update(g, rulesAt(d, 1), 'run/x/g')
+    expect(nodesOf(g).map((n) => [n.ev, n.cat, n.index, n.target()])).toEqual(before)
+  })
+
   it('a step in the state whose record could not be fetched keeps the pending wording', () => {
     const d = doc()
     const g = build(stateOf(d, 'list'), d.scenario.global_events, [], null, 'run/x/f')

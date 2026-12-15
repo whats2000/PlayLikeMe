@@ -4,7 +4,7 @@
 import { formatDuration } from '../../domain/timelineBands'
 import { env, stateColor } from '../env'
 import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
-import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, statusDot, tagChip, titleFont, titleTextW, TITLE_X, EDGE_A, type NodeShadow } from './draw'
+import { badgeGlyph, drawFit, HeldPicture, drawPlaceholder, fitText, rr, statusDot, tagChip, titleFont, titleTextW, TITLE_X, EDGE_A, type NodeShadow } from './draw'
 import { foldedSize, onDot, type NodeFoldable } from '../nodeFold'
 import type { FoldGroup } from './FoldGroup'
 import { STATE_MIN } from '../../stores/canvas'
@@ -59,6 +59,8 @@ export class StateNode extends LGraphNode implements NodeFoldable {
   faint = true
   src: FrameSource = 'never'
   frame: string | null = null
+  /** the last picture drawn, kept while the next frame loads */
+  private picture = new HeldPicture()
   /** where a recorded frame came from */
   prev: { run: string; seq: number } | null = null
   /** the seq of this run's step the frame is from */
@@ -259,7 +261,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
       ctx.rect(-4, 0, W + 8, this.size[1])
       ctx.clip()
     }
-    const im = this.frame && this.src !== 'never' ? env.img(this.frame) : null
+    const { im } = this.picture.pick(this.src !== 'never' ? this.frame : null)
     if (im) {
       drawFit(ctx, im, px, py, pw0, ph)
       if (this.src === 'prev') tagChip(ctx, W - 12, py + 4, t('canvas.recorded'))
