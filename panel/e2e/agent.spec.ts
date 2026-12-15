@@ -158,7 +158,8 @@ test('這張其實是…: a judgement on its own step, listed in the composer an
 test('Debug with agent from an incident: sent with the incident, and 復原 leaves nothing on it', async ({ page }) => {
   await open(page)
   await page.locator('[data-region="inspector"] button.row', { hasText: 'unknown_state' }).click()
-  await page.getByRole('button', { name: '交給 agent 除錯' }).click()
+  // the incident's own button: exactly its name (the agent icon's name, 交給 agent 除錯（附完整情境）, starts the same)
+  await page.getByRole('button', { name: '交給 agent 除錯', exact: true }).click()
   const ta = fieldIn(box(page))
   await expect(ta).toBeFocused()
   const words = `e2e agent debug ${Date.now()}`
