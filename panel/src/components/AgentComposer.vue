@@ -508,17 +508,53 @@ async function placeNow(): Promise<Record<string, string> | null> {
 // dragged waits for that refit and moves once, with the marks (the demo moves both in one go). The
 // resize is placed a frame late, once the canvas has seen it and said whether a refit is due; one
 // the author dragged is only kept in the window, at once.
+// Until then it holds its place, unless the resize left part of it outside the window: then it is
+// kept inside at once, with no motion, and holds there.
+/** a window resize is waiting for the canvas (a frame late) or for its refit: no move but keepIn */
+let held = false
 const follow = () => {
-  if (userAt.value || !canvas.refitting) void place()
+  if (userAt.value || (!canvas.refitting && !held)) void place()
+}
+/** the box as placed (its shown height, a max-height may squeeze it) kept inside the window at once */
+function keepIn(): void {
+  const b = box.value
+  const x = parseFloat(pos.value.left ?? '')
+  const y = parseFloat(pos.value.top ?? '')
+  if (!b || !Number.isFinite(x) || !Number.isFinite(y)) return
+  const w = boxSize().w
+  const h = b.getBoundingClientRect().height || boxSize().h
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  if (x >= 0 && y >= 0 && x + w <= vw && y + h <= vh) return
+  ++placeSeq
+  const nx = Math.max(8, Math.min(vw - w - 8, x))
+  const ny = Math.max(barBottom() + 4, Math.min(vh - h - 8, y))
+  const next: Record<string, string> = { ...pos.value, left: `${nx}px`, top: `${ny}px` }
+  if (ny + h > vh - 8) next.maxHeight = `${Math.max(0, vh - ny - 8)}px`
+  b.style.transition = 'none'
+  setPos(next)
+  void nextTick(() => {
+    void b.offsetHeight
+    b.style.transition = ''
+  })
 }
 useEventListener(window, 'resize', () => {
   if (!shown.value) return
   if (userAt.value) return void place()
-  requestAnimationFrame(() => requestAnimationFrame(() => (shown.value ? follow() : undefined)))
+  held = true
+  keepIn()
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (canvas.refitting) return
+      held = false
+      if (shown.value) void place()
+    }),
+  )
 })
 watch(
   () => canvas.refitted,
   () => {
+    held = false
     if (shown.value) void place()
   },
 )

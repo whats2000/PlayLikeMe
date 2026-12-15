@@ -7,9 +7,12 @@ import { fieldIn } from './field'
 // dockSet + placePop; graph.js: resize lays the canvas out in the same call). The panel refits an
 // untouched view 260 ms after a resize, so a composer the author has not dragged waits for that
 // refit and moves once, with the marks, never at the resize and again after it. Typing goes on.
+// One exception: a resize that leaves part of it outside the window keeps it inside at once (no
+// motion), and it holds there until the refit's one move.
 
 interface Sample {
   t: number
+  vw: number
   box: [number, number, number, number]
   mark: [number, number, number, number] | null
 }
@@ -28,7 +31,7 @@ function sample(p: Page, key: string) {
       if (!rs.on) return
       const b = document.querySelector('.ag')!.getBoundingClientRect()
       const m = w.__plm.canvas.nodeRect(k)
-      rs.out.push({ t: Math.round(performance.now() - t0), box: [b.x, b.y, b.width, b.height], mark: m ? [m.x, m.y, m.width, m.height] : null })
+      rs.out.push({ t: Math.round(performance.now() - t0), vw: window.innerWidth, box: [b.x, b.y, b.width, b.height], mark: m ? [m.x, m.y, m.width, m.height] : null })
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
@@ -58,11 +61,12 @@ function movesOf(s: Sample[]): number[][] {
 }
 const overlaps = (a: number[], b: number[]) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 
-for (const [w0, w1] of [
-  [1200, 900],
-  [900, 1300],
+for (const [w0, to, how] of [
+  [1200, 'past', 'narrowed past its right side: kept inside at once, then'],
+  [1200, 'inside', 'narrowed, it still inside:'],
+  [900, 1300, 'widened:'],
 ] as const) {
-  test(`a window resize (${w0} -> ${w1}): the composer moves once, with the refit marks, clear of the mark, typing kept`, async ({ page }) => {
+  test(`a window resize (${w0} -> ${to}), ${how} the composer moves once, with the refit marks, clear of the mark, typing kept`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('plm.locale', JSON.stringify('zh-TW')))
     await openKit(page, w0, 'light', { run: 'toy-0001' })
     // the composer open, a node marked (Alt+click, no marking mode), words typed after it
@@ -81,6 +85,10 @@ for (const [w0, w1] of [
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Input.imeSetComposition', { text: 'ㄓ', selectionStart: 1, selectionEnd: 1 })
 
+    const b0 = (await box(page).boundingBox())!
+    // narrowed to 40 px short of its right side, or to where the window still holds it all
+    const w1 = to === 'past' ? Math.floor(b0.x + b0.width) - 40 : to === 'inside' ? Math.ceil(b0.x + b0.width) + 24 : to
+    if (to !== 1300) expect(w1).toBeLessThan(w0)
     await sample(page, 's:menu')
     await page.waitForTimeout(100)
     await page.setViewportSize({ width: w1, height: 800 })
@@ -94,10 +102,21 @@ for (const [w0, w1] of [
     for (const [i, x] of s.entries()) if (i === 0 || moves.some((m) => m.includes(i)) || markMoved(i) || i === s.length - 1)
       console.log(`  ${x.t}ms box ${x.box.map((v) => Math.round(v)).join(',')} mark ${x.mark?.map((v) => Math.round(v)).join(',')}`)
 
-    expect(moves).toHaveLength(1)
+    // in the narrower window it is never outside it, from the first frame
+    for (const x of s) if (x.vw === w1) {
+      expect(x.box[0]).toBeGreaterThanOrEqual(0)
+      expect(x.box[0] + x.box[2]).toBeLessThanOrEqual(w1)
+    }
+    if (to === 'past') {
+      // kept inside at once: one frame, at the first frame of the narrow window, then one move
+      const narrow = s.findIndex((x) => x.vw === w1)
+      expect(moves).toHaveLength(2)
+      expect(moves[0]).toEqual([narrow])
+      expect(Math.abs(s[narrow].box[1] - s[narrow - 1].box[1])).toBeLessThan(1)
+    } else expect(moves).toHaveLength(1)
     // it moves once the marks have stopped: the mark is where it ends up before the box sets off
     const end = s.at(-1)!
-    const first = moves[0][0]
+    const first = moves.at(-1)![0]
     const markAt = s[first - 1].mark!
     expect(end.mark).not.toBeNull()
     expect(Math.abs(markAt[0] - end.mark![0]) + Math.abs(markAt[1] - end.mark![1])).toBeLessThan(1)

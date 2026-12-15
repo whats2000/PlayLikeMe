@@ -418,6 +418,50 @@ describe('AgentComposer', () => {
     }
   })
 
+  it('a window resize that leaves part of it outside the window: kept inside at once, then still until the refit, then one move', async () => {
+    await make()
+    const marks = useMarks()
+    const canvas = useCanvas()
+    btn().getBoundingClientRect = () => new DOMRect(1100, 8, 28, 28)
+    const region = document.createElement('div')
+    region.dataset.region = 'canvas'
+    region.getBoundingClientRect = () => new DOMRect(0, 40, 800, 700)
+    document.body.appendChild(region)
+    vi.stubGlobal('innerWidth', 1200)
+    vi.stubGlobal('innerHeight', 800)
+    let at = { x: 100, y: 400, width: 120, height: 60 }
+    const off = addSurface('canvas', { hit: () => null, rect: () => at })
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))
+    try {
+      marks.pick({ kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' })
+      await openIt()
+      await placed()
+      const where = () => [parseFloat(box()!.style.left), parseFloat(box()!.style.top)]
+      const usual = where()
+      expect(usual[0] + 360).toBeGreaterThan(900)
+      // narrowed to 900: its right side would be outside, so it is kept inside at once, at its height
+      vi.stubGlobal('innerWidth', 900)
+      canvas.refitStart()
+      window.dispatchEvent(new Event('resize'))
+      await nextTick()
+      const kept = where()
+      expect(kept[0] + 360).toBeLessThanOrEqual(900 - 8)
+      expect(kept[1]).toBe(usual[1])
+      // still through the refit's wait, though the mark moves under it
+      at = { x: 500, y: 60, width: 120, height: 60 }
+      await frames()
+      await placed()
+      expect(where()).toEqual(kept)
+      // the refit done: one move
+      canvas.refitEnd()
+      await placed()
+      expect(where()).not.toEqual(kept)
+    } finally {
+      off()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('a window resize with no refit due places it after the canvas has had the resize', async () => {
     await make()
     const marks = useMarks()
