@@ -3,6 +3,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { titleBarH, titleScale } from '../domain/viewport'
 import { LiteGraph } from './lg'
+import { env } from './env'
 import { build, groupsOf, lanesOf, nodeKey, nodeRect, PORT_Y, relayout, routeLinks, setTitleK, statesOf, update, zoomed, type Level1Graph } from './level1'
 import { countFont, titleFont } from './nodes/draw'
 
@@ -36,6 +37,23 @@ describe('level 1', () => {
     expect(menu.lit).toBe(true)
     expect(menu.faint).toBe(false)
     expect(statesOf(g).find((n) => n.sid === 'result')!.src).toBe('never')
+  })
+
+  it('a state whose own frame is dead (every retry failed) falls back to its recorded frame', () => {
+    const d = doc()
+    const sf = { menu: { frame: 'run/old/m', run: 'old', seq: 2 } }
+    const g = build(d, sf, prefs)
+    const own = d.run!.steps[0].frame!
+    const failed = env.failed
+    env.failed = (r) => r === own
+    try {
+      update(g, d, 0, sf)
+      const menu = statesOf(g).find((n) => n.sid === 'menu')!
+      expect(menu.src).toBe('prev')
+      expect(menu.frame).toBe('run/old/m')
+    } finally {
+      env.failed = failed
+    }
   })
 
   it('the current state is lit and the last three transitions are ranked', () => {

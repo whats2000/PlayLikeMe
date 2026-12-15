@@ -2388,7 +2388,11 @@ let offSnapshot: (() => void) | undefined
 onMounted(() => {
   setupLiteGraph()
   env.t = (k, a) => t(k, a ?? {})
-  const cache = imageCache(dirty)
+  // a frame given up on: its state falls back to its recorded frame
+  const cache = imageCache(dirty, () => {
+    if (g && !atL2() && !busy) step()
+    dirty()
+  })
   env.img = cache.img
   env.failed = cache.failed
   env.online = () => conn.state !== 'offline'

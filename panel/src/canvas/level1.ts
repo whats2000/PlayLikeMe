@@ -340,7 +340,8 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     const sf = stateFrames[sid]
     n.lit = cur === sid
     n.faint = !visited.has(sid)
-    if (k !== undefined) {
+    // its own frame, unless that one is dead (every retry failed) and a recorded one is there
+    if (k !== undefined && !(sf && steps[k].frame && env.failed(steps[k].frame!))) {
       n.src = 'now'
       n.frame = steps[k].frame
       n.fseq = steps[k].seq

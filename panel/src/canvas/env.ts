@@ -81,24 +81,50 @@ export const env = {
  *  re-encoding full frames for every node is the daemon's heaviest work. */
 export const THUMB_MAX = 640
 
-/** Frame images, loaded once; `onLoad` redraws the canvas. */
-export function imageCache(onLoad: () => void) {
-  const cache = new Map<string, { el: HTMLImageElement; ok: boolean; bad: boolean }>()
+/** A frame that fails (the file briefly missing, the daemon busy) or never answers is asked for
+ * again this long after each try, under a fresh address so a cached failure cannot answer; only after
+ * the last is it given up on (the demo's IMG_WAIT and its 15 s stall guard). */
+export const IMG_WAIT = [1000, 3000, 8000, 20000]
+const IMG_STALL = 15000
+
+/** Frame images, loaded once (retried while they fail); `onLoad` redraws the canvas, `onDead` hears of one given up on. */
+export function imageCache(onLoad: () => void, onDead: () => void = onLoad) {
+  type Entry = { el: HTMLImageElement; ok: boolean; bad: boolean; n: number; wait?: ReturnType<typeof setTimeout>; stall?: ReturnType<typeof setTimeout> }
+  const cache = new Map<string, Entry>()
   function get(ref: string) {
     let e = cache.get(ref)
     if (!e) {
       const el = new Image()
       el.decoding = 'async'
-      const entry = { el, ok: false, bad: false }
+      const entry: Entry = { el, ok: false, bad: false, n: 0 }
+      const url = frameUrl(ref, THUMB_MAX)
+      const retry = () => {
+        clearTimeout(entry.wait)
+        clearTimeout(entry.stall)
+        if (entry.ok) return
+        if (entry.n >= IMG_WAIT.length) {
+          entry.bad = true
+          onDead()
+          return
+        }
+        entry.wait = setTimeout(() => {
+          entry.n++
+          el.src = `${url}${url.includes('?') ? '&' : '?'}_r=${entry.n}`
+          entry.stall = setTimeout(retry, IMG_STALL)
+        }, IMG_WAIT[entry.n])
+      }
       el.onload = () => {
+        clearTimeout(entry.wait)
+        clearTimeout(entry.stall)
         entry.ok = true
+        entry.bad = false
         onLoad()
       }
-      el.onerror = () => {
-        entry.bad = true
-        onLoad()
-      }
-      el.src = frameUrl(ref, THUMB_MAX)
+      el.onerror = () => retry()
+      el.src = url
+      entry.stall = setTimeout(() => {
+        if (!entry.ok) retry()
+      }, IMG_STALL)
       cache.set(ref, (e = entry))
     }
     return e
