@@ -80,12 +80,23 @@ async function record(page: Page, key: string, region: { x: number; y: number; w
     const ref = clean === 'before' ? before : frames.at(-1)!.px
     const [, by, bw, bh] = box
     const diff = (a: Uint8ClampedArray, i: number) => Math.max(Math.abs(a[i] - ref[i]), Math.abs(a[i + 1] - ref[i + 1]), Math.abs(a[i + 2] - ref[i + 2]))
+    // the clean picture's background: its most common colour
+    const count = new Map<number, number>()
+    for (let i = 0; i < ref.length; i += 4) {
+      const c = (ref[i] << 16) | (ref[i + 1] << 8) | ref[i + 2]
+      count.set(c, (count.get(c) ?? 0) + 1)
+    }
+    const bg = [...count].sort((a, b) => b[1] - a[1])[0][0]
+    /** the clean picture itself draws something strong here: not the box's (a wire the folded layout
+     * routes through where the open box stood) */
+    const drawnInRef = (i: number) =>
+      Math.max(Math.abs(ref[i] - (bg >> 16)), Math.abs(ref[i + 1] - ((bg >> 8) & 255)), Math.abs(ref[i + 2] - (bg & 255))) > 70
     return frames.map((f) => {
       let strong = 0
       const inTop = Math.ceil(f.top + f.th + 3 - by)
       const inBottom = Math.floor(f.top + f.h - 3 - by)
       for (let y = Math.max(0, inTop); y < Math.min(bh, inBottom); y++)
-        for (let x = 3; x < bw - 3; x++) if (diff(f.px, (y * bw + x) * 4) > 70) strong++
+        for (let x = 3; x < bw - 3; x++) if (diff(f.px, (y * bw + x) * 4) > 70 && !drawnInRef((y * bw + x) * 4)) strong++
       // rows below the box's bottom edge (its 1 px stroke and antialiasing allowed)
       const from = Math.max(0, Math.ceil(f.top + f.h + 3 - by))
       let stale = 0
