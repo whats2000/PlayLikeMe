@@ -185,6 +185,19 @@ const hoverLabel = computed(() => {
   if (had) return t('mk.again', { tok: tok(had.n) })
   return nameOf(h.t)
 })
+/** the name goes below its outline when above would leave the work area (under the bars) or
+ * cover the open note box */
+const nameBelow = computed(() => {
+  const h = hover.value
+  if (!h) return false
+  const ty = h.r.y - 20
+  if (ty < lid.value) return true
+  const na = noteAt.value
+  if (!na) return false
+  const tw = Math.min(240, hoverLabel.value.length * 7 + 16)
+  const x = h.r.x + 14
+  return x < na.x + NOTE_W && x + tw > na.x && ty < na.y + NOTE_H && ty + 18 > na.y
+})
 const hoverAgain = computed(() => !!hover.value && marks.marks.some((m) => sameTarget(m.target, hover.value!.t)))
 
 // ---- where each mark is now: measured when something changes, for a short while after --------
@@ -585,7 +598,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div class="mk-layer" :class="{ picking: marks.picking }">
       <div v-if="hover" class="mk-hl" :class="{ again: hoverAgain }" :style="px(hover.r)" aria-hidden="true">
-        <span class="mk-name" :class="{ below: hover.r.y < 22 }">{{ hoverLabel }}</span>
+        <span class="mk-name" :class="{ below: nameBelow }">{{ hoverLabel }}</span>
       </div>
       <div v-if="dragBox" class="mk-drag" :style="px(dragBox)" aria-hidden="true" />
       <div v-if="peekRect" class="mk-peek" :style="px(peekRect)" aria-hidden="true" />

@@ -6,7 +6,7 @@ import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { handleEscape, register } from '../domain/escStack'
-import { addSurface, moved, type MarkTarget, type Surface } from '../domain/markTarget'
+import { addSurface, moved, type MarkTarget, type Rect, type Surface } from '../domain/markTarget'
 import { i18n } from '../i18n'
 import { useAgent } from '../stores/agent'
 import { useCanvas } from '../stores/canvas'
@@ -207,6 +207,33 @@ describe('MarkLayer', () => {
     const c = nb()
     expect([c.x - b.x, c.y - b.y]).toEqual([30, 40])
     expect(marks.editing).toBe(1)
+  })
+
+  it('the hover name sits above its outline, or below it when that would go under the bars or over the open note box', async () => {
+    const other: MarkTarget = { kind: 'node', ref: { kind: 'state', id: 'shop' }, name: 'shop' }
+    let O = { x: 0, y: 0, width: 0, height: 0 }
+    const inB = (b: Rect, x: number, y: number) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height
+    const { marks } = await make({
+      hit: (x, y) => (inB(O, x, y) ? other : inB(R, x, y) ? menu : null),
+      rect: (t) => (t.kind !== 'node' ? null : t.name === 'shop' ? O : R),
+    })
+    await click(120, 110, { altKey: true })
+    await frame()
+    await nextTick()
+    const nb = styleBox(document.querySelector<HTMLElement>('.mk-nb')!)
+    // a thing right under the open note box: its name would cover the box, so it goes below
+    O = { x: nb.x, y: nb.y + nb.height + 4, width: 60, height: 30 }
+    marks.start()
+    await nextTick()
+    pointer('pointermove', O.x + 10, O.y + 10)
+    await nextTick()
+    expect(document.querySelector('.mk-hl')!.textContent).toContain('shop')
+    expect(document.querySelector('.mk-name')!.classList).toContain('below')
+    // a thing well clear of everything: its name sits above
+    O = { x: 400, y: 400, width: 60, height: 30 }
+    pointer('pointermove', 410, 410)
+    await nextTick()
+    expect(document.querySelector('.mk-name')!.classList).not.toContain('below')
   })
 
   it('the note box keeps the spaces typed in it', async () => {
