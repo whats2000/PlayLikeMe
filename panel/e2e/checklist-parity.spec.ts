@@ -242,13 +242,15 @@ test.describe('Canvas', () => {
     await expect(page.locator('.gc-cv')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect.poll(() => cv(page).focused()).toBe('s:menu')
+    // the next state in the layout's order (level 1 laid out for its canvas puts result's column
+    // before list's at 1400 px)
     await page.keyboard.press('Tab')
-    await expect.poll(() => cv(page).focused()).toBe('s:list')
+    await expect.poll(() => cv(page).focused()).toBe('s:result')
     await page.keyboard.press('Enter')
-    await expect.poll(() => cv(page).selected()).toEqual(['state:list'])
+    await expect.poll(() => cv(page).selected()).toEqual(['state:result'])
     expect(await cv(page).level()).toBe('states')
     await page.keyboard.press('Enter')
-    await expect.poll(() => cv(page).level()).toBe('state:list')
+    await expect.poll(() => cv(page).level()).toBe('state:result')
   })
 
   test('#21: Ctrl+click adds, Shift+click adds, Ctrl+click again removes; the header shows "+N"', async ({ page }) => {

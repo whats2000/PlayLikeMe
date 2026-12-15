@@ -117,7 +117,8 @@ export async function open(page: Page, width = 1200, theme: 'light' | 'dark' = '
 /** a point on a node's title bar, clear of its status dot and its ⤵ */
 export async function title(p: Page, key: string) {
   const r = (await cv(p).nodeRect(key))!
-  return { x: r.x + 40, y: r.y + 10 }
+  // clear of the title dot (it collapses the node), which reaches 30 px in at a zoom over 100 %
+  return { x: r.x + r.width / 2, y: r.y + 10 }
 }
 export async function closeInspector(page: Page) {
   if (!(await isOpen(page))) return
