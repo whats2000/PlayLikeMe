@@ -1,7 +1,7 @@
 // The run being looked at: its document, the step the panel stands on, and whether that step
 // follows the live tail.
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef, triggerRef } from 'vue'
+import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import { api } from '../api/client'
 import type { RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
 import { t } from '../i18n'
@@ -25,6 +25,8 @@ export const useRun = defineStore('run', () => {
   const steps = computed<UiStep[]>(() => doc.value?.run?.steps.slice() ?? [])
   const last = computed(() => Math.max(0, steps.value.length - 1))
   const conn = useConnection()
+  // the health tooltip names the live version of the scenario viewed
+  watch(() => doc.value?.scenario.id ?? null, (id) => conn.selectScenario(id), { immediate: true })
   /** the run the daemon hosts for the viewed scenario, or null (none: ▶ may start one) */
   const hostedRun = computed(() => {
     const id = doc.value?.scenario.id

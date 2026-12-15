@@ -25,8 +25,9 @@ export const useConnection = defineStore('connection', () => {
   const handlers = new Map<string, Set<Handler>>()
   let handle: SocketHandle | null = null
 
+  /** the live version of the scenario the panel views (the run store selects it), or null */
   const scenario = computed(() => {
-    const id = scenarioId.value ?? Object.keys(live.value)[0]
+    const id = scenarioId.value
     return id != null ? (live.value[id]?.live ?? null) : null
   })
   const versions = computed(() => ({ daemon: daemon.value, disk: disk.value, scenario: scenario.value }))

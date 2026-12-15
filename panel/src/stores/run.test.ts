@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { UiRun } from '../api/contract'
@@ -388,5 +389,20 @@ describe('run store load failure notice', () => {
     uiRun.mockResolvedValue(doc())
     await r.load('toy', 'toy-0001')
     expect(toasts.current?.text).toBe('Draft sent back')
+  })
+})
+
+describe('the scenario the health tooltip names', () => {
+  it('is the viewed one, not the first the daemon lists', async () => {
+    vi.spyOn(api, 'health').mockResolvedValue({ version: '0.1.0', disk_version: '0.1.0' } as never)
+    const r = useRun()
+    const conn = useConnection()
+    const lv = (live: number) => ({ live, going_live: null, pinned: null })
+    conn.receive({ type: 'snapshot', status: [], pending: 0, live: { first: lv(9), toy: lv(3) } })
+    expect(conn.versions.scenario).toBeNull()
+    vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    await r.load('toy', 'toy-0001')
+    await nextTick()
+    expect(conn.versions.scenario).toBe(3)
   })
 })

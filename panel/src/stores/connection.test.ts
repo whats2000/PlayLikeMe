@@ -47,6 +47,7 @@ describe('connection store', () => {
     expect(FakeWS.all).toHaveLength(2)
     FakeWS.last().emit(snap(5, 4, 'other'))
     expect(c.pending).toBe(5)
+    c.selectScenario('other')
     expect(c.versions.scenario).toBe(4)
     expect(Object.keys(c.live)).toEqual(['other'])
     expect(c.status.map((x) => x.id)).toEqual(['other'])
