@@ -33,7 +33,7 @@ const nameOf = (tg: MarkTarget) => targetName(tg, t)
 // too (a rule row is marked, not opened); the zoom controls, the inspector header's buttons, the
 // sashes, the log button, ⏭ and the connection dot keep working (markable). Alt+press takes any
 // press but those on the title bar, the composer, menus, popovers, toasts and the marks' own UI.
-const UI = '[data-region="titlebar"], .ag, .pv-zoom, .mk-ui, .p-popover, .p-menu, [role="menu"], .toasts .toast'
+const UI = '[data-region="titlebar"], .ag, .pv-zoom, .mk-ui, .p-popover, .p-menu, [role="menu"], .p-toast-message'
 const inUi = (el: Element | null) => !!el?.closest?.(UI)
 /** a press here is the mark's: marking takes the marked area, Alt+press anything but the UI */
 function takes(el: Element | null, alt: boolean): boolean {

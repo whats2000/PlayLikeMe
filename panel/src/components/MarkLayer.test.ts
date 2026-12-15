@@ -564,13 +564,13 @@ describe('MarkLayer, marking v2', () => {
   it('the composer, its full-size picture and a toast are never mark targets', async () => {
     const { marks } = await make()
     marks.start()
-    for (const cls of ['ag', 'pv-zoom', 'toast']) {
+    for (const cls of ['ag', 'pv-zoom', 'p-toast-message']) {
       const el = document.createElement('div')
       el.className = cls
-      if (cls === 'toast') {
+      if (cls === 'p-toast-message') {
         // a toast on the panel's one stack (a notice, its button)
         const stack = document.createElement('div')
-        stack.className = 'toasts'
+        stack.className = 'p-toast'
         stack.appendChild(el)
         work().appendChild(stack)
       } else work().appendChild(el)

@@ -735,7 +735,7 @@ function onKey(e: KeyboardEvent): void {
 function outside(e: PointerEvent): void {
   if (!shown.value || agent.hasSomething) return
   const el = e.target as Element | null
-  if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.toasts .toast, .pv-zoom')) return
+  if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.p-toast-message, .pv-zoom')) return
   agent.open = false
 }
 // while marking, Esc is marking's (it ends, the composer stays)

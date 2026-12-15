@@ -136,6 +136,24 @@ describe('AgentComposer', () => {
     expect(agent.open).toBe(false)
   })
 
+  it('a click on a toast (PrimeVue Toast: .p-toast > .p-toast-message) or the zoom is not outside: an empty composer stays open', async () => {
+    const { agent } = await make()
+    await openIt()
+    agent.text = ''
+    const stack = document.createElement('div')
+    stack.className = 'p-toast'
+    const msg = document.createElement('div')
+    msg.className = 'p-toast-message'
+    const b = document.createElement('button')
+    msg.appendChild(b)
+    stack.appendChild(msg)
+    document.body.appendChild(stack)
+    b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await nextTick()
+    expect(agent.open).toBe(true)
+    stack.remove()
+  })
+
   it('the field is one editable box (no overlay): its chips are real inline elements in it, one per token', async () => {
     await make()
     const marks = useMarks()
