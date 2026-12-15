@@ -32,10 +32,22 @@ describe('Sash', () => {
     expect(el.attributes('aria-valuemax')).toBe('600')
   })
 
-  it('sash double-click restores default', async () => {
-    const { w, last } = make({ modelValue: 500 })
-    await w.find('[role=separator]').trigger('dblclick')
-    expect(last()).toBe(380)
+  it('double-click and Home glide back to the default over 180 ms, not in one jump', async () => {
+    for (const how of ['dblclick', 'Home'] as const) {
+      const { w, last } = make({ modelValue: 500 })
+      const el = w.find('[role=separator]')
+      if (how === 'dblclick') await el.trigger('dblclick')
+      else await el.trigger('keydown', { key: 'Home' })
+      await new Promise((r) => setTimeout(r, 60))
+      const mid = last() as number
+      expect(mid).toBeGreaterThan(380)
+      expect(mid).toBeLessThan(500)
+      expect(w.emitted('drag')?.at(-1)).toEqual([true])
+      await new Promise((r) => setTimeout(r, 250))
+      expect(last()).toBe(380)
+      expect(w.emitted('drag')?.at(-1)).toEqual([false])
+      w.unmount()
+    }
   })
 
   it('sash arrow keys move 10 and 50', async () => {
@@ -48,6 +60,7 @@ describe('Sash', () => {
     await el.trigger('keydown', { key: 'ArrowUp' }) // not this orientation's axis
     expect(last()).toBe(260)
     await el.trigger('keydown', { key: 'Home' })
+    await new Promise((r) => setTimeout(r, 300))
     expect(last()).toBe(380)
   })
 

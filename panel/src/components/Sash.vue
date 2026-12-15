@@ -3,7 +3,7 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-// One sash for every split: drag, double-click or Home restores the default,
+// One sash for every split: drag, double-click or Home glides back to the default (180 ms),
 // arrow keys move 10 px (Shift 50 px). The parent passes `max` so that no
 // neighbour drops below its own minimum.
 const props = withDefaults(
@@ -30,11 +30,43 @@ const sign = computed(() => (props.invert ? -1 : 1))
 const clamp = (v: number) => Math.round(Math.max(props.min, Math.min(Math.max(props.min, props.max), v)))
 const set = (v: number) => emit('update:modelValue', clamp(v))
 
+/** the glide back to the default: 180 ms, easing out; at once under reduced motion. The parent
+ * hears drag(true) meanwhile, as for a drag (its own size transitions stay off). */
+const RESET_MS = 180
+let frame = 0
+/** a glide under way stops where it is (a drag or a key takes over) */
+function stopGlide() {
+  if (!frame) return
+  cancelAnimationFrame(frame)
+  frame = 0
+  emit('drag', false)
+}
+function reset() {
+  stopGlide()
+  const from = clamp(props.modelValue)
+  const to = clamp(props.defaultValue)
+  const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (calm || from === to || typeof requestAnimationFrame !== 'function') return set(to)
+  emit('drag', true)
+  const t0 = performance.now()
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / RESET_MS)
+    set(from + (to - from) * (1 - Math.pow(1 - k, 3)))
+    if (k < 1) frame = requestAnimationFrame(step)
+    else {
+      frame = 0
+      emit('drag', false)
+    }
+  }
+  frame = requestAnimationFrame(step)
+}
+
 let start: { at: number; value: number } | null = null
 const along = (e: PointerEvent | MouseEvent) => (vertical.value ? e.clientX : e.clientY)
 
 function onDown(e: PointerEvent) {
   if (e.button !== 0) return
+  stopGlide()
   e.preventDefault()
   el.value?.focus({ preventScroll: true })
   el.value?.setPointerCapture?.(e.pointerId)
@@ -58,13 +90,14 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Home') {
     e.preventDefault()
     e.stopPropagation()
-    set(props.defaultValue)
+    reset()
     return
   }
   const keys = vertical.value ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
   const i = keys.indexOf(e.key)
   if (i < 0) return
   // the sash owns its arrow keys: they never step the timeline
+  stopGlide()
   e.preventDefault()
   e.stopPropagation()
   set(props.modelValue + sign.value * (i ? 1 : -1) * (e.shiftKey ? 50 : 10))
@@ -89,7 +122,7 @@ function onKey(e: KeyboardEvent) {
     @pointerup="onUp"
     @pointercancel="onUp"
     @lostpointercapture="onUp"
-    @dblclick.prevent.stop="set(defaultValue)"
+    @dblclick.prevent.stop="reset()"
     @keydown="onKey"
   />
 </template>
