@@ -388,7 +388,7 @@
     "chipTipOff": "Offline: the last known live version is v{v}\nGoing live or sending back waits for the reconnect",
     "chipAria": "Version v{v}",
     "chipAriaDrafts": "Version v{v}, {n} draft | Version v{v}, {n} drafts",
-    "list": "Versions and drafts",
+    "list": "Versions and drafts to review",
     "drafts": "Drafts waiting",
     "versions": "Versions",
     "draft": "Draft {n}",
@@ -444,7 +444,25 @@
     "chipPinned": "v{v} pinned",
     "imported": "imported from file",
     "withdrawing": "Withdrawing…",
-    "restoring": "Restoring…"
+    "restoring": "Restoring…",
+    "slow": "Sent, but the screen has not updated in 30 s; reload the panel",
+    "verifyFailed": "Verify failed: {e}",
+    "stale": "Made from v{b}; v{l} is live now: going live also undoes the later changes",
+    "staleAsk": "Going live also undoes the changes made after v{b} ({n} in all). Go live?",
+    "staleGo": "Go live anyway",
+    "cancel": "Cancel",
+    "liveIng": "Going live…",
+    "rejectIng": "Sending back…",
+    "backIng": "Switching…",
+    "verifyBtn": "Verify",
+    "verifyBtnTip": "Replay the kept frames against this draft\nOnly recorded frames are replayed; the game is not touched",
+    "verifying": "Verifying…",
+    "proofTip": "Only the frames still kept are replayed, not every step\n{x}",
+    "proven": "Proven",
+    "unproven": "Not proven",
+    "goingDraft": "v{v} at a safe point",
+    "pinnedTip": "Pinned: new runs use this version",
+    "none": "No drafts waiting for you"
   },
   "rv": {
     "title": "Review draft {n}",
@@ -489,7 +507,9 @@
     "stale": "Made from an older version: going live also undoes what the newer versions changed",
     "raw": "The script, line by line",
     "markTip": "Draft {d} changes {k} thing here:\n{lines}\nClick to go there | Draft {d} changes {k} things here:\n{lines}\nClick to go to the first",
-    "ghost": "New"
+    "ghost": "New",
+    "gone": "This draft is no longer waiting; the review ended",
+    "staleBar": "Made from v{b}; v{l} is live now: going live also undoes the later changes, and asks first"
   },
   "start": {
     "title": "Start a run",

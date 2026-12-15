@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { DraftChange, DraftChanges, UiRun } from '../api/contract'
-import { handleEscape } from '../domain/escStack'
+import { handleEscape, register } from '../domain/escStack'
 import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
 import { useReview } from '../stores/review'
@@ -47,6 +47,7 @@ beforeEach(() => {
   vi.spyOn(api, 'drafts').mockResolvedValue([])
   vi.spyOn(api, 'versions').mockResolvedValue([])
   vi.spyOn(api, 'goLive').mockResolvedValue({ live: 2, going_live: null, pinned: null })
+  vi.spyOn(api, 'verify').mockResolvedValue({})
 })
 afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
@@ -140,5 +141,58 @@ describe('ReviewBar', () => {
     expect(goLive(w).attributes('disabled')).toBeDefined()
     expect(w.find('[data-a="reject"]').attributes('disabled')).toBeDefined()
     expect(w.find('[data-a="next"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('a stale draft adds a warning row under the bar, and its go-live asks under the button first', async () => {
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, stale: true, base_version: 1, against: { ref: 'live', version: 3 } })
+    const { w, review, versions } = await make()
+    await flushPromises()
+    expect(w.find('.rvb-w').classes()).toContain('stale')
+    expect(w.find('[data-a="stale"]').text()).toBe('Made from v1; v3 is live now: going live also undoes the later changes, and asks first')
+    await goLive(w).trigger('click')
+    await flushPromises()
+    const ask = document.querySelector<HTMLElement>('.vsc.fl')
+    expect(ask?.textContent).toContain('Going live also undoes the changes made after v1 (2 in all). Go live?')
+    expect(api.goLive).not.toHaveBeenCalled()
+    ask!.querySelector<HTMLElement>('[data-c="no"]')!.click()
+    await flushPromises()
+    expect(versions.ask).toBeNull()
+    expect(review.active).toBe(true)
+    expect(document.activeElement).toBe(goLive(w).element)
+  })
+
+  it('the pressed go-live spins and says so until done; a failed one leaves the author reviewing', async () => {
+    let fail: (e: Error) => void = () => {}
+    vi.mocked(api.goLive).mockImplementationOnce(() => new Promise((_r, j) => (fail = j)))
+    const { w, review } = await make()
+    review.next()
+    await goLive(w).trigger('click')
+    await flushPromises()
+    expect(goLive(w).text()).toBe('Going live…')
+    expect(goLive(w).attributes('aria-busy')).toBe('true')
+    expect(w.find('[data-a="reject"]').attributes('disabled')).toBeDefined()
+    fail(new Error('refused'))
+    await flushPromises()
+    expect(review.active).toBe(true)
+    expect(review.at).toBe(0)
+    expect(goLive(w).text()).toBe('Go live')
+  })
+
+  it('F7 yields while something floats over the canvas or marking is on', async () => {
+    const { review } = await make()
+    let open = true
+    const off = register('popover', () => open, () => (open = false))
+    const e = new KeyboardEvent('keydown', { key: 'F7', cancelable: true })
+    window.dispatchEvent(e)
+    expect(review.at).toBe(-1)
+    // the browser's caret prompt is still kept away
+    expect(e.defaultPrevented).toBe(true)
+    off()
+    const offM = register('marking', () => true, () => {})
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7' }))
+    expect(review.at).toBe(-1)
+    offM()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7' }))
+    expect(review.at).toBe(0)
   })
 })

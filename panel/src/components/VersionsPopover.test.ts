@@ -109,6 +109,81 @@ describe('the versions list', () => {
   })
 })
 
+describe('the versions list: stale drafts, verifying, work in flight', () => {
+  it('a stale draft says so in its card, and its go-live asks in the card first', async () => {
+    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => ({ ...changes(n, null), stale: n === 3, base_version: 1, changes: [{ scope: 'node' }, { scope: 'template' }] as DraftChanges['changes'] }))
+    const { w, versions } = await make()
+    const card = w.findAll('.vp-draft')[0]
+    expect(card.find('.vp-stale').text()).toBe('Made from v1; v2 is live now: going live also undoes the later changes')
+    expect(w.findAll('.vp-draft')[1].find('.vp-stale').exists()).toBe(false)
+    await card.find('[data-a="go-live"]').trigger('click')
+    await flushPromises()
+    expect(api.goLive).not.toHaveBeenCalled()
+    const ask = card.find('.vsc')
+    expect(ask.text()).toContain('Going live also undoes the changes made after v1 (1 in all). Go live?')
+    expect(document.activeElement).toBe(ask.find('[data-c="no"]').element)
+    // Esc answers no and hands the keyboard back to go-live
+    await ask.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(versions.ask).toBeNull()
+    expect(api.goLive).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(card.find('[data-a="go-live"]').element)
+    await card.find('[data-a="go-live"]').trigger('click')
+    await flushPromises()
+    await card.find('.vsc [data-c="yes"]').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(api.goLive).mock.calls).toEqual([['toy', { ref: 'draft/3' }]])
+  })
+
+  it('a draft never verified has a verify button that shows it verifying', async () => {
+    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => changes(n, null))
+    let done: () => void = () => {}
+    vi.spyOn(api, 'verify').mockImplementation(() => new Promise((r) => (done = () => r({}))))
+    const { w } = await make()
+    const card = () => w.findAll('.vp-draft')[0]
+    expect(card().find('.vp-check').text()).toContain('Not verified yet')
+    await card().find('[data-a="verify"]').trigger('click')
+    await flushPromises()
+    expect(api.verify).toHaveBeenCalledWith('toy', 3)
+    expect(card().find('[data-a="verifying"]').text()).toBe('Verifying…')
+    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => changes(n, { checked: 5, identified: 5, changed: 0, proven: false, why_not: 'two frames missing' }))
+    done()
+    await flushPromises()
+    expect(card().find('.vp-check').text()).toBe('Recognised 5/5 screens · 0 decisions change')
+  })
+
+  it('the pressed go-live spins and says so, the others wait, and the list keeps its rows until the result shows', async () => {
+    let answer: () => void = () => {}
+    vi.mocked(api.goLive).mockImplementation(() => new Promise((r) => (answer = () => r({ live: 3, going_live: null, pinned: null }))))
+    const { w } = await make()
+    await w.findAll('.vp-draft')[0].find('[data-a="go-live"]').trigger('click')
+    await flushPromises()
+    const live = w.findAll('.vp-draft')[0].find('[data-a="go-live"]')
+    expect(live.text()).toBe('Going live…')
+    expect(live.attributes('aria-busy')).toBe('true')
+    expect(w.findAll('.vp-draft')[1].find('[data-a="go-live"]').attributes('disabled')).toBeDefined()
+    // the daemon has it live, the list moves only once the result is read
+    vi.mocked(api.drafts).mockResolvedValue([summary(1), summary(3, 'live')])
+    vi.mocked(api.versions).mockResolvedValue([ver(1), ver(2), ver(3)])
+    expect(w.findAll('.vp-draft')).toHaveLength(2)
+    answer()
+    await flushPromises()
+    expect(w.findAll('.vp-draft').map((r) => r.find('.vp-dn').text())).toEqual(['Draft 1'])
+    expect(w.find('.vp-ver b').text()).toBe('v3')
+  })
+
+  it('a draft going live at a safe point stays with a tag; no drafts says so', async () => {
+    vi.mocked(api.drafts).mockResolvedValue([summary(3, 'going_live')])
+    const { w, versions } = await make()
+    expect(w.find('[data-a="going"]').exists()).toBe(true)
+    expect(w.find('.vp-draft [data-a="go-live"]').attributes('disabled')).toBeDefined()
+    vi.mocked(api.drafts).mockResolvedValue([])
+    await versions.refresh()
+    await flushPromises()
+    expect(w.find('.vp-empty').text()).toBe('No drafts waiting for you')
+  })
+})
+
 describe('the version chip', () => {
   it('a rollback is not listed: the version it repeats shows live, with no button', async () => {
     vi.mocked(api.versions).mockResolvedValue([ver(1), ver(2), { ...ver(3), reason: 'rollback to v1', same_as: 1 }])

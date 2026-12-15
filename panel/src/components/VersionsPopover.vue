@@ -4,15 +4,19 @@
 // its keys are 審閱 (a text button: reviewing is optional), 上線 (the accent: it goes live at once,
 // the toast withdraws it) and 退回草稿 (the trash: the toast restores it). Every version but the
 // live one has 退回, which makes it live again. Offline nothing can go live or be sent back.
+// A stale draft (made from an older version than live) says so in its card, and its 上線 asks
+// first, in the card. A draft never verified has 驗證. The button pressed shows its spinner and
+// "…中" until the list shows the result; the others wait. A draft going live at a safe point stays
+// listed with a tag.
 import Button from 'primevue/button'
-import { computed, reactive, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api } from '../api/client'
-import type { DraftChanges, DraftSummary } from '../api/contract'
+import type { DraftSummary } from '../api/contract'
 import { vTooltip } from '../directives/tooltip'
 import { useConnection } from '../stores/connection'
 import { useReview } from '../stores/review'
-import { useVersions } from '../stores/versions'
+import { useVersions, type PendAct } from '../stores/versions'
+import StaleConfirm from './StaleConfirm.vue'
 
 const emit = defineEmits<{ done: [] }>()
 const { t, locale } = useI18n()
@@ -21,21 +25,20 @@ const review = useReview()
 const conn = useConnection()
 const offline = computed(() => conn.offline)
 
-// what each waiting draft changes, read when the list opens (in the panel's language)
-const detail = reactive<Record<number, DraftChanges | undefined>>({})
+// what each waiting draft changes, read when the list opens (in the panel's language; the store
+// forgets them when the language changes or a draft changes on the daemon)
+const detail = versions.detail
 watch(
-  [() => versions.drafts.map((d) => d.n).join(','), locale],
+  () => [versions.drafts.map((d) => d.n).join(','), versions.drafts.filter((d) => !detail[d.n]).length],
   () => {
-    const id = versions.scenario
-    if (!id) return
-    for (const d of versions.drafts)
-      void api.draftChanges(id, d.n).then(
-        (c) => (detail[d.n] = c),
-        () => {},
-      )
+    for (const d of versions.drafts) void versions.loadDetail(d.n)
   },
   { immediate: true },
 )
+/** the action in flight is this one, on this draft or version */
+const doing = (a: PendAct, n: number) => versions.pend?.a === a && versions.pend.n === n
+/** why the keys of a draft or a version wait now, or null */
+const held = computed(() => (offline.value ? 'offline' : versions.busy ? 'busy' : null))
 
 const by = (kind: 'author' | 'agent') => (kind === 'author' ? t('ver.byAuthor') : t('ver.byAgent'))
 const titleOf = (d: DraftSummary) => detail[d.n]?.title ?? d.reason.split('\n')[0]
@@ -49,11 +52,17 @@ function placesOf(d: DraftSummary): string | null {
 function checkOf(d: DraftSummary): { text: string; tip: string; changed: boolean } | null {
   const v = detail[d.n]?.verify
   if (!v) return null
+  const proof = (v.proven ? t('ver.proven') : t('ver.unproven')) + (v.why_not ? ` · ${v.why_not}` : '')
   return {
     text: t('ver.verify', { a: v.identified, b: v.checked, n: v.changed }, v.changed),
-    tip: v.changed > 0 ? t('ver.verifyTip', { b: v.checked, n: v.changed }, v.changed) : t('ver.verifySameTip', { b: v.checked }),
+    tip: (v.changed > 0 ? t('ver.verifyTip', { b: v.checked, n: v.changed }, v.changed) : t('ver.verifySameTip', { b: v.checked })) +
+      '\n' + t('ver.proofTip', { x: proof }),
     changed: v.changed > 0,
   }
+}
+const staleOf = (d: DraftSummary) => {
+  const c = detail[d.n]
+  return c?.stale ? t('ver.stale', { b: c.base_version, l: c.against.version }) : null
 }
 const when = (at: string | null) => {
   if (!at) return ''
@@ -65,15 +74,17 @@ async function startReview(n: number): Promise<void> {
   emit('done')
   await review.enter(n)
 }
-/** a draft that is being reviewed ends its review first */
+/** a draft under review stays reviewed until it is done (then the review ends) */
 function goLive(n: number): void {
-  if (review.number === n) review.leave()
-  void versions.goLive(n)
+  if (review.number === n) void review.decide('live', n, 'list')
+  else void versions.goLive(n, 'list')
 }
 function reject(n: number): void {
-  if (review.number === n) review.leave()
-  void versions.reject(n)
+  if (review.number === n) void review.decide('drop', n)
+  else void versions.reject(n)
 }
+/** the 上線 of draft `n`: the stale question hands the keyboard back to it */
+const liveBtn = (n: number) => () => document.querySelector<HTMLElement>(`.vp-draft[data-n="${n}"] [data-a="go-live"]`)
 /** a version's note: the first one, made from the file, in words */
 const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : reason)
 </script>
@@ -86,59 +97,87 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
     </div>
     <template v-if="versions.drafts.length">
       <div class="vp-sec">{{ t('ver.drafts') }} <span>{{ versions.drafts.length }}</span></div>
-      <div v-for="d in versions.drafts" :key="d.n" class="vp-draft">
+      <div v-for="d in versions.drafts" :key="d.n" class="vp-draft" :data-n="d.n">
         <div class="vp-dt">
           <i class="vp-dot" aria-hidden="true" />
           <b class="vp-dn">{{ t('ver.draft', { n: d.n }) }}</b>
           <span class="vp-mu">· {{ by(d.author.kind) }}</span>
           <span v-if="review.number === d.n" class="vp-tag">{{ t('ver.reviewing') }}</span>
+          <span v-if="d.state === 'going_live'" class="vp-tag" data-a="going">{{ t('ver.goingDraft', { v: versions.goingLive ?? '?' }) }}</span>
+        </div>
+        <div v-if="staleOf(d)" class="vp-stale" role="note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
+          <span>{{ staleOf(d) }}</span>
         </div>
         <div class="vp-title">{{ titleOf(d) }}</div>
         <div v-if="whyOf(d)" class="vp-mu">{{ t('ver.why', { w: whyOf(d) }) }}</div>
         <div v-if="placesOf(d)" class="vp-mu vp-places">{{ placesOf(d) }}</div>
-        <div v-if="checkOf(d)" v-tooltip.bottom="checkOf(d)!.tip" class="vp-check" :class="{ chg: checkOf(d)!.changed }" tabindex="0">
+        <div v-if="versions.verifying.has(d.n)" class="vp-check" data-a="verifying" role="status">
+          <i class="vp-spin" aria-hidden="true" /><span>{{ t('ver.verifying') }}</span>
+        </div>
+        <div v-else-if="checkOf(d)" v-tooltip.bottom="checkOf(d)!.tip" class="vp-check" :class="{ chg: checkOf(d)!.changed }" tabindex="0">
           <svg v-if="checkOf(d)!.changed" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
           <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
           <span>{{ checkOf(d)!.text }}</span>
         </div>
-        <div v-else-if="detail[d.n]" class="vp-mu vp-check">{{ t('ver.unverified') }}</div>
+        <div v-else-if="detail[d.n]" class="vp-check">
+          <span class="vp-mu">{{ t('ver.unverified') }}</span>
+          <span v-tooltip.bottom="offline ? t('ver.offline') : undefined" :tabindex="offline ? 0 : undefined" class="vp-w">
+            <Button
+              v-tooltip.bottom="offline ? undefined : t('ver.verifyBtnTip')"
+              class="vp-text vp-small"
+              size="small"
+              data-a="verify"
+              :disabled="offline"
+              @click="versions.verify(d.n)"
+            >{{ t('ver.verifyBtn') }}</Button>
+          </span>
+        </div>
         <div class="vp-keys">
           <Button v-tooltip.bottom="t('ver.reviewTip')" class="vp-text" size="small" data-a="review" @click="startReview(d.n)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
             <span>{{ t('ver.review') }}</span>
           </Button>
-          <span v-tooltip.bottom="offline ? t('ver.offlineLive') : undefined" :tabindex="offline ? 0 : undefined" class="vp-w">
+          <span v-tooltip.bottom="held ? t(held === 'offline' ? 'ver.offlineLive' : 'ver.busy') : undefined" :tabindex="held && !doing('golive', d.n) ? 0 : undefined" class="vp-w">
             <Button
-              v-tooltip.bottom="offline ? undefined : t('ver.goLiveTip', { v: versions.nextVersion })"
+              v-tooltip.bottom="held ? undefined : t('ver.goLiveTip', { v: versions.nextVersion })"
               class="vp-accent"
               size="small"
               data-a="go-live"
-              :disabled="offline || versions.busy"
+              :disabled="!!held || d.state === 'going_live'"
+              :aria-busy="doing('golive', d.n) || undefined"
               @click="goLive(d.n)"
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-              <span>{{ t('ver.goLive') }}</span>
+              <i v-if="doing('golive', d.n)" class="vp-spin" aria-hidden="true" />
+              <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+              <span>{{ doing('golive', d.n) ? t('ver.liveIng') : t('ver.goLive') }}</span>
             </Button>
           </span>
           <span class="vp-gap" />
-          <span v-tooltip.bottom="offline ? t('ver.offlineReject') : undefined" :tabindex="offline ? 0 : undefined" class="vp-w">
+          <span v-tooltip.bottom="held && !doing('drop', d.n) ? t(held === 'offline' ? 'ver.offlineReject' : 'ver.busy') : undefined" :tabindex="held && !doing('drop', d.n) ? 0 : undefined" class="vp-w">
+            <Button v-if="doing('drop', d.n)" class="vp-text" size="small" data-a="reject" disabled aria-busy="true">
+              <i class="vp-spin" aria-hidden="true" /><span>{{ t('ver.rejectIng') }}</span>
+            </Button>
             <Button
-              v-tooltip.bottom="offline ? undefined : t('ver.rejectTip')"
+              v-else
+              v-tooltip.bottom="held ? undefined : t('ver.rejectTip')"
               class="vp-ib"
               variant="text"
               severity="secondary"
               size="small"
               data-a="reject"
               :aria-label="t('ver.reject')"
-              :disabled="offline || versions.busy"
+              :disabled="!!held || d.state === 'going_live'"
               @click="reject(d.n)"
             >
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
             </Button>
           </span>
         </div>
+        <StaleConfirm v-if="versions.ask?.n === d.n" :anchor="liveBtn(d.n)" />
       </div>
     </template>
+    <div v-else class="vp-empty vp-mu">{{ t('ver.none') }}</div>
     <div class="vp-sec">{{ t('ver.versions') }} <span>{{ versions.listed.length }}</span></div>
     <!-- one grid: the number, the who-and-when and the action slot line up row to row -->
     <div class="vp-vers">
@@ -148,21 +187,23 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
       <!-- cut short with …: the whole note in the tip, on hover and on keyboard focus -->
       <span v-tooltip.bottom="note(v.reason)" class="vp-vn" tabindex="0">· {{ note(v.reason) }}</span>
       <span class="vp-mu vp-vw">{{ by(v.author.kind) }}<template v-if="when(v.at)"> · {{ when(v.at) }}</template></span>
-      <span class="vp-pinc"><span v-if="v.n === versions.pinned" class="vp-pin">{{ t('ver.pinnedTag') }}</span></span>
+      <span class="vp-pinc"><span v-if="v.n === versions.pinned" v-tooltip.bottom="t('ver.pinnedTip')" class="vp-pin" tabindex="0">{{ t('ver.pinnedTag') }}</span></span>
       <span class="vp-slot">
       <span v-if="v.n === versions.live" class="vp-tag">{{ t('ver.liveTag') }}</span>
       <span v-else-if="v.n === versions.goingLive" class="vp-tag">{{ t('ver.goingTag') }}</span>
-      <span v-else v-tooltip.bottom="offline ? t('ver.offlineLive') : undefined" :tabindex="offline ? 0 : undefined" class="vp-w">
+      <span v-else v-tooltip.bottom="held && !doing('back', v.n) ? t(held === 'offline' ? 'ver.offlineLive' : 'ver.busy') : undefined" :tabindex="held && !doing('back', v.n) ? 0 : undefined" class="vp-w">
         <Button
-          v-tooltip.bottom="offline ? undefined : t('ver.rollBackTip', { v: v.n })"
+          v-tooltip.bottom="held ? undefined : t('ver.rollBackTip', { v: v.n })"
           class="vp-accent"
           size="small"
           data-a="roll-back"
-          :disabled="offline || versions.busy"
+          :disabled="!!held"
+          :aria-busy="doing('back', v.n) || undefined"
           @click="versions.rollBack(v.n)"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
-          <span>{{ t('ver.rollBack') }}</span>
+          <i v-if="doing('back', v.n)" class="vp-spin" aria-hidden="true" />
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+          <span>{{ doing('back', v.n) ? t('ver.backIng') : t('ver.rollBack') }}</span>
         </Button>
       </span>
       </span>
@@ -247,6 +288,48 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
 }
 .vp-mu {
   color: var(--muted);
+}
+.vp-empty {
+  padding: 4px 6px 2px;
+}
+.vp-stale {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.vp-stale svg {
+  margin-top: 1px;
+}
+.vp-spin {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: vp-spin 0.8s linear infinite;
+}
+@keyframes vp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-spin {
+    animation: none;
+  }
+}
+.vp :deep(.p-button.vp-small) {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
 }
 .vp-check {
   display: flex;
@@ -379,6 +462,10 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
 }
 .vp :deep(.p-button:disabled) {
   opacity: 0.4;
+}
+/* the button at work keeps its full colour: it is busy, not unavailable */
+.vp :deep(.p-button[aria-busy='true']:disabled) {
+  opacity: 1;
 }
 .vp-ib {
   width: 28px;

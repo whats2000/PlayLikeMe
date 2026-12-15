@@ -4,14 +4,19 @@
 // a cell per change that lights once seen, 上線 (a text button until every change was seen, then the
 // accent: always clickable, reviewing never holds going live back), 退回草稿 and ×. Offline the
 // review still reads, but going live and sending back wait for the reconnect; while an action is in
-// flight they wait for its answer.
+// flight they wait for its answer, the pressed one with its spinner and "…中". Going live or sending
+// back keeps the review until it is done; a failure leaves the author reviewing. A stale draft adds
+// a warning row under the bar (it grows to 66 px), and its 上線 asks first, under the button.
+// F7 yields to anything floating (a menu, the run-start box, the version list) and to marking.
 import Button from 'primevue/button'
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
+import { isOn } from '../domain/escStack'
 import { useConnection } from '../stores/connection'
 import { useReview } from '../stores/review'
 import { useVersions } from '../stores/versions'
+import StaleConfirm from './StaleConfirm.vue'
 
 const { t } = useI18n()
 const review = useReview()
@@ -43,18 +48,21 @@ watch(
     if (was && !on) void nextTick(chipFocus)
   },
 )
-/** going live or sending back ends the review first (back where the author was) */
+/** the action in flight is this draft's go-live or send-back */
+const doing = (a: 'golive' | 'drop') => versions.pend?.a === a && versions.pend.n === review.number
+const stale = computed(() => {
+  const d = review.draft
+  return d?.stale ? t('rv.staleBar', { b: d.base_version, l: d.against.version }) : null
+})
+const liveBtn = () => document.querySelector<HTMLElement>('.rvb [data-a="go-live"]')
+/** going live or sending back ends the review once it is done (back where the author was) */
 async function goLive(): Promise<void> {
-  const n = review.number
-  if (n === null || held.value) return
-  review.leave()
-  await versions.goLive(n)
+  if (review.number === null || held.value) return
+  await review.decide('live')
 }
 async function reject(): Promise<void> {
-  const n = review.number
-  if (n === null || held.value) return
-  review.leave()
-  await versions.reject(n)
+  if (review.number === null || held.value) return
+  await review.decide('drop')
 }
 
 function textField(): boolean {
@@ -62,8 +70,10 @@ function textField(): boolean {
   return el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
 }
 function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'F7' || !review.active || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || textField()) return
+  if (e.key !== 'F7' || !review.active || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+  // F7 would open the browser's caret-browsing prompt: it is taken even when it does nothing
   e.preventDefault()
+  if (textField() || isOn('marking') || isOn('popover')) return
   if (e.shiftKey) review.prev()
   else review.next()
 }
@@ -83,7 +93,7 @@ watch(
 </script>
 
 <template>
-  <div class="rvb-w" :class="{ on: review.active }" :inert="!review.active || undefined">
+  <div class="rvb-w" :class="{ on: review.active, stale: review.active && !!stale }" :inert="!review.active || undefined">
     <div v-if="review.draft" class="rvb" role="region" :aria-label="t('rv.region')">
       <span class="rvb-l">
         <svg class="rvb-eye" viewBox="0 0 24 24" aria-hidden="true">
@@ -115,14 +125,20 @@ watch(
           size="small"
           data-a="go-live"
           :disabled="!!held"
+          :aria-busy="doing('golive') || undefined"
           @click="goLive"
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
-          <span>{{ t('ver.goLive') }}</span>
+          <i v-if="doing('golive')" class="rvb-spin" aria-hidden="true" />
+          <svg v-else viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
+          <span>{{ doing('golive') ? t('ver.liveIng') : t('ver.goLive') }}</span>
         </Button>
       </span>
-      <span v-tooltip.bottom="held ? t(held === 'offline' ? 'ver.offlineReject' : 'ver.busy') : undefined" :tabindex="held ? 0 : undefined" class="rvb-ibw">
+      <span v-tooltip.bottom="held && !doing('drop') ? t(held === 'offline' ? 'ver.offlineReject' : 'ver.busy') : undefined" :tabindex="held && !doing('drop') ? 0 : undefined" class="rvb-ibw">
+        <Button v-if="doing('drop')" class="rvb-live rvb-text" size="small" data-a="reject" disabled aria-busy="true">
+          <i class="rvb-spin" aria-hidden="true" /><span>{{ t('ver.rejectIng') }}</span>
+        </Button>
         <Button
+          v-else
           v-tooltip.bottom="held ? undefined : t('ver.rejectTip')"
           class="rvb-ib"
           variant="text"
@@ -140,6 +156,11 @@ watch(
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
       </Button>
     </div>
+    <div v-if="review.draft && stale" class="rvb-stale" role="note" data-a="stale">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
+      <span>{{ stale }}</span>
+    </div>
+    <StaleConfirm v-if="review.active" floating :anchor="liveBtn" />
   </div>
 </template>
 
@@ -154,6 +175,56 @@ watch(
 }
 .rvb-w.on {
   height: 36px;
+}
+/* a stale draft: a 30 px warning row under the bar */
+.rvb-w.on.stale {
+  height: 66px;
+}
+.rvb-stale {
+  height: 30px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 9%, var(--side));
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.rvb-stale span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rvb-stale svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rvb-spin {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: rvb-spin 0.8s linear infinite;
+}
+@keyframes rvb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.rvb :deep(.p-button.rvb-live[aria-busy='true']:disabled) {
+  opacity: 1;
 }
 .rvb {
   height: 36px;
@@ -308,6 +379,9 @@ watch(
   .rvb-w,
   .rvb {
     transition: none;
+  }
+  .rvb-spin {
+    animation: none;
   }
 }
 </style>

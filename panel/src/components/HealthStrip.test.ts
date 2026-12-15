@@ -152,7 +152,7 @@ describe('HealthStrip', () => {
 
   it('a run on a version that a rollback repeats is not on an old version', () => {
     const d = liveDoc('running', 'live', 1, 3)
-    const { w } = make({ state: 'online', lastUpdateAt: Date.now(), lastStepAt: Date.now() }, { run: { doc: d }, versions: { liveN: 3, history: [{ n: 3, same_as: 1, reason: 'rollback to v1', author: { kind: 'author', name: 'a' }, draft: null, at: null }] } })
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now(), lastStepAt: Date.now() }, { run: { doc: d }, versions: { liveN: 3, historyNow: [{ n: 3, same_as: 1, reason: 'rollback to v1', author: { kind: 'author', name: 'a' }, draft: null, at: null }] } })
     expect(w.find('.hs-ban').classes()).not.toContain('on')
   })
 

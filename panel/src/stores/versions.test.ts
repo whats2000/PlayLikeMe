@@ -2,12 +2,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
-import type { DraftSummary, LiveState, UiRun, VersionEntry } from '../api/contract'
+import type { DraftChanges, DraftSummary, LiveState, UiRun, VersionEntry } from '../api/contract'
 import { i18n } from '../i18n'
 import { useConnection } from './connection'
 import { useRun } from './run'
 import { useToasts } from './toasts'
-import { useVersions } from './versions'
+import { PEND_SLOW_MS, useVersions } from './versions'
 
 const v = (n: number): VersionEntry => ({ n, author: { kind: 'author', name: '' }, reason: `v${n}`, draft: null, at: null })
 const draft = (n: number, state: DraftSummary['state'] = 'pending'): DraftSummary => ({
@@ -15,17 +15,28 @@ const draft = (n: number, state: DraftSummary['state'] = 'pending'): DraftSummar
   state, verify: null, reject: null,
 })
 
+function changesOf(n: number, stale: boolean): DraftChanges {
+  const c = (scope: DraftChanges['changes'][number]['scope']) => ({ scope }) as DraftChanges['changes'][number]
+  return {
+    draft: n, ref: `draft/${n}`, author: { kind: 'agent', name: '' }, state: 'pending', title: 't', why: null,
+    against: { ref: 'live', version: 3 }, base_version: stale ? 1 : 3, stale, places: [], verify: null, unattributed: [],
+    changes: [c('node'), c('event'), c('template')],
+  }
+}
+
 /** The daemon as a stub that records every call; each answer can be replaced. */
 function stubApi() {
   const calls: string[] = []
-  const state = { live: 1, going_live: null as number | null, pinned: null as number | null, movesPin: true }
+  const state = { live: 1, going_live: null as number | null, pinned: null as number | null, movesPin: true, stale: false }
+  /** the drafts as the daemon keeps them: a go-live, a reject and a restore move them */
+  const drafts: Record<number, DraftSummary['state']> = { 1: 'pending', 2: 'rejected' }
   /** a rollback version: the version it repeats */
   const same: Record<number, number> = {}
   const history = () => Array.from({ length: state.live }, (_, i) => ({ ...v(i + 1), same_as: same[i + 1] ?? null }))
   const answer = (): LiveState => ({ live: state.live, going_live: state.going_live, pinned: state.pinned })
   vi.spyOn(api, 'drafts').mockImplementation(async (id) => {
     calls.push(`drafts ${id}`)
-    return [draft(1), draft(2, 'rejected')]
+    return Object.entries(drafts).map(([n, st]) => draft(Number(n), st))
   })
   vi.spyOn(api, 'versions').mockImplementation(async (id) => {
     calls.push(`versions ${id}`)
@@ -34,6 +45,8 @@ function stubApi() {
   vi.spyOn(api, 'goLive').mockImplementation(async (id, body) => {
     calls.push(`goLive ${id} ${body.ref}`)
     state.live += 1
+    const dn = /^draft\/(\d+)$/.exec(body.ref)
+    if (dn) drafts[Number(dn[1])] = 'live'
     const m = /^v(\d+)$/.exec(body.ref)
     if (m) same[state.live] = same[Number(m[1])] ?? Number(m[1])
     if (state.pinned !== null && state.movesPin) state.pinned = state.live
@@ -51,10 +64,12 @@ function stubApi() {
   })
   vi.spyOn(api, 'reject').mockImplementation(async (id, n, note) => {
     calls.push(`reject ${id} ${n} "${note}"`)
+    drafts[n] = 'rejected'
     return { ok: true }
   })
   vi.spyOn(api, 'restore').mockImplementation(async (id, n) => {
     calls.push(`restore ${id} ${n}`)
+    drafts[n] = 'pending'
     return { ok: true }
   })
   vi.spyOn(api, 'uiRun').mockImplementation(async (id, r) => {
@@ -63,7 +78,12 @@ function stubApi() {
     d.versions = { ...d.versions, live: state.live, going_live: state.going_live, pinned: state.pinned, history: history() }
     return d
   })
-  return { calls, state }
+  vi.spyOn(api, 'draftChanges').mockImplementation(async (_id, n) => changesOf(n, state.stale))
+  vi.spyOn(api, 'verify').mockImplementation(async (id, n) => {
+    calls.push(`verify ${id} ${n}`)
+    return {}
+  })
+  return { calls, state, drafts }
 }
 
 async function setup() {
@@ -162,6 +182,7 @@ describe('versions store', () => {
     })
     calls.length = 0
     const p = versions.goLive(1)
+    await flush()
     expect(versions.busy).toBe(true)
     // a second press while it is in flight sends nothing
     await versions.goLive(1)
@@ -210,6 +231,7 @@ describe('versions store', () => {
     let answer: (s: LiveState) => void = () => {}
     vi.mocked(api.goLive).mockImplementationOnce(async () => new Promise<LiveState>((r) => (answer = r)))
     const p = versions.goLive(1)
+    await flush()
     calls.length = 0
     undo()
     await flush()
@@ -279,14 +301,16 @@ describe('versions store', () => {
   })
 
   it("the socket's live item for the panel's own action does not read the scenario a second time", async () => {
-    const { versions, calls, conn, state } = await setup()
+    const { versions, calls, conn, state, drafts } = await setup()
     let answer: (s: LiveState) => void = () => {}
     vi.mocked(api.goLive).mockImplementationOnce(async (id, body) => {
       calls.push(`goLive ${id} ${body.ref}`)
+      drafts[1] = 'live'
       return new Promise<LiveState>((r) => (answer = r))
     })
     calls.length = 0
     const p = versions.goLive(1)
+    await flush()
     // the daemon tells every panel before it answers this one
     state.live = 2
     conn.receive({ type: 'live', scenario: 'toy', live: 2, going_live: null, pinned: null })
@@ -313,5 +337,109 @@ describe('versions store', () => {
     await p
     await flush()
     expect(calls).toContain('uiRun toy toy-0001')
+  })
+})
+
+describe('the stale go-live question', () => {
+  it('a draft made from an older version asks first; no sends nothing, yes goes live', async () => {
+    const { versions, calls, state } = await setup()
+    state.stale = true
+    calls.length = 0
+    const p = versions.goLive(1)
+    await flush()
+    // nothing is loading while the question is open
+    expect(versions.ask).toEqual({ n: 1, base: 1, count: 2, where: 'list' })
+    expect(versions.pend).toBeNull()
+    expect(calls).toEqual([])
+    versions.answer(false)
+    expect(await p).toBe(false)
+    expect(calls).toEqual([])
+    const q = versions.goLive(1, 'bar')
+    await flush()
+    expect(versions.ask?.where).toBe('bar')
+    versions.answer(true)
+    expect(await q).toBe(true)
+    expect(calls).toContain('goLive toy draft/1')
+  })
+
+  it('a draft made from the live version goes live with no question', async () => {
+    const { versions, calls } = await setup()
+    calls.length = 0
+    await versions.goLive(1)
+    expect(versions.ask).toBeNull()
+    expect(calls[0]).toBe('goLive toy draft/1')
+  })
+})
+
+describe('an action in flight', () => {
+  it('names itself on its button and keeps the list as it was until the result shows', async () => {
+    const { versions, drafts, state } = await setup()
+    let answer: (s: LiveState) => void = () => {}
+    vi.mocked(api.goLive).mockImplementationOnce(async () => new Promise<LiveState>((r) => (answer = r)))
+    const p = versions.goLive(1)
+    await flush()
+    expect(versions.pend).toMatchObject({ a: 'golive', n: 1 })
+    // the daemon has moved on, but the list still shows what was there at the press
+    drafts[1] = 'live'
+    await versions.refresh()
+    expect(versions.drafts.map((d) => d.n)).toEqual([1])
+    expect(versions.live).toBe(1)
+    state.live = 2
+    answer({ live: 2, going_live: null, pinned: null })
+    await p
+    expect(versions.pend).toBeNull()
+    expect(versions.drafts).toEqual([])
+    expect(versions.live).toBe(2)
+  })
+
+  it('says so when the result has not shown after 30 s', async () => {
+    const { versions, toasts } = await setup()
+    // the daemon answers, but the draft list never changes
+    vi.mocked(api.reject).mockImplementationOnce(async () => ({ ok: true }))
+    vi.useFakeTimers()
+    try {
+      const p = versions.reject(1)
+      await vi.advanceTimersByTimeAsync(PEND_SLOW_MS + 1000)
+      await p
+      expect(versions.pend).toBeNull()
+      expect(toasts.items.map((x) => x.text)).toContain('Sent, but the screen has not updated in 30 s; reload the panel')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a draft going live at a safe point stays listed', async () => {
+    const { versions, drafts } = await setup()
+    drafts[1] = 'going_live'
+    await versions.refresh()
+    expect(versions.drafts.map((d) => [d.n, d.state])).toEqual([[1, 'going_live']])
+    expect(versions.pending).toBe(0)
+  })
+})
+
+describe('verifying a draft', () => {
+  it('replays it, shows it verifying meanwhile, and reads its changes again', async () => {
+    const { versions, calls } = await setup()
+    await versions.loadDetail(1)
+    let done: () => void = () => {}
+    vi.mocked(api.verify).mockImplementationOnce(async (id, n) => {
+      calls.push(`verify ${id} ${n}`)
+      return new Promise((r) => (done = () => r({})))
+    })
+    vi.mocked(api.draftChanges).mockClear()
+    const p = versions.verify(1)
+    expect(versions.verifying.has(1)).toBe(true)
+    done()
+    await p
+    expect(calls).toContain('verify toy 1')
+    expect(versions.verifying.has(1)).toBe(false)
+    expect(api.draftChanges).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed verify says why', async () => {
+    const { versions, toasts } = await setup()
+    vi.mocked(api.verify).mockRejectedValueOnce(new Error('no frames'))
+    await versions.verify(1)
+    expect(toasts.latest?.text).toBe('Verify failed: no frames')
   })
 })

@@ -2,19 +2,23 @@
 // view, the selection, the inspector open or not) and leaving puts all of it back. Each move goes
 // to the change: the level it is on, the thing it changes selected, the inspector open on it; the
 // canvas reads `nav` to frame it. Reviewing is optional and never holds anything back: going live
-// works with changes unseen.
+// works with changes unseen. A reload puts the review back where it was (sessionStorage), and a
+// draft that leaves the waiting list (gone live or sent back elsewhere) ends it with a word.
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
 import type { DraftChanges } from '../api/contract'
 import { register } from '../domain/escStack'
+import { loadSession, saveSession } from '../domain/session'
 import { changesOn, markOf, offCanvas, stepFrom, targetOf, tipLines } from '../domain/review'
 import { currentLocale, i18n, t } from '../i18n'
 import { useCanvas, type Level, type SavedView } from './canvas'
+import { useConnection } from './connection'
 import { useLayout } from './layout'
 import { useRun } from './run'
 import { useSelection, type Ref } from './selection'
 import { useToasts } from './toasts'
+import { useVersions, type StaleAsk } from './versions'
 
 interface Snapshot {
   level: Level
@@ -31,6 +35,20 @@ export type Nav =
   | { n: number; kind: 'focus'; ref: Ref | null }
   | ({ n: number; kind: 'restore' } & Snapshot)
 
+/** what a reload brings back */
+interface Kept {
+  scn: string
+  n: number
+  at: number
+  seen: number[]
+  saved: Snapshot | null
+}
+const isKept = (x: unknown): x is Kept => {
+  const k = x as Kept
+  return !!k && typeof k.scn === 'string' && typeof k.n === 'number' && typeof k.at === 'number' && Array.isArray(k.seen)
+}
+const KEEP = 'review'
+
 const copyViews = (vs: Record<string, SavedView>): Record<string, SavedView> =>
   Object.fromEntries(Object.entries(vs).map(([k, v]) => [k, { offset: [v.offset[0], v.offset[1]], scale: v.scale }]))
 
@@ -40,6 +58,8 @@ export const useReview = defineStore('review', () => {
   const sel = useSelection()
   const layout = useLayout()
   const toasts = useToasts()
+  const versions = useVersions()
+  const conn = useConnection()
 
   /** the draft reviewed (its number) and what it changes */
   const number = ref<number | null>(null)
@@ -62,7 +82,9 @@ export const useReview = defineStore('review', () => {
     const seq = ++readSeq
     try {
       const d = await api.draftChanges(id, n, currentLocale())
-      return seq === readSeq ? d : null
+      if (seq !== readSeq) return null
+      versions.detail[n] = d
+      return d
     } catch (e) {
       if (seq === readSeq) toasts.show(t('rv.loadFailed', { e: e instanceof Error ? e.message : String(e) }))
       return null
@@ -91,6 +113,8 @@ export const useReview = defineStore('review', () => {
     layout.open()
     layout.flash()
     say({ kind: 'fit' })
+    // a draft never verified is verified on entering (only recorded frames are replayed)
+    if (!d.verify && !versions.verifying.has(n)) void versions.verify(n)
   }
 
   /** Show change `i`: its level, its thing selected, the inspector open on it. */
@@ -102,7 +126,9 @@ export const useReview = defineStore('review', () => {
     seen.value = new Set([...seen.value, i])
     const to = targetOf(c, s)
     if (to.level) canvas.level = to.level
+    // a change with no node (a scenario setting) leaves nothing selected: the last one's ring goes
     if (to.ref) sel.set([to.ref], to.ref)
+    else sel.set([], null)
     layout.open()
     layout.flash()
     say({ kind: 'focus', ref: to.ref })
@@ -159,7 +185,80 @@ export const useReview = defineStore('review', () => {
     },
   )
 
+  // what verifying (or another read) learns about the draft shows in place
+  watch(
+    () => (number.value === null ? undefined : versions.detail[number.value]),
+    (d) => {
+      if (d && draft.value && d.draft === number.value && d !== draft.value) draft.value = d
+    },
+  )
+  /** a draft changed on the daemon (verified, edited, decided): its changes are read again in place */
+  async function reread(): Promise<void> {
+    const id = run.doc?.scenario.id
+    const n = number.value
+    if (!id || n === null || !draft.value) return
+    const d = await read(id, n)
+    if (d && number.value === n && draft.value) draft.value = d
+  }
+  conn.on('pending', () => void reread())
+  conn.on('live', () => void reread())
+
+  // ---- going live and sending back from the review: the review stays until the action is done ----
+  /** the draft whose go-live or send-back this review started: its leaving the list is no news */
+  let acting: number | null = null
+  async function decide(how: 'live' | 'drop', n: number | null = number.value, where: StaleAsk['where'] = 'bar'): Promise<void> {
+    if (n === null) return
+    acting = n
+    try {
+      const ok = how === 'live' ? await versions.goLive(n, where) : await versions.reject(n)
+      if (ok && number.value === n) leave()
+    } finally {
+      acting = null
+    }
+  }
+  // a draft that leaves the waiting list elsewhere (gone live, sent back) ends its review
+  watch(
+    () => versions.drafts,
+    (ds) => {
+      const n = number.value
+      if (n === null || !draft.value || acting === n || versions.pend?.n === n) return
+      if (!ds.some((d) => d.n === n)) {
+        toasts.show(t('rv.gone'))
+        leave()
+      }
+    },
+  )
+
+  // ---- a reload puts the review back ----
+  watch([number, at, seen], () => {
+    const scn = run.doc?.scenario.id
+    saveSession(KEEP, number.value === null || !scn ? null : ({ scn, n: number.value, at: at.value, seen: [...seen.value], saved } satisfies Kept))
+  }, { flush: 'sync' })
+  let restoring = false
+  async function restore(): Promise<void> {
+    const k = loadSession(KEEP, isKept)
+    const id = run.doc?.scenario.id
+    if (!k || !id || k.scn !== id || active.value || restoring) return
+    restoring = true
+    try {
+      await versions.refresh()
+      if (!versions.drafts.some((d) => d.n === k.n)) return saveSession(KEEP, null)
+      const d = await read(id, k.n)
+      if (!d || active.value) return
+      saved = k.saved
+      number.value = k.n
+      draft.value = d
+      at.value = -1
+      seen.value = new Set(k.seen.filter((i) => i >= 0 && i < d.changes.length))
+      if (k.at >= 0 && k.at < d.changes.length) go(k.at)
+      else say({ kind: 'fit' })
+    } finally {
+      restoring = false
+    }
+  }
+  watch(() => run.doc?.scenario.id, (id) => id && void restore(), { immediate: true })
+
   register('review', () => active.value, leave)
 
-  return { number, draft, active, changes, at, seen, allSeen, corner, nav, enter, go, next, prev, leave, marksOn, markFor, tipFor }
+  return { number, draft, active, changes, at, seen, allSeen, corner, nav, enter, go, next, prev, leave, decide, restore, marksOn, markFor, tipFor }
 })
