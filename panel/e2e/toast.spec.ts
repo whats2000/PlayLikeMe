@@ -39,7 +39,7 @@ for (const theme of ['light', 'dark'] as const)
     await expect(toast).toBeHidden({ timeout: 500 })
   })
 
-test('a toast with nothing to act on leaves by itself after about 6 s (the panel's one stack)', async ({ page }) => {
+test('a toast with nothing to act on leaves by itself after about 6 s (the panel\'s one stack)', async ({ page }) => {
   await open(page, 1400)
   const r = (await page.evaluate(() => (window as unknown as W).__plm.canvas.nodeRect('s:menu')))!
   await page.mouse.click(r.x + 40, r.y + 12)
