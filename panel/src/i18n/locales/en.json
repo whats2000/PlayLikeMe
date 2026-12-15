@@ -658,7 +658,11 @@
     "rvAgainst": "Against: live v{v}",
     "rvAgainstNote": "Against: live v{v} ({x})",
     "rvPath": "Path: {x}",
-    "rvAll": "No change picked yet; all changes:"
+    "rvAll": "No change picked yet; all changes:",
+    "imagesNote": "read the ones you need",
+    "rule1": "Fix only through propose_change (a draft); the author decides go-live.",
+    "rule2": "Sample labels only as a proposal for the author to confirm.",
+    "rule3": "Never drive the game; work from frames and replays."
   },
   "ag": {
     "open": "Hand to the agent: where you are is attached",

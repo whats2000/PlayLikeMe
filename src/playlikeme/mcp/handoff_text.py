@@ -3,9 +3,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A handoff made by pointing at things in the panel, written for the agent in one
-fixed format: the author's words first, then the numbered marks with their exact
-refs, where the author was, the step around it, the attached images, the calls
-that check it, and the rules the agent works under.
+fixed format of XML sections: the context (where the author was, the review, the step
+around it, the images it may read, the calls that check it), then the author's request
+with the marks it does not mention, then the rules the agent works under.
 
 The author's words may carry mentions: `[[mark N]]` stands where the panel showed the
 @圖片N chip. Each is written in place as `@imageN (what it points at; how to see it)`,
@@ -192,8 +192,30 @@ def images(h) -> dict[str, tuple[str, tuple]]:
     return out
 
 
+# The sections, as XML tags (Anthropic's prompt format): the context first, the author's request
+# after it, the rules last. A tag of these typed in the author's words is escaped, so their words
+# can never end the request or start a section of their own.
+_TAGS = ("handoff", "context", "where", "review", "step", "images", "verify", "author_request",
+         "marks_not_mentioned", "marks", "judgements", "rules")
+_OPEN_TAG = re.compile(r"<(/?)(" + "|".join(_TAGS) + r")\b", re.I)
+
+
+def escape_tags(text: str) -> str:
+    """`text` (the author's) with every tag of the handoff's own made harmless."""
+    return _OPEN_TAG.sub(r"&lt;\1\2", text)
+
+
+def _attr(v) -> str:
+    return str(v).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
+
+
+def _section(name: str, lines: list[str], **attrs) -> list[str]:
+    head = "".join(f' {k}="{_attr(v)}"' for k, v in attrs.items())
+    return [f"<{name}{head}>", *lines, f"</{name}>"]
+
+
 def render(auth, h) -> str:
-    """The handoff written for the agent."""
+    """The handoff written for the agent, in XML sections."""
     ctx = h.context
     run, seq, sid = ctx["run"], ctx.get("seq"), h.scenario
     loaded = auth.load_live(sid) if sid else None
@@ -202,34 +224,37 @@ def render(auth, h) -> str:
     imgs = images(h)
     note = (h.note or h.prompt or "").strip()
     mentioned = any(int(m.group(1)) in {_mark_n(p) for p in pins} for m in _MENTION.finditer(note))
-    out = [f"# Handoff {h.id} · {sid or '-'} · {h.added}", "", "## What the author said"]
+    request: list[str] = []
     if mentioned:
         said, unmentioned = _mentions(h, note, pins, imgs)
-        out.append(said)
+        request += _section("author_request", [escape_tags(said)])
         if unmentioned:
-            out += ["", "## Marks not mentioned"] + unmentioned
+            request += _section("marks_not_mentioned", unmentioned)
     else:
-        out.append(note or "(nothing typed)")
+        request += _section("author_request", [escape_tags(note) if note else "(nothing typed)"])
         if pins:                                  # an older handoff: the marks listed after the words
-            out += ["", "## Marks (on the attached screenshot)"]
+            listed = []
             for p in pins:
-                line, box_target = _pin_line(p)
-                out.append(line)
+                line, _ = _pin_line(p)
+                listed.append(line)
                 if p.get("text"):
-                    out.append(f'   "{p["text"]}"')
+                    listed.append(f'   "{escape_tags(str(p["text"]))}"')
+            request += _section("marks", listed, note="on the attached screenshot")
 
     view = ctx.get("view") if isinstance(ctx.get("view"), dict) else {}
     where = " · ".join(f"{k} {v}" for k, v in view.items())
     lines = _lines(auth, run)
     stop = next((ln.get("stop") for ln in reversed(lines) if ln.get("status") == "stopped"), None)
-    out += ["", "## Where the author was", where or "(not recorded)",
-            f"run {run}" + (f" (stopped: {stop})" if stop else "")]
+    run_line = f"run {run}" + (f" (stopped: {stop})" if stop else "")
     if sid:
         live = auth.live_state(sid)
         pending = sum(1 for p in auth.pending() if p.scenario == sid)
-        out[-1] += f" · scenario {sid} v{live.live}" + (f" · {pending} pending draft(s)" if pending else "")
-
-    out += _review_lines(ctx.get("review"))
+        run_line += f" · scenario {sid} v{live.live}" + (f" · {pending} pending draft(s)" if pending else "")
+    out = [f'<handoff id="{_attr(h.id)}" scenario="{_attr(sid or "-")}" at="{_attr(h.added)}">', "<context>"]
+    out += _section("where", [where or "(not recorded)", run_line])
+    review = _review_lines(ctx.get("review"))
+    if review:
+        out += _section("review", [ln.removeprefix("## ") for ln in review if ln])
 
     current = None
     at = next((i for i, ln in enumerate(lines) if ln.get("seq") == seq), None)
@@ -251,8 +276,7 @@ def render(auth, h) -> str:
         before = next((_kept(run, x) for x in reversed(lines[:at]) if x.get("frame")
                        and _kept(run, x) != current), None)
         after = next((_kept(run, x) for x in lines[at + 1:] if x.get("frame")), None)
-        out += ["", "## The step",
-                f"#{seq}  t={_s(ln['t_ms'] - t0)}  state: {ln.get('state') or 'none'}  status: {status}",
+        step = [f"#{seq}  t={_s(ln['t_ms'] - t0)}  state: {ln.get('state') or 'none'}  status: {status}",
                 "frames: " + " · ".join(f"{k} {v}" for k, v in
                                         (("current", current), ("before", before), ("after", after)) if v)]
         if scen is not None:
@@ -261,7 +285,7 @@ def render(auth, h) -> str:
                 tpl = [getattr(loaded.params_for(r), "template", None) for r in st.identify]
                 tpl = [t for t in tpl if isinstance(t, str)]
                 ids.append(f"{name} ← {', '.join(tpl) or st.identify[0].node if st.identify else '-'}")
-            out.append("identify: " + " · ".join(ids))
+            step.append("identify: " + " · ".join(ids))
             checked = []
             for d in ln.get("decisions") or []:
                 w = _event_where(scen, ln.get("state"), d.get("event_id", ""))
@@ -272,12 +296,13 @@ def render(auth, h) -> str:
                     human = f" (condition {i + 1})" if isinstance(i, int) else ""   # the panel counts from 1
                     checked.append(f"{base}.conditions[{i}]{human}{score} {c.get('check')}")
             if checked:
-                out.append("rules checked: " + " · ".join(checked))
+                step.append("rules checked: " + " · ".join(checked))
+        out += _section("step", step, seq=seq)
     else:
-        out += ["", "## The step", f"step {seq} is not in run {run}'s log"]
+        out += _section("step", [f"step {seq} is not in run {run}'s log"], seq=seq)
 
-    out += ["", "## Images (read the ones you need)"] + (
-        [f'get_handoff_image({h.id}, "{name}") - {what}' for name, (what, _) in imgs.items()] or ["none"])
+    out += _section("images", [f'get_handoff_image({h.id}, "{name}") - {what}' for name, (what, _) in imgs.items()]
+                    or ["none"], note="read the ones you need")
 
     checks = []
     if current and sid:
@@ -287,8 +312,8 @@ def render(auth, h) -> str:
         if t is not None:
             checks.append(f'get_frame("{t["frame"]}", box={list(t["box"])})')
     if checks:
-        out += ["", "## To check it yourself"] + checks
-    out += ["", "## Rules", _RULES]
+        out += _section("verify", checks)
+    out += ["</context>", "", *request, "", *_section("rules", _RULES.split("\n")), "</handoff>"]
     return "\n".join(out)
 
 

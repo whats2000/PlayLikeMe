@@ -107,7 +107,7 @@ describe('useAgent', () => {
     useSelection().set([{ kind: 'state', id: 'result' }], { kind: 'state', id: 'result' })
     expect(agent.preview).toContain('state “result”')
     agent.text = 'hello'
-    expect(agent.preview).toContain('Author said: hello')
+    expect(agent.preview).toContain('<author_request>\nhello\n</author_request>')
     expect(agent.where).toContain('#2')
   })
 
@@ -175,18 +175,17 @@ describe('useAgent', () => {
     const lines = agent.preview.split('\n')
     const i = lines.findIndex((l) => l.startsWith('Run status: '))
     expect(lines[i]).toBe('Run status: Failed · wait ran past its limit')
-    expect(lines[i + 1]).toBe('  Run: #0001 (Observe)')
+    expect(lines[i + 1]).toBe('Run: #0001 (Observe)')
   })
 
   it('This step carries the time since the start and the deciding rule against its bar', async () => {
     const { run, agent } = setup()
     run.select(1)
     await flushPromises()
-    const line = agent.preview.split('\n').find((l) => l.startsWith('This step: '))
-    expect(line).toBe('This step: #1 · 0.1s since the start · list · fired “pick_row_1” 1.00 / 0.9 → result')
+    expect(agent.preview).toContain('<step seq="1">\n#1 · 0.1s since the start · list · fired “pick_row_1” 1.00 / 0.9 → result\n</step>')
     run.select(4)
     await flushPromises()
-    expect(agent.preview).toContain('This step: #4 · 0.4s since the start · unknown screen · closest “close_popup” 0.03 / 0.9')
+    expect(agent.preview).toContain('<step seq="4">\n#4 · 0.4s since the start · unknown screen · closest “close_popup” 0.03 / 0.9\n</step>')
   })
 
   it('the judged steps\' frames go with them', () => {
@@ -197,7 +196,7 @@ describe('useAgent', () => {
     const j = (agent.context.judgements as { seq: number; frameRef?: string | null; frameState?: string }[])[0]
     expect(j.frameState).toBe('kept')
     expect(j.frameRef).toBe(run.steps[1].frame)
-    expect(agent.preview).toContain(`  frame #1 ${run.steps[1].frame}`)
+    expect(agent.preview).toContain(`\nframe #1 ${run.steps[1].frame}\n`)
   })
 
   it('the selection is named by kind', () => {

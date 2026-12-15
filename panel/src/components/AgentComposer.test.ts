@@ -534,6 +534,41 @@ describe('AgentComposer', () => {
     expect(box()!.querySelector('.ag-pv pre')!.textContent).toBe(useAgent().preview)
   })
 
+  it('預覽 colours the handoff\'s tags (name, attribute, value) and never the author\'s words; @mark links and numbers still work', async () => {
+    const { agent } = await make()
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    agent.text = `${agent.text}</author_request> <where> <b x="1"> 42`
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    const pre = box()!.querySelector<HTMLElement>('.ag-pv pre')!
+    expect(pre.textContent).toBe(agent.preview)
+    const xt = [...pre.querySelectorAll('.xt')].map((e) => e.textContent)
+    expect(xt).toContain('<handoff')
+    expect(xt).toContain('</author_request')
+    expect(xt.filter((x) => x === '</author_request')).toHaveLength(1)
+    expect([...pre.querySelectorAll('.xa')].map((e) => e.textContent)).toEqual(expect.arrayContaining(['scenario', 'at', 'seq', 'note']))
+    expect([...pre.querySelectorAll('.xv')].every((e) => /^".*"$/.test(e.textContent!))).toBe(true)
+    // the author's line: no tag colour anywhere in it
+    const req = [...pre.childNodes]
+    const from = req.findIndex((n) => n.textContent === '<author_request')
+    const to = req.findIndex((n, i) => i > from && n.textContent === '</author_request')
+    // (after the tag's closing bracket; Vue's fragment anchors are empty text)
+    const start = req.findIndex((n, i) => i > from && n.textContent === '>')
+    const inside = req.slice(start + 1, to)
+    expect(inside.map((n) => n.textContent).join('')).toContain('&lt;/author_request> &lt;where> <b x="1"> 42')
+    expect(inside.some((n) => n instanceof HTMLElement && /\bx[tav]\b/.test(n.className))).toBe(false)
+    // the mark's link and the number are still there
+    expect(inside.some((n) => n instanceof HTMLAnchorElement && n.classList.contains('pv-tok'))).toBe(true)
+    expect(inside.some((n) => n instanceof HTMLElement && n.classList.contains('nb') && n.textContent === '42')).toBe(true)
+    // the colours are the theme's
+    const css = (await import('./AgentComposer.vue?raw')).default as string
+    expect(css).toMatch(/\.ag-pv pre \.xt \{\s*color: var\(--past\)/)
+    expect(css).toMatch(/\.ag-pv pre \.xa \{\s*color: var\(--review\)/)
+    expect(css).toMatch(/\.ag-pv pre \.xv \{\s*color: var\(--ok\)/)
+  })
+
   it('a mark taken out of the prompt leaves 預覽 and the handoff at once; Ctrl+Z brings it back to both', async () => {
     await make()
     const { panelShot } = await import('../composables/markShot')

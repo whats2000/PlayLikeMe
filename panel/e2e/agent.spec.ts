@@ -51,7 +51,8 @@ test('compose, preview, send, and 復原 takes it back', async ({ page }) => {
   const pre = box(page).locator('pre')
   await expect(pre).toContainText('toy')
   await expect(pre).toContainText('#')
-  await expect(pre).toContainText(`作者說：${words}`)
+  await expect(pre).toContainText(`<author_request>\n${words}\n</author_request>`)
+  await expect(pre.locator('.xt').first()).toHaveText('<handoff')
   const shown = await pre.textContent()
   // 2. sent: the daemon lists it once, with that exact text
   await page.keyboard.press('Control+Enter')

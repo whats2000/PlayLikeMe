@@ -12,7 +12,7 @@ import Button from 'primevue/button'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
-import { numberRuns, TRANSITION } from '../domain/handoff'
+import { numberRuns, TRANSITION, xmlRuns } from '../domain/handoff'
 import { register } from '../domain/escStack'
 import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
 import { revealShift } from '../domain/markReveal'
@@ -59,20 +59,27 @@ const markTip = computed(() => {
   return marks.picking ? `${t('mk.tipOn')}${count} · Esc` : `${t('mk.tip')}${count}`
 })
 const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
-/** the preview's text in runs: numbers kept whole, each @圖片N a link to its picture */
+/** the preview's text in runs: the handoff's tags coloured (name, attribute, value), and in the
+ * rest numbers kept whole and each @圖片N a link to its picture */
 const runs = computed(() => {
   // built only while 預覽 is open: a keystroke with it closed builds no handoff text
   if (!pv.value) return []
   const tok = new RegExp(`@${t('mk.word')}(\\d+)(?!\\d)`, 'g')
-  const out: { text: string; num?: boolean; mark?: number }[] = []
-  const text = agent.preview
-  let at = 0
-  for (const m of text.matchAll(tok)) {
-    if (m.index > at) out.push(...numberRuns(text.slice(at, m.index)))
-    out.push({ text: m[0], mark: Number(m[1]) })
-    at = m.index + m[0].length
+  const out: { text: string; num?: boolean; mark?: number; xml?: 'tag' | 'attr' | 'val' }[] = []
+  for (const x of xmlRuns(agent.preview)) {
+    if (x.kind !== 'text') {
+      out.push({ text: x.text, xml: x.kind })
+      continue
+    }
+    const text = x.text
+    let at = 0
+    for (const m of text.matchAll(tok)) {
+      if (m.index > at) out.push(...numberRuns(text.slice(at, m.index)))
+      out.push({ text: m[0], mark: Number(m[1]) })
+      at = m.index + m[0].length
+    }
+    if (at < text.length) out.push(...numberRuns(text.slice(at)))
   }
-  if (at < text.length) out.push(...numberRuns(text.slice(at)))
   return out
 })
 // 預覽 shows the pictures as the agent gets them: the whole panel (整頁), then each mark cut from
@@ -877,7 +884,7 @@ function dropJudgement(seq: number): void {
               </div>
               <p class="pv-note">{{ t('mk.shotNote') }}</p>
             </template>
-            <pre data-preview><template v-for="(r, i) in runs" :key="i"><a v-if="r.mark" class="pv-tok" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
+            <pre data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.xml" :class="r.xml === 'tag' ? 'xt' : r.xml === 'attr' ? 'xa' : 'xv'">{{ r.text }}</span><a v-else-if="r.mark" class="pv-tok" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
             </div>
           </div>
         </div>
@@ -1281,6 +1288,16 @@ function dropJudgement(seq: number): void {
   margin: 4px 0;
   font-size: 11px;
   color: var(--muted);
+}
+/* the handoff's own tags, as the demo colours them: name, attribute, value (never the author's words) */
+.ag-pv pre .xt {
+  color: var(--past);
+}
+.ag-pv pre .xa {
+  color: var(--review);
+}
+.ag-pv pre .xv {
+  color: var(--ok);
 }
 .ag-pv pre .pv-tok {
   color: var(--review);
