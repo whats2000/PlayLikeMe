@@ -239,18 +239,26 @@ function fitAll(animate: boolean): void {
   if (!g && !g2) return
   // level 2 frames the group picked from ☰; none picked, all of it
   const focus = atL2() ? L2.pickedGroup(g2!) : null
-  if (focus) {
-    if (size.w < 60 || size.h < 60) return
-    const to = groupTarget(focus)
-    if (animate) tweenTo(to)
-    else {
-      stopTween()
-      setView(to)
-    }
-    return
+  if (size.w < 60 || size.h < 60) return
+  const to = focus ? groupTarget(focus) : fitTarget(curBox, 44)
+  lastFit = { key: levelKey(at), v: to }
+  if (animate) tweenTo(to)
+  else {
+    stopTween()
+    setView(to)
   }
-  fitBox(curBox, animate)
 }
+/** the view the last fit went to, on its level: while the view is still there it counts as fitted,
+ * and a resize fits again; once the author moves it, a resize leaves it where it is */
+let lastFit: { key: string; v: View } | null = null
+const fittedNow = (): boolean => {
+  const f = lastFit
+  if (!f || f.key !== levelKey(at)) return false
+  const v = tween ? tween.to : getView()
+  return Math.abs(v.s - f.v.s) < 1e-3 && Math.abs(v.tx - f.v.tx) < 1.5 && Math.abs(v.ty - f.v.ty) < 1.5
+}
+let refitTimer: ReturnType<typeof setTimeout> | undefined
+let lastLeft: number | null = null
 const itemRect = (x: LGraphNode | FoldGroup): readonly number[] =>
   x instanceof FoldGroup ? [x.pos[0], x.pos[1], x.size[0], x.size[1]] : L1.nodeRect(x)
 /** `.`: just the selection when there is one, else everything */
@@ -2388,12 +2396,26 @@ function resize(): void {
     lgc.bgcanvas.width = c.width
     lgc.bgcanvas.height = c.height
   }
+  const resized = size.w !== w || size.h !== h
+  const fitted = fittedNow()
   size = { w, h }
-  // the first fit waits for room; after that a resize (the inspector opening, a sash) keeps the view
+  // the first fit waits for room; after that a resize (the window, a sash, the inspector opening or
+  // docking) fits again a view the author has not moved, and keeps one they have; a canvas whose
+  // left edge moved (an inspector docked left) keeps what it shows where it was on screen
   if (!shown && g && w >= 60 && h >= 60) {
     fitAll(false)
     shown = true
+  } else if (shown && resized && fitted && !busy) {
+    clearTimeout(refitTimer)
+    const f = lastFit
+    refitTimer = setTimeout(() => {
+      if (lastFit === f && fittedNow() && !busy) fitAll(true)
+    }, 260)
+  } else if (shown && lastLeft !== null && Math.abs(r.left - lastLeft) >= 1 && !fitted && !tween) {
+    const v = getView()
+    setView({ s: v.s, tx: v.tx - (r.left - lastLeft), ty: v.ty })
   }
+  lastLeft = r.left
   lgc.draw(true, true)
 }
 

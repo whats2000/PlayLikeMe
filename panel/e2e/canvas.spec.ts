@@ -856,3 +856,22 @@ test('an any-time event says its verdict at the step in its tooltip', async ({ p
   await page.mouse.move(r.x + r.width / 2, r.y + r.height - 8)
   await expect(page.locator('.gc-tip')).toContainText('blocked')
 })
+
+// The demo keeps an untouched view fitted (graph.js:243-253, 349): a resize fits it again; once the
+// author zooms or pans, a resize leaves the view alone.
+test('a resize fits an untouched view again, and keeps one the author moved', async ({ page }) => {
+  await open(page)
+  const pct = page.locator('.cc-pct')
+  const p0 = await pct.textContent()
+  await page.setViewportSize({ width: 800, height: 800 })
+  await page.waitForTimeout(700)
+  await settle(page)
+  await expect(pct).not.toHaveText(p0!)
+  await page.getByRole('button', { name: /Zoom in/ }).click()
+  await settle(page)
+  const p1 = await pct.textContent()
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await page.waitForTimeout(700)
+  await settle(page)
+  await expect(pct).toHaveText(p1!)
+})
