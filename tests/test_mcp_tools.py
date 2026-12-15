@@ -287,3 +287,32 @@ def test_a_handoff_that_cannot_be_written_out_is_listed_by_its_words(auth, monke
     text = _text(tools.get_handoffs(auth))
     assert "Look at the graph" in text
     assert "handoff 2" in text and "could not be written out" in text and "a broken one" in text
+
+
+def test_an_incident_handoff_is_all_or_nothing_when_the_note_cannot_be_written(auth, monkeypatch):
+    """The note on the incident and the queued handoff go together: a note that cannot be
+    written leaves nothing queued, so the author's retry is not a duplicate."""
+    from playlikeme.authoring import core
+    _bundle(auth)
+
+    def fail(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(core, "add_feedback", fail)
+    with pytest.raises(OSError):
+        auth.handoff("b1", "see the button", [])
+    assert auth.handoffs(mark_seen=False) == []
+
+
+def test_an_incident_handoff_that_cannot_be_queued_leaves_no_note(auth, monkeypatch):
+    from playlikeme.store.feedback import read_feedback
+    from playlikeme.store.handoffs import HandoffQueue
+    d, _ = _bundle(auth)
+
+    def fail(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(HandoffQueue, "add", fail)
+    with pytest.raises(OSError):
+        auth.handoff("b1", "see the button", [], screenshot=b"\x89PNG\r\n\x1a\n" + b"x" * 10)
+    assert read_feedback(d) == []
+    shots = auth.ws.queue_file.parent / "shots"
+    assert not shots.is_dir() or not any(shots.iterdir())

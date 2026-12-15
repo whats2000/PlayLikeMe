@@ -53,10 +53,14 @@ class HandoffQueue:
         with self.path.open("a", encoding="utf-8") as f:
             f.write(("\n" if glue else "") + json.dumps(op, ensure_ascii=False) + "\n")
 
+    def next_id(self) -> int:
+        """The id the next `add` gives."""
+        return 1 + sum(1 for o in self._ops() if o.get("op") == "add")
+
     def add(self, incident: str | None, note: str, marks: list[Mark], added: str,
             context: dict | None = None, prompt: str | None = None,
             scenario: str | None = None) -> int:
-        id = 1 + sum(1 for o in self._ops() if o.get("op") == "add")
+        id = self.next_id()
         self._append({"op": "add", "id": id, "incident": incident, "note": note,
                       "marks": [{**asdict(m), "box": list(m.box)} for m in marks], "added": added,
                       "context": context, "prompt": prompt, "scenario": scenario})

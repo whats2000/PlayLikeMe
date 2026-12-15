@@ -307,14 +307,27 @@ class Authoring:
                 self._store_mark(scenario, m, image, "author")
             added = self.clock.local_now().isoformat(timespec="seconds")
             queue = HandoffQueue(self.ws.queue_file)
-            hid = queue.add(incident, note, list(marks), added, context, prompt,
-                                                        scenario)
-            if incident is not None:  # linked, so withdrawing the handoff takes the note back
-                add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added, hid)
-            if screenshot is not None:
-                shot = queue.shot_path(hid)
-                shot.parent.mkdir(parents=True, exist_ok=True)
-                shot.write_bytes(screenshot)
+            # All or nothing: the note on the incident and the screenshot are written first, under
+            # the id the handoff will get (the lock is held), and the queue entry last; a failure
+            # takes back what was written, so the author's retry is never a duplicate.
+            hid = queue.next_id()
+            bundle = self.ws.incidents_dir / incident if incident is not None else None
+            shot = queue.shot_path(hid) if screenshot is not None else None
+            noted = False
+            try:
+                if bundle is not None:  # linked, so withdrawing the handoff takes the note back
+                    add_feedback(bundle, note, list(marks), "author", added, hid)
+                    noted = True
+                if shot is not None:
+                    shot.parent.mkdir(parents=True, exist_ok=True)
+                    shot.write_bytes(screenshot)
+                queue.add(incident, note, list(marks), added, context, prompt, scenario)
+            except BaseException:
+                if noted:
+                    remove_feedback(bundle, hid)
+                if shot is not None:
+                    shot.unlink(missing_ok=True)
+                raise
             return hid
 
     def handoff_shot(self, id: int) -> bytes | None:
