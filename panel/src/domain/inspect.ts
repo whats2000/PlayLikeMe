@@ -6,11 +6,20 @@ import { formatDuration } from './timelineBands'
 import type { Verdict } from './verdict'
 import type { Ref } from '../stores/selection'
 
-/** A box on the frame: an image rect, its label, and whether its condition held. */
+/** how a box reads: held (green), did not hold or was not reached (grey), failed (red), could
+ * not tell (amber) */
+export type BoxTone = 'ok' | 'no' | 'bad' | 'unk'
+export function toneOf(check: string): BoxTone {
+  if (check === 'true' || check === 'fired') return 'ok'
+  if (check === 'false' || check === 'blocked' || check === 'not_reached') return 'no'
+  return check === 'error' ? 'bad' : 'unk'
+}
+
+/** A box on the frame: an image rect, its label, and how its condition came out. */
 export interface FrameBox {
   rect: [number, number, number, number]
   label: string
-  ok: boolean
+  tone: BoxTone
   /** the condition it is the evidence of */
   index: number
 }
@@ -31,15 +40,15 @@ export function featured(rules: readonly UiRule[] | null, pick: string | null | 
 }
 
 /** The evidence of a rule: one box per condition that looked at a region, labelled with its score
- * and bar. */
-export function boxesOf(rule: UiRule | null | undefined): FrameBox[] {
+ * and bar (`digits` decimals: a node's own view reads 3), else its check in words. */
+export function boxesOf(rule: UiRule | null | undefined, say: (key: string) => string = (k) => k, digits = 2): FrameBox[] {
   if (!rule) return []
   return rule.conditions
     .filter((c) => c.region)
     .map((c) => ({
       rect: [...c.region!] as FrameBox['rect'],
-      label: c.score !== null ? `${c.score.toFixed(2)}${c.bar !== null ? ` / ${c.bar}` : ''}` : c.check,
-      ok: c.check === 'true',
+      label: c.score !== null ? `${c.score.toFixed(digits)}${c.bar !== null ? ` / ${c.bar}` : ''}` : say(`check.${c.check}`),
+      tone: toneOf(c.check),
       index: c.index,
     }))
 }
@@ -50,7 +59,7 @@ export type Word = string | { key: string; args?: Record<string, unknown> }
 const unquote = (s: string) => s.replace(/^'(.*)'$/, '$1')
 
 /** What a condition needs and what it saw, as "value · need ...", for the nodes whose parameters
- * say it (compare, flag_is, timer). Null: say only met / not met. */
+ * say it (compare, flag_is, timer, verdict_is). Null: say only met / not met. */
 export function condNeed(
   c: UiCondition,
   spec: UiNode | undefined,
@@ -71,8 +80,12 @@ export function condNeed(
     if (m && memory[m.key] !== undefined) return m.kind === 'flag' ? { key: memory[m.key] ? 'cond.set' : 'cond.unset' } : String(memory[m.key])
     return x
   }
-  if (node === 'compare' && p.op != null) return { v: val(p.left), n: `${String(p.op)} ${String(p.right)}` }
+  if (node === 'compare' && p.op != null) {
+    const r = val(p.right)
+    return { v: val(p.left), n: `${String(p.op)} ${typeof r === 'string' ? r : String(p.right)}` }
+  }
   if (node === 'flag_is' && p.name != null) return { v: val(p.name), n: { key: p.is_set === false ? 'cond.unset' : 'cond.set' } }
+  if (node === 'verdict_is' && p.verdict != null) return { v: String(p.result ?? '').replace(/^result\./, ''), n: String(p.verdict) }
   if (node === 'timer' && typeof p.every_ms === 'number') return { v: { key: `check.${c.check}` }, n: { key: 'cond.every', args: { t: formatDuration(p.every_ms) } } }
   return null
 }
@@ -146,6 +159,7 @@ export function selName(p: Ref, t: (key: string) => string): string {
   if (p.kind === 'incident') return t('insp.incident')
   if (p.kind === 'state' || p.kind === 'event') return p.id
   if (p.kind === 'change') return String(p.n)
+  if (p.kind === 'group') return t(p.id === '@perceive' ? 'canvas.perceive' : 'canvas.groupAny')
   return p.event || t('canvas.perceive')
 }
 
@@ -154,5 +168,27 @@ export function selName(p: Ref, t: (key: string) => string): string {
 export function frameNote(f: ShownFrame, t: (key: string, args?: Record<string, unknown>) => string): { text: string; tip: string } | null {
   if (f.recorded && f.state === 'kept') return { text: t('fv.srcRec', { r: f.recorded.run, n: f.recorded.seq }), tip: t('fv.srcRecTip') }
   if (f.state === 'kept' && !f.own && f.seq !== null) return { text: t('fv.from', { n: f.seq }), tip: t('fv.fromTip') }
+  return null
+}
+
+/** the events that fired at a step: its own list, else its record's */
+const firedAt = (s: UiStep): string[] => (s.fired.length ? s.fired : (s.rules ?? []).filter((r) => r.outcome === 'fired').map((r) => r.event_id))
+
+/** What step `i` waits for while the run says it expects the next screen: the last event that fired
+ * with an expectation since the wait began, its screen, its limit and the time so far. Null when
+ * the step is not waiting, or nothing it waits on names a screen. */
+export function waitingAt(
+  steps: readonly UiStep[],
+  i: number,
+  expectOf: (event: string) => { state: string; timeoutMs: number } | null,
+): { event: string; target: string; limit: number; elapsed: number } | null {
+  if (i < 0 || i >= steps.length || steps[i].status !== 'expecting') return null
+  for (let j = i; j >= 0; j--) {
+    for (const e of firedAt(steps[j])) {
+      const x = expectOf(e)
+      if (x) return { event: e, target: x.state, limit: x.timeoutMs, elapsed: steps[i].t_ms - steps[j].t_ms }
+    }
+    if (j < i && steps[j].status !== 'expecting') break
+  }
   return null
 }

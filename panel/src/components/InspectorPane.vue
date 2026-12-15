@@ -19,15 +19,18 @@ import JudgeMenu from './JudgeMenu.vue'
 import { TRANSITION } from '../domain/handoff'
 import { useAgent } from '../stores/agent'
 import { useRun } from '../stores/run'
+import { stepKind } from '../domain/timelineBands'
 
 const props = withDefaults(
   defineProps<{
     /** what is selected; the header names it */
     title?: string
+    /** how many others are selected besides it: "+N" beside the name */
+    more?: number
     /** the canvas + inspector area the header can be dropped on */
     area?: HTMLElement | null
   }>(),
-  { title: undefined, area: null },
+  { title: undefined, more: 0, area: null },
 )
 
 const { t } = useI18n()
@@ -71,6 +74,9 @@ const run = useRun()
 const agent = useAgent()
 const judgeable = computed(() => {
   if (review.active || !run.doc?.run || !run.steps.length) return false
+  // a step where the run waits (held, paused, handed over) shows no screen to judge
+  const s = run.steps[run.index]
+  if (!s || stepKind(s) === 'wait') return false
   const p = sel.primary
   if (!p || sel.showStep) return true
   return sel.items.length === 1 && p.kind === 'state' && p.id === run.steps[run.index]?.state
@@ -274,6 +280,7 @@ const dropLabel = computed(() => {
         <svg viewBox="0 0 24 24" v-html="ICONS[icon]" />
       </span>
       <span v-tooltip.bottom="{ value: dockTip, showDelay: 400 }" class="ih-t" :aria-description="dockTip">{{ heading }}</span>
+      <span v-if="props.more > 0" v-tooltip.bottom="t('insp.moreSel', { n: props.more })" class="ih-plus" :aria-label="t('insp.moreSel', { n: props.more })">+{{ props.more }}</span>
       <span v-if="sub" v-tooltip.bottom="{ value: ins.head.tip ?? sub, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ sub }}</span>
       <JudgeMenu v-if="judgeable" />
       <span class="ih-sp" />
@@ -439,6 +446,17 @@ const dropLabel = computed(() => {
   text-overflow: ellipsis;
   min-width: 0;
   flex: 0 1 auto;
+}
+/* the others selected: a small pill beside the name, never cut */
+.ih-plus {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: default;
 }
 .ih-sub {
   flex: 0 8 auto;

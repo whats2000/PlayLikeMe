@@ -38,18 +38,19 @@ const review = useReview()
 useVersions()
 // scrubbing moves the selection to the step's state: the inspector follows with no click
 useStepSelection()
-/** the inspector names the primary selection; the others ride along as +N */
+/** the inspector names the primary selection; the others ride along as their own +N */
 const selTitle = computed(() => {
   const p = sel.primary
   // reviewing: the inspector names the draft (its view sets the heading)
   if (!p || review.active) return undefined
   // a scrub inside a state: the step is shown (its view sets the heading), the selection keeps its ring
   if (sel.showStep) return undefined
+  // a node is named by its view (what the node is; its event is on the canvas around it)
+  if (p.kind === 'node') return undefined
   // an incident is named by what it is; which one is the line beside it (as in the demo)
-  const name = selName(p, t)
-  const more = sel.items.length - 1
-  return more > 0 ? `${name} ${t('canvas.more1', { n: more })}` : name
+  return selName(p, t)
 })
+const selMore = computed(() => (review.active || sel.showStep ? 0 : Math.max(0, sel.items.length - 1)))
 // -- the event log, above the timeline -----------------------------------------------------------
 
 /** the log never takes more than leaves the canvas and the inspector 280 px together */
@@ -257,7 +258,7 @@ onBeforeUnmount(() => {
         :style="inspStyle"
         :inert="!layout.inspectorOpen || undefined"
       >
-        <InspectorPane :area="work" :title="selTitle" />
+        <InspectorPane :area="work" :title="selTitle" :more="selMore" />
       </section>
     </div>
     <Sash

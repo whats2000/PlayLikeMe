@@ -10,11 +10,12 @@ import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
 import { boxTarget, hitTest, rectOf, seenOf } from '../domain/markTarget'
 import FrameViewer from './FrameViewer.vue'
+import type { BoxTone } from '../domain/inspect'
 
-const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', ok: true, index: 0 }]
+const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', tone: 'ok' as BoxTone, index: 0 }]
 const mounted: { unmount(): void }[] = []
 
-function make(props: { frameRef: string | null; frameState: FrameState; focus?: [number, number, number, number] }) {
+function make(props: { frameRef: string | null; frameState: FrameState; focus?: [number, number, number, number] | null; boxes?: typeof boxes }) {
   const w = mount(FrameViewer, {
     attachTo: document.body,
     props: { viewport: [640, 360] as [number, number], boxes, ...props },
@@ -105,7 +106,7 @@ describe('FrameViewer', () => {
     expect(w.find('img').attributes('src')).toMatch(/^\/frames\/run\/old\/xyz\?max=\d+$/)
     expect(w.find('.fv').classes()).toContain('faint')
     expect(w.find('.fv-note').text()).toBe('Cleared')
-    expect(w.find('.fv-note').attributes('aria-description')).toBe('Only the frames around an incident are kept')
+    expect(w.find('.fv-note').attributes('aria-description')).toBe('Only the frames around a stall and the one that warned are kept')
     expect(w.findAll('rect.bx')).toHaveLength(0)
     expect(w.find('.fv-zoom').exists()).toBe(false)
     const ins = useInspector()
@@ -203,5 +204,45 @@ describe('FrameViewer', () => {
     vi.advanceTimersByTime(200)
     await flushPromises()
     expect(w.find('img').attributes('src')).toBe('/frames/run/r/abc')
+  })
+
+  it('draws each box and its label in its tone: held, not held, failed, could not tell', async () => {
+    const four = (['ok', 'no', 'bad', 'unk'] as const).map((tone, i) => ({ rect: [20 + i * 150, 100, 60, 40] as [number, number, number, number], label: tone, tone, index: i }))
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept', boxes: four })
+    await flushPromises()
+    expect(w.findAll('rect.bx').map((r) => r.classes().find((c) => c !== 'bx'))).toEqual(['ok', 'no', 'bad', 'unk'])
+    expect(w.findAll('.fv-lbl').map((l) => l.classes().find((c) => c !== 'fv-lbl'))).toEqual(['ok', 'no', 'bad', 'unk'])
+  })
+
+  it('a label with no room clear of the others becomes a dot that says it on hover', async () => {
+    // a box over the whole frame with another inside it: the big one's label has nowhere to go
+    const crowd = [
+      { rect: [0, 0, 640, 360] as [number, number, number, number], label: 'all of it', tone: 'no' as const, index: 0 },
+      { rect: [10, 10, 620, 340] as [number, number, number, number], label: 'inner', tone: 'ok' as const, index: 1 },
+    ]
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept', boxes: crowd })
+    await flushPromises()
+    const dot = w.find('.fv-lbl.dot')
+    expect(dot.exists()).toBe(true)
+    expect(dot.text()).toBe('')
+    dot.element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 500))
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('all of it')
+  })
+
+  it('a new evidence focus frames it again even after the author zoomed', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept', focus: [270, 260, 100, 50] })
+    await flushPromises()
+    await w.find('.fv').trigger('wheel', { deltaY: -100, clientX: 100, clientY: 100 })
+    expect(useInspector().view).not.toBeNull()
+    await w.setProps({ focus: [20, 20, 40, 40] })
+    expect(useInspector().view).toBeNull()
+  })
+
+  it('an empty viewer says on hover that there is nothing to zoom', async () => {
+    const w = make({ frameRef: null, frameState: 'kept' })
+    w.find('.fv').element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 800))
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('No frame to zoom')
   })
 })

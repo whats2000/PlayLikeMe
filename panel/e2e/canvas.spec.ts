@@ -272,7 +272,8 @@ test('a click selects and opens the inspector; Ctrl+click adds; Esc clears; Ctrl
   await page.mouse.click(b.x, b.y)
   await page.keyboard.up('Control')
   await expect.poll(() => cv(page).selected()).toEqual(['state:menu', 'state:result'])
-  await expect(page.locator('.ih-t')).toHaveText('result +1')
+  await expect(page.locator('.ih-t')).toHaveText('result')
+  await expect(page.locator('.ih-plus')).toHaveText('+1')
   await page.keyboard.press('Escape')
   await expect.poll(() => cv(page).selected()).toEqual([])
   // Esc cleared the selection first; the inspector is still open

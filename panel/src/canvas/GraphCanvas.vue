@@ -299,8 +299,10 @@ const refOf = (n: LGraphNode | FoldGroup): SelRef | null => {
   if (n instanceof StateNode) return { kind: 'state', id: n.sid }
   if (n instanceof LaneNode) return { kind: 'event', state: '', id: n.eid }
   if (n instanceof PNode && g2) return { kind: 'node', state: g2.sid, event: n.ev, list: n.list, index: n.index }
-  // the values read every step are no event: nothing for the inspector to open
-  if (n instanceof EventGroup && g2 && !n.perceive) return { kind: 'event', state: n.anyTime ? '' : g2.sid, id: n.eid }
+  // the values read every step and the Any time section are no event: the inspector lists their members
+  if (n instanceof EventGroup && g2 && n.perceive) return { kind: 'group', state: g2.sid, id: '@perceive' }
+  if (n instanceof EventGroup && g2) return { kind: 'event', state: n.anyTime ? '' : g2.sid, id: n.eid }
+  if (n instanceof L2.AnySection && g2) return { kind: 'group', state: g2.sid, id: '@any' }
   return null
 }
 function selectedNodes(): LGraphNode[] {
@@ -1001,7 +1003,8 @@ function markable(): [LGraphNode | FoldGroup, SelRef][] {
   const out: [LGraphNode | FoldGroup, SelRef][] = []
   const add = (it: LGraphNode | FoldGroup) => {
     const r = refOf(it)
-    if (r) out.push([it, r])
+    // (a group that is no event carries no change of its own)
+    if (r && r.kind !== 'group') out.push([it, r])
   }
   if (atL2()) {
     for (const gr of g2!.groups2) if (groupShown(gr)) add(gr)
@@ -1412,7 +1415,6 @@ function mirror(items: SelRef[]): void {
   const gr = atL2() ? g2 : g
   if (!lgc || !gr) return
   const want = new Set(items.map(refKey))
-  // (the Any time section has no ref of its own: it stays as the canvas has it)
   const have = new Set(
     selItems()
       .map(refOf)
@@ -2759,7 +2761,8 @@ const offMark = addSurface('canvas', {
     const it = itemAt(gx, gy) ?? (gr?.getGroupOnPos(gx, gy) as FoldGroup | undefined) ?? null
     if (!it || (it instanceof LGraphNode && isHidden(it))) return null
     const r = refOf(it)
-    return r ? { kind: 'node', ref: r, name: markName(r) } : null
+    // (a group that is no event is not marked as one: as before it had a ref)
+    return r && r.kind !== 'group' ? { kind: 'node', ref: r, name: markName(r) } : null
   },
   rect: (tg: MarkTarget): ClientRect | null => {
     const f = markSeen(tg)

@@ -266,7 +266,7 @@
     "noFrame": "没有画面",
     "noneTip": "这一步没有存过画面\n录制还没开始，不是被清掉的",
     "cleared": "已清除",
-    "clearedTip": "只保留异常前后",
+    "clearedTip": "只保留卡住前后的画面和警告那一张",
     "notMet": "这次执行没遇到这个画面",
     "recorded": "录制时的",
     "recordedTip": "{r} 第 {n} 步；这次还没遇到",
@@ -276,7 +276,8 @@
     "failed": "画面加载失败",
     "failedTip": "daemon 没有送来（离线，或画面已被清除）。重新连接后会再要一次",
     "srcRec": "上次 {r} 第 {n} 步",
-    "srcRecTip": "这次执行还没遇到：显示上次执行时的画面"
+    "srcRecTip": "这次执行还没遇到：显示上次执行时的画面",
+    "noZoom": "没有画面可以缩放"
   },
   "insp": {
     "rules": "规则",
@@ -313,7 +314,12 @@
     "decide": "决定",
     "expectNode": "预期",
     "waitFor": "等了 {e} / {l}",
-    "offlineWait": "离线中：重新连上后会读到这一步的内容"
+    "offlineWait": "离线中：重新连上后会读到这一步的内容",
+    "transit": "过场 · 等待 {s} {e} / {l}",
+    "run": "执行",
+    "noDest": "去向未声明",
+    "noDestTip": "只能从实际执行看出它会去哪",
+    "moreSel": "另外选了 {n} 个"
   },
   "settings": {
     "tip": "设置",
@@ -632,7 +638,8 @@
       "anyEvent": "任何时候的事件「{x}」",
       "node": "节点「{x}」",
       "incident": "事故 {x}",
-      "change": "改动 {x}"
+      "change": "改动 {x}",
+      "group": "群组「{x}」"
     },
     "markIn": "{tok}（{x}）",
     "mFrame": "画面 {f} 上的框，画面像素 {b}",
@@ -746,5 +753,8 @@
   "reload": {
     "now": "界面已更新",
     "wait": "界面已更新，等你停下来再重新加载"
+  },
+  "params": {
+    "absent": "不出现"
   }
 }

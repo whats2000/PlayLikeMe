@@ -11,6 +11,9 @@ export type Ref =
   | { kind: 'node'; state: string; event: string; list: string; index: number }
   | { kind: 'incident'; id: string }
   | { kind: 'change'; n: number }
+  /** a group of level 2 that is no event: the values a state reads every step, or the Any time
+   * section; the inspector lists its members */
+  | { kind: 'group'; state: string; id: '@perceive' | '@any' }
 
 export function refKey(r: Ref): string {
   switch (r.kind) {
@@ -24,6 +27,8 @@ export function refKey(r: Ref): string {
       return `incident:${r.id}`
     case 'change':
       return `change:${r.n}`
+    case 'group':
+      return `group:${r.state}:${r.id}`
   }
 }
 

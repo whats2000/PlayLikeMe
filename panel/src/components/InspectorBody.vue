@@ -1,13 +1,16 @@
 <script setup lang="ts">
 // The inspector's content: what the selection is decides the view (the spec's Inspector table);
-// with nothing selected it shows the run at its step. (A new step or a new selection opening the
-// deciding rule again is InspectorPane's: this body is not mounted while the inspector is closed.)
-import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
+// with nothing selected it shows the run at its step. When the selection swaps the body
+// cross-fades in. (A new step or a new selection opening the deciding rule again is
+// InspectorPane's: this body is not mounted while the inspector is closed.)
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { motionMs } from '../canvas/motion'
 import { useI18n } from 'vue-i18n'
 import { useReview } from '../stores/review'
-import { useSelection } from '../stores/selection'
+import { refKey, useSelection } from '../stores/selection'
 import InspectorChange from './InspectorChange.vue'
 import InspectorEvent from './InspectorEvent.vue'
+import InspectorGroup from './InspectorGroup.vue'
 import InspectorIncident from './InspectorIncident.vue'
 import InspectorNode from './InspectorNode.vue'
 import InspectorRun from './InspectorRun.vue'
@@ -33,6 +36,19 @@ onMounted(() => {
   ro.observe(el.value)
 })
 onBeforeUnmount(() => ro?.disconnect())
+
+// another thing selected: the new view fades in (the class is taken off and put back, so a quick
+// second swap starts the fade again); with reduced motion it just appears
+watch(
+  () => (p.value ? refKey(p.value) : ''),
+  () => {
+    const e = el.value
+    if (!e || motionMs() === 0) return
+    e.classList.remove('swap')
+    void e.offsetWidth
+    e.classList.add('swap')
+  },
+)
 </script>
 
 <template>
@@ -42,6 +58,7 @@ onBeforeUnmount(() => ro?.disconnect())
     <InspectorEvent v-else-if="p?.kind === 'event'" :state="p.state" :id="p.id" />
     <InspectorNode v-else-if="p?.kind === 'node'" :state="p.state" :event="p.event" :list="p.list" :index="p.index" />
     <InspectorIncident v-else-if="p?.kind === 'incident'" :id="p.id" />
+    <InspectorGroup v-else-if="p?.kind === 'group'" :state="p.state" :id="p.id" />
     <div v-else-if="p?.kind === 'change'" class="iv"><p class="note">{{ t('insp.changeLater') }}</p></div>
     <InspectorRun v-else />
   </div>

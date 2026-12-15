@@ -2,12 +2,17 @@
 // The rules of one step, in the order the engine checks them, one open at a time. The one that
 // decided opens by default (what fired, else the one nearest to firing) and comes into view; a
 // click on another folds the open one and unfolds the clicked one from under its own row, the row
-// staying where it was. A blocked rule is grey and says "blocked at N", not red.
+// staying where it was. A blocked rule is grey and says "blocked at N", not red. A rule that can
+// leave the screen and declares no destination says 去向未宣告. Actions read as words; the full
+// parameters are on hover.
+import { vTooltip } from '../directives/tooltip'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MemoryName, UiEvent, UiRule } from '../api/contract'
 import { motionMs } from '../canvas/motion'
+import { noDestEvents } from '../canvas/noDest'
 import { featured, ruleWords } from '../domain/inspect'
+import { paramLine, paramWords } from '../domain/params'
 import { eventPath } from '../domain/markTarget'
 import { verdictOf, type Verdict } from '../domain/verdict'
 import { useConnection } from '../stores/connection'
@@ -50,22 +55,20 @@ interface Row {
   open: boolean
   canOpen: boolean
   actions: string
+  /** the actions in full, key=value */
+  actionsTip: string
+  /** it can leave the screen and declares no destination */
+  noDest: boolean
   /** feedback marks: its path and step (null: no step to say) */
   mark: { path: string; seq: number; name: string } | null
 }
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
-function actionLine(e: UiEvent | null): string {
-  if (!e?.actions.length) return ''
-  return e.actions
-    .map((a) => {
-      const p = Object.entries(a.params)
-        .filter(([k]) => k !== 'region')
-        .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-        .join(' ')
-      return `${short(a.node)} ${p}`.trim()
-    })
-    .join(' · ')
-}
+const actionLine = (e: UiEvent | null, say: (a: UiEvent['actions'][number]) => string): string =>
+  (e?.actions ?? []).map((a) => `${short(a.node)} ${say(a)}`.trim()).join(' · ')
+const noDest = computed(() => {
+  const doc = run.doc
+  return doc ? noDestEvents(doc.scenario, doc.run?.steps ?? []) : new Set<string>()
+})
 const conn = useConnection()
 /** offline, a record still to come is read once the daemon is back: said once, above the rows */
 const offlineWait = computed(() => props.pending && !props.rules && !props.never && conn.offline && props.events.length > 0)
@@ -88,7 +91,9 @@ const rows = computed<Row[]>(() =>
       words: t(k, a),
       open: !!rule && openId.value === id,
       canOpen: !!rule,
-      actions: actionLine(def),
+      actions: actionLine(def, (a) => paramWords(a.params, t)),
+      actionsTip: actionLine(def, (a) => paramLine(a.params)),
+      noDest: noDest.value.has(id),
       mark: props.seq === null ? null : { path: eventPath(run.doc?.scenario, id, props.state), seq: props.seq, name: id },
     }
   }),
@@ -166,12 +171,14 @@ function onEvidence(i: number): void {
         <span class="chv" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" /></svg></span>
         <span class="dot" :class="`v-${r.kind}`" aria-hidden="true" />
         <span class="ru-name">{{ r.id }}</span>
+        <span v-if="r.noDest" v-tooltip.bottom="t('insp.noDestTip')" class="nodest">{{ t('insp.noDest') }}</span>
         <span class="ru-verdict">{{ r.words }}</span>
       </button>
       <div v-else class="rh static" :data-mark="r.mark ? `rule:${r.mark.path}@${r.mark.seq}` : undefined" :data-mark-name="r.mark?.name">
         <span class="chv" aria-hidden="true" />
         <span class="dot" :class="`v-${r.kind}`" aria-hidden="true" />
         <span class="ru-name">{{ r.id }}</span>
+        <span v-if="r.noDest" v-tooltip.bottom="t('insp.noDestTip')" class="nodest">{{ t('insp.noDest') }}</span>
         <span class="ru-verdict">{{ r.words }}</span>
       </div>
       <div v-if="r.canOpen" class="rbw">
@@ -188,7 +195,7 @@ function onEvidence(i: number): void {
           />
           <div v-if="r.actions" class="act">
             <span class="q">{{ t('insp.acts') }}</span>
-            <span class="act-t">{{ r.actions }}</span>
+            <span v-tooltip.left="{ value: r.actionsTip, showDelay: 300 }" class="act-t">{{ r.actions }}</span>
           </div>
         </div>
       </div>

@@ -15,7 +15,8 @@ import { useI18n } from 'vue-i18n'
 import { frameUrl } from '../api/client'
 import type { FrameState } from '../domain/frameRanges'
 import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
-import { clampPan, fit, focusFit, toScreen, zoomAt, ZOOM_MAX, type FView, type Rect } from '../domain/frameView'
+import { clampPan, fit, focusFit, LABEL_H, placeLabels, toScreen, zoomAt, ZOOM_MAX, type FView, type Rect } from '../domain/frameView'
+import type { BoxTone } from '../domain/inspect'
 import { motionMs } from '../canvas/motion'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
@@ -26,7 +27,7 @@ import Sash from './Sash.vue'
 export interface ViewerBox {
   rect: readonly [number, number, number, number]
   label: string
-  ok: boolean
+  tone: BoxTone
 }
 
 const props = withDefaults(
@@ -138,18 +139,24 @@ const noteTipText = computed(() =>
     : props.frameState === 'none' ? t('fv.noneTip') : props.frameState === 'cleared' ? t('fv.clearedTip') : (props.noteTip ?? (!url.value ? props.emptyTip : null)),
 )
 
-// ---- labels: in screen space at their box's top left, so they stay readable at any zoom
-const LH = 15
-const labels = computed(() =>
-  shownBoxes.value.map((b) => {
-    const r = toScreen(view.value, b.rect)
-    const w = Math.max(24, b.label.length * 6.6 + 8)
-    const above = r.top - LH - 1
-    const top = above >= 0 ? above : Math.min(box.value.h - LH, r.top + r.height + 1)
-    const left = Math.max(0, Math.min(box.value.w - w, r.left))
-    return { text: b.label, ok: b.ok, style: { transform: `translate(${left}px, ${top}px)` } }
-  }),
-)
+// ---- labels: in screen space by their box, so they stay readable at any zoom; each where it covers
+// no other label and no other box, else a dot on the box's corner that says it on hover
+const LH = LABEL_H
+/** a label's width: its text (wide glyphs count wider) and its padding */
+const labelW = (s: string) => Math.max(24, [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e7f ? 10.5 : 6.6), 8))
+const labels = computed(() => {
+  const v = view.value
+  const rects = shownBoxes.value.map((b) => toScreen(v, b.rect))
+  // inside the viewer and the image both
+  const area = {
+    left: Math.max(0, v.x),
+    top: Math.max(0, v.y),
+    right: Math.min(box.value.w, v.x + img.value.w * v.scale),
+    bottom: Math.min(box.value.h, v.y + img.value.h * v.scale),
+  }
+  const at = placeLabels(rects, shownBoxes.value.map((b) => labelW(b.label)), area)
+  return shownBoxes.value.map((b, i) => ({ text: b.label, tone: b.tone, dot: at[i].dot, style: { transform: `translate(${at[i].left}px, ${at[i].top}px)` } }))
+})
 /** the percentage sits top right unless a box is there; then bottom right */
 const zoomLow = computed(() => {
   const z = { left: box.value.w - 64, top: 0, right: box.value.w, bottom: 30 }
@@ -176,6 +183,13 @@ watch(
   () => ins.shift,
   (d) => {
     if (d && zoomable.value) setView({ ...view.value, x: view.value.x + d.dx, y: view.value.y + d.dy }, true)
+  },
+)
+// another piece of evidence to look at (a node, a condition): framed on it, though the author zoomed
+watch(
+  () => props.focus?.join(),
+  (k) => {
+    if (k) ins.view = null
   },
 )
 function fitNow(animate: boolean): void {
@@ -345,7 +359,7 @@ defineExpose({ view })
   <div class="fvw" data-mark="viewer" :data-mark-name="t('fv.aria')">
     <div
       ref="el"
-      v-tooltip.top="{ value: zoomable ? t('fv.tip') : null, showDelay: 600 }"
+      v-tooltip.top="{ value: zoomable ? t('fv.tip') : !url ? t('fv.noZoom') : null, showDelay: 600 }"
       class="fv"
       :class="{ empty: !url, faint: dim, zoomed: zoomable && !!ins.view, anim, grab: grabbing, sizing, fixed: !zoomable }"
       :style="url ? { height: `${height}px` } : undefined"
@@ -367,7 +381,7 @@ defineExpose({ view })
             v-for="(b, i) in shownBoxes"
             :key="i"
             class="bx"
-            :class="b.ok ? 'ok' : 'no'"
+            :class="b.tone"
             :x="b.rect[0]"
             :y="b.rect[1]"
             :width="b.rect[2]"
@@ -380,7 +394,14 @@ defineExpose({ view })
         <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
       </div>
       <div v-if="labels.length" class="fv-lbls" aria-hidden="true">
-        <span v-for="(l, i) in labels" :key="i" class="fv-lbl" :class="l.ok ? 'ok' : 'no'" :style="l.style">{{ l.text }}</span>
+        <span
+          v-for="(l, i) in labels"
+          :key="i"
+          v-tooltip.top="l.dot ? { value: l.text, showDelay: 150 } : null"
+          class="fv-lbl"
+          :class="[l.tone, { dot: l.dot }]"
+          :style="l.style"
+        >{{ l.dot ? '' : l.text }}</span>
       </div>
       <button
         v-if="zoomable"
@@ -491,6 +512,12 @@ defineExpose({ view })
 .bx.no {
   stroke: var(--muted);
 }
+.bx.bad {
+  stroke: var(--danger);
+}
+.bx.unk {
+  stroke: var(--warn);
+}
 .fv-lbls {
   position: absolute;
   inset: 0;
@@ -512,6 +539,22 @@ defineExpose({ view })
 }
 .fv-lbl.no {
   background: var(--muted);
+}
+.fv-lbl.bad {
+  background: var(--danger);
+}
+.fv-lbl.unk {
+  background: var(--warn);
+}
+/* no room for the words: a dot on the box's corner, its label on hover */
+.fv-lbl.dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #fff;
+  pointer-events: auto;
+  cursor: default;
 }
 .fv-ph {
   position: absolute;

@@ -33,10 +33,10 @@ export function fit(img: Size, box: Size): FView {
   return { scale, x: (box.w - img.w * scale) / 2, y: (box.h - img.h * scale) / 2 }
 }
 
-/** The view that frames `r` with room around it (half its size, at least 40 image px), the
- * framed part kept inside the image. */
+/** The view that frames `r` with room around it (1.5 times its long side, at least 40 image
+ * px), the framed part kept inside the image. */
 export function focusFit(img: Size, r: Rect, box: Size): FView {
-  const p = Math.max(40, Math.max(r[2], r[3]) * 0.5)
+  const p = Math.max(40, Math.max(r[2], r[3]) * 1.5)
   const x0 = Math.max(0, r[0] - p)
   const y0 = Math.max(0, r[1] - p)
   const x1 = Math.min(img.w, r[0] + r[2] + p)
@@ -59,4 +59,50 @@ export function clampPan(v: FView, img: Size, box: Size, m = 40): FView {
     x: Math.max(m - img.w * v.scale, Math.min(box.w - m, v.x)),
     y: Math.max(m - img.h * v.scale, Math.min(box.h - m, v.y)),
   }
+}
+
+/** a CSS rect in the viewer */
+export interface SRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+/** a label's height, in CSS px */
+export const LABEL_H = 15
+
+/** Where each box's label goes (its box and label width by index): above the box, else below,
+ * inside its corner, left, right, each also slid along, the first spot inside `area` that covers
+ * no label placed before it and no other box. With none, a dot on the box's corner (its label
+ * then goes in a tooltip). */
+export function placeLabels(
+  boxes: readonly SRect[],
+  widths: readonly number[],
+  area: { left: number; top: number; right: number; bottom: number },
+): { left: number; top: number; dot: boolean }[] {
+  const h = LABEL_H
+  const over = (a: SRect, b: SRect) => a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top
+  const taken: SRect[] = []
+  return boxes.map((b, i) => {
+    const w = widths[i]
+    const spots: [number, number][] = [
+      [b.left, b.top - h - 1],
+      [b.left, b.top + b.height + 1],
+      [b.left + 2, b.top + 2],
+      [b.left - w - 2, b.top],
+      [b.left + b.width + 2, b.top],
+    ]
+    const slides = [0, -w / 2, w / 2, -w, w]
+    for (const [x, y] of spots)
+      for (const dx of slides) {
+        const c = { left: x + dx, top: y, width: w, height: h }
+        if (c.left < area.left || c.top < area.top || c.left + w > area.right || c.top + h > area.bottom) continue
+        if (taken.some((t) => over(c, t)) || boxes.some((o, j) => j !== i && over(c, o))) continue
+        taken.push(c)
+        return { left: c.left, top: c.top, dot: false }
+      }
+    const dot = { left: b.left - 4, top: b.top - 4, width: 8, height: 8 }
+    taken.push(dot)
+    return { left: dot.left, top: dot.top, dot: true }
+  })
 }

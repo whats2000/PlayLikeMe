@@ -1,11 +1,14 @@
 <script setup lang="ts">
 // A state: its latest step at or before the current one. That step's frame with the deciding
-// rule's boxes, where it goes next and how long it waits, every rule in priority order (global
-// events first) with its verdict, and how the state is recognised.
+// rule's boxes, where it goes next and how long it waits (while the run waits in it: where to and
+// how long so far, live), every rule in priority order (global events first) with its verdict,
+// and how the state is recognised (in words, the full parameters on hover).
 import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { boxesOf, dwellUpTo, featured, frameOf, lastIn, frameNote } from '../domain/inspect'
+import { boxesOf, dwellUpTo, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
+import { expectsIn } from '../domain/logLines'
+import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
 import { useInspector } from '../stores/inspector'
@@ -29,7 +32,7 @@ const { rules, pending } = useStepRules(k)
 const events = computed(() => [...(run.doc?.scenario.global_events ?? []), ...(st.value?.events ?? [])].map((e) => ({ id: e.id, def: e })))
 const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], k.value, recorded.value, props.sid))
 const open = computed(() => featured(rules.value, ins.pick))
-const boxes = computed(() => (shown.value.own ? boxesOf(open.value).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
+const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
@@ -47,11 +50,14 @@ const next = computed(() => {
   }
   return [...out.values()]
 })
+/** the run is in this state now, waiting for the next screen: where to, and how long of its limit */
+const waiting = computed(() => {
+  const i = run.index
+  const doc = run.doc
+  if (!doc || steps.value[i]?.state !== props.sid) return null
+  return waitingAt(steps.value, i, expectsIn(doc))
+})
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
-const params = (p: Record<string, unknown>) =>
-  Object.entries(p)
-    .map(([key, v]) => `${key}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-    .join(' ')
 
 watchEffect(() => {
   const j = k.value
@@ -77,7 +83,15 @@ watchEffect(() => {
       :empty-tip="t('fv.notMet')"
     />
     <InspectorScroll>
-      <template v-if="next.length">
+      <template v-if="waiting">
+        <div class="sec">{{ t('insp.next') }}</div>
+        <div class="row static">
+          <span class="dot c-unknown" aria-hidden="true" />
+          <span class="row-nm">→ {{ waiting.target }}</span>
+          <span class="row-v">{{ formatDuration(waiting.elapsed) }} / {{ formatDuration(waiting.limit) }}</span>
+        </div>
+      </template>
+      <template v-else-if="next.length">
         <div class="sec">{{ t('insp.next') }}</div>
         <div v-for="x in next" :key="x.id" v-tooltip.left="{ value: x.id, showDelay: 400 }" class="row static">
           <span class="row-nm">→ {{ x.to }}</span>
@@ -100,7 +114,8 @@ watchEffect(() => {
         <div class="sec">{{ t('insp.identify') }} <span class="n">{{ st.identify.length }}</span><LockedPen /></div>
         <div class="kv">
           <template v-for="(n, j) in st.identify" :key="j">
-            <span>{{ short(n.node) }}</span><span>{{ params(n.params) }}</span>
+            <span>{{ short(n.node) }}</span>
+            <span v-tooltip.left="{ value: paramLine(n.params), showDelay: 300 }">{{ paramWords(n.params, t) || paramLine(n.params) }}</span>
           </template>
         </div>
       </template>

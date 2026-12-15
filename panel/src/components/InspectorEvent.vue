@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // An event (a level-2 group, or an any-time lane): its verdict at the step, the step's frame with
 // its evidence, its conditions (each opens its evidence), its actions and what it expects next.
+import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { boxesOf, frameNote } from '../domain/inspect'
+import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
@@ -23,15 +25,10 @@ const ev = useEventStep(
 )
 const { steps, def, k, pending, rule, verdict, shown } = ev
 
-const boxes = computed(() => (shown.value.own ? boxesOf(rule.value).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
+const boxes = computed(() => (shown.value.own ? boxesOf(rule.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
-const params = (p: Record<string, unknown>) =>
-  Object.entries(p)
-    .filter(([key]) => key !== 'region')
-    .map(([key, v]) => `${key}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-    .join(' ')
 
 watchEffect(() => {
   const [w, a] = pending.value ? ['l2.pending', {}] : verdictWords(verdict.value)
@@ -73,7 +70,7 @@ function onEvidence(i: number): void {
         <div v-for="(a, j) in def.actions" :key="j" class="row static">
           <span class="dot" :class="verdict?.kind === 'fired' ? 'v-fired' : 'v-none'" aria-hidden="true" />
           <span class="row-nm">{{ short(a.node) }}</span>
-          <span class="row-v q">{{ params(a.params) }}</span>
+          <span v-tooltip.left="{ value: paramLine(a.params), showDelay: 300 }" class="row-v q">{{ paramWords(a.params, t) }}</span>
         </div>
         <div v-if="def.expect" class="row static">
           <span class="row-nm">{{ t('insp.expect', { s: def.expect.state, t: formatDuration(def.expect.timeout_ms) }) }}</span>

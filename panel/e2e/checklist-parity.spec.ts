@@ -265,13 +265,15 @@ test.describe('Canvas', () => {
     await expect(head).toHaveText('menu')
     await click('s:list', 'Control')
     expect((await cv(page).selected()).sort()).toEqual(['state:list', 'state:menu'])
-    await expect(head).toHaveText('list +1')
+    await expect(head).toHaveText('list')
+    await expect(page.locator('.ih-plus')).toHaveText('+1')
     await click('s:result', 'Shift')
     expect(await cv(page).selected()).toHaveLength(3)
-    await expect(head).toHaveText('result +2')
+    await expect(head).toHaveText('result')
+    await expect(page.locator('.ih-plus')).toHaveText('+2')
     await click('s:result', 'Control')
     expect((await cv(page).selected()).sort()).toEqual(['state:list', 'state:menu'])
-    await expect(head).toHaveText(/ \+1$/)
+    await expect(page.locator('.ih-plus')).toHaveText('+1')
   })
 
   test('#23: Ctrl+A selects all nodes but no page text; Esc clears; a second Esc closes the inspector', async ({ page }) => {

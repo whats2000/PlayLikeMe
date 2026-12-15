@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { FrameRange, UiRule, UiRun, UiStep } from '../api/contract'
-import { boxesOf, condNeed, dwellUpTo, featured, frameOf, lastIn, ruleWords } from './inspect'
+import { boxesOf, condNeed, dwellUpTo, featured, frameOf, lastIn, ruleWords, waitingAt } from './inspect'
 
 const doc = toy as unknown as UiRun
 const steps = doc.run!.steps
@@ -40,12 +40,24 @@ describe('inspect', () => {
   it('boxesOf takes the evidence from conditions[].region, score and bar', () => {
     const r = rulesAt(1).find((x) => x.event_id === 'pick_row_1')!
     expect(boxesOf(r)).toEqual([
-      { rect: [96, 156, 32, 48], label: '1.00 / 0.85', ok: true, index: 0 },
-      { rect: [450, 155, 80, 40], label: '1.00 / 0.9', ok: true, index: 2 },
+      { rect: [96, 156, 32, 48], label: '1.00 / 0.85', tone: 'ok', index: 0 },
+      { rect: [450, 155, 80, 40], label: '1.00 / 0.9', tone: 'ok', index: 2 },
     ])
     const blocked = rulesAt(1).find((x) => x.event_id === 'close_popup')!
-    expect(boxesOf(blocked)[0].ok).toBe(false)
+    expect(boxesOf(blocked)[0].tone).toBe('unk')
     expect(boxesOf(null)).toEqual([])
+  })
+
+  it('boxesOf: four tones, a box with no score says its check in words, a node reads 3 decimals', () => {
+    const c = (check: string, score: number | null) => ({ index: 0, node: 'core.x', as: null, check, value: null, score, bar: score === null ? null : 0.9, region: [0, 0, 10, 10] })
+    const rule = (check: string, score: number | null = null) => ({ event_id: 'e', outcome: 'blocked', blocker: 0, conditions: [c(check, score)] }) as unknown as UiRule
+    const say = (k: string) => `<${k}>`
+    expect(boxesOf(rule('true'), say)[0]).toMatchObject({ tone: 'ok', label: '<check.true>' })
+    expect(boxesOf(rule('false'), say)[0]).toMatchObject({ tone: 'no', label: '<check.false>' })
+    expect(boxesOf(rule('not_reached'), say)[0]).toMatchObject({ tone: 'no', label: '<check.not_reached>' })
+    expect(boxesOf(rule('unknown'), say)[0]).toMatchObject({ tone: 'unk', label: '<check.unknown>' })
+    expect(boxesOf(rule('error'), say)[0]).toMatchObject({ tone: 'bad' })
+    expect(boxesOf(rule('true', 0.91234), say, 3)[0].label).toBe('0.912 / 0.9')
   })
 
   it('condNeed says the value and what the condition needs', () => {
@@ -64,6 +76,19 @@ describe('inspect', () => {
     const spec = { node: 'core.flag_is', params: { name: 'done', is_set: true }, template: null, as: null, irreversible: false }
     const names = [{ key: 'f.done', name: 'done', kind: 'flag' as const, default: 0, display: null }]
     expect(condNeed(flag, spec, null, { 'f.done': 0 }, names)).toEqual({ v: { key: 'cond.unset' }, n: { key: 'cond.set' } })
+  })
+
+  it('condNeed: compare resolves its right-hand name too, verdict_is names the result and the verdict', () => {
+    const cmp = { index: 0, node: 'core.compare', as: null, check: 'false', value: 'False', score: null, bar: null, region: null } as const
+    const spec = { node: 'core.compare', params: { left: 'count', op: '>=', right: 'limit' }, template: null, as: null, irreversible: false }
+    const names = [
+      { key: 'c.count', name: 'count', kind: 'counter' as const, default: 0, display: null },
+      { key: 'c.limit', name: 'limit', kind: 'counter' as const, default: 0, display: null },
+    ]
+    expect(condNeed(cmp, spec, null, { 'c.count': 5, 'c.limit': 3 }, names)).toEqual({ v: '5', n: '>= 3' })
+    const vi = { ...cmp, node: 'core.verdict_is' }
+    const vspec = { node: 'core.verdict_is', params: { result: 'result.pick', verdict: 'match' }, template: null, as: null, irreversible: false }
+    expect(condNeed(vi, vspec, null, {}, [])).toEqual({ v: 'pick', n: 'match' })
   })
 
   it('ruleWords: blocked reads short, a missing record is pending', () => {
@@ -92,6 +117,21 @@ describe('inspect', () => {
     // no step in this state yet: the recorded frame, if any
     expect(frameOf(ss, ranges, -1, rec, 'b')).toEqual({ ref: 'run/old/b', state: 'kept', own: false, seq: null, recorded: rec.b })
     expect(frameOf(ss, ranges, -1, rec, 'z')).toEqual({ ref: null, state: 'none', own: false, seq: null, recorded: null })
+  })
+  it('waitingAt: while steps expect, the screen the last fired event expects, its limit and the time so far', () => {
+    const ss = [step(0, 'a', null), step(1, 'a', null), step(2, null, null), step(3, null, null), step(4, 'b', null)]
+    ss[1].fired = ['go']
+    ss[1].status = 'expecting'
+    ss[2].status = 'expecting'
+    ss[3].status = 'expecting'
+    const expectOf = (e: string) => (e === 'go' ? { state: 'b', timeoutMs: 2000 } : null)
+    expect(waitingAt(ss, 3, expectOf)).toEqual({ event: 'go', target: 'b', limit: 2000, elapsed: 200 })
+    expect(waitingAt(ss, 1, expectOf)).toEqual({ event: 'go', target: 'b', limit: 2000, elapsed: 0 })
+    // not expecting: no wait
+    expect(waitingAt(ss, 4, expectOf)).toBeNull()
+    // expecting, but nothing fired with an expectation since the wait began
+    ss[1].fired = []
+    expect(waitingAt(ss, 3, expectOf)).toBeNull()
   })
   it('dwellUpTo sums the time spent in a state up to step i', () => {
     const ss = [step(0, 'a', null), step(1, 'b', null), step(2, 'a', null), step(3, 'a', null), step(4, 'b', null)]

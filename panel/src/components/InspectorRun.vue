@@ -6,13 +6,15 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'
-import { boxesOf, featured, frameOf, frameNote } from '../domain/inspect'
-import { formatDuration } from '../domain/timelineBands'
+import { boxesOf, featured, frameOf, frameNote, waitingAt } from '../domain/inspect'
+import { expectsIn } from '../domain/logLines'
+import { formatDuration, stepKind } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
+import AgentDebugButton from './AgentDebugButton.vue'
 import FrameViewer from './FrameViewer.vue'
 import InspectorRules from './InspectorRules.vue'
 import InspectorScroll from './InspectorScroll.vue'
@@ -39,16 +41,17 @@ const events = computed(() => (rules.value ?? []).map((r) => ({ id: r.event_id, 
 
 const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], i.value, recorded.value, s.value?.state))
 const open = computed(() => featured(rules.value, ins.pick))
-const boxes = computed(() => (shown.value.own ? boxesOf(open.value).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
+const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
-/** the pause or incident that stopped the run at this step */
+/** the pause or incident that stopped the run at this step (the incident goes to the agent with it) */
 const alert = computed(() => {
   const x = s.value
   if (!x) return null
   const inc = run.doc?.run?.incidents.find((y) => y.seq === x.seq)
-  return x.pause?.reason || inc?.reason || null
+  const reason = x.pause?.reason || inc?.reason || null
+  return reason ? { reason, incident: inc?.id ?? null } : null
 })
 const memory = computed(() => {
   const names = run.doc?.memory_names ?? []
@@ -57,19 +60,28 @@ const memory = computed(() => {
 })
 const incidents = computed(() => run.doc?.run?.incidents ?? [])
 
+const expectOf = computed(() => (run.doc ? expectsIn(run.doc) : () => null))
 watchEffect(() => {
   const x = s.value
   if (!run.doc?.run || !x) {
-    // nothing run yet: still the step's icon, as in the demo
-    ins.head = { icon: 'step' }
+    // nothing run yet: the run, its scenario beside it (the step's icon, as in the demo)
+    ins.head = { icon: 'step', title: run.doc ? t('insp.run') : undefined, sub: run.doc?.scenario.id }
     return
   }
   const at = formatDuration(x.t_ms - (steps.value[0]?.t_ms ?? 0))
+  // between screens: what it waits for and for how long, not an unknown screen
+  const w = x.state == null ? waitingAt(steps.value, i.value, expectOf.value) : null
   ins.head = {
     icon: 'clock',
     title: t('insp.stepAt', { n: x.seq }),
-    sub: t('insp.stepSub', { s: x.state ?? t('insp.unknown'), t: at }),
-    warn: !x.state,
+    sub: x.state
+      ? t('insp.stepSub', { s: x.state, t: at })
+      : w
+        ? t('insp.transit', { s: w.target, e: formatDuration(w.elapsed), l: formatDuration(w.limit) })
+        : t('insp.stepSub', { s: t('insp.unknown'), t: at }),
+    // only a screen the run does not know is a warning; waiting (between screens, held, paused,
+    // handed over) is not
+    warn: !x.state && !w && stepKind(x) !== 'wait',
   }
 })
 
@@ -82,11 +94,15 @@ function openIncident(id: string, seq: number): void {
 
 <template>
   <div class="iv">
-    <p v-if="!run.doc?.run" class="note">{{ t('insp.noRun') }}</p>
+    <template v-if="!run.doc?.run">
+      <p class="note">{{ t('insp.noRun') }}</p>
+      <FrameViewer :frame-ref="null" frame-state="kept" :viewport="run.doc?.scenario.viewport" />
+    </template>
     <template v-else>
       <div v-if="alert" class="alert" role="status">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
-        <span>{{ alert }}</span>
+        <span class="alert-t">{{ alert.reason }}</span>
+        <AgentDebugButton :incident="alert.incident" :reason="alert.reason" />
       </div>
       <FrameViewer
         :frame-ref="shown.ref"

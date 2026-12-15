@@ -60,6 +60,8 @@ function nameOf(r: Ref): string {
       return r.id
     case 'change':
       return `#${r.n}`
+    case 'group':
+      return tr(r.id === '@perceive' ? 'canvas.perceive' : 'canvas.groupAny')
   }
 }
 /** the selection in words for the agent: its kind, then its name */
@@ -365,7 +367,9 @@ export const useAgent = defineStore('agent', () => {
   }
 
   /** Debug with agent, from an incident: the composer opens with it attached and a first sentence */
-  function debug(id: string, reason: string): void {
+  /** Debug with agent: the incident (or, for a step paused with none, nothing) attached, the reason
+   * in a first sentence the author still sends */
+  function debug(id: string | null, reason: string): void {
     incident.value = id
     if (!text.value.trim()) text.value = t('ag.debugAsk', { r: reason })
     open.value = true

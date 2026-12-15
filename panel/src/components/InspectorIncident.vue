@@ -1,16 +1,17 @@
 <script setup lang="ts">
-// An incident: why the run stopped, and the frames before and after it (a strip; the one picked
-// is in the viewer). Debug with agent hands it to the agent: the composer opens with the incident
-// attached and its reason in a first sentence; the author still sends it.
+// An incident: why the run stopped, and the frames before and after it (a strip; the first one
+// opens in the viewer), then every plain field of it. Debug with agent hands it to the agent: the
+// composer opens with the incident attached and its reason in a first sentence; the author still
+// sends it.
 import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, frameUrl } from '../api/client'
 import type { Incident } from '../api/contract'
-import { useAgent } from '../stores/agent'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
+import AgentDebugButton from './AgentDebugButton.vue'
 import FrameViewer from './FrameViewer.vue'
 import InspectorScroll from './InspectorScroll.vue'
 
@@ -19,7 +20,6 @@ const { t } = useI18n()
 const run = useRun()
 const ins = useInspector()
 const conn = useConnection()
-const agent = useAgent()
 
 const x = ref<Incident | null>(null)
 const error = ref<string | null>(null)
@@ -33,7 +33,7 @@ async function load(): Promise<void> {
     const got = await api.incident(props.id)
     if (n !== ask) return
     x.value = got
-    picked.value = got.frames.at(-1) ?? got.frames_after[0] ?? null
+    picked.value = got.frames[0] ?? got.frames_after[0] ?? null
   } catch (e) {
     if (n === ask) error.value = e instanceof Error ? e.message : String(e)
   }
@@ -49,17 +49,12 @@ const strip = computed(() => [
   ...(x.value?.frames ?? []).map((ref) => ({ ref, after: false })),
   ...(x.value?.frames_after ?? []).map((ref) => ({ ref, after: true })),
 ])
-const info = computed(() => {
-  const v = x.value
-  if (!v) return []
-  return [
-    ['kind', v.kind],
-    ['state', v.state ?? '—'],
-    ['expected', v.expected ?? '—'],
-    ['mode', v.mode ?? '—'],
-    ['version', v.version === null ? '—' : String(v.version)],
-  ]
-})
+/** every plain field, as the daemon sent it (lists, objects and nulls are not plain) */
+const info = computed(() =>
+  Object.entries(x.value ?? {})
+    .filter(([, v]) => v !== null && typeof v !== 'object')
+    .map(([k, v]) => [k, String(v)]),
+)
 watchEffect(() => {
   ins.head = { icon: 'alert', sub: props.id }
 })
@@ -72,19 +67,7 @@ watchEffect(() => {
       <span>{{ x.reason }}</span>
     </div>
     <div v-if="x" class="inc-acts">
-      <button
-        v-tooltip.bottom="t('ag.debugTip')"
-        type="button"
-        class="inc-debug"
-        data-a="debug"
-        :aria-description="t('ag.debugTip')"
-        @click="agent.debug(x.id, x.reason)"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
-        </svg>
-        <span>{{ t('ag.debug') }}</span>
-      </button>
+      <AgentDebugButton :incident="x.id" :reason="x.reason" />
     </div>
     <p v-else-if="error" class="note">{{ conn.offline ? t('insp.offline') : t('insp.loadErr', { e: error }) }}</p>
     <p v-else-if="!x" class="note">{{ t('insp.loading') }}</p>
@@ -119,44 +102,8 @@ watchEffect(() => {
 </template>
 
 <style scoped>
-/* the inspector's outlined button (as 進入): icon and word, 26 px */
 .inc-acts {
   flex: none;
   display: flex;
-}
-.inc-debug {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-.inc-debug:hover {
-  background: color-mix(in srgb, var(--fg) 7%, var(--card));
-}
-.inc-debug:active {
-  background: color-mix(in srgb, var(--fg) 12%, var(--card));
-}
-.inc-debug:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.inc-debug svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 </style>

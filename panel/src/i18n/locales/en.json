@@ -266,7 +266,7 @@
     "noFrame": "No frame",
     "noneTip": "No frame was saved for this step\nRecording had not started; nothing was cleared",
     "cleared": "Cleared",
-    "clearedTip": "Only the frames around an incident are kept",
+    "clearedTip": "Only the frames around a stall and the one that warned are kept",
     "notMet": "This run has not met this screen",
     "recorded": "Recorded",
     "recordedTip": "From {r}, step {n}; this run has not met it yet",
@@ -276,7 +276,8 @@
     "failed": "Frame could not be loaded",
     "failedTip": "The daemon did not send it (offline, or the frame was removed). Asked again on reconnect",
     "srcRec": "Last run {r}, step {n}",
-    "srcRecTip": "Not met in this run yet: the frame from the last run"
+    "srcRecTip": "Not met in this run yet: the frame from the last run",
+    "noZoom": "No frame to zoom"
   },
   "insp": {
     "rules": "Rules",
@@ -313,7 +314,12 @@
     "decide": "Decide",
     "expectNode": "Expect",
     "waitFor": "waiting {e} / {l}",
-    "offlineWait": "Offline: this step is read once the panel reconnects"
+    "offlineWait": "Offline: this step is read once the panel reconnects",
+    "transit": "Between screens · waiting for {s} {e} / {l}",
+    "run": "Run",
+    "noDest": "No destination declared",
+    "noDestTip": "Only a real run shows where it goes",
+    "moreSel": "{n} more selected"
   },
   "settings": {
     "tip": "Settings",
@@ -632,7 +638,8 @@
       "anyEvent": "any-time event “{x}”",
       "node": "node “{x}”",
       "incident": "incident {x}",
-      "change": "change {x}"
+      "change": "change {x}",
+      "group": "group “{x}”"
     },
     "markIn": "{tok} ({x})",
     "mFrame": "box on frame {f}, frame px {b}",
@@ -746,5 +753,8 @@
   "reload": {
     "now": "The panel was updated",
     "wait": "The panel was updated: it reloads when you stop"
+  },
+  "params": {
+    "absent": "absent"
   }
 }

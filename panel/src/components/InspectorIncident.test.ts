@@ -16,11 +16,11 @@ const INC: Incident = {
 } as unknown as Incident
 
 const mounted: { unmount(): void }[] = []
-async function make() {
+async function make(inc: Incident = INC) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useRun().doc = structuredClone(toy) as unknown as UiRun
-  vi.spyOn(api, 'incident').mockResolvedValue(INC)
+  vi.spyOn(api, 'incident').mockResolvedValue(inc)
   const w = mount(InspectorIncident, { props: { id: INC.id }, attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
   mounted.push(w)
   await flushPromises()
@@ -46,5 +46,15 @@ describe('InspectorIncident', () => {
     expect(agent.open).toBe(true)
     expect(agent.incident).toBe(INC.id)
     expect(agent.text).toContain(INC.reason)
+  })
+
+  it('lists every plain field of the incident, and opens on its first frame', async () => {
+    const w = await make({ ...INC, frames: ['run/r/a', 'run/r/b'], frames_after: ['run/r/c'], seq: 6, recovered: false } as unknown as Incident)
+    const keys = w.findAll('.kv > span:nth-child(odd)').map((x) => x.text())
+    for (const k of ['id', 'kind', 'reason', 'mode', 'version', 'seq', 'recovered']) expect(keys).toContain(k)
+    // objects and nulls are not plain fields
+    expect(keys).not.toContain('frames')
+    expect(keys).not.toContain('state')
+    expect(w.find('.thumb.on img').attributes('src')).toContain('run/r/a')
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampPan, fit, focusFit, toScreen, zoomAt, ZOOM_MAX, type FView } from './frameView'
+import { clampPan, fit, focusFit, placeLabels, toScreen, zoomAt, ZOOM_MAX, type FView } from './frameView'
 
 /** where image point (ix, iy) lands on screen */
 const screenOf = (v: FView, ix: number, iy: number) => [v.x + ix * v.scale, v.y + iy * v.scale]
@@ -60,6 +60,36 @@ describe('frameView', () => {
     expect(r.left + r.width).toBeLessThanOrEqual(300)
     expect(r.top + r.height).toBeLessThanOrEqual(200)
     expect(v.scale).toBeGreaterThan(fit({ w: 640, h: 360 }, { w: 300, h: 200 }).scale)
+  })
+
+  it('focusFit leaves room of 1.5 times the region (at least 40 px) on each side', () => {
+    // a 100x50 region in a big image: 150 px of room each side, so 400 x 350 image px are framed
+    const v = focusFit({ w: 4000, h: 4000 }, [1000, 1000, 100, 50], { w: 408, h: 358 })
+    expect(v.scale).toBeCloseTo(1, 5)
+    // a tiny region still gets 40 px
+    const t = focusFit({ w: 4000, h: 4000 }, [1000, 1000, 10, 10], { w: 98, h: 98 })
+    expect(t.scale).toBeCloseTo(1, 5)
+  })
+
+  it('placeLabels puts a label above its box, else elsewhere clear of the others, else a dot', () => {
+    const area = { left: 0, top: 0, right: 400, bottom: 300 }
+    // one box with room above: above it
+    const [a] = placeLabels([{ left: 100, top: 100, width: 50, height: 30 }], [40], area)
+    expect(a).toEqual({ left: 100, top: 84, dot: false })
+    // at the top edge: below it
+    const [b] = placeLabels([{ left: 100, top: 0, width: 50, height: 30 }], [40], area)
+    expect(b).toEqual({ left: 100, top: 31, dot: false })
+    // two boxes side by side: the labels never overlap each other or the other box
+    const boxes = [{ left: 100, top: 100, width: 30, height: 30 }, { left: 120, top: 100, width: 30, height: 30 }]
+    const two = placeLabels(boxes, [60, 60], area)
+    const hit = (p: { left: number; top: number }, w: number, q: { left: number; top: number; width: number; height: number }) =>
+      p.left < q.left + q.width && p.left + w > q.left && p.top < q.top + q.height && p.top + 15 > q.top
+    expect(hit(two[0], 60, { ...two[1], width: 60, height: 15 })).toBe(false)
+    expect(hit(two[0], 60, boxes[1])).toBe(false)
+    expect(hit(two[1], 60, boxes[0])).toBe(false)
+    // a box filling the whole area: no room anywhere, a dot at its corner
+    const [d] = placeLabels([{ left: 0, top: 0, width: 400, height: 300 }, { left: 10, top: 10, width: 380, height: 280 }], [40, 40], area)
+    expect(d.dot).toBe(true)
   })
 
   it('clampPan keeps some of the image in the box', () => {

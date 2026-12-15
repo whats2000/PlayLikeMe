@@ -12,6 +12,7 @@ import { useSelection } from '../stores/selection'
 import { defineComponent, h } from 'vue'
 import { useInspectorReset } from '../composables/useInspect'
 import InspectorBody from './InspectorBody.vue'
+import { formatDuration } from '../domain/timelineBands'
 
 const mounted: { unmount(): void }[] = []
 const doc = () => JSON.parse(JSON.stringify(toy)) as UiRun
@@ -39,7 +40,8 @@ const openRule = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('.ru.op
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })))
+  // lists (the drafts, the versions) answer empty lists; the rest an empty object
+  vi.stubGlobal('fetch', vi.fn(async (u: unknown) => new Response(/\/(drafts|versions)\b/.test(String(u)) ? '[]' : '{}', { status: 200 })))
   // jsdom lays nothing out: give the frame viewer a size, so it asks a frame
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
 })
@@ -152,7 +154,8 @@ describe('InspectorBody', () => {
     run.doc = d
     sel.set([{ kind: 'node', state: 'list', event: '', list: 'perceive', index: 0 }])
     await flushPromises()
-    expect(ins.head.sub).toBe('read_glyphs · not recorded')
+    expect(ins.head.title).toBe('read_glyphs')
+    expect(ins.head.sub).toBe('not recorded')
     expect(w.find('.note').text()).toBe(i18n.global.t('canvas.notLoggedTip'))
     expect(w.text()).toContain('glyphs')
     expect(w.text()).toContain('digits')
@@ -197,5 +200,152 @@ describe('InspectorBody', () => {
     expect(w.find('button.pen').exists()).toBe(false)
     expect(w.findAll('.ru').length).toBeGreaterThan(0)
     expect(sel.items).toHaveLength(1)
+  })
+})
+
+describe('InspectorBody, as the approved design says it', () => {
+  const tipOf = async (el: Element) => {
+    el.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 700))
+    return document.querySelector('[role="tooltip"]')?.textContent ?? ''
+  }
+
+  it('a state the run is waiting in says where to and how long it has waited of its limit', async () => {
+    const d = doc()
+    d.run!.steps[1].status = 'expecting'
+    Object.assign(d.run!.steps[2], { state: 'list', status: 'expecting', rules: [], fired: [] })
+    const { w, run, sel } = await make(0)
+    run.doc = d
+    run.index = 2
+    sel.set([{ kind: 'state', id: 'list' }])
+    await flushPromises()
+    const row = w.findAll('.row').find((r) => r.text().startsWith('→ result'))!
+    expect(row.text()).toContain(`${formatDuration(100)} / ${formatDuration(2000)}`)
+  })
+
+  it('a step between screens says what it waits for, not an unknown screen, and is not a warning; a held step is not a warning', async () => {
+    const d = doc()
+    Object.assign(d.run!.steps[4], { status: 'expecting', rules: [], fired: [] })
+    d.run!.steps[3].fired = ['start']
+    const { run, ins } = await make(0)
+    run.doc = d
+    run.index = 4
+    await flushPromises()
+    expect(ins.head.sub).toBe(`Between screens · waiting for list ${formatDuration(100)} / ${formatDuration(2000)}`)
+    expect(ins.head.warn).toBe(false)
+    // paused on an unknown screen: said as it is, but not as a warning
+    run.index = 6
+    await flushPromises()
+    expect(ins.head.warn).toBe(false)
+    // an unknown screen while running: the warning
+    run.index = 5
+    await flushPromises()
+    expect(ins.head.warn).toBe(true)
+  })
+
+  it('a rule that can leave the screen and declares no destination says so, with the reason on hover', async () => {
+    const d = doc()
+    d.scenario.states.find((s) => s.id === 'list')!.events.find((e) => e.id === 'pick_row_2')!.expect = null
+    const { w, run, sel } = await make(0)
+    run.doc = d
+    run.index = 1
+    sel.set([{ kind: 'state', id: 'list' }])
+    await flushPromises()
+    const ru = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_2')!
+    const badge = ru.find('.nodest')
+    expect(badge.text()).toBe('No destination declared')
+    expect(await tipOf(badge.element)).toBe('Only a real run shows where it goes')
+    expect(w.findAll('.nodest')).toHaveLength(1)
+  })
+
+  it('a paused step\'s alert hands the step to the agent', async () => {
+    const { useAgent } = await import('../stores/agent')
+    const { w } = await make(6)
+    const b = w.find('.alert [data-a="debug"]')
+    expect(b.exists()).toBe(true)
+    await b.trigger('click')
+    expect(useAgent().open).toBe(true)
+    expect(useAgent().incident).toBe('toy-000006-unknown_state')
+  })
+
+  it('identify and actions read as words; the full key=value is on hover', async () => {
+    const { w, sel } = await make(1)
+    sel.set([{ kind: 'state', id: 'list' }])
+    await flushPromises()
+    const cell = w.findAll('.kv span').find((s) => s.text() === 'list_marker')!
+    expect(cell.exists()).toBe(true)
+    expect(await tipOf(cell.element)).toBe('template=list_marker region={"x":10,"y":10,"w":100,"h":60}')
+    // the open rule's action line
+    expect(w.find('.ru.open .act-t').text()).toBe('click go')
+    sel.set([{ kind: 'event', state: 'list', id: 'pick_row_1' }])
+    await flushPromises()
+    const act = w.findAll('.row').find((r) => r.find('.row-nm').text() === 'click')!
+    expect(act.find('.row-v').text()).toBe('go')
+  })
+
+  it('an action aiming at a result shows that box and a dot where it acts', async () => {
+    const { w, sel } = await make(1)
+    sel.set([{ kind: 'node', state: 'list', event: 'pick_row_1', list: 'actions', index: 0 }])
+    await flushPromises()
+    const rects = w.findAll('.fv rect.bx')
+    expect(rects).toHaveLength(2)
+    // the go box is [450, 155, 80, 40]: its centre is (490, 175)
+    expect(['x', 'y', 'width', 'height'].map((a) => rects[1].attributes(a))).toEqual(['485', '170', '10', '10'])
+  })
+
+  it('a node is named in the header, its verdict beside it', async () => {
+    const { sel, ins } = await make(1)
+    sel.set([{ kind: 'node', state: 'list', event: 'pick_row_1', list: 'conditions', index: 2 }])
+    await flushPromises()
+    expect(ins.head.title).toBe('match · go')
+    expect(ins.head.sub).toBe('met')
+  })
+
+  it('with no run: the run is named, the scenario beside it, the note and the empty frame', async () => {
+    const { w, run, ins } = await make(0)
+    const d = doc()
+    d.run = null as unknown as UiRun['run']
+    run.doc = d
+    await flushPromises()
+    expect(ins.head.title).toBe('Run')
+    expect(ins.head.sub).toBe(d.scenario.id)
+    expect(w.find('.fv-ph').exists()).toBe(true)
+    expect(w.find('.note').text()).toBe(i18n.global.t('insp.noRun'))
+  })
+
+  it('the values read every step, selected as a group, list the Frame and each reader; a row selects it', async () => {
+    const d = doc()
+    d.scenario.states.find((x) => x.id === 'list')!.perceive = [{ node: 'core.read_glyphs', params: { glyphs: 'digits' }, template: null, as: 'hp', irreversible: false }]
+    const { w, run, sel, ins } = await make(0)
+    run.doc = d
+    run.index = 1
+    sel.set([{ kind: 'group', state: 'list', id: '@perceive' }])
+    await flushPromises()
+    expect(ins.head.icon).toBe('node')
+    expect(ins.head.sub).toBe('2')
+    const rows = w.findAll('button.row')
+    expect(rows.map((r) => r.find('.row-nm').text())).toEqual(['Frame', 'read_glyphs'])
+    await rows[1].trigger('click')
+    expect(sel.primary).toEqual({ kind: 'node', state: 'list', event: '', list: 'perceive', index: 0 })
+  })
+
+  it('the Any time section, selected, lists its events with their verdicts; a row selects it', async () => {
+    const { w, sel } = await make(1)
+    sel.set([{ kind: 'group', state: 'list', id: '@any' }])
+    await flushPromises()
+    const rows = w.findAll('button.row')
+    expect(rows.map((r) => r.find('.row-nm').text())).toEqual(['close_popup'])
+    await rows[0].trigger('click')
+    expect(sel.primary).toEqual({ kind: 'event', state: '', id: 'close_popup' })
+  })
+
+  it('the body cross-fades when the selection swaps', async () => {
+    document.documentElement.style.setProperty('--motion', '120ms')
+    const { w, sel } = await make(1)
+    expect(w.find('.ib').classes()).not.toContain('swap')
+    sel.set([{ kind: 'state', id: 'list' }])
+    await flushPromises()
+    expect(w.find('.ib').classes()).toContain('swap')
+    document.documentElement.style.removeProperty('--motion')
   })
 })

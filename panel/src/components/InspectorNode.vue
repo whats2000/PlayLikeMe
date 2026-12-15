@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// A level-2 node: its large preview (the frame framed on its evidence), its score against the
-// bar, and its parameters with the locked pen beside them.
+// A level-2 node: named in the header (its verdict beside it), its large preview (the frame framed
+// on its evidence; an action aiming at a result also shows a dot where it acts), its score against
+// the bar, and its parameters with the locked pen beside them.
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiNode } from '../api/contract'
@@ -38,20 +39,34 @@ const spec = computed<UiNode | null>(() => {
 const cond = computed(() => (props.list === 'conditions' ? (rule.value?.conditions.find((c) => c.index === props.index) ?? null) : null))
 
 /** the evidence on the frame: a condition's own box; the frame node shows all; an action that
- * aims at a condition's result shows that box */
+ * aims at a condition's result shows that box and a dot at the point it acts on (its centre and
+ * offset) */
 const boxes = computed<FrameBox[]>(() => {
   if (!shown.value.own) return []
-  const all = boxesOf(rule.value)
+  const all = boxesOf(rule.value, t, 3)
   if (props.list === 'frame') return all
   if (props.list === 'conditions') return all.filter((b) => b.index === props.index)
   const at = spec.value?.params.at
   if (props.list === 'actions' && typeof at === 'string' && at.startsWith('result.')) {
     const src = rule.value?.conditions.find((c) => c.as === at.slice(7))
-    return all.filter((b) => b.index === src?.index)
+    const box = all.find((b) => b.index === src?.index)
+    if (!box) return []
+    const o = (spec.value?.params.offset ?? {}) as { x?: number; y?: number }
+    const [x, y, w, h] = box.rect
+    const px = x + w / 2 + (o.x ?? 0)
+    const py = y + h / 2 + (o.y ?? 0)
+    return [box, { rect: [px - 5, py - 5, 10, 10], label: short(spec.value!.node), tone: 'unk', index: -1 }]
   }
   return []
 })
-const focus = computed(() => (props.list !== 'frame' ? (boxes.value[0]?.rect ?? null) : null))
+/** framed on the evidence: every box of it together */
+const focus = computed<FrameBox['rect'] | null>(() => {
+  if (props.list === 'frame' || !boxes.value.length) return null
+  const rs = boxes.value.map((b) => b.rect)
+  const x0 = Math.min(...rs.map((r) => r[0]))
+  const y0 = Math.min(...rs.map((r) => r[1]))
+  return [x0, y0, Math.max(...rs.map((r) => r[0] + r[2])) - x0, Math.max(...rs.map((r) => r[1] + r[3])) - y0]
+})
 const note = computed(() => frameNote(shown.value, t))
 const paramRows = computed(() => {
   const p: Record<string, unknown> = spec.value?.params ?? (props.list === 'expect' && def.value?.expect ? { ...def.value.expect } : {})
@@ -73,7 +88,7 @@ watchEffect(() => {
     const [w, a] = verdictWords(verdict.value)
     what = t(w, a)
   }
-  ins.head = { icon: 'node', sub: `${name} · ${what}` }
+  ins.head = { icon: 'node', title: name, sub: what }
 })
 </script>
 

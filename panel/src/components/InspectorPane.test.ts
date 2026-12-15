@@ -27,10 +27,10 @@ function areaEl() {
 
 const mounted: { unmount(): void }[] = []
 
-function make(layout: Record<string, unknown> = {}, state: Record<string, unknown> = {}, stubActions = true) {
+function make(layout: Record<string, unknown> = {}, state: Record<string, unknown> = {}, stubActions = true, props: Record<string, unknown> = {}) {
   const w = mount(InspectorPane, {
     attachTo: document.body,
-    props: { area: areaEl() },
+    props: { area: areaEl(), ...props },
     global: { plugins: [createTestingPinia({ createSpy: vi.fn, stubActions, initialState: { layout: { width: 1200, ...layout }, ...state } }), i18n, PrimeVue] },
   })
   mounted.push(w)
@@ -65,6 +65,18 @@ describe('InspectorPane', () => {
     expect(w.find('button.ih-close').attributes('aria-label')).toBe('Close · Esc')
     expect(w.find('button.ih-max').attributes('aria-label')).toBe('Maximise (or double-click the header)')
     expect(w.find('button.ih-more').attributes('aria-haspopup')).toBe('true')
+  })
+
+  it('the others selected ride along as their own +N, which says so on hover', async () => {
+    const { w } = make({}, {}, true, { title: 'menu', more: 2 })
+    expect(w.find('.ih-t').text()).toBe('menu')
+    const plus = w.find('.ih-plus')
+    expect(plus.text()).toBe('+2')
+    plus.element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 500))
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('2 more selected')
+    await w.setProps({ more: 0 })
+    expect(w.find('.ih-plus').exists()).toBe(false)
   })
 
   it('a selected state shows Enter in the header; it opens the state', async () => {
@@ -269,6 +281,16 @@ describe('「這張其實是…」 in the header', () => {
     await nextTick()
     expect(w.find('.ih button.jm-pick').exists()).toBe(false)
     useSelection().showStep = true
+    await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(true)
+  })
+
+  it('is not offered on a step where the run waits (held, paused, handed over)', async () => {
+    const d = structuredClone(toy) as unknown as UiRun
+    const { w } = make({}, { run: { doc: d, index: 6 } }, false)
+    await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(false)
+    useRun().select(5)
     await nextTick()
     expect(w.find('.ih button.jm-pick').exists()).toBe(true)
   })
