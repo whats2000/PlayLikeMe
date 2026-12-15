@@ -23,9 +23,11 @@ from playlikeme.authoring.drafts import Author
 from playlikeme.backends.cdp import chrome
 from playlikeme.backends.cdp.transport import CdpError
 from playlikeme.daemon import uidata
+from playlikeme.daemon.chrome_port import check_port
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.runner import Mode
+from playlikeme.store.git import StoreBroken
 from playlikeme.store.samples import Mark
 
 log = logging.getLogger(__name__)
@@ -451,14 +453,46 @@ async def start_run(request):
     return {"run": run}
 
 
-async def targets(request):
-    """The debug Chrome's page tabs a run can target: [{id, title, url}]."""
+async def _tabs(port: int) -> list[dict]:
+    """The page tabs of the debug Chrome on `port` (127.0.0.1 only): [{id, title, url}]."""
     try:
-        found = await run_in_threadpool(chrome.list_targets, request.app.state.chrome_port)
+        found = await run_in_threadpool(chrome.list_targets, port)
     except CdpError as e:
         raise ApiError(503, _one_line(e)) from None
     return [{"id": t.get("id", ""), "title": t.get("title", ""), "url": t.get("url", "")}
             for t in found if t.get("type") == "page"]
+
+
+async def targets(request):
+    """The debug Chrome's page tabs a run can target, on the port now in use."""
+    return await _tabs(request.app.state.chrome.value)
+
+
+def _port_state(request, port: int) -> dict:
+    saved = request.app.state.auth.ws.chrome_port
+    return {"port": port, "remembered": saved == port}
+
+
+async def chrome_port(request):
+    """The port the tab listing and new runs use, and whether this workspace remembers it."""
+    return await run_in_threadpool(_port_state, request, request.app.state.chrome.value)
+
+
+async def set_chrome_port(request):
+    """Use another debug Chrome port. It is tried first: a port with no debug Chrome changes
+    nothing and is not remembered. Answers the tabs found there."""
+    value = (await _body(request)).get("port")
+    try:
+        port = check_port(value)
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    found = await _tabs(port)
+    try:
+        await run_in_threadpool(request.app.state.auth.ws.save_chrome_port, port)
+    except StoreBroken as e:   # nothing changed: the file is the author's to fix
+        raise ApiError(500, _one_line(e)) from None
+    request.app.state.chrome.set(port)
+    return {**_port_state(request, port), "targets": found}
 
 
 async def replay_run(request):
@@ -509,6 +543,8 @@ def routes() -> list[Route]:
         _route("/api/handoffs/{id:int}/withdraw", withdraw_handoff, post),
         _route("/api/marks", mark, post),
         _route("/api/targets", targets),
+        _route("/api/chrome-port", chrome_port),
+        _route("/api/chrome-port", set_chrome_port, ("PUT",)),
         _route("/api/runs", start_run, post),
         _route("/api/runs/replay", replay_run, post),
         _route("/api/runs/{run}/hold", _control("hold"), post),

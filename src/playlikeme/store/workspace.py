@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The workspace layout on disk."""
 import json
+import os
 import re
 import shutil
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ import numpy as np
 from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore
 from playlikeme.engine.ranges import build_ranges
 from playlikeme.engine.runlog import RunLog
+from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
 from playlikeme.imageio import read_image
 
@@ -76,6 +78,36 @@ class Workspace:
         if isinstance(v, bool) or not isinstance(v, int):
             return RUNS_KEEP
         return max(1, v)
+
+    @property
+    def chrome_port(self) -> int | None:
+        """The debug Chrome's port the author last used here: `chrome_port` in workspace.json.
+        Missing, not a whole number or not a user port (1024-65535): None."""
+        try:
+            v = json.loads((self.root / "workspace.json").read_text(encoding="utf-8"))["chrome_port"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        if isinstance(v, bool) or not isinstance(v, int) or not 1024 <= v <= 65535:
+            return None
+        return v
+
+    def save_chrome_port(self, port: int) -> None:
+        """Remember `port` in workspace.json, keeping its other settings. A file that is
+        not a JSON object is the author's to fix: it is refused, never overwritten."""
+        path = self.root / "workspace.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            data = {}
+        except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict):
+            raise StoreBroken("workspace.json is not a JSON object")
+        data["chrome_port"] = port
+        self.root.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
 
     def scenario_ids(self) -> list[str]:
         if not self.scenarios_dir.is_dir():

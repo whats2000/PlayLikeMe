@@ -299,16 +299,35 @@ def _log_to(workspace: Path) -> Callable[[], None]:
     return undo
 
 
-def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None] = print,
+def resolve_chrome_port(flag: int | None, workspace) -> int:
+    """The debug Chrome port at start: --chrome-port wins, then the one the workspace
+    remembers, then the default. The flag is for this start only and is not saved."""
+    from playlikeme.backends.cdp.chrome import DEFAULT_PORT
+    return flag if flag is not None else workspace.chrome_port or DEFAULT_PORT
+
+
+def cdp_backend_factory(chrome):
+    """What the host attaches a run with: the debug Chrome's port is read at each start, so a
+    change from the panel reaches the next run."""
+    def backend_factory(target: str):
+        from playlikeme.backends.cdp.backend import CdpBackend  # the host attaches it
+        from playlikeme.clock import SystemClock
+        return CdpBackend(SystemClock(), port=chrome.value)
+    return backend_factory
+
+
+def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str], None] = print,
         started: Callable[[object], None] | None = None, ui_dir: Path | None = None) -> int:
     """Serve until Ctrl+C or ``server.should_exit``. `started` receives the uvicorn
     server once it exists. `ui_dir` (a dev option) is served at / in place of the
-    placeholder page. Returns the exit status."""
+    placeholder page. `chrome_port` is the debug Chrome's port; None takes the workspace's
+    saved one, else the default. Returns the exit status."""
     import uvicorn
     from playlikeme.authoring.core import Authoring
     from playlikeme.clock import SystemClock
     from playlikeme.daemon.app import create_app
     from playlikeme.daemon.bus import Bus
+    from playlikeme.daemon.chrome_port import ChromePort
     from playlikeme.daemon.host import RunnerHost
 
     workspace = Path(workspace)
@@ -329,16 +348,12 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
     host = None
     try:
         undo_log = _log_to(workspace)
-        def backend_factory(target: str):
-            from playlikeme.backends.cdp.backend import CdpBackend  # the host attaches it
-            return CdpBackend(SystemClock(), port=chrome_port)
-
         auth = Authoring(workspace, SystemClock())
+        chrome = ChromePort(resolve_chrome_port(chrome_port, auth.ws))
         bus = Bus()
-        host = RunnerHost(auth, bus, SystemClock, backend_factory, janitor=Janitor())
+        host = RunnerHost(auth, bus, SystemClock, cdp_backend_factory(chrome), janitor=Janitor())
         # fresh per start: its lifespan runs once
-        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir,
-                         chrome_port=chrome_port)
+        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir, chrome_port=chrome)
         server = _server_class()(
             uvicorn.Config(app, log_level="warning", log_config=None,
                            timeout_graceful_shutdown=GRACE_S), host.shutdown)

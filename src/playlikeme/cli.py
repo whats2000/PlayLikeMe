@@ -58,8 +58,9 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--workspace", type=Path, default=None,
                        help="default: PlayLikeMe in the user data folder")
     serve.add_argument("--port", type=int, default=47615)
-    serve.add_argument("--chrome-port", type=int, default=DEFAULT_PORT,
-                       help="the debug Chrome that runs attach to")
+    serve.add_argument("--chrome-port", type=int, default=None,
+                       help="the debug Chrome that runs attach to (default: the one the panel last "
+                            f"used in this workspace, else {DEFAULT_PORT})")
     serve.add_argument("--ui-dir", type=Path, default=None,
                        help="dev: serve this folder at / instead of the placeholder page")
     return parser
