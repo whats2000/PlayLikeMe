@@ -227,6 +227,29 @@ describe('Timeline', () => {
     document.removeEventListener(TIP_EVENT, f)
   })
 
+  it('a focus that has moved on before its tip is drawn shows no tip (Tab passes through)', async () => {
+    const { w } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
+    const track = w.get('[role=slider]')
+    sized(track.element)
+    const next = document.createElement('button')
+    document.body.append(next)
+    const seen: string[] = []
+    const f = (e: Event) => seen.push((e as CustomEvent).detail)
+    document.addEventListener(TIP_EVENT, f)
+    ;(track.element as HTMLElement).focus()
+    next.focus()
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+    await nextTick()
+    expect(document.querySelector('.tl-tip')).toBeNull()
+    expect(seen).not.toContain('timeline')
+    // focus that stays: its tip shows
+    ;(track.element as HTMLElement).focus()
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+    await nextTick()
+    expect(document.querySelector('.tl-tip')).not.toBeNull()
+    document.removeEventListener(TIP_EVENT, f)
+  })
+
   it('← → step from anywhere inside the canvas region, not from other controls', async () => {
     const { r } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
     const region = document.createElement('div')

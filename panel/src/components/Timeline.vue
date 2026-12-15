@@ -253,7 +253,8 @@ const focusVisible = (el: Element | null) => {
   try { return !!el?.matches(':focus-visible') } catch { return true }
 }
 function onFocus(): void {
-  if (!dragging.value && focusVisible(track.value)) requestAnimationFrame(keyTip)
+  // drawn next frame, and only if the focus is still here (Tab passing through leaves no tip behind)
+  if (!dragging.value && focusVisible(track.value)) requestAnimationFrame(() => document.activeElement === track.value && keyTip())
 }
 
 // The same keys work from wherever the focus is (a title-bar or inspector button too), as in the
