@@ -40,6 +40,8 @@ interface Press2 {
   noted: boolean
   /** where the pointer is now (client px), so a Shift press can move it again where it stands */
   last: { clientX: number; clientY: number }
+  /** the press closed the right-click menu: it selects nothing, and as a click does nothing more */
+  quiet: boolean
 }
 
 export function useLevel2Pointer(h: CanvasHost) {
@@ -49,11 +51,11 @@ export function useLevel2Pointer(h: CanvasHost) {
   /** the last click on a node (its second press of a double-click must not fold it straight back) */
   let lastClick: { n: PNode; t: number } | null = null
 
-  function down(e: PointerEvent): void {
+  function down(e: PointerEvent, quiet = false): void {
     const g2 = h.g2
     if (!g2) return
     const [gx, gy] = h.graphPoint(e)
-    if (e.button === 0 && !h.space)
+    if (e.button === 0 && !h.space && !quiet)
       for (const gr of [...(g2.section ? [g2.section] : []), ...g2.groups2.filter(shown)])
         if (h.foldArrowHit(gr, gx, gy)) {
           h.toggleFold(gr)
@@ -63,7 +65,7 @@ export function useLevel2Pointer(h: CanvasHost) {
     h.stopTween()
     const item = h.space || e.button !== 0 ? null : h.itemAt(gx, gy)
     const mods = e.ctrlKey || e.metaKey || e.shiftKey
-    const effect = item ? pressSelect(item, mods) : null
+    const effect = item && !quiet ? pressSelect(item, mods) : null
     const movable = item instanceof PNode || item instanceof EventGroup || item instanceof AnySection
     press = {
       x: e.clientX,
@@ -80,6 +82,7 @@ export function useLevel2Pointer(h: CanvasHost) {
       session: movable ? beginMove(g2, item, [...(h.lgc?.selectedItems ?? [])]) : null,
       noted: false,
       last: { clientX: e.clientX, clientY: e.clientY },
+      quiet,
     }
     h.cv.value?.setPointerCapture?.(e.pointerId)
   }
@@ -129,7 +132,7 @@ export function useLevel2Pointer(h: CanvasHost) {
       h.dirty()
       return
     }
-    if (cancelled || p.moved || p.btn !== 0 || !h.lgc) return
+    if (cancelled || p.moved || p.btn !== 0 || !h.lgc || p.quiet) return
     click(p.item, p.mods, p.effect)
     // empty space (no node, no group title): the click closes the inspector, as its x does; a drag
     // (above), Space or a modifier never; a maximised one covers the canvas, so is never here

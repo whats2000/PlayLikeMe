@@ -273,6 +273,54 @@ for (const level of [1, 2] as const) {
       expect(await isOpen(page)).toBe(true)
     })
 
+    for (const how of ['Esc', 'an item', 'a click on the canvas'] as const)
+      test(`after the right-click menu closes by ${how}, the first drag of a node moves it`, async ({ page }) => {
+        await prep(page)
+        const first = await emptyPoint(page)
+        await page.mouse.click(first.x, first.y, { button: 'right' })
+        const menu = page.locator('.gc-menu')
+        await expect(menu).toBeVisible()
+        if (how === 'Esc') await page.keyboard.press('Escape')
+        else if (how === 'an item') await menu.getByText('Show all').click()
+        else {
+          const away = await emptyPoint(page, true)
+          await page.mouse.click(away.x, away.y)
+        }
+        await expect(menu).toBeHidden()
+        await settle(page)
+        const r0 = (await cv(page).nodeRect(A))!
+        await dragFrom(page, await titleOf(page, A), 60, 40)
+        const r1 = (await cv(page).nodeRect(A))!
+        expect(r1.x - r0.x).toBeGreaterThan(40)
+        expect(r1.y - r0.y).toBeGreaterThan(25)
+      })
+
+    test('with the right-click menu open, a drag closes the menu and still moves: a node, then the view', async ({ page }) => {
+      await prep(page)
+      await openOn(page, A)
+      const menu = page.locator('.gc-menu')
+      const first = await emptyPoint(page)
+      await page.mouse.click(first.x, first.y, { button: 'right' })
+      await expect(menu).toBeVisible()
+      const r0 = (await cv(page).nodeRect(A))!
+      await dragFrom(page, await titleOf(page, A), 60, 40)
+      await expect(menu).toBeHidden()
+      const r1 = (await cv(page).nodeRect(A))!
+      expect(r1.x - r0.x).toBeGreaterThan(40)
+      expect(r1.y - r0.y).toBeGreaterThan(25)
+      expect(await isOpen(page)).toBe(true)
+      // a pan from empty space, the menu open again
+      await page.mouse.click(first.x, first.y, { button: 'right' })
+      await expect(menu).toBeVisible()
+      const v0 = await cv(page).view()
+      await dragFrom(page, await emptyPoint(page, true), -50, 30)
+      await expect(menu).toBeHidden()
+      const v1 = await cv(page).view()
+      expect(v1.tx - v0.tx).toBeLessThan(-30)
+      expect(v1.ty - v0.ty).toBeGreaterThan(15)
+      expect(await isOpen(page)).toBe(true)
+    })
+
     test('after a dismiss, the next click on a node opens it again', async ({ page }) => {
       await prep(page)
       await openOn(page, A)

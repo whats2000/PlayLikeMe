@@ -1289,7 +1289,7 @@ function dropHidden(): void {
 let mirroring = false
 function fromCanvas(): void {
   // a level change clears the canvas' selection; the author's stays
-  if (busy || mirroring) return
+  if (busy || mirroring || heldSel) return
   dropHidden()
   const ns = selItems()
   const refs = ns.map(refOf).filter((r): r is SelRef => !!r)
@@ -1347,6 +1347,8 @@ interface Press {
   moved: boolean
   /** the state whose ⤵ was pressed: it is entered on release, unless the press became a drag */
   enter: StateNode | null
+  /** the press closed the right-click menu: as a click it does nothing more */
+  quiet: boolean
 }
 interface Drag {
   start: Map<LGraphNode, [number, number]>
@@ -1362,6 +1364,8 @@ interface Drag {
 }
 let press: Press | null = null
 let drag: Drag | null = null
+/** the selection when a press closed the right-click menu (litegraph's click must not change it) */
+let heldSel: unknown[] | null = null
 
 function graphPoint(e: { clientX: number; clientY: number }): [number, number] {
   const r = cv.value!.getBoundingClientRect()
@@ -1390,15 +1394,13 @@ function onDownCapture(e: PointerEvent): void {
     controls.value.close()
     return
   }
-  // likewise the right-click menu (PrimeVue keeps it open for a click on the canvas itself)
-  if (menuEl.value?.isOpen()) {
-    swallow()
-    menuEl.value.hide()
-    return
-  }
+  // likewise the right-click menu (PrimeVue keeps it open for a click on the canvas itself): the
+  // press closes it, and as a click does nothing more; as a drag it still moves or pans
+  const quiet = !!menuEl.value?.isOpen()
+  if (quiet) menuEl.value!.hide()
   if (atL2()) {
     swallow()
-    return l2p.down(e)
+    return l2p.down(e, quiet)
   }
   if (!g) return
   dropHidden()
@@ -1408,6 +1410,7 @@ function onDownCapture(e: PointerEvent): void {
   const enter = e.button === 0 && !space ? (L1.statesOf(g).find((n) => n.enterHit(gx, gy)) ?? null) : null
   if (e.button === 0 && !space)
     for (const gr of g.groups1) {
+      if (quiet) break
       if (fold.arrowHit([gr.pos[0], gr.pos[1], gr.size[0], gr.size[1]], TH(), gx, gy, s)) {
         swallow()
         fold.toggle(gr)
@@ -1423,7 +1426,9 @@ function onDownCapture(e: PointerEvent): void {
   if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
-  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter }
+  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet }
+  // what litegraph selects on a click that only closes the menu is put back on release
+  heldSel = quiet ? [...lgc.selectedItems] : null
   drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
 }
 
@@ -1571,7 +1576,24 @@ function dragged(e: PointerEvent, p: Press): boolean {
 }
 
 function afterUp(p: Press, d: Drag | null): void {
+  const held = heldSel
+  heldSel = null
   if (!g || !lgc) return
+  // a click that closed the right-click menu only closed it: the selection litegraph changed on it
+  // goes back, and nothing opens, closes or enters
+  if (p.quiet && !p.moved) {
+    if (held) {
+      mirroring = true
+      try {
+        lgc.deselectAll()
+        for (const it of held) lgc.select(it as LGraphNode)
+      } finally {
+        mirroring = false
+      }
+    }
+    dirty()
+    return
+  }
   const id = scn()
   const moved = (d?.moved ?? []).filter((n) => !isHidden(n))
   for (const n of moved) {
