@@ -4,6 +4,7 @@ import type { FrameRange, MemoryName, StateFrames, UiCondition, UiNode, UiRule, 
 import { frameRefFor, frameStateAt, type FrameState } from './frameRanges'
 import { formatDuration } from './timelineBands'
 import type { Verdict } from './verdict'
+import type { Ref } from '../stores/selection'
 
 /** A box on the frame: an image rect, its label, and whether its condition held. */
 export interface FrameBox {
@@ -137,4 +138,21 @@ export function dwellUpTo(steps: readonly UiStep[], sid: string, i: number): num
   let ms = 0
   for (let j = 0; j < Math.min(i, steps.length - 1); j++) if (steps[j].state === sid) ms += steps[j + 1].t_ms - steps[j].t_ms
   return ms
+}
+
+/** The name the inspector heads a selection with: an incident by what it is (which one is the line
+ * beside it), a node by its event, a node of the values read every step by that group's name. */
+export function selName(p: Ref, t: (key: string) => string): string {
+  if (p.kind === 'incident') return t('insp.incident')
+  if (p.kind === 'state' || p.kind === 'event') return p.id
+  if (p.kind === 'change') return String(p.n)
+  return p.event || t('canvas.perceive')
+}
+
+/** The note on the inspector's frame, every view the same: a recorded frame is from the last run
+ * (which run, which step: the demo's src_rec); an earlier step's frame names its step. */
+export function frameNote(f: ShownFrame, t: (key: string, args?: Record<string, unknown>) => string): { text: string; tip: string } | null {
+  if (f.recorded && f.state === 'kept') return { text: t('fv.srcRec', { r: f.recorded.run, n: f.recorded.seq }), tip: t('fv.srcRecTip') }
+  if (f.state === 'kept' && !f.own && f.seq !== null) return { text: t('fv.from', { n: f.seq }), tip: t('fv.fromTip') }
+  return null
 }

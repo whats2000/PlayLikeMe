@@ -3,7 +3,7 @@
 // its evidence, its conditions (each opens its evidence), its actions and what it expects next.
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { boxesOf } from '../domain/inspect'
+import { boxesOf, frameNote } from '../domain/inspect'
 import { formatDuration } from '../domain/timelineBands'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
@@ -25,7 +25,7 @@ const { steps, def, k, pending, rule, verdict, shown } = ev
 
 const boxes = computed(() => (shown.value.own ? boxesOf(rule.value).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
-const note = computed(() => (shown.value.state === 'kept' && !shown.value.own && shown.value.seq !== null ? t('fv.from', { n: shown.value.seq }) : null))
+const note = computed(() => frameNote(shown.value, t))
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
 const params = (p: Record<string, unknown>) =>
   Object.entries(p)
@@ -51,8 +51,8 @@ function onEvidence(i: number): void {
       :boxes="boxes"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
-      :note="note"
-      :note-tip="note ? t('fv.fromTip') : null"
+      :note="note?.text"
+      :note-tip="note?.tip"
       :focus="focus"
       :empty-tip="t('fv.notMet')"
     />

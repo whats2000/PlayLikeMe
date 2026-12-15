@@ -6,9 +6,10 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'
-import { boxesOf, featured, frameOf } from '../domain/inspect'
+import { boxesOf, featured, frameOf, frameNote } from '../domain/inspect'
 import { formatDuration } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
+import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
@@ -18,6 +19,7 @@ import InspectorScroll from './InspectorScroll.vue'
 
 const { t } = useI18n()
 const run = useRun()
+const conn = useConnection()
 const ins = useInspector()
 const sel = useSelection()
 const recorded = useRecordedFrames()
@@ -39,7 +41,7 @@ const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? 
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
-const note = computed(() => (shown.value.state === 'kept' && !shown.value.own && shown.value.seq !== null ? t('fv.from', { n: shown.value.seq }) : null))
+const note = computed(() => frameNote(shown.value, t))
 
 /** the pause or incident that stopped the run at this step */
 const alert = computed(() => {
@@ -92,14 +94,14 @@ function openIncident(id: string, seq: number): void {
         :boxes="boxes"
         :viewport="run.doc.scenario.viewport"
         :faint="!shown.own"
-        :note="note"
-        :note-tip="note ? t('fv.fromTip') : null"
+        :note="note?.text"
+        :note-tip="note?.tip"
         :focus="focus"
       />
       <InspectorScroll>
         <template v-if="events.length || pending">
           <div class="sec">{{ t('insp.rules') }} <span class="n">{{ events.length || '' }}</span></div>
-          <p v-if="pending && !events.length" class="note">{{ t('insp.loading') }}</p>
+          <p v-if="pending && !events.length" class="note">{{ conn.offline ? t('insp.offlineWait') : t('insp.loading') }}</p>
           <InspectorRules
             :events="events"
             :rules="rules"

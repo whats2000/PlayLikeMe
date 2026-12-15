@@ -274,7 +274,9 @@
     "fromTip": "这一步没有自己的画面：显示前一张，不画框",
     "recordedCleared": "已清除 · 录制时的画面",
     "failed": "画面加载失败",
-    "failedTip": "daemon 没有送来（离线，或画面已被清除）。重新连接后会再要一次"
+    "failedTip": "daemon 没有送来（离线，或画面已被清除）。重新连接后会再要一次",
+    "srcRec": "上次 {r} 第 {n} 步",
+    "srcRecTip": "这次执行还没遇到：显示上次执行时的画面"
   },
   "insp": {
     "rules": "规则",
@@ -310,7 +312,8 @@
     "frameNode": "画面",
     "decide": "决定",
     "expectNode": "预期",
-    "waitFor": "等了 {e} / {l}"
+    "waitFor": "等了 {e} / {l}",
+    "offlineWait": "离线中：重新连上后会读到这一步的内容"
   },
   "settings": {
     "tip": "设置",

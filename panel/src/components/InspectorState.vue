@@ -5,7 +5,7 @@
 import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { boxesOf, dwellUpTo, featured, frameOf, lastIn } from '../domain/inspect'
+import { boxesOf, dwellUpTo, featured, frameOf, lastIn, frameNote } from '../domain/inspect'
 import { formatDuration } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
 import { useInspector } from '../stores/inspector'
@@ -31,12 +31,7 @@ const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? 
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
-const note = computed(() => {
-  const f = shown.value
-  if (f.recorded && f.state === 'kept') return { text: t('fv.recorded'), tip: t('fv.recordedTip', { r: f.recorded.run, n: f.recorded.seq }) }
-  if (f.state === 'kept' && !f.own && f.seq !== null) return { text: t('fv.from', { n: f.seq }), tip: t('fv.fromTip') }
-  return null
-})
+const note = computed(() => frameNote(shown.value, t))
 
 /** where each event with an expectation leads, and how long it waits */
 const next = computed(() => {

@@ -4,7 +4,7 @@
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiNode } from '../api/contract'
-import { boxesOf, type FrameBox } from '../domain/inspect'
+import { boxesOf, type FrameBox, frameNote } from '../domain/inspect'
 import { formatDuration } from '../domain/timelineBands'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
@@ -52,7 +52,7 @@ const boxes = computed<FrameBox[]>(() => {
   return []
 })
 const focus = computed(() => (props.list !== 'frame' ? (boxes.value[0]?.rect ?? null) : null))
-const note = computed(() => (shown.value.state === 'kept' && !shown.value.own && shown.value.seq !== null ? t('fv.from', { n: shown.value.seq }) : null))
+const note = computed(() => frameNote(shown.value, t))
 const paramRows = computed(() => {
   const p: Record<string, unknown> = spec.value?.params ?? (props.list === 'expect' && def.value?.expect ? { ...def.value.expect } : {})
   return Object.entries(p).map(([key, v]) => ({ key, v: typeof v === 'object' ? JSON.stringify(v) : String(v) }))
@@ -85,8 +85,8 @@ watchEffect(() => {
       :boxes="boxes"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
-      :note="note"
-      :note-tip="note ? t('fv.fromTip') : null"
+      :note="note?.text"
+      :note-tip="note?.tip"
       :focus="focus"
       :empty-tip="t('fv.notMet')"
     />

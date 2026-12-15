@@ -101,3 +101,36 @@ describe('inspect', () => {
     expect(dwellUpTo(ss, 'z', 4)).toBe(0)
   })
 })
+
+describe('the name the inspector heads a selection with', () => {
+  const t = (k: string) => `<${k}>`
+  it('a state or event by its id, a node by its event, a change by its number, an incident by what it is', async () => {
+    const { selName } = await import('./inspect')
+    expect(selName({ kind: 'state', id: 'menu' }, t)).toBe('menu')
+    expect(selName({ kind: 'event', state: 'menu', id: 'start' }, t)).toBe('start')
+    expect(selName({ kind: 'node', state: 'list', event: 'pick_row_1', list: 'conditions', index: 0 }, t)).toBe('pick_row_1')
+    expect(selName({ kind: 'change', n: 3 }, t)).toBe('3')
+    expect(selName({ kind: 'incident', id: 'i1' }, t)).toBe('<insp.incident>')
+  })
+  it('a node of the values read every step (no event) by that group\'s name', async () => {
+    const { selName } = await import('./inspect')
+    expect(selName({ kind: 'node', state: 'list', event: '', list: 'perceive', index: 0 }, t)).toBe('<canvas.perceive>')
+  })
+})
+
+describe('the note on the inspector\'s frame', () => {
+  const t = (k: string, a?: Record<string, unknown>) => (a ? `<${k} ${JSON.stringify(a)}>` : `<${k}>`)
+  it('a recorded frame says it is from the last run, which run and which step (the demo\'s src_rec)', async () => {
+    const { frameNote } = await import('./inspect')
+    const rec = { frame: 'run/old/f', run: 'old', seq: 4 }
+    expect(frameNote({ ref: 'run/old/f', state: 'kept', own: false, seq: null, recorded: rec }, t)).toEqual({
+      text: '<fv.srcRec {"r":"old","n":4}>',
+      tip: '<fv.srcRecTip>',
+    })
+  })
+  it('an earlier step\'s frame names that step; the step\'s own frame needs no note', async () => {
+    const { frameNote } = await import('./inspect')
+    expect(frameNote({ ref: 'a', state: 'kept', own: false, seq: 7, recorded: null }, t)).toEqual({ text: '<fv.from {"n":7}>', tip: '<fv.fromTip>' })
+    expect(frameNote({ ref: 'a', state: 'kept', own: true, seq: 7, recorded: null }, t)).toBeNull()
+  })
+})

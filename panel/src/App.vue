@@ -6,6 +6,7 @@ import EventLog from './components/EventLog.vue'
 import HealthDot from './components/HealthDot.vue'
 import HealthStrip from './components/HealthStrip.vue'
 import InspectorPane from './components/InspectorPane.vue'
+import { selName } from './domain/inspect'
 import LogButton from './components/LogButton.vue'
 import MarkLayer from './components/MarkLayer.vue'
 import ReviewBar from './components/ReviewBar.vue'
@@ -45,7 +46,7 @@ const selTitle = computed(() => {
   // a scrub inside a state: the step is shown (its view sets the heading), the selection keeps its ring
   if (sel.showStep) return undefined
   // an incident is named by what it is; which one is the line beside it (as in the demo)
-  const name = p.kind === 'incident' ? t('insp.incident') : p.kind === 'state' || p.kind === 'event' ? p.id : p.kind === 'change' ? String(p.n) : p.event
+  const name = selName(p, t)
   const more = sel.items.length - 1
   return more > 0 ? `${name} ${t('canvas.more1', { n: more })}` : name
 })

@@ -274,7 +274,9 @@
     "fromTip": "This step has no frame of its own: the one before it, without boxes",
     "recordedCleared": "Cleared · recorded frame",
     "failed": "Frame could not be loaded",
-    "failedTip": "The daemon did not send it (offline, or the frame was removed). Asked again on reconnect"
+    "failedTip": "The daemon did not send it (offline, or the frame was removed). Asked again on reconnect",
+    "srcRec": "Last run {r}, step {n}",
+    "srcRecTip": "Not met in this run yet: the frame from the last run"
   },
   "insp": {
     "rules": "Rules",
@@ -310,7 +312,8 @@
     "frameNode": "Frame",
     "decide": "Decide",
     "expectNode": "Expect",
-    "waitFor": "waiting {e} / {l}"
+    "waitFor": "waiting {e} / {l}",
+    "offlineWait": "Offline: this step is read once the panel reconnects"
   },
   "settings": {
     "tip": "Settings",

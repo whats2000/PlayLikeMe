@@ -158,6 +158,35 @@ describe('InspectorBody', () => {
     expect(w.text()).toContain('digits')
   })
 
+  it('offline, a step whose record has not come says it will be read once the daemon is back (the demo\'s offline_wait)', async () => {
+    const { useConnection } = await import('../stores/connection')
+    const d = doc()
+    d.run!.steps[1].rules = null
+    const { w, run, sel } = await make(0)
+    // the record never comes
+    run.rulesAt = vi.fn(() => new Promise<null>(() => {}))
+    useConnection().state = 'offline'
+    run.doc = d
+    run.index = 1
+    await flushPromises()
+    const wait = i18n.global.t('insp.offlineWait')
+    // the step's view (no rules listed yet) and a state's view (its rules listed, still to come)
+    expect(w.text()).toContain(wait)
+    sel.set([{ kind: 'state', id: 'list' }])
+    await flushPromises()
+    expect(w.findAll('.ru').length).toBeGreaterThan(0)
+    expect(w.text()).toContain(wait)
+    useConnection().state = 'online'
+    await flushPromises()
+    expect(w.text()).not.toContain(wait)
+  })
+
+  it('a recorded frame is named as the last run, as on the canvas (the demo\'s src_rec)', async () => {
+    const { frameNote } = await import('../domain/inspect')
+    const n = frameNote({ ref: 'f', state: 'kept', own: false, seq: null, recorded: { frame: 'f', run: 'r1', seq: 4 } }, i18n.global.t)
+    expect(n!.text).toBe('Last run r1, step 4')
+  })
+
   it('a node shown, then the step shown (a scrub inside a state): the run view, the selection kept', async () => {
     const { w, sel } = await make(1)
     sel.set([{ kind: 'node', state: 'list', event: 'pick_row_1', list: 'conditions', index: 2 }])

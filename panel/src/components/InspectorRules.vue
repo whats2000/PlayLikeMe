@@ -10,6 +10,7 @@ import { motionMs } from '../canvas/motion'
 import { featured, ruleWords } from '../domain/inspect'
 import { eventPath } from '../domain/markTarget'
 import { verdictOf, type Verdict } from '../domain/verdict'
+import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import RuleConditions from './RuleConditions.vue'
@@ -65,6 +66,9 @@ function actionLine(e: UiEvent | null): string {
     })
     .join(' · ')
 }
+const conn = useConnection()
+/** offline, a record still to come is read once the daemon is back: said once, above the rows */
+const offlineWait = computed(() => props.pending && !props.rules && !props.never && conn.offline && props.events.length > 0)
 const rows = computed<Row[]>(() =>
   props.events.map(({ id, def }) => {
     const rule = props.never ? null : (props.rules?.find((r) => r.event_id === id) ?? null)
@@ -148,6 +152,7 @@ function onEvidence(i: number): void {
 
 <template>
   <div ref="list" class="rules" role="list">
+    <p v-if="offlineWait" class="note" role="listitem">{{ t('insp.offlineWait') }}</p>
     <div v-for="r in rows" :key="r.id" class="ru" :class="[`v-${r.kind}`, { open: r.open }]" role="listitem">
       <button
         v-if="r.canOpen"
