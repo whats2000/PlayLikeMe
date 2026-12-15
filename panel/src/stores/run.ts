@@ -42,13 +42,17 @@ export const useRun = defineStore('run', () => {
   /** the first load, failed: asked again on the next snapshot (the daemon may be back) */
   let retry: (() => Promise<void>) | null = null
   const toasts = useToasts()
+  /** the toast saying a load failed, while it may be on screen */
+  let failNotice = 0
 
-  /** A load that failed is said, with a retry. The run shown, if any, stays. */
+  /** A load that failed is said, with a retry, until dismissed or a load succeeds (the author must
+   * act on it: a short toast would leave a blank canvas that says nothing). The run shown, if any,
+   * stays. */
   function failed(e: unknown, again: () => Promise<void>): void {
     const msg = e instanceof Error ? e.message : String(e)
     error.value = msg
     if (!doc.value) retry = again
-    toasts.show(t('runs.loadFailed', { e: msg }), { label: t('runs.retry'), undo: () => void again() })
+    failNotice = toasts.show(t('runs.loadFailed', { e: msg }), { label: t('runs.retry'), undo: () => void again(), stay: true })
   }
 
   async function load(scenario: string, run?: string): Promise<void> {
@@ -60,6 +64,7 @@ export const useRun = defineStore('run', () => {
       rules = new Map()
       error.value = null
       retry = null
+      toasts.clear(failNotice)
       follow.value = true
       index.value = Math.max(0, (d.run?.steps.length ?? 0) - 1)
     } catch (e) {

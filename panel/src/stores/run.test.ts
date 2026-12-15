@@ -362,3 +362,31 @@ describe('run store load failures', () => {
     expect(uiRun.mock.calls.every((c) => c[1] === 'toy-0001')).toBe(true)
   })
 })
+
+describe('run store load failure notice', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'health').mockResolvedValue({ version: '0.1.0', disk_version: '0.1.0' } as never)
+  })
+
+  it('stays until dismissed, and a load that then succeeds takes it away', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockRejectedValueOnce(new Error('500 boom'))
+    const r = useRun()
+    const toasts = useToasts()
+    await r.load('toy', 'toy-0001')
+    expect(toasts.current).toMatchObject({ stay: true })
+    uiRun.mockResolvedValue(doc())
+    await r.load('toy', 'toy-0001')
+    expect(toasts.current).toBeNull()
+  })
+
+  it('a later toast is not taken away by the load that resolves an earlier failure', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockRejectedValueOnce(new Error('500 boom'))
+    const r = useRun()
+    const toasts = useToasts()
+    await r.load('toy', 'toy-0001')
+    toasts.show('Draft sent back')
+    uiRun.mockResolvedValue(doc())
+    await r.load('toy', 'toy-0001')
+    expect(toasts.current?.text).toBe('Draft sent back')
+  })
+})
