@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // The frame in the inspector: the wheel zooms at the pointer, a drag pans, a double-click (or the
-// percentage, or 0) fits; + and - zoom while it has focus. The image and its boxes sit in one
-// transformed stage, so the boxes never leave their pixels. The zoom is kept across steps (in the
+// percentage, or 0) fits; + and - zoom while it has focus. The pan and the zoom at the pointer are
+// @panzoom/panzoom's (fed the pointer and the wheel; each gesture starts from the view drawn); the
+// view it answers is clamped and kept here, and drawn by this component. The image and its boxes
+// sit in one transformed stage, so the boxes never leave their pixels. The zoom is kept across steps (in the
 // inspector store); a fitted view fits again when the frame or the viewer's size changes. A
 // cleared step shows its state's recorded frame faint and a step that never had a frame shows a
 // placeholder: neither zooms, draws boxes or shows a percentage, and a missing frame is never
@@ -9,8 +11,10 @@
 // The frame is asked at the viewer's own size (its px x dpr) while it fits or the step moves; the
 // full frame only once a zoom past fit has settled. A frame that fails to load says so and is
 // asked again on the next snapshot (a reconnect).
+import Panzoom, { type CurrentValues, type PanzoomObject } from '@panzoom/panzoom'
+import { useResizeObserver } from '@vueuse/core'
 import { vTooltip } from '../directives/tooltip'
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameUrl } from '../api/client'
 import type { FrameState } from '../domain/frameRanges'
@@ -55,6 +59,7 @@ const ins = useInspector()
 const layout = useLayout()
 
 const el = ref<HTMLDivElement | null>(null)
+const stageEl = ref<HTMLDivElement | null>(null)
 const box = ref({ w: 0, h: 0 })
 const natural = ref<[number, number] | null>(null)
 const anim = ref(false)
@@ -200,27 +205,74 @@ function zoomBy(f: number, px: number, py: number, animate = false): void {
   setView(zoomAt(view.value, f, px, py, { min: minScale(), max: ZOOM_MAX }), animate)
 }
 
-function onWheel(e: WheelEvent): void {
-  if (!zoomable.value || !el.value) return
-  const r = el.value.getBoundingClientRect()
-  zoomBy(Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top)
+// ---- panzoom: the pan and the zoom at the pointer. It never draws (the stage's transform is this
+// component's, origin top left); its numbers are its own (scale(s) translate(x, y) about the
+// stage's centre), turned into and out of the view drawn.
+let pz: PanzoomObject | null = null
+const centre = () => ({ x: img.value.w / 2, y: img.value.h / 2 })
+function fromPz(p: Pick<CurrentValues, 'x' | 'y' | 'scale'>): FView {
+  const c = centre()
+  return { scale: p.scale, x: c.x * (1 - p.scale) + p.scale * p.x, y: c.y * (1 - p.scale) + p.scale * p.y }
 }
-let press: { x: number; y: number; v: FView; id: number; moved: boolean } | null = null
+/** panzoom starts each gesture from the view drawn, within the zoom's limits */
+function seed(): PanzoomObject | null {
+  if (!pz) return null
+  const v = view.value
+  const c = centre()
+  pz.setOptions({ minScale: minScale(), maxScale: ZOOM_MAX })
+  pz.zoom(v.scale, { force: true, silent: true })
+  pz.pan((v.x - c.x * (1 - v.scale)) / v.scale, (v.y - c.y * (1 - v.scale)) / v.scale, { force: true, silent: true })
+  return pz
+}
+watch(
+  stageEl,
+  (s) => {
+    pz?.destroy()
+    pz = s
+      ? Panzoom(s, {
+          // the viewer feeds it its pointer and wheel (a click that moves under 3 px stays a click)
+          noBind: true,
+          handleStartEvent: () => {},
+          origin: '0 0',
+          cursor: '',
+          animate: undefined,
+          // it draws nothing; a transition it turned off is the viewer's own again
+          setTransform: (e: HTMLElement | SVGElement) => e.style.setProperty('transition', ''),
+        })
+      : null
+  },
+  { flush: 'post' },
+)
+
+function onWheel(e: WheelEvent): void {
+  const p = zoomable.value && el.value ? seed() : null
+  if (!p || !el.value) return
+  const r = el.value.getBoundingClientRect()
+  const to = Math.min(ZOOM_MAX, Math.max(minScale(), view.value.scale * Math.exp(-e.deltaY * 0.0018)))
+  // the point under the pointer, from the stage's centre, where it lands at the new scale
+  const c = centre()
+  const z = p.zoom(to, { force: true, silent: true, focal: { x: (e.clientX - r.left - c.x) * to, y: (e.clientY - r.top - c.y) * to } })
+  if (z) setView(fromPz(z))
+}
+let press: { x: number; y: number; id: number; moved: boolean } | null = null
 function onDown(e: PointerEvent): void {
   if (!zoomable.value || e.button !== 0 || (e.target as Element).closest('button')) return
-  press = { x: e.clientX, y: e.clientY, v: view.value, id: e.pointerId, moved: false }
+  const p = seed()
+  if (!p) return
+  press = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false }
+  p.handleDown(e)
   el.value?.setPointerCapture?.(e.pointerId)
 }
 function onMove(e: PointerEvent): void {
-  if (!press) return
-  const dx = e.clientX - press.x
-  const dy = e.clientY - press.y
-  if (!press.moved && Math.hypot(dx, dy) < 3) return
+  if (!press || !pz || e.pointerId !== press.id) return
+  if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 3) return
   press.moved = true
   grabbing.value = true
-  setView({ scale: press.v.scale, x: press.v.x + dx, y: press.v.y + dy })
+  pz.handleMove(e)
+  setView(fromPz({ ...pz.getPan(), scale: pz.getScale() }))
 }
-function onUp(): void {
+function onUp(e?: PointerEvent): void {
+  if (press && e) pz?.handleUp(e)
   if (press && el.value?.hasPointerCapture?.(press.id)) el.value.releasePointerCapture(press.id)
   press = null
   grabbing.value = false
@@ -328,21 +380,17 @@ const offMark = addSurface('frame', {
   },
 })
 
-let ro: ResizeObserver | undefined
 function measure(): void {
   const e = el.value
   if (e) box.value = { w: e.clientWidth, h: e.clientHeight }
 }
-onMounted(() => {
-  measure()
-  if (typeof ResizeObserver !== 'undefined' && el.value) {
-    ro = new ResizeObserver(measure)
-    ro.observe(el.value)
-  }
-})
+// measured once it is there, and again whenever its size changes
+watch(el, measure, { flush: 'post' })
+useResizeObserver(el, measure)
 onBeforeUnmount(() => {
   offMark()
-  ro?.disconnect()
+  pz?.destroy()
+  pz = null
   clearTimeout(animTimer)
   clearTimeout(settleTimer)
   offSnap?.()
@@ -374,7 +422,7 @@ defineExpose({ view })
       @dblclick.stop="onDbl"
       @keydown="onKey"
     >
-      <div v-if="url && !broken" class="fv-stage" :style="stage">
+      <div v-if="url && !broken" ref="stageEl" class="fv-stage" :style="stage">
         <img v-if="src" :src="src" alt="" draggable="false" :width="img.w" :height="img.h" @load="onLoad" @error="onError" />
         <svg :viewBox="`0 0 ${img.w} ${img.h}`" :width="img.w" :height="img.h" aria-hidden="true">
           <rect

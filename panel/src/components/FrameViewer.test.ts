@@ -239,6 +239,78 @@ describe('FrameViewer', () => {
     expect(useInspector().view).toBeNull()
   })
 
+  it('the wheel zooms at the pointer: the pixel under it stays under it, within the limits', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    const ins = useInspector()
+    const before = (w.vm as unknown as { view: { scale: number; x: number; y: number } }).view
+    const under = (v: { scale: number; x: number; y: number }) => [(120 - v.x) / v.scale, (90 - v.y) / v.scale]
+    const u0 = under(before)
+    await w.find('.fv').trigger('wheel', { deltaY: -100, clientX: 120, clientY: 90 })
+    const v = ins.view!
+    expect(v.scale).toBeCloseTo(before.scale * Math.exp(0.18), 6)
+    under(v).forEach((c, i) => expect(c).toBeCloseTo(u0[i], 6))
+    // far in: never past 8x; far out: never under half the fit
+    for (let i = 0; i < 40; i++) await w.find('.fv').trigger('wheel', { deltaY: -400, clientX: 120, clientY: 90 })
+    expect(ins.view!.scale).toBeCloseTo(8, 6)
+    for (let i = 0; i < 60; i++) await w.find('.fv').trigger('wheel', { deltaY: 400, clientX: 120, clientY: 90 })
+    expect(ins.view!.scale).toBeCloseTo(before.scale * 0.5, 6)
+  })
+
+  it('a drag pans (a press that moves under 3 px stays a click); a double-click fits again', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    const ins = useInspector()
+    const fv = w.find('.fv')
+    const start = (w.vm as unknown as { view: { scale: number; x: number; y: number } }).view
+    const pe = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y })
+    fv.element.dispatchEvent(pe('pointerdown', 100, 100))
+    fv.element.dispatchEvent(pe('pointermove', 102, 101))
+    expect(ins.view).toBeNull()
+    expect(fv.classes()).not.toContain('grab')
+    fv.element.dispatchEvent(pe('pointermove', 120, 90))
+    await flushPromises()
+    expect(fv.classes()).toContain('grab')
+    expect(ins.view).toEqual({ scale: start.scale, x: start.x + 20, y: start.y - 10 })
+    fv.element.dispatchEvent(pe('pointerup', 120, 90))
+    await flushPromises()
+    expect(fv.classes()).not.toContain('grab')
+    // the next drag goes on from where this one left the frame
+    fv.element.dispatchEvent(pe('pointerdown', 50, 50))
+    fv.element.dispatchEvent(pe('pointermove', 40, 50))
+    fv.element.dispatchEvent(pe('pointerup', 40, 50))
+    expect(ins.view).toEqual({ scale: start.scale, x: start.x + 10, y: start.y - 10 })
+    // panzoom never takes the stage's transition (the fit animates)
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+    expect(w.find<HTMLElement>('.fv-stage').element.style.transition).toBe('')
+    await fv.trigger('dblclick')
+    expect(ins.view).toBeNull()
+  })
+
+  it('a pan never loses the frame: at least 40 px of it stays in the viewer', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    const fv = w.find('.fv').element
+    const pe = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y })
+    fv.dispatchEvent(pe('pointerdown', 100, 100))
+    fv.dispatchEvent(pe('pointermove', 2000, 100))
+    fv.dispatchEvent(pe('pointerup', 2000, 100))
+    expect(useInspector().view!.x).toBe(W - 40)
+  })
+
+  it('with the keyboard: + and - zoom about the middle, 0 fits', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    await flushPromises()
+    const ins = useInspector()
+    const start = (w.vm as unknown as { view: { scale: number } }).view.scale
+    await w.find('.fv').trigger('keydown', { key: '+' })
+    expect(ins.view!.scale).toBeCloseTo(start * 1.25, 6)
+    await w.find('.fv').trigger('keydown', { key: '-' })
+    expect(ins.view!.scale).toBeCloseTo(start, 6)
+    await w.find('.fv').trigger('keydown', { key: '0' })
+    expect(ins.view).toBeNull()
+  })
+
   it('an empty viewer says on hover that there is nothing to zoom', async () => {
     const w = make({ frameRef: null, frameState: 'kept' })
     w.find('.fv').element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
