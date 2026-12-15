@@ -6,6 +6,7 @@
 working tree always equals the live version on main."""
 import io
 import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -18,6 +19,8 @@ from playlikeme.scenario.load import load_scenario
 from playlikeme.store.git import Git, StoreError
 
 TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident")
+# a full object id (SHA-1 or SHA-256): what it names never changes
+_OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,9 @@ class ScenarioRepo:
         self.dir = Path(dir)
         self.id = self.dir.name
         self.git = git
+        # Commit objects by id. A commit never changes, so each is read from git once: listing
+        # the versions then costs one rev-list, not one cat-file per version per call.
+        self._commits: dict[str, str] = {}
 
     @classmethod
     def open(cls, dir: Path, git: Git) -> "ScenarioRepo":
@@ -127,7 +133,7 @@ class ScenarioRepo:
         out = []
         commits = self._s("rev-list", "--first-parent", "--reverse", "refs/heads/main").split()
         for n, c in enumerate(commits, 1):
-            header, _, message = self._g("cat-file", "commit", c).decode("utf-8").partition("\n\n")
+            header, _, message = self._commit(c).partition("\n\n")
             t = _parse_trailers("\n\n" + message)
             draft = t.get("Draft")
             out.append(Version(n, c, t.get("Author-Kind", ""), t.get("Author-Name", ""),
@@ -170,9 +176,17 @@ class ScenarioRepo:
     def tree(self, commit: str) -> str:
         return self._s("rev-parse", f"{commit}^{{tree}}")
 
+    def _commit(self, commit: str) -> str:
+        """The commit object `commit` (a full id) names, as text."""
+        raw = self._commits.get(commit)
+        if raw is None:
+            raw = self._g("cat-file", "commit", commit).decode("utf-8")
+            if _OBJECT_ID.fullmatch(commit):   # a name (a ref) may move; an id never does
+                self._commits[commit] = raw
+        return raw
+
     def _commit_message(self, commit: str) -> str:
-        raw = self._g("cat-file", "commit", commit).decode("utf-8")
-        return raw.partition("\n\n")[2]
+        return self._commit(commit).partition("\n\n")[2]
 
     def trailers(self, commit: str) -> dict[str, str]:
         return _parse_trailers("\n\n" + self._commit_message(commit))
