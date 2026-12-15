@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { build, shown } from './level2'
-import { markItemAt, markLabel } from './markHit'
+import { build as build1, groupsOf as groupsOf1 } from './level1'
+import { level1GroupRef, markItemAt, markLabel } from './markHit'
 import type { FoldGroup } from './nodes/FoldGroup'
 import { EventGroup } from './nodes/level2Nodes'
 
@@ -80,5 +81,41 @@ describe('markLabel', () => {
     expect(markLabel({ kind: 'node', state: 'list', event: 'pick', list: 'conditions', index: 1 }, t)).toBe('pick · conditions 2')
     expect(markLabel({ kind: 'event', state: 'list', id: 'pick' }, t)).toBe('pick')
     expect(markLabel({ kind: 'state', id: 'menu' }, t)).toBe('menu')
+  })
+})
+
+describe('level 1: its fold groups are marked as on level 2', () => {
+  const graph1 = () => {
+    const d = structuredClone(toy) as unknown as UiRun
+    d.scenario.states.push({ id: 'popup', title: null, sketch: null, identify: [], perceive: [], events: [] })
+    const g = build1(d, {}, { positions: {}, fold: () => null })
+    for (const n of g._nodes) n.updateArea(undefined as never)
+    return g
+  }
+  /** a point in `gr` off every node */
+  function free(g: ReturnType<typeof graph1>, gr: FoldGroup): [number, number] {
+    for (let y = gr.pos[1] + gr.size[1] - 2; y > gr.pos[1]; y -= 2)
+      for (let x = gr.pos[0] + 2; x < gr.pos[0] + gr.size[0] - 2; x += 2) if (!g.getNodeOnPos(x, y)) return [x, y]
+    throw new Error('no free point')
+  }
+  it("a hit in the Any time lane or the may-appear group's body marks the group; a hit on a state in it marks the state", () => {
+    const g = graph1()
+    for (const key of ['g:any', 'g:maybe']) {
+      const gr = groupsOf1(g).find((x) => x.key === key)!
+      const [x, y] = free(g, gr)
+      expect(markItemAt(g.getNodeOnPos(x, y), groupsOf1(g), x, y)).toBe(gr)
+      const n = gr.members[0]
+      const cx = n.pos[0] + n.size[0] / 2
+      const cy = n.pos[1] + n.size[1] / 2
+      expect(markItemAt(g.getNodeOnPos(cx, cy), groupsOf1(g), cx, cy)).toBe(n)
+    }
+  })
+  it('a level-1 group has a ref of its own (state "" is level 1) and is named as the canvas titles it', () => {
+    expect(level1GroupRef('g:any')).toEqual({ kind: 'group', state: '', id: '@any' })
+    expect(level1GroupRef('g:maybe')).toEqual({ kind: 'group', state: '', id: '@maybe' })
+    expect(level1GroupRef('l2:list:@any')).toBeNull()
+    const t = (k: string) => `<${k}>`
+    expect(markLabel({ kind: 'group', state: '', id: '@any' }, t)).toBe('<canvas.groupAny>')
+    expect(markLabel({ kind: 'group', state: '', id: '@maybe' }, t)).toBe('<canvas.groupMaybe>')
   })
 })

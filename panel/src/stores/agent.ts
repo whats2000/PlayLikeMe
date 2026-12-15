@@ -61,7 +61,7 @@ function nameOf(r: Ref): string {
     case 'change':
       return `#${r.n}`
     case 'group':
-      return tr(r.id === '@perceive' ? 'canvas.perceive' : 'canvas.groupAny')
+      return tr(r.id === '@perceive' ? 'canvas.perceive' : r.id === '@maybe' ? 'canvas.groupMaybe' : 'canvas.groupAny')
   }
 }
 /** the selection in words for the agent: its kind, then its name */

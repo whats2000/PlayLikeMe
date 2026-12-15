@@ -58,7 +58,7 @@ watch(
     <InspectorEvent v-else-if="p?.kind === 'event'" :state="p.state" :id="p.id" />
     <InspectorNode v-else-if="p?.kind === 'node'" :state="p.state" :event="p.event" :list="p.list" :index="p.index" />
     <InspectorIncident v-else-if="p?.kind === 'incident'" :id="p.id" />
-    <InspectorGroup v-else-if="p?.kind === 'group'" :state="p.state" :id="p.id" />
+    <InspectorGroup v-else-if="p?.kind === 'group' && p.id !== '@maybe'" :state="p.state" :id="p.id" />
     <div v-else-if="p?.kind === 'change'" class="iv"><p class="note">{{ t('insp.changeLater') }}</p></div>
     <InspectorRun v-else />
   </div>

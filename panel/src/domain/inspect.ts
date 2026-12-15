@@ -159,7 +159,7 @@ export function selName(p: Ref, t: (key: string) => string): string {
   if (p.kind === 'incident') return t('insp.incident')
   if (p.kind === 'state' || p.kind === 'event') return p.id
   if (p.kind === 'change') return String(p.n)
-  if (p.kind === 'group') return t(p.id === '@perceive' ? 'canvas.perceive' : 'canvas.groupAny')
+  if (p.kind === 'group') return t(p.id === '@perceive' ? 'canvas.perceive' : p.id === '@maybe' ? 'canvas.groupMaybe' : 'canvas.groupAny')
   return p.event || t('canvas.perceive')
 }
 

@@ -241,6 +241,20 @@ describe('useMarks, fix round 1', () => {
     expect(agent.open).toBe(true)
   })
 
+  it('goTo of a level-1 group (no inspector view of its own, as the demo): the level and selection it was marked with come back, the canvas pans to the group', async () => {
+    const { marks, canvas, sel } = setup()
+    const LANE = { kind: 'group', state: '', id: '@any' } as const
+    const MENU = { kind: 'state', id: 'menu' } as const
+    sel.set([MENU], MENU)
+    marks.pick({ kind: 'node', ref: LANE, name: 'Any time' })
+    canvas.enterState('list')
+    sel.set([PICK], PICK)
+    await marks.goTo(1, 0)
+    expect(canvas.level).toEqual({ kind: 'states' })
+    expect(sel.items).toEqual([MENU])
+    expect(canvas.reveal).toMatchObject({ ref: LANE, items: [MENU], primary: MENU })
+  })
+
   it('goTo of a frame mark asks the canvas to put the selection and the shown step back once the level has changed', async () => {
     const { marks, run, canvas, sel } = setup()
     canvas.enterState('list')

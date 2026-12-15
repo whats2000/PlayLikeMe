@@ -395,9 +395,15 @@ export const useMarks = defineStore('marks', () => {
     await nextTick()
     // put now, and again by the canvas once a change of level has played (leaving a level selects
     // the state left)
-    if (tg.kind === 'node') {
+    if (tg.kind === 'node' && !(tg.ref.kind === 'group' && !tg.ref.state)) {
       sel.set([tg.ref], tg.ref)
       canvas.revealRef(tg.ref)
+    } else if (tg.kind === 'node') {
+      // a fold group of level 1 is no selection (the inspector has no view of it): what was
+      // selected then comes back, and the canvas pans to the group
+      sel.set([...p.items], p.primary)
+      sel.showStep = p.showStep
+      canvas.revealRef(tg.ref, { items: [...p.items], primary: p.primary, showStep: p.showStep })
     } else {
       sel.set([...p.items], p.primary)
       sel.showStep = p.showStep

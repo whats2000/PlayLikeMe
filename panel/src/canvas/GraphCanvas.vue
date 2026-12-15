@@ -28,7 +28,7 @@ import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
 import { arrowAt, startAt, wireBody, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
-import { markItemAt, markLabel } from './markHit'
+import { level1GroupRef, markItemAt, markLabel } from './markHit'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
@@ -2633,12 +2633,15 @@ watch([() => review.active, () => review.at, () => review.changes], () => dirty(
 const REVIEW_MS = 200
 const fromSaved = (v: { offset: [number, number]; scale: number }): View => ({ s: v.scale, tx: v.offset[0] * v.scale, ty: v.offset[1] * v.scale })
 /** the item on screen a ref names */
+/** what a feedback mark holds for an item: its ref, or for a fold group of level 1 a ref of its own */
+const markRef = (it: LGraphNode | FoldGroup): SelRef | null =>
+  refOf(it) ?? (it instanceof FoldGroup && !atL2() ? level1GroupRef(it.key) : null)
 function itemOf(r: SelRef): LGraphNode | FoldGroup | null {
   const gr = atL2() ? g2 : g
   if (!gr) return null
   const k = refKey(r)
   return [...gr._nodes, ...curGroups()].find((n) => {
-    const x = refOf(n)
+    const x = markRef(n)
     return !!x && refKey(x) === k
   }) ?? null
 }
@@ -2765,7 +2768,7 @@ const offMark = addSurface('canvas', {
     // step too)
     const n = gr.getNodeOnPos(gx, gy)
     const it = markItemAt(n && !isHidden(n) ? n : null, curGroups().filter(groupShown), gx, gy)
-    const r = it ? refOf(it) : null
+    const r = it ? markRef(it) : null
     return r ? { kind: 'node', ref: r, name: markName(r) } : null
   },
   rect: (tg: MarkTarget): ClientRect | null => {

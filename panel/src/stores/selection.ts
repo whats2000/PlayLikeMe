@@ -12,8 +12,9 @@ export type Ref =
   | { kind: 'incident'; id: string }
   | { kind: 'change'; n: number }
   /** a group of level 2 that is no event: the values a state reads every step, or the Any time
-   * section; the inspector lists its members */
-  | { kind: 'group'; state: string; id: '@perceive' | '@any' }
+   * section; the inspector lists its members. With `state` '' a fold group of level 1 (the Any
+   * time lane, the states that may appear any time): only a feedback mark holds one */
+  | { kind: 'group'; state: string; id: '@perceive' | '@any' | '@maybe' }
 
 export function refKey(r: Ref): string {
   switch (r.kind) {
