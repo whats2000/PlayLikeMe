@@ -850,15 +850,20 @@ test('pressing a wire end says editing comes later, on both levels', async ({ pa
   const w = (await cv(page).wires())[0]
   await page.mouse.click(w.ends[1][0], w.ends[1][1])
   await expect(toast).toContainText('Editing comes in the next stage')
+  const said = Date.now()
   const [x, y] = (await page.evaluate(() => (window as unknown as { __plm: { canvas: { enterPoint(s: string): [number, number] } } }).__plm.canvas.enterPoint('menu')))
   await page.mouse.click(x, y)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __plm: { canvas: { level(): string } } }).__plm.canvas.level())).toBe('state:menu')
   await settle(page)
-  await page.locator('.p-toast-message').getByRole('button', { name: /close|×/i }).click().catch(() => {})
+  // the first note is closed and gone, so the next one is the level-2 press's own
+  await page.locator('.p-toast-message').getByRole('button', { name: /close|×/i }).click()
+  await expect(toast).toHaveCount(0)
   type K = { __plm: { canvas: { wires2(): { q: [number, number]; b: string }[]; nodeRect(k: string): { hidden?: boolean } | null } } }
   const ends = await page.evaluate(() => (window as unknown as K).__plm.canvas.wires2())
   let at: [number, number] | null = null
   for (const e of ends) if (!(await cv(page).nodeRect(e.b))?.hidden) at ??= e.q
+  // the note is said at most once in 1.5 s (the demo's refuseEdit)
+  await page.waitForTimeout(Math.max(0, 1600 - (Date.now() - said)))
   await page.mouse.click(at![0], at![1])
   await expect(toast).toContainText('Editing comes in the next stage')
 })

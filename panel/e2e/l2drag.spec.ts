@@ -200,7 +200,8 @@ test('a group title drag moves the group with its nodes; pulled over the group b
   await page.mouse.down()
   await page.mouse.move(at.x + 30, at.y - 60, { steps: 6 })
   await page.mouse.move(at.x + 60, at.y - 160, { steps: 6 })
-  await expect(page.locator('.p-toast-message')).toContainText('Editing comes in the next stage')
+  // (the first move's layout-only note may still be up: the stack holds several at once)
+  await expect(page.locator('.p-toast-message', { hasText: 'Editing comes in the next stage' })).toBeVisible()
   const held = (await cv(page).groupTitle(G))!
   expect(held.y).toBeCloseTo(t0.y, 0)
   // the release refuses the whole gesture: it slides back (sampled per frame) to where it was
