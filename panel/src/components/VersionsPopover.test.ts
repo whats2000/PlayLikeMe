@@ -143,6 +143,34 @@ describe('the versions list: stale drafts, verifying, work in flight', () => {
     expect(vi.mocked(api.goLive).mock.calls).toEqual([['toy', { ref: 'draft/3' }]])
   })
 
+  it('the stale question closed by a click outside it or a scroll under it is a no: nothing goes live', async () => {
+    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => ({ ...changes(n, null), stale: n === 3, base_version: 1, changes: [{ scope: 'node' }] as DraftChanges['changes'] }))
+    // the popup's own transition runs: that is where it starts to listen for these
+    const { w, versions } = await make(VersionsPopover, true)
+    w.find<HTMLElement>('.vp').element.style.overflow = 'auto'
+    const pop = () => document.querySelector<HTMLElement>('.p-confirmpopup.vsc-pop')
+    const ask = async () => {
+      await w.findAll('.vp-draft')[0].find('[data-a="go-live"]').trigger('click')
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 50))
+      expect(pop()).not.toBeNull()
+      expect(versions.ask).not.toBeNull()
+    }
+    const closes = async (how: () => void) => {
+      await ask()
+      how()
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 50))
+      // answered at once; the popup's leave animation takes a while in jsdom
+      expect(versions.ask).toBeNull()
+      await vi.waitFor(() => expect(pop()).toBeNull(), { timeout: 4000 })
+      expect(api.goLive).not.toHaveBeenCalled()
+    }
+    await closes(() => document.body.click())
+    // the list scrolls under it
+    await closes(() => document.querySelector('.vp')!.dispatchEvent(new Event('scroll')))
+  }, 20_000)
+
   it('a draft never verified has a verify button that shows it verifying', async () => {
     vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => changes(n, null))
     let done: () => void = () => {}
