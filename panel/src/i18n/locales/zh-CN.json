@@ -584,7 +584,8 @@
     "debug": "交给 agent 调试",
     "debugTip": "把卡住的这次运行交给 agent：打开输入框，附上原因与这一步",
     "debugAsk": "这次运行卡住了：{r}。请找出原因并提出修正。",
-    "incident": "事故 {i}"
+    "incident": "事故 {i}",
+    "sendUnknown": "断线了：可能已交给 Agent，再发一次前请先确认"
   },
   "judge": {
     "pick": "这张其实是…",

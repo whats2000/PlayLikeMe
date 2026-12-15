@@ -584,7 +584,8 @@
     "debug": "交給 agent 除錯",
     "debugTip": "把卡住的這次執行交給 agent：打開輸入框，附上原因與這一步",
     "debugAsk": "這次執行卡住了：{r}。請找出原因並提出修正。",
-    "incident": "事故 {i}"
+    "incident": "事故 {i}",
+    "sendUnknown": "斷線了：可能已交給 Agent，再送一次前請先確認"
   },
   "judge": {
     "pick": "這張其實是…",

@@ -584,7 +584,8 @@
     "debug": "Debug with agent",
     "debugTip": "Hand this stuck run to the agent: opens the composer with the reason and this step attached",
     "debugAsk": "This run is stuck: {r}. Find out why and propose a fix.",
-    "incident": "incident {i}"
+    "incident": "incident {i}",
+    "sendUnknown": "Offline: it may have been handed to the agent; check before sending it again"
   },
   "judge": {
     "pick": "Actually this is…",

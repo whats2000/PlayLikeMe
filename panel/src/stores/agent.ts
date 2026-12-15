@@ -316,7 +316,8 @@ export const useAgent = defineStore('agent', () => {
         })
       ).id
     } catch (e) {
-      toasts.show(t('ag.sendFailed', { e: e instanceof Error ? e.message : String(e) }))
+      // lost to a drop, it may have reached the daemon: said so, so it is not sent twice blindly
+      toasts.show(conn.offline ? t('ag.sendUnknown') : t('ag.sendFailed', { e: e instanceof Error ? e.message : String(e) }))
       return
     } finally {
       sending.value = false

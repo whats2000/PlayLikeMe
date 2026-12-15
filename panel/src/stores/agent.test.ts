@@ -142,6 +142,19 @@ describe('useAgent', () => {
     expect(toasts.current?.text).toContain('nope')
   })
 
+  it('a send lost to a drop says it may have been sent, not that it failed', async () => {
+    const { agent, toasts } = setup()
+    vi.mocked(api.handoff).mockImplementationOnce(async () => {
+      useConnection().state = 'offline'
+      throw new TypeError('Failed to fetch')
+    })
+    agent.open = true
+    agent.text = 'x'
+    await agent.send()
+    expect(agent.text).toBe('x')
+    expect(toasts.current?.text).toBe('Offline: it may have been handed to the agent; check before sending it again')
+  })
+
   it('Debug with agent opens the composer with the incident attached and the where-line says so', () => {
     const { run, agent } = setup()
     run.select(0)
