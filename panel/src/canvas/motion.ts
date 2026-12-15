@@ -7,3 +7,7 @@ export function motionMs(): number {
 
 /** A fixed time (e.g. the 160 ms fold) that still drops to 0 with reduced motion. */
 export const scaled = (ms: number) => (motionMs() > 0 ? ms : 0)
+
+/** The demo's canvas time: a preview opening or closing, the view moving (fit, reveal), a reset's slide. */
+export const DUR = 200
+export const viewMs = () => scaled(DUR)

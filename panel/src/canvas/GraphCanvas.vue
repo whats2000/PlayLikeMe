@@ -32,7 +32,7 @@ import * as L2 from './level2'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
-import { motionMs, scaled } from './motion'
+import { DUR, motionMs, scaled, viewMs } from './motion'
 import { castShadow, countFont, nodeEdge, rr } from './nodes/draw'
 import { LaneNode } from './nodes/LaneNode'
 import { EventGroup, PNode, SLOT_DOT_R } from './nodes/level2Nodes'
@@ -188,7 +188,7 @@ function stopTween(): void {
   tween = null
   d?.()
 }
-function tweenTo(to: View, ms = motionMs()): void {
+function tweenTo(to: View, ms = viewMs()): void {
   hideTip()
   stopTween()
   if (ms <= 0) {
@@ -334,8 +334,8 @@ function toggleNode(n: StateNode | LaneNode | PNode): void {
 
 // ---------------------------------------------------------------- level 2: previews open and close
 
-/** a level-2 node's preview opening or closing (the demo's 160 ms) */
-const PREVIEW_MS = 160
+/** a level-2 node's preview opening or closing (the demo's DUR, 200 ms) */
+const PREVIEW_MS = DUR
 const nodeAnim = new Map<PNode, { from: number; to: number; t0: number }>()
 /** Move each level-2 node towards its preview state (open when evaluated or opened by hand). */
 function animateNodes(animate: boolean): void {
@@ -2002,7 +2002,7 @@ function slideL2(to: Map<string, L2.Off>, done?: () => void): void {
 // ---------------------------------------------------------------- reset layout
 
 function slide(nodes: LGraphNode[], from: { pos: number[]; size: number[] }[], to: { pos: number[]; size: number[] }[], done: () => void): void {
-  const ms = motionMs()
+  const ms = viewMs()
   const t0 = performance.now()
   sliding = true
   const frame = () => {
