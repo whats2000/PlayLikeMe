@@ -53,7 +53,7 @@ describe('JudgeMenu', () => {
     await openMenu(w)
     items()[3].querySelector<HTMLElement>('a, .p-menu-item-content')!.click()
     await flushPromises()
-    expect(agent.here).toEqual({ seq: 1, as: TRANSITION, was: 'list' })
+    expect(agent.here).toMatchObject({ seq: 1, as: TRANSITION, was: 'list' })
     expect(handoff).not.toHaveBeenCalled()
     await nextTick()
     expect(document.activeElement).toBe(w.find('button.jm-pick').element)

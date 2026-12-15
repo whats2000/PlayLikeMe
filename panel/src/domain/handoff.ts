@@ -10,11 +10,14 @@ import type { FrameState } from './frameRanges'
 /** the judgement "this frame is no state: a transition between two (normal)" */
 export const TRANSITION = 'transition'
 
-/** "step #seq is really state `as`" (or TRANSITION); `was` is what the panel recognised */
+/** "step #seq is really state `as`" (or TRANSITION); `was` is what the panel recognised; the
+ * step's frame goes with it so the agent can look at the frame being disputed */
 export interface Judgement {
   seq: number
   as: string
   was?: string | null
+  frameRef?: string | null
+  frameState?: FrameState
 }
 
 export interface ReviewContext {
@@ -23,16 +26,52 @@ export interface ReviewContext {
   at: number
   total: number
   seen: number
+  title?: string
+  why?: string | null
+  verify?: { checked: number; identified: number; changed: number } | null
+  /** the change shown, in words: where · what · before → after */
+  change?: string | null
+}
+
+/** what decided the step: the rule that fired (and where it leads), or with none the candidate
+ * that came closest */
+export interface Decision {
+  kind: 'fired' | 'best'
+  event: string
+  score: number | null
+  bar: number | null
+  to: string | null
 }
 
 export interface HandoffContext {
   said: string
   scenario: { id: string; version: number | null; drafts?: number }
-  run: { id: string; mode: string | null; status: string | null; reason?: string | null } | null
-  /** `level`: the state whose wiring is open (level 2), null on the state graph */
-  place: { level: string | null; selection: string[] }
-  /** null: the scenario has no run yet */
-  step: { seq: number; state: string | null; fired: string[]; frameRef: string | null; frameState: FrameState } | null
+  /** `statusText`/`reason`: the title bar's status sentence (a stuck run says so), not the raw
+   * run status; `label`, `modeText`, `target` and `past` name the run as the panel shows it */
+  run: {
+    id: string
+    mode: string | null
+    status: string | null
+    reason?: string | null
+    statusText?: string
+    label?: string
+    modeText?: string
+    target?: string | null
+    past?: boolean
+  } | null
+  /** `level`: the state whose wiring is open (level 2), null on the state graph; `named`: the
+   * selection in words, by kind */
+  place: { level: string | null; selection: string[]; named?: string[] }
+  /** null: the scenario has no run yet; `at`: the time since the run started */
+  step: {
+    seq: number
+    state: string | null
+    fired: string[]
+    frameRef: string | null
+    frameState: FrameState
+    at?: string
+    decision?: Decision | null
+  } | null
   judgements: Judgement[]
   marks: Mark[]
   review?: ReviewContext
@@ -57,49 +96,81 @@ function judged(j: Judgement, tr: Tr): string {
   return j.was === undefined ? line : `${line}${tr('ho.judgedWas', { s: j.was ?? tr('ho.unknown') })}`
 }
 
+/** one frame line: its reference, or why there is none (never a link that cannot open) */
+function frameLine(seq: number, ref: string | null | undefined, state: FrameState | undefined, tr: Tr): string {
+  if (state === 'kept' && ref) return tr('ho.frame', { n: seq, f: ref })
+  return `#${seq} ${tr(state === 'cleared' ? 'ho.cleared' : 'ho.none')}`
+}
+
+function decided(d: Decision, tr: Tr): string {
+  const args = { e: d.event, s: d.score === null ? '—' : d.score.toFixed(2), b: d.bar === null ? '—' : String(d.bar) }
+  if (d.kind === 'best') return tr('ho.best', args)
+  return tr('ho.decided', args) + (d.to ? ` → ${d.to}` : '')
+}
+
 /** The handoff the composer sends for `c`: the prompt the agent reads, the note the queue lists,
  * and the context as data. */
 export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr): Handoff {
   const said = c.said.trim()
   const line = (k: (typeof SECTIONS)[number], v: string) => tr('ho.line', { k: tr(`ho.${k}`), v })
+  const sub = (v: string) => `  ${v}`
   const out: string[] = ['[PlayLikeMe → Agent]']
 
+  // 作者說: the words, then the judgements (also the author's)
   out.push(line('said', said || tr('ho.blank')))
-  for (const j of c.judgements) out.push(`  ${judged(j, tr)}`)
+  for (const j of c.judgements) out.push(sub(judged(j, tr)))
 
+  // 腳本與版本: the scenario, the live version, the drafts; the review, when reviewing
   const sc = [c.scenario.id]
   if (c.scenario.version !== null) sc.push(tr('ho.live', { v: c.scenario.version }))
   if (c.scenario.drafts) sc.push(tr('ho.drafts', { n: c.scenario.drafts }))
   out.push(line('scenario', sc.join(' · ')))
   const r = c.review
-  if (r) out.push(`  ${tr('ho.review', { d: r.draft, i: r.at, n: r.total, s: r.seen })}`)
+  if (r) {
+    out.push(sub(tr('ho.review', { d: r.draft, i: r.at, n: r.total, s: r.seen })))
+    if (r.title) out.push(sub(tr('ho.rvTitle', { x: r.title })))
+    if (r.why) out.push(sub(tr('ho.rvWhy', { x: r.why })))
+    if (r.verify) out.push(sub(tr('ho.rvVerify', { c: r.verify.checked, i: r.verify.identified, n: r.verify.changed })))
+    if (r.change) out.push(sub(tr('ho.rvChange', { x: r.change })))
+  }
 
-  if (c.run) {
-    const head = c.run.mode ? tr('ho.runMode', { r: c.run.id, m: c.run.mode }) : c.run.id
-    const st = [head, c.run.status ?? tr('ho.unknownStatus')]
-    if (c.run.reason) st.push(c.run.reason)
+  // 執行狀態: the status sentence; then which run (mode, tab, past) and its incident
+  const run = c.run
+  if (run) {
+    const st = [run.statusText ?? run.status ?? tr('ho.unknownStatus')]
+    if (run.reason) st.push(run.reason)
     out.push(line('run', st.join(' · ')))
+    const name = run.label ?? run.id
+    const mode = run.modeText ?? run.mode
+    let which = !mode ? tr('ho.runLineBare', { r: name }) : run.target ? tr('ho.runLineTab', { r: name, m: mode, t: run.target }) : tr('ho.runLine', { r: name, m: mode })
+    if (run.past) which += tr('ho.past')
+    out.push(sub(which))
   } else out.push(line('run', tr('ho.noRun')))
-  if (c.incident) out.push(`  ${tr('ho.incident', { i: c.incident })}`)
+  if (c.incident) out.push(sub(tr('ho.incident', { i: c.incident })))
 
+  // 位置: the level and the selection
   const lv = c.place.level === null ? tr('ho.level1') : tr('ho.level2', { s: c.place.level })
-  const sel = c.place.selection.length ? tr('ho.sel', { x: c.place.selection.join(', ') }) : tr('ho.noSel')
+  const names = c.place.named ?? c.place.selection
+  const sel = names.length ? tr('ho.sel', { x: names.join(', ') }) : tr('ho.noSel')
   out.push(line('place', `${lv} · ${sel}`))
 
+  // 這一步: when, which state, and what decided it against its bar
   const s = c.step
   if (s) {
-    const bits = [`#${s.seq}`, s.state ?? tr('ho.unknown')]
-    if (s.fired.length) bits.push(tr('ho.fired', { e: s.fired.join(', ') }))
+    const bits = [`#${s.seq}`]
+    if (s.at) bits.push(tr('ho.at', { t: s.at }))
+    bits.push(s.state ?? tr('ho.unknown'))
+    if (s.decision) bits.push(decided(s.decision, tr))
+    else if (s.fired.length) bits.push(tr('ho.fired', { e: s.fired.join(', ') }))
     out.push(line('step', bits.join(' · ')))
   } else out.push(line('step', tr('ho.noStep')))
 
+  // 可讀的圖片: this step's frame, then each judged step's
   out.push(line('images', ''))
-  if (s) {
-    // a kept range with no frame file is no frame either: never a link that cannot open
-    if (s.frameState === 'kept' && s.frameRef) out.push(`  ${tr('ho.frame', { n: s.seq, f: s.frameRef })}`)
-    else out.push(`  #${s.seq} ${tr(s.frameState === 'cleared' ? 'ho.cleared' : 'ho.none')}`)
-  } else out.push(`  ${tr('ho.none')}`)
-  c.marks.forEach((m, i) => out.push(`  ${tr('ho.mark', { i: i + 1, l: m.label, f: m.frame })}`))
+  if (s) out.push(sub(frameLine(s.seq, s.frameRef, s.frameState, tr)))
+  else out.push(sub(tr('ho.none')))
+  for (const j of c.judgements) if (!s || j.seq !== s.seq) out.push(sub(frameLine(j.seq, j.frameRef, j.frameState, tr)))
+  c.marks.forEach((m, i) => out.push(sub(tr('ho.mark', { i: i + 1, l: m.label, f: m.frame }))))
 
   const { said: _said, ...rest } = c
   void _said

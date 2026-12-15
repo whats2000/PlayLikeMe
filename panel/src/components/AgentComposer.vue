@@ -13,11 +13,15 @@ import { register } from '../domain/escStack'
 import { useAgent } from '../stores/agent'
 import { useConnection } from '../stores/connection'
 import { useRunStart } from '../stores/runStart'
+import { useRunStatus } from '../composables/useRunStatus'
 
 const { t } = useI18n()
 const agent = useAgent()
 const conn = useConnection()
 const rs = useRunStart()
+// the handoff's 執行狀態 is the title bar's status sentence (a stuck run says stuck, with why)
+const { status } = useRunStatus()
+watch(status, (s) => (agent.runStatus = s), { immediate: true })
 
 const btn = ref<HTMLButtonElement | null>(null)
 const box = ref<HTMLElement | null>(null)
@@ -27,7 +31,7 @@ const pv = ref(false)
 const n = computed(() => agent.judgements.length)
 const btnTip = computed(() => (n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
 const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
-const runs = computed(() => (pv.value ? numberRuns(agent.preview) : []))
+const runs = computed(() => numberRuns(agent.preview))
 const asName = (as: string) => (as === TRANSITION ? t('judge.transition') : as)
 
 // -- where it opens: under the icon, its right edge on the icon's, inside the window -------------
@@ -47,6 +51,18 @@ function place(): void {
   }
 }
 
+// the bar reflows while it is open (a control appears or goes): the box follows the icon
+let ro: ResizeObserver | undefined
+function watchBar(on: boolean): void {
+  ro?.disconnect()
+  ro = undefined
+  const bar = btn.value?.parentElement
+  if (!on || !bar || typeof ResizeObserver === 'undefined') return
+  ro = new ResizeObserver(() => place())
+  // a control that comes or goes resizes its neighbours (the bar's gap): any of them moves the icon
+  for (const el of [bar, ...bar.children]) ro.observe(el)
+}
+
 function toggle(): void {
   agent.open = !agent.open
 }
@@ -59,7 +75,7 @@ function close(focus: boolean): void {
 watch(
   () => agent.open,
   async (on) => {
-    btn.value?.setAttribute('aria-expanded', String(on))
+    watchBar(on)
     if (!on) return
     // one floating box at a time: the run start box folds away (the versions list watches this too)
     if (rs.isOpen) rs.close()
@@ -109,6 +125,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   offEsc()
+  ro?.disconnect()
   document.removeEventListener('pointerdown', outside, true)
   window.removeEventListener('resize', place)
 })
@@ -174,7 +191,7 @@ function dropJudgement(seq: number): void {
         </div>
         <div class="ag-pv" :class="{ on: pv }">
           <div>
-            <pre v-if="pv" data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
+            <pre v-show="pv" data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
           </div>
         </div>
         <div class="ag-acts">

@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Status } from '../domain/status'
+import { limitText, reasonText as reasonOf, secs, statusWords } from '../domain/statusWords'
 
 // Bold status, grey reason. At 600 px and below the grey reason gives way to an icon plus a short
 // form; the whole sentence is always in the tooltip, which opens on hover and on keyboard focus.
@@ -34,34 +35,13 @@ function onEsc(e: KeyboardEvent): void {
   e.stopPropagation()
 }
 
-const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`
-const limitText = (ms: number) => (ms % 1000 === 0 ? `${ms / 1000}s` : `${(ms / 1000).toFixed(1)}s`)
-
-const KNOWN: Record<string, string> = {
-  'end of frames': 'status.reasonEnd',
-  'stopped by the user': 'status.reasonUser',
-  'stopped by the author': 'status.reasonUser',
-  // the daemon's word for a run another daemon (or none) is running (uidata.NOT_HERE)
-  'not running in this daemon': 'status.reasonNotHere',
-}
-function reasonText(s: Status): string {
-  if (s.kind === 'failed' && s.wait) return t('status.timeout')
-  if (s.kind === 'running') return s.reason ? t('status.in', { s: s.reason }) : t('status.unknownScreen')
-  if (s.kind === 'idle') return t('status.noRun')
-  if (s.kind === 'starting') return s.reason ? t('status.connecting', { t: s.reason }) : ''
-  if (s.kind === 'waiting') return ''
-  const known = KNOWN[s.reason]
-  if (known) return t(known)
-  if (s.reason) return s.reason
-  return s.kind === 'paused' || s.kind === 'failed' ? t('status.noReason') : ''
-}
+const tr = t as unknown as (k: string, a?: Record<string, unknown>) => string
+const reasonText = (s: Status) => reasonOf(s, tr)
 
 const words = computed(() => {
   const s = props.status
-  // 開始中: a start of this panel, connecting to the tab it names
-  const tx = s.kind === 'waiting' && s.wait ? `${t('status.waiting')} ${s.wait.state}` : s.kind === 'starting' && s.reason ? t('status.begin') : t(`status.${s.kind}`)
+  const { tx, why } = statusWords(s, tr)
   const w = s.kind === 'waiting' ? s.wait : undefined
-  const why = w ? t('status.waitFull', { e: secs(w.elapsedMs), l: limitText(w.limitMs) }) : reasonText(s)
   const reason = reasonText(s)
   const shortSecs = w ? t('status.waitShort', { e: Math.floor(w.elapsedMs / 1000), l: Math.round(w.limitMs / 1000) }) : ''
   const short = w ? shortSecs : reason.length <= 6 ? reason : ''

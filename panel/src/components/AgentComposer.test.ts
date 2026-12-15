@@ -161,4 +161,9 @@ describe('AgentComposer', () => {
     await nextTick()
     expect(btn().querySelector('.ag-n')!.textContent).toBe('1')
   })
+
+  it('hands the store the title bar\'s status, so the handoff says what the bar says', async () => {
+    const { agent } = await make()
+    expect(agent.runStatus?.kind).toBe('stopped')
+  })
 })

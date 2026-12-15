@@ -1,0 +1,50 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import PrimeVue from 'primevue/config'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import { api } from '../api/client'
+import type { Incident, UiRun } from '../api/contract'
+import { i18n } from '../i18n'
+import { useAgent } from '../stores/agent'
+import { useRun } from '../stores/run'
+import InspectorIncident from './InspectorIncident.vue'
+
+const INC: Incident = {
+  id: 'toy-000006-unknown_state', kind: 'unknown_state', reason: 'The screen is not one this scenario knows.', state: null, expected: null,
+  frames: [], frames_after: [], mode: 'observe', version: 1,
+} as unknown as Incident
+
+const mounted: { unmount(): void }[] = []
+async function make() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useRun().doc = structuredClone(toy) as unknown as UiRun
+  vi.spyOn(api, 'incident').mockResolvedValue(INC)
+  const w = mount(InspectorIncident, { props: { id: INC.id }, attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
+  mounted.push(w)
+  await flushPromises()
+  return w
+}
+
+beforeEach(() => {
+  i18n.global.locale.value = 'en'
+})
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  document.body.innerHTML = ''
+  vi.restoreAllMocks()
+})
+
+describe('InspectorIncident', () => {
+  it('offers Debug with agent: the composer opens with the incident attached and its reason', async () => {
+    const w = await make()
+    const b = w.find('button[data-a="debug"]')
+    expect(b.text()).toBe('Debug with agent')
+    await b.trigger('click')
+    const agent = useAgent()
+    expect(agent.open).toBe(true)
+    expect(agent.incident).toBe(INC.id)
+    expect(agent.text).toContain(INC.reason)
+  })
+})

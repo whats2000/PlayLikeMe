@@ -476,6 +476,34 @@ def test_withdrawn_handoff_stays_withdrawn_when_seen(tmp_path):
     assert auth.handoffs(mark_seen=False)[0].state == "withdrawn"
 
 
+def test_withdrawing_an_incident_handoff_takes_its_note_off_the_incident(tmp_path):
+    from playlikeme.store.feedback import read_feedback
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    d = auth.ws.incidents_dir / "b1"
+    d.mkdir(parents=True)
+    (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
+    keep = auth.handoff("b1", "keep this", [])
+    hid = auth.handoff("b1", "take this back", [])
+    assert [r["note"] for r in read_feedback(d)] == ["keep this", "take this back"]
+    auth.withdraw_handoff(hid)
+    # a withdrawn handoff leaves nothing behind on the incident; the other stays
+    assert [r["note"] for r in read_feedback(d)] == ["keep this"]
+    assert "take this back" not in "".join(r["note"] for r in auth.incident("b1").feedback)
+    assert {h.id: h.state for h in auth.handoffs(mark_seen=False)} == {hid: "withdrawn", keep: "new"}
+
+
+def test_feedback_written_before_handoffs_were_linked_is_kept_on_withdraw(tmp_path):
+    from playlikeme.store.feedback import add_feedback, read_feedback
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    d = auth.ws.incidents_dir / "b2"
+    d.mkdir(parents=True)
+    (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
+    add_feedback(d, "an older note", [], "author", "2026-01-01T00:00:00")
+    hid = auth.handoff("b2", "newer", [])
+    auth.withdraw_handoff(hid)
+    assert [r["note"] for r in read_feedback(d)] == ["an older note"]
+
+
 # -- 12. a busy workspace says so in one sentence --------------------------------
 
 def test_busy_mutex_prints_the_plain_sentence(tmp_path, monkeypatch):

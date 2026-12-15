@@ -510,7 +510,6 @@
     "live": "live v{v}",
     "drafts": "drafts waiting: {n}",
     "review": "Reviewing draft {d} · change {i}/{n} · seen {s}/{n}",
-    "runMode": "{r} ({m})",
     "unknownStatus": "status unknown",
     "noRun": "no run yet",
     "incident": "Incident: {i}",
@@ -523,7 +522,26 @@
     "frame": "frame #{n} {f}",
     "cleared": "frame cleared, no image to attach",
     "none": "no frame, no image to attach",
-    "mark": "mark {i}: {l} ({f})"
+    "mark": "mark {i}: {l} ({f})",
+    "runLine": "Run: {r} ({m})",
+    "runLineTab": "Run: {r} ({m} · {t})",
+    "runLineBare": "Run: {r}",
+    "past": " · viewing a past run",
+    "at": "{t} since the start",
+    "decided": "fired “{e}” {s} / {b}",
+    "best": "closest “{e}” {s} / {b}",
+    "rvTitle": "Title: {x}",
+    "rvWhy": "Why: {x}",
+    "rvVerify": "Check: replayed {c} frames, {i} recognised, {n} decisions change",
+    "rvChange": "This change: {x}",
+    "kind": {
+      "state": "state “{x}”",
+      "event": "event “{x}”",
+      "anyEvent": "any-time event “{x}”",
+      "node": "node “{x}”",
+      "incident": "incident {x}",
+      "change": "change {x}"
+    }
   },
   "ag": {
     "open": "Hand to the agent: where you are is attached",
@@ -551,7 +569,8 @@
     "noRun": "no run yet",
     "debug": "Debug with agent",
     "debugTip": "Hand this stuck run to the agent: opens the composer with the reason and this step attached",
-    "debugAsk": "This run is stuck: {r}. Find out why and propose a fix."
+    "debugAsk": "This run is stuck: {r}. Find out why and propose a fix.",
+    "incident": "incident {i}"
   },
   "judge": {
     "pick": "Actually this is…",

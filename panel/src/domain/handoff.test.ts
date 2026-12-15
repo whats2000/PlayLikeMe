@@ -86,6 +86,85 @@ describe('buildHandoff', () => {
     expect(h.incident).toBe('inc-1')
   })
 
+  // -- each section's exact content (the plm2-agent ticket's fixed format) --------------------------
+  const section = (prompt: string, title: string) => {
+    const lines = prompt.split('\n')
+    const i = lines.findIndex((l) => l.startsWith(`${title}：`))
+    const out = [lines[i]]
+    for (let k = i + 1; k < lines.length && lines[k].startsWith('  '); k++) out.push(lines[k])
+    return out
+  }
+
+  it('執行狀態 is the status sentence with its reason, then the run, its mode, its tab and a past-run flag', () => {
+    const { prompt } = buildHandoff(
+      ctx({
+        run: {
+          id: 'toy-0001', label: '#0001', mode: 'safe', modeText: '安全', target: 'Example tab', past: true,
+          status: 'running', statusText: '失敗', reason: '等待超過上限',
+        },
+        incident: 'inc-1',
+      }),
+    )
+    expect(section(prompt, '執行狀態')).toEqual([
+      '執行狀態：失敗 · 等待超過上限',
+      '  執行：#0001（安全 · Example tab）· 正在看過去的執行',
+      '  事故：inc-1',
+    ])
+  })
+
+  it('這一步 has the time since the start, the deciding rule against its bar and the next state', () => {
+    const step = { seq: 12, state: 'menu', fired: ['start'], frameRef: 'f12', frameState: 'kept' as const, at: '1.2s' }
+    let p = buildHandoff(ctx({ step: { ...step, decision: { kind: 'fired', event: 'start', score: 1, bar: 0.9, to: 'list' } } })).prompt
+    expect(section(p, '這一步')).toEqual(['這一步：#12 · 開始後 1.2s · menu · 觸發「start」 1.00 / 0.9 → list'])
+    // nothing fired: the best candidate and how far below its bar it was
+    p = buildHandoff(
+      ctx({ step: { ...step, state: null, fired: [], decision: { kind: 'best', event: 'close_popup', score: 0.0328, bar: 0.9, to: null } } }),
+    ).prompt
+    expect(section(p, '這一步')).toEqual(['這一步：#12 · 開始後 1.2s · 未知畫面 · 最高「close_popup」 0.03 / 0.9'])
+  })
+
+  it('位置 names the level and the selection by kind', () => {
+    const { prompt } = buildHandoff(ctx({ place: { level: 'menu', selection: ['event:menu:start'], named: ['事件「start」'] } }))
+    expect(section(prompt, '位置')).toEqual(['位置：第 2 層（menu 的事件） · 選取 事件「start」'])
+  })
+
+  it('reviewing: the draft\'s title, reason, check and the change looked at', () => {
+    const { prompt } = buildHandoff(
+      ctx({
+        review: {
+          draft: 2, at: 1, total: 3, seen: 2, title: 'raise the bar', why: 'too many misses',
+          verify: { checked: 40, identified: 40, changed: 2 }, change: 'menu · recognition · bar 0.8 → 0.9',
+        },
+      }),
+    )
+    expect(section(prompt, '腳本與版本')).toEqual([
+      '腳本與版本：toy · 上線中 v3',
+      '  審閱中：草稿 2 · 第 1/3 處 · 已看 2/3',
+      '  標題：raise the bar',
+      '  原因：too many misses',
+      '  驗證：重跑 40 張畫面，認得 40 張，2 個決定改變',
+      '  這一處：menu · recognition · bar 0.8 → 0.9',
+    ])
+  })
+
+  it('可讀的圖片 lists this step\'s frame and every judged step\'s, gone ones said as gone', () => {
+    const { prompt } = buildHandoff(
+      ctx({
+        judgements: [
+          { seq: 4, as: 'list', was: 'menu', frameRef: 'f4', frameState: 'kept' },
+          { seq: 9, as: TRANSITION, was: null, frameRef: null, frameState: 'cleared' },
+          { seq: 12, as: 'result', was: 'menu', frameRef: 'toy-0001/000012.png', frameState: 'kept' },
+        ],
+      }),
+    )
+    expect(section(prompt, '可讀的圖片')).toEqual([
+      '可讀的圖片：',
+      '  #12 的畫面 toy-0001/000012.png',
+      '  #4 的畫面 f4',
+      '  #9 畫面已清除，沒有圖片可附',
+    ])
+  })
+
   it('the context is what was summarised, without the words', () => {
     const h = buildHandoff(ctx())
     expect(h.context).toMatchObject({ scenario: { id: 'toy', version: 3 }, step: { seq: 12 }, place: { selection: ['state:menu'] } })

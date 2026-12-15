@@ -27,7 +27,7 @@ from playlikeme.nodes.templates import TemplateStore
 from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
 from playlikeme.store.git import DirtyRepo, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
-from playlikeme.store.feedback import add_feedback, read_feedback
+from playlikeme.store.feedback import add_feedback, read_feedback, remove_feedback
 from playlikeme.store.handoffs import Handoff, HandoffQueue, UnknownIncident
 from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
 from playlikeme.store.workspace import Workspace
@@ -306,11 +306,11 @@ class Authoring:
             for m, image in checked:
                 self._store_mark(scenario, m, image, "author")
             added = self.clock.local_now().isoformat(timespec="seconds")
-            if incident is not None:
-                add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added)
             queue = HandoffQueue(self.ws.queue_file)
             hid = queue.add(incident, note, list(marks), added, context, prompt,
                                                         scenario)
+            if incident is not None:  # linked, so withdrawing the handoff takes the note back
+                add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added, hid)
             if screenshot is not None:
                 shot = queue.shot_path(hid)
                 shot.parent.mkdir(parents=True, exist_ok=True)
@@ -356,9 +356,14 @@ class Authoring:
         """Take back a handoff the agent has not answered; the agent no longer sees it."""
         with self._lock:
             queue = HandoffQueue(self.ws.queue_file)
-            if self._handoff_item(queue, id).state == "answered":
+            item = self._handoff_item(queue, id)
+            if item.state == "answered":
                 raise StoreError(f"handoff {id} is already answered")
             queue.withdraw(id)
+            if item.incident is not None:  # a withdrawn handoff leaves nothing on the incident
+                bundle = self.ws.incidents_dir / item.incident
+                if bundle.is_dir():
+                    remove_feedback(bundle, id)
 
     # -- pinning ----------------------------------------------------------
     def _state(self, scenario: str) -> dict:

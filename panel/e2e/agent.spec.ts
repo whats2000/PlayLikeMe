@@ -26,15 +26,21 @@ const box = (p: Page) => p.locator('.ag')
 /** the box has finished growing out of the icon */
 const grown = (p: Page) => box(p).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)))
 
+/** the words of the handoffs this test sent: only those are ever taken back by the clean-up */
+let sent: string[] = []
+test.beforeEach(() => {
+  sent = []
+})
 test.afterEach(async ({ page }, info) => {
-  // whatever a failed test left in the queue is taken back
+  // whatever a failed test of this file left in the queue is taken back, and nothing of another's
   if (info.status === info.expectedStatus) return
-  for (const h of await handoffs(page)) if (h.note.startsWith('e2e agent ') && h.state !== 'withdrawn')
+  for (const h of await handoffs(page)) if (sent.includes(h.note) && h.state !== 'withdrawn')
     await page.request.post(`${BASE}/api/handoffs/${h.id}/withdraw`, auth())
 })
 
 test('compose, preview, send, and 復原 takes it back', async ({ page }) => {
   const words = `e2e agent ${Date.now()}`
+  sent.push(words)
   await open(page)
   await icon(page).click()
   await expect(box(page).locator('textarea')).toBeFocused()
@@ -142,4 +148,26 @@ test('這張其實是…: a judgement on its own step, listed in the composer an
   // removed in the composer: gone from the header too
   await box(page).locator('.ag-jr button').click()
   await expect(line).toHaveCount(0)
+})
+
+test('Debug with agent from an incident: sent with the incident, and 復原 leaves nothing on it', async ({ page }) => {
+  await open(page)
+  await page.locator('[data-region="inspector"] button.row', { hasText: 'unknown_state' }).click()
+  await page.getByRole('button', { name: '交給 agent 除錯' }).click()
+  const ta = box(page).locator('textarea')
+  await expect(ta).toBeFocused()
+  const words = `e2e agent debug ${Date.now()}`
+  sent.push(words)
+  await ta.fill(words)
+  await page.keyboard.press('Control+Enter')
+  await expect.poll(async () => (await mine(page, words)).length).toBe(1)
+  const id = (await page.request.get(`${BASE}/api/handoffs`, auth()).then((r) => r.json()) as (Handoff & { incident: string | null })[]).find(
+    (h) => h.note === words,
+  )!.incident!
+  const notes = async () =>
+    ((await (await page.request.get(`${BASE}/api/incidents/${id}`, auth())).json()).feedback as { note: string }[]).map((f) => f.note)
+  expect(await notes()).toContain(words)
+  await page.locator('.gc-toast').getByRole('button', { name: '復原' }).click()
+  await expect.poll(async () => (await mine(page, words))[0]?.state).toBe('withdrawn')
+  expect(await notes()).not.toContain(words)
 })

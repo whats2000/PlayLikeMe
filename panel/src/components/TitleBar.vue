@@ -11,7 +11,6 @@ import { useConnection } from '../stores/connection'
 import { useLayout } from '../stores/layout'
 import { HOSTED, useRun } from '../stores/run'
 import { useRunStart } from '../stores/runStart'
-import { useAgent } from '../stores/agent'
 import AgentComposer from './AgentComposer.vue'
 import RunControls from './RunControls.vue'
 import RunPicker from './RunPicker.vue'
@@ -27,14 +26,6 @@ const run = useRun()
 const conn = useConnection()
 const rs = useRunStart()
 const { status } = useRunStatus()
-const agent = useAgent()
-
-// a stuck run (failed) offers Debug with agent: the composer opens on it with the reason attached
-const stuck = computed(() => status.value.kind === 'failed')
-function debug(): void {
-  const s = status.value
-  agent.debug(s.wait ? t('status.timeout') : s.reason)
-}
 
 const inspTip = computed(() => (layout.inspectorOpen ? t('inspector.hide') : t('inspector.show')))
 
@@ -100,12 +91,6 @@ onBeforeUnmount(offEsc)
     <RunPicker :kind="status.kind" />
     <StatusSentence :status="status" />
     <span v-if="tag" v-tooltip.bottom="tag.tip" class="mt" :data-mode="tag.mode" tabindex="0">{{ tag.text }}</span>
-    <button v-if="stuck" v-tooltip.bottom="t('ag.debugTip')" type="button" class="tb-debug" :aria-label="t('ag.debug')" @click="debug">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
-      </svg>
-      <span>{{ t('ag.debug') }}</span>
-    </button>
     <span class="tb-gap" />
     <VersionChip />
     <RunControls @open-run-start="onStart" />
@@ -180,46 +165,6 @@ onBeforeUnmount(offEsc)
   .mt {
     padding: 0 4px;
     font-size: 10.5px;
-  }
-}
-/* the panel's outlined button (the inspector's 進入): icon and word, 26 px; icon only when narrow */
-.tb-debug {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-.tb-debug:hover {
-  background: color-mix(in srgb, var(--fg) 7%, var(--card));
-}
-.tb-debug:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.tb .tb-debug svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-@media (max-width: 750px) {
-  .tb-debug {
-    padding: 0 6px;
-  }
-  .tb-debug span {
-    display: none;
   }
 }
 .tb-insp[aria-pressed='true'] {

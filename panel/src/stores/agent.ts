@@ -4,10 +4,15 @@
 // else; its toast's 復原 takes it back (withdraw) and puts the words and judgements back in the
 // composer. Nothing is sent offline, and nothing is sent twice.
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
+import type { DraftChange, UiRule } from '../api/contract'
 import { frameRefFor, frameStateAt } from '../domain/frameRanges'
-import { buildHandoff, type HandoffContext, type Judgement } from '../domain/handoff'
+import { buildHandoff, type Decision, type HandoffContext, type Judgement } from '../domain/handoff'
+import { runLabel } from '../domain/runStart'
+import type { Status } from '../domain/status'
+import { statusWords } from '../domain/statusWords'
+import { formatDuration } from '../domain/timelineBands'
 import { t } from '../i18n'
 import { useCanvas } from './canvas'
 import { useConnection } from './connection'
@@ -24,6 +29,7 @@ interface Kept {
   as: string
 }
 const keyOf = (run: string, seq: number) => `${run}#${seq}`
+const tr = t as unknown as (k: string, a?: Record<string, unknown>) => string
 
 function nameOf(r: Ref): string {
   switch (r.kind) {
@@ -38,6 +44,35 @@ function nameOf(r: Ref): string {
     case 'change':
       return `#${r.n}`
   }
+}
+/** the selection in words for the agent: its kind, then its name */
+function namedOf(r: Ref): string {
+  const kind = r.kind === 'event' && !r.state ? 'anyEvent' : r.kind
+  return t(`ho.kind.${kind}`, { x: nameOf(r) })
+}
+
+/** what decided a step: the rule that fired, by its tightest condition against the bar; with none,
+ * the candidate that scored highest */
+export function decisionOf(rules: readonly UiRule[] | null, next: (event: string) => string | null): Decision | null {
+  if (!rules) return null
+  const scored = (r: UiRule) => r.conditions.filter((c) => c.score !== null)
+  const fired = rules.find((r) => r.outcome === 'fired')
+  if (fired) {
+    const cs = scored(fired)
+    const c = cs.reduce<(typeof cs)[number] | null>((m, x) => (!m || (x.score! - (x.bar ?? 0)) < (m.score! - (m.bar ?? 0)) ? x : m), null)
+    return { kind: 'fired', event: fired.event_id, score: c?.score ?? null, bar: c?.bar ?? null, to: next(fired.event_id) }
+  }
+  let best: Decision | null = null
+  for (const r of rules)
+    for (const c of scored(r)) if (!best || c.score! > (best.score ?? -Infinity)) best = { kind: 'best', event: r.event_id, score: c.score, bar: c.bar, to: null }
+  return best
+}
+
+const shown = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v))
+/** a draft's change in one line: where · what · before → after */
+function changeLine(c: DraftChange): string {
+  const what = c.fields.length ? c.fields.map((f) => `${f.label} ${shown(f.before)} → ${shown(f.after)}`).join('; ') : c.summary.text
+  return [c.place, what].filter(Boolean).join(' · ')
 }
 
 export const useAgent = defineStore('agent', () => {
@@ -55,19 +90,52 @@ export const useAgent = defineStore('agent', () => {
   const incident = ref<string | null>(null)
   const kept = ref<Record<string, Kept>>({})
   const sending = ref(false)
+  /** the title bar's status (its composable runs where a component can host its clock) */
+  const runStatus = shallowRef<Status | null>(null)
 
   const runId = computed(() => run.doc?.run?.id ?? null)
   const step = computed(() => (run.doc?.run ? (run.steps[run.index] ?? null) : null))
 
-  /** the viewed run's judgements, in step order, each with what the panel recognised */
+  // the shown step's decision record: in the document, else fetched once by the run store
+  const rules = shallowRef<UiRule[] | null>(null)
+  let ask = 0
+  watch(
+    [() => run.index, () => run.doc],
+    () => {
+      const n = ++ask
+      const s = step.value
+      rules.value = s?.rules ?? null
+      if (s && !s.rules) void run.rulesAt(run.index).then((r) => n === ask && (rules.value = r))
+    },
+    { immediate: true },
+  )
+
+  const nextOf = (event: string): string | null => {
+    const sc = run.doc?.scenario
+    if (!sc) return null
+    for (const e of [...sc.global_events, ...sc.on_unknown, ...sc.states.flatMap((x) => x.events)]) if (e.id === event) return e.expect?.state ?? null
+    return null
+  }
+
+  /** the viewed run's judgements, in step order, each with what the panel recognised and its frame */
   const judgements = computed<Judgement[]>(() => {
     const id = runId.value
     if (!id) return []
-    const seen = new Map(run.steps.map((s) => [s.seq, s.state]))
+    const steps = run.steps
+    const ranges = run.doc?.run?.frame_ranges ?? []
     return Object.values(kept.value)
       .filter((k) => k.run === id)
       .sort((a, b) => a.seq - b.seq)
-      .map((k) => ({ seq: k.seq, as: k.as, was: seen.get(k.seq) ?? null }))
+      .map((k) => {
+        const i = steps.findIndex((s) => s.seq === k.seq)
+        return {
+          seq: k.seq,
+          as: k.as,
+          was: i >= 0 ? steps[i].state : null,
+          frameRef: i >= 0 ? frameRefFor(steps, ranges, i) : null,
+          frameState: i >= 0 ? frameStateAt(ranges, i) : 'none',
+        }
+      })
   })
   /** the judgement on the step shown, if any: the inspector's line shows only on its own step */
   const here = computed(() => {
@@ -96,11 +164,30 @@ export const useAgent = defineStore('agent', () => {
     const r = d?.run ?? null
     const s = step.value
     const ranges = r?.frame_ranges ?? []
+    const st = runStatus.value
+    const words = st ? statusWords(st, tr) : null
+    const entry = d ? conn.status.find((e) => e.id === d.scenario.id) : undefined
     const ctx: HandoffContext = {
       said: text.value,
       scenario: { id: d?.scenario.id ?? '', version: versions.live, drafts: versions.pending },
-      run: r ? { id: r.id, mode: r.mode, status: r.status, reason: r.reason } : null,
-      place: { level: canvas.level.kind === 'state' ? canvas.level.id : null, selection: sel.items.map(refKey) },
+      run: r
+        ? {
+            id: r.id,
+            mode: r.mode,
+            status: r.status,
+            reason: words ? words.why : r.reason,
+            ...(words ? { statusText: words.tx } : {}),
+            label: runLabel(d!.scenario.id, r.id),
+            ...(r.mode ? { modeText: t(`start.modes.${r.mode}`) } : {}),
+            target: entry?.run === r.id ? entry.title : null,
+            past: run.past,
+          }
+        : null,
+      place: {
+        level: canvas.level.kind === 'state' ? canvas.level.id : null,
+        selection: sel.items.map(refKey),
+        named: sel.items.map(namedOf),
+      },
       step: s
         ? {
             seq: s.seq,
@@ -108,19 +195,33 @@ export const useAgent = defineStore('agent', () => {
             fired: s.fired,
             frameRef: frameRefFor(run.steps, ranges, run.index),
             frameState: frameStateAt(ranges, run.index),
+            at: formatDuration(s.t_ms - (run.steps[0]?.t_ms ?? s.t_ms)),
+            decision: decisionOf(rules.value, nextOf),
           }
         : null,
       judgements: judgements.value,
       marks: [],
     }
-    if (review.active && review.number !== null)
-      ctx.review = { draft: review.number, at: review.at + 1, total: review.changes.length, seen: review.seen.size }
+    const dr = review.draft
+    if (review.active && review.number !== null && dr) {
+      const c = review.at >= 0 ? review.changes[review.at] : undefined
+      ctx.review = {
+        draft: review.number,
+        at: review.at + 1,
+        total: review.changes.length,
+        seen: review.seen.size,
+        title: dr.title,
+        why: dr.why,
+        verify: dr.verify ? { checked: dr.verify.checked, identified: dr.verify.identified, changed: dr.verify.changed } : null,
+        change: c ? changeLine(c) : null,
+      }
+    }
     if (incident.value) ctx.incident = incident.value
     return ctx
   })
   const preview = computed(() => buildHandoff(context.value).prompt)
 
-  /** the grey "where you are" line above the text: step, state, selection, level, review */
+  /** the grey "where you are" line above the text: step, state, selection, level, review, incident */
   const where = computed(() => {
     const s = step.value
     if (!s) return t('ag.noRun')
@@ -134,6 +235,7 @@ export const useAgent = defineStore('agent', () => {
           ? t('ag.reviewAt', { d: review.number, i: review.at + 1, n: review.changes.length })
           : t('ag.review', { d: review.number }),
       )
+    if (incident.value) bits.push(t('ag.incident', { i: incident.value }))
     if (!run.past) bits.push(t('ag.live'))
     return bits.join(' · ')
   })
@@ -177,7 +279,8 @@ export const useAgent = defineStore('agent', () => {
     toasts.show(t('ag.sent'), { label: t('ag.undo'), undo: () => void undo() })
   }
 
-  /** 復原: the daemon withdraws the handoff, and the composer opens again with it */
+  /** 復原: the daemon withdraws the handoff (and its note on the incident), and the composer opens
+   * again with it; words typed since stay, after it */
   async function undo(): Promise<void> {
     const l = last
     if (!l) return
@@ -188,21 +291,21 @@ export const useAgent = defineStore('agent', () => {
       return
     }
     last = null
-    text.value = l.text
-    incident.value = l.incident
+    const now = text.value.trim()
+    text.value = now && now !== l.text.trim() ? `${l.text}\n${text.value}` : l.text
+    incident.value = l.incident ?? incident.value
     kept.value = { ...l.kept, ...kept.value }
     open.value = true
   }
 
-  /** Debug with agent: the stuck run's newest step, its incident attached, a first sentence */
-  function debug(reason: string): void {
-    const incs = run.doc?.run?.incidents ?? []
-    const stuck = [...incs].reverse().find((x) => !x.recovered) ?? null
-    incident.value = stuck?.id ?? null
-    run.end()
-    if (!text.value.trim()) text.value = t('ag.debugAsk', { r: reason || stuck?.reason || '' })
+  /** Debug with agent, from an incident: the composer opens with it attached and a first sentence */
+  function debug(id: string, reason: string): void {
+    incident.value = id
+    if (!text.value.trim()) text.value = t('ag.debugAsk', { r: reason })
     open.value = true
   }
 
-  return { open, text, incident, judgements, here, judge, drop, context, preview, where, canSend, hasSomething, sending, send, undo, debug }
+  return {
+    open, text, incident, runStatus, judgements, here, judge, drop, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
+  }
 })

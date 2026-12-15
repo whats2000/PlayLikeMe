@@ -738,6 +738,13 @@ test.describe('Live and honest', () => {
     await waiting(page, 1500)
     await open(page, 1200, 'light', { run: 'toy-0001' })
     await expect(st(page)).toHaveAttribute('data-k', 'failed', { timeout: 8000 })
-    await expect(page.getByRole('button', { name: /Debug with agent/i })).toBeVisible({ timeout: 2000 })
+    // the run's incident, listed in the inspector, opens the incident view (spec: Inspector table);
+    // Debug with agent sits there and opens the composer with the incident attached
+    await page.locator('[data-region="inspector"] button.row', { hasText: 'unknown_state' }).click()
+    const debug = page.getByRole('button', { name: /Debug with agent/i })
+    await expect(debug).toBeVisible({ timeout: 4000 })
+    await debug.click()
+    await expect(page.locator('.ag textarea')).toBeFocused()
+    await expect(page.locator('.ag .ag-where')).toContainText('unknown_state')
   })
 })

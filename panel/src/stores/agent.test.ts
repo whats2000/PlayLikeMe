@@ -47,9 +47,9 @@ describe('useAgent', () => {
     run.select(1)
     expect(agent.here?.as).toBe('result')
     // what the panel recognised rides along; a second pick replaces the first
-    expect(agent.judgements).toEqual([{ seq: 1, as: 'result', was: 'list' }])
+    expect(agent.judgements).toMatchObject([{ seq: 1, as: 'result', was: 'list' }])
     agent.judge(TRANSITION)
-    expect(agent.judgements).toEqual([{ seq: 1, as: TRANSITION, was: 'list' }])
+    expect(agent.judgements).toMatchObject([{ seq: 1, as: TRANSITION, was: 'list' }])
     agent.drop(1)
     expect(agent.here).toBeNull()
     expect(agent.judgements).toEqual([])
@@ -72,7 +72,7 @@ describe('useAgent', () => {
     expect(withdrawn).toEqual([7])
     expect(agent.text).toBe('look here')
     expect(agent.open).toBe(true)
-    expect(agent.judgements).toEqual([{ seq: 1, as: 'menu', was: 'list' }])
+    expect(agent.judgements).toMatchObject([{ seq: 1, as: 'menu', was: 'list' }])
   })
 
   it('sends exactly the preview, for this scenario', async () => {
@@ -96,7 +96,7 @@ describe('useAgent', () => {
     run.select(2)
     expect(agent.preview).toContain('#2')
     useSelection().set([{ kind: 'state', id: 'result' }], { kind: 'state', id: 'result' })
-    expect(agent.preview).toContain('state:result')
+    expect(agent.preview).toContain('state “result”')
     agent.text = 'hello'
     expect(agent.preview).toContain('Author said: hello')
     expect(agent.where).toContain('#2')
@@ -134,14 +134,64 @@ describe('useAgent', () => {
     expect(toasts.current?.text).toContain('nope')
   })
 
-  it('Debug with agent opens the composer on the stuck step, with its incident', () => {
+  it('Debug with agent opens the composer with the incident attached and the where-line says so', () => {
     const { run, agent } = setup()
     run.select(0)
-    agent.debug('it waited too long')
+    agent.debug('toy-000006-unknown_state', 'The screen is unknown.')
     expect(agent.open).toBe(true)
-    expect(agent.text).toContain('it waited too long')
-    // the toy run's incident is at its newest steps: the stuck run is looked at there
+    expect(agent.text).toContain('The screen is unknown.')
     expect(agent.incident).toBe('toy-000006-unknown_state')
     expect(agent.preview).toContain('toy-000006-unknown_state')
+    expect(agent.where).toContain('toy-000006-unknown_state')
+    // the step looked at stays where the author put it
+    expect(run.index).toBe(0)
+  })
+
+  it('a stuck run says stuck, with its reason, in Run status (as the title bar), and names the run in words', () => {
+    const { agent } = setup()
+    agent.runStatus = { kind: 'failed', reason: '', wait: { state: 'list', elapsedMs: 2500, limitMs: 2000 } }
+    const lines = agent.preview.split('\n')
+    const i = lines.findIndex((l) => l.startsWith('Run status: '))
+    expect(lines[i]).toBe('Run status: Failed · wait ran past its limit')
+    expect(lines[i + 1]).toBe('  Run: #0001 (Observe)')
+  })
+
+  it('This step carries the time since the start and the deciding rule against its bar', async () => {
+    const { run, agent } = setup()
+    run.select(1)
+    await flushPromises()
+    const line = agent.preview.split('\n').find((l) => l.startsWith('This step: '))
+    expect(line).toBe('This step: #1 · 0.1s since the start · list · fired “pick_row_1” 1.00 / 0.9 → result')
+    run.select(4)
+    await flushPromises()
+    expect(agent.preview).toContain('This step: #4 · 0.4s since the start · unknown screen · closest “close_popup” 0.03 / 0.9')
+  })
+
+  it('the judged steps\' frames go with them', () => {
+    const { run, agent } = setup()
+    run.select(1)
+    agent.judge('menu')
+    run.select(2)
+    const j = (agent.context.judgements as { seq: number; frameRef?: string | null; frameState?: string }[])[0]
+    expect(j.frameState).toBe('kept')
+    expect(j.frameRef).toBe(run.steps[1].frame)
+    expect(agent.preview).toContain(`  frame #1 ${run.steps[1].frame}`)
+  })
+
+  it('the selection is named by kind', () => {
+    const { agent } = setup()
+    useSelection().set([{ kind: 'state', id: 'result' }], { kind: 'state', id: 'result' })
+    expect(agent.preview).toContain('selected state “result”')
+  })
+
+  it('復原 puts the words back before anything typed since', async () => {
+    const { agent, toasts } = setup()
+    agent.text = 'first'
+    await agent.send()
+    const undo = toasts.current!.undo!
+    agent.text = 'second'
+    undo()
+    await flushPromises()
+    expect(agent.text).toBe('first\nsecond')
   })
 })

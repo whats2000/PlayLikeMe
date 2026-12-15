@@ -510,7 +510,6 @@
     "live": "上线中 v{v}",
     "drafts": "草稿 {n} 个",
     "review": "审阅中：草稿 {d} · 第 {i}/{n} 处 · 已看 {s}/{n}",
-    "runMode": "{r}（{m}）",
     "unknownStatus": "状态不明",
     "noRun": "还没有运行",
     "incident": "事故：{i}",
@@ -523,7 +522,26 @@
     "frame": "#{n} 的画面 {f}",
     "cleared": "画面已清除，没有图片可附",
     "none": "没有画面，没有图片可附",
-    "mark": "标记 {i}：{l}（{f}）"
+    "mark": "标记 {i}：{l}（{f}）",
+    "runLine": "运行：{r}（{m}）",
+    "runLineTab": "运行：{r}（{m} · {t}）",
+    "runLineBare": "运行：{r}",
+    "past": "· 正在看过去的运行",
+    "at": "开始后 {t}",
+    "decided": "触发「{e}」 {s} / {b}",
+    "best": "最高「{e}」 {s} / {b}",
+    "rvTitle": "标题：{x}",
+    "rvWhy": "原因：{x}",
+    "rvVerify": "验证：重跑 {c} 张画面，认得 {i} 张，{n} 个决定改变",
+    "rvChange": "这一处：{x}",
+    "kind": {
+      "state": "状态「{x}」",
+      "event": "事件「{x}」",
+      "anyEvent": "任何时候的事件「{x}」",
+      "node": "节点「{x}」",
+      "incident": "事故 {x}",
+      "change": "改动 {x}"
+    }
   },
   "ag": {
     "open": "交给 Agent：自动附上当前位置",
@@ -551,7 +569,8 @@
     "noRun": "还没有运行",
     "debug": "交给 agent 调试",
     "debugTip": "把卡住的这次运行交给 agent：打开输入框，附上原因与这一步",
-    "debugAsk": "这次运行卡住了：{r}。请找出原因并提出修正。"
+    "debugAsk": "这次运行卡住了：{r}。请找出原因并提出修正。",
+    "incident": "事故 {i}"
   },
   "judge": {
     "pick": "这张其实是…",
