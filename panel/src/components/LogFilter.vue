@@ -116,7 +116,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
     </Button>
     <span class="evf-rule" />
     <Button
-      v-tooltip.top="t('log.close') + ' · Esc'"
+      v-tooltip.top="t('log.close')"
       class="evf-btn"
       variant="text"
       severity="secondary"

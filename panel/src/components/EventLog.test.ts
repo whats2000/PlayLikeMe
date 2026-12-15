@@ -237,6 +237,17 @@ describe('EventLog', () => {
     expect(e.defaultPrevented).toBe(true)
   })
 
+  it('the close button names no key: Esc does not close the log', async () => {
+    const { w } = make(bigRun(12))
+    await settle()
+    const close = w.get<HTMLElement>('button[aria-label="Close"]')
+    close.element.focus()
+    await settle()
+    const tip = document.querySelector('[role="tooltip"]')
+    expect(tip?.textContent).toContain('Close')
+    expect(tip?.textContent).not.toContain('Esc')
+  })
+
   it('a click on a row with the inspector closed opens it and flashes it', async () => {
     height = 2000
     const { w } = make(bigRun(12))
