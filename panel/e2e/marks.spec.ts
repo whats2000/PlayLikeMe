@@ -297,11 +297,13 @@ test('the token is one block: Backspace takes it and its mark whole; Ctrl+Z and 
   await open(page)
   await icon(page).click()
   await page.keyboard.type('look')
+  // marking v2: the words after a mark are typed in the prompt, where Enter is a new line (the
+  // demo's), so it goes between the lines only
   for (const k of ['s:menu', 's:list']) {
     const at = await title(page, k)
     await altPress(page, at.x, at.y)
     await page.keyboard.type(`at ${k.slice(2)}`)
-    await page.keyboard.press('Enter')
+    if (k === 's:menu') await page.keyboard.press('Enter')
   }
   await expect(badge(page, 2)).toBeVisible()
   const ta = fieldIn(box(page))
@@ -327,8 +329,8 @@ test('marks, their notes and the words survive F5', async ({ page }) => {
   await open(page)
   const at = await title(page, 's:menu')
   await altPress(page, at.x, at.y)
+  // (marking v2: typed in the prompt after the chip; no note box for Enter to close)
   await page.keyboard.type('kept over a reload')
-  await page.keyboard.press('Enter')
   await expect(badge(page, 1)).toBeVisible()
   await page.reload()
   await expect(page.locator('.work.ready')).toBeVisible({ timeout: 30_000 })
@@ -438,6 +440,11 @@ async function paintedOutside(page: Page) {
 /** every chip's rect, top to bottom */
 const chipRects = (page: Page) =>
   fieldIn(box(page)).evaluate((f) => [...f.querySelectorAll('.ag-chip')].map((c) => { const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }))
+/** the composer has finished growing out of its icon (it opens from 60 %): shown, unscaled, still */
+const grown = (p: Page) =>
+  expect
+    .poll(() => box(p).evaluate((e) => getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).transform === 'none' && e.getAnimations().length === 0))
+    .toBe(true)
 /** the field's box: its height, whether it scrolls inside */
 const fieldBox = (page: Page) =>
   fieldIn(box(page)).evaluate((f) => ({ h: f.getBoundingClientRect().height, scrolls: f.scrollHeight > f.clientHeight + 1, top: f.scrollTop }))
@@ -498,12 +505,15 @@ test('five chips on five lines are disjoint, a gap of at least 1 px between them
   await open(page)
   await icon(page).click()
   await markOn(page)
-  for (const k of ['s:menu', 's:list', 's:result', 's:menu', 's:list']) {
+  // five things: a click inside a marked thing takes its mark back (marking v2), so each is another
+  // thing - the three states, then two steps on the timeline
+  for (const k of ['s:menu', 's:list', 's:result']) {
     const at = await title(page, k)
-    // a second click on a marked thing takes it away: mark off-centre each time
-    await page.mouse.click(at.x + (await chipRects(page)).length * 3, at.y)
+    await page.mouse.click(at.x, at.y)
   }
-  await expect.poll(async () => (await chipRects(page)).length).toBeGreaterThanOrEqual(3)
+  const tr = (await slider(page).boundingBox())!
+  for (const f of [0.1, 0.9]) await page.mouse.click(tr.x + tr.width * f, tr.y + tr.height / 2)
+  await expect.poll(async () => (await chipRects(page)).length).toBe(5)
   const rs = (await chipRects(page)).sort((a, b) => a.y - b.y)
   for (let i = 1; i < rs.length; i++) expect(rs[i].y - (rs[i - 1].y + rs[i - 1].h)).toBeGreaterThanOrEqual(1)
 })
@@ -513,6 +523,8 @@ test('the field grows with its text up to 40vh, then scrolls inside; the compose
   await icon(page).click()
   const ta = fieldIn(box(page))
   const vh = page.viewportSize()!.height
+  // measured once it has grown in (it opens at 60 % of its size)
+  await grown(page)
   expect(Math.round((await fieldBox(page)).h)).toBeGreaterThanOrEqual(80)
   // six chips: taller than 80 px, nothing hidden inside
   await markOn(page)
@@ -544,8 +556,12 @@ test('the field grows with its text up to 40vh, then scrolls inside; the compose
   const b2 = (await box(page).boundingBox())!
   expect(b2.y + b2.height).toBeLessThanOrEqual(vh - 8 + 0.5)
   // a field dragged taller never shrinks below that height when the words go
-  const fr = (await ta.boundingBox())!
+  // emptied, the field goes back to 80 px and the box to where it sits for that size: the handle
+  // is pressed where it is then
   await ta.fill('')
+  await expect.poll(async () => Math.round((await fieldBox(page)).h)).toBe(80)
+  await expect.poll(() => box(page).evaluate((e) => e.getAnimations().length)).toBe(0)
+  const fr = (await ta.boundingBox())!
   await page.mouse.move(fr.x + fr.width - 3, fr.y + 77)
   await page.mouse.down()
   await page.mouse.move(fr.x + fr.width - 3, fr.y + 140, { steps: 4 })
@@ -698,12 +714,16 @@ test('while marking, a mark stays outlined on its thing after the pointer leaves
   const o = (await outline.boundingBox())!
   expect(Math.abs(o.x - e.x)).toBeLessThanOrEqual(2)
   expect(Math.abs(o.width - 80)).toBeLessThanOrEqual(3)
-  // a wheel zoom: the outline goes with the box, its badge on its corner
-  await page.mouse.move(e.x + 200, e.y + 40)
+  // a wheel zoom: the outline goes with the box, its badge on its corner. The pointer is just below
+  // and left of the box (the first empty canvas is in the canvas' top-left corner, so a zoom about
+  // a point to its right would push the box out past the window's edge, where the badge is held in)
+  await page.mouse.move(e.x - 10, e.y + 70)
   await page.mouse.wheel(0, -240)
   await settle(page)
   const z = (await outline.boundingBox())!
   const b = (await badge(page, 1).boundingBox())!
+  expect(z.width).toBeGreaterThan(o.width + 10)
+  expect(z.x).toBeGreaterThan(o.x + 1)
   expect(Math.abs(b.x + 10 - z.x)).toBeLessThanOrEqual(3)
   expect(Math.abs(b.y + 10 - z.y)).toBeLessThanOrEqual(3)
   // a click inside the box takes it back: outline and badge both go
@@ -841,15 +861,20 @@ test('the composer moves by its title bar only, stays there for the session, is 
   await open(page)
   await icon(page).click()
   const ag = box(page)
+  // where it is once it has grown in from its icon (it opens at 60 %)
+  await grown(page)
   const b0 = (await ag.boundingBox())!
   const h = (await ag.locator('.ag-h').boundingBox())!
+  // 250 px down, or up when it sits low (it opens where it covers no mark: at 1200 x 800, low on the
+  // canvas), so the whole move stays in the window
+  const dy = b0.y + b0.height + 250 <= 800 - 8 ? 250 : -250
   await page.mouse.move(h.x + 40, h.y + h.height / 2)
   await page.mouse.down()
-  await page.mouse.move(h.x + 40 - 300, h.y + h.height / 2 + 250, { steps: 8 })
+  await page.mouse.move(h.x + 40 - 300, h.y + h.height / 2 + dy, { steps: 8 })
   await page.mouse.up()
   const b1 = (await ag.boundingBox())!
   expect(Math.abs(b1.x - (b0.x - 300))).toBeLessThanOrEqual(2)
-  expect(Math.abs(b1.y - (b0.y + 250))).toBeLessThanOrEqual(2)
+  expect(Math.abs(b1.y - (b0.y + dy))).toBeLessThanOrEqual(2)
   expect(await page.evaluate(() => sessionStorage.getItem('plm.composerAt'))).not.toBeNull()
   // the prompt is no handle
   const t = (await fieldIn(ag).boundingBox())!
@@ -866,6 +891,7 @@ test('the composer moves by its title bar only, stays there for the session, is 
   // closed and opened: where it was put
   await ag.locator('[data-a="close"]').click()
   await icon(page).click()
+  await grown(page)
   expect((await ag.boundingBox())!.x).toBeCloseTo(b1.x, 0)
   // a new mark does not move it
   const m = await title(page, 's:result')
@@ -879,6 +905,8 @@ test('the composer moves by its title bar only, stays there for the session, is 
   await expect.poll(async () => Math.round((await ag.boundingBox())!.x)).toBe(Math.round(b1.x))
   // a double-click on the title bar: back to its own place
   const h2 = (await ag.locator('.ag-h').boundingBox())!
+  // once the canvas has refit to the window: its own place is worked out against where the marks are
+  await settle(page)
   await page.mouse.dblclick(h2.x + 40, h2.y + h2.height / 2)
   await expect.poll(async () => Math.round((await ag.boundingBox())!.x)).toBe(Math.round(b0.x))
   expect(await page.evaluate(() => sessionStorage.getItem('plm.composerAt'))).toBeNull()
@@ -918,7 +946,9 @@ test('a chip click goes to its mark from level 2 and flashes it; a thing under a
   await caretTo(ta, 0)
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
   expect(await cv(page).view()).toEqual(view)
-  // hovering a chip peeks at its picture
+  // hovering a chip peeks at its picture (the pointer is still where it clicked the chip, which put
+  // the peek away: it comes onto the chip again)
+  await page.mouse.move(0, 0)
   await ag.locator('.ag-chip[data-n="1"]').hover()
   await expect(page.locator('.ag-card')).toBeVisible()
 })
@@ -955,7 +985,9 @@ test('預覽 opens at once with the text and spinners, the composer never leaves
   await expect(ag).toBeVisible()
   await expect(thumb).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.locator('.pv-zoom')).toBeVisible()
+  // the picture itself is up: PrimeVue's Image shows its mask 25 ms before its preview, and a click
+  // in that gap is undone by its own timer
+  await expect(z).toBeVisible()
   await page.mouse.click(10, 10)
   await expect(page.locator('.pv-zoom')).toHaveCount(0)
   await expect(thumb).toBeFocused()
