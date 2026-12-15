@@ -91,3 +91,12 @@ const RESIZER = 16
 export function onResizer(r: { left: number; top: number; right: number; bottom: number }, x: number, y: number): boolean {
   return x <= r.right && y <= r.bottom && x >= r.right - RESIZER && y >= r.bottom - RESIZER
 }
+
+/** A press in the field that the browser must have, not the editor: on a chip (its native drag;
+ * ProseMirror cancels a press on a node that cannot be selected, so the chip would never drag) or
+ * on the resize handle (the field's height). `target` is what was pressed, `r` the field's rect. */
+export function pressForBrowser(target: Node | null, r: { left: number; top: number; right: number; bottom: number }, x: number, y: number): boolean {
+  const el = target && target.nodeType !== 1 ? target.parentElement : (target as Element | null)
+  if (el?.closest('.ag-chip')) return true
+  return onResizer(r, x, y)
+}

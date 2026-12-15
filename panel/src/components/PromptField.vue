@@ -16,7 +16,7 @@ import { EditorContent, useEditor } from '@tiptap/vue-3'
 import { nextTick, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { lineEnd } from '../domain/markText'
-import { CHIP, onResizer, plainAt, plainOf, posAt, toContent } from '../domain/promptDoc'
+import { CHIP, plainAt, plainOf, posAt, pressForBrowser, toContent } from '../domain/promptDoc'
 import { useAgent } from '../stores/agent'
 import { useMarks } from '../stores/marks'
 
@@ -129,10 +129,10 @@ const editor = useEditor({
       return true
     },
     handleDOMEvents: {
-      // a press on the field's resize handle is the browser's: ProseMirror would take the press for
-      // a selection and cancel it, and the handle would never drag (the demo's plain field drags)
+      // a press on a chip or on the field's resize handle is the browser's: ProseMirror would take
+      // it for a selection and cancel it, and neither would drag (the demo's plain field drags both)
       mousedown(view, e) {
-        return e.button === 0 && onResizer(view.dom.getBoundingClientRect(), e.clientX, e.clientY)
+        return e.button === 0 && pressForBrowser(e.target as Node | null, view.dom.getBoundingClientRect(), e.clientX, e.clientY)
       },
       // a click on a chip goes to its mark; the caret stays beside it (after it)
       click(view, e) {
