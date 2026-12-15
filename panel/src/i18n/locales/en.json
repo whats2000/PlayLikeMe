@@ -428,7 +428,10 @@
     "unknown": "Offline: whether it was done is not known yet; the panel re-reads it on reconnect",
     "unknownLive": "Offline: whether it went live is not known yet; the panel re-reads it on reconnect",
     "unknownWithdraw": "Offline: whether it was withdrawn is not known yet; the panel re-reads it on reconnect",
-    "busy": "Waiting for the last action to finish"
+    "busy": "Waiting for the last action to finish",
+    "chipGoing": "v{v} goes live at the next step",
+    "chipPinned": "v{v} pinned",
+    "imported": "imported from file"
   },
   "rv": {
     "title": "Review draft {n}",

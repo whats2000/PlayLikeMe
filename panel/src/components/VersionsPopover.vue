@@ -74,6 +74,8 @@ function reject(n: number): void {
   if (review.number === n) review.leave()
   void versions.reject(n)
 }
+/** a version's note: the first one, made from the file, in words */
+const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : reason)
 </script>
 
 <template>
@@ -144,7 +146,7 @@ function reject(n: number): void {
       <i class="vp-dot" :class="v.n === versions.live ? 'ok' : 'off'" aria-hidden="true" />
       <b>v{{ v.n }}</b>
       <!-- cut short with …: the whole note in the tip, on hover and on keyboard focus -->
-      <span v-tooltip.bottom="v.reason" class="vp-vn" tabindex="0">· {{ v.reason }}</span>
+      <span v-tooltip.bottom="note(v.reason)" class="vp-vn" tabindex="0">· {{ note(v.reason) }}</span>
       <span class="vp-mu vp-vw">{{ by(v.author.kind) }}<template v-if="when(v.at)"> · {{ when(v.at) }}</template></span>
       <span class="vp-pinc"><span v-if="v.n === versions.pinned" class="vp-pin">{{ t('ver.pinnedTag') }}</span></span>
       <span class="vp-slot">

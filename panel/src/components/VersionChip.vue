@@ -26,10 +26,13 @@ const open = ref(false)
 
 const v = computed(() => versions.live ?? '—')
 const n = computed(() => versions.pending)
+// a version waiting for the next step to go live, and a pinned one: said after the drafts
+const more = computed(() =>
+  (versions.goingLive != null ? ` · ${t('ver.chipGoing', { v: versions.goingLive })}` : '') + (versions.pinned != null ? ` · ${t('ver.chipPinned', { v: versions.pinned })}` : ''))
 const tip = computed(() =>
-  conn.offline ? t('ver.chipTipOff', { v: v.value }) : n.value ? t('ver.chipTipDrafts', { v: v.value, n: n.value }, n.value) : t('ver.chipTip', { v: v.value }),
+  conn.offline ? t('ver.chipTipOff', { v: v.value }) : (n.value ? t('ver.chipTipDrafts', { v: v.value, n: n.value }, n.value) : t('ver.chipTip', { v: v.value })) + more.value,
 )
-const label = computed(() => (n.value ? t('ver.chipAriaDrafts', { v: v.value, n: n.value }, n.value) : t('ver.chipAria', { v: v.value })))
+const label = computed(() => (n.value ? t('ver.chipAriaDrafts', { v: v.value, n: n.value }, n.value) : t('ver.chipAria', { v: v.value })) + more.value)
 
 function toggle(e: Event): void {
   pop.value?.toggle(e, chip.value ?? undefined)
@@ -69,7 +72,7 @@ onBeforeUnmount(offEsc)
     v-tooltip.bottom="tip"
     type="button"
     class="vc"
-    :class="{ off: conn.offline, rv: review.active }"
+    :class="{ off: conn.offline, rv: review.active, wait: versions.goingLive != null }"
     data-version-chip
     aria-haspopup="dialog"
     :aria-expanded="open"
@@ -124,6 +127,9 @@ onBeforeUnmount(offEsc)
 }
 :root.dark .vc-n {
   color: #10131a;
+}
+.vc.wait {
+  border-style: dashed;
 }
 .vc.off {
   border-style: dashed;

@@ -147,6 +147,23 @@ describe('the version chip', () => {
   })
 
 
+  it('a version waiting to go live dashes the chip and its tip says so; a pinned one is named', async () => {
+    const { w, conn, versions } = await make(VersionChip)
+    conn.live = { ...conn.live, toy: { ...conn.live.toy, live: 2, going_live: 3, pinned: 1 } } as typeof conn.live
+    await versions.refresh()
+    await flushPromises()
+    const chip = w.find('[data-version-chip]')
+    expect(chip.classes()).toContain('wait')
+    expect(chip.attributes('aria-label')).toContain('v3 goes live at the next step')
+    expect(chip.attributes('aria-label')).toContain('v1 pinned')
+  })
+
+  it('the first version, imported, says so in words', async () => {
+    vi.spyOn(api, 'versions').mockResolvedValue([{ ...ver(1), reason: 'imported' }, ver(2)])
+    const { w } = await make()
+    expect(w.findAll('.vp-ver .vp-vn').map((x) => x.text())).toContain('· imported from file')
+  })
+
   it('opening the agent composer closes the versions list, and the list closes the composer', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
     const { w } = await make(VersionChip, true)
