@@ -132,7 +132,7 @@ const editor = useEditor({
       // a press on a chip or on the field's resize handle is the browser's: ProseMirror would take
       // it for a selection and cancel it, and neither would drag (the demo's plain field drags both)
       mousedown(view, e) {
-        return e.button === 0 && pressForBrowser(e.target as Node | null, view.dom.getBoundingClientRect(), e.clientX, e.clientY)
+        return e.button === 0 && pressForBrowser(e.target as globalThis.Node | null, view.dom.getBoundingClientRect(), e.clientX, e.clientY)
       },
       // a click on a chip goes to its mark; the caret stays beside it (after it)
       click(view, e) {
