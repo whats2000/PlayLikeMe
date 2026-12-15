@@ -592,7 +592,7 @@
   },
   "ag": {
     "open": "Agent に渡す：今の位置を自動で添付",
-    "aria": "Agent",
+    "aria": "agent にデバッグを任せる（状況をすべて添付）",
     "badgeTip": "Agent · 判断 {n} 件が次に一緒に渡されます",
     "placeholder": "agent に何を頼みますか？",
     "textAria": "Agent へのメッセージ（Ctrl+Enter で送信）",
@@ -620,7 +620,9 @@
     "incident": "インシデント {i}",
     "sendUnknown": "オフライン：Agent に渡せた可能性があります。もう一度送る前に確認してください",
     "endMarking": "マーキングを終えてメッセージに戻る",
-    "sending": "agent に渡しています…"
+    "sending": "agent に渡しています…",
+    "withdrawn": "取り消しました",
+    "chipsTip": "一緒に agent に渡す判断"
   },
   "judge": {
     "pick": "実はこの画面は…",
@@ -683,6 +685,7 @@
     "goneInsp": "ビューアが閉じているか、今はこの部分を表示していません",
     "tagCanvas": "キャンバス収納",
     "tagNode": "ノードなし",
-    "otherStep": "ステップ #{n} でマーク"
+    "otherStep": "ステップ #{n} でマーク",
+    "peekNone": "プレビューなし"
   }
 }

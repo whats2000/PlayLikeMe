@@ -227,6 +227,30 @@ describe('AgentComposer', () => {
     expect(agent.judgements).toEqual([])
   })
 
+  it('the judgements block says they go with the handoff; a chip whose mark has no picture says so', async () => {
+    const { agent } = await make()
+    agent.judge('menu')
+    useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    const { thumbOf } = await import('../composables/markShot')
+    vi.mocked(thumbOf).mockResolvedValueOnce(null)
+    await flushPromises()
+    await openIt()
+    expect(box()!.querySelector('.ag-j')!.getAttribute('aria-description')).toBe(i18n.global.t('ag.chipsTip'))
+    useMarks().kept[0].thumb = null
+    box()!.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!.dispatchEvent(new PointerEvent('pointerenter'))
+    await nextTick()
+    expect(document.querySelector('.ag-card .ag-card-none')!.textContent).toBe(i18n.global.t('mk.peekNone'))
+  })
+
+  it('the agent button is named in the panel\'s language', async () => {
+    await make()
+    i18n.global.locale.value = 'zh-TW'
+    await nextTick()
+    expect(btn().getAttribute('aria-label')).not.toBe('Agent')
+    expect(btn().getAttribute('aria-label')).toBe(i18n.global.t('ag.aria'))
+    i18n.global.locale.value = 'en'
+  })
+
   it('the icon counts the judgements that go with the next handoff', async () => {
     const { agent } = await make()
     agent.judge('menu')

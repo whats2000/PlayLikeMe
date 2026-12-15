@@ -592,7 +592,7 @@
   },
   "ag": {
     "open": "Hand to the agent: where you are is attached",
-    "aria": "Agent",
+    "aria": "Hand to the agent to debug (full context attached)",
     "badgeTip": "Agent · {n} judgement(s) go with the next handoff",
     "placeholder": "What should the agent do?",
     "textAria": "Message to the agent (Ctrl+Enter sends)",
@@ -620,7 +620,9 @@
     "incident": "incident {i}",
     "sendUnknown": "Offline: it may have been handed to the agent; check before sending it again",
     "endMarking": "Stop marking, back to the message",
-    "sending": "Handing to the agent…"
+    "sending": "Handing to the agent…",
+    "withdrawn": "Taken back",
+    "chipsTip": "Judgements that go to the agent with this"
   },
   "judge": {
     "pick": "Actually this is…",
@@ -683,6 +685,7 @@
     "goneInsp": "The viewer is closed, or does not show this part now",
     "tagCanvas": "canvas folded",
     "tagNode": "node gone",
-    "otherStep": "marked on step #{n}"
+    "otherStep": "marked on step #{n}",
+    "peekNone": "No preview"
   }
 }

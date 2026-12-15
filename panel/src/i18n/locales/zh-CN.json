@@ -592,7 +592,7 @@
   },
   "ag": {
     "open": "交给 Agent：自动附上当前位置",
-    "aria": "Agent",
+    "aria": "交给 agent 调试（附完整情境）",
     "badgeTip": "Agent · {n} 条判断会随下一次交出",
     "placeholder": "想请 agent 做什么？",
     "textAria": "给 Agent 的话（Ctrl+Enter 发送）",
@@ -620,7 +620,9 @@
     "incident": "事故 {i}",
     "sendUnknown": "断线了：可能已交给 Agent，再发一次前请先确认",
     "endMarking": "结束标记，回到对话框",
-    "sending": "交给 agent 中…"
+    "sending": "交给 agent 中…",
+    "withdrawn": "已收回",
+    "chipsTip": "会一起交给 agent 的判断"
   },
   "judge": {
     "pick": "这张其实是…",
@@ -683,6 +685,7 @@
     "goneInsp": "查看器关着，或现在没显示这一块",
     "tagCanvas": "画布收起",
     "tagNode": "节点不见了",
-    "otherStep": "标在第 #{n} 步"
+    "otherStep": "标在第 #{n} 步",
+    "peekNone": "没有预览"
   }
 }

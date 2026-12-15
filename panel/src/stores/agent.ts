@@ -356,6 +356,7 @@ export const useAgent = defineStore('agent', () => {
     incident.value = l.incident ?? incident.value
     kept.value = { ...l.kept, ...kept.value }
     open.value = true
+    toasts.show(t('ag.withdrawn'))
   }
 
   /** Debug with agent, from an incident: the composer opens with it attached and a first sentence */

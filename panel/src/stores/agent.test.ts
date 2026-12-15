@@ -205,6 +205,15 @@ describe('useAgent', () => {
     expect(agent.preview).toContain('selected state “result”')
   })
 
+  it('復原 says when the handoff is taken back', async () => {
+    const { agent, toasts } = setup()
+    agent.text = 'first'
+    await agent.send()
+    toasts.current!.undo!()
+    await flushPromises()
+    expect(toasts.current!.text).toBe('Taken back')
+  })
+
   it('復原 puts the words back before anything typed since', async () => {
     const { agent, toasts } = setup()
     agent.text = 'first'

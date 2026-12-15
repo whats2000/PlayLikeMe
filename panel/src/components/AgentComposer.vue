@@ -605,10 +605,11 @@ function dropJudgement(seq: number): void {
         </div>
         <div v-if="card && cardMark" class="ag-card" :style="card.style" role="tooltip">
           <img v-if="cardMark.thumb" :src="cardMark.thumb" alt="" />
+          <span v-else class="ag-card-none">{{ t('mk.peekNone') }}</span>
           <b>{{ tokOf(cardMark.n) }} · {{ targetName(cardMark.target, t) }}</b>
           <span>{{ t('mk.chipKeys') }}</span>
         </div>
-        <div v-if="agent.judgements.length" class="ag-j">
+        <div v-if="agent.judgements.length" v-tooltip.bottom="{ value: t('ag.chipsTip'), showDelay: 400 }" class="ag-j" :aria-description="t('ag.chipsTip')">
           <div v-for="j in agent.judgements" :key="j.seq" class="ag-jr">
             <span>{{ t('judge.line', { n: j.seq, s: asName(j.as) }) }}</span>
             <Button
@@ -909,6 +910,10 @@ function dropJudgement(seq: number): void {
   .ag-spin {
     animation: none;
   }
+}
+.ag-card-none {
+  color: var(--muted);
+  font-size: 11px;
 }
 .pv-imgs {
   display: flex;
