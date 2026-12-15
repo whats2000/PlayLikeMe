@@ -902,3 +902,62 @@ for (const theme of ['light', 'dark'] as const)
     expect(greenish(band), `band ${band}`).toBe(false)
     expect(greenish(tint), `tint ${tint}`).toBe(false)
   })
+
+// Fit on level 2 goes back to the group it is about (the approved demo's fit → groupView(focusGroup)):
+// the one picked from ☰, else the one that decided. ☰ marks that group with ✓.
+test('level 2: ☰ marks the focus group with ✓; picking one makes it the focus, and fit returns to it', async ({ page }) => {
+  await open(page, 1200)
+  await enterMenu(page)
+  const jump = crumb(page).locator('.bc-jump')
+  const items = page.locator('.bc-menu [role=menuitem]')
+  const ticks = () =>
+    page.locator('.bc-menu .bm-item').evaluateAll((els) =>
+      els.map((e) => ({ text: e.textContent ?? '', on: e.classList.contains('on'), tick: getComputedStyle(e, '::after').content.includes('✓') })),
+    )
+  await jump.click()
+  await expect(items.first()).toBeVisible()
+  // the group that decided is the focus before any pick, and carries the ✓
+  let t = await ticks()
+  expect(t.filter((x) => x.on).length).toBe(1)
+  expect(t.find((x) => x.on)!.tick).toBe(true)
+  expect(t.filter((x) => !x.on).every((x) => !x.tick)).toBe(true)
+  const auto = t.find((x) => x.on)!.text
+  const other = t.find((x) => !x.on)!.text
+  await items.filter({ hasText: other }).click()
+  await settle(page)
+  await page.waitForTimeout(400)
+  await settle(page)
+  const v1 = await cv(page).view()
+  await jump.click()
+  await expect(items.first()).toBeVisible()
+  t = await ticks()
+  expect(t.find((x) => x.text === other)!.on).toBe(true)
+  expect(t.find((x) => x.text === other)!.tick).toBe(true)
+  expect(t.find((x) => x.text === auto)!.on).toBe(false)
+  await page.keyboard.press('Escape')
+  const near = (a: { s: number; tx: number; ty: number }, b: typeof a) => Math.abs(a.s - b.s) < 1e-3 && Math.abs(a.tx - b.tx) < 2 && Math.abs(a.ty - b.ty) < 2
+  // pan away, then each fit comes back to the picked group: `.` (nothing selected), the state's name
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  const pan = async () => {
+    await page.keyboard.down(' ')
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 40)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 - 200, box.y + box.height - 160, { steps: 6 })
+    await page.mouse.up()
+    await page.keyboard.up(' ')
+    await settle(page)
+    expect(near(await cv(page).view(), v1)).toBe(false)
+  }
+  await page.locator('.gc-cv').focus()
+  await pan()
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('.')
+  await settle(page)
+  await page.waitForTimeout(300)
+  expect(near(await cv(page).view(), v1)).toBe(true)
+  await pan()
+  await crumb(page).locator('.bc-state').click()
+  await settle(page)
+  await page.waitForTimeout(300)
+  expect(near(await cv(page).view(), v1)).toBe(true)
+})

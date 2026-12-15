@@ -82,6 +82,19 @@ describe('level 2', () => {
     expect(focusGroup(g)!.eid).toBe('close_popup')
   })
 
+  it('a group picked from ☰ is the focus until another is picked; one gone falls back to the rule', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const other = g.groups2.find((x) => x.eid !== 'pick_row_1' && !x.anyTime)!
+    g.focus = other.key
+    expect(focusGroup(g)).toBe(other)
+    // a new step does not take it away
+    update(g, rulesAt(d, 1), 'run/x/f')
+    expect(focusGroup(g)).toBe(other)
+    g.focus = 'l2:list:gone'
+    expect(focusGroup(g)!.eid).toBe('pick_row_1')
+  })
+
   it('a state never reached shows every event as not reached', () => {
     const d = doc()
     const g = build(stateOf(d, 'result'), d.scenario.global_events, [], null, null)

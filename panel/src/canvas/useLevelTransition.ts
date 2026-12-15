@@ -245,6 +245,8 @@ export function useLevelTransition(h: CanvasHost) {
       return
     }
     const gg = makeL2(d, st)
+    // the group picked from ☰ stays the focus (it falls back to the rule if it is gone)
+    gg.focus = old.focus
     h.g2 = gg
     lgc.deselectAll()
     lgc.setGraph(gg)

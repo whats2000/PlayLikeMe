@@ -231,6 +231,18 @@ function fitBox(boxOf: () => readonly number[], animate: boolean, margin = 44): 
 }
 function fitAll(animate: boolean): void {
   if (!g && !g2) return
+  // level 2 fits to the group it is about: the one picked from ☰, else the one that decided
+  const focus = atL2() ? L2.focusGroup(g2!) : null
+  if (focus) {
+    if (size.w < 60 || size.h < 60) return
+    const to = groupTarget(focus)
+    if (animate) tweenTo(to)
+    else {
+      stopTween()
+      setView(to)
+    }
+    return
+  }
   fitBox(curBox, animate)
 }
 const itemRect = (x: LGraphNode | FoldGroup): readonly number[] =>
@@ -516,7 +528,7 @@ function afterL2(stepChanged: boolean, animate: boolean): void {
   const steps = d.run?.steps ?? []
   const i = Math.min(run.index, steps.length - 1)
   const focus = L2.focusGroup(gg)
-  crumb.groups = gg.groups2.map((gr) => ({ key: gr.key, title: gr.title, on: gr === focus }))
+  crumbGroups()
   crumb.stepRef = l2k < 0 ? t('canvas.stepNever') : l2k !== i ? `#${steps[l2k].seq}` : null
   const here = steps[i]
   if (here && here.state !== gg.sid) {
@@ -2569,10 +2581,19 @@ watch(
 function jumpOff(): void {
   if (off.jump >= 0) run.select(off.jump)
 }
-/** ☰: open the group if it is folded, then bring it into view */
+/** ☰'s list: level 2's groups, the one it is about (what fit returns to) marked */
+function crumbGroups(): void {
+  const gg = g2
+  if (!gg) return
+  const focus = L2.focusGroup(gg)
+  crumb.groups = gg.groups2.map((gr) => ({ key: gr.key, title: gr.title, on: gr === focus }))
+}
+/** ☰: the group picked becomes the one level 2 is about; it opens if it is folded and comes into view */
 function jumpTo(key: string): void {
   const gr = g2?.groups2.find((x) => x.key === key)
   if (!gr) return
+  g2!.focus = key
+  crumbGroups()
   const go = () => tweenTo(groupTarget(gr))
   // a global event's group opens its section too
   const closed = [gr.outer, gr].filter((x): x is EventGroup | L2.AnySection => !!x && x.fold)

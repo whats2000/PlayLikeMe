@@ -48,6 +48,9 @@ export class Level2Graph extends LGraph {
   /** while a draft is reviewed: the height kept free under a node, or at the bottom of a group, for
    * its changes drawn in place (by offKey; graph units) */
   room = new Map<string, number>()
+  /** the group the author picked from ☰ (its key): the focus until another is picked; null: the
+   * group that decided at the step */
+  focus: string | null = null
 }
 
 /** a before → after line drawn in place, and the space above and under the lines (graph units) */
@@ -462,8 +465,11 @@ export function foldRule(gr: EventGroup, user: boolean | null, stepChanged: bool
 }
 export const wantFold = (gr: EventGroup, user: boolean | null, stepChanged: boolean) => foldRule(gr, user, stepChanged).fold
 
-/** The group that decided at this step: the one that fired, else the first blocked, else the first. */
+/** The group level 2 is about: the one the author picked from ☰, else the one that decided at this
+ * step (the one that fired, else the first blocked), else the first. */
 export function focusGroup(g: Level2Graph): EventGroup | null {
+  const picked = g.focus ? g.groups2.find((gr) => gr.key === g.focus) : undefined
+  if (picked) return picked
   // never one the section is folding away (its fold, not how far it has got)
   const gs = g.groups2.filter((gr) => !gr.outer || !gr.outer.fold)
   return gs.find((gr) => gr.verdict?.kind === 'fired') ?? gs.find((gr) => gr.verdict?.kind === 'blocked') ?? gs[0] ?? null

@@ -201,6 +201,13 @@ onBeforeUnmount(offEsc)
 .bc-menu .bm-item.on {
   font-weight: 600;
 }
+/* the group level 2 is about (what fit returns to) carries a check, as the approved demo's */
+.bc-menu .bm-item.on::after {
+  content: '✓';
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--accent);
+}
 .bc-menu .bm-label {
   white-space: nowrap;
   overflow: hidden;
