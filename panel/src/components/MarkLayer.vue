@@ -118,7 +118,22 @@ function onKey(e: KeyboardEvent): void {
     marks.alt = e.altKey
     if (!marks.alt && !marks.picking) hover.value = null
   }
+  if (e.type === 'keydown') undoKey(e)
   kick()
+}
+/** Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) anywhere but a text field, while marking or with marks or a note
+ * open: the composer's history steps (an Alt+click mark is taken back from the page) */
+function undoKey(e: KeyboardEvent): void {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+  const k = e.key.toLowerCase()
+  if (k !== 'z' && k !== 'y') return
+  if (!marks.picking && !marks.marks.length && marks.editing === null) return
+  const el = e.target as HTMLElement | null
+  if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  if (k === 'y' || e.shiftKey) marks.redo()
+  else marks.undo()
 }
 function onBlur(): void {
   marks.alt = false
@@ -443,6 +458,7 @@ onBeforeUnmount(() => {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" /><circle cx="12" cy="10" r="3" /></svg>
       </Button>
       <b class="mk-t">{{ t('mk.picking') }}</b>
+      <span class="mk-how">· {{ t('mk.how') }}</span>
       <span class="mk-gap" />
       <span :key="marks.marks.length" class="mk-n" role="status">{{ count }}</span>
       <Button v-tooltip.bottom="t('mk.doneTip')" class="mk-done" size="small" data-a="done" @click="marks.stop()">{{ t('mk.done') }}</Button>
@@ -534,6 +550,13 @@ onBeforeUnmount(() => {
 .mk-t {
   color: var(--review);
   font-weight: 600;
+}
+.mk-how {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .mk-gap {
   flex: 1;

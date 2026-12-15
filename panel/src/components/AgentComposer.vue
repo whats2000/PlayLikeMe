@@ -14,6 +14,7 @@ import { numberRuns, TRANSITION } from '../domain/handoff'
 import { register } from '../domain/escStack'
 import { lineEnd, snapCaret, tokenSpans } from '../domain/markText'
 import { rectOf, targetName } from '../domain/markTarget'
+import { cropOf, panelShot } from '../composables/markShot'
 import { useAgent } from '../stores/agent'
 import { useConnection } from '../stores/connection'
 import { useMarks } from '../stores/marks'
@@ -39,9 +40,45 @@ const pv = ref(false)
 const mirror = ref<HTMLElement | null>(null)
 
 const n = computed(() => agent.judgements.length)
-const btnTip = computed(() => (n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
+const btnTip = computed(() => (marks.picking ? t('ag.endMarking') : n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
 const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
-const runs = computed(() => numberRuns(agent.preview))
+/** the preview's text in runs: numbers kept whole, each @圖片N a link to its picture */
+const runs = computed(() => {
+  const tok = new RegExp(`@${t('mk.word')}(\\d+)(?!\\d)`, 'g')
+  const out: { text: string; num?: boolean; mark?: number }[] = []
+  const text = agent.preview
+  let at = 0
+  for (const m of text.matchAll(tok)) {
+    if (m.index > at) out.push(...numberRuns(text.slice(at, m.index)))
+    out.push({ text: m[0], mark: Number(m[1]) })
+    at = m.index + m[0].length
+  }
+  if (at < text.length) out.push(...numberRuns(text.slice(at)))
+  return out
+})
+// 預覽 shows the pictures as the agent gets them: the whole panel (整頁), then each mark cut from
+// it with its place outlined (a mark not on screen: its own thumbnail), drawn when 預覽 opens
+const shots = ref<{ key: string; src: string; label: string; mark: number | null }[]>([])
+let shotsFor = 0
+async function drawShots(): Promise<void> {
+  const k = ++shotsFor
+  const page = await panelShot()
+  const list: typeof shots.value = page ? [{ key: 'page', src: `data:image/png;base64,${page}`, label: t('mk.pvShot'), mark: null }] : []
+  for (const m of marks.marks) {
+    const r = rectOf(m.target)
+    const src = (page && r ? await cropOf(page, r) : null) ?? m.thumb
+    if (src) list.push({ key: `m${m.n}`, src, label: tokOf(m.n), mark: m.n })
+  }
+  if (k === shotsFor && pv.value) shots.value = list
+}
+watch(pv, (on) => {
+  shots.value = []
+  if (on) void drawShots()
+})
+/** a token in the preview: its picture comes into view */
+function toShot(n: number): void {
+  box.value?.querySelector(`#pv-mark-${n}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
 const asName = (as: string) => (as === TRANSITION ? t('judge.transition') : as)
 
 // -- where it opens: under the icon, its right edge on the icon's, inside the window; beside a mark
@@ -152,7 +189,9 @@ function watchBar(on: boolean): void {
   for (const el of [bar, ...bar.children]) ro.observe(el)
 }
 
+/** 🤖: the composer opens or folds; while marking it ends marking, and the composer comes back */
 function toggle(): void {
+  if (marks.picking) return marks.stop()
   agent.open = !agent.open
 }
 /** fold back into the icon; `focus`: the keyboard goes back to it (×, Esc), or to the badge it
@@ -509,7 +548,7 @@ function dropJudgement(seq: number): void {
     data-agent
     aria-haspopup="dialog"
     :aria-expanded="agent.open"
-    :aria-label="t('ag.aria')"
+    :aria-label="marks.picking ? t('ag.endMarking') : t('ag.aria')"
     @click="toggle"
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -587,13 +626,22 @@ function dropJudgement(seq: number): void {
         </div>
         <div class="ag-pv" :class="{ on: pv }">
           <div>
-            <div v-if="pv && marks.marks.length" v-tooltip.bottom="t('mk.thumbsTip')" class="ag-thumbs" tabindex="0">
-              <template v-for="m in marks.marks" :key="m.n">
-                <img v-if="m.thumb" :src="m.thumb" :alt="`${tokOf(m.n)} ${targetName(m.target, t)}`" />
-                <span v-else class="ag-thumb0">{{ tokOf(m.n) }}</span>
-              </template>
-            </div>
-            <pre v-show="pv" data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
+            <template v-if="pv && shots.length">
+              <div class="pv-imgs">
+                <figure
+                  v-for="s in shots"
+                  :id="s.mark === null ? undefined : `pv-mark-${s.mark}`"
+                  :key="s.key"
+                  v-tooltip.bottom="s.mark === null ? t('mk.pvShotTip') : t('mk.pvMarkTip', { tok: s.label })"
+                  class="pv-th"
+                >
+                  <img :src="s.src" :alt="s.label" />
+                  <figcaption>{{ s.label }}</figcaption>
+                </figure>
+              </div>
+              <p class="pv-note">{{ t('mk.shotNote') }}</p>
+            </template>
+            <pre v-show="pv" data-preview><template v-for="(r, i) in runs" :key="i"><a v-if="r.mark" class="pv-tok" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
           </div>
         </div>
         <div class="ag-acts">
@@ -622,10 +670,12 @@ function dropJudgement(seq: number): void {
               size="small"
               data-a="send"
               :disabled="!agent.canSend"
+              :aria-busy="agent.sending || undefined"
               @click="agent.send()"
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z" /><path d="M22 2 11 13" /></svg>
-              <span>{{ t('ag.send') }}</span>
+              <i v-if="agent.sending" class="ag-spin" aria-hidden="true" />
+              <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z" /><path d="M22 2 11 13" /></svg>
+              <span>{{ agent.sending ? t('ag.sending') : t('ag.send') }}</span>
             </Button>
           </span>
         </div>
@@ -841,27 +891,57 @@ function dropJudgement(seq: number): void {
   color: var(--fg);
   font-weight: 600;
 }
-.ag-thumbs {
+.ag-spin {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: ag-spin 0.8s linear infinite;
+}
+@keyframes ag-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-spin {
+    animation: none;
+  }
+}
+.pv-imgs {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
 }
-.ag-thumbs img,
-.ag-thumb0 {
-  height: 44px;
-  max-width: 80px;
+.pv-th {
+  margin: 0;
+  display: flex;
   flex: none;
-  object-fit: cover;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.pv-th img {
+  max-height: 64px;
+  max-width: 120px;
   border: 1px solid var(--border);
   border-radius: 4px;
 }
-.ag-thumb0 {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 6px;
+.pv-th figcaption {
   font-size: 11px;
+  color: var(--muted);
+}
+.pv-note {
+  margin: 4px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ag-pv pre .pv-tok {
   color: var(--review);
+  text-decoration: none;
 }
 .ag textarea {
   width: 100%;

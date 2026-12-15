@@ -589,7 +589,9 @@
     "debugTip": "把卡住的這次執行交給 agent：打開輸入框，附上原因與這一步",
     "debugAsk": "這次執行卡住了：{r}。請找出原因並提出修正。",
     "incident": "事故 {i}",
-    "sendUnknown": "斷線了：可能已交給 Agent，再送一次前請先確認"
+    "sendUnknown": "斷線了：可能已交給 Agent，再送一次前請先確認",
+    "endMarking": "結束標記，回到對話框",
+    "sending": "交給 agent 中…"
   },
   "judge": {
     "pick": "這張其實是…",
@@ -634,6 +636,11 @@
     "edge": "{tok} 在畫面外 · 點一下回到它",
     "area": "畫布上的區域",
     "point": "畫面上的點 {p}",
-    "cond": "{x} · 條件 {n}"
+    "cond": "{x} · 條件 {n}",
+    "pvShot": "整頁",
+    "pvShotTip": "面板截圖（含標記）",
+    "pvMarkTip": "{tok} 指的東西",
+    "shotNote": "縮圖只給你看；agent 只看到清單，自己決定讀哪張",
+    "how": "點一下加入，再點一下取消；拖曳框一塊"
   }
 }

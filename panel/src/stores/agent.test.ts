@@ -245,6 +245,14 @@ describe('useAgent', () => {
     ])
   })
 
+  it('every handoff carries the panel screenshot, marks or not', async () => {
+    const { agent, sent } = setup()
+    agent.text = 'just words'
+    await agent.send()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].screenshot).toBe('iVBORw0KGgo=')
+  })
+
   it('a screenshot over 8 MB is left out: the handoff goes without it and says so', async () => {
     const { agent, sent, toasts } = setup()
     // base64 of a little over 8 MB of PNG
@@ -274,12 +282,6 @@ describe('useAgent', () => {
     expect(marks.undo()).toBeNull()
     expect(agent.text).toBe('')
     expect(marks.marks).toEqual([])
-  })
-  it('no marks, no screenshot', async () => {
-    const { agent, sent } = setup()
-    agent.text = 'plain'
-    await agent.send()
-    expect(sent[0].screenshot).toBeUndefined()
   })
   it('復原 after new marks: the marks brought back count on after the new ones, no number twice', async () => {
     const { agent, toasts } = setup()

@@ -129,3 +129,35 @@ export async function thumbOf(r: Rect | null): Promise<string | null> {
     return null
   }
 }
+
+/** room kept around a mark in its picture, and the widest that picture is (css px) */
+const CROP_PAD = 24
+const CROP_W = 240
+
+/** Mark `r` (client px) cut from the panel picture `shot` (base64 PNG, one px per css px) with room
+ * around it and its place outlined, as a data URL; null when it cannot be drawn. */
+export async function cropOf(shot: string, r: Rect): Promise<string | null> {
+  try {
+    const img = new Image()
+    img.src = `data:image/png;base64,${shot}`
+    await img.decode()
+    const x0 = Math.max(0, Math.floor(r.x - CROP_PAD))
+    const y0 = Math.max(0, Math.floor(r.y - CROP_PAD))
+    const x1 = Math.min(img.naturalWidth, Math.ceil(r.x + r.width + CROP_PAD))
+    const y1 = Math.min(img.naturalHeight, Math.ceil(r.y + r.height + CROP_PAD))
+    if (x1 <= x0 || y1 <= y0) return null
+    const k = Math.min(1, CROP_W / (x1 - x0))
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round((x1 - x0) * k))
+    c.height = Math.max(1, Math.round((y1 - y0) * k))
+    const ctx = c.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height)
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--review').trim() || '#8b5cf6'
+    ctx.lineWidth = 2
+    ctx.strokeRect((r.x - x0) * k, (r.y - y0) * k, r.width * k, r.height * k)
+    return c.toDataURL('image/png')
+  } catch {
+    return null
+  }
+}

@@ -589,7 +589,9 @@
     "debugTip": "Hand this stuck run to the agent: opens the composer with the reason and this step attached",
     "debugAsk": "This run is stuck: {r}. Find out why and propose a fix.",
     "incident": "incident {i}",
-    "sendUnknown": "Offline: it may have been handed to the agent; check before sending it again"
+    "sendUnknown": "Offline: it may have been handed to the agent; check before sending it again",
+    "endMarking": "Stop marking, back to the message",
+    "sending": "Handing to the agent…"
   },
   "judge": {
     "pick": "Actually this is…",
@@ -634,6 +636,11 @@
     "edge": "{tok} is off view · click to bring it back",
     "area": "Area on the canvas",
     "point": "Point on the frame {p}",
-    "cond": "{x} · condition {n}"
+    "cond": "{x} · condition {n}",
+    "pvShot": "Whole page",
+    "pvShotTip": "The panel screenshot (marks drawn)",
+    "pvMarkTip": "What {tok} points at",
+    "shotNote": "The pictures are for you; the agent sees only the list and reads the ones it wants",
+    "how": "click to add, click again to remove; drag to box an area"
   }
 }

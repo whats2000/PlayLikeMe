@@ -19,6 +19,7 @@ import AgentComposer from './AgentComposer.vue'
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
   panelShot: vi.fn(async () => null),
+  cropOf: vi.fn(async (_shot: string, r: { x: number }) => `data:image/png;base64,CROP${r.x}`),
   SHOT_MAX: 8 * 1024 * 1024,
 }))
 
@@ -189,6 +190,25 @@ describe('AgentComposer', () => {
     expect(agent.open).toBe(false)
   })
 
+  it('while it is being handed over, 交給 agent is a disabled spinner that says so', async () => {
+    const { agent } = await make()
+    let done!: (v: { id: number }) => void
+    vi.mocked(api.handoff).mockImplementationOnce(() => new Promise((r) => (done = r)))
+    await openIt()
+    agent.text = 'go'
+    await nextTick()
+    box()!.querySelector<HTMLButtonElement>('[data-a="send"]')!.click()
+    await flushPromises()
+    const b = box()!.querySelector<HTMLButtonElement>('[data-a="send"]')!
+    expect(b.disabled).toBe(true)
+    expect(b.getAttribute('aria-busy')).toBe('true')
+    expect(b.querySelector('.ag-spin')).not.toBeNull()
+    expect(b.textContent).toContain(i18n.global.t('ag.sending'))
+    done({ id: 9 })
+    await flushPromises()
+    expect(agent.open).toBe(false)
+  })
+
   it('send is disabled with nothing to say', async () => {
     await make()
     await openIt()
@@ -217,6 +237,22 @@ describe('AgentComposer', () => {
   it('hands the store the title bar\'s status, so the handoff says what the bar says', async () => {
     const { agent } = await make()
     expect(agent.runStatus?.kind).toBe('stopped')
+  })
+  it('🤖 pressed while marking ends marking and brings the composer back, and says so', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    agent.text = 'stuck'
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="pin"]')!.click()
+    await nextTick()
+    expect(box()).toBeNull()
+    expect(btn().getAttribute('aria-label')).toBe(i18n.global.t('ag.endMarking'))
+    btn().click()
+    await nextTick()
+    await flushPromises()
+    expect(marks.picking).toBe(false)
+    expect(box()).not.toBeNull()
+    expect(agent.open).toBe(true)
   })
   it('📍 starts picking: the composer folds into it and grows back on 完成 with the new lines', async () => {
     const { agent } = await make()
@@ -387,16 +423,39 @@ describe('AgentComposer', () => {
     expect(marks.hovered).toBeNull()
   })
 
-  it('預覽 has a row of the marks\' pictures, each with its name', async () => {
+  it('預覽 shows what the agent gets: the whole page (整頁), then each mark\'s picture under its token, a note, then the text', async () => {
+    await make()
+    const { panelShot } = await import('../composables/markShot')
+    vi.mocked(panelShot).mockResolvedValueOnce('PAGE')
+    const marks = useMarks()
+    marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
+    expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['Whole page', '@image1'])
+    expect(figs.map((f) => f.querySelector('img')!.getAttribute('src'))).toEqual(['data:image/png;base64,PAGE', 'data:image/png;base64,CROP40'])
+    // the note says the pictures are the author's; the agent reads the ones it wants
+    expect(box()!.querySelector('.ag-pv .pv-note')!.textContent).toBe(i18n.global.t('mk.shotNote'))
+    // the token in the text links to its picture
+    const a = box()!.querySelector<HTMLAnchorElement>('.ag-pv pre a.pv-tok')!
+    expect(a.textContent).toBe('@image1')
+    expect(box()!.querySelector(a.getAttribute('href')!)).toBe(figs[1])
+    // the text is still exactly what the agent receives
+    expect(box()!.querySelector('.ag-pv pre')!.textContent).toBe(useAgent().preview)
+  })
+
+  it('預覽 without a page picture drawn falls back to each mark\'s own thumbnail', async () => {
     await make()
     const marks = useMarks()
     marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     await flushPromises()
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    await nextTick()
-    const img = box()!.querySelector<HTMLImageElement>('.ag-thumbs img')!
-    expect(img.getAttribute('src')).toBe('data:image/png;base64,THUMB')
-    expect(img.getAttribute('alt')).toContain('Timeline')
+    await flushPromises()
+    const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
+    expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['@image1'])
+    expect(figs[0].querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,THUMB')
   })
 })

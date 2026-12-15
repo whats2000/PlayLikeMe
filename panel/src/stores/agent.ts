@@ -286,7 +286,7 @@ export const useAgent = defineStore('agent', () => {
     if (!canSend.value) return
     const h = buildHandoff(context.value)
     const was = { text: text.value, kept: { ...kept.value }, incident: incident.value }
-    // with marks: where each is in the screenshot, and the screenshot with the badges drawn
+    // the panel's screenshot goes with every handoff; with marks, where each is in it (badges drawn)
     const items = h.context.marks as MarkItem[]
     for (const m of items) {
       const r = rectOf(m.target)
@@ -299,7 +299,7 @@ export const useAgent = defineStore('agent', () => {
     // without it, and the toast says so
     let shotNote: string | null = null
     try {
-      let shot = items.length ? await panelShot() : null
+      let shot = await panelShot()
       if (items.length && !shot) shotNote = t('mk.shotFailed')
       else if (shot && Math.floor((shot.length * 3) / 4) - (shot.endsWith('==') ? 2 : shot.endsWith('=') ? 1 : 0) > SHOT_MAX) {
         shot = null

@@ -120,6 +120,8 @@ describe('MarkLayer', () => {
     await click(120, 110)
     const bar = document.querySelector('.mk-bar')!
     expect(bar.textContent).toContain('1 line added to the message')
+    // it says how: a click adds, a second takes back, a drag boxes
+    expect(bar.querySelector('.mk-how')!.textContent).toContain(i18n.global.t('mk.how'))
     bar.querySelector<HTMLButtonElement>('[data-a="done"]')!.click()
     await nextTick()
     expect(marks.picking).toBe(false)
@@ -376,6 +378,31 @@ describe('MarkLayer', () => {
     expect(await on('#runs')).toBe(false)
     expect(await on('#zin')).toBe(false)
     expect(marks.marks).toHaveLength(2)
+  })
+
+  it('Ctrl+Z / Ctrl+Shift+Z outside the composer step its history while there are marks: an Alt+click mark is taken back from the page', async () => {
+    const { marks } = await make()
+    const z = (o: KeyboardEventInit = {}, el: Element = work()) => {
+      const e = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true, ...o })
+      el.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    // nothing marked: the key is not marking's (the canvas says what it says)
+    expect(z()).toBe(false)
+    await click(120, 110, { altKey: true })
+    marks.editing = null
+    expect(marks.marks).toHaveLength(1)
+    expect(z()).toBe(true)
+    expect(marks.marks).toHaveLength(0)
+    // picking with nothing marked yet: still marking's; Ctrl+Shift+Z brings it back
+    marks.start()
+    expect(z({ shiftKey: true })).toBe(true)
+    expect(marks.marks).toHaveLength(1)
+    // typing in a field is the field's own
+    const input = document.createElement('input')
+    work().appendChild(input)
+    expect(z({}, input)).toBe(false)
+    expect(marks.marks).toHaveLength(1)
   })
 
   it('Esc ends picking first', async () => {
