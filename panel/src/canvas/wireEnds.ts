@@ -78,3 +78,10 @@ export function startAt(B: Bezier, dist: number): number {
   if (dist <= 0) return 0
   return 1 - tBack([B[3], B[2], B[1], B[0]], B[0], dist)
 }
+
+/** The part of `B` drawn between its cuts (t0 at the start, t1 at the end): none when the cuts
+ * meet or cross, as on a wire shorter than its heads, so no stray stub is drawn past them. */
+export function wireBody(B: Bezier, t0: number, t1: number): Bezier | null {
+  if (t1 - t0 <= 1e-3) return null
+  return trimBezier(B, Math.max(0, t0), Math.min(1, t1))
+}

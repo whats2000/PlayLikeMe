@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bezierAt, type Bezier } from './level1'
-import { arrowAt, startAt, trimBezier } from './wireEnds'
+import { arrowAt, startAt, trimBezier, wireBody } from './wireEnds'
 
 const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
@@ -44,5 +44,23 @@ describe('leaving a slot dot', () => {
     const t = startAt(B, 4)
     expect(near(bezierAt(B, t), B[0])).toBeCloseTo(4, 1)
     expect(startAt(B, 0)).toBe(0)
+  })
+})
+
+describe('a wire shorter than its heads', () => {
+  it('has no body: the head would reach past where the wire starts', () => {
+    // 10 graph px long: a head (3 + 9) at each end covers it all
+    const B: Bezier = [[0, 0], [3, 0], [7, 0], [10, 0]]
+    const toB = arrowAt(B)
+    const toA = arrowAt([B[3], B[2], B[1], B[0]])
+    expect(wireBody(B, 1 - toA.t, toB.t)).toBeNull()
+    // one head alone on a wire shorter than it
+    expect(wireBody(B, startAt(B, 4), arrowAt(B, 4).t)).toBeNull()
+  })
+  it('a wire long enough keeps its body between the cuts', () => {
+    const B: Bezier = [[0, 0], [30, 0], [70, 0], [100, 0]]
+    const body = wireBody(B, 0, arrowAt(B).t)!
+    expect(near(body[0], [0, 0])).toBeLessThan(1e-9)
+    expect(near(body[3], [88, 0])).toBeLessThan(0.05)
   })
 })

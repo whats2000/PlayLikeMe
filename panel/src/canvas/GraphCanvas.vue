@@ -26,7 +26,7 @@ import { env, imageCache, readPalette } from './env'
 import { autoFold, createGroupFold, FOLD_MS, foldPhase } from './groupFold'
 import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
-import { arrowAt, startAt, trimBezier, type ArrowHead } from './wireEnds'
+import { arrowAt, startAt, wireBody, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
@@ -716,8 +716,8 @@ function arrowHead(ctx: CanvasRenderingContext2D, h: ArrowHead): void {
 
 interface WireCut {
   key: string
-  /** the wire as drawn: it stops at each arrowhead's base */
-  B: L1.Bezier
+  /** the wire as drawn: it stops at each arrowhead's base (none when the heads meet: a wire shorter than them) */
+  B: L1.Bezier | null
   /** the head at the B end (events run a → b), and at the A end (b → a) */
   toB: ArrowHead | null
   toA: ArrowHead | null
@@ -733,7 +733,7 @@ function wireCut(l: L1.Link1, route: L1.Bezier): WireCut {
   if (had && had.key === key) return had
   const toB = fwd ? arrowAt(route) : null
   const toA = back ? arrowAt([route[3], route[2], route[1], route[0]]) : null
-  const cut = { key, B: trimBezier(route, toA ? 1 - toA.t : 0, toB ? toB.t : 1), toB, toA }
+  const cut = { key, B: wireBody(route, toA ? 1 - toA.t : 0, toB ? toB.t : 1), toB, toA }
   cuts.set(route, cut)
   return cut
 }
@@ -752,6 +752,8 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
     const fl = flash && flash.link === l ? Math.min(1, (now - flash.t0) / flashMs()) : null
     const drawing = fl !== null && fl < 1
     const cut = wireCut(l, l.route)
+    // a wire shorter than its heads has no body: only its heads and rings are drawn
+    if (!cut.B) continue
     const path = pathOf(cut.B)
     ctx.save()
     ctx.globalAlpha = fa
@@ -774,14 +776,14 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
       ctx.restore()
     }
     if (drawing && fl !== null) {
-      const len = routeLen(cut.B)
+      const len = routeLen(cut.B!)
       ctx.save()
       ctx.globalAlpha = fa
       ctx.strokeStyle = P.ok
       ctx.lineWidth = 3.5
       ctx.lineCap = 'round'
       ctx.setLineDash([len * easeOut(fl) + 0.01, 1e6])
-      ctx.stroke(pathOf(cut.B, !flash!.fromA))
+      ctx.stroke(pathOf(cut.B!, !flash!.fromA))
       ctx.restore()
     }
   }
@@ -1197,7 +1199,8 @@ function drawLinks2(ctx: CanvasRenderingContext2D): void {
     ctx.strokeStyle = ctx.fillStyle = lit ? P.ok : P.link
     ctx.lineWidth = lit ? 2.6 : 1.6
     ctx.lineCap = 'round'
-    ctx.stroke(pathOf(trimBezier(route, startAt(route, SLOT_DOT_R), head.t)))
+    const body = wireBody(route, startAt(route, SLOT_DOT_R), head.t)
+    if (body) ctx.stroke(pathOf(body))
     arrowHead(ctx, head)
     ctx.restore()
   }
