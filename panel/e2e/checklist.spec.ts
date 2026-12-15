@@ -748,3 +748,71 @@ test.describe('Live and honest', () => {
     await expect(page.locator('.ag .ag-where')).toContainText('unknown_state')
   })
 })
+
+// The spec's Verification line: one walk of the checklist at 750 px (the width the author works at),
+// where the inspector docks below the canvas. The lines above run mostly at 1200 px and wider.
+test.describe('The walk at 750 px', () => {
+  test('drag, zoom, sash, collapse, enter and leave a level, scrub, disconnect', async ({ page }) => {
+    let blocked = false
+    const socks: { close(): Promise<void> }[] = []
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      if (blocked) return void ws.close()
+      ws.connectToServer()
+      socks.push(ws)
+    })
+    await open(page, 750, 'light', { run: 'toy-0001' })
+    await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
+    // drag: a state moves by its title
+    const p0 = (await cv(page).pos('s:result'))!
+    await dragBy(page, await title(page, 's:result'), 0, 30)
+    expect((await cv(page).pos('s:result'))![1]).toBeGreaterThan(p0[1] + 10)
+    // zoom: the wheel zooms at the pointer; `.` fits again
+    const fit = (await pct(page).textContent())!
+    const t = await title(page, 's:list')
+    const s0 = (await cv(page).view()).s
+    await page.mouse.move(t.x, t.y + 20)
+    await page.mouse.wheel(0, -120)
+    await expect.poll(async () => (await cv(page).view()).s).toBeGreaterThan(s0)
+    await settle(page)
+    // (`.` fits the selection when there is one: Esc clears the dragged state first)
+    await page.locator('.gc-cv').focus()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('.')
+    await settle(page)
+    await expect(pct(page)).toHaveText(fit)
+    // sash: the inspector below grows by the drag
+    const h0 = (await box(page, '[data-region="inspector"]')).height
+    const s = await box(page, '.work [role="separator"]')
+    await dragBy(page, { x: s.x + s.width / 2, y: s.y + s.height / 2 }, 0, -40)
+    await expect.poll(async () => Math.round((await box(page, '[data-region="inspector"]')).height - h0)).toBe(40)
+    // collapse: the Any time group opens and folds by its title arrow
+    const arrow = async () => {
+      const g = (await cv(page).groupTitle('g:any'))!
+      await page.mouse.click(g.x + 8, g.y + g.height / 2)
+      await page.mouse.move(2, 2)
+      await settle(page)
+      return (await cv(page).groupTitle('g:any'))!.folded
+    }
+    const folded = (await cv(page).groupTitle('g:any'))!.folded
+    expect(await arrow()).toBe(!folded)
+    expect(await arrow()).toBe(folded)
+    // enter and leave a level
+    await enter(page, 'list')
+    expect((await cv(page).nodeKeys()).some((k) => k.startsWith('n:'))).toBe(true)
+    await leave(page)
+    // scrub: a click on the timeline moves the step, the arrows step by one
+    const now = async () => Number(await slider(page).getAttribute('aria-valuenow'))
+    const tl = (await slider(page).boundingBox())!
+    await page.mouse.click(tl.x + tl.width * 0.5, tl.y + tl.height / 2)
+    const at = await now()
+    expect(at).toBeGreaterThan(0)
+    await page.keyboard.press('ArrowLeft')
+    await expect.poll(now).toBe(at - 1)
+    // disconnect: the panel greys, the strip says when the last update was, all inside the viewport
+    blocked = true
+    for (const w of socks.splice(0)) void w.close()
+    await expect(page.locator('html')).toHaveClass(/is-offline/, { timeout: 4000 })
+    await expect(page.locator('[data-region="health"] .hs-ban')).toBeInViewport()
+    await expect(page.locator('[data-region="timeline"] .hs')).toBeInViewport()
+  })
+})

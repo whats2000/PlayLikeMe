@@ -1,6 +1,7 @@
 # Author panel redesign
 
-Status: draft, 2026-12-08. Replaces the panel section of
+Status: phase 1 (View) built, 2026-12-15; phase 2 (Edit) not started.
+Drafted 2026-12-08. Replaces the panel section of
 [2026-12-07-author-panel-mcp.md](2026-12-07-author-panel-mcp.md) §6 as the
 design to build. The daemon, store and MCP parts of that spec stand.
 
@@ -194,35 +195,59 @@ dragging, like the canvas, and draws new boxes in mark mode.
 
 ## Expectations checklist (built, or stated why not)
 
+Each line is walked by a test titled with its words: `panel/e2e/checklist.spec.ts` (the lines),
+`checklist-motion.spec.ts` (the motion line) and `checklist-parity.spec.ts` (the approved board's
+rows). One more test there walks drag, zoom, sash, collapse, enter and leave, scrub and disconnect
+at 750 px. Every one fails on a console error or a sideways scroll.
+
 Canvas
-- wheel zoom at the pointer; pan by dragging empty space or Space + drag; `.` fits
-- zoom controls with the current percentage; fit; minimap toggle
-- click selects; Ctrl/Shift + click adds; Ctrl + drag box-selects; Esc clears
-- drag a node by its title to move the selection; wires follow; positions are kept
-- collapse a node to its title; resize a node from its corner
-- hover a node: name and dwell; hover a wire: event and count
-- ⤵, Enter or the inspector's 進入 enters a state; a click acts at once; a drag is never a click; breadcrumb and Backspace go back; the view of each level is kept
-- right-click: node menu or canvas menu; keyboard Delete, Ctrl+Z, Ctrl+Y (editing phase)
+- wheel zoom at the pointer; pan by dragging empty space or Space + drag; `.` fits. Built; `.` fits
+  the selection when there is one, everything otherwise.
+- zoom controls with the current percentage; fit; minimap toggle. Built; the minimap is under ⋯.
+- click selects; Ctrl/Shift + click adds; Ctrl + drag box-selects; Esc clears. Built.
+- drag a node by its title to move the selection; wires follow; positions are kept. Built, on both
+  levels; positions are kept per scenario and level.
+- collapse a node to its title; resize a node from its corner. Built as the approved board has it:
+  a group folds to its title by its title arrow, on level 1 and level 2, and its wires end on the
+  title bar; a level-2 node opens and closes its preview. Resize from the corner is built.
+- hover a node: name and dwell; hover a wire: event and count. Built.
+- ⤵, Enter or the inspector's 進入 enters a state; a click acts at once; a drag is never a click;
+  breadcrumb and Backspace go back; the view of each level is kept. Built.
+- right-click: node menu or canvas menu; keyboard Delete, Ctrl+Z, Ctrl+Y (editing phase). The menus
+  are built with their editing items locked; Delete, Ctrl+Z and Ctrl+Y say this version only views.
+  Editing is phase 2.
 
 Inspector and split
-- the sash resizes; double-click restores; the size is kept; arrow keys move a focused sash
-- docks bottom below 1000 px, right from 1000 px; close and maximise
-- header icons are the same size and aligned on one baseline; every icon has a tooltip
-- frame viewer: wheel zoom, drag pan, fit; boxes stay aligned with the image at any zoom
+- the sash resizes; double-click restores; the size is kept; arrow keys move a focused sash. Built.
+- docks bottom below 1000 px, right from 1000 px; close and maximise. Built.
+- header icons are the same size and aligned on one baseline; every icon has a tooltip. Built.
+- frame viewer: wheel zoom, drag pan, fit; boxes stay aligned with the image at any zoom. Built; a
+  cleared step shows its frame faint and cannot zoom.
 
 Timeline and log
-- drag and click scrub; arrow keys step; hover shows the time and state under the pointer
-- the event log opens above the timeline and follows the run unless scrolled
+- drag and click scrub; arrow keys step; hover shows the time and state under the pointer. Built.
+- the event log opens above the timeline and follows the run unless scrolled. Built, with a filter
+  and a virtual list.
 
 Live and honest
-- status sentence always has its reason; Waiting shows target, elapsed and limit
-- the health strip is always visible; a disconnect greys the panel with the last update time
-- a stuck run turns the status red with its reason and offers Debug with agent
+- status sentence always has its reason; Waiting shows target, elapsed and limit. Built.
+- the health strip is always visible; a disconnect greys the panel with the last update time.
+  Built; the strip shows one last-frame age, for the run the daemon hosts (see below).
+- a stuck run turns the status red with its reason and offers Debug with agent. Built; Debug with
+  agent sits on the incident view.
 
 Motion (the approved demo's: 180 ms with the `--ease` curve `cubic-bezier(.2,.7,.3,1)`; a level
 enter or leave is one 300 ms camera move; tooltips fade in 120 ms ease-out; none with reduced motion)
 - inspector open, close, dock change; group and node collapse; level enter and leave (zoom into the
-  state node, then cross-fade); selection ring; the fired path lighting; status changes
+  state node, then cross-fade); selection ring; the fired path lighting; status changes. Built at
+  the approved board's lengths: 180 ms for the inspector, node collapse and status; a group fold is
+  the board's two-step fold, one 240 ms move; the fired path lights over 270 ms; the selection ring
+  is instant, as on the board.
+
+Not built in phase 1, each for want of data the daemon does not serve yet:
+- R16 score drift as a small trend per detector: no per-detector score history is served.
+- R14 last-frame age per target: one hosted run is shown, so one age.
+- Level-2 preprocess image previews (R4): no per-node outputs are served (see the first row below).
 
 ## What the backend still needs
 
