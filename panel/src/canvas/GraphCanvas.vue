@@ -28,7 +28,7 @@ import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
 import { arrowAt, startAt, wireBody, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
-import { level1GroupRef, markItemAt, markLabel } from './markHit'
+import { level1GroupRef, markItemAt, markLabel, wireAt1, wireAt2, wireTarget1, wireTarget2 } from './markHit'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
@@ -2788,11 +2788,29 @@ function markName(r: SelRef): string {
 }
 /** the canvas answers marks for its nodes and groups (litegraph's own hit tests), and says where a
  * marked one is on screen; a thing on another level, or out of view, is not on screen */
+/** a marked wire's point is shown as a square this many screen px wide */
+const WIRE_MARK_PX = 20
+/** the wire mark `tg` names, on the level shown (its two ends' keys), or null */
+function wireOf(tg: Extract<MarkTarget, { kind: 'wire' }>): boolean {
+  if (atL2()) return !!g2?.links2.some((l) => `n:${l.a.ev}:${l.a.list}:${l.a.index}` === tg.a && `n:${l.b.ev}:${l.b.list}:${l.b.index}` === tg.b)
+  return !!g?.links1.some((l) => l.route && l.edge.a === tg.a && l.edge.b === tg.b)
+}
 /** a node or group's whole client rect, though panned out of view, and the canvas it shows in */
 function markSeen(tg: MarkTarget): Seen | null {
   const c = cv.value
-  if ((tg.kind !== 'node' && tg.kind !== 'area') || !c || !lgc || busy) return null
+  if ((tg.kind !== 'node' && tg.kind !== 'area' && tg.kind !== 'wire') || !c || !lgc || busy) return null
   let b: readonly number[]
+  if (tg.kind === 'wire') {
+    // a wire is on the level it was marked on, while it is still drawn: a square on the point pressed
+    if (tg.level !== levelKey(at) || !wireOf(tg)) return null
+    const v = getView()
+    const cr = c.getBoundingClientRect()
+    const h = WIRE_MARK_PX / 2
+    return {
+      r: { x: cr.left + tg.at[0] * v.s + v.tx - h, y: cr.top + tg.at[1] * v.s + v.ty - h, width: WIRE_MARK_PX, height: WIRE_MARK_PX },
+      clip: { x: cr.left, y: cr.top, width: cr.width, height: cr.height },
+    }
+  }
   if (tg.kind === 'area') {
     // an area is on the level it was drawn on
     if (tg.level !== levelKey(at)) return null
@@ -2816,12 +2834,15 @@ const offMark = addSurface('canvas', {
     const [gx, gy] = graphPoint({ clientX: x, clientY: y })
     const gr = atL2() ? g2 : g
     if (!gr) return null
-    // the node there, else the innermost group the level shows whose body holds the point (a
-    // group is marked anywhere in it, as the demo does; the section and the values read every
-    // step too)
+    // the node there, else the wire there (within 5 px, the demo's 10 px stroke), else the
+    // innermost group the level shows whose body holds the point (a group is marked anywhere in
+    // it, as the demo does; the section and the values read every step too)
     const n = gr.getNodeOnPos(gx, gy)
-    const it = markItemAt(n && !isHidden(n) ? n : null, curGroups().filter(groupShown), gx, gy)
-    const r = it ? markRef(it) : null
+    const s = getView().s
+    const wire = atL2() ? (g2 ? wireAt2(g2, gx, gy, s) : null) : g ? wireAt1(g, gx, gy, s) : null
+    const it = markItemAt(n && !isHidden(n) ? n : null, curGroups().filter(groupShown), gx, gy, wire)
+    if (it && it === wire) return atL2() ? wireTarget2(wire as L2.Link2, at.kind === 'state' ? at.id : '', [gx, gy]) : wireTarget1(wire as L1.Link1, [gx, gy])
+    const r = it ? markRef(it as Exclude<typeof it, typeof wire>) : null
     return r ? { kind: 'node', ref: r, name: markName(r) } : null
   },
   rect: (tg: MarkTarget): ClientRect | null => {
@@ -2959,6 +2980,21 @@ function testHook() {
     view: () => getView(),
     toGraph: (x: number, y: number) => graphPoint({ clientX: x, clientY: y }),
     toClient: client,
+    /** a client point on the wire from `a` to `b` (level 1: two states; level 2: two node keys), a
+     * quarter of the way along; null when it is not drawn */
+    wirePoint: (a: string, b: string, t = 0.25) => {
+      if (atL2()) {
+        const l = g2?.links2.find((x) => keyOf(x.a) === a && keyOf(x.b) === b)
+        if (!l) return null
+        const e = L2.linkEnds(l)
+        const p = L1.bezierAt(L2.wireRoute(e.p, e.q), t)
+        return client(p[0], p[1])
+      }
+      const l = g?.links1.find((x) => x.edge.a === a && x.edge.b === b && x.route)
+      if (!l) return null
+      const p = L1.bezierAt(l.route!, t)
+      return client(p[0], p[1])
+    },
     nodeRect: (key: string) => {
       const n = find(key)
       if (!n) return null

@@ -641,7 +641,8 @@
       "node": "node “{x}”",
       "incident": "incident {x}",
       "change": "change {x}",
-      "group": "group “{x}”"
+      "group": "group “{x}”",
+      "wire": "wire “{x}”"
     },
     "markIn": "{tok} ({x})",
     "mFrame": "box on frame {f}, frame px {b}",

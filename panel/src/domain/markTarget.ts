@@ -49,6 +49,11 @@ export type MarkTarget =
   | { kind: 'around'; ref: string; name: string; fit: Fit; d: [number, number, number, number] }
   /** a step on the timeline (`ref`: `#seq`) */
   | { kind: 'step'; ref: string; seq: number; name: string }
+  /** a wire on the canvas at `level` (`states` or `state:<id>`) between `a` and `b` (level 1: two
+   * states; level 2: two nodes by their keys), `name` "a ↔ b"; `about`: what it carries (level 1
+   * the events of its edges, level 2 its event or the values read every step); `at`: the point
+   * pressed, graph units */
+  | { kind: 'wire'; level: string; a: string; b: string; name: string; about: Ref[]; at: [number, number] }
 export type Fit = 'edges' | 'corner'
 
 export interface Surface {
@@ -348,6 +353,8 @@ export function targetKey(t: MarkTarget): string {
       return `around:${t.ref}:${t.d.map(Math.round).join(',')}`
     case 'step':
       return `step:${t.seq}`
+    case 'wire':
+      return `wire:${t.level}:${t.a}|${t.b}`
   }
 }
 export const sameTarget = (a: MarkTarget, b: MarkTarget) => targetKey(a) === targetKey(b)
@@ -362,6 +369,7 @@ export function targetName(tg: MarkTarget, tr: Tr): string {
     case 'node':
     case 'dom':
     case 'step':
+    case 'wire':
       return tg.name
     case 'frame':
       if (tg.whole) return tr('mk.whole', { n: tg.step ?? '?' })
@@ -405,6 +413,17 @@ export function seenOf(t: MarkTarget): Seen | null {
   }
   return null
 }
+
+/** the part of the screen a mark's picture is cut from: a wire's point with room round it, else
+ * where the thing is */
+export function pictureRect(t: MarkTarget, r: Rect | null): Rect | null {
+  if (!r || t.kind !== 'wire') return r
+  const cx = r.x + r.width / 2
+  const cy = r.y + r.height / 2
+  return { x: cx - WIRE_PIC.w / 2, y: cy - WIRE_PIC.h / 2, width: WIRE_PIC.w, height: WIRE_PIC.h }
+}
+/** a wire mark's picture: this much of the canvas round the point pressed, css px */
+const WIRE_PIC = { w: 160, h: 100 }
 
 /** the whole picture `t` is of, as a surface shows it (a whole-frame mark's frame); null when none does */
 export function imageOf(t: MarkTarget): HTMLImageElement | null {

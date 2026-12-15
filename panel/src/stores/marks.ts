@@ -11,7 +11,7 @@ import { imageThumb, thumbOf } from '../composables/markShot'
 import { History } from '../domain/history'
 import { addLine, moveToken, noteOf, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
 import { loadSession } from '../domain/session'
-import { domOf, imageOf, rectOf, sameTarget, seenOf, targetKey, type MarkTarget, type Rect } from '../domain/markTarget'
+import { domOf, imageOf, pictureRect, rectOf, sameTarget, seenOf, targetKey, type MarkTarget, type Rect } from '../domain/markTarget'
 import { t } from '../i18n'
 import { useAgent } from './agent'
 import { useToasts } from './toasts'
@@ -244,7 +244,7 @@ export const useMarks = defineStore('marks', () => {
     try {
       // the whole frame: the frame itself, not the part of it on screen
       if (target.kind === 'frame' && target.whole) url = imageThumb(imageOf(target))
-      else url = await thumbOf(rectOf(target), hostOf(target))
+      else url = await thumbOf(pictureRect(target, rectOf(target)), hostOf(target))
     } finally {
       const left = new Set(cutting.value)
       left.delete(key)
@@ -345,7 +345,7 @@ export const useMarks = defineStore('marks', () => {
     const p = m.place
     const tg = m.target
     if (p.run && p.run !== (run.doc?.run?.id ?? null)) return { tag: t('mk.otherRun'), why: t('mk.goneRun', { r: p.run }), where: 'run' }
-    const lv = tg.kind === 'node' ? levelKey(p.level) : tg.kind === 'area' ? tg.level : null
+    const lv = tg.kind === 'node' ? levelKey(p.level) : tg.kind === 'area' || tg.kind === 'wire' ? tg.level : null
     if (lv !== null && lv !== levelKey(canvas.level)) {
       const s = lv.startsWith('state:') ? lv.slice('state:'.length) : null
       return s ? { tag: t('mk.inState', { s }), why: t('mk.goneL2', { s }), where: 'canvas' } : { tag: t('mk.level1'), why: t('mk.goneL1'), where: 'canvas' }
@@ -384,7 +384,7 @@ export const useMarks = defineStore('marks', () => {
     const why = awayWhy(m)
     if (why) return why
     const tg = m.target
-    if (tg.kind === 'node' || tg.kind === 'area') {
+    if (tg.kind === 'node' || tg.kind === 'area' || tg.kind === 'wire') {
       const cv = typeof document === 'undefined' ? null : document.querySelector('[data-region="canvas"]')?.getBoundingClientRect()
       if (cv && (cv.width < 4 || cv.height < 4)) return t('mk.goneCanvas')
       if (tg.kind === 'node') return t('mk.goneNode')
@@ -434,7 +434,13 @@ export const useMarks = defineStore('marks', () => {
     } else {
       sel.set([...p.items], p.primary)
       sel.showStep = p.showStep
-      canvas.revealRef(null, { items: [...p.items], primary: p.primary, showStep: p.showStep, ...(tg.kind === 'area' ? { box: [...tg.box] } : {}) })
+      canvas.revealRef(null, {
+        items: [...p.items],
+        primary: p.primary,
+        showStep: p.showStep,
+        // an area is framed; a wire's point with room round it
+        ...(tg.kind === 'area' ? { box: [...tg.box] } : tg.kind === 'wire' ? { box: [tg.at[0] - 40, tg.at[1] - 30, 80, 60] } : {}),
+      })
     }
     const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
     if (tg.kind === 'frame' || /^(rule|cond):/.test(ref) || inPane(ref, 'inspector') || p.inspector) layout.open()

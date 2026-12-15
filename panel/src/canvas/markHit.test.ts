@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
-import { build, shown } from './level2'
-import { build as build1, groupsOf as groupsOf1 } from './level1'
-import { level1GroupRef, markItemAt, markLabel } from './markHit'
+import { build, linkEnds, shown, wireRoute } from './level2'
+import { bezierAt, build as build1, groupsOf as groupsOf1, routeLinks, type Bezier } from './level1'
+import { level1GroupRef, markItemAt, markLabel, wireAt1, wireAt2, wireTarget1, wireTarget2 } from './markHit'
 import type { FoldGroup } from './nodes/FoldGroup'
 import { EventGroup } from './nodes/level2Nodes'
 
@@ -117,5 +117,78 @@ describe('level 1: its fold groups are marked as on level 2', () => {
     const t = (k: string) => `<${k}>`
     expect(markLabel({ kind: 'group', state: '', id: '@any' }, t)).toBe('<canvas.groupAny>')
     expect(markLabel({ kind: 'group', state: '', id: '@maybe' }, t)).toBe('<canvas.groupMaybe>')
+  })
+})
+
+// A wire is a mark target on both levels, as the demo hit-tests a link with a 10 px stroke: a
+// point within 5 screen px of its route marks it; a node over it wins, and it wins over the group
+// it crosses.
+describe('wires', () => {
+  const graph1 = () => {
+    const d = structuredClone(toy) as unknown as UiRun
+    const g = build1(d, {}, { positions: {}, fold: () => null })
+    for (const n of g._nodes) n.updateArea(undefined as never)
+    routeLinks(g)
+    return g
+  }
+  /** a point on wire l's route, `off` px (at `scale`) to its side */
+  const beside = (B: Bezier, t: number, off: number, scale: number): [number, number] => {
+    const a = bezierAt(B, t - 0.01)
+    const b = bezierAt(B, t + 0.01)
+    const m = bezierAt(B, t)
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+    return [m[0] - ((b[1] - a[1]) / L) * (off / scale), m[1] + ((b[0] - a[0]) / L) * (off / scale)]
+  }
+
+  it('level 1: within 5 screen px of a wire is the wire, at any zoom; farther is not', () => {
+    const g = graph1()
+    const l = g.links1.find((x) => x.route && x.edge.events.length)!
+    for (const s of [0.5, 1, 2]) {
+      const [x, y] = beside(l.route!, 0.25, 4.5, s)
+      expect(wireAt1(g, x, y, s)).toBe(l)
+      const [fx, fy] = beside(l.route!, 0.25, 9, s)
+      expect(wireAt1(g, fx, fy, s)).toBeNull()
+    }
+  })
+
+  it('level 1: the target names both states and carries each of its events', () => {
+    const g = graph1()
+    const l = g.links1.find((x) => x.route && x.edge.events.length)!
+    const tg = wireTarget1(l, [10.04, 20])
+    expect(tg).toEqual({
+      kind: 'wire',
+      level: 'states',
+      a: l.edge.a,
+      b: l.edge.b,
+      name: `${l.edge.a} ↔ ${l.edge.b}`,
+      about: l.edge.events.map((e) => ({ kind: 'event', state: e.from, id: e.id })),
+      at: [10, 20],
+    })
+  })
+
+  it('level 2: within 5 screen px of a wire is that wire; the target names its two nodes and its event', () => {
+    const d = structuredClone(toy) as unknown as UiRun
+    const st = d.scenario.states.find((s) => s.id === 'list')!
+    const g = build(st, d.scenario.global_events, [], null, null)
+    for (const n of g._nodes) n.updateArea(undefined as never)
+    const l = g.links2.find((x) => linkEnds(x).alpha > 0.01 && x.a.ev)!
+    const e = linkEnds(l)
+    const B = wireRoute(e.p, e.q)
+    const [x, y] = beside(B, 0.5, 4.5, 1)
+    expect(wireAt2(g, x, y, 1)).toBe(l)
+    const [fx, fy] = beside(B, 0.5, 9, 1)
+    expect(wireAt2(g, fx, fy, 1)).not.toBe(l)
+    const tg = wireTarget2(l, 'list', [x, y])
+    expect(tg).toMatchObject({ kind: 'wire', level: 'state:list', name: `${l.a.title} ↔ ${l.b.title}`, about: [{ kind: 'event', state: 'list', id: l.a.ev }] })
+    expect((tg as { a: string }).a).toBe(`n:${l.a.ev}:${l.a.list}:${l.a.index}`)
+  })
+
+  it('the order a press takes things in: a node, then a wire, then the group round them', () => {
+    const node = { pos: [0, 0], size: [10, 10] }
+    const group = { pos: [0, 0], size: [100, 100] }
+    const wire = { wire: true }
+    expect(markItemAt(node, [group], 5, 5, wire)).toBe(node)
+    expect(markItemAt(null, [group], 5, 5, wire)).toBe(wire)
+    expect(markItemAt(null, [group], 5, 5, null)).toBe(group)
   })
 })

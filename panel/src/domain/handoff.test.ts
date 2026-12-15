@@ -469,6 +469,18 @@ describe('markAddress: where the agent\'s tools find what a mark points at', () 
     expect(markAddress({ kind: 'dom', ref: 'log-header', name: 'x' }, SC, RUN, cx)).toBeNull()
     expect(markAddress({ kind: 'dom', ref: 'inspector-header', name: 'x' }, SC, RUN, {})).toBeNull()
   })
+  it('a wire: each event it carries, by its path (level 2: its event, or the values read every step)', () => {
+    const w = (about: Ref[], level = 'states') => ({ kind: 'wire' as const, level, a: 'main', b: 'result', name: 'main ↔ result', about, at: [1, 2] as [number, number] })
+    expect(at(w([{ kind: 'event', state: 'main', id: 'go_home' }, { kind: 'event', state: 'result', id: 'ok' }]))).toBe('states.main.events.go_home, states.result.events.ok')
+    expect(at(w([{ kind: 'event', state: 'main', id: 'close_popup' }], 'state:main'))).toBe('global_events.close_popup')
+    expect(at(w([{ kind: 'group', state: 'main', id: '@perceive' }], 'state:main'))).toBe('states.main.perceive')
+    // a change the run made that no edge declares carries no event
+    expect(at(w([]))).toBeNull()
+    i18n.global.locale.value = 'en'
+    expect(markWhat(w([]))).toBe('wire “main ↔ result”')
+    i18n.global.locale.value = 'zh-TW'
+    expect(markWhat(w([]))).toBe('連線「main ↔ result」')
+  })
   it('the acceptance examples, as the mention says them', () => {
     i18n.global.locale.value = 'en'
     const { prompt } = build(

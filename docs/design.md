@@ -842,6 +842,10 @@ only writes in the handoff's id, which the panel cannot know yet.
   <seq>)` for a timeline step or a log line, `get_frame("<ref>",
   box=[…])` for a box on a frame, `<ref> at [x, y]` for a point on one.
   A box on the canvas gives its graph box and what it surrounds.
+- **A wire is a mark on both levels.** Hovering one outlines it with
+  `a ↔ b`; its address is the path of each event it carries (on level 2
+  the event, or the state's perceive list), its picture the canvas around
+  the point clicked, and clicking it again while marking takes it back.
 - **A frame mark says its step and what the author saw.** On the frame
   viewer a point off the frame's pixels (the border, the letterbox, the
   note) marks the whole frame, 「整張畫面 #N」: `get_frame("<ref>")`, and

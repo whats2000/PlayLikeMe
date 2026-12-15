@@ -274,7 +274,7 @@ function bottomOf(q: string): number {
 /** a thing not found on screen: the canvas folded away, a node no longer drawn, or its place gone */
 function goneWhy(m: Mark): { why: string; long: string } {
   const tg = m.target
-  if (tg.kind === 'node' || tg.kind === 'area') {
+  if (tg.kind === 'node' || tg.kind === 'area' || tg.kind === 'wire') {
     const cv = document.querySelector('[data-region="canvas"]')?.getBoundingClientRect()
     if (cv && (cv.width < 4 || cv.height < 4)) return { why: t('mk.tagCanvas'), long: marks.goneReason(m) }
     if (tg.kind === 'node') return { why: t('mk.tagNode'), long: marks.goneReason(m) }

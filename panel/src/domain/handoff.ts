@@ -169,6 +169,8 @@ export function markWhat(tg: MarkTarget, tr: Tr = globalT as Tr): string {
       return tr(tg.fit === 'edges' ? 'ho.mAround' : 'ho.mIn', { x: tg.name, r: tg.ref })
     case 'step':
       return tr('ho.mStep', { n: tg.seq })
+    case 'wire':
+      return tr('ho.kind.wire', { x: tg.name })
   }
 }
 
@@ -289,6 +291,8 @@ export function markAddress(tg: MarkTarget, sc: ScenarioShape | null | undefined
       return (tg.around ?? []).map((r) => refAddress(r, sc)).filter((x): x is string => !!x).join(', ') || null
     case 'box':
       return null
+    case 'wire':
+      return tg.about.map((r) => refAddress(r, sc)).filter((x): x is string => !!x).join(', ') || null
   }
 }
 

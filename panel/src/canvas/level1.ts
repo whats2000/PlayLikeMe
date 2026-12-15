@@ -694,9 +694,9 @@ export function routeLinks(g: Level1Graph): void {
   }
 }
 
-/** The wire under graph point (x, y), within 6 screen px, or whose count label is there. */
-export function linkAt(g: Level1Graph, x: number, y: number, scale: number): Link1 | null {
-  const tol = 6 / scale
+/** The wire under graph point (x, y), within `px` screen px (6 by default), or whose count label is there. */
+export function linkAt(g: Level1Graph, x: number, y: number, scale: number, px = 6): Link1 | null {
+  const tol = px / scale
   let best: Link1 | null = null
   let bd = Infinity
   for (const l of g.links1) {

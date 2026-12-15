@@ -1192,3 +1192,58 @@ test('handoff v4: the whole frame, a zoomed point, an earlier step\'s frame, the
   expect(wm.target).toMatchObject({ kind: 'frame', whole: true, step: 2 })
   expect(h.pics).toContain(1)
 })
+
+test('a wire is a mark on both levels: outlined and named a ↔ b, its address the events it carries, its picture the canvas around it; a second click takes it back', async ({ page }) => {
+  type C = { __plm: { canvas: {
+    wires(): { obs: boolean; a: string; b: string }[]
+    wires2(): { a: string; b: string }[]
+    nodeRect(k: string): { hidden?: boolean } | null
+    wirePoint(a: string, b: string, t?: number): [number, number] | null
+  } } }
+  const words = `e2e wire ${Date.now()}`
+  sent.push(words)
+  await open(page)
+  await icon(page).click()
+  await page.keyboard.type(words)
+  await markOn(page)
+  // level 1: a declared wire
+  const w1 = (await page.evaluate(() => (window as unknown as C).__plm.canvas.wires())).find((w) => !w.obs)!
+  const p1 = (await page.evaluate(([a, b]) => (window as unknown as C).__plm.canvas.wirePoint(a, b, 0.3), [w1.a, w1.b]))!
+  await page.mouse.move(p1[0], p1[1])
+  await expect(page.locator('.mk-hl .mk-name')).toHaveText(`${w1.a} ↔ ${w1.b}`)
+  await page.mouse.click(p1[0], p1[1])
+  await expect(badge(page, 1)).toBeVisible()
+  // clicked again while marking: taken back; a third click marks it again
+  await page.mouse.click(p1[0], p1[1])
+  await expect(badge(page, 1)).toHaveCount(0)
+  await page.mouse.click(p1[0], p1[1])
+  await expect(badge(page, 1)).toBeVisible()
+  // level 2: a wire between two nodes inside the state the level-1 wire starts from
+  await markOff(page)
+  await enter(page, w1.a)
+  // a wire inside an unfolded event (a folded event's wires are not drawn)
+  const w2 = (await page.evaluate(() => {
+    const c = (window as unknown as C).__plm.canvas
+    return c.wires2().find((w) => !c.nodeRect(w.a)?.hidden && !c.nodeRect(w.b)?.hidden)
+  }))!
+  expect(w2).toBeTruthy()
+  const p2 = (await page.evaluate(([a, b]) => (window as unknown as C).__plm.canvas.wirePoint(a, b, 0.5), [w2.a, w2.b]))!
+  await markOn(page)
+  await page.mouse.move(p2[0], p2[1])
+  await expect(page.locator('.mk-hl .mk-name')).toHaveText(/ ↔ /)
+  await page.mouse.click(p2[0], p2[1])
+  await expect(badge(page, 2)).toBeVisible()
+  await markOff(page)
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  const pre = box(page).locator('pre')
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  await expect(pre).toContainText(new RegExp(`@圖片1（連線「${esc(w1.a)} ↔ ${esc(w1.b)}」 · (states|global_events|on_unknown)[^）]+）`))
+  await expect(pre).toContainText(/@圖片2（連線「[^」]+ ↔ [^」]+」 · (states|global_events)[^）]+）/)
+  await expect(pre).toContainText('@圖片1: get_handoff_image(<id>, "mark 1")')
+  await expect(pre).toContainText('@圖片2: get_handoff_image(<id>, "mark 2")')
+  await box(page).locator('[data-a="send"]').click()
+  await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
+  const [h] = await mine(page, words)
+  expect(h.context!.marks!.map((m) => m.target.kind)).toEqual(['wire', 'wire'])
+  expect(h.pics).toEqual([1, 2])
+})

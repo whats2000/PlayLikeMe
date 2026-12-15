@@ -641,7 +641,8 @@
       "node": "ノード「{x}」",
       "incident": "インシデント {x}",
       "change": "変更 {x}",
-      "group": "グループ「{x}」"
+      "group": "グループ「{x}」",
+      "wire": "接続「{x}」"
     },
     "markIn": "{tok}（{x}）",
     "mFrame": "画面 {f} の枠、画面ピクセル {b}",

@@ -413,6 +413,31 @@ describe('useMarks, why a mark is away', () => {
   })
 })
 
+describe('a wire mark', () => {
+  const wire: MarkTarget = { kind: 'wire', level: 'state:list', a: 'n:pick:conditions:0', b: 'n:pick:decide:0', name: 'a ↔ b', about: [{ kind: 'event', state: 'list', id: 'pick' }], at: [100, 50] }
+  it('is away on another level; goTo goes to its level and pans to the point pressed', async () => {
+    const { marks, canvas } = setup()
+    i18n.global.locale.value = 'en'
+    canvas.enterState('list')
+    marks.pick(wire)
+    canvas.leave()
+    expect(marks.away(marks.marks[0])).toBe(i18n.global.t('mk.inState', { s: 'list' }))
+    const reveal = vi.spyOn(canvas, 'revealRef')
+    await marks.goTo(1, 0)
+    expect(canvas.level).toEqual({ kind: 'state', id: 'list' })
+    expect(reveal).toHaveBeenCalledWith(null, expect.objectContaining({ box: [60, 20, 80, 60] }))
+  })
+  it('its picture is cut round the point pressed, with room', async () => {
+    const { marks } = setup()
+    const { thumbOf } = await import('../composables/markShot')
+    vi.mocked(thumbOf).mockClear()
+    offs.push(addSurface('canvas', { hit: () => null, rect: (t) => (t.kind === 'wire' ? { x: 190, y: 90, width: 20, height: 20 } : null) }))
+    marks.pick(wire)
+    await vi.waitFor(() => expect(vi.mocked(thumbOf)).toHaveBeenCalled())
+    expect(vi.mocked(thumbOf).mock.calls[0][0]).toEqual({ x: 120, y: 50, width: 160, height: 100 })
+  })
+})
+
 describe('useMarks, goTo brings the thing into view', () => {
   it('a frame mark zoomed off the viewer: the viewer fits again so its box shows', async () => {
     const { marks, run } = setup()

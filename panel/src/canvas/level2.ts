@@ -619,7 +619,13 @@ export function wireRoute(p: Pt, q: Pt): Bezier {
 
 /** Whether graph point (x, y) is on a drawn wire, within 6 screen px. */
 export function wireNear(g: Level2Graph, x: number, y: number, scale: number): boolean {
-  const tol = 6 / scale
+  return !!wireAt(g, x, y, scale)
+}
+
+/** The drawn wire graph point (x, y) is on, within `px` screen px (6 by default); the first one
+ * when wires meet. */
+export function wireAt(g: Level2Graph, x: number, y: number, scale: number, px = 6): Link2 | null {
+  const tol = px / scale
   for (const l of g.links2) {
     const e = linkEnds(l)
     if (e.alpha <= 0.01) continue
@@ -632,11 +638,11 @@ export function wireNear(g: Level2Graph, x: number, y: number, scale: number): b
       const vy = b[1] - a[1]
       const L2 = vx * vx + vy * vy || 1
       const t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / L2))
-      if (Math.hypot(x - a[0] - t * vx, y - a[1] - t * vy) <= tol) return true
+      if (Math.hypot(x - a[0] - t * vx, y - a[1] - t * vy) <= tol) return l
       a = b
     }
   }
-  return false
+  return null
 }
 
 /** Everything drawn, in graph space. */

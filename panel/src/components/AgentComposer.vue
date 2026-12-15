@@ -591,7 +591,7 @@ async function reveal(tg: MarkTarget): Promise<void> {
   const clip = seenOf(tg)?.clip ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }
   const top = Math.max(clip.y, barBottom())
   const view: Rect = { x: clip.x, y: top, width: clip.width, height: clip.y + clip.height - top }
-  const onCanvas = tg.kind === 'node' || tg.kind === 'area'
+  const onCanvas = tg.kind === 'node' || tg.kind === 'area' || tg.kind === 'wire'
   const inList = tg.kind === 'dom' || tg.kind === 'around'
   if (!onCanvas && tg.kind !== 'frame' && !inList) return
   const d = revealShift(r, p, view, !inList)

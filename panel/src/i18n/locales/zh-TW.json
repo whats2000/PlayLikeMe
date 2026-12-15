@@ -641,7 +641,8 @@
       "node": "節點「{x}」",
       "incident": "事故 {x}",
       "change": "改動 {x}",
-      "group": "群組「{x}」"
+      "group": "群組「{x}」",
+      "wire": "連線「{x}」"
     },
     "markIn": "{tok}（{x}）",
     "mFrame": "畫面 {f} 上的框，畫面像素 {b}",
