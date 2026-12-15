@@ -54,9 +54,13 @@ test('no licence notice is shown, and keyboard focus shows the versions', async 
   await expect(page.getByText(/licen[sc]e/i)).toHaveCount(0)
   // Tab forward to the strip (other parts of the panel come before it)
   const strip = page.locator('[data-region="timeline"] .hs')
-  for (let i = 0; i < 20 && !(await strip.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab')
+  // (up to 40 stops: once the run's frame is in, the frame viewer and its rows add seven, and the
+  // strip is then the 21st)
+  for (let i = 0; i < 40 && !(await strip.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab')
   await expect(strip).toBeFocused()
   const tip = page.getByRole('tooltip')
+  // one tip: one that Tab passed by fades out (120 ms) as this one comes in
+  await expect(tip).toHaveCount(1)
   await expect(tip).toBeVisible()
   await expect(tip).toContainText(/daemon v/)
 })
