@@ -13,6 +13,9 @@ import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
 import InspectorPane from './InspectorPane.vue'
+import toy from '../api/__fixtures__/toy-run.json'
+import type { UiRun } from '../api/contract'
+import { useAgent } from '../stores/agent'
 
 // the canvas + inspector area: 1000 x 600 at (0, 40)
 function areaEl() {
@@ -239,5 +242,40 @@ describe('InspectorPane flash', () => {
     w.get('.ih').trigger('animationend')
     await nextTick()
     expect(w.get('.ih').classes()).not.toContain('flash')
+  })
+})
+
+describe('「這張其實是…」 in the header', () => {
+  function withRun(sel: Record<string, unknown> = {}) {
+    const d = structuredClone(toy) as unknown as UiRun
+    const r = make({}, { run: { doc: d, index: 1 }, ...sel }, false)
+    return r
+  }
+  it('sits beside the name on the step, not on another state', async () => {
+    const { w } = withRun()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(true)
+    // the step's own state selected: still this step
+    useSelection().set([{ kind: 'state', id: 'list' }], { kind: 'state', id: 'list' })
+    await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(true)
+    useSelection().set([{ kind: 'state', id: 'result' }], { kind: 'state', id: 'result' })
+    await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(false)
+  })
+
+  it('the judgement line shows only on its own step, and × removes it', async () => {
+    const { w } = withRun()
+    const agent = useAgent()
+    agent.judge('result')
+    await nextTick()
+    expect(w.find('.ih-judge').text()).toContain('Step #1 is really: result')
+    useRun().select(2)
+    await nextTick()
+    expect(w.find('.ih-judge').exists()).toBe(false)
+    useRun().select(1)
+    await nextTick()
+    await w.find('.ih-judge button').trigger('click')
+    expect(agent.judgements).toEqual([])
+    expect(w.find('.ih-judge').exists()).toBe(false)
   })
 })

@@ -10,6 +10,7 @@ import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
 import { useRunStart } from '../stores/runStart'
 import TitleBar from './TitleBar.vue'
+import { useAgent } from '../stores/agent'
 
 const mounted: { unmount(): void }[] = []
 
@@ -45,8 +46,8 @@ describe('TitleBar', () => {
   it('holds the scenario, the status, the version chip, the run controls, the inspector toggle and the settings gear, in that order', () => {
     const w = make(waiting())
     expect(w.find('.scn-name').text()).toContain('toy')
-    const kids = ['.scn', '.stw', '.mt', 'button.vc', '.rc', 'button.tb-insp', 'button.tb-set'].map((s) => [...w.element.children].findIndex((c) => c.matches(s)))
-    expect(kids).toEqual([0, 1, 2, 4, 5, 6, 7])
+    const kids = ['.scn', '.stw', '.mt', 'button.vc', '.rc', 'button.ag-btn', 'button.tb-insp', 'button.tb-set'].map((s) => [...w.element.children].findIndex((c) => c.matches(s)))
+    expect(kids).toEqual([0, 1, 2, 4, 5, 6, 7, 8])
     // the gear is the last thing in the bar
     expect(w.element.lastElementChild!.matches('button.tb-set')).toBe(true)
   })
@@ -62,6 +63,19 @@ describe('TitleBar', () => {
     const w = make(waiting())
     await vi.advanceTimersByTimeAsync(2500)
     expect(w.find('.st').attributes('data-k')).toBe('failed')
+  })
+
+
+  it('a stuck run offers Debug with agent, which opens the composer with the reason', async () => {
+    const w = make(waiting())
+    expect(w.find('.tb-debug').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(2500)
+    const b = w.find('.tb-debug')
+    expect(b.attributes('aria-label')).toBe('Debug with agent')
+    await b.trigger('click')
+    const agent = useAgent()
+    expect(agent.open).toBe(true)
+    expect(agent.text).toContain('ran past its limit')
   })
 
   it('a finished run does not tick; a hosted replay counts like a live run', async () => {

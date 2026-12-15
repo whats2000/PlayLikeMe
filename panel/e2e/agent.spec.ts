@@ -1,0 +1,145 @@
+import type { Page } from '@playwright/test'
+import { open as openKit, slider, stepTo } from './checklist-kit'
+import { BASE, expect, expectNoSidewaysScroll, test, token } from './helpers'
+
+// The agent composer and 「這張其實是…」 (plm2-agent, plm2-judge), in the ticket's wording (zh-TW).
+// A handoff is only recorded by the e2e daemon. Each test that sends one finds it by its own
+// words and takes it back, so the queue other specs might read holds nothing of this spec's live.
+const auth = () => ({ headers: { Authorization: `Bearer ${token()}` } })
+interface Handoff {
+  id: number
+  note: string
+  state: string
+  prompt: string | null
+  scenario: string | null
+}
+const handoffs = async (p: Page) => (await (await p.request.get(`${BASE}/api/handoffs`, auth())).json()) as Handoff[]
+const mine = async (p: Page, words: string) => (await handoffs(p)).filter((h) => h.note === words)
+
+async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light') {
+  await page.addInitScript(() => localStorage.setItem('plm.locale', JSON.stringify('zh-TW')))
+  // the kit's open waits for the canvas to be drawn and settled
+  await openKit(page, width, theme, { run: 'toy-0001' })
+}
+const icon = (p: Page) => p.locator('[data-agent]')
+const box = (p: Page) => p.locator('.ag')
+/** the box has finished growing out of the icon */
+const grown = (p: Page) => box(p).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)))
+
+test.afterEach(async ({ page }, info) => {
+  // whatever a failed test left in the queue is taken back
+  if (info.status === info.expectedStatus) return
+  for (const h of await handoffs(page)) if (h.note.startsWith('e2e agent ') && h.state !== 'withdrawn')
+    await page.request.post(`${BASE}/api/handoffs/${h.id}/withdraw`, auth())
+})
+
+test('compose, preview, send, and 復原 takes it back', async ({ page }) => {
+  const words = `e2e agent ${Date.now()}`
+  await open(page)
+  await icon(page).click()
+  await expect(box(page).locator('textarea')).toBeFocused()
+  await page.keyboard.type(words)
+  // 1. 預覽 is the text the agent receives
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  const pre = box(page).locator('pre')
+  await expect(pre).toContainText('toy')
+  await expect(pre).toContainText('#')
+  await expect(pre).toContainText(`作者說：${words}`)
+  const shown = await pre.textContent()
+  // 2. sent: the daemon lists it once, with that exact text
+  await page.keyboard.press('Control+Enter')
+  await expect(box(page)).toHaveCount(0)
+  const toast = page.locator('.gc-toast')
+  await expect(toast).toContainText('已交給 Agent')
+  await expect.poll(async () => (await mine(page, words)).length).toBe(1)
+  const [h] = await mine(page, words)
+  expect(h.prompt).toBe(shown)
+  expect(h.scenario).toBe('toy')
+  expect(h.state).not.toBe('withdrawn')
+  // 3. 復原: withdrawn, and the composer opens again with the words
+  await toast.getByRole('button', { name: '復原' }).click()
+  await expect.poll(async () => (await mine(page, words))[0]?.state).toBe('withdrawn')
+  await expect(box(page).locator('textarea')).toHaveValue(words)
+})
+
+test('the header row: where you are, and × the same as the inspector\'s; Esc and × keep the words', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  await page.keyboard.type('kept')
+  await grown(page)
+  const x = box(page).locator('.ag-x')
+  const bx = (await x.boundingBox())!
+  const bb = (await box(page).boundingBox())!
+  expect(Math.round(bx.width)).toBe(28)
+  expect(Math.round(bx.height)).toBe(28)
+  // 4 px from the edge, as the inspector's × (the box's 1 px border, its 8 px padding pulled in 4)
+  expect(Math.round(bb.x + bb.width - (bx.x + bx.width))).toBe(5)
+  const ix = (await page.locator('button.ih-close').boundingBox())!
+  expect(Math.round(ix.width)).toBe(28)
+  await expect(box(page).locator('.ag-where')).toContainText('#')
+  await page.keyboard.press('Escape')
+  await expect(box(page)).toHaveCount(0)
+  await expect(icon(page)).toBeFocused()
+  await icon(page).click()
+  await expect(box(page).locator('textarea')).toHaveValue('kept')
+  await x.click()
+  await expect(box(page)).toHaveCount(0)
+  // a click outside folds it too
+  await icon(page).click()
+  await page.locator('[data-region="canvas"]').click({ position: { x: 20, y: 200 } })
+  await expect(box(page)).toHaveCount(0)
+})
+
+test('opening the composer closes the versions list', async ({ page }) => {
+  await open(page)
+  await page.locator('[data-version-chip]').click()
+  await expect(page.locator('.vp')).toBeVisible()
+  await icon(page).click()
+  await expect(page.locator('.vp')).toHaveCount(0)
+  await expect(box(page)).toBeVisible()
+})
+
+test('at 400 px the preview wraps without splitting a number and nothing scrolls sideways', async ({ page }) => {
+  await open(page, 400, 'dark')
+  await icon(page).click()
+  await page.keyboard.type('a long sentence 1234567 that wraps 0.98 / 0.85')
+  await grown(page)
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  const split = await box(page)
+    .locator('pre .nb')
+    .evaluateAll((els) => els.filter((e) => e.getClientRects().length > 1).map((e) => e.textContent))
+  expect(split).toEqual([])
+  const bb = (await box(page).boundingBox())!
+  expect(bb.x).toBeGreaterThanOrEqual(0)
+  expect(bb.x + bb.width).toBeLessThanOrEqual(400)
+  await expectNoSidewaysScroll(page)
+})
+
+test('這張其實是…: a judgement on its own step, listed in the composer and the preview', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 1)
+  const pick = page.locator('.ih button.jm-pick')
+  await pick.click()
+  const items = page.locator('.jm [role="menuitem"]')
+  await expect(items.filter({ hasText: '已認成' })).toHaveAttribute('aria-disabled', 'true')
+  await items.filter({ hasText: '過場（正常）' }).click()
+  await expect(pick).toBeFocused()
+  const line = page.locator('.ih-judge')
+  await expect(line).toContainText('步這張是：過場（正常）')
+  // another step: not its line
+  await slider(page).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(line).toHaveCount(0)
+  await page.keyboard.press('ArrowLeft')
+  await expect(line).toBeVisible()
+  // the icon counts it; the composer lists it, sendable without words, and the preview carries it
+  await expect(icon(page).locator('.ag-n')).toHaveText('1')
+  await icon(page).click()
+  await expect(box(page).locator('.ag-jr')).toContainText('過場（正常）')
+  await expect(box(page).locator('[data-a="send"]')).toBeEnabled()
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  await expect(box(page).locator('pre')).toContainText('過場（正常）')
+  // removed in the composer: gone from the header too
+  await box(page).locator('.ag-jr button').click()
+  await expect(line).toHaveCount(0)
+})

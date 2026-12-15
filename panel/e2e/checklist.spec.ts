@@ -734,9 +734,7 @@ test.describe('Live and honest', () => {
     await expect.poll(colours).toBe(true)
   })
 
-  // GAP: no Debug with agent on a stuck run (plan Task 15, plm2-agent)
   test('a stuck run offers Debug with agent', async ({ page }) => {
-    test.fail()
     await waiting(page, 1500)
     await open(page, 1200, 'light', { run: 'toy-0001' })
     await expect(st(page)).toHaveAttribute('data-k', 'failed', { timeout: 8000 })

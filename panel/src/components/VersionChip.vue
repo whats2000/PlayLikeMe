@@ -4,19 +4,21 @@
 // again close it and hand the keyboard back to the chip. Offline its border is dashed: the version
 // it names is the last one known.
 import Popover from 'primevue/popover'
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { register } from '../domain/escStack'
 import { useConnection } from '../stores/connection'
 import { useReview } from '../stores/review'
 import { useVersions } from '../stores/versions'
+import { useAgent } from '../stores/agent'
 import VersionsPopover from './VersionsPopover.vue'
 
 const { t } = useI18n()
 const versions = useVersions()
 const review = useReview()
 const conn = useConnection()
+const agent = useAgent()
 
 const chip = ref<HTMLButtonElement | null>(null)
 const pop = ref<InstanceType<typeof Popover> | null>(null)
@@ -34,6 +36,8 @@ function toggle(e: Event): void {
 }
 function onShow(): void {
   open.value = true
+  // one floating box at a time: the agent composer folds away
+  agent.open = false
   void versions.refresh()
   // the keyboard goes into the list: its first key
   void nextTick(() => document.querySelector<HTMLElement>('.vp button:not(:disabled)')?.focus({ preventScroll: true }))
@@ -46,6 +50,14 @@ function close(focus: boolean): void {
   open.value = false
   if (focus) chip.value?.focus({ preventScroll: true })
 }
+
+// opening the agent composer closes the list
+watch(
+  () => agent.open,
+  (on) => {
+    if (on && open.value) close(false)
+  },
+)
 
 const offEsc = register('popover', () => open.value, () => close(true))
 onBeforeUnmount(offEsc)

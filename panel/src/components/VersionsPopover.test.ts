@@ -11,6 +11,7 @@ import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
 import { useVersions } from '../stores/versions'
 import VersionChip from './VersionChip.vue'
+import { useAgent } from '../stores/agent'
 import VersionsPopover from './VersionsPopover.vue'
 
 const summary = (n: number, state: DraftSummary['state'] = 'pending'): DraftSummary => ({
@@ -27,7 +28,7 @@ function changes(n: number, verify: DraftChanges['verify']): DraftChanges {
 }
 
 const mounted: { unmount(): void }[] = []
-async function make(C: typeof VersionsPopover | typeof VersionChip = VersionsPopover) {
+async function make(C: typeof VersionsPopover | typeof VersionChip = VersionsPopover, transitions = false) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const run = useRun()
@@ -39,7 +40,8 @@ async function make(C: typeof VersionsPopover | typeof VersionChip = VersionsPop
   conn.state = 'online'
   const versions = useVersions()
   await versions.refresh()
-  const w = mount(C, { attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
+  // the popover says it is shown from its transition's enter hook: a test that needs that runs it
+  const w = mount(C, { attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue], ...(transitions ? { stubs: { transition: false } } : {}) } })
   mounted.push(w)
   await flushPromises()
   return { w, versions, conn, review: useReview() }
@@ -114,5 +116,21 @@ describe('the version chip', () => {
     expect(chip.find('.vc-v').text()).toBe('v2')
     expect(chip.find('.vc-n').text()).toBe('2')
     expect(chip.attributes('aria-label')).toBe('Version v2, 2 drafts')
+  })
+
+
+  it('opening the agent composer closes the versions list, and the list closes the composer', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    const { w } = await make(VersionChip, true)
+    const agent = useAgent()
+    agent.open = true
+    await w.find('[data-version-chip]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-version-chip]').attributes('aria-expanded')).toBe('true')
+    expect(agent.open).toBe(false)
+    agent.open = true
+    await flushPromises()
+    expect(w.find('[data-version-chip]').attributes('aria-expanded')).toBe('false')
+    vi.unstubAllGlobals()
   })
 })
