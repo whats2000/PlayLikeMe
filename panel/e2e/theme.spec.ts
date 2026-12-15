@@ -211,12 +211,14 @@ test('a click outside closes the menu and keeps the picked theme; a language pic
   expect(await isDark(page)).toBe(true)
 })
 
+// The theme group is named in the panel's language alone ("name the settings gear and the theme
+// group in the panel language alone"); only the language group keeps its English word.
 test('every language names the group and its buttons, and 400 px fits', async ({ page }) => {
   await open(page, 400)
   for (const [name, head, names] of [
-    ['日本語', 'テーマ · Theme', ['システム', 'ライト', 'ダーク']],
-    ['繁體中文', '主題 · Theme', ['系統', '淺色', '深色']],
-    ['简体中文', '主题 · Theme', ['系统', '浅色', '深色']],
+    ['日本語', 'テーマ', ['システム', 'ライト', 'ダーク']],
+    ['繁體中文', '主題', ['系統', '淺色', '深色']],
+    ['简体中文', '主题', ['系统', '浅色', '深色']],
     ['English', 'Theme', ['System', 'Light', 'Dark']],
   ] as const) {
     await openMenu(page)
