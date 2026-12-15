@@ -158,6 +158,58 @@ test('a new state graph without the entered state goes back to the state graph, 
   await expect(crumb(page)).not.toContainText('menu')
 })
 
+/** click ⤵ on menu and wait until the enter is playing (level 2 is what the canvas is going to) */
+async function enteringMenu(page: Page) {
+  const [x, y] = (await cv(page).enterPoint('menu'))!
+  await page.mouse.click(x, y)
+  await page.waitForFunction(() => (window as unknown as W).__plm.canvas.busy() && (window as unknown as W).__plm.canvas.level() === 'state:menu')
+}
+/** every level-1 state the canvas shows is inside it (a camera left on level 2 would put them off it) */
+async function statesOnScreen(page: Page): Promise<boolean> {
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  for (const k of ['s:menu', 's:result']) {
+    const r = await cv(page).nodeRect(k)
+    if (!r || r.x < box.x - 1 || r.y < box.y - 1 || r.x + r.width > box.x + box.width + 1 || r.y + r.height > box.y + box.height + 1) return false
+  }
+  return true
+}
+
+test('a new state graph while a state is being entered keeps it entered when it is still there', async ({ page }) => {
+  await open(page)
+  await enteringMenu(page)
+  await reshape(page, { add: 'added' })
+  await settle(page)
+  await page.waitForTimeout(200)
+  await settle(page)
+  expect(await cv(page).level()).toBe('state:menu')
+  await expect(crumb(page)).toContainText('menu')
+  expect((await cv(page).groups()).length).toBeGreaterThan(0)
+  // the way back lands on the new state graph, all of it in view
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await settle(page)
+  await expect(crumb(page)).not.toContainText('menu')
+  expect(await cv(page).nodeRect('s:added')).not.toBeNull()
+  expect(await statesOnScreen(page)).toBe(true)
+})
+
+test('a new state graph without the state being entered goes back to the state graph, its view its own', async ({ page }) => {
+  await open(page)
+  await enteringMenu(page)
+  await reshape(page, { drop: 'menu' })
+  await settle(page)
+  await page.waitForTimeout(200)
+  await settle(page)
+  expect(await cv(page).level()).toBe('states')
+  await expect(crumb(page)).not.toContainText('menu')
+  // level 1 in its own view, not level 2's camera
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  const r = (await cv(page).nodeRect('s:result'))!
+  expect(r.x).toBeGreaterThanOrEqual(box.x - 1)
+  expect(r.x + r.width).toBeLessThanOrEqual(box.x + box.width + 1)
+  expect(r.y + r.height).toBeLessThanOrEqual(box.y + box.height + 1)
+})
+
 test('level 2 is rebuilt when the entered state gains an event', async ({ page }) => {
   await open(page)
   await enterMenu(page)

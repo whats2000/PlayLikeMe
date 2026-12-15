@@ -353,6 +353,13 @@ function paint(): void {
 
 function rebuild(d: UiRun): void {
   if (!lgc) return
+  // a level change is playing: the state graph is built again once it has ended, from the
+  // document as it is then, so the canvas, the store's level and the breadcrumb stay together
+  // (and the state being entered stays open when it is still there)
+  if (busy) {
+    if (!pending.some((f) => f === rebuildLater)) pending.push(rebuildLater)
+    return
+  }
   // the same scenario's state graph changed (a new version went live) while a state's level 2 is
   // open and that state is still there: level 2 stays open, rebuilt, over the new state graph
   const sid = at.kind === 'state' ? at.id : null
@@ -381,6 +388,12 @@ function rebuild(d: UiRun): void {
     fitAll(false)
     shown = true
   }
+}
+
+/** a state-graph change that came in during a level change, done when it has ended */
+function rebuildLater(): void {
+  const d = run.doc
+  if (d && lgc && (!g || keyOf(d.scenario) !== structKey)) rebuild(d)
 }
 
 function titleGroups1(): void {
