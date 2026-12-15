@@ -243,8 +243,6 @@ describe('run store re-sync (reconnect, gap)', () => {
     const r = useRun()
     const conn = useConnection()
     await r.load('toy', 'toy-0001')
-    conn.receive(snapshot) // the first: the load just read it
-    expect(uiRun).toHaveBeenCalledTimes(1)
     r.select(2)
     uiRun.mockResolvedValue(doc())
     conn.receive(snapshot)
@@ -255,6 +253,32 @@ describe('run store re-sync (reconnect, gap)', () => {
     expect(r.doc!.run!.frame_ranges).toEqual([[0, 7, true]])
     expect(r.index).toBe(2)
     expect(r.follow).toBe(false)
+  })
+
+  it('the first snapshot re-reads too: steps taken after the load read, before the socket listened, are shown', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    const conn = useConnection()
+    await r.load('toy', 'toy-0001')
+    expect(r.steps.length).toBe(5)
+    uiRun.mockResolvedValue(doc())
+    conn.receive(snapshot)
+    await vi.waitFor(() => expect(r.steps.length).toBe(8))
+    expect(uiRun).toHaveBeenCalledTimes(2)
+  })
+
+  it('a snapshot while the first load is out re-reads once that load lands', async () => {
+    let answer!: (d: UiRun) => void
+    const uiRun = vi.spyOn(api, 'uiRun').mockImplementationOnce(() => new Promise<UiRun>((res) => (answer = res)))
+    const r = useRun()
+    const conn = useConnection()
+    const p = r.load('toy', 'toy-0001')
+    conn.receive(snapshot)
+    uiRun.mockResolvedValue(doc())
+    answer(running())
+    await p
+    await vi.waitFor(() => expect(r.steps.length).toBe(8))
+    expect(uiRun).toHaveBeenCalledTimes(2)
   })
 
   it('a gap re-reads the viewed run; following stays on the tail', async () => {

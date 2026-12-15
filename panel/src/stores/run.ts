@@ -57,11 +57,16 @@ export const useRun = defineStore('run', () => {
     failNotice = toasts.show(t('runs.loadFailed', { e: msg }), { label: t('runs.retry'), undo: () => void again(), stay: true })
   }
 
+  /** a load is out: a re-sync asked meanwhile waits for it (its read may predate the socket) */
+  let loading = false
+  let resyncAfter = false
   async function load(scenario: string, run?: string): Promise<void> {
     const seq = ++loadSeq
+    loading = true
     try {
       const d = await api.uiRun(scenario, run)
       if (seq !== loadSeq) return
+      loading = false
       doc.value = d
       rules = new Map()
       error.value = null
@@ -70,7 +75,14 @@ export const useRun = defineStore('run', () => {
       follow.value = true
       index.value = Math.max(0, (d.run?.steps.length ?? 0) - 1)
     } catch (e) {
-      if (seq === loadSeq) failed(e, () => load(scenario, run))
+      if (seq === loadSeq) {
+        loading = false
+        failed(e, () => load(scenario, run))
+      }
+    }
+    if (seq === loadSeq && resyncAfter) {
+      resyncAfter = false
+      if (doc.value) void reread(true)
     }
   }
 
@@ -150,18 +162,22 @@ export const useRun = defineStore('run', () => {
   }
 
   /** The socket came back, or dropped items (`gap`): what the viewed run did meanwhile (its
-   * end, its steps) is read again. The first snapshot is the one the load just read. With no
-   * run shown because the first load failed, that load is tried again. */
-  let snapshots = 0
-  function resync(item: WsItem): void {
-    const first = item.type === 'snapshot' && snapshots++ === 0
+   * end, its steps) is read again. The first snapshot too: the load and the socket start
+   * together, and steps taken between the load's read and the socket listening would otherwise
+   * never be shown (one more read at start-up). With no run shown because the first load
+   * failed, that load is tried again. */
+  function resync(): void {
+    if (loading) {
+      resyncAfter = true
+      return
+    }
     if (!doc.value) {
       const again = retry
       retry = null
       if (again) void again()
       return
     }
-    if (!first) void reread(true)
+    void reread(true)
   }
   conn.on('snapshot', resync)
   conn.on('gap', resync)
