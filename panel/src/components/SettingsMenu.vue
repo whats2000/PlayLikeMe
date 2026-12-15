@@ -9,6 +9,7 @@
 // pick or Esc. Later panel-wide preferences go in this menu too.
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
+import SegThumb from './SegThumb.vue'
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { setTheme, theme } from '../composables/useTheme'
@@ -179,11 +180,13 @@ defineExpose({ isOpen: () => open.value })
     <template #item="{ item, props: p }">
       <!-- the track is not a pick: a click anywhere on it, between the buttons too, keeps the menu open -->
       <div v-if="item.seg" class="sm-seg" @click.stop>
+        <SegThumb :index="THEME_ROWS.findIndex((o) => o.id === theme)" />
         <button
           v-for="o in THEME_ROWS"
           :key="o.id"
           type="button"
           class="sm-seg-btn"
+          data-seg-item
           :aria-pressed="theme === o.id"
           @click="choose(o.id)"
         >
@@ -251,7 +254,11 @@ defineExpose({ isOpen: () => open.value })
   background: transparent;
 }
 .sm-menu .sm-seg {
+  position: relative;
   display: flex;
+  --seg-thumb-radius: 6px;
+  --seg-thumb-bg: var(--bg);
+  --seg-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
   gap: 2px;
   padding: 3px;
   margin: 2px 4px 4px;
@@ -278,14 +285,19 @@ defineExpose({ isOpen: () => open.value })
   font-size: 12.5px;
   white-space: nowrap;
   cursor: pointer;
+  position: relative;
+  transition: color 180ms ease;
 }
 .sm-menu .sm-seg-btn:hover {
   color: var(--fg);
 }
 .sm-menu .sm-seg-btn[aria-pressed='true'] {
-  background: var(--bg);
   color: var(--fg);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sm-menu .sm-seg-btn {
+    transition: none;
+  }
 }
 .sm-menu .sm-seg-btn:focus-visible {
   outline: 2px solid var(--accent);

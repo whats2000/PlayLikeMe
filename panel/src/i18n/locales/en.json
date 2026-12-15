@@ -567,8 +567,7 @@
       "safe": "Safe: sends clicks and typing, but refuses irreversible events",
       "live": "Live: sends every click and keystroke, irreversible ones included"
     },
-    "pickMode": "Pick a mode first: observe sends no input; safe and live send clicks and typing",
-    "liveNote": "Sends every click and keystroke, irreversible ones included; closing this asks again",
+    "liveNote": "Sends every click and keystroke, irreversible ones included",
     "runsLive": "Runs the live v{v}",
     "runsLiveDrafts": "Runs the live v{v}; the waiting draft is not used | Runs the live v{v}; the {n} waiting drafts are not used",
     "mismatch": "The daemon runs {d}; the disk has {k}",

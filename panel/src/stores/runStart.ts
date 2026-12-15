@@ -191,7 +191,8 @@ export const useRunStart = defineStore('runStart', () => {
       phase.value = 'idle'
       error.value = null
     }
-    mode.value = rememberedMode()
+    // observe sends no input, so it is a safe default; live is never remembered
+    mode.value = rememberedMode() ?? 'observe'
     void refreshTargets()
     void readPort()
   }
@@ -213,7 +214,7 @@ export const useRunStart = defineStore('runStart', () => {
       connecting = null
       void cancelRun(c.scenario, c.run)
     }
-    if (mode.value === 'live') mode.value = null
+    if (mode.value === 'live') mode.value = 'observe'
     phase.value = 'idle'
     error.value = null
     portMsg.value = null

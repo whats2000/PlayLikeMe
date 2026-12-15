@@ -75,13 +75,20 @@ describe('RunStartPopover', () => {
     expect(w.find('[data-listing]').exists()).toBe(true)
   })
 
-  it('start is disabled until a mode is chosen on first use', async () => {
-    const { w, start } = await make()
-    expect(w.findAll('[data-mode]').map((b) => b.attributes('aria-checked'))).toEqual(['false', 'false', 'false'])
-    expect(go(w).attributes('disabled')).toBeDefined()
-    await modeBtn(w, 'safe').trigger('click')
+  it('first use has observe selected and start enabled', async () => {
+    const { w } = await make()
+    expect(w.findAll('[data-mode]').map((b) => b.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
     expect(go(w).attributes('disabled')).toBeUndefined()
-    expect(start).not.toHaveBeenCalled()
+    expect(w.findAll('.rsp-note').map((n) => n.text()).join(' ')).not.toMatch(/mode/i)
+  })
+
+  it('a sliding thumb sits under the chosen mode and follows it', async () => {
+    const { w } = await make()
+    const thumb = () => w.find('[data-thumb]')
+    expect(thumb().attributes('data-index')).toBe('0')
+    await modeBtn(w, 'live').trigger('click')
+    expect(thumb().attributes('data-index')).toBe('2')
+    expect(thumb().classes()).toContain('danger')
   })
 
   it('enter on a mode does not start', async () => {

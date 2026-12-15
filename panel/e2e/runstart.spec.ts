@@ -68,7 +68,7 @@ for (const theme of ['light', 'dark'] as const) {
   }
 }
 
-test('a click outside closes it; reopened, safe is not remembered as nothing started', async ({ page }) => {
+test('a click outside closes it; reopened, live falls back to observe as nothing started', async ({ page }) => {
   await openPanel(page, { width: 1000, theme: 'light', scenario: 'toy' })
   await play(page).click()
   await expect(pop(page)).toBeVisible()
@@ -78,8 +78,8 @@ test('a click outside closes it; reopened, safe is not remembered as nothing sta
   await expect(pop(page)).toHaveCount(0)
   await play(page).click()
   await expect(pop(page)).toBeVisible()
-  // live is cleared on close; nothing was remembered
-  await expect(pop(page).locator('[data-mode][aria-checked="true"]')).toHaveCount(0)
+  // live is cleared on close and nothing was remembered: back to observe, which sends no input
+  await expect(pop(page).locator('[data-mode][aria-checked="true"]')).toHaveAttribute('data-mode', 'observe')
 })
 
 test('the run picker lists the runs newest first and picking one loads it', async ({ page }) => {

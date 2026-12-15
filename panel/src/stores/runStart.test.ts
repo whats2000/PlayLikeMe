@@ -101,10 +101,10 @@ describe('useRunStart', () => {
     expect(rs.rememberedMode()).toBeNull()
     expect(localStorage.getItem('plm.runStart.mode')).toBeNull()
     rs.open()
-    expect(rs.mode).toBeNull()
+    expect(rs.mode).toBe('observe')
   })
 
-  it('live is cleared whenever the popover closes; observe and safe are remembered after a start', async () => {
+  it('live falls back to observe whenever the popover closes; observe and safe are remembered after a start', async () => {
     const f = stubFetch()
     const { rs, conn } = setup()
     rs.open()
@@ -112,7 +112,7 @@ describe('useRunStart', () => {
     rs.mode = 'live'
     rs.close()
     rs.open()
-    expect(rs.mode).toBeNull()
+    expect(rs.mode).toBe('observe')
     rs.mode = 'safe'
     await rs.start()
     runItem(conn)
@@ -123,17 +123,13 @@ describe('useRunStart', () => {
     expect(rs.mode).toBe('safe')
   })
 
-  it('start is disabled until a mode is chosen on first use', async () => {
-    const f = stubFetch()
+  it('first use preselects observe, which sends no input, so start is ready', async () => {
+    stubFetch()
     const { rs } = setup()
     rs.open()
     await settle()
     expect(rs.target).toBe('T1')
-    expect(rs.mode).toBeNull()
-    expect(rs.canStart).toBe(false)
-    await rs.start()
-    expect(f.posts()).toHaveLength(0)
-    rs.mode = 'observe'
+    expect(rs.mode).toBe('observe')
     expect(rs.canStart).toBe(true)
   })
 

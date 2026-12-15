@@ -6,6 +6,7 @@
 // is found the debug Chrome's port can be changed (RunStartPort); found, a line says which port
 // and offers 改.
 import Button from 'primevue/button'
+import SegThumb from './SegThumb.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RunMode } from '../api/contract'
@@ -186,6 +187,7 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
 
     <div class="rsp-sec">{{ t('start.mode') }}</div>
     <div class="rsp-seg" role="radiogroup" :aria-label="t('start.mode')">
+      <SegThumb :index="rs.mode ? MODES.indexOf(rs.mode) : null" :tone="rs.mode === 'live' ? 'danger' : undefined" />
       <button
         v-for="m in MODES"
         :key="m"
@@ -193,6 +195,7 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
         type="button"
         role="radio"
         class="rsp-sg"
+        data-seg-item
         :data-mode="m"
         :aria-checked="rs.mode === m"
         :aria-description="modeTip(m)"
@@ -207,10 +210,6 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
     <div v-if="rs.mode === 'live'" class="rsp-note bad">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
       <span>{{ t('start.liveNote') }}</span>
-    </div>
-    <div v-else-if="!rs.mode" class="rsp-note">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>
-      <span>{{ t('start.pickMode') }}</span>
     </div>
     <div class="rsp-note">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>
@@ -422,6 +421,7 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
   opacity: 0.6;
 }
 .rsp-seg {
+  position: relative;
   display: flex;
   gap: 2px;
   padding: 2px;
@@ -442,17 +442,23 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
   color: var(--fg);
 }
-.rsp-sg[aria-checked='true'] {
-  background: var(--card);
+.rsp-sg {
+  position: relative;
+  transition: color 180ms ease;
+}
+.rsp-sg[aria-checked='true'],
+.rsp-sg[aria-checked='true']:hover:not(:disabled) {
+  background: transparent;
   color: var(--fg);
   font-weight: 600;
-  box-shadow:
-    0 0 0 1px var(--border-strong),
-    0 1px 2px rgba(0, 0, 0, 0.1);
 }
 .rsp-sg[data-mode='live'][aria-checked='true'] {
   color: var(--danger);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 60%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rsp-sg {
+    transition: none;
+  }
 }
 .rsp-note {
   display: flex;

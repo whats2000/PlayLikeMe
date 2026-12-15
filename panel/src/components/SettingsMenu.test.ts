@@ -202,6 +202,17 @@ describe('SettingsMenu', () => {
       expect(visible(w)).toBe(true)
     })
 
+    it('one thumb slides to the picked theme instead of each button repainting', async () => {
+      await open()
+      const thumb = () => document.querySelector<HTMLElement>('.sm-seg [data-thumb]')!
+      expect(document.querySelectorAll('.sm-seg [data-thumb]')).toHaveLength(1)
+      const at = thumb().getAttribute('data-index')
+      segBtns()[2].click()
+      await flushPromises()
+      expect(thumb().getAttribute('data-index')).toBe('2')
+      expect(at).not.toBe('2')
+    })
+
     it('a click on the track between the buttons does not close it either', async () => {
       const w = await open()
       seg().click()
