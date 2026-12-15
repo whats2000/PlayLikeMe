@@ -372,3 +372,28 @@ def test_every_section_is_tagged_with_a_mention_and_a_review(auth):
                      "author_request", "marks_not_mentioned", "rules"]
     assert "## " not in text.split("<handoff ")[1]
     _all_tagged(text)
+
+
+# handoff v4: the daemon's renderer says frame marks as the panel does, and has the fourth rule
+def test_a_pinned_frame_says_its_step_what_differed_and_the_whole_frame(auth):
+    F = f"run/{RID}/{FID}"
+    ctx = {**_context(), "pins": [
+        {"n": 1, "target": {"kind": "frame", "frame": F, "box": [0, 0, 640, 360], "whole": True, "step": 1}},
+        {"n": 2, "target": {"kind": "frame", "frame": F, "at": [12, 34], "step": 0, "view": [10, 0, 320, 180]}},
+        {"n": 3, "target": {"kind": "frame", "frame": F, "at": [5, 6], "step": None}}]}
+    auth.handoff(None, "see [[mark 1]] [[mark 2]] [[mark 3]]", [], ctx, None, "toy")
+    text = tools.get_handoffs(auth)[0]["text"]
+    assert f'@image1 (whole frame #1 · get_frame("{F}") · get_step("{RID}", 1);' in text
+    assert (f'@image2 (point on frame {F} at [12, 34] · get_step("{RID}", 0) · shown at #1, frame from #0'
+            f' · zoomed in to [10, 0, 320, 180]') in text
+    assert f"@image3 (point on frame {F} at [5, 6] · frame from another run)" in text
+    assert f'get_handoff_image(1, "mark 1") - the whole frame {F}' in text
+
+
+def test_the_rules_ask_the_author_when_it_is_unclear(auth):
+    auth.handoff(None, "look", [], _context(), None, "toy")
+    text = tools.get_handoffs(auth)[0]["text"]
+    rules = text[text.index("<rules>") + len("<rules>\n"):text.index("\n</rules>")].split("\n")
+    assert rules[-1] == ("If it is unclear which thing the author means or what change they want, "
+                         "ask them in this chat before proposing.")
+    assert len(rules) == 4

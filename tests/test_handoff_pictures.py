@@ -140,3 +140,29 @@ def test_handoff_pic_reads_one_picture_by_its_number(auth):
     img = cv2.imdecode(np.frombuffer(auth.handoff_pic(hid, 1), np.uint8), cv2.IMREAD_COLOR)
     assert img.shape[:2] == (4, 4)
     assert auth.handoff_pic(hid, 9) is None
+
+
+# handoff v4: a point on the frame viewer off the frame's pixels marks the whole frame
+def _whole():
+    return {"run": {"id": RID, "mode": "observe"}, "step": {"seq": 1},
+            "marks": [{"n": 1, "text": "", "address": f'get_frame("run/{RID}/{FID}") · get_step("{RID}", 1)',
+                       "target": {"kind": "frame", "frame": f"run/{RID}/{FID}", "box": [0, 0, 640, 360],
+                                  "whole": True, "step": 1}}]}
+
+
+def test_a_whole_frame_mark_is_the_whole_frame(auth):
+    auth.handoff(None, "look", [], _whole(), PROMPT, "toy", pictures={1: _pic(5, 5)})
+    [h] = auth.handoffs()
+    from playlikeme.mcp import handoff_text
+    assert handoff_text.images(h)["mark 1"][0] == f"the whole frame run/{RID}/{FID}"
+    [img] = _imgs(tools.get_handoff_image(auth, h.id, "mark 1"))
+    whole = render("list")
+    k = min(1.0, tools.WHOLE_SIDE / max(whole.shape[:2]))
+    assert img.shape[:2] == (round(whole.shape[0] * k), round(whole.shape[1] * k))   # all of it, no crop, no pad
+
+
+def test_a_whole_frame_mark_whose_frame_is_gone_falls_back_to_the_panels_picture(auth):
+    auth.handoff(None, "look", [], _whole(), PROMPT, "toy", pictures={1: _pic(7, 9)})
+    (auth.ws.runs_dir / RID / "frames" / f"{FID}.png").unlink()
+    [img] = _imgs(tools.get_handoff_image(auth, 1, "mark 1"))
+    assert img.shape[:2] == (9, 7)

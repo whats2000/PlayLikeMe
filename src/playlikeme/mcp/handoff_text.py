@@ -23,7 +23,9 @@ CROP_PAD = 16
 _CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 _RULES = ("Fix only through propose_change (a draft); the author decides go-live.\n"
           "Sample labels only as a proposal for the author to confirm.\n"
-          "Never drive the game; work from frames and replays.")
+          "Never drive the game; work from frames and replays.\n"
+          "If it is unclear which thing the author means or what change they want, ask them in this chat "
+          "before proposing.")
 
 
 def is_pointed(context) -> bool:
@@ -54,16 +56,44 @@ def _nums(box) -> bool:
             and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in box))
 
 
-def _pin_line(pin: dict) -> tuple[str, dict | None]:
+def _whole_number(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _frame_says(t: dict, run: str | None, seq) -> str:
+    """What a frame mark says besides its pixels, as the panel says it: the step its frame is
+    of (`step`; null: a frame of another run), the step shown when that was another, and the
+    part of the frame shown when the viewer was zoomed in (`view`)."""
+    out = []
+    if "step" in t and t["step"] is None:
+        out.append("frame from another run")
+    elif _whole_number(t.get("step")):
+        if run:
+            out.append(f'get_step("{run}", {t["step"]})')
+        if _whole_number(seq) and seq != t["step"]:
+            out.append(f"shown at #{seq}, frame from #{t['step']}")
+    if _nums(t.get("view")):
+        out.append(f"zoomed in to {[round(v) for v in t['view']]}")
+    return "".join(f" · {x}" for x in out)
+
+
+def _is_whole(t: dict) -> bool:
+    return t.get("kind") == "frame" and isinstance(t.get("frame"), str) and t.get("whole") is True
+
+
+def _pin_line(pin: dict, run: str | None = None, seq=None) -> tuple[str, dict | None]:
     t = pin.get("target") if isinstance(pin.get("target"), dict) else {}
     n = _n(_mark_n(pin))
+    if _is_whole(t):
+        step = t.get("step") if _whole_number(t.get("step")) else "?"
+        return f'{n} whole frame #{step} · get_frame("{t["frame"]}"){_frame_says(t, run, seq)}', None
     if t.get("kind") == "frame" and isinstance(t.get("frame"), str):
         box, at = t.get("box"), t.get("at")
         ok = _nums(box)
         where = (f"box on frame {t['frame']}, frame px {list(box)}" if ok
                  else f"point on frame {t['frame']} at {list(at)}" if isinstance(at, list) and len(at) == 2
                  else f"frame {t['frame']}")
-        return f"{n} {where}", (t if ok else None)
+        return f"{n} {where}{_frame_says(t, run, seq)}", (t if ok else None)
     if t.get("kind") == "area":
         box = t.get("box")
         graph = f", graph {[round(v) for v in box]}" if _nums(box) else ""
@@ -77,7 +107,8 @@ _MENTION = re.compile(r"\[\[mark (\d+)\]\]")
 def _mention(h, p: dict, imgs: dict) -> str:
     """What a mention of mark `p` reads as: what it points at, and how to see it."""
     n = _mark_n(p)
-    where = _pin_line(p)[0].split(" ", 1)[1]
+    ctx = h.context if isinstance(h.context, dict) else {}
+    where = _pin_line(p, ctx.get("run") if isinstance(ctx.get("run"), str) else None, ctx.get("seq"))[0].split(" ", 1)[1]
     see = f'; get_handoff_image({h.id}, "mark {n}")' if f"mark {n}" in imgs else ""
     return f"@image{n} ({where}{see})"
 
@@ -190,7 +221,10 @@ def images(h) -> dict[str, tuple[str, tuple]]:
         _, box_target = _pin_line(p)
         t = p.get("target") if isinstance(p.get("target"), dict) else {}
         screen = t.get("screen_box", p.get("screen_box"))
-        if box_target is not None:
+        if _is_whole(t):
+            # the whole frame: all of it, read from the frame (the panel's picture stands in)
+            out[f"mark {n}"] = (f"the whole frame {t['frame']}", ("whole", t["frame"], n))
+        elif box_target is not None:
             out[f"mark {n}"] = (f"crop of frame {box_target['frame']} (+{CROP_PAD} px)",
                                 ("crop", box_target["frame"], box_target["box"], n))
         elif n in pics:
@@ -259,7 +293,7 @@ def render(auth, h) -> str:
         if pins:                                  # an older handoff: the marks listed after the words
             listed = []
             for p in pins:
-                line, _ = _pin_line(p)
+                line, _ = _pin_line(p, run, seq)
                 listed.append(line)
                 if p.get("text"):
                     listed.append(f'   "{escape_tags(str(p["text"]))}"')
@@ -366,7 +400,11 @@ def image_bytes(h, spec, frame_of, encode, shot_of, pic_of=None) -> bytes:
         k = spec[2] if len(spec) > 2 else 1.0
         box = tuple(round(v * k) for v in spec[1])
         return encode(img, box, CROP_SIDE, round(CROP_PAD * k))
-    _, ref, box, *n = spec
+    if spec[0] == "whole":
+        _, ref, *n = spec
+        box = None
+    else:
+        _, ref, box, *n = spec
     try:
         frame = frame_of(ref)
     except Exception:
@@ -375,4 +413,6 @@ def image_bytes(h, spec, frame_of, encode, shot_of, pic_of=None) -> bytes:
         if pic is None:
             raise
         return pic
+    if box is None:
+        return encode(frame)                  # the whole frame, at the size a whole frame is served
     return encode(frame, tuple(box), CROP_SIDE, CROP_PAD)
