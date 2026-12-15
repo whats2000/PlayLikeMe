@@ -253,7 +253,12 @@ export const useAgent = defineStore('agent', () => {
     if (incident.value) ctx.incident = incident.value
     return ctx
   })
-  const preview = computed(() => buildHandoff(context.value).prompt)
+  /** when 預覽's text was built: a send sends that same text, its time included */
+  let builtAt = new Date()
+  const preview = computed(() => {
+    builtAt = new Date()
+    return buildHandoff(context.value, undefined, builtAt).prompt
+  })
 
   /** the grey "where you are" line above the text: step, state, selection, level, review, incident */
   const where = computed(() => {
@@ -291,7 +296,9 @@ export const useAgent = defineStore('agent', () => {
 
   async function send(): Promise<void> {
     if (!canSend.value) return
-    const h = buildHandoff(context.value)
+    // exactly the text 預覽 shows (built now if it was not)
+    void preview.value
+    const h = buildHandoff(context.value, undefined, builtAt)
     const was = { text: text.value, kept: { ...kept.value }, incident: incident.value }
     // the panel's screenshot goes with every handoff; with marks, where each is in it (badges drawn)
     const items = h.context.marks as MarkItem[]

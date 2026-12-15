@@ -97,6 +97,22 @@ describe('useAgent', () => {
     expect(sent[0].incident).toBeUndefined()
   })
 
+  it('sends exactly the preview also when the clock has moved on since it was shown (its time too)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-15T08:30:00.900Z'))
+      const { run, agent, sent } = setup()
+      run.select(2)
+      agent.text = 'why?'
+      const shown = agent.preview
+      vi.setSystemTime(new Date('2026-12-15T08:30:02.100Z'))
+      await agent.send()
+      expect(sent[0].prompt).toBe(shown)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('the preview follows the step, the selection and the words', () => {
     const { run, agent } = setup()
     run.select(1)
