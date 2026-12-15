@@ -745,3 +745,28 @@ for (const theme of ['light', 'dark'] as const)
       expect(px.every((v, i) => Math.abs(v - DOT[theme][i]) <= 28), `${k} dot ${px}`).toBe(true)
     }
   })
+
+// The demo's keyboard entry (graph.js:229, 748-750): Tab into the canvas lands on the first node
+// (Shift+Tab on the last), and the canvas, focused from the keyboard, says its keys.
+test('Tab into the canvas lands on the first node and the canvas says its keys', async ({ page }) => {
+  await open(page)
+  const keys = 'Tab to pick a node · Enter selects, Enter again enters · ← → change step · . fits'
+  await expect(page.locator('.gc-cv')).toHaveAttribute('aria-label', keys)
+  const focused = () => page.evaluate(() => (window as unknown as { __plm: { canvas: { focused(): string | null } } }).__plm.canvas.focused())
+  const onCanvas = () => page.evaluate(() => document.activeElement?.classList.contains('gc-cv') ?? false)
+  await page.locator('body').click({ position: { x: 1, y: 1 } })
+  for (let i = 0; i < 40 && !(await onCanvas()); i++) await page.keyboard.press('Tab')
+  expect(await onCanvas()).toBe(true)
+  await expect.poll(focused).toBe('s:menu')
+  await expect(page.locator('.gc-tip')).toHaveText(keys)
+  // past its last item Tab leaves the canvas; Shift+Tab back in lands on that last item
+  let last: string | null = null
+  for (let i = 0; i < 20 && (await onCanvas()); i++) {
+    last = (await focused()) ?? last
+    await page.keyboard.press('Tab')
+  }
+  expect(await onCanvas()).toBe(false)
+  await page.keyboard.press('Shift+Tab')
+  expect(await onCanvas()).toBe(true)
+  await expect.poll(focused).toBe(last)
+})

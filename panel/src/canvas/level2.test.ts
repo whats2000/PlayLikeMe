@@ -29,6 +29,14 @@ describe('level 2', () => {
     expect(g.groups2[1].title).toBe('2 · pick_row_0 · verdict.blocked')
   })
 
+  it('an event with no declared destination says so after its verdict (the demo\'s 去向未宣告)', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, d.scenario.on_unknown, rulesAt(d, 1), 'run/x/f')
+    update(g, rulesAt(d, 1), 'run/x/f', { noDest: new Set(['pick_row_0']) })
+    expect(g.groups2[1].title).toBe('2 · pick_row_0 · verdict.blocked · canvas.noDest')
+    expect(g.groups2[2].title).not.toContain('canvas.noDest')
+  })
+
   it('a group runs left to right: Frame, conditions, Decide, actions, Expect', () => {
     const d = doc()
     const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')

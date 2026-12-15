@@ -197,6 +197,8 @@ export interface UpdateOptions {
   recorded?: boolean
   /** the seq of the step the level stands on */
   seq?: number | null
+  /** events that can leave the screen with nowhere declared to go (noDest): their title says so */
+  noDest?: ReadonlySet<string>
   /** false: the frame is not that step's own (an earlier step's or a recorded run's). It is dimmed,
    * named by its own step, and the step's boxes and crops are not drawn on it. Default true. */
   own?: boolean
@@ -241,7 +243,7 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
     gr.lit = gr.firedNow
     const [k, a] = o.pending && !rules ? ['l2.pending', {}] : verdictWords(v)
     gr.head = `${gr.prio} · ${gr.eid}${gr.anyTime ? ` · ${t('canvas.laneGlobal')}` : ''}`
-    gr.status = t(k as string, a as Record<string, unknown>)
+    gr.status = t(k as string, a as Record<string, unknown>) + (o.noDest?.has(gr.eid) ? ` · ${t('canvas.noDest')}` : '')
     gr.tone = v ? v.kind : 'pending'
     gr.title = `${gr.head} · ${gr.status}`
     const fired = gr.firedNow

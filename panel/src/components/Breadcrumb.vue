@@ -46,13 +46,13 @@ onBeforeUnmount(offEsc)
 
 <template>
   <nav class="bc" :aria-label="t('canvas.states')">
-    <button v-if="inState" v-tooltip.bottom="t('canvas.backTip')" type="button" class="bc-i bc-up" @click="emit('up')">
+    <button v-if="inState" v-tooltip.bottom="`${t('canvas.crumbTip')} · Backspace`" type="button" class="bc-i bc-up" @click="emit('up')">
       <span class="bc-tx">{{ scenario ?? t('canvas.states') }}</span>
     </button>
-    <span v-else class="bc-i bc-cur" aria-current="page"><span class="bc-tx">{{ scenario ?? t('canvas.states') }}</span></span>
+    <span v-else v-tooltip.bottom="scenario ?? ''" class="bc-i bc-cur" aria-current="page"><span class="bc-tx">{{ scenario ?? t('canvas.states') }}</span></span>
     <template v-if="inState">
       <span class="bc-sep" aria-hidden="true">›</span>
-      <button v-tooltip.bottom="t('canvas.fit')" type="button" class="bc-i bc-cur bc-state" aria-current="page" @click="emit('fit')">
+      <button v-tooltip.bottom="`${t('canvas.fitAll')} · .`" type="button" class="bc-i bc-cur bc-state" aria-current="page" @click="emit('fit')">
         <span class="bc-tx">{{ inState }}</span>
       </button>
       <span v-if="stepRef" class="bc-step">{{ stepRef }}</span>

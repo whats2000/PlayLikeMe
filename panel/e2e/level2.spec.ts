@@ -995,3 +995,32 @@ test('level 2: fit shows all until a group is picked from ☰ (✓); then it fra
   await dot()
   expect(near(await cv(page).view(), vAll2)).toBe(true)
 })
+
+// The demo's tooltips (panel.js crumb()): fit says what it will frame (level 2 with a group picked:
+// the current event) and adds what a selection or a double-click does; the scenario crumb names
+// the scenario on level 1 and goes up a level on level 2; the state crumb fits all.
+test('fit and crumb tooltips say what they do on each level', async ({ page }) => {
+  await open(page, 1200)
+  const tip = page.locator('.plm-tip, .p-tooltip')
+  const hover = async (sel: string) => {
+    await page.mouse.move(0, 0)
+    await expect(tip).toHaveCount(0)
+    await page.locator(sel).hover()
+    await expect(tip.first()).toBeVisible()
+    return (await tip.first().textContent()) ?? ''
+  }
+  let t = await hover('.cc-fit')
+  expect(t).toContain('Fit everything · .')
+  expect(t).toContain('With a selection, only the selection; or double-click empty space')
+  expect(await hover('.bc .bc-cur')).toContain('toy')
+  await enterMenu(page)
+  expect(await hover('.bc .bc-up')).toBe('Up a level · Backspace')
+  expect(await hover('.bc .bc-state')).toBe('Fit everything · .')
+  expect(await hover('.cc-fit')).toContain('Fit everything · .')
+  await crumb(page).locator('.bc-jump').click()
+  await page.locator('.bc-menu [role=menuitem]').filter({ hasText: 'close_popup' }).click()
+  await settle(page)
+  t = await hover('.cc-fit')
+  expect(t).toContain('Fit the current event · .')
+  expect(t).toContain('With a selection, only the selection')
+})

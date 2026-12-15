@@ -5,10 +5,10 @@
 // resize); on level 2 litegraph only zooms and draws: a drag on a node or a group's title moves
 // it (useLevel2Pointer), on empty space pans; a click selects and opens a preview. This host maps the selection into the stores, snaps a drag near grid lines while Shift is held, folds
 // groups, draws the wires, animates the view and moves between the levels.
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
-import type { UiRun, UiScenario } from '../api/contract'
+import type { UiRun, UiScenario, UiStep } from '../api/contract'
 import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
@@ -33,6 +33,7 @@ import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setup
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
 import { DUR, motionMs, scaled, viewMs } from './motion'
+import { noDestEvents } from './noDest'
 import { castShadow, countFont, nodeEdge, rr } from './nodes/draw'
 import { LaneNode } from './nodes/LaneNode'
 import { EventGroup, PNode, SLOT_DOT_R } from './nodes/level2Nodes'
@@ -332,6 +333,15 @@ function toggleNode(n: StateNode | LaneNode | PNode): void {
   nodeFold.set(n, folded, true)
 }
 
+/** noDestEvents, worked out again only when the scenario or the run's steps change */
+let noDestMemo: { sc: UiScenario; steps: readonly UiStep[]; n: number; out: Set<string> } | null = null
+function noDestOf(sc: UiScenario, steps: readonly UiStep[]): Set<string> {
+  const m = noDestMemo
+  if (m && m.sc === sc && m.steps === steps && m.n === steps.length) return m.out
+  noDestMemo = { sc, steps, n: steps.length, out: noDestEvents(sc, steps) }
+  return noDestMemo.out
+}
+
 // ---------------------------------------------------------------- level 2: previews open and close
 
 /** a level-2 node's preview opening or closing (the demo's DUR, 200 ms) */
@@ -511,6 +521,7 @@ function step2(): void {
     own: fr.own,
     frameSeq: fr.seq,
     seq,
+    noDest: noDestOf(d.scenario, steps),
     lastSeen: (ev, list, idx) => (k > 0 ? L2.lastEvaluated(steps, k - 1, ev, list, idx) : null),
   }
   l2k = k
@@ -1845,19 +1856,7 @@ function onKey(e: KeyboardEvent): void {
     e.preventDefault()
     fitSelOrAll()
   } else if (e.key === 'Tab' && !ctrl && !e.altKey) {
-    const its = visibleOrder()
-    const i = focusNode ? its.indexOf(focusNode) : -1
-    const j = i < 0 ? (e.shiftKey ? its.length - 1 : 0) : i + (e.shiftKey ? -1 : 1)
-    if (j < 0 || j >= its.length) {
-      focusNode = null
-      dirty()
-      return
-    }
-    e.preventDefault()
-    focusNode = its[j]
-    reveal(focusNode)
-    showTipFor(focusNode)
-    dirty()
+    if (tabMove(e.shiftKey ? -1 : 1, false)) e.preventDefault()
   } else if (e.key === 'Enter' && atL2()) {
     // level 2: Enter selects what Tab is on (a node also opens its preview)
     if (!focusNode) return
@@ -1886,8 +1885,55 @@ function onKey(e: KeyboardEvent): void {
 function onKeyUp(e: KeyboardEvent): void {
   if (e.key === ' ') space = false
 }
+/** Tab: the next (or previous) item; past either end it lets the focus leave. `keep` leaves the
+ * tooltip as it is (the canvas' own key hint when Tab has just come in). */
+function tabMove(dir: 1 | -1, keep: boolean): boolean {
+  const its = visibleOrder()
+  const i = focusNode ? its.indexOf(focusNode) : -1
+  const j = i < 0 ? (dir < 0 ? its.length - 1 : 0) : i + dir
+  if (j < 0 || j >= its.length) {
+    focusNode = null
+    dirty()
+    return false
+  }
+  focusNode = its[j]
+  reveal(focusNode)
+  if (!keep) showTipFor(focusNode)
+  dirty()
+  return true
+}
+/** which way Tab was going when the focus came in (0: it came by a press or a script) */
+let tabDir: 0 | 1 | -1 = 0
+const onTabWay = (e: KeyboardEvent) => {
+  if (e.key === 'Tab') tabDir = e.shiftKey ? -1 : 1
+}
+const onAnyPress = () => {
+  tabDir = 0
+}
+/** Focus from the keyboard: the canvas says its keys; come in by Tab, it lands on the first item
+ * (Shift+Tab: the last) rather than on an empty canvas */
+function onFocus(): void {
+  const c = cv.value
+  if (!c) return
+  const d = tabDir
+  tabDir = 0
+  setTimeout(() => {
+    if (document.activeElement !== c || !c.matches(':focus-visible')) return
+    tip.text = t('canvas.canvasTip')
+    tip.x = 12
+    tip.y = 52
+    tip.on = true
+  }, 0)
+  if (d && !busy) {
+    focusNode = null
+    setTimeout(() => {
+      if (document.activeElement === c) tabMove(d, true)
+    }, 50)
+  }
+}
 function onBlur(): void {
   space = false
+  if (tip.text === t('canvas.canvasTip')) hideTip()
   dirty()
 }
 function reveal(n: LGraphNode | FoldGroup): void {
@@ -2348,6 +2394,9 @@ onMounted(() => {
   c.addEventListener('dblclick', onDblclick)
   c.addEventListener('keydown', onKey)
   c.addEventListener('blur', onBlur)
+  c.addEventListener('focus', onFocus)
+  window.addEventListener('keydown', onTabWay, true)
+  window.addEventListener('pointerdown', onAnyPress, true)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('keydown', onWinKey)
   window.addEventListener('keydown', onShiftKey)
@@ -2384,6 +2433,8 @@ onBeforeUnmount(() => {
   clearTimeout(toastTimer)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('keydown', onWinKey)
+  window.removeEventListener('keydown', onTabWay, true)
+  window.removeEventListener('pointerdown', onAnyPress, true)
   window.removeEventListener('keydown', onShiftKey)
   window.removeEventListener('keyup', onShiftKey)
   window.removeEventListener('blur', forgetShifts)
@@ -2620,6 +2671,8 @@ watch(
 function jumpOff(): void {
   if (off.jump >= 0) run.select(off.jump)
 }
+/** fit's tooltip: what it frames (level 2 with a group picked from ☰: that event), and what a selection or a double-click does */
+const fitTip = computed(() => `${t(store.level.kind === 'state' && crumb.groups.some((x) => x.on) ? 'canvas.fit2' : 'canvas.fitAll')} · .\n${t('canvas.fitMore')}`)
 /** ☰'s list: level 2's groups, the one picked (what fit frames) marked */
 function crumbGroups(): void {
   const gg = g2
@@ -2794,6 +2847,7 @@ function testHook() {
       ref="controls"
       :zoom="readout ?? zoom"
       :minimap="store.minimap"
+      :fit-tip="fitTip"
       :reset-off="resetFor === 'none'"
       :reset-tip="resetFor === 'l1' ? null : t(resetFor === 'some' ? 'canvas.resetL2Tip' : 'canvas.resetL2None')"
       @zoom-in="zoomBy(1.25)"
@@ -2803,7 +2857,7 @@ function testHook() {
       @reset="resetLayout"
       @minimap="store.minimap = !store.minimap"
     />
-    <canvas ref="cv" class="gc-cv" tabindex="0" :aria-label="t('canvas.aria')" />
+    <canvas ref="cv" class="gc-cv" tabindex="0" :aria-label="t('canvas.canvasTip')" />
     <canvas ref="shotEl" class="gc-shot" aria-hidden="true" />
     <Transition name="gc-toast">
       <div v-if="off.on" class="gc-off" role="status">

@@ -13,6 +13,8 @@ import { MENU_ICONS } from './menuIcons'
 const props = defineProps<{
   zoom: number
   minimap: boolean
+  /** what fit frames, said in its tooltip (level 2 with a group picked: that event) */
+  fitTip?: string | null
   /** Reset layout does not apply (level 2 with nothing moved) */
   resetOff?: boolean
   /** Reset layout's tooltip (level 2 says what it resets, or why it is greyed) */
@@ -92,7 +94,7 @@ defineExpose({
     <Button v-tooltip.bottom="t('canvas.zoomIn')" class="cc-b cc-zoom" variant="text" severity="secondary" size="small" :aria-label="t('canvas.zoomIn')" @click="emit('zoomIn')">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9" /></svg>
     </Button>
-    <Button v-tooltip.bottom="t('canvas.fit')" class="cc-b cc-fit" variant="text" severity="secondary" size="small" :aria-label="t('canvas.fit')" @click="emit('fit')">
+    <Button v-tooltip.bottom="fitTip ?? t('canvas.fit')" class="cc-b cc-fit" variant="text" severity="secondary" size="small" :aria-label="fitTip ?? t('canvas.fit')" @click="emit('fit')">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></svg>
     </Button>
     <Button
