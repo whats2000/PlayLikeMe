@@ -561,13 +561,19 @@ describe('MarkLayer, marking v2', () => {
     expect(marks.marks).toEqual([])
   })
 
-  it('the composer and its full-size picture are never mark targets', async () => {
+  it('the composer, its full-size picture and a toast are never mark targets', async () => {
     const { marks } = await make()
     marks.start()
-    for (const cls of ['ag', 'pv-zoom']) {
+    for (const cls of ['ag', 'pv-zoom', 'toast']) {
       const el = document.createElement('div')
       el.className = cls
-      work().appendChild(el)
+      if (cls === 'toast') {
+        // a toast on the panel's one stack (a notice, its button)
+        const stack = document.createElement('div')
+        stack.className = 'toasts'
+        stack.appendChild(el)
+        work().appendChild(stack)
+      } else work().appendChild(el)
       const e = new PointerEvent('pointerdown', { clientX: 120, clientY: 110, button: 0, bubbles: true, cancelable: true })
       el.dispatchEvent(e)
       el.dispatchEvent(new PointerEvent('pointerup', { clientX: 120, clientY: 110, button: 0, bubbles: true, cancelable: true }))
