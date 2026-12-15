@@ -893,6 +893,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', zoomEsc, true)
   clearTimeout(againTimer)
   clearTimeout(pvTimer)
+  // a drawing still waiting is dropped
+  shotsFor++
+  openGate()
   offEsc()
   cancelAnimationFrame(followRaf)
   ro?.disconnect()

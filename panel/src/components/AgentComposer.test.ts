@@ -47,10 +47,11 @@ async function openIt() {
   await nextTick()
   await flushPromises()
 }
-/** 預覽 open: its pictures are taken once it has unfolded (two frames after) */
+/** 預覽 open: its pictures are taken once it has unfolded (two frames after): wait till no
+ * spinner is left */
 async function shotsIn() {
   await flushPromises()
-  await new Promise((r) => setTimeout(r, 60))
+  await vi.waitFor(() => expect(box()?.querySelector('.ag-pv .pv-wait') ?? null).toBeNull(), { timeout: 3000, interval: 10 })
   await flushPromises()
 }
 function key(el: Element, k: string, o: KeyboardEventInit = {}) {
@@ -792,7 +793,7 @@ describe('AgentComposer, marking v2', () => {
   it('預覽 opens at once with the text, a spinner for each picture not drawn yet, and the composer never leaves the page', async () => {
     await make()
     const { panelShot } = await import('../composables/markShot')
-    let done: (v: string | null) => void = () => {}
+    let done: ((v: string | null) => void) | null = null
     vi.mocked(panelShot).mockImplementationOnce(() => new Promise((r) => (done = r)))
     const marks = useMarks()
     marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
@@ -807,8 +808,9 @@ describe('AgentComposer, marking v2', () => {
     const waits = () => box()!.querySelectorAll('.ag-pv .pv-imgs .pv-wait').length
     expect(waits()).toBe(2)
     expect(box()).toBe(el)
-    await shotsIn()
-    done('PAGE')
+    // the page is drawn once 預覽 has unfolded
+    await vi.waitFor(() => expect(done).not.toBeNull(), { timeout: 3000, interval: 10 })
+    done!('PAGE')
     await flushPromises()
     expect(waits()).toBe(0)
     expect([...box()!.querySelectorAll('.ag-pv .pv-imgs img')].map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,PAGE', 'data:image/png;base64,CROP40'])
@@ -829,9 +831,7 @@ describe('AgentComposer, marking v2', () => {
     marks.pick({ kind: 'box', rect: { x: 70, y: 50, width: 30, height: 20 } })
     await nextTick()
     expect(caps()).toEqual(['Whole page', '@image1'])
-    await new Promise((r) => setTimeout(r, 350))
-    await flushPromises()
-    expect(box()!.querySelector('#pv-mark-1 img')!.getAttribute('src')).toBe('data:image/png;base64,CROP70')
+    await vi.waitFor(() => expect(box()!.querySelector('#pv-mark-1 img')?.getAttribute('src')).toBe('data:image/png;base64,CROP70'), { timeout: 3000, interval: 10 })
     ta().value = ''
     ta().dispatchEvent(new Event('input'))
     await nextTick()
@@ -881,9 +881,8 @@ describe('AgentComposer, marking v2', () => {
 
   it('a spinner placeholder in 預覽 is not a button', async () => {
     await make()
-    const { panelShot } = await import('../composables/markShot')
-    vi.mocked(panelShot).mockImplementationOnce(() => new Promise(() => {}))
     await openIt()
+    // (right after the click: the pictures are taken once 預覽 has unfolded)
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await nextTick()
     const fig = box()!.querySelector<HTMLElement>('.pv-imgs figure')!
@@ -1081,6 +1080,8 @@ describe('AgentComposer, 預覽 takes its pictures after it has unfolded', () =>
     const { panelShot } = await import('../composables/markShot')
     const seen: { on: boolean; waits: number; t: number }[] = []
     let t0 = 0
+    // (no answer queued by another test)
+    vi.mocked(panelShot).mockReset()
     vi.mocked(panelShot).mockImplementation(async () => {
       const b = box()!
       seen.push({ on: b.querySelector('.ag-pv')!.classList.contains('on'), waits: b.querySelectorAll('.pv-wait').length, t: performance.now() - t0 })
@@ -1101,8 +1102,7 @@ describe('AgentComposer, 預覽 takes its pictures after it has unfolded', () =>
     expect(box()!.querySelector('.ag-pv')!.classList.contains('on')).toBe(true)
     expect(box()!.querySelectorAll('.pv-wait').length).toBe(2)
     expect(panelShot).not.toHaveBeenCalled()
-    await new Promise((r) => setTimeout(r, 150))
-    expect(panelShot).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(panelShot).toHaveBeenCalledTimes(1), { timeout: 3000, interval: 10 })
     expect(seen[0].on).toBe(true)
     expect(seen[0].waits).toBe(2)
     expect(seen[0].t).toBeGreaterThanOrEqual(40)
