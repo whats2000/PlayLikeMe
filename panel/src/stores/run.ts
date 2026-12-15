@@ -11,6 +11,13 @@ import { useToasts } from './toasts'
 /** the run statuses of a run its daemon still hosts */
 export const HOSTED: readonly string[] = ['running', 'held', 'paused', 'yielded']
 
+const SCN_KEY = 'plm.scenario'
+function safeGet(k: string): string | null {
+  try { return localStorage.getItem(k) } catch { return null }
+}
+function safeSet(k: string, v: string): void {
+  try { localStorage.setItem(k, v) } catch { /* private mode: not remembered */ }
+}
 export const useRun = defineStore('run', () => {
   // Shallow: a run can hold tens of thousands of steps, and nothing edits them in place except
   // `stepItem`, which triggers the ref itself.
@@ -21,6 +28,8 @@ export const useRun = defineStore('run', () => {
   const follow = ref(true)
   const error = ref<string | null>(null)
   /** a ■ / ⏸ / ▶ pressed whose result the run's status has not shown yet (RunControls sets it) */
+  /** the scenario asked for last (shown by name while it loads) */
+  const wanted = ref<string | null>(null)
   const ctlPending = ref<'hold' | 'resume' | 'stop' | null>(null)
 
   // A fresh array per change, so readers recompute when `stepItem` appends in place.
@@ -64,6 +73,7 @@ export const useRun = defineStore('run', () => {
   let resyncAfter = false
   async function load(scenario: string, run?: string): Promise<void> {
     const seq = ++loadSeq
+    wanted.value = scenario
     loading = true
     try {
       const d = await api.uiRun(scenario, run)
@@ -190,11 +200,28 @@ export const useRun = defineStore('run', () => {
     const scenario = q.get('scenario')
     if (scenario) return load(scenario, q.get('run') ?? 'latest')
     try {
-      const first = (await api.status())[0]
+      const all = await api.status()
+      // the scenario picked last, while the daemon still has it; else its first
+      const kept = safeGet(SCN_KEY)
+      const first = all.find((x) => x.id === kept) ?? all[0]
       if (first) await load(first.id, 'latest')
     } catch (e) {
       failed(e, () => start(search))
     }
+  }
+
+  /** view another scenario (its newest run); remembered for the next visit, and in the address */
+  function pickScenario(id: string): void {
+    safeSet(SCN_KEY, id)
+    if (typeof location !== 'undefined' && typeof history !== 'undefined') {
+      const u = new URL(location.href)
+      if (u.searchParams.has('scenario') || u.searchParams.has('run')) {
+        u.searchParams.set('scenario', id)
+        u.searchParams.delete('run')
+        history.replaceState(history.state, '', u)
+      }
+    }
+    void load(id, 'latest')
   }
 
   const clamp = (i: number) => Math.min(last.value, Math.max(0, Math.round(i)))
@@ -299,5 +326,5 @@ export const useRun = defineStore('run', () => {
     void reread(true)
   }
 
-  return { doc, index, follow, error, ctlPending, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, frameGone }
+  return { doc, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, frameGone }
 })

@@ -20,7 +20,8 @@ const btn = ref<HTMLButtonElement | null>(null)
 const pop = ref<InstanceType<typeof Popover> | null>(null)
 const open = ref(false)
 
-const scenario = computed(() => run.doc?.scenario.id ?? null)
+// the scenario on screen; while one loads, the one asked for
+const scenario = computed(() => run.doc?.scenario.id ?? run.wanted ?? null)
 const viewed = computed(() => run.doc?.run?.id ?? null)
 const label = (id: string) => (scenario.value ? runLabel(scenario.value, id) : id)
 const name = computed(() => {
@@ -28,8 +29,16 @@ const name = computed(() => {
   if (!s) return '—'
   return viewed.value ? `${s} ${label(viewed.value)}` : s
 })
-const tip = computed(() => (scenario.value && viewed.value ? t('runs.tip', { s: scenario.value, r: label(viewed.value) }) : null))
-const aria = computed(() => t('runs.aria', { s: scenario.value ?? '', r: viewed.value ? label(viewed.value) : '' }))
+const tip = computed(() =>
+  !scenario.value ? null : viewed.value ? t('runs.tip', { s: scenario.value, r: label(viewed.value) }) : t('runs.tipScenario', { s: scenario.value }))
+const aria = computed(() =>
+  !scenario.value ? t('runs.ariaNone') : viewed.value ? t('runs.aria', { s: scenario.value, r: label(viewed.value) }) : t('runs.ariaScenario', { s: scenario.value }))
+/** every scenario the daemon has (the snapshot lists them), the viewed one among them */
+const scenarios = computed(() => {
+  const ids = conn.status.map((e) => e.id)
+  if (scenario.value && !ids.includes(scenario.value)) ids.unshift(scenario.value)
+  return ids
+})
 
 const entry = computed(() => (scenario.value ? conn.status.find((e) => e.id === scenario.value) ?? null : null))
 const STATUS_WORD: Record<string, string> = { running: 'status.running', held: 'status.held', yielded: 'status.held', paused: 'status.paused' }
@@ -52,13 +61,17 @@ function toggle(e: Event): void {
 function onShow(): void {
   open.value = true
   void nextTick(() =>
-    (document.querySelector<HTMLElement>('.rpk [aria-current="true"]') ?? document.querySelector<HTMLElement>('.rpk [data-run]'))?.focus({ preventScroll: true }),
+    (document.querySelector<HTMLElement>('.rpk [data-run][aria-current="true"]') ?? document.querySelector<HTMLElement>('.rpk [data-run]'))?.focus({ preventScroll: true }),
   )
 }
 function close(focus: boolean): void {
   pop.value?.hide()
   open.value = false
   if (focus) btn.value?.focus({ preventScroll: true })
+}
+function pickScenario(id: string): void {
+  close(true)
+  if (id !== (run.doc?.scenario.id ?? null)) run.pickScenario(id)
 }
 function pick(id: string): void {
   close(true)
@@ -68,7 +81,7 @@ function pick(id: string): void {
 /** ↑ ↓ move along the list */
 function onKey(e: KeyboardEvent): void {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-  const all = [...document.querySelectorAll<HTMLElement>('.rpk [data-run]')]
+  const all = [...document.querySelectorAll<HTMLElement>('.rpk [data-run], .rpk [data-scenario]')]
   const i = all.indexOf(e.target as HTMLElement)
   if (i < 0) return
   e.preventDefault()
@@ -97,9 +110,25 @@ onBeforeUnmount(offEsc)
   </button>
   <Popover ref="pop" :close-on-escape="false" @show="onShow" @hide="open = false">
     <div class="rpk" role="dialog" :aria-label="t('runs.list')" @keydown="onKey">
+      <div class="rpk-sec">{{ t('runs.scenarios') }} <span>{{ scenarios.length }}</span></div>
+      <button
+        v-for="s in scenarios"
+        :key="'s:' + s"
+        type="button"
+        class="rpk-row"
+        :data-scenario="s"
+        :aria-current="s === scenario || undefined"
+        @click="pickScenario(s)"
+      >
+        <i class="rpk-dot" :data-k="s === scenario ? (props.kind ?? 'off') : 'off'" aria-hidden="true" />
+        <b>{{ s }}</b>
+        <span class="rpk-st" />
+        <svg v-if="s === scenario" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
+        <i v-else class="rpk-ck" aria-hidden="true" />
+      </button>
       <div class="rpk-sec">{{ t('runs.list') }} <span>{{ rows.length }}</span></div>
       <button
-        v-for="r in rows"
+        v-for="(r, i) in rows"
         :key="r.id"
         type="button"
         class="rpk-row"
@@ -111,7 +140,7 @@ onBeforeUnmount(offEsc)
         <i class="rpk-dot" :data-k="r.st ?? 'off'" aria-hidden="true" />
         <b>{{ label(r.id) }}</b>
         <span v-if="r.mode" class="rpk-mt" :data-mode="r.mode">{{ t(`start.modes.${r.mode}`) }}</span>
-        <span class="rpk-st">{{ r.word }}</span>
+        <span class="rpk-st">{{ [r.word, i === 0 ? t('runs.newest') : ''].filter(Boolean).join(' · ') }}</span>
         <svg v-if="r.id === viewed" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
         <i v-else class="rpk-ck" aria-hidden="true" />
       </button>
@@ -192,6 +221,9 @@ onBeforeUnmount(offEsc)
   font-size: 11px;
   font-weight: 600;
   color: var(--muted);
+}
+.rpk-row + .rpk-sec {
+  margin-top: 8px;
 }
 .rpk-sec span {
   font-weight: 400;

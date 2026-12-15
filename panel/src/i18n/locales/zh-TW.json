@@ -528,11 +528,16 @@
   },
   "runs": {
     "list": "執行",
-    "tip": "正在看 {s} 的 {r} · 點開：切換到其他次執行",
-    "aria": "{s} {r}，切換執行",
+    "tip": "正在看 {s} 的 {r} · 點開：切換情境或其他次執行",
+    "aria": "{s} {r}，切換情境或執行",
     "viewing": "正在看",
     "loadFailed": "讀不到這次執行：{e}",
-    "retry": "重試"
+    "retry": "重試",
+    "scenarios": "情境",
+    "newest": "最新",
+    "tipScenario": "正在看 {s} · 點開：切換情境",
+    "ariaScenario": "{s}，切換情境或執行",
+    "ariaNone": "切換情境"
   },
   "ho": {
     "line": "{k}：{v}",

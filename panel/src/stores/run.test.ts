@@ -207,6 +207,19 @@ describe('run store', () => {
     expect(uiRun).toHaveBeenLastCalledWith('toy', 'latest')
   })
 
+  it('start goes back to the scenario picked last, if the daemon still has it', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    vi.spyOn(api, 'status').mockResolvedValue([{ id: 'toy' } as never, { id: 'other' } as never])
+    const r = useRun()
+    localStorage.setItem('plm.scenario', 'other')
+    await r.start('')
+    expect(uiRun).toHaveBeenLastCalledWith('other', 'latest')
+    localStorage.setItem('plm.scenario', 'gone')
+    await r.start('')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'latest')
+    localStorage.removeItem('plm.scenario')
+  })
+
   it('runItem swaps in the new status and reason, as a new object so readers notice', async () => {
     vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
     const r = useRun()

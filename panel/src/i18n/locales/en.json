@@ -528,11 +528,16 @@
   },
   "runs": {
     "list": "Runs",
-    "tip": "Viewing {r} of {s} · click to switch runs",
-    "aria": "{s} {r}, switch runs",
+    "tip": "Viewing {r} of {s} · click: switch scenario or run",
+    "aria": "{s} {r}, switch scenario or run",
     "viewing": "Viewing",
     "loadFailed": "Could not load the run: {e}",
-    "retry": "Retry"
+    "retry": "Retry",
+    "scenarios": "Scenarios",
+    "newest": "newest",
+    "tipScenario": "Viewing {s} · click: switch scenario",
+    "ariaScenario": "{s}, switch scenario or run",
+    "ariaNone": "Switch scenario"
   },
   "ho": {
     "line": "{k}: {v}",

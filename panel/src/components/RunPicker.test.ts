@@ -20,7 +20,7 @@ async function make() {
   run.doc = d
   const conn = useConnection()
   conn.state = 'online'
-  conn.status = [{ id: 'toy', run: 'toy-0003', run_status: 'running', mode: 'safe' } as never]
+  conn.status = [{ id: 'toy', run: 'toy-0003', run_status: 'running', mode: 'safe' } as never, { id: 'other', run: null, run_status: null } as never]
   const load = vi.spyOn(run, 'load').mockResolvedValue()
   const w = mount(RunPicker, { attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
   mounted.push(w)
@@ -64,5 +64,40 @@ describe('RunPicker', () => {
     rows()[1].click()
     await flushPromises()
     expect(load).toHaveBeenCalledWith('toy', 'toy-0002')
+  })
+
+  it('lists every scenario, the viewed one checked; picking another loads its latest run and is remembered', async () => {
+    const { w } = await make()
+    const ui = vi.spyOn(api, 'uiRun').mockReturnValue(new Promise(() => {}))
+    localStorage.removeItem('plm.scenario')
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    const scns = [...document.querySelectorAll<HTMLElement>('[data-scenario]')]
+    expect(scns.map((x) => x.dataset.scenario)).toEqual(['toy', 'other'])
+    expect(scns[0]!.getAttribute('aria-current')).toBe('true')
+    scns[1]!.click()
+    await flushPromises()
+    expect(ui).toHaveBeenCalledWith('other', 'latest')
+    expect(localStorage.getItem('plm.scenario')).toBe('other')
+  })
+
+  it('the newest run is marked newest', async () => {
+    const { w } = await make()
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    expect(rows()[0]!.textContent).toContain('newest')
+    expect(rows()[1]!.textContent).not.toContain('newest')
+  })
+
+  it('before the scenario has loaded the button names the one coming, never a dash', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const run = useRun()
+    vi.spyOn(api, 'uiRun').mockReturnValue(new Promise(() => {}))
+    void run.load('toy', 'latest')
+    const w = mount(RunPicker, { attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
+    mounted.push(w)
+    expect(w.find('.scn-name').text()).toBe('toy')
+    expect(w.find('button.scn').attributes('aria-label')).toBe('toy, switch scenario or run')
   })
 })
