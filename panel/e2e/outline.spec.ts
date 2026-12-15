@@ -57,7 +57,7 @@ const green = (px: number[]) => px[1] > px[0] + 40
  * those. `lift`: how much lighter than behind the two pixels out are (a light ring), the median.
  * Behind is `bg`, or with `local` the pixel that many screen px out (a group's tint).
  * A side is null where a green ring is instead (the state the run stands in). */
-async function edge(p: Page, r: Rect, bg: number[] | { local: number }) {
+async function edge(p: Page, r: Rect, bg: number[] | { local: number }, s = 1) {
   const side = async (pts: [number, number][], d: [number, number]) => {
     const rows = await Promise.all([0, 1, 2].map((k) => pixels(p, pts.map(([x, y]) => [x + d[0] * k, y + d[1] * k] as [number, number]))))
     if (rows.flat().some(green)) return null
@@ -77,8 +77,8 @@ async function edge(p: Page, r: Rect, bg: number[] | { local: number }) {
     L: await side(along(r.y + r.height * 0.4, y1).map((y) => [r.x - 0.001, y]), [-1, 0]),
     R: await side(along(r.y + r.height * 0.4, y1).map((y) => [x1, y]), [1, 0]),
     B: await side(along(r.x, x1).map((x) => [x, y1]), [0, 1]),
-    // beside the title band: the edge rings the whole node
-    T: await side([5, 6, 7, 8, 9].map((dy) => [r.x - 0.001, r.y + dy]), [-1, 0]),
+    // beside the title band, below its rounded corner (8 graph units): the edge rings the whole node
+    T: await side([10, 11, 12, 13, 14].map((dy) => [r.x - 0.001, r.y + dy * s]), [-1, 0]),
   }
 }
 type Edge = Awaited<ReturnType<typeof edge>>
@@ -103,7 +103,7 @@ async function expectEdges(page: Page, keys: string[], bg: number[] | 'local' | 
     // behind a node in a group: its tint, past the shadow (about 3 px a zoom unit); an any-time
     // member sits 10 graph units inside its group's border, so it is read short of that
     const local = bg === 'lane' ? Math.min(10 * s - 2, 4 + 3 * s) : 4 + 3 * s
-    const e = await edge(page, r, Array.isArray(bg) ? bg : { local: Math.round(local) })
+    const e = await edge(page, r, Array.isArray(bg) ? bg : { local: Math.round(local) }, s)
     const say = `${where} ${key} ${JSON.stringify(e)}`
     expectBands(e, bands, say)
     if (e.L || e.R || e.B) checked++
