@@ -19,6 +19,9 @@ const draft = (n: number, state: DraftSummary['state'] = 'pending'): DraftSummar
 function stubApi() {
   const calls: string[] = []
   const state = { live: 1, going_live: null as number | null, pinned: null as number | null, movesPin: true }
+  /** a rollback version: the version it repeats */
+  const same: Record<number, number> = {}
+  const history = () => Array.from({ length: state.live }, (_, i) => ({ ...v(i + 1), same_as: same[i + 1] ?? null }))
   const answer = (): LiveState => ({ live: state.live, going_live: state.going_live, pinned: state.pinned })
   vi.spyOn(api, 'drafts').mockImplementation(async (id) => {
     calls.push(`drafts ${id}`)
@@ -26,11 +29,13 @@ function stubApi() {
   })
   vi.spyOn(api, 'versions').mockImplementation(async (id) => {
     calls.push(`versions ${id}`)
-    return Array.from({ length: state.live }, (_, i) => v(i + 1))
+    return history()
   })
   vi.spyOn(api, 'goLive').mockImplementation(async (id, body) => {
     calls.push(`goLive ${id} ${body.ref}`)
     state.live += 1
+    const m = /^v(\d+)$/.exec(body.ref)
+    if (m) same[state.live] = same[Number(m[1])] ?? Number(m[1])
     if (state.pinned !== null && state.movesPin) state.pinned = state.live
     return answer()
   })
@@ -55,7 +60,7 @@ function stubApi() {
   vi.spyOn(api, 'uiRun').mockImplementation(async (id, r) => {
     calls.push(`uiRun ${id} ${r}`)
     const d = structuredClone(toy) as unknown as UiRun
-    d.versions = { ...d.versions, live: state.live, going_live: state.going_live, pinned: state.pinned }
+    d.versions = { ...d.versions, live: state.live, going_live: state.going_live, pinned: state.pinned, history: history() }
     return d
   })
   return { calls, state }
@@ -101,8 +106,9 @@ describe('versions store', () => {
     toasts.current!.undo!()
     await flush()
     expect(calls.slice(0, 2)).toEqual(['goLive toy v1', 'restore toy 1'])
-    // the chip shows the version live now: the toast names it, and what it repeats
-    expect(toasts.current?.text).toBe('Withdrawn · v3 (same as v1) is live')
+    // the version live before is live again: the chip and the toast name it, not the rollback
+    expect(toasts.current?.text).toBe('Withdrawn · v1 is live')
+    expect(versions.live).toBe(1)
   })
 
   it('going live while pinned moves the pin', async () => {
@@ -223,11 +229,35 @@ describe('versions store', () => {
     expect(toasts.current?.text).toBe('Offline: whether it went live is not known yet; the panel re-reads it on reconnect')
   })
 
-  it('a rollback names the new version and the one it repeats', async () => {
-    const { versions, toasts } = await setup()
+  it('a rollback shows the version it repeats as live, and the list leaves the rollback out', async () => {
+    const { versions, toasts, calls } = await setup()
     await versions.goLive(1)
     await versions.rollBack(1)
-    expect(toasts.current?.text).toBe('v3 (same as v1) is going live')
+    // at once, before the history is read again
+    expect(versions.live).toBe(1)
+    expect(toasts.current?.text).toBe('v1 is going live')
+    await flush()
+    expect(versions.live).toBe(1)
+    expect(versions.listed.map((x) => x.n)).toEqual([2, 1])
+    // its withdraw puts back the version shown live before
+    calls.length = 0
+    toasts.current!.undo!()
+    await flush()
+    expect(calls).toContain('goLive toy v2')
+    expect(versions.live).toBe(2)
+    expect(toasts.current?.text).toBe('Withdrawn · v2 is live')
+  })
+
+  it('a draft that goes live after a rollback takes the next number; the rollback stays hidden', async () => {
+    const { versions } = await setup()
+    await versions.goLive(1)
+    await versions.rollBack(1)
+    await flush()
+    expect(versions.nextVersion).toBe(4)
+    await versions.goLive(1)
+    await flush()
+    expect(versions.live).toBe(4)
+    expect(versions.listed.map((x) => x.n)).toEqual([4, 2, 1])
   })
 
   it('every change of the live version re-reads the scenario, so level 2 and a next review see it', async () => {

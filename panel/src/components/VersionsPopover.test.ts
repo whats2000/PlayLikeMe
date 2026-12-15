@@ -110,6 +110,34 @@ describe('the versions list', () => {
 })
 
 describe('the version chip', () => {
+  it('a rollback is not listed: the version it repeats shows live, with no button', async () => {
+    vi.mocked(api.versions).mockResolvedValue([ver(1), ver(2), { ...ver(3), reason: 'rollback to v1', same_as: 1 }])
+    const { w, versions } = await make()
+    versions.refresh()
+    useConnection().receive({ type: 'live', scenario: 'toy', live: 3, going_live: null, pinned: null })
+    await flushPromises()
+    const rows = w.findAll('.vp-ver')
+    expect(rows.map((r) => r.find('b').text())).toEqual(['v2', 'v1'])
+    expect(rows[1].find('.vp-tag').text()).toBe('Live')
+    expect(rows[1].find('[data-a="roll-back"]').exists()).toBe(false)
+    expect(rows[0].find('[data-a="roll-back"]').exists()).toBe(true)
+  })
+
+  it('a note cut short shows its full text in a tooltip, on hover and on keyboard focus', async () => {
+    const long = 'raise the menu identify bar to 0.9 and wait longer before the list appears on a slow day'
+    vi.mocked(api.versions).mockResolvedValue([ver(1), { ...ver(2), reason: long }])
+    const { w } = await make()
+    const note = w.findAll('.vp-ver')[0].find('.vp-vn')
+    ;(note.element as HTMLElement).focus()
+    await flushPromises()
+    expect(document.activeElement).toBe(note.element)
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(long)
+    await note.trigger('blur')
+    await note.trigger('mouseenter')
+    await new Promise((r) => setTimeout(r, 800))
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(long)
+  })
+
   it('names the live version and counts the drafts waiting', async () => {
     const { w } = await make(VersionChip)
     const chip = w.find('[data-version-chip]')

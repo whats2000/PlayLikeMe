@@ -383,12 +383,11 @@
     "offlineReject": "断线中：重新连线前不能退回",
     "goingLive": "v{v} 上线中",
     "withdraw": "撤回",
-    "withdrawn": "已撤回 · v{v}（同 v{was}）上线中",
+    "withdrawn": "已撤回 · v{v} 上线中",
     "rejected": "已退回草稿",
     "restoreAct": "复原",
     "restored": "已复原草稿",
     "failed": "没做成：{e}",
-    "rolledBack": "v{v}（同 v{was}）上线中",
     "notWithdrawn": {
       "offline": "没有撤回：断线中，v{v} 仍在上线",
       "busy": "没有撤回：另一个动作还在进行"

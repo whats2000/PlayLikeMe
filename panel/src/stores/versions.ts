@@ -21,10 +21,24 @@ export const useVersions = defineStore('versions', () => {
   const toasts = useToasts()
 
   const scenario = computed(() => run.doc?.scenario.id ?? null)
-  const live = ref<number | null>(null)
-  const goingLive = ref<number | null>(null)
-  const pinned = ref<number | null>(null)
+  // The daemon's numbers. A rollback appends a version that repeats an earlier one (`same_as`):
+  // the author sees the earlier one live, as the approved design has it, and never the rollback.
+  const liveN = ref<number | null>(null)
+  const goingN = ref<number | null>(null)
+  const pinnedN = ref<number | null>(null)
   const history = ref<VersionEntry[]>([])
+  /** rollbacks this panel made, before the history read again names them */
+  const repeats = new Map<number, number>()
+  /** the version `n` shows as: the one a rollback repeats, else itself */
+  function shown(n: number | null): number | null {
+    if (n === null) return null
+    return history.value.find((x) => x.n === n)?.same_as ?? repeats.get(n) ?? n
+  }
+  const live = computed(() => shown(liveN.value))
+  const goingLive = computed(() => shown(goingN.value))
+  const pinned = computed(() => shown(pinnedN.value))
+  /** the versions the list shows, newest first: every one but the rollbacks */
+  const listed = computed(() => history.value.filter((x) => x.same_as == null && !repeats.has(x.n)).sort((a, b) => b.n - a.n))
   /** every draft of the scenario, whatever its state */
   const all = ref<DraftSummary[]>([])
   /** the drafts waiting for a decision, newest first */
@@ -36,12 +50,12 @@ export const useVersions = defineStore('versions', () => {
   let selfReads = false
   const canAct = computed(() => !conn.offline && !busy.value && !!scenario.value)
   /** the number the next version gets */
-  const nextVersion = computed(() => Math.max(live.value ?? 0, goingLive.value ?? 0, ...history.value.map((v) => v.n)) + 1)
+  const nextVersion = computed(() => Math.max(liveN.value ?? 0, goingN.value ?? 0, ...history.value.map((v) => v.n)) + 1)
 
   function apply(s: Pick<LiveState, 'live' | 'going_live' | 'pinned'>): void {
-    live.value = s.live
-    goingLive.value = s.going_live
-    pinned.value = s.pinned
+    liveN.value = s.live
+    goingN.value = s.going_live
+    pinnedN.value = s.pinned
   }
 
   // the run document carries the versions as they were when it was read
@@ -82,12 +96,12 @@ export const useVersions = defineStore('versions', () => {
   }
   conn.on('live', (item: WsItem) => {
     if (item.scenario !== scenario.value) return
-    const before = [live.value, goingLive.value]
+    const before = [liveN.value, goingN.value]
     apply(item as unknown as LiveState)
     // with a go-live of this panel in flight the item is its answer told to everyone: the action
     // reads the scenario itself when it ends. During any other action (a reject, a restore, a pin)
     // the move came from elsewhere, and the scenario is read as at rest.
-    if (live.value !== before[0] || goingLive.value !== before[1]) {
+    if (liveN.value !== before[0] || goingN.value !== before[1]) {
       if (busy.value && selfReads) void refresh()
       else moved()
     }
@@ -127,7 +141,7 @@ export const useVersions = defineStore('versions', () => {
 
   /** `ref` goes live; a pin moves with it (the daemon does that; an older one did not). */
   async function liveWith(id: string, ref: string): Promise<LiveState> {
-    const held = pinned.value !== null
+    const held = pinnedN.value !== null
     let s = await api.goLive(id, { ref })
     const to = s.going_live ?? s.live
     if (held && s.pinned !== to) s = await api.pin(id, to)
@@ -156,21 +170,27 @@ export const useVersions = defineStore('versions', () => {
     }
     const s = await act(async () => {
       const s = await liveWith(id, `v${back}`)
+      repeats.set(s.going_live ?? s.live, back)
       if (draft !== null) await api.restore(id, draft)
       return s
     }, 'ver.unknownWithdraw', true)
     if (!s) return
     void run.reread()
-    toasts.show(t('ver.withdrawn', { v: s.going_live ?? s.live, was: back }))
+    toasts.show(t('ver.withdrawn', { v: back }))
   }
-  /** An earlier version goes live again (a rollback version); the toast withdraws it. */
+  /** Version `v` goes live again (the daemon appends a version repeating it; `v` is shown live);
+   * the toast withdraws it. */
   async function rollBack(v: number): Promise<void> {
     const before = live.value
-    const s = await act((id) => liveWith(id, `v${v}`), 'ver.unknownLive', true)
+    const s = await act(async (id) => {
+      const s = await liveWith(id, `v${v}`)
+      repeats.set(s.going_live ?? s.live, v)
+      return s
+    }, 'ver.unknownLive', true)
     if (!s) return
     void run.reread()
     const id = scenario.value!
-    toasts.show(t('ver.rolledBack', { v: s.going_live ?? s.live, was: v }), {
+    toasts.show(t('ver.goingLive', { v }), {
       label: t('ver.withdraw'),
       undo: before === null ? undefined : () => void withdraw(id, before, null),
     })
@@ -202,7 +222,7 @@ export const useVersions = defineStore('versions', () => {
   }
 
   return {
-    scenario, live, goingLive, pinned, history, all, drafts, pending, busy, canAct, nextVersion,
+    scenario, live, goingLive, pinned, history, listed, all, drafts, pending, busy, canAct, nextVersion,
     refresh, goLive, rollBack, reject, restore, pin, unpin,
   }
 })

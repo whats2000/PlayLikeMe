@@ -141,6 +141,9 @@ export interface VersionEntry {
   reason: string
   draft: number | null
   at: string | null
+  /** a rollback: the version it repeats (shown live in its place, never listed); an older daemon
+   * leaves it out */
+  same_as?: number | null
 }
 
 export interface Versions {

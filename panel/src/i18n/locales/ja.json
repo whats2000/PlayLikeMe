@@ -383,12 +383,11 @@
     "offlineReject": "オフライン：再接続まで差し戻しできません",
     "goingLive": "v{v} 公開中",
     "withdraw": "取り消す",
-    "withdrawn": "取り消しました · v{v}（v{was} と同じ）公開中",
+    "withdrawn": "取り消しました · v{v} 公開中",
     "rejected": "下書きを差し戻しました",
     "restoreAct": "元に戻す",
     "restored": "下書きを元に戻しました",
     "failed": "できませんでした：{e}",
-    "rolledBack": "v{v}（v{was} と同じ）公開中",
     "notWithdrawn": {
       "offline": "取り消していません：オフラインのため v{v} が公開されたままです",
       "busy": "取り消していません：別の操作がまだ実行中です"

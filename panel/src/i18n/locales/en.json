@@ -383,12 +383,11 @@
     "offlineReject": "Offline: sending back waits for the reconnect",
     "goingLive": "v{v} is going live",
     "withdraw": "Withdraw",
-    "withdrawn": "Withdrawn · v{v} (same as v{was}) is live",
+    "withdrawn": "Withdrawn · v{v} is live",
     "rejected": "Draft sent back",
     "restoreAct": "Restore",
     "restored": "Draft restored",
     "failed": "Not done: {e}",
-    "rolledBack": "v{v} (same as v{was}) is going live",
     "notWithdrawn": {
       "offline": "Not withdrawn: offline. v{v} is still live",
       "busy": "Not withdrawn: another action is still running"

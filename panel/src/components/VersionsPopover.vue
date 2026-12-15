@@ -55,7 +55,6 @@ function checkOf(d: DraftSummary): { text: string; tip: string; changed: boolean
     changed: v.changed > 0,
   }
 }
-const newest = computed(() => [...versions.history].sort((a, b) => b.n - a.n))
 const when = (at: string | null) => {
   if (!at) return ''
   const d = new Date(at)
@@ -138,13 +137,17 @@ function reject(n: number): void {
         </div>
       </div>
     </template>
-    <div class="vp-sec">{{ t('ver.versions') }} <span>{{ newest.length }}</span></div>
-    <div v-for="v in newest" :key="v.n" class="vp-ver" :class="{ live: v.n === versions.live }">
+    <div class="vp-sec">{{ t('ver.versions') }} <span>{{ versions.listed.length }}</span></div>
+    <!-- one grid: the number, the who-and-when and the action slot line up row to row -->
+    <div class="vp-vers">
+    <div v-for="v in versions.listed" :key="v.n" class="vp-ver" :class="{ live: v.n === versions.live }">
       <i class="vp-dot" :class="v.n === versions.live ? 'ok' : 'off'" aria-hidden="true" />
       <b>v{{ v.n }}</b>
-      <span class="vp-vn">· {{ v.reason }}</span>
+      <!-- cut short with …: the whole note in the tip, on hover and on keyboard focus -->
+      <span v-tooltip.bottom="v.reason" class="vp-vn" tabindex="0">· {{ v.reason }}</span>
       <span class="vp-mu vp-vw">{{ by(v.author.kind) }}<template v-if="when(v.at)"> · {{ when(v.at) }}</template></span>
-      <span v-if="v.n === versions.pinned" class="vp-pin">{{ t('ver.pinnedTag') }}</span>
+      <span class="vp-pinc"><span v-if="v.n === versions.pinned" class="vp-pin">{{ t('ver.pinnedTag') }}</span></span>
+      <span class="vp-slot">
       <span v-if="v.n === versions.live" class="vp-tag">{{ t('ver.liveTag') }}</span>
       <span v-else-if="v.n === versions.goingLive" class="vp-tag">{{ t('ver.goingTag') }}</span>
       <span v-else v-tooltip.bottom="offline ? t('ver.offlineLive') : undefined" :tabindex="offline ? 0 : undefined" class="vp-w">
@@ -160,6 +163,8 @@ function reject(n: number): void {
           <span>{{ t('ver.rollBack') }}</span>
         </Button>
       </span>
+      </span>
+    </div>
     </div>
   </div>
 </template>
@@ -282,13 +287,41 @@ function reject(n: number): void {
   color: var(--muted);
   flex: none;
 }
+/* columns line up row to row: the number, the who-and-when (right-aligned) and one action slot
+   at least as wide as 退回, holding 退回 or 上線中 */
+.vp-vers {
+  display: grid;
+  grid-template-columns: auto minmax(24px, auto) minmax(0, 1fr) minmax(128px, auto) auto minmax(68px, auto);
+  column-gap: 6px;
+}
 .vp-ver {
-  display: flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 6px;
   min-height: 30px;
   padding: 0 6px;
   border-radius: 5px;
+}
+.vp-ver > b,
+.vp-vw {
+  font-variant-numeric: tabular-nums;
+}
+.vp-vw {
+  text-align: right;
+}
+.vp-vn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.vp-slot {
+  display: flex;
+  justify-content: center;
+}
+.vp-slot > .vp-w,
+.vp-slot :deep(.p-button.vp-accent) {
+  width: 100%;
+  justify-content: center;
 }
 .vp-ver:hover {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
@@ -359,6 +392,9 @@ function reject(n: number): void {
 @media (max-width: 480px) {
   .vp-vw {
     display: none;
+  }
+  .vp-vers {
+    grid-template-columns: auto minmax(24px, auto) minmax(0, 1fr) auto minmax(68px, auto);
   }
 }
 </style>
