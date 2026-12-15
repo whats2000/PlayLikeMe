@@ -529,7 +529,10 @@
     "footUn": "另有 {n} 张画面的决定改变，但不是任何一处改动造成的",
     "markRemoved": "移除 {n}",
     "closeTip": "关闭详细面板\n（审阅还在，按下一处会再打开）",
-    "otherPill": "其他改动 · {n} 处"
+    "otherPill": "其他改动 · {n} 处",
+    "mkCard": "审阅卡 {i}/{n}",
+    "mkRow": "改动 {i}：{p}",
+    "mkPill": "场景设置标记"
   },
   "start": {
     "title": "开始运行",

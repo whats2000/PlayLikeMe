@@ -529,7 +529,10 @@
     "footUn": "{n} more frame decides differently, caused by no change | {n} more frames decide differently, caused by no change",
     "markRemoved": "Removed {n}",
     "closeTip": "Close the inspector\n(the review goes on; the next change opens it again)",
-    "otherPill": "Other changes · {n} | Other changes · {n}"
+    "otherPill": "Other changes · {n} | Other changes · {n}",
+    "mkCard": "Review card {i}/{n}",
+    "mkRow": "Change {i}: {p}",
+    "mkPill": "Scenario settings mark"
   },
   "start": {
     "title": "Start a run",

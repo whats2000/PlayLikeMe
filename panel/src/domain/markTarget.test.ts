@@ -179,10 +179,10 @@ describe('every named part of the panel can be marked, found again by what it is
       <div data-region="titlebar"><div class="st"><span class="st-tx">Running</span></div><button class="vc">v3</button></div>
       <div class="rvb"><b class="rvb-t">Review 3</b></div>
       <div class="work">
-        <div data-region="canvas"><nav class="bc"><span class="bc-tx">home</span></nav><div class="cc"><button id="zin">+</button></div><button class="gc-rvc">2 here</button></div>
+        <div data-region="canvas"><nav class="bc"><span class="bc-tx">home</span></nav><div class="cc"><button id="zin">+</button></div><button class="gc-rvc" data-settings="true">2 here</button></div>
         <section data-region="inspector"><header class="ih"><span class="ih-t">menu</span><span class="ih-sub">state</span><span class="ih-btns"><button id="close">x</button></span></header>
           <div class="ib"><div class="alert"><span>Stuck</span></div><div class="sec">Conditions <span class="n">2</span></div><div class="kv"><span>a</span><span>1</span></div><div id="blank"></div>
-          <div class="ic-card"><div class="ic-k"><b>raise bar</b></div></div><button class="ic-row"><span class="ic-rs">menu · raise bar</span></button></div></section>
+          <div class="ic-card" data-i="1" data-of="3"><div class="ic-k"><b>raise bar</b></div></div><button class="ic-row"><span class="ic-no">2</span><span class="ic-rs">menu · raise bar</span></button></div></section>
       </div>
       <section data-region="log"><div class="evf"><input></div></section>
       <div data-region="timeline"><button data-log-button id="lb">log</button><span class="hs"><span class="hs-tx">2s</span></span></div>
@@ -200,10 +200,13 @@ describe('every named part of the panel can be marked, found again by what it is
     at(document.querySelector('.evf input'))
     expect(hitTest(1, 1)).toMatchObject({ kind: 'dom', ref: 'log-header' })
     at(document.querySelector('.ic-k b'))
-    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'review-card:raise bar', name: 'raise bar' })
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'review-card:raise bar', name: 'Review card 1/3' })
     at(document.querySelector('.ic-rs'))
-    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'review-row:menu · raise bar', name: 'menu · raise bar' })
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'review-row:2menu · raise bar', name: 'Change 2: menu · raise bar' })
     at(document.querySelector('.gc-rvc'))
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'review-pill', name: 'Scenario settings mark' })
+    // the corner pill of other changes is named by its words
+    document.querySelector('.gc-rvc')!.removeAttribute('data-settings')
     expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'review-pill', name: '2 here' })
     // only the work area, the log and the timeline are marked: not the title bar (its status and
     // version chip), the review bar above the work area, the health strip; nor, inside, the zoom

@@ -8,6 +8,7 @@
 // A dragged box anchors to the most specific thing it holds: frame pixels in the viewer, a part
 // of the panel it surrounds (it stays around it as the layout moves), graph space on bare canvas,
 // the pane it sits in, and the screen only when nothing holds it.
+import { t } from '../i18n'
 import { refKey, type Ref } from '../stores/selection'
 
 /** a client rect (CSS px); a DOMRect is one */
@@ -95,9 +96,28 @@ const PARTS: Part[] = [
   { sel: '[data-region="inspector"] .ib .kv', ref: 'kv', many: true, name: words },
   { sel: '[data-region="inspector"] .ib .row', ref: 'row', many: true, name: words },
   { sel: '[data-region="log"] .evf', ref: 'log-header', name: (el) => el.closest('[aria-label]')?.getAttribute('aria-label') || 'log' },
-  { sel: '[data-region="inspector"] .ic-card', ref: 'review-card', many: true, name: firstLine },
-  { sel: '[data-region="inspector"] .ic-row', ref: 'review-row', many: true, name: (el) => words(el.querySelector('.ic-rs') ?? el) },
-  { sel: '[data-region="canvas"] .gc-rvc', ref: 'review-pill', name: words },
+  // the review's parts are named as the demo names them: the card by its place in the draft, a row
+  // by its number and place, the scenario settings pill as such (the other changes' pill by its words)
+  {
+    sel: '[data-region="inspector"] .ic-card',
+    ref: 'review-card',
+    many: true,
+    name: (el) => {
+      const d = (el as HTMLElement).dataset
+      return d.i && d.of ? t('rv.mkCard', { i: d.i, n: d.of }) : firstLine(el)
+    },
+  },
+  {
+    sel: '[data-region="inspector"] .ic-row',
+    ref: 'review-row',
+    many: true,
+    name: (el) => {
+      const p = words(el.querySelector('.ic-rs') ?? el)
+      const i = words(el.querySelector('.ic-no'))
+      return i ? t('rv.mkRow', { i, p }) : p
+    },
+  },
+  { sel: '[data-region="canvas"] .gc-rvc', ref: 'review-pill', name: (el) => ((el as HTMLElement).dataset.settings === 'true' ? t('rv.mkPill') : words(el)) },
 ]
 const PART_SEL = PARTS.map((p) => p.sel).join(', ')
 /** never marked: the marks' own layer, the composer and its full-size picture, open menus and popovers, the health strip */

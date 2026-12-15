@@ -529,7 +529,10 @@
     "footUn": "另有 {n} 張畫面的決定改變，但不是任何一處改動造成的",
     "markRemoved": "移除 {n}",
     "closeTip": "關閉詳細面板\n（審閱還在，按下一處會再打開）",
-    "otherPill": "其他改動 · {n} 處"
+    "otherPill": "其他改動 · {n} 處",
+    "mkCard": "審閱卡 {i}/{n}",
+    "mkRow": "改動 {i}：{p}",
+    "mkPill": "場景設定標記"
   },
   "start": {
     "title": "開始執行",

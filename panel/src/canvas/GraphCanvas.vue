@@ -45,7 +45,7 @@ import { useLevel2Pointer } from './useLevel2Pointer'
 import { useLevelTransition } from './useLevelTransition'
 import { litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
 import { vTooltip } from '../directives/tooltip'
-import { beforeAfter, ghostsIn } from '../domain/review'
+import { beforeAfter, cornerIsSettings, ghostsIn } from '../domain/review'
 import { useReview } from '../stores/review'
 import { useToasts } from '../stores/toasts'
 import { useMarks } from '../stores/marks'
@@ -3089,6 +3089,7 @@ function testHook() {
       type="button"
       class="gc-rvc"
       :class="{ now: review.corner.includes(review.at) }"
+      :data-settings="cornerIsSettings(review.corner, review.changes)"
       @click="review.go(review.corner.includes(review.at) ? review.at : review.corner[0])"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>

@@ -77,7 +77,7 @@ function verifyNow(): void {
         <p class="ic-note">{{ t('rv.start') }}</p>
         <div v-if="verifying" class="ic-vf" role="status" data-a="verifying"><i class="ic-spin" aria-hidden="true" />{{ t('rv.verifying') }}</div>
       </template>
-      <div v-else class="ic-card" :data-n="c.n">
+      <div v-else class="ic-card" :data-n="c.n" :data-i="review.at + 1" :data-of="review.changes.length">
         <div class="ic-k">
           <span class="ic-kind" :class="c.kind">{{ t(`rv.kind.${c.kind}`) }}</span>
           <b>{{ label(c) }}</b>
