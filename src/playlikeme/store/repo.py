@@ -18,7 +18,9 @@ from pathlib import Path
 from playlikeme.scenario.load import load_scenario
 from playlikeme.store.git import Git, StoreError
 
-TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident")
+TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident", "Same-As")
+# the reason a rollback written before Same-As existed gave
+_ROLLBACK = re.compile(r"rollback to v(\d+)")
 # a full object id (SHA-1 or SHA-256): what it names never changes
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
@@ -33,6 +35,7 @@ class Version:
     load_version: str | None
     draft: int | None
     at: str | None = None  # when it was made, ISO 8601 with its UTC offset
+    same_as: int | None = None  # a rollback: the version it repeats (never itself a rollback)
 
 
 def _when(header: str) -> str | None:
@@ -136,9 +139,15 @@ class ScenarioRepo:
             header, _, message = self._commit(c).partition("\n\n")
             t = _parse_trailers("\n\n" + message)
             draft = t.get("Draft")
+            same = t.get("Same-As")
+            if same is None and not draft and (m := _ROLLBACK.fullmatch(t.get("Reason", ""))):
+                same = m.group(1)   # written before Same-As: the reason names it
+            same_as = int(same) if same and same.isdigit() and 0 < int(same) < n else None
+            if same_as is not None:
+                same_as = out[same_as - 1].same_as or same_as   # the version first made
             out.append(Version(n, c, t.get("Author-Kind", ""), t.get("Author-Name", ""),
                                t.get("Reason", ""), t.get("Load-Version"),
-                               int(draft) if draft and draft.isdigit() else None, _when(header)))
+                               int(draft) if draft and draft.isdigit() else None, _when(header), same_as))
         return out
 
     def write_commit(self, files: dict[str, bytes | None], base: str,

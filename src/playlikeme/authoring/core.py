@@ -476,11 +476,15 @@ class Authoring:
         if m := re.fullmatch(r"v(\d+)", ref):
             n = int(m.group(1))
             old = self._commit_of(scenario, ref)
-            if n == len(repo.versions()):
+            vs = repo.versions()
+            # a rollback repeats a version: it names the one first made, and one already live is not
+            # made live again (the live version may itself be a rollback to it)
+            root = vs[n - 1].same_as or n if 0 < n <= len(vs) else n
+            if root == (vs[-1].same_as or vs[-1].n):
                 raise StoreError(f"v{n} is already live")
             loaded = load_scenario(self._scenario_file(self._export(scenario, old)))
             return repo.write_commit({}, old, {"Author-Kind": "author", "Reason": f"rollback to v{n}",
-                                               "Load-Version": loaded.version},
+                                               "Load-Version": loaded.version, "Same-As": str(root)},
                                      f"Roll back to v{n}"), None
         raise StoreError(f"cannot go live with {ref}")
 

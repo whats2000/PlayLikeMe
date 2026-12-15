@@ -206,6 +206,7 @@ to one and not the other fails the build.
 | `versions.history[].reason` | string | why it was made |
 | `versions.history[].draft` | int or null | the draft it came from |
 | `versions.history[].at` | string or null | when, ISO 8601 |
+| `versions.history[].same_as` | int or null | a rollback: the version it repeats (going live with `v<n>` appends a new version with `v<n>`'s content; it names the version first made, never another rollback). A panel shows that version as live and does not list the rollback itself. A rollback written before the field existed is read from its reason (`rollback to v<n>`). Going live with a version already live (by its number or as the one a live rollback repeats) is refused |
 | `memory_names[]` | list | one per memory value, in the order counters, flags, collections |
 | `memory_names[].key` | string | the key in `run.steps[].memory`: the counter's name, `flag.<name>` or `collection.<name>.count` |
 | `memory_names[].name` | string | the declared name |

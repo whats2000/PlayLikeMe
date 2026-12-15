@@ -133,6 +133,27 @@ def test_rollback_is_a_new_version(tmp_path):
     assert toy_yaml(tmp_path) == original
 
 
+def test_a_rollback_names_the_version_it_repeats(tmp_path):
+    """The history only grows (a rollback is a new commit), but the new version says which one it
+    repeats, so a reader can show that version live; a rollback of a rollback names the first."""
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    a.go_live("toy", propose(a))
+    a.go_live("toy", "v1")
+    a.go_live("toy", "v2")
+    a.go_live("toy", "v3")
+    vs = a.versions("toy")
+    assert [v.same_as for v in vs] == [None, None, 1, 2, 1]
+
+
+def test_a_rollback_to_the_version_live_now_is_refused(tmp_path):
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    a.go_live("toy", propose(a))
+    a.go_live("toy", "v1")
+    with pytest.raises(StoreError, match="v1 is already live"):
+        a.go_live("toy", "v1")
+    assert len(a.versions("toy")) == 3
+
+
 def test_detach_with_pending_swap_marks_draft_live(tmp_path):
     a, runner = setup(tmp_path)
     detach = a.attach("toy", runner)

@@ -119,7 +119,8 @@ def test_propose_verify_go_live_round_trip(api):
     assert wait_for(sub, lambda it: it["type"] == "pending" and it["count"] == 0)
     versions = api.get("/api/scenarios/toy/versions").json()
     assert [v["n"] for v in versions] == [1, 2] and versions[1]["draft"] == 1
-    assert set(versions[1]) == {"n", "author", "reason", "draft", "at"}
+    assert set(versions[1]) == {"n", "author", "reason", "draft", "at", "same_as"}
+    assert versions[1]["same_as"] is None
     assert versions[1]["author"] == {"kind": "author", "name": "panel"} and versions[1]["at"]
     [d] = api.get("/api/scenarios/toy/drafts").json()
     assert (d["n"], d["state"], d["author"]) == (1, "live", {"kind": "author", "name": "panel"})
@@ -447,7 +448,9 @@ def test_go_live_then_rollback_then_restore_flow(api):
     assert states() == ["superseded"]
     assert api.post("/api/scenarios/toy/drafts/1/restore").status_code == 200
     assert states() == ["pending"]
-    assert len(api.get("/api/scenarios/toy/versions").json()) == 3  # history only grows
+    vs = api.get("/api/scenarios/toy/versions").json()
+    assert len(vs) == 3  # history only grows
+    assert vs[2]["same_as"] == 1   # the rollback names the version it repeats
 
 
 def test_health_reports_running_and_disk_version(api):

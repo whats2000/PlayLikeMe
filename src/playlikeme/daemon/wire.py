@@ -13,7 +13,7 @@ from playlikeme.store.samples import Sample
 
 def _version(v: Version) -> dict:
     return {"n": v.n, "author": {"kind": v.author_kind, "name": v.author_name},
-            "reason": v.reason, "draft": v.draft, "at": v.at}
+            "reason": v.reason, "draft": v.draft, "at": v.at, "same_as": v.same_as}
 
 
 def _sample(s: Sample) -> dict:
