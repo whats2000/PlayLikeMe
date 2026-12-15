@@ -88,12 +88,10 @@ describe('locale files', () => {
     expect(keys(m)).toEqual(keys(en))
   })
 
-  it('the settings tip and the language heading always carry the English word', () => {
-    for (const m of [en, zhTW, zhCN, ja]) {
-      expect(m.settings.tip).toMatch(/Settings/)
-      expect(m.settings.language).toMatch(/Language/)
-    }
-    expect(zhTW.settings.tip).toBe('設定 · Settings')
+  it('the language heading always carries the English word; the settings tip is in its own language alone', () => {
+    for (const m of [en, zhTW, zhCN, ja]) expect(m.settings.language).toMatch(/Language/)
+    for (const m of [zhTW, zhCN, ja]) expect(m.settings.tip).not.toMatch(/[A-Za-z]/)
+    expect(zhTW.settings.tip).toBe('設定')
     expect(zhTW.settings.language).toBe('語言 · Language')
   })
 })
