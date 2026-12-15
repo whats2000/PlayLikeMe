@@ -159,6 +159,7 @@
     "canvasTip": "Tab 選節點 · Enter 選取、再按進入 · ← → 換步 · . 適合畫面",
     "noDest": "去向未宣告",
     "offlineShort": "離線中",
+    "obsTip": "{a} → {b}：實際發生 {n} 次，沒有宣告（第 {s} 步）",
     "more": "更多",
     "resetLayout": "重設排版",
     "minimap": "小地圖",

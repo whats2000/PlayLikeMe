@@ -832,3 +832,12 @@ test('pressing a wire end says editing comes later, on both levels', async ({ pa
   await page.mouse.click(at![0], at![1])
   await expect(toast).toContainText('Editing comes in the next stage')
 })
+
+// The demo draws a change the run made between two states no declared edge joins as a dashed wire,
+// with "a → b: happened n times, not declared (steps …)" (graph.js:450-455, 823). The toy declares
+// every change it makes, so the wire list has no observed one; the unit tests cover the drawing data.
+test('level 1 lists no observed wire when every change is declared', async ({ page }) => {
+  await open(page)
+  const ws = (await cv(page).wires()) as unknown as { obs: boolean }[]
+  expect(ws.every((w) => !w.obs)).toBe(true)
+})

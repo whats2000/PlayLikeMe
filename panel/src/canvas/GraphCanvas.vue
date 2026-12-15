@@ -789,8 +789,9 @@ const cuts = new WeakMap<L1.Bezier, WireCut>()
 
 /** a wire's arrowheads point the way it runs where it ends, and the wire stops at their base */
 function wireCut(l: L1.Link1, route: L1.Bezier): WireCut {
-  const fwd = l.edge.events.some((e) => e.from === l.edge.a)
-  const back = l.edge.events.some((e) => e.from === l.edge.b)
+  // (an observed wire points the way the run went)
+  const fwd = l.obs ? l.obs.some((x) => x.from === l.edge.a) : l.edge.events.some((e) => e.from === l.edge.a)
+  const back = l.obs ? l.obs.some((x) => x.from === l.edge.b) : l.edge.events.some((e) => e.from === l.edge.b)
   const key = `${+fwd}${+back}`
   const had = cuts.get(route)
   if (had && had.key === key) return had
@@ -826,7 +827,11 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
       ctx.globalAlpha = fa * 0.5
       ctx.lineWidth = 1.6
       ctx.setLineDash([5, 5])
-    } else ctx.lineWidth = 2.2
+    } else {
+      ctx.lineWidth = 2.2
+      // a change no declared edge joins: dashed, longer dashes than an unfired wire's
+      if (l.obs) ctx.setLineDash([7, 5])
+    }
     ctx.stroke(path)
     ctx.restore()
     if (lit && !drawing) {
@@ -925,6 +930,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
       ctx.restore()
       continue
     }
+    if (l.obs) continue
     const txt = String(l.edge.count)
     const fz = countFont()
     const bh = fz + 7
@@ -1480,6 +1486,16 @@ function portAt(x: number, y: number): boolean {
   }
   return false
 }
+/** an observed wire's tooltip: each direction, how often it happened, and on which steps */
+function obsTip(ts: NonNullable<L1.Link1['obs']>): string {
+  const by = new Map<string, { a: string; b: string; s: number[] }>()
+  for (const x of ts) {
+    const k = `${x.from}>${x.to}`
+    if (!by.has(k)) by.set(k, { a: x.from, b: x.to, s: [] })
+    by.get(k)!.s.push(x.seq)
+  }
+  return [...by.values()].map((o) => t('canvas.obsTip', { a: o.a, b: o.b, n: o.s.length, s: o.s.join(', ') })).join('\n')
+}
 function onDownCapture(e: PointerEvent): void {
   if (!lgc || e.target !== cv.value) return
   const swallow = () => {
@@ -1871,7 +1887,7 @@ function hover(e: PointerEvent): void {
   }
   const l = L1.linkAt(g, gx, gy, getView().s)
   if (l) {
-    tip.text = l.edge.events.map((ev) => t('canvas.wireEv', { e: ev.id, a: ev.from, b: ev.to, n: ev.count })).join('\n')
+    tip.text = l.obs ? obsTip(l.obs) : l.edge.events.map((ev) => t('canvas.wireEv', { e: ev.id, a: ev.from, b: ev.to, n: ev.count })).join('\n')
     tip.x = Math.max(4, Math.min(size.w - 220, e.clientX - r.left + 12))
     tip.y = e.clientY - r.top + 14
     tip.on = true
@@ -2933,7 +2949,7 @@ function testHook() {
     wires: () =>
       (g && !atL2() ? g.links1 : [])
         .filter((l) => l.route)
-        .map((l) => ({ a: l.edge.a, b: l.edge.b, count: l.edge.count, sa: l.sa, sb: l.sb, ends: [client(...l.route![0]), client(...l.route![3])], mid: client(...L1.bezierAt(l.route!, 0.5)) })),
+        .map((l) => ({ obs: !!l.obs, a: l.edge.a, b: l.edge.b, count: l.edge.count, sa: l.sa, sb: l.sb, ends: [client(...l.route![0]), client(...l.route![3])], mid: client(...L1.bezierAt(l.route!, 0.5)) })),
   }
 }
 

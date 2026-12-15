@@ -10,6 +10,7 @@ import type { Placed } from '../stores/canvas'
 import { FONT, LGraph, LiteGraph, type LGraphNode } from './lg'
 import { TITLE_H } from '../domain/viewport'
 import { env } from './env'
+import { observedPairs, type Observed } from './observed'
 import { foldPhase } from './groupFold'
 import { FoldGroup, GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
 import { LaneNode } from './nodes/LaneNode'
@@ -37,6 +38,8 @@ export interface Link1 {
   route: Bezier | null
   sa: Side
   sb: Side
+  /** a pair no declared edge joins, that the run moved between: each time, and on which step */
+  obs?: Observed['ts']
 }
 
 export interface Level1Prefs {
@@ -376,10 +379,24 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
   }
   for (const gr of g.groups1) gr.lit = gr.members.some((m) => m instanceof LaneNode && m.firedNow)
 
+  // the changes no declared edge joins (over the whole run, as the demo): dashed wires of their own
+  const seen = observedPairs(s, steps)
+  const nodes = new Map(statesOf(g).map((n) => [n.sid, n]))
+  g.links1 = g.links1.filter((l) => !l.obs || seen.some((o) => o.a === l.edge.a && o.b === l.edge.b))
+  for (const o of seen) {
+    const A = nodes.get(o.a)
+    const B = nodes.get(o.b)
+    if (!A || !B) continue
+    const l = g.links1.find((x) => x.obs && x.edge.a === o.a && x.edge.b === o.b)
+    if (l) {
+      l.obs = o.ts
+      l.edge = { a: o.a, b: o.b, count: o.ts.length, events: [] }
+    } else g.links1.push({ edge: { a: o.a, b: o.b, count: o.ts.length, events: [] }, A, B, rank: -1, litForward: true, route: null, sa: 'r', sb: 'l', obs: o.ts })
+  }
   const edges = new Map(pairEdges(s, upTo).map((e) => [`${e.a}\u0000${e.b}`, e]))
   const tr = trail(steps, i)
   for (const l of g.links1) {
-    l.edge = edges.get(`${l.edge.a}\u0000${l.edge.b}`) ?? l.edge
+    if (!l.obs) l.edge = edges.get(`${l.edge.a}\u0000${l.edge.b}`) ?? l.edge
     const r = tr.findIndex((t) => (t.from === l.edge.a && t.to === l.edge.b) || (t.from === l.edge.b && t.to === l.edge.a))
     l.rank = r
     l.litForward = r >= 0 ? tr[r].from === l.edge.a : true

@@ -159,6 +159,7 @@
     "canvasTip": "Tab でノードを選ぶ · Enter で選択、もう一度で中へ · ← → でステップ移動 · . で画面に収める",
     "noDest": "行き先が未宣言",
     "offlineShort": "オフライン",
+    "obsTip": "{a} → {b}：実際に {n} 回、宣言なし（ステップ {s}）",
     "more": "その他",
     "resetLayout": "レイアウトをリセット",
     "minimap": "ミニマップ",
