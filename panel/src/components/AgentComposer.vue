@@ -10,6 +10,7 @@
 // mark, the caret at the end of that mark's line - unless the author placed it.
 import Button from 'primevue/button'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useDraggable, useEventListener, useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { numberRuns, TRANSITION, xmlRuns } from '../domain/handoff'
@@ -279,16 +280,13 @@ function refit(): void {
   const y = Math.max(barBottom() + 4, window.innerHeight - 8 - fullH())
   if (y < top) pos.value = { ...pos.value, top: `${y}px`, maxHeight: `${window.innerHeight - y - 8}px` }
 }
-let fitRo: ResizeObserver | undefined
+/** the parts of the box that can change height (not the preview itself), watched for a refit */
+const parts = shallowRef<HTMLElement[]>([])
+useResizeObserver(parts, () => refit())
 function watchParts(): void {
-  fitRo?.disconnect()
-  fitRo = undefined
   const b = box.value
-  if (!b || typeof ResizeObserver === 'undefined') return
-  fitRo = new ResizeObserver(refit)
-  // the parts that can change height, not the preview itself
   const f = fieldEl()
-  for (const el of [...b.children, ...(f ? [f] : [])]) if (el !== pvPart.value) fitRo.observe(el)
+  parts.value = b ? ([...b.children, ...(f ? [f] : [])] as HTMLElement[]).filter((el) => el !== pvPart.value) : []
 }
 async function roomFor(): Promise<void> {
   pvFit()
@@ -531,53 +529,49 @@ watch(
 )
 
 // the bar reflows while it is open (a control appears or goes): the box follows the icon
-let ro: ResizeObserver | undefined
+const barParts = shallowRef<HTMLElement[]>([])
+useResizeObserver(barParts, () => place())
 function watchBar(on: boolean): void {
-  ro?.disconnect()
-  ro = undefined
   const bar = btn.value?.parentElement
-  if (!on || !bar || typeof ResizeObserver === 'undefined') return
-  ro = new ResizeObserver(() => place())
   // a control that comes or goes resizes its neighbours (the bar's gap): any of them moves the icon
-  for (const el of [bar, ...bar.children]) ro.observe(el)
+  barParts.value = on && bar ? ([bar, ...bar.children] as HTMLElement[]) : []
 }
 
 // ---- the title bar is its handle: dragged, it stays where it is put; a double-click gives it back --
 const moving = ref(false)
-function headDown(e: PointerEvent): void {
-  if (e.button !== 0 || (e.target as Element | null)?.closest?.('button')) return
-  const r = box.value?.getBoundingClientRect()
-  if (!r) return
-  const x0 = e.clientX
-  const y0 = e.clientY
-  let at: [number, number] | null = null
-  const move = (ev: PointerEvent): void => {
-    const dx = ev.clientX - x0
-    const dy = ev.clientY - y0
+const head = ref<HTMLElement | null>(null)
+/** where the press began (client px), and where the box is put */
+let pressAt: [number, number] | null = null
+let dragAt: [number, number] | null = null
+useDraggable(box, {
+  handle: head,
+  onStart: (_p, e) => {
+    if ((e.target as Element | null)?.closest?.('button')) return false
+    pressAt = [e.clientX, e.clientY]
+    dragAt = null
+  },
+  onMove: (p, e) => {
+    if (!pressAt) return
     if (!moving.value) {
-      if (Math.hypot(dx, dy) < 3) return
+      // a press that has not moved 3 px is a click (a double-click gives it back)
+      if (Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) < 3) return
       moving.value = true
       chipOut()
       agent.beside = null
     }
-    at = clampSpot(r.left + dx, r.top + dy)
-    pos.value = { ...pos.value, left: `${at[0]}px`, top: `${at[1]}px`, maxHeight: `${window.innerHeight - at[1] - 8}px` }
-  }
-  const up = (): void => {
-    window.removeEventListener('pointermove', move, true)
-    window.removeEventListener('pointerup', up, true)
-    window.removeEventListener('pointercancel', up, true)
+    dragAt = clampSpot(p.x, p.y)
+    pos.value = { ...pos.value, left: `${dragAt[0]}px`, top: `${dragAt[1]}px`, maxHeight: `${window.innerHeight - dragAt[1] - 8}px` }
+  },
+  onEnd: () => {
+    pressAt = null
     if (!moving.value) return
     moving.value = false
-    if (at) {
-      userAt.value = at
-      saveSession('composerAt', at)
+    if (dragAt) {
+      userAt.value = dragAt
+      saveSession('composerAt', dragAt)
     }
-  }
-  window.addEventListener('pointermove', move, true)
-  window.addEventListener('pointerup', up, true)
-  window.addEventListener('pointercancel', up, true)
-}
+  },
+})
 function headDouble(e: MouseEvent): void {
   if ((e.target as Element | null)?.closest?.('button')) return
   e.preventDefault()
@@ -753,11 +747,11 @@ function outside(e: PointerEvent): void {
 }
 // while marking, Esc is marking's (it ends, the composer stays)
 const offEsc = register('popover', () => shown.value && !marks.picking, () => close(true))
+useEventListener(window, 'keydown', zoomEsc, true)
+useEventListener(document, 'pointerdown', outside, true)
+useEventListener(window, 'resize', place)
 onMounted(() => {
   marks.revealer = reveal
-  window.addEventListener('keydown', zoomEsc, true)
-  document.addEventListener('pointerdown', outside, true)
-  window.addEventListener('resize', place)
 })
 // the parts of the box are watched again when one comes or goes
 watch(
@@ -766,18 +760,13 @@ watch(
 )
 onBeforeUnmount(() => {
   if (marks.revealer === reveal) marks.revealer = null
-  window.removeEventListener('keydown', zoomEsc, true)
   clearTimeout(againTimer)
   clearTimeout(pvTimer)
-  fitRo?.disconnect()
   // a drawing still waiting is dropped
   shotsFor++
   openGate()
   offEsc()
   cancelAnimationFrame(followRaf)
-  ro?.disconnect()
-  document.removeEventListener('pointerdown', outside, true)
-  window.removeEventListener('resize', place)
 })
 
 function dropJudgement(seq: number): void {
@@ -815,7 +804,7 @@ function dropJudgement(seq: number): void {
         :style="pos"
         @keydown="onKey"
       >
-        <div class="ag-h" @pointerdown="headDown" @dblclick="headDouble">
+        <div ref="head" class="ag-h" @dblclick="headDouble">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
           <span v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
           <Button

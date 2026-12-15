@@ -767,6 +767,21 @@ describe('AgentComposer, marking v2', () => {
     expect(box()!.classList.contains('ghost')).toBe(false)
   })
 
+  it('the title bar drag (VueUse useDraggable): under 3 px is a click and moves nothing; a press on its × never drags', async () => {
+    await make()
+    await openIt()
+    const before = { left: box()!.style.left, top: box()!.style.top }
+    stubBox(box()!, parseFloat(before.left), parseFloat(before.top), 360, 240)
+    drag(box()!.querySelector('.ag-h')!, [500, 60], [502, 61])
+    await nextTick()
+    expect({ left: box()!.style.left, top: box()!.style.top }).toEqual(before)
+    expect(sessionStorage.getItem('plm.composerAt')).toBeNull()
+    drag(box()!.querySelector('.ag-x')!, [500, 60], [700, 300])
+    await nextTick()
+    expect({ left: box()!.style.left, top: box()!.style.top }).toEqual(before)
+    expect(sessionStorage.getItem('plm.composerAt')).toBeNull()
+  })
+
   it('its title bar drags it, the prompt does not; it stays there across a close, a reopen and new marks, and a double-click gives it back', async () => {
     await make()
     const marks = useMarks()
