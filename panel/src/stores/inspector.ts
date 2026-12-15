@@ -2,7 +2,7 @@
 // whose evidence they asked for, the frame viewer's zoom (kept across steps), and the header line
 // the view shows under the selection's name.
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import type { FView } from '../domain/frameView'
 
 /** the kind of thing the inspector shows, drawn as an icon before its name */
@@ -28,6 +28,12 @@ export const useInspector = defineStore('inspector', () => {
   /** the frame viewer's view; null = fitted (it fits again when the frame or its size changes) */
   const view = ref<FView | null>(null)
   const head = ref<Head>({})
+  /** the frame viewer's view moved by (dx, dy) client px (a marked box brought out from under the
+   * composer the author placed); `n` tells repeats apart */
+  const shift = shallowRef<{ dx: number; dy: number; n: number } | null>(null)
+  function shiftBy(dx: number, dy: number): void {
+    shift.value = { dx, dy, n: (shift.value?.n ?? 0) + 1 }
+  }
 
   /** A new step or a new selection: the open rule goes back to the one that decided. */
   function reset(): void {
@@ -35,5 +41,5 @@ export const useInspector = defineStore('inspector', () => {
     evidence.value = null
   }
 
-  return { pick, evidence, view, head, reset }
+  return { pick, evidence, view, head, reset, shift, shiftBy }
 })

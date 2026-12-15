@@ -679,11 +679,11 @@
     "debugAsk": "This run is stuck: {r}. Find out why and propose a fix.",
     "incident": "incident {i}",
     "sendUnknown": "Offline: it may have been handed to the agent; check before sending it again",
-    "endMarking": "Stop marking, back to the message",
     "sending": "Handing to the agent…",
     "withdrawn": "Taken back",
     "chipsTip": "Judgements that go to the agent with this",
-    "withdrawing": "Taking back…"
+    "withdrawing": "Taking back…",
+    "dragTip": "Drag the title bar to move · double-click to put back"
   },
   "judge": {
     "pick": "Actually this is…",
@@ -696,14 +696,6 @@
   },
   "mk": {
     "word": "image",
-    "pin": "Mark",
-    "pinTip": "Point at things for the agent · Alt+click",
-    "picking": "Marking",
-    "count0": "No marks yet",
-    "countN": "{n} line added to the message | {n} lines added to the message",
-    "done": "Done",
-    "doneTip": "Stop marking · Esc",
-    "barPinTip": "Stop marking · Esc",
     "otherRun": "another run",
     "inState": "in {s}",
     "level1": "level 1",
@@ -712,9 +704,6 @@
     "gone": "Its place is no longer there",
     "badgeTip": "{tok}: {x} · click to go back there",
     "again": "Click again to remove {tok}",
-    "note": "Note",
-    "noteAria": "Note for {tok}",
-    "noteClose": "Close the note",
     "timeline": "Timeline #{n}",
     "logRow": "Log #{n}: {x}",
     "frame": "Frame #{n}",
@@ -733,8 +722,6 @@
     "pvShotTip": "The panel screenshot (marks drawn)",
     "pvMarkTip": "What {tok} points at",
     "shotNote": "The pictures are for you; the agent sees only the list and reads the ones it wants",
-    "how": "click to add, click again to remove; drag to box an area",
-    "notePh": "One line about it (optional)",
     "goneRun": "Marked on another run ({r})",
     "goneStep": "Marked on step #{n}; go to that step to see it",
     "goneL2": "Marked inside {s} (level 2)",
@@ -747,7 +734,14 @@
     "tagCanvas": "canvas folded",
     "tagNode": "node gone",
     "otherStep": "marked on step #{n}",
-    "peekNone": "No preview"
+    "peekNone": "No preview",
+    "toggle": "Mark",
+    "toggleOn": "Marking",
+    "tip": "Click a thing on the panel to mark it, drag to box an area; click again to remove\nWorks without it too: Alt+click",
+    "tipOn": "Click to mark, drag to box an area; click again to remove\nPress again or Esc to stop",
+    "count": "{n} marked",
+    "zoomTip": "Click to see it at full size (Esc closes)",
+    "zoomAria": "Full-size picture"
   },
   "reload": {
     "now": "The panel was updated",

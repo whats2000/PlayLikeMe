@@ -248,6 +248,13 @@ export const useCanvas = defineStore('canvas', () => {
     reveal.value = { ref, ...back, n: (reveal.value?.n ?? 0) + 1 }
   }
 
+  /** the view moved by (dx, dy) client px (a marked thing brought out from under the composer the
+   * author placed); `n` tells repeats apart */
+  const pan = shallowRef<{ dx: number; dy: number; n: number } | null>(null)
+  function panBy(dx: number, dy: number): void {
+    pan.value = { dx, dy, n: (pan.value?.n ?? 0) + 1 }
+  }
+
   /** an editing control outside the canvas was used (the inspector's locked pen): the canvas
    * shows its one view-only note */
   const refused = ref(0)
@@ -255,5 +262,5 @@ export const useCanvas = defineStore('canvas', () => {
     refused.value++
   }
 
-  return { notice, notify, level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse, reveal, revealRef }
+  return { notice, notify, level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse, reveal, revealRef, pan, panBy }
 })

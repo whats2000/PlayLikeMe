@@ -679,11 +679,11 @@
     "debugAsk": "這次執行卡住了：{r}。請找出原因並提出修正。",
     "incident": "事故 {i}",
     "sendUnknown": "斷線了：可能已交給 Agent，再送一次前請先確認",
-    "endMarking": "結束標記，回到對話框",
     "sending": "交給 agent 中…",
     "withdrawn": "已收回",
     "chipsTip": "會一起交給 agent 的判斷",
-    "withdrawing": "收回中…"
+    "withdrawing": "收回中…",
+    "dragTip": "拖曳標題列移動 · 雙擊放回"
   },
   "judge": {
     "pick": "這張其實是…",
@@ -696,14 +696,6 @@
   },
   "mk": {
     "word": "圖片",
-    "pin": "標記",
-    "pinTip": "標記：指出面板上的東西給 agent · Alt+點",
-    "picking": "標記中",
-    "count0": "還沒有標記",
-    "countN": "已加 {n} 行到對話框",
-    "done": "完成",
-    "doneTip": "結束標記 · Esc",
-    "barPinTip": "結束標記 · Esc",
     "otherRun": "另一次執行",
     "inState": "在 {s} 裡",
     "level1": "第 1 層",
@@ -712,9 +704,6 @@
     "gone": "原本的位置已不在",
     "badgeTip": "{tok}：{x} · 點一下回到這裡",
     "again": "再點一下取消 {tok}",
-    "note": "說明",
-    "noteAria": "{tok} 的說明",
-    "noteClose": "關閉說明",
     "timeline": "時間軸 #{n}",
     "logRow": "記錄 #{n}：{x}",
     "frame": "畫面 #{n}",
@@ -733,8 +722,6 @@
     "pvShotTip": "面板截圖（含標記）",
     "pvMarkTip": "{tok} 指的東西",
     "shotNote": "縮圖只給你看；agent 只看到清單，自己決定讀哪張",
-    "how": "點一下加入，再點一下取消；拖曳框一塊",
-    "notePh": "一句話說明（可留空）",
     "goneRun": "標在另一次執行（{r}）",
     "goneStep": "標在第 #{n} 步，換到那一步才看得到",
     "goneL2": "標在 {s} 裡面（第 2 層）",
@@ -747,7 +734,14 @@
     "tagCanvas": "畫布收起",
     "tagNode": "節點不見了",
     "otherStep": "標在第 #{n} 步",
-    "peekNone": "沒有預覽"
+    "peekNone": "沒有預覽",
+    "toggle": "標記",
+    "toggleOn": "標記中",
+    "tip": "點畫面上的東西加標記，拖曳框一塊；再點一下取消\n不開也能 Alt+點",
+    "tipOn": "點一下加標記，拖曳框一塊；再點一下取消\n再按一次或 Esc 結束",
+    "count": "已標 {n} 個",
+    "zoomTip": "點一下看原尺寸（Esc 關閉）",
+    "zoomAria": "原尺寸預覽"
   },
   "reload": {
     "now": "介面已更新",

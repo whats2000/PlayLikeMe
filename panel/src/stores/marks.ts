@@ -1,6 +1,7 @@
-// Feedback marks: the author points at things on the panel for the agent. 📍 in the composer, or
-// Alt+click, starts picking; each thing picked becomes a numbered mark and a line "@圖片N note" in
-// the composer, whose rest of the line is the mark's note. A mark keeps where the author was when
+// Feedback marks: the author points at things on the panel for the agent. The composer's 標記 toggle
+// turns marking on (off at first, never remembered), and Alt+click marks once without it; each thing
+// picked becomes a numbered mark and a line "@圖片N note" in the composer, the caret right after the
+// chip, so the rest of the line - the mark's note - is typed in the prompt itself. A mark keeps where the author was when
 // it was made (run, step, level, panes, selection), so goTo can take them back there and open the
 // composer beside it. The composer's text is the one source of the notes: a token deleted there
 // takes its mark with it, and taking a mark out renumbers the others in both.
@@ -8,11 +9,12 @@ import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { thumbOf } from '../composables/markShot'
 import { History } from '../domain/history'
-import { addLine, moveToken, noteOf, noteRaw, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
+import { addLine, moveToken, noteOf, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
 import { loadSession } from '../domain/session'
 import { domOf, rectOf, sameTarget, seenOf, type MarkTarget, type Rect } from '../domain/markTarget'
 import { t } from '../i18n'
 import { useAgent } from './agent'
+import { useToasts } from './toasts'
 import { levelKey, useCanvas, type Level } from './canvas'
 import { useInspector } from './inspector'
 import { useLayout } from './layout'
@@ -100,8 +102,11 @@ export const useMarks = defineStore('marks', () => {
   /** the mark whose token the pointer is on in the composer: its thing lights on the page */
   const hovered = ref<number | null>(null)
   const kept = ref<Kept[]>(restored())
-  /** the mark whose note box is open beside it (picking), or null */
-  const editing = ref<number | null>(null)
+  /** a box is being drawn (past the drag threshold): the composer fades out of its way */
+  const drawing = ref(false)
+  /** the composer's hook: a thing found by goTo (or just marked) that lies under a composer the
+   * author placed is brought out beside it - the content moves, the composer stays */
+  const revealer = shallowRef<((tg: MarkTarget) => Promise<void>) | null>(null)
   /** the outline to flash once (goTo); `k` tells repeats apart */
   const flash = shallowRef<{ n: number; k: number } | null>(null)
   /** the mark goTo found gone (its thumbnail and 「原本的位置已不在」 show in the composer) */
@@ -141,7 +146,6 @@ export const useMarks = defineStore('marks', () => {
     mine = sn.text
     kept.value = sn.kept
     agent().text = sn.text
-    editing.value = null
     return sn.caret
   }
   /** Ctrl+Z / Ctrl+Y in the composer: the caret to put back, or null when there is nothing */
@@ -165,7 +169,7 @@ export const useMarks = defineStore('marks', () => {
     const r = reconcile(agent().text ?? '', next, caret)
     const list = r.removed.length ? without(kept.value, r.removed) : kept.value
     if (r.removed.length) fixRefs(r.removed)
-    commit(r.text, list, r.removed.length ? 'mark' : 'type', r.caret)
+    commit(r.text, list, r.removed.length ? undefined : 'type', r.caret)
     return { text: r.text, caret: r.caret }
   }
   /** a chip dragged in the composer: its token goes to `to` */
@@ -174,11 +178,9 @@ export const useMarks = defineStore('marks', () => {
     commit(r.text, kept.value, 'move', r.caret)
     return r.caret
   }
-  /** the numbers other state holds (the open note box, the lost mark, the composer beside one)
-   * follow a removal */
+  /** the numbers other state holds (the lost mark, the composer beside one) follow a removal */
   function fixRefs(gone: number[]): void {
     const at = (n: number | null) => (n === null || gone.includes(n) ? null : n - gone.filter((g) => g < n).length)
-    editing.value = at(editing.value)
     lost.value = at(lost.value)
     agent().beside = at(agent().beside)
     hovered.value = null
@@ -192,12 +194,10 @@ export const useMarks = defineStore('marks', () => {
   function start(): void {
     picking.value = true
   }
-  /** 完成 / Esc: picking ends and the composer grows back with the new lines */
+  /** a second press of 標記, Esc, or the composer closing: marking ends; the composer stays as it is */
   function stop(): void {
-    if (!picking.value) return
     picking.value = false
-    editing.value = null
-    agent().open = true
+    drawing.value = false
   }
 
   function placeNow(): Place {
@@ -214,13 +214,17 @@ export const useMarks = defineStore('marks', () => {
     }
   }
 
-  /** Mark `target`: a new numbered mark, its line at the end of the composer, its note box open. */
+  /** Mark `target`: a new numbered mark, its line at the end of the composer (opened if it was
+   * closed), the caret right after its chip. */
   function pick(target: MarkTarget): Mark {
     const n = kept.value.length + 1
     const k: Kept = { n, target, place: placeNow(), thumb: null }
-    commit(addLine(agent().text ?? '', n, word()), [...kept.value, k], 'mark')
-    editing.value = n
+    commit(addLine(agent().text ?? '', n, word()), [...kept.value, k])
     lost.value = null
+    const a = agent()
+    a.open = true
+    a.caretTo(n)
+    void revealer.value?.(target)
     void thumbOf(rectOf(target)).then((url) => {
       const x = kept.value.find((m) => m === k || sameTarget(m.target, target))
       if (x && url) kept.value = kept.value.map((m) => (m === x ? { ...m, thumb: url } : m))
@@ -247,13 +251,10 @@ export const useMarks = defineStore('marks', () => {
     // the mark and its note go together; a line left empty goes too
     const text = removeToken(setLineNote(agent().text ?? '', n, ''), n)
     fixRefs([n])
-    commit(text, without(kept.value, [n]), 'mark')
+    commit(text, without(kept.value, [n]))
   }
 
-  /** mark n's note as typed, spaces and all (its note box shows this) */
-  function noteOfRaw(n: number): string {
-    return noteRaw(agent().text ?? '', n) ?? ''
-  }
+  /** mark n's note written into its line (as if typed after its chip) */
   function setNote(n: number, note: string): void {
     commit(setLineNote(agent().text ?? '', n, note), kept.value, `note:${n}`)
   }
@@ -267,9 +268,9 @@ export const useMarks = defineStore('marks', () => {
     started = true
     mine = ''
     history.reset({ text: '', kept: [], caret: 0 })
-    editing.value = null
     lost.value = null
     picking.value = false
+    drawing.value = false
     return was
   }
   function put(was: Kept[]): void {
@@ -351,15 +352,27 @@ export const useMarks = defineStore('marks', () => {
     }
   }
 
-  /** Back to where mark n points: its run, step, level, panes and selection; the canvas pans to it.
-   * Its outline flashes once, and the composer opens beside it with the caret at the end of its
-   * line. A thing no longer there is said so (lost), with its thumbnail. */
-  async function goTo(n: number, wait = WAIT_MS): Promise<void> {
+  /** a thing goTo could not find: why, in the panel's words (a toast says it) */
+  function goneReason(m: Kept): string {
+    const why = awayWhy(m)
+    if (why) return why
+    const tg = m.target
+    if (tg.kind === 'node' || tg.kind === 'area') {
+      const cv = typeof document === 'undefined' ? null : document.querySelector('[data-region="canvas"]')?.getBoundingClientRect()
+      if (cv && (cv.width < 4 || cv.height < 4)) return t('mk.goneCanvas')
+      if (tg.kind === 'node') return t('mk.goneNode')
+    }
+    return t('mk.gone')
+  }
+
+  /** Back to where mark n points (a click on its badge, or on its chip in the prompt; marking stays
+   * as it was): its run, step, level, panes and selection; the canvas pans to it. The composer opens
+   * beside it with the caret at the end of its line; one the author placed stays, and the thing is
+   * brought out from under it instead. Its outline flashes once. A thing no longer there: a toast
+   * says why; from a chip nothing else moves, from a badge the composer opens beside the badge. */
+  async function goTo(n: number, wait = WAIT_MS, fromChip = false): Promise<void> {
     const m = kept.value.find((x) => x.n === n)
     if (!m) return
-    // a badge clicked while picking ends picking first
-    picking.value = false
-    editing.value = null
     const p = m.place
     const tg = m.target
     const id = run.doc?.scenario.id
@@ -369,7 +382,7 @@ export const useMarks = defineStore('marks', () => {
       } catch {
         // the run is no longer kept: the place is gone
       }
-      if (p.run !== (run.doc?.run?.id ?? null)) return opened(n, null)
+      if (p.run !== (run.doc?.run?.id ?? null)) return gone(m, fromChip)
     }
     // a timeline step goes to its own step
     const seq = tg.kind === 'step' ? tg.seq : p.seq
@@ -397,8 +410,15 @@ export const useMarks = defineStore('marks', () => {
     const rule = /^(?:rule|cond):(?:[\w-]+\.)*?([\w-]+)(?:\.conditions\[\d+\])?@\d+$/.exec(ref)
     if (rule) ins.pick = rule[1]
     const r = await waitRect(tg, wait)
-    if (r) show(tg)
+    if (!r) return gone(m, fromChip)
+    show(tg)
     opened(n, r)
+    await revealer.value?.(tg)
+    flash.value = { n, k: (flash.value?.k ?? 0) + 1 }
+  }
+  function gone(m: Kept, fromChip: boolean): void {
+    useToasts().show(goneReason(m))
+    if (!fromChip) opened(m.n, null)
   }
   /** after goTo, the thing whole in its pane: a frame box zoomed or panned off the viewer fits the
    * viewer again; a part of a pane scrolls into view */
@@ -416,7 +436,6 @@ export const useMarks = defineStore('marks', () => {
   /** after goTo: the outline flashes (or, with reduced motion, lights) once; the composer opens
    * beside the mark at its line, or says the place is gone */
   function opened(n: number, r: Rect | null): void {
-    flash.value = { n, k: (flash.value?.k ?? 0) + 1 }
     lost.value = r ? null : n
     const a = agent()
     a.beside = n
@@ -425,7 +444,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, hovered, kept, marks, editing, flash, lost, start, stop, pick, markOnce, toggle, remove, setNote, noteOfRaw, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, start, stop, pick, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

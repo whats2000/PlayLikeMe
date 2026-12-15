@@ -171,6 +171,13 @@ function flash(on: boolean): void {
   anim.value = on && ms > 0
   if (anim.value) animTimer = setTimeout(() => (anim.value = false), ms + 20)
 }
+// a marked box under the composer the author placed: the frame shifts it out (the composer stays)
+watch(
+  () => ins.shift,
+  (d) => {
+    if (d && zoomable.value) setView({ ...view.value, x: view.value.x + d.dx, y: view.value.y + d.dy }, true)
+  },
+)
 function fitNow(animate: boolean): void {
   ins.view = null
   flash(animate)

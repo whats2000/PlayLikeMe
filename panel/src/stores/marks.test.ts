@@ -13,6 +13,7 @@ import { useLog } from './log'
 import { useMarks } from './marks'
 import { useRun } from './run'
 import { useSelection, type Ref } from './selection'
+import { useToasts } from './toasts'
 
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
@@ -190,6 +191,22 @@ describe('useMarks, fix round 1', () => {
     expect(marks.marks.map((m) => [m.n, m.text])).toEqual([[1, 'n']])
   })
 
+  it('a mark added and taken out within a second are two steps: Ctrl+Z brings the mark back, not the empty prompt before it', () => {
+    const { marks, agent } = setup()
+    marks.pick(timeline)
+    const r = marks.edit('', 0)
+    expect(r.text).toBe('')
+    expect(marks.marks).toEqual([])
+    marks.undo()
+    expect(agent.text).toContain('@圖片1')
+    expect(marks.marks.map((m) => m.target)).toEqual([timeline])
+    // and clicked again (remove) right after picking: one undo brings it back too
+    marks.pick(frame)
+    marks.remove(2)
+    marks.undo()
+    expect(marks.marks).toHaveLength(2)
+  })
+
   it('marks, notes and the text survive a reload of the tab (a new store reads them back)', () => {
     const { marks, agent } = setup()
     agent.text = 'look'
@@ -248,11 +265,10 @@ describe('useMarks, fix round 1', () => {
     expect(canvas.reveal).toMatchObject({ ref: null, box: [10, 20, 300, 100] })
   })
 
-  it('markOnce (Alt+click) marks without entering marking; its note box opens', () => {
+  it('markOnce (Alt+click) marks without entering marking', () => {
     const { marks, agent } = setup()
     marks.markOnce(timeline)
     expect(marks.picking).toBe(false)
-    expect(marks.editing).toBe(1)
     expect(agent.text).toBe('@圖片1 ')
   })
 
@@ -382,5 +398,81 @@ describe('useMarks, goTo brings the thing into view', () => {
     expect(ins.pick).toBe('pick_row_0')
     expect(seen).toHaveBeenCalled()
     el.remove()
+  })
+})
+
+describe('useMarks, marking v2', () => {
+  it('marking is off at first; ending it leaves the composer as it is', () => {
+    const { marks, agent } = setup()
+    expect(marks.picking).toBe(false)
+    agent.open = true
+    marks.start()
+    marks.stop()
+    expect(agent.open).toBe(true)
+    agent.open = false
+    marks.start()
+    marks.stop()
+    expect(agent.open).toBe(false)
+  })
+
+  it('a mark opens the composer and puts the caret right after its new chip; the first chip has no line break before it', () => {
+    const { marks, agent } = setup()
+    agent.open = false
+    marks.markOnce(timeline)
+    expect(agent.text).toBe('@圖片1 ')
+    expect(agent.open).toBe(true)
+    expect(agent.caret?.n).toBe(1)
+    marks.markOnce(frame)
+    expect(agent.text).toBe('@圖片1 \n@圖片2 ')
+    expect(agent.caret?.n).toBe(2)
+  })
+
+  it('there is no note box: a mark leaves nothing open but its chip line', () => {
+    const { marks } = setup()
+    marks.markOnce(timeline)
+    expect('editing' in marks).toBe(false)
+  })
+
+  it('a go-to while marking keeps marking on', async () => {
+    const { marks } = setup()
+    marks.start()
+    marks.pick(timeline)
+    await marks.goTo(1, 0)
+    expect(marks.picking).toBe(true)
+  })
+
+  it('a chip\'s go-to on a gone thing: a toast says why, the composer stays where it is', async () => {
+    const { marks, agent } = setup()
+    i18n.global.locale.value = 'en'
+    marks.pick(node({ kind: 'state', id: 'menu' }, 'menu'))
+    agent.beside = null
+    await marks.goTo(1, 0, true)
+    expect(useToasts().latest?.text).toBe(i18n.global.t('mk.goneNode'))
+    expect(agent.beside).toBeNull()
+    expect(marks.lost).toBeNull()
+    expect(marks.flash).toBeNull()
+  })
+
+  it('a badge\'s go-to on a gone thing: the toast too, and the composer opens beside the badge', async () => {
+    const { marks, agent } = setup()
+    i18n.global.locale.value = 'en'
+    marks.pick(timeline)
+    await marks.goTo(1, 0)
+    expect(useToasts().latest?.text).toBe(i18n.global.t('mk.gone'))
+    expect(agent.beside).toBe(1)
+  })
+
+  it('a go-to that finds its thing asks the composer to bring it out from under it, then flashes it', async () => {
+    const { marks } = setup()
+    offs.push(addSurface('canvas', { hit: () => null, rect: (t) => (t.kind === 'node' ? { x: 5, y: 5, width: 50, height: 20 } : null) }))
+    marks.pick(node({ kind: 'state', id: 'menu' }, 'menu'))
+    const order: string[] = []
+    marks.revealer = vi.fn(async () => {
+      order.push(`reveal:${marks.flash?.n ?? 'none'}`)
+    })
+    await marks.goTo(1, 0, true)
+    order.push(`flash:${marks.flash?.n}`)
+    expect(marks.revealer).toHaveBeenCalledWith(marks.marks[0].target)
+    expect(order).toEqual(['reveal:none', 'flash:1'])
   })
 })

@@ -254,8 +254,8 @@ const TICKETS: Record<string, Ticket> = {
       await run(page, w, th)
       await stepTo(page, 2)
       await page.locator('[data-agent]').click()
-      await page.locator('.ag [data-a="pin"]').click()
-      await expect(page.locator('.mk-w.on .mk-bar')).toBeVisible()
+      await page.locator('.ag [data-a="mark"]').click()
+      await expect(page.locator('.ag [data-a="mark"]')).toHaveAttribute('aria-pressed', 'true')
       await settle(page)
     },
   },

@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
@@ -13,6 +13,7 @@ import { useConnection } from '../stores/connection'
 import { useMarks } from '../stores/marks'
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
+import { useCanvas } from '../stores/canvas'
 import { addSurface } from '../domain/markTarget'
 import AgentComposer from './AgentComposer.vue'
 
@@ -40,8 +41,9 @@ async function make() {
 const btn = () => document.querySelector<HTMLButtonElement>('[data-agent]')!
 const box = () => document.querySelector<HTMLElement>('.ag')
 const ta = () => box()!.querySelector('textarea')!
+/** open it (a mark may have opened it already) */
 async function openIt() {
-  btn().click()
+  if (!useAgent().open) btn().click()
   await nextTick()
   await flushPromises()
 }
@@ -128,18 +130,6 @@ describe('AgentComposer', () => {
     expect(m.scrollTop).toBe(64)
   })
 
-  it('closing the composer (any way) closes the note box too', async () => {
-    const { agent } = await make()
-    const marks = useMarks()
-    await openIt()
-    marks.markOnce({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
-    expect(marks.editing).toBe(1)
-    box()!.querySelector<HTMLButtonElement>('.ag-x')!.click()
-    await nextTick()
-    expect(agent.open).toBe(false)
-    expect(marks.editing).toBeNull()
-  })
-
   it('Esc from a button inside it is the popover layer: it does not clear the selection', async () => {
     const { agent } = await make()
     useSelection().set([{ kind: 'state', id: 'menu' }], { kind: 'state', id: 'menu' })
@@ -150,7 +140,7 @@ describe('AgentComposer', () => {
     expect(useSelection().items).toHaveLength(1)
   })
 
-  it('Tab cycles × → text → 預覽 → 📍 → send', async () => {
+  it('Tab cycles × → text → 預覽 → 標記 → send', async () => {
     const { agent } = await make()
     agent.text = 'x'
     await openIt()
@@ -161,7 +151,7 @@ describe('AgentComposer', () => {
       key(document.activeElement!, 'Tab')
       await nextTick()
     }
-    expect(order).toEqual(['text', 'preview', 'pin', 'send', 'close', 'text'])
+    expect(order).toEqual(['text', 'preview', 'mark', 'send', 'close', 'text'])
     // now on 預覽: Shift+Tab goes back up, through the text to ×
     key(document.activeElement!, 'Tab', { shiftKey: true })
     key(document.activeElement!, 'Tab', { shiftKey: true })
@@ -230,9 +220,9 @@ describe('AgentComposer', () => {
   it('the judgements block says they go with the handoff; a chip whose mark has no picture says so', async () => {
     const { agent } = await make()
     agent.judge('menu')
-    useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     const { thumbOf } = await import('../composables/markShot')
     vi.mocked(thumbOf).mockResolvedValueOnce(null)
+    useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     await flushPromises()
     await openIt()
     expect(box()!.querySelector('.ag-j')!.getAttribute('aria-description')).toBe(i18n.global.t('ag.chipsTip'))
@@ -262,41 +252,6 @@ describe('AgentComposer', () => {
     const { agent } = await make()
     expect(agent.runStatus?.kind).toBe('stopped')
   })
-  it('🤖 pressed while marking ends marking and brings the composer back, and says so', async () => {
-    const { agent } = await make()
-    const marks = useMarks()
-    agent.text = 'stuck'
-    await openIt()
-    box()!.querySelector<HTMLButtonElement>('[data-a="pin"]')!.click()
-    await nextTick()
-    expect(box()).toBeNull()
-    expect(btn().getAttribute('aria-label')).toBe(i18n.global.t('ag.endMarking'))
-    btn().click()
-    await nextTick()
-    await flushPromises()
-    expect(marks.picking).toBe(false)
-    expect(box()).not.toBeNull()
-    expect(agent.open).toBe(true)
-  })
-  it('📍 starts picking: the composer folds into it and grows back on 完成 with the new lines', async () => {
-    const { agent } = await make()
-    const marks = useMarks()
-    agent.text = 'stuck'
-    await openIt()
-    box()!.querySelector<HTMLButtonElement>('[data-a="pin"]')!.click()
-    await nextTick()
-    expect(marks.picking).toBe(true)
-    expect(box()).toBeNull()
-    expect(agent.open).toBe(true)
-    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline #2' })
-    marks.stop()
-    await nextTick()
-    await flushPromises()
-    expect(ta().value).toBe('stuck\n@image1 ')
-    expect(document.activeElement).toBe(ta())
-    expect(ta().selectionStart).toBe(ta().value.length)
-  })
-
   it('beside a mark: the caret goes to the end of its line; a gone target shows its thumbnail and says so', async () => {
     const { agent } = await make()
     const marks = useMarks()
@@ -528,6 +483,93 @@ describe('AgentComposer', () => {
     expect(box()!.querySelector('.ag-pv pre')!.textContent).toBe(useAgent().preview)
   })
 
+  it('a mark taken out of the prompt leaves 預覽 and the handoff at once; Ctrl+Z brings it back to both', async () => {
+    await make()
+    const { panelShot } = await import('../composables/markShot')
+    vi.mocked(panelShot).mockResolvedValue('PAGE')
+    onTestFinished(() => void vi.mocked(panelShot).mockImplementation(async () => null))
+    const marks = useMarks()
+    const agent = useAgent()
+    marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    const caps = () => [...box()!.querySelectorAll('.ag-pv .pv-imgs figcaption')].map((f) => f.textContent)
+    expect(caps()).toEqual(['Whole page', '@image1'])
+    // the chip is deleted: the prompt is empty, and no picture of the mark is left in 預覽
+    ta().value = ''
+    ta().dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(agent.text).toBe('')
+    expect(marks.marks).toEqual([])
+    expect(caps()).toEqual(['Whole page'])
+    await flushPromises()
+    expect(caps()).toEqual(['Whole page'])
+    // Ctrl+Z: the chip and its mark come back, and so does its picture
+    key(ta(), 'z', { ctrlKey: true })
+    await flushPromises()
+    expect(agent.text).toContain('@image1')
+    expect(marks.marks.map((m) => m.n)).toEqual([1])
+    expect(caps()).toEqual(['Whole page', '@image1'])
+    // the chip deleted again and words written instead: the handoff carries no mark
+    ta().value = 'make it faster'
+    ta().dispatchEvent(new Event('input'))
+    await nextTick()
+    await agent.send()
+    const body = vi.mocked(api.handoff).mock.calls[0][0]
+    expect(body.context?.marks).toEqual([])
+    expect(body.prompt).not.toMatch(/@image|\[\[mark/)
+  })
+
+  it('an edit never captures inside the keystroke: typing draws nothing; a deleted chip leaves the pictures in the same paint and is drawn again only after it', async () => {
+    await make()
+    const shot = await import('../composables/markShot')
+    vi.mocked(shot.panelShot).mockResolvedValue('PAGE')
+    onTestFinished(() => void vi.mocked(shot.panelShot).mockImplementation(async () => null))
+    const marks = useMarks()
+    marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    marks.pick({ kind: 'box', rect: { x: 90, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 5))
+    await flushPromises()
+    vi.mocked(shot.panelShot).mockClear()
+    vi.mocked(shot.cropOf).mockClear()
+    vi.mocked(shot.thumbOf).mockClear()
+    // words typed: nothing is drawn
+    const t0 = useAgent().text
+    ta().value = `${t0}more`
+    ta().setSelectionRange(ta().value.length, ta().value.length)
+    ta().dispatchEvent(new Event('input'))
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(vi.mocked(shot.panelShot)).not.toHaveBeenCalled()
+    // the caret right after @image1, its token deleted: the store has one mark before any render
+    const t1 = useAgent().text
+    const at = t1.indexOf('@image1')
+    ta().value = t1.slice(0, at) + t1.slice(at + '@image1'.length)
+    ta().setSelectionRange(at, at)
+    ta().dispatchEvent(new Event('input'))
+    expect(marks.marks.map((m) => m.target)).toEqual([{ kind: 'box', rect: { x: 90, y: 50, width: 30, height: 20 } }])
+    await nextTick()
+    // its picture went in the same paint; the other's crop was reused, under its new token; nothing
+    // was drawn or cut inside the edit
+    const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
+    expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['Whole page', '@image1'])
+    expect(figs[1].querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,CROP90')
+    expect(vi.mocked(shot.panelShot)).not.toHaveBeenCalled()
+    expect(vi.mocked(shot.cropOf)).not.toHaveBeenCalled()
+    expect(vi.mocked(shot.thumbOf)).not.toHaveBeenCalled()
+    // Ctrl+Z puts it back with its own picture at once
+    key(ta(), 'z', { ctrlKey: true })
+    await nextTick()
+    expect(box()!.querySelectorAll('.ag-pv .pv-imgs figure')).toHaveLength(3)
+    expect(box()!.querySelectorAll('.ag-pv .pv-imgs img')).toHaveLength(3)
+  })
+
   it('預覽 without a page picture drawn falls back to each mark\'s own thumbnail', async () => {
     await make()
     const marks = useMarks()
@@ -539,5 +581,309 @@ describe('AgentComposer', () => {
     const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
     expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['@image1'])
     expect(figs[0].querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,THUMB')
+  })
+})
+
+const toggleBtn = () => box()!.querySelector<HTMLButtonElement>('[data-a="mark"]')!
+function stubBox(el: Element, x: number, y: number, w: number, h: number) {
+  ;(el as HTMLElement).getBoundingClientRect = () => ({ x, y, width: w, height: h, left: x, top: y, right: x + w, bottom: y + h, toJSON: () => ({}) }) as DOMRect
+}
+function drag(el: Element, from: [number, number], to: [number, number]) {
+  el.dispatchEvent(new PointerEvent('pointerdown', { clientX: from[0], clientY: from[1], button: 0, bubbles: true, cancelable: true }))
+  window.dispatchEvent(new PointerEvent('pointermove', { clientX: (from[0] + to[0]) / 2, clientY: (from[1] + to[1]) / 2, bubbles: true }))
+  window.dispatchEvent(new PointerEvent('pointermove', { clientX: to[0], clientY: to[1], bubbles: true }))
+  window.dispatchEvent(new PointerEvent('pointerup', { clientX: to[0], clientY: to[1], bubbles: true }))
+}
+
+describe('AgentComposer, marking v2', () => {
+  beforeEach(() => sessionStorage.clear())
+
+  it('標記 is off at first; a press turns it on (標記中, pressed) with the composer still open, a second press ends it', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    await make()
+    const marks = useMarks()
+    await openIt()
+    expect(toggleBtn().textContent!.trim()).toBe('標記')
+    expect(toggleBtn().getAttribute('aria-pressed')).toBe('false')
+    toggleBtn().click()
+    await nextTick()
+    expect(marks.picking).toBe(true)
+    expect(box()).not.toBeNull()
+    expect(toggleBtn().textContent!.trim()).toBe('標記中')
+    expect(toggleBtn().getAttribute('aria-pressed')).toBe('true')
+    expect(toggleBtn().classList.contains('on')).toBe(true)
+    toggleBtn().click()
+    await nextTick()
+    expect(marks.picking).toBe(false)
+    expect(box()).not.toBeNull()
+  })
+
+  it('its tip says how, that Alt+click works without it, and counts the marks; on, that Esc ends it', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    await make()
+    const marks = useMarks()
+    await openIt()
+    expect(toggleBtn().getAttribute('aria-description')).toContain('Alt')
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    marks.pick({ kind: 'dom', ref: 'log:1', name: 'row' })
+    await nextTick()
+    expect(toggleBtn().getAttribute('aria-description')).toContain('已標 2 個')
+    toggleBtn().click()
+    await nextTick()
+    expect(toggleBtn().getAttribute('aria-description')).toContain('Esc')
+  })
+
+  it('Esc ends marking first and the composer stays; the next Esc closes it', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    await openIt()
+    toggleBtn().click()
+    await nextTick()
+    key(ta(), 'Escape')
+    await nextTick()
+    expect(marks.picking).toBe(false)
+    expect(agent.open).toBe(true)
+    key(ta(), 'Escape')
+    await nextTick()
+    expect(agent.open).toBe(false)
+  })
+
+  it('closing the composer ends marking, and it opens again with marking off', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    await openIt()
+    toggleBtn().click()
+    await nextTick()
+    box()!.querySelector<HTMLButtonElement>('.ag-x')!.click()
+    await nextTick()
+    expect(agent.open).toBe(false)
+    expect(marks.picking).toBe(false)
+    await openIt()
+    expect(toggleBtn().getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('a mark puts the caret right after its new chip, focus in the prompt; typing goes there', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    agent.text = 'look'
+    await openIt()
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await nextTick()
+    await flushPromises()
+    expect(ta().value).toBe('look\n@image1 ')
+    expect(document.activeElement).toBe(ta())
+    expect(ta().selectionStart).toBe('look\n@image1 '.length)
+  })
+
+  it('while a box is drawn the composer fades out and lets the pointer through; it comes back after', async () => {
+    await make()
+    const marks = useMarks()
+    await openIt()
+    marks.drawing = true
+    await nextTick()
+    expect(box()!.classList.contains('ghost')).toBe(true)
+    marks.drawing = false
+    await nextTick()
+    expect(box()!.classList.contains('ghost')).toBe(false)
+  })
+
+  it('its title bar drags it, the prompt does not; it stays there across a close, a reopen and new marks, and a double-click gives it back', async () => {
+    await make()
+    const marks = useMarks()
+    await openIt()
+    const before = { left: box()!.style.left, top: box()!.style.top }
+    const h = box()!.querySelector('.ag-h')!
+    stubBox(box()!, parseFloat(before.left), parseFloat(before.top), 360, 240)
+    drag(h, [500, 60], [700, 300])
+    await nextTick()
+    const at = { left: box()!.style.left, top: box()!.style.top }
+    expect(parseFloat(at.left)).toBeCloseTo(parseFloat(before.left) + 200, 0)
+    expect(parseFloat(at.top)).toBeCloseTo(parseFloat(before.top) + 240, 0)
+    expect(sessionStorage.getItem('plm.composerAt')).not.toBeNull()
+    // the prompt is not a handle
+    drag(ta(), [600, 400], [300, 500])
+    await nextTick()
+    expect(box()!.style.left).toBe(at.left)
+    // closed and opened again: where the author put it
+    box()!.querySelector<HTMLButtonElement>('.ag-x')!.click()
+    await nextTick()
+    await openIt()
+    expect([box()!.style.left, box()!.style.top]).toEqual([at.left, at.top])
+    // a new mark never moves it
+    marks.pick({ kind: 'box', rect: { x: parseFloat(at.left) + 10, y: parseFloat(at.top) + 10, width: 20, height: 20 } })
+    await nextTick()
+    await flushPromises()
+    expect([box()!.style.left, box()!.style.top]).toEqual([at.left, at.top])
+    // a double-click on the title bar: back to its own place
+    box()!.querySelector('.ag-h')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(sessionStorage.getItem('plm.composerAt')).toBeNull()
+    expect(box()!.style.left).not.toBe(at.left)
+  })
+
+  it('a dragged composer is kept on screen when the window shrinks, and goes back to its spot when there is room', async () => {
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([900, 500]))
+    await make()
+    const w0 = window.innerWidth
+    const h0 = window.innerHeight
+    onTestFinished(() => void Object.assign(window, { innerWidth: w0, innerHeight: h0 }))
+    Object.assign(window, { innerWidth: 1600, innerHeight: 1000 })
+    await openIt()
+    stubBox(box()!, 900, 500, 360, 240)
+    Object.defineProperty(box()!, 'offsetWidth', { value: 360, configurable: true })
+    Object.defineProperty(box()!, 'offsetHeight', { value: 240, configurable: true })
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    expect(box()!.style.left).toBe('900px')
+    Object.assign(window, { innerWidth: 700, innerHeight: 600 })
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    expect(parseFloat(box()!.style.left) + 360).toBeLessThanOrEqual(700 - 8)
+    expect(parseFloat(box()!.style.top) + 240).toBeLessThanOrEqual(600 - 8)
+    Object.assign(window, { innerWidth: 1600, innerHeight: 1000 })
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    expect(box()!.style.left).toBe('900px')
+  })
+
+  it('a thing under a dragged composer is brought out from under it: the canvas pans, the composer stays', async () => {
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 100]))
+    await make()
+    await openIt()
+    stubBox(box()!, 300, 100, 360, 240)
+    const marks = useMarks()
+    const canvas = useCanvas()
+    await marks.revealer!({ kind: 'area', level: 'states', box: [0, 0, 10, 10] }).catch(() => {})
+    expect(canvas.pan).toBeNull()
+    const off = addSurface('canvas', { hit: () => null, rect: (t) => (t.kind === 'node' ? { x: 320, y: 110, width: 40, height: 20 } : null) })
+    await marks.revealer!({ kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' })
+    off()
+    expect(canvas.pan).not.toBeNull()
+    expect(box()!.style.left).toBe('300px')
+  })
+
+  it('a chip click goes to its mark; a mark that is gone says why in a toast and the composer stays', async () => {
+    await make()
+    const marks = useMarks()
+    marks.pick({ kind: 'dom', ref: 'nowhere', name: 'Gone' })
+    await flushPromises()
+    await openIt()
+    const go = vi.spyOn(marks, 'goTo').mockResolvedValue()
+    const chip = box()!.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!
+    chip.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 5, clientY: 5, bubbles: true, cancelable: true }))
+    chip.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 5, clientY: 5, bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(go).toHaveBeenCalledWith(1, undefined, true)
+    // arrow keys pass over a chip without going anywhere
+    go.mockClear()
+    ta().focus()
+    ta().setSelectionRange(0, 0)
+    key(ta(), 'ArrowRight')
+    key(ta(), 'ArrowRight')
+    expect(go).not.toHaveBeenCalled()
+  })
+
+  it('預覽 opens at once with the text, a spinner for each picture not drawn yet, and the composer never leaves the page', async () => {
+    await make()
+    const { panelShot } = await import('../composables/markShot')
+    let done: (v: string | null) => void = () => {}
+    vi.mocked(panelShot).mockImplementationOnce(() => new Promise((r) => (done = r)))
+    const marks = useMarks()
+    marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    marks.kept[0].thumb = null
+    await flushPromises()
+    marks.kept = marks.kept.map((k) => ({ ...k, thumb: null }))
+    await openIt()
+    const el = box()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await nextTick()
+    expect(box()!.querySelector('.ag-pv pre')!.textContent).toBe(useAgent().preview)
+    const waits = () => box()!.querySelectorAll('.ag-pv .pv-imgs .pv-wait').length
+    expect(waits()).toBe(2)
+    expect(box()).toBe(el)
+    done('PAGE')
+    await flushPromises()
+    expect(waits()).toBe(0)
+    expect([...box()!.querySelectorAll('.ag-pv .pv-imgs img')].map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,PAGE', 'data:image/png;base64,CROP40'])
+    expect(box()).toBe(el)
+  })
+
+  it('預覽 open: a new mark shows in the pictures at once (a spinner until drawn); its chip deleted, its picture goes', async () => {
+    await make()
+    const { panelShot } = await import('../composables/markShot')
+    vi.mocked(panelShot).mockResolvedValue('PAGE')
+    onTestFinished(() => void vi.mocked(panelShot).mockImplementation(async () => null))
+    const marks = useMarks()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    const caps = () => [...box()!.querySelectorAll('.ag-pv .pv-imgs figcaption')].map((f) => f.textContent)
+    expect(caps()).toEqual(['Whole page'])
+    marks.pick({ kind: 'box', rect: { x: 70, y: 50, width: 30, height: 20 } })
+    await nextTick()
+    expect(caps()).toEqual(['Whole page', '@image1'])
+    await new Promise((r) => setTimeout(r, 350))
+    await flushPromises()
+    expect(box()!.querySelector('#pv-mark-1 img')!.getAttribute('src')).toBe('data:image/png;base64,CROP70')
+    ta().value = ''
+    ta().dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(caps()).toEqual(['Whole page'])
+  })
+
+  it('a drawn thumbnail in 預覽 opens at its own size over everything (click, Enter or Space); a click or Esc closes it, focus back on it, the composer stays', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { agent } = await make()
+    const { panelShot } = await import('../composables/markShot')
+    vi.mocked(panelShot).mockResolvedValue('PAGE')
+    onTestFinished(() => void vi.mocked(panelShot).mockImplementation(async () => null))
+    const marks = useMarks()
+    marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    const fig = box()!.querySelector<HTMLElement>('.pv-imgs figure')!
+    expect(fig.getAttribute('role')).toBe('button')
+    expect(fig.tabIndex).toBe(0)
+    expect(fig.getAttribute('aria-description')).toContain('點一下看原尺寸（Esc 關閉）')
+    fig.click()
+    await nextTick()
+    const z = document.querySelector<HTMLElement>('.pv-zoom')!
+    expect(z).not.toBeNull()
+    expect(z.hasAttribute('data-mark-skip')).toBe(true)
+    expect(z.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,PAGE')
+    expect(marks.marks).toHaveLength(1)
+    // Esc closes the picture only
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(document.querySelector('.pv-zoom')).toBeNull()
+    expect(agent.open).toBe(true)
+    expect(document.activeElement).toBe(fig)
+    // Enter on the focused thumbnail opens it; a click anywhere closes it
+    key(fig, 'Enter')
+    await nextTick()
+    expect(document.querySelector('.pv-zoom')).not.toBeNull()
+    document.querySelector<HTMLElement>('.pv-zoom')!.click()
+    await nextTick()
+    expect(document.querySelector('.pv-zoom')).toBeNull()
+    key(fig, ' ')
+    await nextTick()
+    expect(document.querySelector('.pv-zoom')).not.toBeNull()
+  })
+
+  it('a spinner placeholder in 預覽 is not a button', async () => {
+    await make()
+    const { panelShot } = await import('../composables/markShot')
+    vi.mocked(panelShot).mockImplementationOnce(() => new Promise(() => {}))
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await nextTick()
+    const fig = box()!.querySelector<HTMLElement>('.pv-imgs figure')!
+    expect(fig.querySelector('.pv-wait')).not.toBeNull()
+    expect(fig.getAttribute('role')).toBeNull()
+    fig.click()
+    await nextTick()
+    expect(document.querySelector('.pv-zoom')).toBeNull()
   })
 })

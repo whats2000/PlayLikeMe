@@ -114,19 +114,6 @@ describe('MarkLayer', () => {
     expect(marks.marks.map((m) => m.target)).toEqual([{ kind: 'box', rect: { x: 10, y: 10, width: 50, height: 30 } }])
   })
 
-  it('the marking bar says what was added; 完成 ends marking', async () => {
-    const { marks } = await make()
-    marks.start()
-    await click(120, 110)
-    const bar = document.querySelector('.mk-bar')!
-    expect(bar.textContent).toContain('1 line added to the message')
-    // it says how: a click adds, a second takes back, a drag boxes
-    expect(bar.querySelector('.mk-how')!.textContent).toContain(i18n.global.t('mk.how'))
-    bar.querySelector<HTMLButtonElement>('[data-a="done"]')!.click()
-    await nextTick()
-    expect(marks.picking).toBe(false)
-  })
-
   it('Alt held is the store\'s (the canvas keeps its own tip away)', async () => {
     const { marks } = await make()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }))
@@ -135,123 +122,27 @@ describe('MarkLayer', () => {
     expect(marks.alt).toBe(false)
   })
 
-  it('the note box opens after an Alt mark too, keeps off other marks, and a click elsewhere closes it', async () => {
-    const other: MarkTarget = { kind: 'box', rect: { x: R.x + R.width + 4, y: R.y - 10, width: 240, height: 50 } }
-    const { marks } = await make()
-    marks.markOnce(other)
-    marks.editing = null
-    await click(120, 110, { altKey: true })
-    await frame()
-    await nextTick()
-    const note = document.querySelector<HTMLElement>('.mk-nb')
-    expect(note).not.toBeNull()
-    expect(overlaps(styleBox(note!), other.rect)).toBe(false)
-    expect(overlaps(styleBox(note!), R)).toBe(false)
-    await click(600, 600)
-    await nextTick()
-    expect(marks.editing).toBeNull()
-    expect(document.querySelector('.mk-note')).toBeNull()
-  })
-
-  it('the note box is one row: the mark\'s chip, the field, and × (Enter) that closes it, the mark and its note kept, the keys back in the prompt', async () => {
-    const { marks, agent } = await make()
-    const ag = document.createElement('div')
-    ag.className = 'ag'
-    ag.innerHTML = '<textarea></textarea>'
-    document.body.appendChild(ag)
-    await click(120, 110, { altKey: true })
-    await frame()
-    await nextTick()
-    const nb = document.querySelector<HTMLElement>('.mk-nb')!
-    expect(nb.querySelector('.mk-chip')!.textContent).toBe('@image1')
-    const input = nb.querySelector<HTMLInputElement>('input.mk-note')!
-    expect(input.placeholder).toBe(i18n.global.t('mk.notePh'))
-    expect(document.activeElement).toBe(input)
-    input.value = 'too dark'
-    input.dispatchEvent(new Event('input'))
-    await nextTick()
-    const x = nb.querySelector<HTMLButtonElement>('.mk-nb-x')!
-    expect(x.getAttribute('aria-label')).toBe(i18n.global.t('mk.noteClose'))
-    x.click()
-    await nextTick()
-    expect(document.querySelector('.mk-nb')).toBeNull()
-    expect(marks.marks.map((m) => [m.n, m.text])).toEqual([[1, 'too dark']])
-    expect(agent.text).toBe('@image1 too dark')
-    expect(document.activeElement).toBe(ag.querySelector('textarea'))
-  })
-
-  it('the note box sits right beside its mark, clear of it and of the composer, and follows the mark as it moves', async () => {
-    let at = { ...R }
-    const { marks } = await make({ rect: (t) => (t.kind === 'node' ? at : null) })
-    // the composer stands right of the mark: the box goes elsewhere
-    const ag = document.createElement('div')
-    ag.className = 'ag'
-    document.body.appendChild(ag)
-    stubRect(ag, 300, 0, 400, 400)
-    await click(120, 110, { altKey: true })
-    await frame()
-    await nextTick()
-    const nb = () => styleBox(document.querySelector<HTMLElement>('.mk-nb')!)
-    const b = nb()
-    expect(overlaps(b, R)).toBe(false)
-    expect(overlaps(b, { x: 300, y: 0, width: 400, height: 400 })).toBe(false)
-    // beside it: within a small gap of one of its sides
-    const gap = Math.max(b.x - (R.x + R.width), R.x - (b.x + b.width), b.y - (R.y + R.height), R.y - (b.y + b.height))
-    expect(gap).toBeGreaterThanOrEqual(0)
-    expect(gap).toBeLessThanOrEqual(12)
-    // the canvas pans: the box keeps its place beside the mark
-    at = { ...R, x: R.x + 30, y: R.y + 40 }
-    moved()
-    await frame()
-    await nextTick()
-    const c = nb()
-    expect([c.x - b.x, c.y - b.y]).toEqual([30, 40])
-    expect(marks.editing).toBe(1)
-  })
-
-  it('the hover name sits above its outline, or below it when that would go under the bars or over the open note box', async () => {
+  it('the hover name sits above its outline, or below it when that would go under the bars', async () => {
+    const tb = document.createElement('div')
+    tb.dataset.region = 'titlebar'
+    document.body.append(tb)
+    stubRect(tb, 0, 0, 800, 40)
+    let O = { x: 400, y: 50, width: 60, height: 30 }
     const other: MarkTarget = { kind: 'node', ref: { kind: 'state', id: 'shop' }, name: 'shop' }
-    let O = { x: 0, y: 0, width: 0, height: 0 }
     const inB = (b: Rect, x: number, y: number) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height
-    const { marks } = await make({
-      hit: (x, y) => (inB(O, x, y) ? other : inB(R, x, y) ? menu : null),
-      rect: (t) => (t.kind !== 'node' ? null : t.name === 'shop' ? O : R),
-    })
-    await click(120, 110, { altKey: true })
-    await frame()
-    await nextTick()
-    const nb = styleBox(document.querySelector<HTMLElement>('.mk-nb')!)
-    // a thing right under the open note box: its name would cover the box, so it goes below
-    O = { x: nb.x, y: nb.y + nb.height + 4, width: 60, height: 30 }
+    const { marks } = await make({ hit: (x, y) => (inB(O, x, y) ? other : null), rect: (t) => (t.kind === 'node' ? O : null) })
     marks.start()
+    await frame()
     await nextTick()
     pointer('pointermove', O.x + 10, O.y + 10)
     await nextTick()
     expect(document.querySelector('.mk-hl')!.textContent).toContain('shop')
     expect(document.querySelector('.mk-name')!.classList).toContain('below')
-    // a thing well clear of everything: its name sits above
     O = { x: 400, y: 400, width: 60, height: 30 }
     pointer('pointermove', 410, 410)
     await nextTick()
     expect(document.querySelector('.mk-name')!.classList).not.toContain('below')
   })
-
-  it('the note box keeps the spaces typed in it', async () => {
-    const { marks, agent } = await make()
-    await click(120, 110, { altKey: true })
-    await frame()
-    await nextTick()
-    const note = document.querySelector<HTMLInputElement>('.mk-note')!
-    for (const v of ['kept', 'kept ', 'kept over']) {
-      note.value = v
-      note.dispatchEvent(new Event('input'))
-      await nextTick()
-      expect(note.value).toBe(v)
-    }
-    expect(agent.text).toBe('@image1 kept over')
-    expect(marks.marks[0].text).toBe('kept over')
-  })
-
   it('a pane that appears after the layer (the log opening) is watched for resizes too', async () => {
     const seen: Element[] = []
     vi.stubGlobal(
@@ -271,19 +162,6 @@ describe('MarkLayer', () => {
     await wait(0)
     expect(seen).toContain(pane)
     vi.unstubAllGlobals()
-  })
-
-  it('the note box closes when its mark leaves the screen', async () => {
-    const { marks, canvas } = await make()
-    await click(120, 110, { altKey: true })
-    await frame()
-    await nextTick()
-    expect(document.querySelector('.mk-note')).not.toBeNull()
-    canvas.enterState('list')
-    await frame()
-    await nextTick()
-    expect(marks.editing).toBeNull()
-    expect(document.querySelector('.mk-note')).toBeNull()
   })
 
   it('Esc closes a menu open over marking before it ends marking', async () => {
@@ -576,7 +454,6 @@ describe('MarkLayer', () => {
     // nothing marked: the key is not marking's (the canvas says what it says)
     expect(z()).toBe(false)
     await click(120, 110, { altKey: true })
-    marks.editing = null
     expect(marks.marks).toHaveLength(1)
     expect(z()).toBe(true)
     expect(marks.marks).toHaveLength(0)
@@ -628,5 +505,85 @@ describe('MarkLayer', () => {
     const badge = document.querySelector<HTMLElement>('[data-badge="1"]')!
     expect(badge.classList.contains('away')).toBe(true)
     expect(badge.textContent).toContain('level 1')
+  })
+})
+
+describe('MarkLayer, marking v2', () => {
+  it('there is no marking bar or note box: marking shows only on the page and in the composer\'s toggle', async () => {
+    const { marks } = await make()
+    marks.start()
+    await click(120, 110)
+    await frame()
+    await nextTick()
+    expect(marks.marks).toHaveLength(1)
+    expect(document.querySelector('.mk-w, .mk-bar, .mk-nb, .mk-note')).toBeNull()
+  })
+
+  it('a box being drawn: from 4 px the composer is told to fade; on release it comes back with the new mark', async () => {
+    const { marks } = await make()
+    marks.start()
+    pointer('pointerdown', 300, 300)
+    pointer('pointermove', 302, 302)
+    expect(marks.drawing).toBe(false)
+    pointer('pointermove', 304, 300)
+    expect(marks.drawing).toBe(true)
+    pointer('pointermove', 400, 380)
+    pointer('pointerup', 400, 380)
+    expect(marks.drawing).toBe(false)
+    expect(marks.marks.map((m) => m.target)).toEqual([{ kind: 'box', rect: { x: 300, y: 300, width: 100, height: 80 } }])
+  })
+
+  it('a single click mark never fades the composer', async () => {
+    const { marks } = await make()
+    marks.start()
+    pointer('pointerdown', 120, 110)
+    expect(marks.drawing).toBe(false)
+    pointer('pointerup', 120, 110)
+    expect(marks.drawing).toBe(false)
+    expect(marks.marks).toHaveLength(1)
+  })
+
+  it('Esc mid-drag drops the box: the composer comes back, marking stays on, and the release marks nothing and reaches nothing', async () => {
+    const { marks } = await make()
+    marks.start()
+    pointer('pointerdown', 300, 300)
+    pointer('pointermove', 360, 350)
+    expect(marks.drawing).toBe(true)
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    window.dispatchEvent(esc)
+    expect(esc.defaultPrevented).toBe(true)
+    expect(marks.drawing).toBe(false)
+    expect(marks.picking).toBe(true)
+    await nextTick()
+    expect(document.querySelector('.mk-drag')).toBeNull()
+    const up = pointer('pointerup', 380, 360)
+    expect(up.defaultPrevented).toBe(true)
+    expect(marks.marks).toEqual([])
+  })
+
+  it('the composer and its full-size picture are never mark targets', async () => {
+    const { marks } = await make()
+    marks.start()
+    for (const cls of ['ag', 'pv-zoom']) {
+      const el = document.createElement('div')
+      el.className = cls
+      work().appendChild(el)
+      const e = new PointerEvent('pointerdown', { clientX: 120, clientY: 110, button: 0, bubbles: true, cancelable: true })
+      el.dispatchEvent(e)
+      el.dispatchEvent(new PointerEvent('pointerup', { clientX: 120, clientY: 110, button: 0, bubbles: true, cancelable: true }))
+      expect(e.defaultPrevented).toBe(false)
+    }
+    expect(marks.marks).toEqual([])
+  })
+
+  it('while marking, a marked thing\'s hover says a click takes it back, and the click does', async () => {
+    const { marks } = await make()
+    marks.start()
+    await click(120, 110)
+    pointer('pointermove', 125, 112)
+    await nextTick()
+    expect(document.querySelector('.mk-hl .mk-name')!.textContent).toBe(i18n.global.t('mk.again', { tok: '@image1' }))
+    await click(125, 112)
+    expect(marks.marks).toEqual([])
   })
 })

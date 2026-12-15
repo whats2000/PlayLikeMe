@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Feedback marks on the panel. While marking (📍 in the composer) the bar above the work area says
-// so, with how many lines were added and 完成; things are outlined with their name as the pointer
-// passes, a click marks one (again: takes it back) and a drag of more than 5 px marks a free box.
-// Alt+click (Alt+drag) anywhere marks once without entering marking: nothing on the page moves. A
+// Feedback marks on the panel. While marking (標記中 in the composer; there is no bar) things are
+// outlined with their name as the pointer passes, a click marks one (again: takes it back, its tip
+// says so) and a drag of 4 px or more marks a free box - the composer fades out of the way while it
+// is drawn, and Esc drops it. Alt+click (Alt+drag) anywhere marks once without entering marking:
+// nothing on the page moves. A
 // press that marks never reaches what is under it: while marking that is any press in the work
 // area, the log and the timeline, buttons there too, but for the zoom controls, the sashes and a
 // few others (takes); the title bar and the composer still work as usual. The thing marked is the
@@ -11,8 +12,7 @@
 // scrolled or panned out of view; or a grey one at the canvas' top left that says why (another
 // step, level, run, a closed pane, gone). Hovering a badge outlines its thing, or where the click
 // goes, and moves nothing; a click or Enter goes there (marks.goTo).
-import Button from 'primevue/button'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn, register } from '../domain/escStack'
@@ -33,7 +33,7 @@ const nameOf = (tg: MarkTarget) => targetName(tg, t)
 // too (a rule row is marked, not opened); the zoom controls, the inspector header's buttons, the
 // sashes, the log button, ⏭ and the connection dot keep working (markable). Alt+press takes any
 // press but those on the title bar, the composer, menus, popovers, toasts and the marks' own UI.
-const UI = '[data-region="titlebar"], .ag, .mk-ui, .mk-w, .p-popover, .p-menu, [role="menu"], .gc-toast'
+const UI = '[data-region="titlebar"], .ag, .pv-zoom, .mk-ui, .p-popover, .p-menu, [role="menu"], .gc-toast'
 const inUi = (el: Element | null) => !!el?.closest?.(UI)
 /** a press here is the mark's: marking takes the marked area, Alt+press anything but the UI */
 function takes(el: Element | null, alt: boolean): boolean {
@@ -49,7 +49,9 @@ const dragBox = shallowRef<Rect | null>(null)
  * release; the thing pressed is the thing marked) */
 let press: { x: number; y: number; moved: boolean; at: MarkTarget | null } | null = null
 let eatClick = false
-const DRAG_PX = 5
+/** a box dropped by Esc mid-drag: its release marks nothing and reaches nothing */
+let dropped = false
+const DRAG_PX = 4
 
 const boxOf = (x0: number, y0: number, x1: number, y1: number): Rect => ({
   x: Math.min(x0, x1),
@@ -88,7 +90,10 @@ function look(x: number, y: number, el: Element | null): void {
 }
 function onMove(e: PointerEvent): void {
   if (press) {
-    if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_PX) press.moved = true
+    if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= DRAG_PX) {
+      press.moved = true
+      marks.drawing = true
+    }
     if (press.moved) {
       dragBox.value = boxOf(press.x, press.y, e.clientX, e.clientY)
       hover.value = null
@@ -100,8 +105,7 @@ function onMove(e: PointerEvent): void {
 }
 function onDown(e: PointerEvent): void {
   const el = e.target as Element | null
-  // the note box open after an Alt mark closes on a press elsewhere (the press still does its thing)
-  if (!marks.picking && !e.altKey && marks.editing !== null && !el?.closest?.('.mk-nb')) marks.editing = null
+  dropped = false
   if (e.button !== 0 || !takes(el, e.altKey)) return
   e.preventDefault()
   e.stopPropagation()
@@ -110,8 +114,18 @@ function onDown(e: PointerEvent): void {
 }
 function onUp(e: PointerEvent): void {
   const p = press
-  if (!p) return
+  if (!p) {
+    if (dropped) {
+      dropped = false
+      e.preventDefault()
+      e.stopPropagation()
+      eatClick = true
+      setTimeout(() => (eatClick = false), 0)
+    }
+    return
+  }
   press = null
+  marks.drawing = false
   e.preventDefault()
   e.stopPropagation()
   // the click this press makes follows at once; nothing later is eaten
@@ -132,21 +146,37 @@ function onClick(e: MouseEvent): void {
   e.preventDefault()
   e.stopPropagation()
 }
+/** Esc while a box is drawn: the box goes (its release marks nothing), the composer comes back,
+ * marking stays on */
+function dropBox(e: KeyboardEvent): boolean {
+  if (e.type !== 'keydown' || e.key !== 'Escape' || !press) return false
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  press = null
+  dropped = true
+  dragBox.value = null
+  marks.drawing = false
+  return true
+}
 function onKey(e: KeyboardEvent): void {
+  if (dropBox(e)) return
   if (marks.alt !== e.altKey) {
     marks.alt = e.altKey
     if (!marks.alt && !marks.picking) hover.value = null
   }
   if (e.type === 'keydown') undoKey(e)
-  kick()
+  // typing in a field moves no marked thing: no measuring after each keystroke (a key that scrolls
+  // a pane is caught by the scroll)
+  const el = e.target as HTMLElement | null
+  if (!(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)))) kick()
 }
-/** Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) anywhere but a text field, while marking or with marks or a note
- * open: the composer's history steps (an Alt+click mark is taken back from the page) */
+/** Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) anywhere but a text field, while marking or with marks: the
+ * composer's history steps (an Alt+click mark is taken back from the page) */
 function undoKey(e: KeyboardEvent): void {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return
   const k = e.key.toLowerCase()
   if (k !== 'z' && k !== 'y') return
-  if (!marks.picking && !marks.marks.length && marks.editing === null) return
+  if (!marks.picking && !marks.marks.length) return
   const el = e.target as HTMLElement | null
   if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
   e.preventDefault()
@@ -158,6 +188,7 @@ function onBlur(): void {
   marks.alt = false
   press = null
   dragBox.value = null
+  marks.drawing = false
   if (!marks.picking) hover.value = null
 }
 watch(
@@ -185,18 +216,10 @@ const hoverLabel = computed(() => {
   if (had) return t('mk.again', { tok: tok(had.n) })
   return nameOf(h.t)
 })
-/** the name goes below its outline when above would leave the work area (under the bars) or
- * cover the open note box */
+/** the name goes below its outline when above would leave the work area (under the bars) */
 const nameBelow = computed(() => {
   const h = hover.value
-  if (!h) return false
-  const ty = h.r.y - 20
-  if (ty < lid.value) return true
-  const na = noteAt.value
-  if (!na) return false
-  const tw = Math.min(240, hoverLabel.value.length * 7 + 16)
-  const x = h.r.x + 14
-  return x < na.x + NOTE_W && x + tw > na.x && ty < na.y + NOTE_H && ty + 18 > na.y
+  return !!h && h.r.y - 20 < lid.value
 })
 const hoverAgain = computed(() => !!hover.value && marks.marks.some((m) => sameTarget(m.target, hover.value!.t)))
 
@@ -251,13 +274,13 @@ function goneWhy(m: Mark): { why: string; long: string } {
   const tg = m.target
   if (tg.kind === 'node' || tg.kind === 'area') {
     const cv = document.querySelector('[data-region="canvas"]')?.getBoundingClientRect()
-    if (cv && (cv.width < 4 || cv.height < 4)) return { why: t('mk.tagCanvas'), long: t('mk.goneCanvas') }
-    if (tg.kind === 'node') return { why: t('mk.tagNode'), long: t('mk.goneNode') }
+    if (cv && (cv.width < 4 || cv.height < 4)) return { why: t('mk.tagCanvas'), long: marks.goneReason(m) }
+    if (tg.kind === 'node') return { why: t('mk.tagNode'), long: marks.goneReason(m) }
   }
-  return { why: t('mk.gone'), long: t('mk.gone') }
+  return { why: t('mk.gone'), long: marks.goneReason(m) }
 }
 function measure(): void {
-  lid.value = Math.max(bottomOf('[data-region="titlebar"]'), bottomOf('.mk-w'), bottomOf('.rvb-w'))
+  lid.value = Math.max(bottomOf('[data-region="titlebar"]'), bottomOf('.rvb-w'))
   const was = new Map(placed.value.map((p) => [p.m.n, p]))
   const hold = settling()
   placed.value = marks.marks.map((m) => {
@@ -271,11 +294,7 @@ function measure(): void {
     }
     const r = cut(seen.r, seen.clip)
     return { m, r, edge: r || !seen.clip ? null : edgeOf(seen.r, seen.clip), why: null, long: null, other: marks.otherStep(m), where: null }
-  })  // the note box goes with its mark: off screen (grey, or at the edge), it closes
-  const ed = marks.editing
-  const pe = ed === null || hold ? null : placed.value.find((p) => p.m.n === ed)
-  if (pe && !pe.r) marks.editing = null
-  followNote()
+  })
 }
 let raf = 0
 let until = 0
@@ -290,7 +309,7 @@ function loop(): void {
   raf = performance.now() < until || settling() ? requestAnimationFrame(loop) : 0
 }
 watch(
-  () => [marks.marks, marks.picking, marks.editing, marks.marks.map((m) => marks.away(m)).join('|')] as const,
+  () => [marks.marks, marks.picking, marks.marks.map((m) => marks.away(m)).join('|')] as const,
   () => {
     measure()
     kick()
@@ -311,7 +330,7 @@ function watchRegions(): void {
 }
 
 /** where badges of things not on screen line up: after the canvas' breadcrumb, inside the canvas
- * (else the window), clear of the zoom controls, the composer and the open note box */
+ * (else the window), clear of the zoom controls and the composer */
 function shelf(): { x: number; y: number; area: Rect; obstacles: Rect[] } {
   const box = (q: string) => {
     const r = document.querySelector(q)?.getBoundingClientRect()
@@ -322,10 +341,11 @@ function shelf(): { x: number; y: number; area: Rect; obstacles: Rect[] } {
   const cv = box('[data-region="canvas"]')
   const area = cv && cv.width > 60 && cv.height > 60 ? cv : { x: 0, y: lid.value, width: vw, height: vh - lid.value }
   const bc = box('[data-region="canvas"] .bc')
-  const obstacles = [box('[data-region="canvas"] .cc'), box('.ag'), box('.mk-nb')].filter((r): r is Rect => !!r)
+  const obstacles = [box('[data-region="canvas"] .cc'), box('.ag')].filter((r): r is Rect => !!r)
   return { x: (bc ? bc.x + bc.width : area.x) + 8, y: area.y + 8, area, obstacles }
 }
 const ROW = 28
+const meets = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 /** each mark's own outline on its thing while that is in view (dashed when made on another step;
  * lit while its badge or token is hovered) - a badge never stands without its thing outlined */
 const outlines = computed(() =>
@@ -421,116 +441,6 @@ const flashRect = computed(() => {
   return f ? (placed.value.find((p) => p.m.n === f.n)?.r ?? null) : null
 })
 
-// ---- the note box beside the newest mark (marking, or after an Alt mark) -----------------------
-const noteEl = ref<HTMLInputElement | null>(null)
-const editingMark = computed(() => (marks.editing !== null ? (placed.value.find((p) => p.m.n === marks.editing) ?? null) : null))
-const note = computed({
-  get: () => (editingMark.value ? marks.noteOfRaw(editingMark.value.m.n) : ''),
-  set: (v: string) => {
-    if (marks.editing !== null) marks.setNote(marks.editing, v)
-  },
-})
-const NOTE_W = 260
-const NOTE_H = 30
-const meets = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-/** how much of a and b overlap (px²) */
-function over(a: Rect, b: Rect | null): number {
-  if (!b) return 0
-  return Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
-}
-/** the open composer's box, which the note box never covers */
-function composerBox(): Rect | null {
-  const r = document.querySelector('.ag')?.getBoundingClientRect()
-  return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
-}
-/** where the note box stands: its place, its offset from its mark, and the mark's rect it was put by */
-const noteAt = shallowRef<{ n: number; x: number; y: number; off: [number, number]; at: Rect } | null>(null)
-/** The note box beside its mark `r`: of the spots on each side (at the mark's top, bottom or middle),
- * the nearest that is inside the window and below the bars, never under the composer, and as little
- * as can be over its own mark, the mark's name tag and other marks. */
-function placeNote(n: number, r: Rect): void {
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const top = lid.value + 4
-  const W = NOTE_W
-  const H = NOTE_H
-  const cx = r.x + r.width / 2
-  const cy = r.y + r.height / 2
-  const spots: [number, number][] = []
-  for (const y of [r.y, r.y + r.height - H, cy - H / 2]) spots.push([r.x + r.width + 8, y], [r.x - 8 - W, y])
-  for (const x of [r.x, r.x + r.width - W, cx - W / 2]) spots.push([x, r.y + r.height + 8], [x, r.y - 8 - H])
-  const ag = composerBox()
-  const own: Rect = { x: r.x - 12, y: r.y - 12, width: r.width + 12, height: r.height + 12 }
-  const tag: Rect = { x: r.x + 10, y: r.y - 22, width: 140, height: 22 }
-  const others = placed.value.filter((p) => p.m.n !== n && p.r).map((p) => ({ x: p.r!.x - 12, y: p.r!.y - 12, width: p.r!.width + 12, height: p.r!.height + 12 }))
-  let best: [number, number] = [r.x, r.y]
-  let score = Infinity
-  spots.forEach(([x0, y0], k) => {
-    const x = clampN(x0, 6, vw - W - 6)
-    const y = clampN(y0, top, vh - H - 6)
-    const b = { x, y, width: W, height: H }
-    const sc = over(b, ag) * 1e6 + over(b, own) * 1e4 + others.reduce((a, o) => a + over(b, o), 0) * 20 + over(b, tag) * 10 + Math.hypot(x + W / 2 - cx, y + H / 2 - cy) + k * 0.5
-    if (sc < score) {
-      score = sc
-      best = [x, y]
-    }
-  })
-  noteAt.value = { n, x: best[0], y: best[1], off: [best[0] - r.x, best[1] - r.y], at: { ...r } }
-}
-/** The note box follows its mark (a pan, a zoom, the layout moving) at its offset; it is put again
- * when that would cover the mark or leave the window. */
-function followNote(): void {
-  const em = editingMark.value
-  const r = em?.r
-  if (!em || !r) {
-    noteAt.value = null
-    return
-  }
-  const na = noteAt.value
-  if (!na || na.n !== em.m.n) return placeNote(em.m.n, r)
-  const a = na.at
-  if (Math.abs(a.x - r.x) < 0.5 && Math.abs(a.y - r.y) < 0.5 && Math.abs(a.width - r.width) < 0.5 && Math.abs(a.height - r.height) < 0.5) return
-  const x = r.x + na.off[0]
-  const y = r.y + na.off[1]
-  const cx = clampN(x, 6, window.innerWidth - NOTE_W - 6)
-  const cy = clampN(y, lid.value + 4, window.innerHeight - NOTE_H - 6)
-  const b = { x: cx, y: cy, width: NOTE_W, height: NOTE_H }
-  if (cx !== x || cy !== y || meets(b, { x: r.x - 12, y: r.y - 12, width: r.width + 12, height: r.height + 12 })) placeNote(em.m.n, r)
-  else noteAt.value = { ...na, x, y, at: { ...r } }
-}
-const noteStyle = computed(() => {
-  const na = noteAt.value
-  return na ? { left: `${na.x}px`, top: `${na.y}px`, width: `${NOTE_W}px`, height: `${NOTE_H}px` } : null
-})
-/** × (or Enter): the note box closes, the mark and its note stay; the keys go back to the prompt,
- * or to 完成 while marking with the composer closed, else to 🤖 */
-function closeNote(): void {
-  const box = document.querySelector('.mk-nb')
-  const had = !!box && box.contains(document.activeElement)
-  marks.editing = null
-  if (!had) return
-  const ta = document.querySelector<HTMLElement>('.ag textarea')
-  const to = ta ?? (marks.picking ? document.querySelector<HTMLElement>('.mk-done') : document.querySelector<HTMLElement>('[data-agent]'))
-  to?.focus({ preventScroll: true })
-}
-// a new mark's note box takes the keys: typing writes the note into its line at once
-watch(
-  () => marks.editing,
-  async (n) => {
-    if (n === null) return
-    await nextTick()
-    noteEl.value?.focus({ preventScroll: true })
-  },
-)
-function noteKey(e: KeyboardEvent): void {
-  if (e.key === 'Escape' || e.key === 'Enter') {
-    e.preventDefault()
-    e.stopPropagation()
-    closeNote()
-  }
-}
-
-const count = computed(() => (marks.marks.length ? t('mk.countN', { n: marks.marks.length }, marks.marks.length) : t('mk.count0')))
 const px = (r: Rect) => ({ left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` })
 
 onMounted(() => {
@@ -580,28 +490,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mk-w" data-mark-skip :class="{ on: marks.picking }" :inert="!marks.picking || undefined">
-    <div class="mk-bar mk-ui" role="toolbar" :aria-label="t('mk.picking')">
-      <Button
-        v-tooltip.bottom="t('mk.barPinTip')"
-        class="mk-pin"
-        variant="text"
-        severity="secondary"
-        size="small"
-        aria-pressed="true"
-        data-a="pin"
-        :aria-label="t('mk.barPinTip')"
-        @click="marks.stop()"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" /><circle cx="12" cy="10" r="3" /></svg>
-      </Button>
-      <b class="mk-t">{{ t('mk.picking') }}</b>
-      <span class="mk-how">· {{ t('mk.how') }}</span>
-      <span class="mk-gap" />
-      <span :key="marks.marks.length" class="mk-n" role="status">{{ count }}</span>
-      <Button v-tooltip.bottom="t('mk.doneTip')" class="mk-done" size="small" data-a="done" @click="marks.stop()">{{ t('mk.done') }}</Button>
-    </div>
-  </div>
   <Teleport to="body">
     <div class="mk-layer" :class="{ picking: marks.picking }">
       <div v-if="hover" data-mark-skip class="mk-hl" :class="{ again: hoverAgain }" :style="px(hover.r)" aria-hidden="true">
@@ -642,104 +530,9 @@ onBeforeUnmount(() => {
         <span v-if="b.away && b.why" class="mk-why">{{ b.why }}</span>
         <span v-if="b.other !== null && !b.away" class="mk-step">#{{ b.other }}</span>
       </button>
-      <div v-if="noteStyle && marks.editing !== null" data-mark-skip class="mk-nb mk-ui" :style="noteStyle">
-        <span class="mk-chip">{{ tok(marks.editing) }}</span>
-        <input
-          ref="noteEl"
-          v-model="note"
-          class="mk-note"
-          :placeholder="t('mk.notePh')"
-          :aria-label="t('mk.noteAria', { tok: tok(marks.editing) })"
-          spellcheck="false"
-          @keydown="noteKey"
-        />
-        <button v-tooltip.bottom="`${t('mk.noteClose')} · Enter`" type="button" class="mk-nb-x" :aria-label="t('mk.noteClose')" @click="closeNote">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-        </button>
-      </div>
     </div>
   </Teleport>
 </template>
-
-<style scoped>
-/* the marking bar slides in above the work area, which moves down with it */
-.mk-w {
-  flex: none;
-  height: 0;
-  overflow: hidden;
-  transition: height var(--motion) var(--ease);
-}
-.mk-w.on {
-  height: 34px;
-}
-.mk-bar {
-  height: 34px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 4px;
-  background: color-mix(in srgb, var(--review) 14%, var(--bg));
-  border-bottom: 1px solid color-mix(in srgb, var(--review) 40%, var(--border));
-  color: var(--fg);
-  font-size: 12.5px;
-}
-.mk-bar svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.mk-bar .p-button.mk-pin {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  color: var(--review);
-  background: color-mix(in srgb, var(--review) 18%, transparent);
-}
-.mk-t {
-  color: var(--review);
-  font-weight: 600;
-}
-.mk-how {
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.mk-gap {
-  flex: 1;
-}
-.mk-n {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  animation: mk-bump var(--motion) var(--ease);
-}
-@keyframes mk-bump {
-  from {
-    transform: translateY(-3px);
-    opacity: 0.4;
-  }
-}
-.mk-bar .p-button.mk-done {
-  height: 26px;
-  padding: 0 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  border: 1px solid var(--review);
-  background: var(--review);
-  color: var(--bg);
-  flex: none;
-}
-</style>
 
 <style>
 /* teleported to <body>: not scoped */
@@ -900,70 +693,5 @@ body:has(.mk-layer.picking) .region :is(button, [role='separator'], a[href], inp
 .mk-badge:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-.mk-nb {
-  position: fixed;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 2px 0 6px;
-  border: 1px solid var(--review);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--fg);
-  pointer-events: auto;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
-}
-.mk-chip {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--review) 16%, transparent);
-  color: var(--review);
-  font-size: 12px;
-  line-height: 18px;
-  white-space: nowrap;
-}
-.mk-note {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  outline: none;
-}
-.mk-nb-x {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-.mk-nb-x:hover {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-  color: var(--fg);
-}
-.mk-nb-x:focus-visible {
-  outline: 2px solid var(--accent);
-}
-.mk-nb-x svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
 }
 </style>

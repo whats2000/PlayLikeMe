@@ -1,22 +1,29 @@
 <script setup lang="ts">
 // The title bar's agent icon and the composer it opens. The composer grows out of the icon with the
 // focus in its text field; ×, Esc or a click outside fold it back into the icon and keep the words
-// and judgements. Its header says where the author is (attached for them); 預覽 shows the exact
-// text the agent receives; 📍 starts marking things on the panel (the composer folds into it while
-// marking and grows back with a line per mark); 交給 agent (or Ctrl+Enter) records the handoff with
-// the daemon. Tab stays inside it: × → text → 預覽 → 📍 → 交給 agent, round again. A badge's goTo
-// opens it beside its mark, the caret at the end of that mark's line.
+// and judgements. Its header says where the author is (attached for them) and is its handle: a drag
+// there moves it (kept for the session), a double-click gives it back to its own placing. 預覽 shows
+// the exact text the agent receives at once, and the pictures as they are drawn; 標記 turns marking
+// on and off (標記中 while on; the composer stays open, and fades out of the way while a box is
+// drawn); 交給 agent (or Ctrl+Enter) records the handoff with the daemon. Tab stays inside it:
+// × → text → 預覽 → 標記 → 交給 agent, round again. A badge's (or a chip's) goTo opens it beside its
+// mark, the caret at the end of that mark's line - unless the author placed it.
 import Button from 'primevue/button'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { numberRuns, TRANSITION } from '../domain/handoff'
 import { register } from '../domain/escStack'
 import { lineEnd, snapCaret, tokenSpans } from '../domain/markText'
-import { rectOf, targetName } from '../domain/markTarget'
+import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
+import { revealShift } from '../domain/markReveal'
+import { loadSession, saveSession } from '../domain/session'
+import { motionMs } from '../canvas/motion'
 import { cropOf, panelShot } from '../composables/markShot'
 import { useAgent } from '../stores/agent'
+import { useCanvas } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
+import { useInspector } from '../stores/inspector'
 import { useMarks } from '../stores/marks'
 import { useRunStart } from '../stores/runStart'
 import { useRunStatus } from '../composables/useRunStatus'
@@ -26,8 +33,10 @@ const agent = useAgent()
 const conn = useConnection()
 const rs = useRunStart()
 const marks = useMarks()
-/** the box is drawn: open, and not folded into 📍 while marking */
-const shown = computed(() => agent.open && !marks.picking)
+const canvas = useCanvas()
+const ins = useInspector()
+/** the box is drawn: open (marking leaves it where it is) */
+const shown = computed(() => agent.open)
 // the handoff's 執行狀態 is the title bar's status sentence (a stuck run says stuck, with why)
 const { status } = useRunStatus()
 watch(status, (s) => (agent.runStatus = s), { immediate: true })
@@ -35,15 +44,22 @@ watch(status, (s) => (agent.runStatus = s), { immediate: true })
 const btn = ref<HTMLButtonElement | null>(null)
 const box = ref<HTMLElement | null>(null)
 const ta = ref<HTMLTextAreaElement | null>(null)
-const pin = ref<{ $el: HTMLElement } | null>(null)
 const pv = ref(false)
 const mirror = ref<HTMLElement | null>(null)
 
 const n = computed(() => agent.judgements.length)
-const btnTip = computed(() => (marks.picking ? t('ag.endMarking') : n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
+const btnTip = computed(() => (n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
+/** 標記's tip: how marking works (on: how it ends), and how many marks there are */
+const markTip = computed(() => {
+  const k = marks.marks.length
+  const count = k ? `\n${t('mk.count', { n: k }, k)}` : ''
+  return marks.picking ? `${t('mk.tipOn')}${count} · Esc` : `${t('mk.tip')}${count}`
+})
 const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
 /** the preview's text in runs: numbers kept whole, each @圖片N a link to its picture */
 const runs = computed(() => {
+  // built only while 預覽 is open: a keystroke with it closed builds no handoff text
+  if (!pv.value) return []
   const tok = new RegExp(`@${t('mk.word')}(\\d+)(?!\\d)`, 'g')
   const out: { text: string; num?: boolean; mark?: number }[] = []
   const text = agent.preview
@@ -57,24 +73,140 @@ const runs = computed(() => {
   return out
 })
 // 預覽 shows the pictures as the agent gets them: the whole panel (整頁), then each mark cut from
-// it with its place outlined (a mark not on screen: its own thumbnail), drawn when 預覽 opens
-const shots = ref<{ key: string; src: string; label: string; mark: number | null }[]>([])
+// it with its place outlined. The text shows at once; the pictures are drawn behind it (the composer
+// stays on the page and is left out of the picture), each not drawn yet a spinner. The row is
+// derived from the marks: one taken out (its chip deleted, clicked again, the prompt cleared) leaves
+// in the same paint, one put back (Ctrl+Z) or added shows at once - its crop or thumbnail if it has
+// one, else a spinner. Only a change in the marks draws again, once they have settled (never inside
+// the edit); an older drawing that lands late is dropped. Typing never draws.
+const page = ref<string | null>(null)
+const crops = shallowRef(new Map<string, string>())
+/** a drawing is under way */
+const drawingShots = ref(false)
 let shotsFor = 0
 async function drawShots(): Promise<void> {
   const k = ++shotsFor
-  const page = await panelShot()
-  const list: typeof shots.value = page ? [{ key: 'page', src: `data:image/png;base64,${page}`, label: t('mk.pvShot'), mark: null }] : []
-  for (const m of marks.marks) {
-    const r = rectOf(m.target)
-    const src = (page && r ? await cropOf(page, r) : null) ?? m.thumb
-    if (src) list.push({ key: `m${m.n}`, src, label: tokOf(m.n), mark: m.n })
+  drawingShots.value = true
+  const shot = await panelShot()
+  if (k !== shotsFor || !pv.value) return
+  if (shot) {
+    const made = new Map<string, string>()
+    for (const m of marks.marks) {
+      const r = rectOf(m.target)
+      const src = r ? await cropOf(shot, r) : null
+      if (k !== shotsFor) return
+      if (src) made.set(targetKey(m.target), src)
+    }
+    page.value = shot
+    // a mark's crop from before stays when this drawing could not cut it again
+    crops.value = new Map([...crops.value, ...made])
   }
-  if (k === shotsFor && pv.value) shots.value = list
+  drawingShots.value = false
 }
+let againTimer: ReturnType<typeof setTimeout> | undefined
 watch(pv, (on) => {
-  shots.value = []
+  shotsFor++
+  clearTimeout(againTimer)
+  page.value = null
+  crops.value = new Map()
+  drawingShots.value = false
   if (on) void drawShots()
 })
+/** how long the marks must stay as they are before the page is drawn again (a run of deletes draws
+ * once, after the edits have painted) */
+const AGAIN_MS = 300
+// the marks changed while 預覽 is open: drawn again once they settle
+watch(
+  () => marks.marks.map((m) => targetKey(m.target)).join('|'),
+  () => {
+    if (!pv.value) return
+    shotsFor++
+    drawingShots.value = true
+    clearTimeout(againTimer)
+    againTimer = setTimeout(() => void drawShots(), AGAIN_MS)
+  },
+)
+interface Shot {
+  key: string
+  /** null: not drawn yet (a spinner) */
+  src: string | null
+  label: string
+  mark: number | null
+}
+const pvShots = computed<Shot[]>(() => {
+  if (!pv.value) return []
+  const list: Shot[] = []
+  if (page.value || drawingShots.value)
+    list.push({ key: 'page', src: page.value ? `data:image/png;base64,${page.value}` : null, label: t('mk.pvShot'), mark: null })
+  for (const m of marks.marks) {
+    const src = crops.value.get(targetKey(m.target)) ?? m.thumb
+    if (src || drawingShots.value) list.push({ key: `m${m.n}`, src: src ?? null, label: tokOf(m.n), mark: m.n })
+  }
+  return list
+})
+
+// ---- a drawn picture in 預覽 opens at its own size over everything; a click or Esc closes it ----
+const zoom = shallowRef<{ src: string; from: HTMLElement } | null>(null)
+const zoomEl = ref<HTMLElement | null>(null)
+/** the thumbnail's rect as a transform of the big picture: it grows out of it, shrinks back in */
+function fromThumb(big: HTMLElement, thumb: Element | null | undefined): string | null {
+  const a = thumb?.getBoundingClientRect()
+  const z = big.getBoundingClientRect()
+  if (!a || !z.width || !z.height) return null
+  return `translate(${a.left + a.width / 2 - (z.left + z.width / 2)}px, ${a.top + a.height / 2 - (z.top + z.height / 2)}px) scale(${a.width / z.width}, ${a.height / z.height})`
+}
+async function openZoom(s: Shot, e: Event): Promise<void> {
+  if (!s.src) return
+  zoom.value = { src: s.src, from: e.currentTarget as HTMLElement }
+  await nextTick()
+  const o = zoomEl.value
+  o?.focus({ preventScroll: true })
+  const big = o?.querySelector('img')
+  const ms = motionMs()
+  if (!o || !big || ms <= 0 || typeof big.animate !== 'function') return
+  const go = (): void => {
+    const tf = fromThumb(big, zoom.value?.from.querySelector('img'))
+    if (!tf) return
+    big.animate([{ transform: tf }, { transform: 'none' }], { duration: ms, easing: 'ease-out' })
+    o.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' })
+  }
+  if (big.complete) go()
+  else big.addEventListener('load', go, { once: true })
+}
+function closeZoom(): void {
+  const z = zoom.value
+  if (!z) return
+  const o = zoomEl.value
+  const big = o?.querySelector('img')
+  const done = (): void => {
+    if (zoom.value !== z) return
+    zoom.value = null
+    if (z.from.isConnected) z.from.focus({ preventScroll: true })
+  }
+  const ms = Math.round(motionMs() * 0.9)
+  if (!o || !big || ms <= 0 || typeof o.animate !== 'function') return done()
+  const tf = fromThumb(big, z.from.querySelector('img'))
+  if (tf) big.animate([{ transform: 'none' }, { transform: tf }], { duration: ms, easing: 'ease-out', fill: 'forwards' })
+  o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'ease-out', fill: 'forwards' }).onfinish = done
+}
+function zoomKey(s: Shot, e: KeyboardEvent): void {
+  if (e.key !== 'Enter' && e.key !== ' ') return
+  e.preventDefault()
+  e.stopPropagation()
+  void openZoom(s, e)
+}
+/** Esc closes the picture only (never the composer, never marking) */
+function zoomEsc(e: KeyboardEvent): void {
+  if (!zoom.value || e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  closeZoom()
+}
+watch(pv, (on) => {
+  if (!on) zoom.value = null
+})
+/** a picture's tip: what it is, and that a click shows it at its own size */
+const shotTip = (s: Shot) => `${s.mark === null ? t('mk.pvShotTip') : t('mk.pvMarkTip', { tok: s.label })}${s.src ? `\n${t('mk.zoomTip')}` : ''}`
 /** a token in the preview: its picture comes into view */
 function toShot(n: number): void {
   box.value?.querySelector(`#pv-mark-${n}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -82,8 +214,31 @@ function toShot(n: number): void {
 const asName = (as: string) => (as === TRANSITION ? t('judge.transition') : as)
 
 // -- where it opens: under the icon, its right edge on the icon's, inside the window; beside a mark
-// when a badge opened it ---------------------------------------------------------------------------
+// when a badge opened it; where the author dragged it, once they have ----------------------------
 const pos = ref<Record<string, string>>({})
+const isSpot = (x: unknown): x is [number, number] => Array.isArray(x) && x.length === 2 && x.every((v) => typeof v === 'number' && Number.isFinite(v))
+/** where the author put it (its top left), kept for the session; null: it places itself */
+const userAt = ref<[number, number] | null>(loadSession('composerAt', isSpot))
+/** the title bar's bottom: the composer never goes over it */
+const barBottom = () => {
+  const r = document.querySelector('[data-region="titlebar"]')?.getBoundingClientRect()
+  return r && r.height > 0 ? r.bottom : 0
+}
+function boxSize(): { w: number; h: number } {
+  const r = box.value?.getBoundingClientRect()
+  return { w: box.value?.offsetWidth || r?.width || Math.min(360, window.innerWidth - 12), h: box.value?.offsetHeight || r?.height || 240 }
+}
+/** at (x, y), kept inside the window, below the title bar */
+function clampSpot(x: number, y: number): [number, number] {
+  const { w, h } = boxSize()
+  return [Math.max(8, Math.min(window.innerWidth - w - 8, x)), Math.max(barBottom() + 4, Math.min(window.innerHeight - h - 8, y))]
+}
+/** the author's spot, clamped to the window as it is now (it goes back there when there is room) */
+function placeUser(at: [number, number]): void {
+  const [x, y] = clampSpot(at[0], at[1])
+  const w = Math.min(360, window.innerWidth - 12)
+  pos.value = { top: `${y}px`, left: `${x}px`, width: `${w}px`, maxHeight: `${window.innerHeight - y - 8}px`, transformOrigin: 'center' }
+}
 /** the mark the composer stands beside (its badge's goTo), and whether its thing is gone */
 const besideMark = computed(() => (agent.beside === null ? null : (marks.marks.find((m) => m.n === agent.beside) ?? null)))
 const lostMark = computed(() => (besideMark.value && marks.lost === besideMark.value.n ? besideMark.value : null))
@@ -150,6 +305,7 @@ function obstacles(but: number | null = null): Box[] {
 /** Under the icon, unless that covers a mark: then the canvas' corner (clear of its breadcrumb row and
  * zoom controls) that covers no mark; when every place covers something, the one covering least. */
 function place(): void {
+  if (userAt.value) return placeUser(userAt.value)
   if (agent.beside !== null && placeBeside(agent.beside)) return
   const b = btn.value?.getBoundingClientRect()
   if (!b) return
@@ -204,12 +360,12 @@ function place(): void {
 let followRaf = 0
 function follow(): void {
   followRaf = 0
-  if (!shown.value || agent.beside === null) return
+  if (!shown.value || agent.beside === null || userAt.value) return
   placeBeside(agent.beside)
   followRaf = requestAnimationFrame(follow)
 }
 watch(
-  () => shown.value && agent.beside !== null,
+  () => shown.value && agent.beside !== null && !userAt.value,
   (on) => {
     cancelAnimationFrame(followRaf)
     followRaf = on ? requestAnimationFrame(follow) : 0
@@ -228,9 +384,90 @@ function watchBar(on: boolean): void {
   for (const el of [bar, ...bar.children]) ro.observe(el)
 }
 
-/** 🤖: the composer opens or folds; while marking it ends marking, and the composer comes back */
+// ---- the title bar is its handle: dragged, it stays where it is put; a double-click gives it back --
+const moving = ref(false)
+function headDown(e: PointerEvent): void {
+  if (e.button !== 0 || (e.target as Element | null)?.closest?.('button')) return
+  const r = box.value?.getBoundingClientRect()
+  if (!r) return
+  const x0 = e.clientX
+  const y0 = e.clientY
+  let at: [number, number] | null = null
+  const move = (ev: PointerEvent): void => {
+    const dx = ev.clientX - x0
+    const dy = ev.clientY - y0
+    if (!moving.value) {
+      if (Math.hypot(dx, dy) < 3) return
+      moving.value = true
+      chipOut()
+      agent.beside = null
+    }
+    at = clampSpot(r.left + dx, r.top + dy)
+    pos.value = { ...pos.value, left: `${at[0]}px`, top: `${at[1]}px`, maxHeight: `${window.innerHeight - at[1] - 8}px` }
+  }
+  const up = (): void => {
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('pointercancel', up, true)
+    if (!moving.value) return
+    moving.value = false
+    if (at) {
+      userAt.value = at
+      saveSession('composerAt', at)
+    }
+  }
+  window.addEventListener('pointermove', move, true)
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', up, true)
+}
+function headDouble(e: MouseEvent): void {
+  if ((e.target as Element | null)?.closest?.('button')) return
+  e.preventDefault()
+  if (!userAt.value) return
+  userAt.value = null
+  saveSession('composerAt', null)
+  place()
+}
+
+/** A marked thing (just marked, or gone to) under the composer the author placed: the content moves
+ * it out beside the composer - the canvas pans, the frame shifts, a list scrolls - and the composer
+ * stays. Nothing moves when the thing cannot fit beside it in its view. */
+async function reveal(tg: MarkTarget): Promise<void> {
+  if (!userAt.value || !shown.value || !box.value) return
+  const r = rectOf(tg)
+  if (!r) return
+  const b = box.value.getBoundingClientRect()
+  const p: Rect = { x: b.left, y: b.top, width: b.width, height: b.height }
+  const clip = seenOf(tg)?.clip ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }
+  const top = Math.max(clip.y, barBottom())
+  const view: Rect = { x: clip.x, y: top, width: clip.width, height: clip.y + clip.height - top }
+  const onCanvas = tg.kind === 'node' || tg.kind === 'area'
+  const inList = tg.kind === 'dom' || tg.kind === 'around'
+  if (!onCanvas && tg.kind !== 'frame' && !inList) return
+  const d = revealShift(r, p, view, !inList)
+  if (!d) return
+  const settle = () => new Promise((done) => setTimeout(done, motionMs() + 40))
+  if (onCanvas) {
+    canvas.panBy(d[0], d[1])
+    return void (await settle())
+  }
+  if (tg.kind === 'frame') {
+    ins.shiftBy(d[0], d[1])
+    return void (await settle())
+  }
+  let sc = domOf(tg.ref)?.parentElement ?? null
+  while (sc && sc !== document.body) {
+    const cs = getComputedStyle(sc)
+    if (/(auto|scroll)/.test(cs.overflowY) && sc.scrollHeight > sc.clientHeight) break
+    sc = sc.parentElement
+  }
+  if (!sc || sc === document.body) return
+  sc.scrollBy?.({ top: -d[1], behavior: motionMs() > 0 ? 'smooth' : 'auto' })
+  await settle()
+}
+
+/** 🤖: the composer opens or folds (folding ends marking) */
 function toggle(): void {
-  if (marks.picking) return marks.stop()
   agent.open = !agent.open
 }
 /** fold back into the icon; `focus`: the keyboard goes back to it (×, Esc), or to the badge it
@@ -244,21 +481,18 @@ function close(focus: boolean): void {
   ;(badge ?? btn.value)?.focus({ preventScroll: true })
 }
 
-// the composer closed (×, Esc, 🤖, sent): the note box beside a mark closes with it
+// the composer closed (×, Esc, 🤖, sent): marking ends with it, so it always opens with marking off
 watch(
   () => agent.open,
   (on) => {
-    if (!on && !marks.picking) marks.editing = null
+    if (!on) marks.stop()
   },
 )
 
-/** 📍: marking starts and the box folds into the pin it was pressed on */
-function startMarking(): void {
-  const b = box.value?.getBoundingClientRect()
-  const p = pin.value?.$el?.getBoundingClientRect()
-  if (b && p) pos.value = { ...pos.value, transformOrigin: `${p.left + p.width / 2 - b.left}px ${p.top + p.height / 2 - b.top}px` }
-  agent.beside = null
-  marks.start()
+/** 標記: marking on or off (the composer stays where it is) */
+function toggleMarking(): void {
+  if (marks.picking) marks.stop()
+  else marks.start()
 }
 
 // ---- the words: the stores hold them (one model, one history); the field shows them -------------
@@ -420,7 +654,11 @@ function chipDown(e: PointerEvent, n: number): void {
   e.preventDefault()
   const el = e.currentTarget as HTMLElement
   chipPress = { n, x: e.clientX, y: e.clientY, moved: false, el }
-  el.setPointerCapture?.(e.pointerId)
+  try {
+    el.setPointerCapture?.(e.pointerId)
+  } catch {
+    /* no such pointer (a synthetic press): the drag still works while over the chip */
+  }
 }
 function chipMove(e: PointerEvent): void {
   const p = chipPress
@@ -450,12 +688,13 @@ function chipUp(e: PointerEvent): void {
     if (at !== null) void caretAtPos(marks.moveTo(p.n, at))
     return
   }
+  // a click goes to the marked thing (the caret after its line); arrow keys pass a chip by
   const sp = tokenSpans(agent.text).find((x) => x.n === p.n)
   if (!sp) return
-  const r = p.el.getBoundingClientRect()
-  const c = e.clientX < r.left + r.width / 2 ? sp.start : sp.end
   el.focus({ preventScroll: true })
-  el.setSelectionRange(c, c)
+  el.setSelectionRange(sp.end, sp.end)
+  chipOut()
+  void marks.goTo(p.n, undefined, true)
 }
 
 // marks made while it is open (Alt+click): it moves off them, the page stays
@@ -483,22 +722,11 @@ watch(
     if (!on) return
     // one floating box at a time: the run start box folds away (the versions list watches this too)
     if (rs.isOpen) rs.close()
-    if (marks.picking) return
     place()
     await nextTick()
     ta.value?.focus({ preventScroll: true })
   },
   { immediate: true },
-)
-// back from marking: the box grows out of 📍 again with the caret after the new lines
-watch(
-  () => marks.picking,
-  (on, was) => {
-    if (!on && was && agent.open) {
-      place()
-      void caretAt(null)
-    }
-  },
 )
 // a badge's goTo: beside its mark, the caret at the end of its line
 watch(
@@ -528,9 +756,11 @@ function onKey(e: KeyboardEvent): void {
   else if (e.key === 'ArrowRight') arrow = 1
   else arrow = 0
   if (e.key === 'Escape') {
+    // marking ends first, and the composer stays
     e.preventDefault()
     e.stopPropagation()
-    close(true)
+    if (marks.picking) marks.stop()
+    else close(true)
   } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault()
     e.stopPropagation()
@@ -553,16 +783,22 @@ function onKey(e: KeyboardEvent): void {
 function outside(e: PointerEvent): void {
   if (!shown.value || agent.hasSomething) return
   const el = e.target as Element | null
-  if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.gc-toast')) return
+  if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.gc-toast, .pv-zoom')) return
   agent.open = false
 }
-const offEsc = register('popover', () => shown.value, () => close(true))
+// while marking, Esc is marking's (it ends, the composer stays)
+const offEsc = register('popover', () => shown.value && !marks.picking, () => close(true))
 onMounted(() => {
+  marks.revealer = reveal
+  window.addEventListener('keydown', zoomEsc, true)
   document.addEventListener('pointerdown', outside, true)
   document.addEventListener('selectionchange', onSelection)
   window.addEventListener('resize', place)
 })
 onBeforeUnmount(() => {
+  if (marks.revealer === reveal) marks.revealer = null
+  window.removeEventListener('keydown', zoomEsc, true)
+  clearTimeout(againTimer)
   offEsc()
   cancelAnimationFrame(followRaf)
   ro?.disconnect()
@@ -587,7 +823,7 @@ function dropJudgement(seq: number): void {
     data-agent
     aria-haspopup="dialog"
     :aria-expanded="agent.open"
-    :aria-label="marks.picking ? t('ag.endMarking') : t('ag.aria')"
+    :aria-label="t('ag.aria')"
     @click="toggle"
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -597,10 +833,19 @@ function dropJudgement(seq: number): void {
   </button>
   <Teleport to="body">
     <Transition name="ag">
-      <div v-if="shown" ref="box" class="ag" role="dialog" :aria-label="t('ag.aria')" :style="pos" @keydown="onKey">
-        <div class="ag-h">
+      <div
+        v-if="shown"
+        ref="box"
+        class="ag"
+        :class="{ ghost: marks.drawing, moving, placed: !!userAt }"
+        role="dialog"
+        :aria-label="t('ag.aria')"
+        :style="pos"
+        @keydown="onKey"
+      >
+        <div class="ag-h" @pointerdown="headDown" @dblclick="headDouble">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-          <span v-tooltip.bottom="t('ag.whereTip')" class="ag-where">{{ agent.where }}</span>
+          <span v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
           <Button
             v-tooltip.bottom="t('ag.close')"
             class="ag-x"
@@ -666,16 +911,23 @@ function dropJudgement(seq: number): void {
         </div>
         <div class="ag-pv" :class="{ on: pv }">
           <div>
-            <template v-if="pv && shots.length">
+            <template v-if="pv && pvShots.length">
               <div class="pv-imgs">
                 <figure
-                  v-for="s in shots"
+                  v-for="s in pvShots"
                   :id="s.mark === null ? undefined : `pv-mark-${s.mark}`"
                   :key="s.key"
-                  v-tooltip.bottom="s.mark === null ? t('mk.pvShotTip') : t('mk.pvMarkTip', { tok: s.label })"
+                  v-tooltip.bottom="shotTip(s)"
                   class="pv-th"
+                  :role="s.src ? 'button' : undefined"
+                  :tabindex="s.src ? 0 : undefined"
+                  :aria-description="s.src ? shotTip(s) : undefined"
+                  :aria-busy="s.src ? undefined : 'true'"
+                  @click="openZoom(s, $event)"
+                  @keydown="zoomKey(s, $event)"
                 >
-                  <img :src="s.src" :alt="s.label" />
+                  <img v-if="s.src" :src="s.src" :alt="s.label" />
+                  <span v-else class="pv-wait"><i class="ag-spin" aria-hidden="true" /></span>
                   <figcaption>{{ s.label }}</figcaption>
                 </figure>
               </div>
@@ -689,20 +941,20 @@ function dropJudgement(seq: number): void {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
             <span>{{ t('ag.preview') }}</span>
           </Button>
-          <span class="ag-sp" />
           <Button
-            ref="pin"
-            v-tooltip.bottom="t('mk.pinTip')"
-            class="ag-pin"
-            variant="text"
-            severity="secondary"
+            v-tooltip.bottom="markTip"
+            class="ag-text ag-mark"
+            :class="{ on: marks.picking }"
             size="small"
-            data-a="pin"
-            :aria-label="t('mk.pin')"
-            @click="startMarking"
+            data-a="mark"
+            :aria-pressed="marks.picking"
+            :aria-description="markTip"
+            @click="toggleMarking"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" /><circle cx="12" cy="10" r="3" /></svg>
+            <span>{{ marks.picking ? t('mk.toggleOn') : t('mk.toggle') }}</span>
           </Button>
+          <span class="ag-sp" />
           <span v-tooltip.bottom="agent.canSend ? undefined : sendTip" class="ag-w">
             <Button
               v-tooltip.bottom="agent.canSend ? sendTip : undefined"
@@ -721,6 +973,18 @@ function dropJudgement(seq: number): void {
         </div>
       </div>
     </Transition>
+    <div
+      v-if="zoom"
+      ref="zoomEl"
+      class="pv-zoom"
+      data-mark-skip
+      role="dialog"
+      :aria-label="t('mk.zoomAria')"
+      tabindex="-1"
+      @click="closeZoom"
+    >
+      <div class="pv-zoom-in"><img :src="zoom.src" alt="" /></div>
+    </div>
   </Teleport>
 </template>
 
@@ -801,6 +1065,38 @@ function dropJudgement(seq: number): void {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
   font-size: 12.5px;
 }
+/* it moves to a new place over the motion time (not while dragged); it fades out of the way, and
+   lets the pointer through, while a box is drawn */
+.ag {
+  transition:
+    top var(--motion) var(--ease),
+    left var(--motion) var(--ease),
+    opacity 150ms ease-out;
+}
+.ag.moving {
+  transition: none;
+}
+.ag.ghost {
+  opacity: 0;
+  pointer-events: none;
+}
+.ag.ghost * {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag,
+  .ag.ghost {
+    transition: none;
+  }
+}
+/* the title bar is its handle */
+.ag-h {
+  cursor: move;
+  user-select: none;
+}
+.ag-h button {
+  cursor: pointer;
+}
 .ag-enter-active,
 .ag-leave-active {
   transition:
@@ -845,8 +1141,7 @@ function dropJudgement(seq: number): void {
   white-space: nowrap;
 }
 .ag .p-button.ag-x,
-.ag .p-button.ag-jx,
-.ag .p-button.ag-pin {
+.ag .p-button.ag-jx {
   width: 28px;
   height: 28px;
   flex: none;
@@ -854,8 +1149,7 @@ function dropJudgement(seq: number): void {
   color: var(--muted);
 }
 .ag .p-button.ag-x svg,
-.ag .p-button.ag-jx svg,
-.ag .p-button.ag-pin svg {
+.ag .p-button.ag-jx svg {
   width: 16px;
   height: 16px;
   stroke-width: 1.5;
@@ -1112,5 +1406,73 @@ function dropJudgement(seq: number): void {
 }
 .ag .p-button:disabled {
   opacity: 0.4;
+}
+/* 標記中: filled in the marking colour, so it reads as on at a glance */
+.ag .p-button.ag-mark {
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    border-color 150ms ease-out;
+}
+.ag .p-button.ag-mark.on,
+.ag .p-button.ag-mark.on:not(:disabled):hover {
+  border-color: var(--review);
+  background: var(--review);
+  color: #fff;
+}
+.ag .p-button.ag-mark.on:not(:disabled):hover {
+  background: color-mix(in srgb, var(--review) 88%, #000);
+}
+:root.dark .ag .p-button.ag-mark.on {
+  color: #10131a;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag .p-button.ag-mark {
+    transition: none;
+  }
+}
+/* a picture not drawn yet */
+.pv-wait {
+  width: 96px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+}
+/* a drawn picture opens at its own size */
+.pv-th[role='button'] {
+  cursor: zoom-in;
+  border-radius: 4px;
+}
+.pv-th[role='button']:hover img {
+  border-color: var(--accent);
+}
+.pv-th[role='button']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pv-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  overflow: auto;
+  background: rgb(0 0 0 / 0.6);
+  cursor: zoom-out;
+  outline: none;
+}
+.pv-zoom-in {
+  margin: auto;
+  padding: 16px;
+}
+.pv-zoom img {
+  display: block;
+  max-width: none;
+  border-radius: 4px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+  transform-origin: center;
 }
 </style>

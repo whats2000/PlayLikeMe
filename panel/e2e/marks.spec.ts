@@ -2,9 +2,9 @@ import type { Page } from '@playwright/test'
 import { cv, dragBy, emptyPoint, enter, insp, leave, open as openKit, settle, slider, stepTo, title } from './checklist-kit'
 import { BASE, expect, test, token } from './helpers'
 
-// Feedback marks (plm2-feedback-marks), in the ticket's wording (zh-TW): 📍 in the composer starts
-// marking, a click marks a thing, each mark is a line "@圖片N note" in the composer, and the
-// handoff carries the marks and a screenshot. A handoff is only recorded by the e2e daemon; each
+// Feedback marks (plm2-feedback-marks), in the ticket's wording (zh-TW): 標記 in the composer turns
+// marking on (標記中), a click marks a thing, each mark is a line "@圖片N note" in the composer with
+// the caret after its chip, and the handoff carries the marks and a screenshot. A handoff is only recorded by the e2e daemon; each
 // test finds its own by unique words and takes it back.
 const auth = () => ({ headers: { Authorization: `Bearer ${token()}` } })
 interface Handoff {
@@ -33,13 +33,19 @@ async function open(page: Page, width = 1200) {
 }
 const icon = (p: Page) => p.locator('[data-agent]')
 const box = (p: Page) => p.locator('.ag')
-const bar = (p: Page) => p.locator('.mk-w.on .mk-bar')
 const badge = (p: Page, n: number) => p.locator(`[data-badge="${n}"]`)
-/** the bar has slid in (the work area below it has moved down with it) */
-const barIn = async (p: Page) => {
-  await expect(bar(p)).toBeVisible()
-  await expect.poll(() => p.locator('.mk-w').evaluate((e) => e.getBoundingClientRect().height)).toBe(34)
-  await settle(p)
+const toggle = (p: Page) => box(p).locator('[data-a="mark"]')
+/** 標記 pressed: 標記中, and the composer stays open */
+const markOn = async (p: Page) => {
+  await toggle(p).click()
+  await expect(toggle(p)).toHaveAttribute('aria-pressed', 'true')
+  await expect(toggle(p)).toHaveText('標記中')
+  await expect(box(p)).toBeVisible()
+}
+/** 標記中 pressed again: marking ends, the composer stays */
+const markOff = async (p: Page) => {
+  await toggle(p).click()
+  await expect(toggle(p)).toHaveAttribute('aria-pressed', 'false')
 }
 
 test('pick a state node and the frame viewer, then send: the handoff carries 2 marks and a screenshot', async ({ page }) => {
@@ -52,35 +58,29 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   await expect(viewer.locator('img')).toBeVisible()
   await icon(page).click()
   await page.keyboard.type(words)
-  // 📍: the composer folds away, the bar says marking
-  await box(page).locator('[data-a="pin"]').click()
-  await barIn(page)
-  await expect(box(page)).toHaveCount(0)
-  await expect(bar(page)).toContainText('還沒有標記')
+  // 標記: marking on, the composer stays where it is
+  await markOn(page)
   // hovering a node outlines it with its name
   const at = await title(page, 's:menu')
   await page.mouse.move(at.x, at.y)
   await expect(page.locator('.mk-hl .mk-name')).toHaveText('menu')
-  // 1. the state node, with a note typed in the box beside it
+  // 1. the state node: its chip on its own line, the caret right after it, the note typed there
   const before = await cv(page).selected()
   await page.mouse.click(at.x, at.y)
-  await expect(bar(page)).toContainText('已加 1 行到對話框')
-  await expect(page.locator('.mk-note')).toBeFocused()
+  const ta = box(page).locator('textarea')
+  await expect(ta).toBeFocused()
+  await expect(ta).toHaveValue(`${words}\n@圖片1 `)
   await page.keyboard.type('這個標錯了')
-  await page.keyboard.press('Enter')
   // marking never selects
   expect(await cv(page).selected()).toEqual(before)
   // 2. the frame viewer
   const fb = (await viewer.boundingBox())!
   await page.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2)
-  await expect(bar(page)).toContainText('已加 2 行到對話框')
-  await page.keyboard.press('Escape')
   await expect(badge(page, 1)).toBeVisible()
   await expect(badge(page, 2)).toBeVisible()
-  // 完成: the composer grows back with a line per mark
-  await bar(page).getByRole('button', { name: '完成' }).click()
-  await expect(bar(page)).toHaveCount(0)
-  const ta = box(page).locator('textarea')
+  // Esc: marking ends, the composer stays with a line per mark
+  await page.keyboard.press('Escape')
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
   await expect(ta).toHaveValue(`${words}\n@圖片1 這個標錯了\n@圖片2 `)
   // 預覽 says each mark in place
   await box(page).getByRole('button', { name: '預覽' }).click()
@@ -108,14 +108,12 @@ test('a badge goes back: the level, the node selected, the composer beside it at
   await open(page)
   await icon(page).click()
   await page.keyboard.type('look')
-  await box(page).locator('[data-a="pin"]').click()
-  await barIn(page)
+  await markOn(page)
   const at = await title(page, 's:list')
   await page.mouse.click(at.x, at.y)
   await page.keyboard.type('here')
-  await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
-  await expect(bar(page)).toHaveCount(0)
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
   await expect(box(page).locator('textarea')).toHaveValue('look\n@圖片1 here')
   await page.keyboard.press('Escape')
   await expect(box(page)).toHaveCount(0)
@@ -163,14 +161,14 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     await page.mouse.up()
     await page.keyboard.up('Alt')
     await expect(badge(page, 1)).toBeVisible()
-    // no marking bar, and the page did not move under the press
-    await expect(page.locator('.mk-w.on')).toHaveCount(0)
+    // marking stays off, the page did not move under the press, and the composer opened with the
+    // caret after the new chip
     expect(await title(page, 's:result')).toEqual(at)
-    // the note box beside it takes the keys
-    await expect(page.locator('.mk-note')).toBeFocused()
+    const ta = box(page).locator('textarea')
+    await expect(ta).toBeFocused()
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
     await page.keyboard.type('the end')
-    await page.keyboard.press('Enter')
-    await expect(page.locator('.mk-note')).toHaveCount(0)
+    await expect(ta).toHaveValue('@圖片1 the end')
     // the same thing again, held: its mark goes
     await page.keyboard.down('Alt')
     await page.mouse.down()
@@ -190,9 +188,7 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     await page.keyboard.up('Alt')
     await expect(badge(page, 1)).toBeVisible()
     expect(await cv(page).view()).toEqual(view)
-    await expect(page.locator('.mk-w.on')).toHaveCount(0)
-    await page.keyboard.press('Escape')
-    await icon(page).click()
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
     await expect(box(page).locator('textarea')).toHaveValue('@圖片1 ')
   })
 }
@@ -474,12 +470,10 @@ test('each chip lies on its token, on a lower line, unscrolled and scrolled; wor
   await expect(ta).toHaveValue(/@圖片1 the note after it$/)
 })
 
-test('a box drawn around the breadcrumb stays around it when the layout above it changes', async ({ page }) => {
+test('a box drawn around the breadcrumb stays around it when the layout changes', async ({ page }) => {
   await open(page)
   await icon(page).click()
-  await box(page).locator('[data-a="pin"]').click()
-  // the marking bar has slid in: the work area, and the breadcrumb on it, sit 34 px lower
-  await barIn(page)
+  await markOn(page)
   const crumb = page.locator('[data-region="canvas"] .bc')
   const b0 = (await crumb.boundingBox())!
   // a drag from just outside its top left to just outside its bottom right
@@ -488,6 +482,7 @@ test('a box drawn around the breadcrumb stays around it when the layout above it
   await page.mouse.move(b0.x + b0.width + 6, b0.y + b0.height + 6, { steps: 5 })
   await page.mouse.up()
   await expect(badge(page, 1)).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   /** the box (outlined while its badge is hovered) against the breadcrumb: its edges' offsets */
   const offset = async () => {
@@ -499,9 +494,9 @@ test('a box drawn around the breadcrumb stays around it when the layout above it
   const was = await offset()
   for (const [v, want] of [[was.l, -6], [was.t, -6], [was.r, 6], [was.b, 6]]) expect(Math.abs(v - want)).toBeLessThanOrEqual(1)
   await page.mouse.move(5, 300)
-  // 完成: the bar slides away, everything below it moves up; the box stays around the breadcrumb
-  await bar(page).getByRole('button', { name: '完成' }).click()
-  await expect.poll(async () => (await offset()).crumbY).toBe(was.crumbY - 34)
+  // the review bar slides in above the work area (or the window narrows): the box stays around it
+  await page.setViewportSize({ width: 900, height: 700 })
+  await settle(page)
   await expect.poll(async () => ({ ...(await offset()), crumbY: 0 })).toEqual({ ...was, crumbY: 0 })
   // it says what it surrounds
   await expect(badge(page, 1)).toHaveAttribute('aria-label', /框 · /)
@@ -516,8 +511,7 @@ test('every part of the work area, the log and the timeline can be marked, each 
   await expect(page.locator('[data-region="log"] .evf')).toBeVisible()
   await icon(page).click()
   await page.keyboard.type(words)
-  await box(page).locator('[data-a="pin"]').click()
-  await barIn(page)
+  await markOn(page)
   const mid = async (sel: string) => {
     const r = (await page.locator(sel).first().boundingBox())!
     return { x: r.x + Math.min(r.width / 2, 30), y: r.y + r.height / 2 }
@@ -529,7 +523,6 @@ test('every part of the work area, the log and the timeline can be marked, each 
     await expect(page.locator('.mk-hl .mk-name')).not.toHaveText('')
     await page.mouse.click(at.x, at.y)
     await expect(badge(page, n)).toBeVisible()
-    await page.keyboard.press('Escape')
   }
   await mark('[data-region="canvas"] .bc', 1)
   await mark('[data-region="inspector"] .ih .ih-t', 2)
@@ -544,19 +537,17 @@ test('every part of the work area, the log and the timeline can be marked, each 
   const tr = (await page.locator('.tl-track').boundingBox())!
   await page.mouse.click(tr.x + tr.width / 2, tr.y + tr.height / 2)
   await expect(badge(page, 7)).toBeVisible()
-  await page.keyboard.press('Escape')
   // the frame viewer: the labelled box under the pointer, else a point in frame pixels
   const fv = (await page.locator('[data-region="inspector"] .fv').boundingBox())!
   await page.mouse.click(fv.x + fv.width / 2, fv.y + fv.height / 2)
   await expect(badge(page, 8)).toBeVisible()
-  await page.keyboard.press('Escape')
   // the title bar is not marked: its status stays a status
   const st = await mid('[data-region="titlebar"] .st')
   await page.mouse.move(st.x, st.y)
   await expect(page.locator('.mk-hl')).toHaveCount(0)
   await page.mouse.click(st.x, st.y)
   await expect(badge(page, 9)).toHaveCount(0)
-  await bar(page).getByRole('button', { name: '完成' }).click()
+  await markOff(page)
   await box(page).locator('[data-a="send"]').click()
   await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
   const [h] = await mine(page, words)
@@ -573,44 +564,290 @@ test('every part of the work area, the log and the timeline can be marked, each 
   expect(ts[6].ref).toMatch(/^#\d+$/)
 })
 
-test('the note box opens right beside its mark, clear of it and the composer, follows it as the canvas pans, and × closes it into the prompt', async ({ page }) => {
+test('while marking, a mark stays outlined on its thing after the pointer leaves and through a pan; a click inside it takes it back', async ({ page }) => {
   await open(page)
   await icon(page).click()
-  await page.keyboard.type('look')
+  await markOn(page)
+  // a box drawn on empty canvas, then the pointer goes away
+  const e = await emptyPoint(page)
+  await page.mouse.move(e.x, e.y)
+  await page.mouse.down()
+  await page.mouse.move(e.x + 80, e.y + 50, { steps: 4 })
+  await page.mouse.up()
+  await expect(badge(page, 1)).toBeVisible()
+  await page.mouse.move(5, 300)
+  await expect(page.locator('.mk-hl')).toHaveCount(0)
+  const outline = page.locator('.mk-o[data-mark-n="1"]')
+  await expect(outline).toBeVisible()
+  const o = (await outline.boundingBox())!
+  expect(Math.abs(o.x - e.x)).toBeLessThanOrEqual(2)
+  expect(Math.abs(o.width - 80)).toBeLessThanOrEqual(3)
+  // a wheel zoom: the outline goes with the box, its badge on its corner
+  await page.mouse.move(e.x + 200, e.y + 40)
+  await page.mouse.wheel(0, -240)
+  await settle(page)
+  const z = (await outline.boundingBox())!
+  const b = (await badge(page, 1).boundingBox())!
+  expect(Math.abs(b.x + 10 - z.x)).toBeLessThanOrEqual(3)
+  expect(Math.abs(b.y + 10 - z.y)).toBeLessThanOrEqual(3)
+  // a click inside the box takes it back: outline and badge both go
+  await page.mouse.click(z.x + z.width / 2, z.y + z.height / 2)
+  await expect(badge(page, 1)).toHaveCount(0)
+  await expect(outline).toHaveCount(0)
+})
+
+test('a mark whose chip is deleted leaves 預覽 and the handoff; Ctrl+Z brings it back to both', async ({ page }) => {
+  const words = `e2e chip gone ${Date.now()}`
+  sent.push(words)
+  await open(page)
+  await icon(page).click()
+  const at = await title(page, 's:menu')
+  await altPress(page, at.x, at.y)
+  const ta = box(page).locator('textarea')
+  await expect(ta).toHaveValue(/@圖片1/)
+  await box(page).locator('[data-a="preview"]').click()
+  const caps = box(page).locator('.ag-pv .pv-imgs figcaption')
+  await expect(caps).toHaveText(['整頁', '@圖片1'])
+  // the prompt cleared: the mark's picture leaves 預覽 at once
+  await ta.focus()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Backspace')
+  await expect(ta).toHaveValue('')
+  await expect(badge(page, 1)).toHaveCount(0)
+  await expect(caps).toHaveText(['整頁'])
+  // Ctrl+Z: the chip, the badge and the picture come back together
+  await page.keyboard.press('Control+z')
+  await expect(ta).toHaveValue(/@圖片1/)
+  await expect(badge(page, 1)).toBeVisible()
+  await expect(caps).toHaveText(['整頁', '@圖片1'])
+  // deleted again and words sent instead: the handoff has no mark
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type(words)
+  await box(page).locator('[data-a="send"]').click()
+  await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
+  const [h] = await mine(page, words)
+  expect(h.context?.marks ?? []).toEqual([])
+})
+
+test('標記 is off at first and not remembered: on is 標記中 with the composer open; a second press, Esc, or closing the composer end it', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  await expect(toggle(page)).toHaveText('標記')
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.mk-w, .mk-bar')).toHaveCount(0)
+  await markOn(page)
+  await markOff(page)
+  await markOn(page)
+  await box(page).locator('textarea').focus()
+  await page.keyboard.press('Escape')
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
+  await expect(box(page)).toBeVisible()
+  await markOn(page)
+  await box(page).locator('[data-a="close"]').click()
+  await expect(box(page)).toHaveCount(0)
+  await icon(page).click()
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
+  // Esc with marking off closes the composer
+  await page.keyboard.press('Escape')
+  await expect(box(page)).toHaveCount(0)
+})
+
+test('a box drag fades the composer out from 4 px and lets the pointer through; release brings it back, the caret after the new chip; Esc drops the box', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  await markOn(page)
+  const e = await emptyPoint(page)
+  const ag = box(page)
+  await page.mouse.move(e.x, e.y)
+  await page.mouse.down()
+  await page.mouse.move(e.x + 2, e.y + 2)
+  await expect(ag).not.toHaveClass(/ghost/)
+  await page.mouse.move(e.x + 90, e.y + 60, { steps: 5 })
+  await expect(ag).toHaveClass(/ghost/)
+  await expect.poll(() => ag.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(0.05)
+  expect(await ag.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none')
+  await page.mouse.up()
+  await expect(ag).not.toHaveClass(/ghost/)
+  const ta = ag.locator('textarea')
+  await expect(ta).toHaveValue('@圖片1 ')
+  await expect(ta).toBeFocused()
+  expect(await ta.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe('@圖片1 '.length)
+  // Esc mid-drag: the box goes, the composer comes back, marking stays, the release adds nothing
+  await page.mouse.move(e.x + 10, e.y + 120)
+  await page.mouse.down()
+  await page.mouse.move(e.x + 90, e.y + 190, { steps: 5 })
+  await expect(ag).toHaveClass(/ghost/)
+  await page.keyboard.press('Escape')
+  await expect(ag).not.toHaveClass(/ghost/)
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true')
+  await page.mouse.up()
+  await expect(badge(page, 2)).toHaveCount(0)
+  // a single click mark never fades it
+  const at = await title(page, 's:menu')
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await expect(ag).not.toHaveClass(/ghost/)
+  await page.mouse.up()
+  await expect(badge(page, 2)).toBeVisible()
+  await expect(ta).toHaveValue('@圖片1 \n@圖片2 ')
+})
+
+test('removing a mark: its chip deleted, clicked again while 標記中 (the tip says so), or Alt+clicked; Ctrl+Z brings mark and chip back, the rest renumbered', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  await markOn(page)
+  const a = await title(page, 's:menu')
+  const b = await title(page, 's:list')
+  await page.mouse.click(a.x, a.y)
+  await page.keyboard.type('first')
+  await page.mouse.click(b.x, b.y)
+  const ta = box(page).locator('textarea')
+  await expect(ta).toHaveValue('@圖片1 first\n@圖片2 ')
+  // clicked again while 標記中
+  await page.mouse.move(a.x + 2, a.y + 2)
+  await expect(page.locator('.mk-hl .mk-name')).toHaveText('再點一下取消 @圖片1')
+  await page.mouse.click(a.x + 2, a.y + 2)
+  await expect(ta).toHaveValue('@圖片1 ')
+  await ta.focus()
+  await page.keyboard.press('Control+z')
+  await expect(ta).toHaveValue('@圖片1 first\n@圖片2 ')
+  await expect(badge(page, 2)).toBeVisible()
+  // Alt+click with marking off
+  await markOff(page)
+  await altPress(page, b.x, b.y)
+  await expect(badge(page, 2)).toHaveCount(0)
+  await ta.focus()
+  await page.keyboard.press('Control+z')
+  await expect(badge(page, 2)).toBeVisible()
+})
+
+test('the composer moves by its title bar only, stays there for the session, is kept on screen, and a double-click gives it back', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  const ag = box(page)
+  const b0 = (await ag.boundingBox())!
+  const h = (await ag.locator('.ag-h').boundingBox())!
+  await page.mouse.move(h.x + 40, h.y + h.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(h.x + 40 - 300, h.y + h.height / 2 + 250, { steps: 8 })
+  await page.mouse.up()
+  const b1 = (await ag.boundingBox())!
+  expect(Math.abs(b1.x - (b0.x - 300))).toBeLessThanOrEqual(2)
+  expect(Math.abs(b1.y - (b0.y + 250))).toBeLessThanOrEqual(2)
+  expect(await page.evaluate(() => sessionStorage.getItem('plm.composerAt'))).not.toBeNull()
+  // the prompt is no handle
+  const t = (await ag.locator('textarea').boundingBox())!
+  await page.mouse.move(t.x + 30, t.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(t.x + 130, t.y + 120, { steps: 4 })
+  await page.mouse.up()
+  expect((await ag.boundingBox())!.x).toBeCloseTo(b1.x, 0)
+  // a click on it while marking marks nothing
+  await markOn(page)
+  await page.mouse.click(t.x + 30, t.y + 20)
+  await expect(badge(page, 1)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  // closed and opened: where it was put
+  await ag.locator('[data-a="close"]').click()
+  await icon(page).click()
+  expect((await ag.boundingBox())!.x).toBeCloseTo(b1.x, 0)
+  // a new mark does not move it
+  const m = await title(page, 's:result')
+  await altPress(page, m.x, m.y)
+  await expect(badge(page, 1)).toBeVisible()
+  expect((await ag.boundingBox())!.x).toBeCloseTo(b1.x, 0)
+  // a small window keeps it on screen; it goes back when there is room
+  await page.setViewportSize({ width: 700, height: 600 })
+  await expect.poll(async () => { const r = (await ag.boundingBox())!; return r.x + r.width <= 700 - 7 && r.y + r.height <= 600 - 7 }).toBe(true)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await expect.poll(async () => Math.round((await ag.boundingBox())!.x)).toBe(Math.round(b1.x))
+  // a double-click on the title bar: back to its own place
+  const h2 = (await ag.locator('.ag-h').boundingBox())!
+  await page.mouse.dblclick(h2.x + 40, h2.y + h2.height / 2)
+  await expect.poll(async () => Math.round((await ag.boundingBox())!.x)).toBe(Math.round(b0.x))
+  expect(await page.evaluate(() => sessionStorage.getItem('plm.composerAt'))).toBeNull()
+})
+
+test('a chip click goes to its mark from level 2 and flashes it; a thing under a placed composer is panned out; a gone one says why', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
   const at = await title(page, 's:list')
   await altPress(page, at.x, at.y)
-  const nb = page.locator('.mk-nb')
-  await expect(nb.locator('.mk-chip')).toHaveText('@圖片1')
-  await expect(nb.locator('input')).toBeFocused()
-  await expect(nb.locator('input')).toHaveAttribute('placeholder', '一句話說明（可留空）')
-  const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-  const b0 = (await nb.boundingBox())!
-  const m0 = (await cv(page).nodeRect('s:list'))!
-  const ag = await box(page).boundingBox()
-  expect(meets(b0, m0)).toBe(false)
-  if (ag) expect(meets(b0, ag)).toBe(false)
-  const gap = Math.max(b0.x - (m0.x + m0.width), m0.x - (b0.x + b0.width), b0.y - (m0.y + m0.height), m0.y - (b0.y + b0.height))
-  expect(gap).toBeGreaterThanOrEqual(0)
-  expect(gap).toBeLessThanOrEqual(12)
-  // the canvas zooms under the wheel (a press elsewhere would put the box away): it moves with the mark, still beside it
-  await page.keyboard.type('bright')
-  const e = await emptyPoint(page, true)
-  await page.mouse.move(e.x, e.y)
-  await page.mouse.wheel(0, -200)
-  await settle(page)
-  const m1 = (await cv(page).nodeRect('s:list'))!
-  expect(Math.abs(m1.x - m0.x) + Math.abs(m1.y - m0.y)).toBeGreaterThan(4)
-  await expect.poll(async () => {
-    const b1 = (await nb.boundingBox())!
-    const g = Math.max(b1.x - (m1.x + m1.width), m1.x - (b1.x + b1.width), b1.y - (m1.y + m1.height), m1.y - (b1.y + b1.height))
-    return g >= 0 && g <= 12 && !meets(b1, m1)
-  }).toBe(true)
-  // ×: the box goes, the mark and its note stay, the keys are back in the prompt
-  await nb.locator('.mk-nb-x').click()
-  await expect(nb).toHaveCount(0)
   await expect(badge(page, 1)).toBeVisible()
-  const ta = box(page).locator('textarea')
-  await expect(ta).toHaveValue('look\n@圖片1 bright')
-  await expect(ta).toBeFocused()
+  await enter(page, 'menu')
+  await box(page).locator('.ag-chip[data-n="1"]').click()
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await expect(page.locator('.mk-flash')).toHaveCount(1)
+  await expect(badge(page, 1)).not.toHaveClass(/away/)
+  // the composer dragged over the mark: a chip click pans the canvas, the composer stays
+  const ag = box(page)
+  const nr = (await cv(page).nodeRect('s:list'))!
+  const h = (await ag.locator('.ag-h').boundingBox())!
+  const b = (await ag.boundingBox())!
+  await page.mouse.move(h.x + 40, h.y + h.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(h.x + 40 + (nr.x - b.x) - 20, h.y + h.height / 2 + (nr.y - b.y) - 20, { steps: 8 })
+  await page.mouse.up()
+  const placed = (await ag.boundingBox())!
+  await ag.locator('.ag-chip[data-n="1"]').click()
+  await settle(page)
+  const after = (await cv(page).nodeRect('s:list'))!
+  const meets = after.x < placed.x + placed.width && after.x + after.width > placed.x && after.y < placed.y + placed.height && after.y + after.height > placed.y
+  expect(meets).toBe(false)
+  expect((await ag.boundingBox())!.x).toBeCloseTo(placed.x, 0)
+  // arrow keys pass over the chip without going anywhere
+  const view = await cv(page).view()
+  const ta = ag.locator('textarea')
+  await ta.focus()
+  await ta.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0))
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+  expect(await cv(page).view()).toEqual(view)
+  // hovering a chip peeks at its picture
+  await ag.locator('.ag-chip[data-n="1"]').hover()
+  await expect(page.locator('.ag-card')).toBeVisible()
+})
+
+test('預覽 opens at once with the text and spinners, the composer never leaves; a drawn picture opens at its own size, Esc closes only it', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  const at = await title(page, 's:menu')
+  await altPress(page, at.x, at.y)
+  const ag = box(page)
+  await ag.evaluate((el) => {
+    ;(window as unknown as { gone: number }).gone = 0
+    new MutationObserver(() => {
+      if (!el.isConnected || getComputedStyle(el).display === 'none') (window as unknown as { gone: number }).gone++
+    }).observe(document.body, { childList: true, subtree: true, attributes: true })
+  })
+  await ag.locator('[data-a="preview"]').click()
+  await expect(ag.locator('.ag-pv pre')).not.toBeEmpty()
+  await expect(ag.locator('.pv-imgs figure')).toHaveCount(2)
+  await expect(ag.locator('.pv-imgs .pv-wait')).toHaveCount(0, { timeout: 20_000 })
+  expect(await page.evaluate(() => (window as unknown as { gone: number }).gone)).toBe(0)
+  const fig = ag.locator('.pv-imgs figure').first()
+  await expect(fig).toHaveAttribute('aria-description', /點一下看原尺寸（Esc 關閉）/)
+  await fig.click()
+  const z = page.locator('.pv-zoom img')
+  await expect(z).toBeVisible()
+  const nat = await z.evaluate((el: HTMLImageElement) => [el.naturalWidth, Math.round(el.getBoundingClientRect().width)])
+  expect(Math.abs(nat[0] - nat[1])).toBeLessThanOrEqual(1)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.pv-zoom')).toHaveCount(0)
+  await expect(ag).toBeVisible()
+  await expect(fig).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.pv-zoom')).toBeVisible()
+  await page.mouse.click(10, 10)
+  await expect(page.locator('.pv-zoom')).toHaveCount(0)
+  await expect(badge(page, 2)).toHaveCount(0)
+  // 預覽 open: a new mark shows at once, its chip deleted takes its picture away
+  const b = await title(page, 's:list')
+  await altPress(page, b.x, b.y)
+  await expect(ag.locator('.pv-imgs figcaption')).toHaveText(['整頁', '@圖片1', '@圖片2'])
+  await ag.locator('textarea').focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await expect(ag.locator('.pv-imgs figcaption')).toHaveText(['整頁', '@圖片1'])
 })

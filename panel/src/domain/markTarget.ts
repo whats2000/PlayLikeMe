@@ -100,8 +100,8 @@ const PARTS: Part[] = [
   { sel: '[data-region="canvas"] .gc-rvc', ref: 'review-pill', name: words },
 ]
 const PART_SEL = PARTS.map((p) => p.sel).join(', ')
-/** never marked: the marks' own layer, the marking bar, open menus and popovers, the health strip */
-const OFF = '.mk-layer, .mk-w, .mk-ui, .p-popover, .p-menu, [role="menu"], [data-region="health"]'
+/** never marked: the marks' own layer, the composer and its full-size picture, open menus and popovers, the health strip */
+const OFF = '.mk-layer, .mk-ui, .ag, .pv-zoom, .p-popover, .p-menu, [role="menu"], [data-region="health"]'
 /** what marking covers: the work area (canvas and inspector), the log and the timeline - not the
  * title bar, the bars above the work area or the health strip */
 const AREA = '.work, [data-region="log"], [data-region="timeline"]'

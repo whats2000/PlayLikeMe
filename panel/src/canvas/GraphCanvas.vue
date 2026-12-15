@@ -2786,6 +2786,15 @@ const offMark = addSurface('canvas', {
 })
 onBeforeUnmount(offMark)
 
+/** A marked thing under the composer the author placed: the view pans it out (the composer stays). */
+watch(
+  () => store.pan,
+  (p) => {
+    if (!p || !lgc) return
+    const v = tween ? tween.to : getView()
+    tweenTo({ s: v.s, tx: v.tx + p.dx, ty: v.ty + p.dy }, scaled(REVIEW_MS))
+  },
+)
 /** A mark's goTo: once any level change has played, the selection is drawn and the view pans to the
  * thing (its folded group opened first). */
 watch(
