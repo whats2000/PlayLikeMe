@@ -841,8 +841,26 @@ only writes in the handoff's id, which the panel cannot know yet.
   `global_events, on_unknown` for the Any time lane), `get_step("<run>",
   <seq>)` for a timeline step or a log line, `get_frame("<ref>",
   box=[…])` for a box on a frame, `<ref> at [x, y]` for a point on one.
-  A box on the canvas gives its graph box and what it surrounds. A part
-  of the panel (the breadcrumb, a section) keeps its name only.
+  A box on the canvas gives its graph box and what it surrounds.
+- **A frame mark says its step and what the author saw.** On the frame
+  viewer a point off the frame's pixels (the border, the letterbox, the
+  note) marks the whole frame, 「整張畫面 #N」: `get_frame("<ref>")`, and
+  its picture is the whole frame. Every frame mark, a point, a box or the
+  whole frame, adds `get_step("<run>", <seq>)` of the step the frame is
+  of; ` · shown at #a, frame from #b` when the viewer showed an earlier
+  step's frame, ` · frame from another run` for another run's; and
+  ` · zoomed in to [x, y, w, h]` (frame pixels) when the viewer was zoomed
+  in.
+- **A part of the panel says what it is about.** The inspector's header,
+  a section, a fact row or an alert: the address of what the inspector
+  shows (a state, an event, a level-2 node; `get_step` with nothing
+  selected). The title bar's status: `get_status()` and the stop reason.
+  Its version chip: `scenario <id> live v<N>` and the pending drafts. The
+  breadcrumb: `states.<id>` on level 2, else `scenario <id>`. A part with
+  no subject keeps its name only.
+- **`<rules>` asks before guessing.** Its last line: if it is unclear
+  which thing the author means or what change they want, ask them in the
+  chat before proposing.
 - **Each mark has its own picture, and there is no picture of the whole
   panel.** The panel cuts it when the mark is made: a canvas item from
   the canvas, a frame mark from the frame, a part of the panel by drawing
