@@ -90,7 +90,17 @@ const lostMark = computed(() => (besideMark.value && marks.lost === besideMark.v
 function badgeOf(n: number): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-badge="${n}"]`)
 }
-/** beside the mark (or its badge, when its thing is gone): to its right, else its left, else below */
+type Box = { x: number; y: number; width: number; height: number }
+/** how much of a and b overlap (px²) */
+const over = (a: Box, b: Box) =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+const boxOfEl = (q: string): Box | null => {
+  const r = document.querySelector(q)?.getBoundingClientRect()
+  return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
+}
+/** Beside the mark (or its badge, when its thing is gone): of nine places around it (right, left and
+ * below, each at its top, middle or bottom), the first that covers neither the mark nor other marks
+ * and their badges; when every one covers something, the one covering least. */
 function placeBeside(n: number): boolean {
   const m = marks.marks.find((x) => x.n === n)
   const r = (m && marks.lost !== n ? rectOf(m.target) : null) ?? badgeOf(n)?.getBoundingClientRect() ?? null
@@ -98,28 +108,47 @@ function placeBeside(n: number): boolean {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const w = Math.min(360, vw - 12)
-  const h = Math.min(320, vh - 12)
-  const gap = 10
-  let left: number
-  let top = r.y
-  if (r.x + r.width + gap + w <= vw - 6) left = r.x + r.width + gap
-  else if (r.x - gap - w >= 6) left = r.x - gap - w
-  else {
-    left = r.x
-    top = r.y + r.height + gap
-  }
-  left = Math.max(6, Math.min(vw - w - 6, left))
-  top = Math.max(6, Math.min(vh - h - 6, top))
+  const h = Math.min(box.value?.offsetHeight || 320, vh - 12)
+  // clear of the mark's badge, which sits over its top left corner
+  const gap = 16
+  const cx = r.x + r.width / 2
+  const cy = r.y + r.height / 2
+  const spots: [number, number][] = []
+  for (const y of [r.y, cy - h / 2, r.y + r.height - h]) spots.push([r.x + r.width + gap, y], [r.x - gap - w, y])
+  for (const x of [r.x, cx - w / 2, r.x + r.width - w]) spots.push([x, r.y + r.height + gap + BADGE_ROW])
+  const own: Box = { x: r.x - 12, y: r.y - 12, width: r.width + 12, height: r.height + 12 }
+  const others = obstacles(n)
+  let best: [number, number] = [r.x + r.width + gap, r.y]
+  let score = Infinity
+  spots.forEach(([x0, y0], k) => {
+    const x = Math.max(6, Math.min(vw - w - 6, x0))
+    const y = Math.max(6, Math.min(vh - h - 6, y0))
+    const b = { x, y, width: w, height: h }
+    // its right first, then its left, then below: the first free one, else the one covering least
+    const sc = over(b, own) * 1e4 + others.reduce((a, o) => a + over(b, o), 0) * 20 + k
+    if (sc < score) {
+      score = sc
+      best = [x, y]
+    }
+  })
+  const [left, top] = best
   const next = { top: `${top}px`, left: `${left}px`, width: `${w}px`, maxHeight: `${vh - top - 6}px`, transformOrigin: 'center' }
   if (JSON.stringify(next) !== JSON.stringify(pos.value)) pos.value = next
   return true
 }
-/** what the box must not cover: every mark's thing on screen, and every badge */
-function obstacles(): { x: number; y: number; width: number; height: number }[] {
-  const out = marks.marks.map((m) => rectOf(m.target)).filter((r): r is NonNullable<typeof r> => !!r)
-  for (const el of document.querySelectorAll<HTMLElement>('[data-badge]')) out.push(el.getBoundingClientRect())
+/** room under a mark for its stack of badges */
+const BADGE_ROW = 12
+/** what the box must not cover: every mark's thing on screen (but mark `but`), and every badge */
+function obstacles(but: number | null = null): Box[] {
+  const out: Box[] = marks.marks
+    .filter((m) => m.n !== but)
+    .map((m) => rectOf(m.target))
+    .filter((r): r is NonNullable<typeof r> => !!r)
+  for (const el of document.querySelectorAll<HTMLElement>('[data-badge]')) if (Number(el.dataset.badge) !== but) out.push(el.getBoundingClientRect())
   return out
 }
+/** Under the icon, unless that covers a mark: then the canvas' corner (clear of its breadcrumb row and
+ * zoom controls) that covers no mark; when every place covers something, the one covering least. */
 function place(): void {
   if (agent.beside !== null && placeBeside(agent.beside)) return
   const b = btn.value?.getBoundingClientRect()
@@ -136,11 +165,13 @@ function place(): void {
     maxHeight: `${Math.max(160, vh - b.bottom - 50)}px`,
     transformOrigin: `${b.left + b.width / 2 - left}px -4px`,
   }
-  // the usual place under the icon, unless it would cover a mark: then the canvas' nearest free
-  // corner (clear of its breadcrumb row and its zoom buttons)
   const hits = obstacles()
-  const free = (x: number, y: number) => !hits.some((r) => x < r.x + r.width && x + w > r.x && y < r.y + r.height && y + h > r.y)
-  if (free(left, b.bottom + 4)) {
+  const chrome = [boxOfEl('[data-region="canvas"] .bc'), boxOfEl('[data-region="canvas"] .cc')].filter((x): x is Box => !!x)
+  const cost = (x: number, y: number) => {
+    const at = { x, y, width: w, height: h }
+    return hits.reduce((a, r) => a + over(at, r), 0) + chrome.reduce((a, r) => a + over(at, r), 0)
+  }
+  if (cost(left, b.bottom + 4) === 0) {
     pos.value = usual
     return
   }
@@ -153,11 +184,19 @@ function place(): void {
         [cv.right - w - 8, cv.top + 48],
       ]
     : []
-  const spot = spots
-    .map(([x, y]): [number, number] => [Math.max(6, Math.min(vw - w - 6, x)), Math.max(6, Math.min(vh - h - 6, y))])
-    .find(([x, y]) => free(x, y))
-  pos.value = spot
-    ? { top: `${spot[1]}px`, left: `${spot[0]}px`, width: `${w}px`, maxHeight: `${vh - spot[1] - 6}px`, transformOrigin: 'center' }
+  let best: [number, number] | null = null
+  let least = cost(left, b.bottom + 4)
+  for (const [x0, y0] of spots) {
+    const x = Math.max(6, Math.min(vw - w - 6, x0))
+    const y = Math.max(6, Math.min(vh - h - 6, y0))
+    const c = cost(x, y)
+    if (c < least) {
+      least = c
+      best = [x, y]
+    }
+  }
+  pos.value = best
+    ? { top: `${best[1]}px`, left: `${best[0]}px`, width: `${w}px`, maxHeight: `${vh - best[1] - 6}px`, transformOrigin: 'center' }
     : usual
 }
 

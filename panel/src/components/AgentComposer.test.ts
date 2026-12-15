@@ -345,6 +345,64 @@ describe('AgentComposer', () => {
     }
   })
 
+  it('when every place touches a mark, it takes the one covering least, never the zoom controls or the breadcrumb', async () => {
+    await make()
+    const marks = useMarks()
+    btn().getBoundingClientRect = () => new DOMRect(1100, 8, 28, 28)
+    const region = document.createElement('div')
+    region.dataset.region = 'canvas'
+    region.innerHTML = '<nav class="bc"></nav><div class="cc"></div>'
+    region.getBoundingClientRect = () => new DOMRect(0, 40, 800, 700)
+    ;(region.querySelector('.bc') as HTMLElement).getBoundingClientRect = () => new DOMRect(8, 48, 200, 24)
+    ;(region.querySelector('.cc') as HTMLElement).getBoundingClientRect = () => new DOMRect(600, 48, 192, 28)
+    document.body.appendChild(region)
+    vi.stubGlobal('innerWidth', 1200)
+    vi.stubGlobal('innerHeight', 800)
+    // big marks under the usual place and every corner; the bottom left one is the smallest overlap
+    const rects = [
+      { x: 860, y: 40, width: 340, height: 300 },
+      { x: 400, y: 420, width: 400, height: 320 },
+      { x: 300, y: 600, width: 60, height: 60 },
+      { x: 0, y: 60, width: 800, height: 280 },
+    ]
+    const offs = rects.map((r, i) => addSurface('canvas', { hit: () => null, rect: (t) => (t.kind === 'node' && t.name === `n${i}` ? r : null) }))
+    try {
+      rects.forEach((_, i) => marks.pick({ kind: 'node', ref: { kind: 'state', id: `n${i}` }, name: `n${i}` }))
+      await openIt()
+      const st = box()!.style
+      expect([parseFloat(st.left), parseFloat(st.top)]).toEqual([8, 800 - 240 - 6 - 6 < 40 + 700 - 240 - 8 ? 800 - 240 - 6 : 40 + 700 - 240 - 8])
+    } finally {
+      offs.forEach((f) => f())
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('beside a mark it takes the nearest side that covers no other mark', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    vi.stubGlobal('innerWidth', 1200)
+    vi.stubGlobal('innerHeight', 800)
+    const a = { x: 400, y: 300, width: 100, height: 40 }
+    const b = { x: 510, y: 200, width: 400, height: 300 }
+    const offs = [
+      addSurface('canvas', { hit: () => null, rect: (t) => (t.kind === 'node' && t.name === 'a' ? a : null) }),
+      addSurface('canvas', { hit: () => null, rect: (t) => (t.kind === 'node' && t.name === 'b' ? b : null) }),
+    ]
+    try {
+      marks.pick({ kind: 'node', ref: { kind: 'state', id: 'a' }, name: 'a' })
+      marks.pick({ kind: 'node', ref: { kind: 'state', id: 'b' }, name: 'b' })
+      agent.beside = 1
+      await openIt()
+      const st = box()!.style
+      const left = parseFloat(st.left)
+      // not to its right (over b): to its left
+      expect(left + parseFloat(st.width)).toBeLessThanOrEqual(a.x)
+    } finally {
+      offs.forEach((f) => f())
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('beside a mark it follows the mark as it moves', async () => {
     const { agent } = await make()
     const marks = useMarks()
@@ -357,11 +415,11 @@ describe('AgentComposer', () => {
       await marks.goTo(1, 0)
       await nextTick()
       await flushPromises()
-      expect(parseFloat(box()!.style.left)).toBe(190)
+      expect(parseFloat(box()!.style.left)).toBe(196)
       at = { x: 300, y: 200, width: 80, height: 40 }
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
       await nextTick()
-      expect(parseFloat(box()!.style.left)).toBe(390)
+      expect(parseFloat(box()!.style.left)).toBe(396)
       expect(parseFloat(box()!.style.top)).toBe(200)
     } finally {
       off()
