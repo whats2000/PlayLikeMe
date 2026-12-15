@@ -189,6 +189,21 @@ describe('a mark\'s own picture is that thing alone, never the whole panel', () 
     expect(toSvg.mock.calls[0][0]).toBe(line)
   })
 
+  it('a box that spills out of its pane is drawn with that pane only, cut at its edge: never the panel around it', async () => {
+    document.body.innerHTML = '<div id="shell"><header id="bar" data-region="titlebar"><b id="st">ok</b></header><main data-region="canvas"></main></div>'
+    const st = document.getElementById('st')!
+    at(st, 300, 10, 20, 20)
+    at(document.getElementById('bar')!, 0, 0, 600, 40)
+    at(document.getElementById('shell')!, 0, 0, 600, 800)
+    document.elementsFromPoint = () => [st]
+    onTestFinished(() => void delete (document as { elementsFromPoint?: unknown }).elementsFromPoint)
+    const url = await thumbOf({ x: 280, y: 20, width: 40, height: 36 })
+    expect(toSvg.mock.calls[0][0]).toBe(document.getElementById('bar'))
+    // the part inside the title bar: 40 x 20 (x 1, the shown boxes grow it)
+    const [w, h] = url!.split(',')[1].split('x').map(Number)
+    expect(w / h).toBeCloseTo(2, 1)
+  })
+
   it('the page itself is never drawn: nothing holds the box, so there is no picture', async () => {
     document.body.innerHTML = '<p id="p">x</p>'
     const p = document.getElementById('p')!

@@ -127,12 +127,21 @@ function under(x: number, y: number): Element[] {
   return all.filter((e): e is Element => !!e && !e.closest?.(OVER))
 }
 const SLACK = 1
-/** from `el` up, the first element whose box holds all of `r` (never the page itself) */
-function holderOf(el: Element | null, r: Rect): HTMLElement | null {
+/** From `el` up, the first element whose box holds all of `r`, and `r`. Never past a pane (a
+ * `[data-region]`): a box that spills out of it is drawn with that pane alone, cut at its edge, so
+ * the panel around it is never drawn; nor the page itself. */
+function holderOf(el: Element | null, r: Rect): { box: HTMLElement; r: Rect } | null {
   for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
     if (!(e instanceof HTMLElement)) continue
     const b = e.getBoundingClientRect()
-    if (b.left <= r.x + SLACK && b.top <= r.y + SLACK && b.right >= r.x + r.width - SLACK && b.bottom >= r.y + r.height - SLACK) return e
+    if (b.left <= r.x + SLACK && b.top <= r.y + SLACK && b.right >= r.x + r.width - SLACK && b.bottom >= r.y + r.height - SLACK) return { box: e, r }
+    if (e.matches('[data-region]')) {
+      const x = Math.max(r.x, b.left)
+      const y = Math.max(r.y, b.top)
+      const w = Math.min(r.x + r.width, b.right) - x
+      const h = Math.min(r.y + r.height, b.bottom) - y
+      return w >= 1 && h >= 1 ? { box: e, r: { x, y, width: w, height: h } } : null
+    }
   }
   return null
 }
@@ -152,18 +161,19 @@ function cut(src: CanvasImageSource, sw: number, sh: number, on: DOMRect, r: Rec
 }
 
 async function picture(r: Rect, host: HTMLElement | null): Promise<string | null> {
-  const px = shotScale() * grow(r.width, r.height, [SHOWN.peek, SHOWN.pv, SHOWN.lost])
   const [el] = under(r.x + r.width / 2, r.y + r.height / 2)
+  let px = shotScale() * grow(r.width, r.height, [SHOWN.peek, SHOWN.pv, SHOWN.lost])
   // a canvas item from the canvas's own pixels
   if (!host && el instanceof HTMLCanvasElement) return cut(el, el.width, el.height, el.getBoundingClientRect(), r, px)
   // a frame mark from the frame
   const img = host ? null : el?.closest?.('.fv')?.querySelector('img')
   if (img instanceof HTMLImageElement && img.complete && img.naturalWidth) return cut(img, img.naturalWidth, img.naturalHeight, img.getBoundingClientRect(), r, px)
   // a part of the panel: that element alone (or the nearest one holding all of the box drawn on it)
-  const box = holderOf(host ?? el ?? null, r)
-  if (!box) return null
-  const drawn = await drawEl(box, px)
-  return drawn ? cut(drawn, drawn.width, drawn.height, box.getBoundingClientRect(), r, px) : null
+  const held = holderOf(host ?? el ?? null, r)
+  if (!held) return null
+  if (held.r !== r) px = shotScale() * grow(held.r.width, held.r.height, [SHOWN.peek, SHOWN.pv, SHOWN.lost])
+  const drawn = await drawEl(held.box, px)
+  return drawn ? cut(drawn, drawn.width, drawn.height, held.box.getBoundingClientRect(), held.r, px) : null
 }
 
 /** A picture of what is at `r` now, or null: as large as the largest box it is shown in (or its
