@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GraphCanvas from './canvas/GraphCanvas.vue'
@@ -116,8 +117,6 @@ const measure = () => {
 const onResize = () => {
   layout.width = window.innerWidth
 }
-let ro: ResizeObserver | undefined
-
 function motionMs(): number {
   const v = getComputedStyle(document.documentElement).getPropertyValue('--motion').trim()
   return parseFloat(v) * (v.endsWith('ms') ? 1 : 1000) || 0
@@ -203,12 +202,9 @@ onMounted(() => {
   void Promise.resolve(run.start()).then(() => reload.restore())
   onResize()
   measure()
-  window.addEventListener('resize', onResize)
-  window.addEventListener('keydown', onKey)
-  if (typeof ResizeObserver !== 'undefined' && work.value) {
-    ro = new ResizeObserver(measure)
-    ro.observe(work.value)
-  }
+  // bound at mount, as before: the window's keys go to the handlers in the order they mounted
+  useEventListener(window, 'resize', onResize)
+  useEventListener(window, 'keydown', onKey)
   requestAnimationFrame(() => requestAnimationFrame(() => (ready.value = true)))
 })
 onBeforeUnmount(() => {
@@ -218,10 +214,8 @@ onBeforeUnmount(() => {
   offUi?.()
   clearTimeout(unmaxTimer)
   offEsc()
-  ro?.disconnect()
-  window.removeEventListener('resize', onResize)
-  window.removeEventListener('keydown', onKey)
 })
+useResizeObserver(work, measure)
 
 </script>
 

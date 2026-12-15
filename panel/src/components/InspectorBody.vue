@@ -3,7 +3,8 @@
 // with nothing selected it shows the run at its step. When the selection swaps the body
 // cross-fades in. (A new step or a new selection opening the deciding rule again is
 // InspectorPane's: this body is not mounted while the inspector is closed.)
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { computed, provide, ref, watch } from 'vue'
 import { motionMs } from '../canvas/motion'
 import { useI18n } from 'vue-i18n'
 import { useReview } from '../stores/review'
@@ -29,13 +30,7 @@ const p = computed(() => (sel.showStep ? null : sel.primary))
 const el = ref<HTMLDivElement | null>(null)
 const height = ref(Infinity)
 provide('inspectorBodyHeight', height)
-let ro: ResizeObserver | undefined
-onMounted(() => {
-  if (typeof ResizeObserver === 'undefined' || !el.value) return
-  ro = new ResizeObserver(() => (height.value = el.value?.clientHeight || Infinity))
-  ro.observe(el.value)
-})
-onBeforeUnmount(() => ro?.disconnect())
+useResizeObserver(el, () => (height.value = el.value?.clientHeight || Infinity))
 
 // another thing selected: the new view fades in (the class is taken off and put back, so a quick
 // second swap starts the fade again); with reduced motion it just appears

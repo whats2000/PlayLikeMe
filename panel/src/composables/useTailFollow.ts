@@ -2,7 +2,8 @@
 // end stops following, one that reaches it follows again, and a list that grows or changes size
 // while following goes back to its end. Rows that arrive meanwhile are counted.
 import type { Virtualizer } from '@tanstack/vue-virtual'
-import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { nextTick, onMounted, watch, type Ref } from 'vue'
 
 /** how close to the end still counts as "at the end", in px */
 export const END_SLACK = 4
@@ -53,17 +54,12 @@ export function useTailFollow(
     else state.fresh += n - was
   })
 
-  let ro: ResizeObserver | undefined
   onMounted(() => {
     if (state.stick) void nextTick(() => toEnd())
-    if (typeof ResizeObserver !== 'undefined' && scroller.value) {
-      ro = new ResizeObserver(() => {
-        if (state.stick) toEnd()
-      })
-      ro.observe(scroller.value)
-    }
   })
-  onBeforeUnmount(() => ro?.disconnect())
+  useResizeObserver(scroller, () => {
+    if (state.stick) toEnd()
+  })
 
   return { scrolled, toEnd, catchUp }
 }

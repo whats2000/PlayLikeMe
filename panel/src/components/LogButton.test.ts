@@ -42,6 +42,14 @@ describe('LogButton', () => {
     expect(run.index).toBe(3)
   })
 
+  it('F8 is heard only while the button is there', () => {
+    const { w, run } = make()
+    mounted.splice(0)
+    w.unmount()
+    f8()
+    expect(run.index).toBe(1)
+  })
+
   it('F8 is left alone while a menu or a dialog has the focus', () => {
     const { run } = make()
     for (const role of ['menu', 'dialog']) {

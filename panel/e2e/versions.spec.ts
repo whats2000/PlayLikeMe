@@ -90,6 +90,11 @@ test('the chip shows the drafts; review marks the change, F7 selects it, Esc put
   // the list: the drafts, what each changes, then the versions
   await chip(page).click()
   await expect(draftRow(page, ONE).locator('.vp-places')).toHaveText('1 change: menu')
+  // Tab stays inside the list, both ways (PrimeVue's focus trap in its popover)
+  for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    expect(await page.evaluate(() => !!document.activeElement?.closest('.p-popover'))).toBe(true)
+  }
   await page.keyboard.press('Escape')
   await expect(page.locator('.vp')).toBeHidden()
   await expect(chip(page)).toBeFocused()

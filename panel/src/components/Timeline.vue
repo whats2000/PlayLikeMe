@@ -4,6 +4,7 @@
 // playhead on the current step. Dragging, clicking and the arrow keys scrub.
 import Button from 'primevue/button'
 import { vTooltip } from '../directives/tooltip'
+import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameStateAt } from '../domain/frameRanges'
@@ -266,8 +267,8 @@ function onWindowKey(e: KeyboardEvent): void {
   if (stepKey(e.key)) e.preventDefault()
 }
 
-onMounted(() => window.addEventListener('keydown', onWindowKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
+// bound at mount, so the window's keys reach the handlers in the order they mounted
+onMounted(() => useEventListener(window, 'keydown', onWindowKey))
 </script>
 
 <template>

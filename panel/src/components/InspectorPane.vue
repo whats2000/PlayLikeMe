@@ -2,6 +2,7 @@
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import { vTooltip } from '../directives/tooltip'
+import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '../domain/dock'
@@ -189,6 +190,8 @@ function previewRect(zone: Dock, r: DOMRect) {
   return { left: r.left, top: r.bottom - s, width: r.width, height: s }
 }
 
+/** the drag's own Esc, bound only while it drags */
+let offKey: (() => void) | null = null
 function onDown(e: PointerEvent) {
   if (e.button !== 0 || (e.target as Element).closest('button')) return
   const el = e.currentTarget as HTMLElement
@@ -200,7 +203,8 @@ function onMove(e: PointerEvent) {
   if (!drag.on) {
     if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return
     drag.on = true
-    window.addEventListener('keydown', onKey, true)
+    // Esc cancels the drag, before anything else hears it
+    offKey = useEventListener(window, 'keydown', onKey, true)
   }
   drag.x = e.clientX
   drag.y = e.clientY
@@ -217,7 +221,8 @@ function end(cancel: boolean) {
   press = null
   drag.on = false
   drag.zone = null
-  window.removeEventListener('keydown', onKey, true)
+  offKey?.()
+  offKey = null
   if (p?.el.hasPointerCapture?.(p.id)) p.el.releasePointerCapture(p.id)
   if (!on || cancel || !zone) return
   if (narrow) {

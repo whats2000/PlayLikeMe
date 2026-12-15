@@ -3,7 +3,8 @@
 // errors (red with an error, yellow with warnings only); filtering turns it blue and underlined,
 // closed or open. F8 / Shift+F8 go between the steps the filter keeps from anywhere.
 import Button from 'primevue/button'
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { onKeyStroke } from '@vueuse/core'
+import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn } from '../domain/escStack'
@@ -20,13 +21,13 @@ const tip = computed(() => (log.active ? t('log.tipFiltered') : warn.value ? t('
 const BUSY = '[role="menu"], [role="menubar"], [role="dialog"], [role="alertdialog"]'
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'F8' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !log.active) return
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !log.active) return
   if (document.activeElement?.closest?.(BUSY) || isOn('marking') || isOn('popover')) return
   e.preventDefault()
   log.jump(e.shiftKey ? -1 : 1)
 }
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+// bound at mount, so the window's keys reach the handlers in the order they mounted
+onMounted(() => onKeyStroke('F8', onKey))
 </script>
 
 <template>

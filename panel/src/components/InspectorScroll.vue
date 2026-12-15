@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The inspector's scrolling part (under the frame): a soft edge says there is more above or below.
-import { nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { nextTick, onMounted, onUpdated, ref, shallowRef } from 'vue'
 
 const el = ref<HTMLDivElement | null>(null)
 const up = ref(false)
@@ -12,17 +13,14 @@ function cue(): void {
   up.value = e.scrollTop > 1
   down.value = e.scrollTop + e.clientHeight < e.scrollHeight - 1
 }
-let ro: ResizeObserver | undefined
+/** the box and what it holds: either changing size can change what is hidden */
+const watched = shallowRef<HTMLElement[]>([])
+useResizeObserver(watched, cue)
 onMounted(() => {
   cue()
-  if (typeof ResizeObserver !== 'undefined' && el.value) {
-    ro = new ResizeObserver(cue)
-    ro.observe(el.value)
-    for (const c of Array.from(el.value.children)) ro.observe(c)
-  }
+  if (el.value) watched.value = [el.value, ...Array.from(el.value.children).filter((c): c is HTMLElement => c instanceof HTMLElement)]
 })
 onUpdated(() => void nextTick(cue))
-onBeforeUnmount(() => ro?.disconnect())
 defineExpose({ el, cue })
 </script>
 

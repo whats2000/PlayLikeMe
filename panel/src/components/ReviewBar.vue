@@ -9,7 +9,8 @@
 // a warning row under the bar (it grows to 66 px), and its 上線 asks first, under the button.
 // F7 yields to anything floating (a menu, the run-start box, the version list) and to marking.
 import Button from 'primevue/button'
-import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
+import { onKeyStroke } from '@vueuse/core'
+import { computed, nextTick, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn } from '../domain/escStack'
@@ -70,15 +71,15 @@ function textField(): boolean {
   return el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
 }
 function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'F7' || !review.active || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+  if (!review.active || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
   // F7 would open the browser's caret-browsing prompt: it is taken even when it does nothing
   e.preventDefault()
   if (textField() || isOn('marking') || isOn('popover')) return
   if (e.shiftKey) review.prev()
   else review.next()
 }
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+// bound at mount, so the window's keys reach the handlers in the order they mounted
+onMounted(() => onKeyStroke('F7', onKey))
 
 // entering puts the keyboard on ▾, so Enter (or F7) starts with the first change
 const nextBtn = () => document.querySelector<HTMLElement>('.rvb [data-a="next"]')
