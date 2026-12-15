@@ -26,6 +26,7 @@ import { env, imageCache, readPalette } from './env'
 import { autoFold, createGroupFold, FOLD_MS, foldPhase } from './groupFold'
 import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
+import { arrowAt, trimBezier, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
@@ -688,22 +689,42 @@ function pathOf(B: L1.Bezier, reverse = false): Path2D {
   p.bezierCurveTo(q[1][0], q[1][1], q[2][0], q[2][1], q[3][0], q[3][1])
   return p
 }
-const INTO: Record<L1.Side, [number, number]> = { r: [-1, 0], l: [1, 0], b: [0, -1], t: [0, 1] }
 const LIT = [1, 0.55, 0.28]
 /** a wire end's ring (graph px) */
 const RING_R = 3.6
 
-function arrowHead(ctx: CanvasRenderingContext2D, at: readonly number[], d: readonly number[]): void {
-  const tx = at[0] - d[0] * 3
-  const ty = at[1] - d[1] * 3
-  const bx = tx - d[0] * 9
-  const by = ty - d[1] * 9
+function arrowHead(ctx: CanvasRenderingContext2D, h: ArrowHead): void {
+  const d = h.dir
   ctx.beginPath()
-  ctx.moveTo(tx, ty)
-  ctx.lineTo(bx - d[1] * 4.5, by + d[0] * 4.5)
-  ctx.lineTo(bx + d[1] * 4.5, by - d[0] * 4.5)
+  ctx.moveTo(h.tip[0], h.tip[1])
+  ctx.lineTo(h.base[0] - d[1] * 4.5, h.base[1] + d[0] * 4.5)
+  ctx.lineTo(h.base[0] + d[1] * 4.5, h.base[1] - d[0] * 4.5)
   ctx.closePath()
   ctx.fill()
+}
+
+interface WireCut {
+  key: string
+  /** the wire as drawn: it stops at each arrowhead's base */
+  B: L1.Bezier
+  /** the head at the B end (events run a → b), and at the A end (b → a) */
+  toB: ArrowHead | null
+  toA: ArrowHead | null
+}
+const cuts = new WeakMap<L1.Bezier, WireCut>()
+
+/** a wire's arrowheads point the way it runs where it ends, and the wire stops at their base */
+function wireCut(l: L1.Link1, route: L1.Bezier): WireCut {
+  const fwd = l.edge.events.some((e) => e.from === l.edge.a)
+  const back = l.edge.events.some((e) => e.from === l.edge.b)
+  const key = `${+fwd}${+back}`
+  const had = cuts.get(route)
+  if (had && had.key === key) return had
+  const toB = fwd ? arrowAt(route) : null
+  const toA = back ? arrowAt([route[3], route[2], route[1], route[0]]) : null
+  const cut = { key, B: trimBezier(route, toA ? 1 - toA.t : 0, toB ? toB.t : 1), toB, toA }
+  cuts.set(route, cut)
+  return cut
 }
 
 /** the wires, under the nodes (graph space) */
@@ -719,7 +740,8 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
     const lit = l.rank >= 0
     const fl = flash && flash.link === l ? Math.min(1, (now - flash.t0) / flashMs()) : null
     const drawing = fl !== null && fl < 1
-    const path = pathOf(l.route)
+    const cut = wireCut(l, l.route)
+    const path = pathOf(cut.B)
     ctx.save()
     ctx.globalAlpha = fa
     ctx.lineCap = 'round'
@@ -741,14 +763,14 @@ function drawLinks(ctx: CanvasRenderingContext2D): void {
       ctx.restore()
     }
     if (drawing && fl !== null) {
-      const len = routeLen(l.route)
+      const len = routeLen(cut.B)
       ctx.save()
       ctx.globalAlpha = fa
       ctx.strokeStyle = P.ok
       ctx.lineWidth = 3.5
       ctx.lineCap = 'round'
       ctx.setLineDash([len * easeOut(fl) + 0.01, 1e6])
-      ctx.stroke(pathOf(l.route, !flash!.fromA))
+      ctx.stroke(pathOf(cut.B, !flash!.fromA))
       ctx.restore()
     }
   }
@@ -781,8 +803,9 @@ function drawLinkEnds(ctx: CanvasRenderingContext2D): void {
       ctx.stroke()
     }
     ctx.fillStyle = col
-    if (l.edge.events.some((e) => e.from === l.edge.a)) arrowHead(ctx, B[3], INTO[l.sb])
-    if (l.edge.events.some((e) => e.from === l.edge.b)) arrowHead(ctx, B[0], INTO[l.sa])
+    const cut = wireCut(l, B)
+    if (cut.toB) arrowHead(ctx, cut.toB)
+    if (cut.toA) arrowHead(ctx, cut.toA)
     ctx.restore()
   }
 }
