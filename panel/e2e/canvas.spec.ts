@@ -783,3 +783,31 @@ test('`.` fits from the canvas buttons too, not only from the canvas', async ({ 
   await settle(page)
   await expect(page.locator('.cc-pct')).toHaveText(fit!)
 })
+
+// The demo pans a node the inspector now covers back into view once the inspector is out
+// (panel.js:444, 490): the node clicked at the right edge is not left under the panel.
+test('opening the inspector on a node at the right edge brings that node back into view', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Close/ }).click()
+  await expect.poll(() => inspectorOpen(page)).toBe(false)
+  await settle(page)
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  // pan so the rightmost state sits at the canvas' right edge
+  const r0 = (await cv(page).nodeRect('s:result'))!
+  await page.keyboard.down(' ')
+  await page.mouse.move(box.x + 40, box.y + box.height - 40)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 40 + (box.x + box.width - 20 - (r0.x + r0.width)), box.y + box.height - 40, { steps: 6 })
+  await page.mouse.up()
+  await page.keyboard.up(' ')
+  await settle(page)
+  const t = await title(page, 's:result')
+  await page.mouse.click(t.x, t.y)
+  await expect.poll(() => inspectorOpen(page)).toBe(true)
+  await page.waitForTimeout(600)
+  await settle(page)
+  const nb = (await page.locator('.gc-cv').boundingBox())!
+  const r = (await cv(page).nodeRect('s:result'))!
+  expect(r.x + r.width).toBeLessThanOrEqual(nb.x + nb.width)
+  expect(r.x).toBeGreaterThanOrEqual(nb.x)
+})

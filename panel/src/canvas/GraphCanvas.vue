@@ -2571,6 +2571,20 @@ function focusView(it: LGraphNode | FoldGroup | readonly number[]): View {
   return v
 }
 /** Unfold what hides an item (its group, and on level 2 the section round it); true if any did. */
+/** The inspector opening, or moving to another edge, may cover the node it shows: once it is out,
+ * the view pans just enough to bring that node back (the demo's reveal after open and dock). */
+watch(
+  () => [layout.inspectorOpen, layout.dock] as const,
+  ([open]) => {
+    if (!open) return
+    setTimeout(() => {
+      if (!layout.inspectorOpen || busy || !lgc) return
+      const ns = selItems()
+      const it = picked && ns.includes(picked) ? picked : ns[0]
+      if (it) reveal(it)
+    }, viewMs() + 60)
+  },
+)
 function reveal2(it: LGraphNode | FoldGroup): boolean {
   const own = it instanceof LGraphNode ? (it as StateNode | LaneNode | PNode).fg : it
   const closed = [own instanceof EventGroup ? own.outer : null, own].filter((x): x is FoldGroup => !!x && x.fold)
