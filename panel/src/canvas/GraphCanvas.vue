@@ -34,6 +34,7 @@ import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
 import { DUR, motionMs, scaled, viewMs } from './motion'
 import { noDestEvents } from './noDest'
+import { flashesAt } from './flashRule'
 import { castShadow, countFont, nodeEdge, rr } from './nodes/draw'
 import { LaneNode } from './nodes/LaneNode'
 import { EventGroup, PNode, SLOT_DOT_R } from './nodes/level2Nodes'
@@ -486,9 +487,10 @@ function step(): void {
   applyFolds(prev >= 0 && prev !== i, prev >= 0)
   L1.relayout(g)
   L1.routeLinks(g)
-  // a transition that just happened is drawn from its source to its target
+  // a transition that just happened is drawn from its source to its target: on a step onto it, and
+  // on a jump (a log row, the timeline, several steps at once) that lands on it or one step past it
   const newest = g.links1.find((l) => l.rank === 0)
-  if (newest && prev >= 0 && i === prev + 1 && d.run?.steps[i]?.state !== d.run?.steps[prev]?.state && motionMs() > 0) {
+  if (newest && flashesAt(d.run?.steps ?? [], prev, i) && motionMs() > 0) {
     flash = { link: newest, fromA: newest.litForward, t0: performance.now() }
     kick()
   }
