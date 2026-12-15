@@ -196,7 +196,7 @@ test('a group title drag moves the group with its nodes; pulled over the group b
   await page.mouse.down()
   await page.mouse.move(at.x + 30, at.y - 60, { steps: 6 })
   await page.mouse.move(at.x + 60, at.y - 160, { steps: 6 })
-  await expect(page.locator('.toasts .toast')).toContainText('Editing comes in the next stage')
+  await expect(page.locator('.p-toast-message')).toContainText('Editing comes in the next stage')
   const held = (await cv(page).groupTitle(G))!
   expect(held.y).toBeCloseTo(t0.y, 0)
   // the release refuses the whole gesture: it slides back (sampled per frame) to where it was
@@ -249,7 +249,7 @@ test('the first move says it only changes the layout and offers Reset layout; â‹
   await dragBy(page, await titleOf(page, K), 60, 80)
   const p1 = (await cv(page).pos(K))!
   expect(p1).not.toEqual(p0)
-  const toast = page.locator('.toasts .toast')
+  const toast = page.locator('.p-toast-message')
   await expect(toast).toContainText('Layout only: the script is unchanged')
   // its button resets this level: the node slides back (sampled per frame), and Undo puts it back
   const frames = page.evaluate(
@@ -327,7 +327,7 @@ test('leaving level 2 while an undone reset is still sliding keeps the undo', as
   await page.getByRole('button', { name: 'More' }).click()
   await page.locator('.cc-menu .p-menu-item').filter({ hasText: 'Reset layout' }).click()
   await settle(page)
-  const toast = page.locator('.toasts .toast')
+  const toast = page.locator('.p-toast-message')
   await toast.getByRole('button', { name: 'Undo' }).click()
   // straight away, mid-slide: back up a level
   await page.locator('.gc-cv').focus()
@@ -374,7 +374,7 @@ for (const theme of ['light', 'dark'] as const)
     expect(s1.x - s0.x).toBeCloseTo(40, 0)
     expect(s1.y - s0.y).toBeCloseTo(60, 0)
     expect((await cv(page).groupTitle('l2:list:pick_row_0'))!.y - below0.y).toBeCloseTo(60, 0)
-    await expect(page.locator('.toasts .toast')).toContainText('Layout only')
+    await expect(page.locator('.p-toast-message')).toContainText('Layout only')
     // kept across leaving and entering again
     await page.keyboard.press('Backspace')
     await expect.poll(() => cv(page).level()).toBe('states')

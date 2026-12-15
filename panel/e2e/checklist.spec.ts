@@ -24,7 +24,7 @@ import {
   type W,
 } from './checklist-kit'
 
-const toast = (p: Page) => p.locator('.toasts .toast')
+const toast = (p: Page) => p.locator('.p-toast-message')
 const menu = (p: Page) => p.locator('.gc-menu')
 
 /** press `key` until the view-only note shows (it says so at most once per 1.5 s) */

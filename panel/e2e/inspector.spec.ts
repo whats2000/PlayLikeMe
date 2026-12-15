@@ -177,7 +177,7 @@ test('the pen beside parameters is locked and says why', async ({ page }) => {
   await expect(pen).toHaveAttribute('aria-description', 'Editing comes in the next stage (view only for now)')
   // aria-disabled: Playwright would wait for it to be enabled; a person can still click it
   await pen.click({ force: true })
-  await expect(page.locator('.toasts .toast')).toContainText('Editing comes in the next stage')
+  await expect(page.locator('.p-toast-message')).toContainText('Editing comes in the next stage')
 })
 
 test('an incident from the run view shows its reason and frames', async ({ page }) => {

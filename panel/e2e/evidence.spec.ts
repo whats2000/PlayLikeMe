@@ -102,7 +102,7 @@ const TICKETS: Record<string, Ticket> = {
       await select(page, 's:list')
       await expect(async () => {
         await page.keyboard.press('Delete')
-        await expect(page.locator('.toasts .toast')).toContainText('view only', { timeout: 300 })
+        await expect(page.locator('.p-toast-message')).toContainText('view only', { timeout: 300 })
       }).toPass({ timeout: 6000 })
     },
   },

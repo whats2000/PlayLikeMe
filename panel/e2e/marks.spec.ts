@@ -87,7 +87,7 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   await expect(box(page).locator('pre')).toContainText('@圖片1（狀態「menu」） 這個標錯了')
   await box(page).locator('[data-a="send"]').click()
   await expect(box(page)).toHaveCount(0)
-  await expect(page.locator('.toasts .toast')).toContainText('已交給 Agent')
+  await expect(page.locator('.p-toast-message')).toContainText('已交給 Agent')
   await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
   const [h] = await mine(page, words)
   const ms = h.context?.marks ?? []
@@ -391,7 +391,7 @@ test('a box drawn on the canvas stays on its area: the badge follows pans and zo
   const sb = m.screen_box!
   for (const [a, b] of [[sb[0], cx0], [sb[1], cy0], [sb[0] + sb[2], cx1], [sb[1] + sb[3], cy1]]) expect(Math.abs(a - b)).toBeLessThanOrEqual(2)
   // 復原 brings the mark back; panned far away, its badge waits at the canvas edge
-  await page.locator('.toasts .toast').getByRole('button').first().click()
+  await page.locator('.p-toast-message').getByRole('button').first().click()
   await expect(badge(page, 1)).toBeVisible()
   await page.keyboard.press('Escape')
   await dragBy(page, await emptyPoint(page), 0, 600)

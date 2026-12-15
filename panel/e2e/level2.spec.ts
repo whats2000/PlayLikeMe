@@ -301,7 +301,7 @@ test('pressing Delete with a node selected leaves the drafts unchanged', async (
   await page.keyboard.press('Control+z')
   await page.keyboard.press('Control+y')
   // only a note, nothing changed
-  await expect(page.locator('.toasts .toast')).toContainText('view only')
+  await expect(page.locator('.p-toast-message')).toContainText('view only')
   expect(await drafts()).toEqual(before)
   expect(await cv(page).selected()).toEqual(['state:menu'])
   for (const k of ['s:menu', 's:list', 's:result']) expect(await cv(page).nodeRect(k)).not.toBeNull()
@@ -314,7 +314,7 @@ for (const key of ['Delete', 'Backspace', 'Control+c', 'Control+x']) {
     await page.mouse.click(r.x + 40, r.y + 12)
     expect(await cv(page).selected()).toEqual(['state:menu'])
     await page.keyboard.press(key)
-    await expect(page.locator('.toasts .toast')).toContainText('view only')
+    await expect(page.locator('.p-toast-message')).toContainText('view only')
     // nothing else happened: still level 1, the state still selected
     expect(await cv(page).level()).toBe('states')
     expect(await cv(page).selected()).toEqual(['state:menu'])
@@ -330,10 +330,10 @@ test('Delete and Ctrl+C with a node selected on level 2 say this version only vi
     await settle(page)
     expect(await cv(page).selected()).not.toEqual([])
     await page.keyboard.press(key)
-    await expect(page.locator('.toasts .toast'), key).toContainText('view only')
+    await expect(page.locator('.p-toast-message'), key).toContainText('view only')
     expect(await cv(page).level()).toBe('state:menu')
     // the note says it once per 1.5 s: let it go before the next key
-    await expect(page.locator('.toasts .toast')).toBeHidden({ timeout: 8000 })
+    await expect(page.locator('.p-toast-message')).toBeHidden({ timeout: 8000 })
     await page.waitForTimeout(1600)
   }
 })
@@ -352,7 +352,7 @@ test('right-click opens a menu whose editing items are locked with the reason', 
     await expect(d).toHaveAttribute('aria-description', 'Editing comes in the next stage (view only for now)')
   // choosing one only repeats the reason
   await menu.locator('.gm-item.locked', { hasText: 'Delete' }).click()
-  await expect(page.locator('.toasts .toast')).toContainText('view only')
+  await expect(page.locator('.p-toast-message')).toContainText('view only')
   expect(await cv(page).nodeRect('s:list').then(Boolean)).toBe(true)
   // Esc closes it
   await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2, { button: 'right' })

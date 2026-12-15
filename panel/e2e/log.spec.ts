@@ -43,7 +43,7 @@ test.describe('event log', () => {
     const before = await now(page)
     await page.keyboard.press('F8')
     await expect.poll(() => now(page)).not.toBe(before)
-    await expect(page.locator('.toasts .toast')).toContainText('Past the last matching step: back to the first (#0)')
+    await expect(page.locator('.p-toast-message')).toContainText('Past the last matching step: back to the first (#0)')
     const first = await now(page)
     await page.keyboard.press('F8')
     await expect.poll(() => now(page)).not.toBe(first)
