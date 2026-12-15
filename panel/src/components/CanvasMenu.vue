@@ -11,7 +11,7 @@ import { MENU_ICONS } from './menuIcons'
 import { register } from '../domain/escStack'
 
 const props = defineProps<{ entries: MenuEntry[] }>()
-const emit = defineEmits<{ pick: [id: string]; locked: [] }>()
+const emit = defineEmits<{ pick: [id: string]; locked: []; why: [text: string] }>()
 const { t } = useI18n()
 
 const cm = ref<InstanceType<typeof ContextMenu> | null>(null)
@@ -29,9 +29,9 @@ const model = computed(() =>
           on: e.on,
           tip: e.tip ? t(e.tip) : undefined,
           // a view item that does not apply is greyed but not PrimeVue-disabled (that turns pointer
-          // events off and its reason would never show); choosing it does nothing
+          // events off and its reason would never show); choosing it repeats its reason (a toast)
           dis: !!e.disabled,
-          command: () => (e.disabled ? undefined : e.locked ? emit('locked') : emit('pick', e.id)),
+          command: () => (e.disabled ? (e.tip ? emit('why', t(e.tip)) : undefined) : e.locked ? emit('locked') : emit('pick', e.id)),
         },
   ),
 )

@@ -58,3 +58,21 @@ describe('CanvasMenu', () => {
     w.unmount()
   })
 })
+
+describe('CanvasMenu: a greyed item says why when chosen', () => {
+  it('choosing a greyed view item emits its reason (the panel toasts it, as the demo does)', async () => {
+    i18n.global.locale.value = 'en'
+    const w = mount(CanvasMenu, {
+      attachTo: document.body,
+      props: { entries: [{ id: 'preview', label: 'menu.previewOff', disabled: true, tip: 'menu.previewMust' }] },
+      global: { plugins: [i18n, PrimeVue] },
+    })
+    ;(w.vm as unknown as { show(e: MouseEvent): void }).show(new MouseEvent('contextmenu', { clientX: 10, clientY: 10 }))
+    await flushPromises()
+    ;(document.querySelector('.gc-menu .gm-item') as HTMLElement).click()
+    await flushPromises()
+    expect(w.emitted('why')).toEqual([['A node evaluated at this step always shows its preview']])
+    expect(w.emitted('pick')).toBeUndefined()
+    w.unmount()
+  })
+})

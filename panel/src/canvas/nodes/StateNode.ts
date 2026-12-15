@@ -265,7 +265,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
       if (this.src === 'prev') tagChip(ctx, W - 12, py + 4, t('canvas.recorded'))
     } else {
       const loading = !!this.frame && !env.failed(this.frame)
-      drawPlaceholder(ctx, px, py, pw0, ph, loading ? '…' : t('canvas.noFrame'))
+      drawPlaceholder(ctx, px, py, pw0, ph, loading ? (env.online() ? '…' : t('canvas.offlineShort')) : t('canvas.noFrame'))
     }
     // footer: the share of the run's time spent here, then the events that keep the state: a
     // count, or the one that fired at the step by name, in green

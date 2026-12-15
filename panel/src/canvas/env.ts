@@ -73,6 +73,8 @@ export const env = {
   img: (_ref: string): HTMLImageElement | null => null,
   /** a frame that could not be loaded (gone, or the daemon refused it) */
   failed: (_ref: string): boolean => false,
+  /** the daemon is reachable: what is still loading says … online, offline (離線中) when it is not */
+  online: (): boolean => true,
 }
 
 /** Longest side asked of the daemon: a node is at most ~500 css px wide at the top zoom, and

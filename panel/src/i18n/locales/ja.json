@@ -156,6 +156,7 @@
     "crumbTip": "上の階層へ",
     "canvasTip": "Tab でノードを選ぶ · Enter で選択、もう一度で中へ · ← → でステップ移動 · . で画面に収める",
     "noDest": "行き先が未宣言",
+    "offlineShort": "オフライン",
     "more": "その他",
     "resetLayout": "レイアウトをリセット",
     "minimap": "ミニマップ",

@@ -156,6 +156,7 @@
     "crumbTip": "回上层",
     "canvasTip": "Tab 选节点 · Enter 选取、再按进入 · ← → 换步 · . 适合画面",
     "noDest": "去向未声明",
+    "offlineShort": "离线中",
     "more": "更多",
     "resetLayout": "重置排版",
     "minimap": "小地图",

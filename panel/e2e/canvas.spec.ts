@@ -770,3 +770,16 @@ test('Tab into the canvas lands on the first node and the canvas says its keys',
   expect(await onCanvas()).toBe(true)
   await expect.poll(focused).toBe(last)
 })
+
+// The demo's `.` works anywhere in the canvas area (graph.js:731-732): after a click on a zoom
+// button or a crumb, `.` still fits.
+test('`.` fits from the canvas buttons too, not only from the canvas', async ({ page }) => {
+  await open(page)
+  const fit = await page.locator('.cc-pct').textContent()
+  await page.getByRole('button', { name: /Zoom in/ }).click()
+  await settle(page)
+  await expect(page.locator('.cc-pct')).not.toHaveText(fit!)
+  await page.keyboard.press('.')
+  await settle(page)
+  await expect(page.locator('.cc-pct')).toHaveText(fit!)
+})

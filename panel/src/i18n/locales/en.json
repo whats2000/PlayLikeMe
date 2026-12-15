@@ -156,6 +156,7 @@
     "crumbTip": "Up a level",
     "canvasTip": "Tab to pick a node · Enter selects, Enter again enters · ← → change step · . fits",
     "noDest": "destination not declared",
+    "offlineShort": "offline",
     "more": "More",
     "resetLayout": "Reset layout",
     "minimap": "Minimap",

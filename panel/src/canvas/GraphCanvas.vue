@@ -114,6 +114,9 @@ const spaceDown = (): boolean => space || !!lgc?.read_only
 let lastIndex = -1
 let posSig = ''
 let flash: { link: L1.Link1; fromA: boolean; t0: number } | null = null
+/** ☰'s jump: the group it brought into view rings for 700 ms (fading), once the view is nearly there */
+let gflash: { gr: EventGroup; t0: number } | null = null
+const GFLASH_MS = 700
 let sliding = false
 
 const TH = () => LiteGraph.NODE_TITLE_HEIGHT
@@ -180,7 +183,7 @@ function tick(): void {
     }
   }
   if (nodeAnim.size) stepNodes(now)
-  if (tween || nodeAnim.size || (flash && now - flash.t0 < flashMs())) kick()
+  if (tween || nodeAnim.size || (flash && now - flash.t0 < flashMs()) || (gflash && now - gflash.t0 < GFLASH_MS)) kick()
   dirty()
 }
 /** stop the view where it is (its promise, if any, still resolves) */
@@ -945,6 +948,26 @@ function drawOverlay(ctx: CanvasRenderingContext2D): void {
   drawGuides(ctx)
   drawFocus(ctx)
 }
+function drawGroupFlash(ctx: CanvasRenderingContext2D, s: number): void {
+  const f = gflash
+  if (!f) return
+  const now = performance.now()
+  if (now < f.t0) return kick()
+  const k = Math.min(1, (now - f.t0) / GFLASH_MS)
+  if (k >= 1 || g2?.groups2.indexOf(f.gr) === -1) {
+    gflash = null
+    return
+  }
+  const gr = f.gr
+  ctx.save()
+  ctx.strokeStyle = env.pal.sel
+  ctx.globalAlpha = 1 - k
+  ctx.lineWidth = (3 + 5 * (1 - k)) / s
+  rr(ctx, gr.pos[0] - 3, gr.pos[1] - 3, gr.size[0] + 6, gr.size[1] + 6, 10)
+  ctx.stroke()
+  ctx.restore()
+  kick()
+}
 
 // ---------------------------------------------------------------- review marks
 
@@ -1280,6 +1303,7 @@ function drawOverlay2(ctx: CanvasRenderingContext2D): void {
     ctx.stroke()
     ctx.restore()
   }
+  drawGroupFlash(ctx, s)
   drawMarks(ctx)
   drawGuides(ctx)
   drawFocus(ctx)
@@ -1885,6 +1909,14 @@ function onKey(e: KeyboardEvent): void {
 function onKeyUp(e: KeyboardEvent): void {
   if (e.key === ' ') space = false
 }
+/** `.` anywhere in the canvas area (its crumbs, its buttons), not only on the canvas: fit */
+function onAreaKey(e: KeyboardEvent): void {
+  const tg = e.target as HTMLElement | null
+  if (e.key !== '.' || e.ctrlKey || e.metaKey || e.altKey || tg === cv.value || busy || (!g && !g2)) return
+  if (tg && (tg.closest('input, textarea, select') || tg.isContentEditable)) return
+  e.preventDefault()
+  fitSelOrAll()
+}
 /** Tab: the next (or previous) item; past either end it lets the focus leave. `keep` leaves the
  * tooltip as it is (the canvas' own key hint when Tab has just come in). */
 function tabMove(dir: 1 | -1, keep: boolean): boolean {
@@ -2316,6 +2348,7 @@ onMounted(() => {
   const cache = imageCache(dirty)
   env.img = cache.img
   env.failed = cache.failed
+  env.online = () => conn.state !== 'offline'
   env.pal = readPalette()
   LiteGraph.NODE_BOX_OUTLINE_COLOR = env.pal.sel
   const c = cv.value!
@@ -2388,6 +2421,7 @@ onMounted(() => {
   el.addEventListener('pointerdown', onDownCapture, true)
   el.addEventListener('wheel', onWheelCapture, { capture: true, passive: false })
   el.addEventListener('keydown', onKeyCapture, true)
+  el.addEventListener('keydown', onAreaKey)
   el.addEventListener('contextmenu', onContextMenu, true)
   c.addEventListener('pointermove', onMove)
   c.addEventListener('pointerleave', hideTip)
@@ -2412,6 +2446,14 @@ onMounted(() => {
   resize()
   if (run.doc) rebuild(run.doc)
   // back online: frames that could not load are asked again
+  // what is still loading says offline while the daemon is away (and … again once it is back)
+  watch(
+    () => conn.state,
+    () => {
+      if (atL2() && !busy) step2()
+      dirty()
+    },
+  )
   offSnapshot = conn.on('snapshot', () => {
     if (run.doc) frames.want(run.doc.scenario.id)
     // back online: a level-2 step whose record could not be fetched is asked again
@@ -2694,7 +2736,10 @@ function jumpTo(key: string): void {
   if (!gr) return
   g2!.focus = key
   crumbGroups()
-  const go = () => tweenTo(groupTarget(gr))
+  const go = () => {
+    tweenTo(groupTarget(gr))
+    if (scaled(GFLASH_MS) > 0) gflash = { gr, t0: performance.now() + viewMs() * 0.6 }
+  }
   // a global event's group opens its section too
   const closed = [gr.outer, gr].filter((x): x is EventGroup | L2.AnySection => !!x && x.fold)
   for (const x of closed) {
@@ -2814,6 +2859,8 @@ function testHook() {
       return n ? [n.size[0], n.size[1]] : null
     },
     /** the newest transition's lighting: its wire and how far it has drawn (0..1), null when none ran */
+    /** ☰'s ring round the group it jumped to: its key and how far it has faded (0..1) */
+    groupFlash: () => (gflash ? { key: gflash.gr.key, k: Math.max(0, Math.min(1, (performance.now() - gflash.t0) / GFLASH_MS)) } : null),
     flash: () => (flash ? { a: flash.link.edge.a, b: flash.link.edge.b, k: Math.min(1, (performance.now() - flash.t0) / flashMs()) } : null),
     /** level 2's wires: the nodes they join and their two ends, on screen */
     wires2: () =>
@@ -2868,7 +2915,7 @@ function testHook() {
         </template>
       </div>
     </Transition>
-    <CanvasMenu ref="menuEl" :entries="menuEntries" @pick="onMenuPick" @locked="refuse" />
+    <CanvasMenu ref="menuEl" :entries="menuEntries" @pick="onMenuPick" @locked="refuse" @why="(m: string) => showToast(m, null)" />
     <Transition name="plm-tip">
       <div v-if="tip.on && !marks.picking && !marks.alt" class="gc-tip plm-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
     </Transition>

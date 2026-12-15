@@ -1024,3 +1024,18 @@ test('fit and crumb tooltips say what they do on each level', async ({ page }) =
   expect(t).toContain('Fit the current event · .')
   expect(t).toContain('With a selection, only the selection')
 })
+
+// The demo's ☰ jump rings the group it brings into view (graph.js:565, 288): an accent ring that
+// fades over 700 ms, so the eye finds it.
+test('☰ rings the group it jumps to, and the ring fades away', async ({ page }) => {
+  await open(page, 1200)
+  await enterMenu(page)
+  type F = { __plm: { canvas: { groupFlash(): { key: string; k: number } | null } } }
+  const ring = () => page.evaluate(() => (window as unknown as F).__plm.canvas.groupFlash())
+  expect(await ring()).toBeNull()
+  await crumb(page).locator('.bc-jump').click()
+  await page.locator('.bc-menu [role=menuitem]').filter({ hasText: 'start' }).click()
+  await expect.poll(async () => (await ring())?.key).toBe('l2:menu:start')
+  await expect.poll(async () => (await ring())?.k ?? 0).toBeGreaterThan(0)
+  await expect.poll(ring, { timeout: 3000 }).toBeNull()
+})

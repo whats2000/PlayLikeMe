@@ -218,7 +218,7 @@ function params(p: Record<string, unknown>): string {
 
 function condLine(c: UiCondition | undefined, rule: UiRule | undefined, v: Verdict | null, i: number): string {
   const t = env.t
-  if (!rule) return t(v ? `verdict.${v.kind}` : 'l2.pending')
+  if (!rule) return t(v ? `verdict.${v.kind}` : env.online() ? 'l2.pending' : 'canvas.offlineShort')
   if (!c) return t('check.not_reached')
   const what =
     c.score !== null && c.bar !== null
@@ -241,7 +241,7 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
     gr.verdict = v
     gr.firedNow = v?.kind === 'fired'
     gr.lit = gr.firedNow
-    const [k, a] = o.pending && !rules ? ['l2.pending', {}] : verdictWords(v)
+    const [k, a] = o.pending && !rules ? [env.online() ? 'l2.pending' : 'canvas.offlineShort', {}] : verdictWords(v)
     gr.head = `${gr.prio} · ${gr.eid}${gr.anyTime ? ` · ${t('canvas.laneGlobal')}` : ''}`
     gr.status = t(k as string, a as Record<string, unknown>) + (o.noDest?.has(gr.eid) ? ` · ${t('canvas.noDest')}` : '')
     gr.tone = v ? v.kind : 'pending'
@@ -259,6 +259,7 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
       // a crop of the step's evidence only on the step's own frame
       n.frame = own || n.cat === 'frame' ? frame : null
       n.dim = !own
+      n.recorded = !!o.recorded && n.cat === 'frame'
       n.boxes = []
       n.crop = null
       n.aim = null
@@ -292,7 +293,7 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
       } else if (n.cat === 'decide') {
         n.check = !rule ? 'none' : fired ? 'true' : v?.kind === 'blocked' ? 'false' : v?.kind === 'error' ? 'error' : 'not_reached'
         const [vk, va] = verdictWords(v)
-        n.line = o.pending && !rules ? t('l2.pending') : t(vk, va)
+        n.line = o.pending && !rules ? t(env.online() ? 'l2.pending' : 'canvas.offlineShort') : t(vk, va)
       } else if (n.cat === 'act') {
         const a = n.spec as UiNode
         n.check = fired ? 'true' : 'none'

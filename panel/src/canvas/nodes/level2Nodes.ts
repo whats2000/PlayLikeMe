@@ -6,7 +6,7 @@ import type { Check, Outcome, UiEvent, UiExpect, UiNode } from '../../api/contra
 import type { Verdict } from '../../domain/verdict'
 import { env, type SlotType } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
-import { drawPlaceholder, fitText, rr, statusDot, titleFont, titleTextW, TITLE_X, type NodeShadow } from './draw'
+import { drawPlaceholder, fitText, rr, statusDot, tagChip, titleFont, titleTextW, TITLE_X, type NodeShadow } from './draw'
 import { foldedEnd, foldedSize, onDot, type NodeFoldable } from '../nodeFold'
 import { FoldGroup, groupTitleH } from './FoldGroup'
 import { foldPhase, membersGone } from '../groupFold'
@@ -222,6 +222,8 @@ export class PNode extends LGraphNode implements NodeFoldable {
   frame: string | null = null
   /** the frame is not this step's own (an earlier step's, or a recorded run's): drawn dimmed */
   dim = false
+  /** the frame is from an earlier run (the state's recorded frame): its picture carries the 上次 chip */
+  recorded = false
   boxes: { region: Region; check: Check }[] = []
   crop: Region | null = null
   aim: [number, number] | null = null
@@ -411,7 +413,7 @@ export class PNode extends LGraphNode implements NodeFoldable {
     const im = this.frame ? env.img(this.frame) : null
     if (!im) {
       const loading = !!this.frame && !env.failed(this.frame)
-      return drawPlaceholder(ctx, x, y, w, h, loading ? '…' : env.t('canvas.noFrame'))
+      return drawPlaceholder(ctx, x, y, w, h, loading ? (env.online() ? '…' : env.t('canvas.offlineShort')) : env.t('canvas.noFrame'))
     }
     // frame pixels to image pixels (the image may be a thumbnail)
     const f = im.naturalWidth / Math.max(1, this.viewport[0])
@@ -433,6 +435,7 @@ export class PNode extends LGraphNode implements NodeFoldable {
     if (this.dim) ctx.globalAlpha = a0 * 0.6
     ctx.drawImage(im, view[0] * f, view[1] * f, view[2] * f, view[3] * f, ox, oy, dw, dh)
     ctx.globalAlpha = a0
+    if (this.recorded && this.cat === 'frame') tagChip(ctx, x + w - 4, y + 4, env.t('canvas.recorded'))
     const box = (r: Region, c: Check) => {
       const [bx, by] = map(r[0], r[1])
       ctx.strokeStyle = checkColor(c)

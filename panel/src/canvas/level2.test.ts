@@ -6,6 +6,7 @@ import { build, contentBox, baAt, focusGroup, pickedGroup, frameFor, ghostBoxes,
 import { bezierAt, wireCurve } from './level1'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 import { LiteGraph, setupLiteGraph } from './lg'
+import { env } from './env'
 
 /** a move to (dx, dy), with Shift held (the snap these tests were written for), and whether the
  * pointer, there, asks for a reorder */
@@ -164,6 +165,20 @@ describe('level 2, fix round 1', () => {
       expect(gr.title).toContain('l2.pending')
     }
     for (const n of nodesOf(g).filter((x) => x.list === 'conditions' || x.list === 'decide')) expect(n.line).toBe('l2.pending')
+  })
+
+  it('offline, a record that could not be fetched says offline rather than … (the demo\'s 離線中)', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], null, 'run/x/f')
+    const on = env.online
+    env.online = () => false
+    try {
+      update(g, null, 'run/x/f', { pending: true })
+      for (const gr of g.groups2) expect(gr.title).toContain('canvas.offlineShort')
+      for (const n of nodesOf(g).filter((x) => x.list === 'conditions' || x.list === 'decide')) expect(n.line).toBe('canvas.offlineShort')
+    } finally {
+      env.online = on
+    }
   })
 
   it("a frame that is not the step's own is labelled with its own step and carries no boxes or crops", () => {
