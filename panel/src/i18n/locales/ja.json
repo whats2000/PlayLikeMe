@@ -160,6 +160,7 @@
     "noDest": "行き先が未宣言",
     "offlineShort": "オフライン",
     "obsTip": "{a} → {b}：実際に {n} 回、宣言なし（ステップ {s}）",
+    "errShort": "このシナリオを読めません",
     "more": "その他",
     "resetLayout": "レイアウトをリセット",
     "minimap": "ミニマップ",

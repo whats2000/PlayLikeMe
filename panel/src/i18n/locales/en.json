@@ -160,6 +160,7 @@
     "noDest": "destination not declared",
     "offlineShort": "offline",
     "obsTip": "{a} → {b}: happened {n} times, not declared (steps {s})",
+    "errShort": "Cannot read this scenario",
     "more": "More",
     "resetLayout": "Reset layout",
     "minimap": "Minimap",

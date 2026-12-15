@@ -3001,7 +3001,15 @@ function testHook() {
 
 <template>
   <div ref="root" class="gc">
+    <!-- with nothing loaded the canvas has no crumbs and no controls; a scenario that cannot be read says so here -->
+    <div v-if="!run.doc && run.error" class="gc-msg" data-testid="canvas-unreadable">
+      <span v-tooltip.bottom="t('status.errTip')" class="gc-msg-in" tabindex="0">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.5 15 14H1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /><path d="M8 6v3.5M8 11.5v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+        <span>{{ t('canvas.errShort') }}</span>
+      </span>
+    </div>
     <Breadcrumb
+      v-if="run.doc"
       :scenario="run.doc?.scenario.id ?? null"
       :level="store.level"
       :step-ref="crumb.stepRef"
@@ -3011,6 +3019,7 @@ function testHook() {
       @jump="jumpTo"
     />
     <CanvasControls
+      v-if="run.doc"
       ref="controls"
       :zoom="readout ?? zoom"
       :minimap="store.minimap"
@@ -3086,6 +3095,24 @@ function testHook() {
 </template>
 
 <style scoped>
+.gc-msg {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  color: var(--danger);
+  text-align: center;
+  pointer-events: none;
+}
+.gc-msg-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
 .gc {
   position: absolute;
   inset: 0;

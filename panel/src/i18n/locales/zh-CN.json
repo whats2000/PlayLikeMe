@@ -160,6 +160,7 @@
     "noDest": "去向未声明",
     "offlineShort": "离线中",
     "obsTip": "{a} → {b}：实际发生 {n} 次，没有声明（第 {s} 步）",
+    "errShort": "读不到这个情境",
     "more": "更多",
     "resetLayout": "重置排版",
     "minimap": "小地图",
