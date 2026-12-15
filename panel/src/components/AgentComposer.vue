@@ -87,9 +87,17 @@ const crops = shallowRef(new Map<string, string>())
 /** a drawing is under way */
 const drawingShots = ref(false)
 let shotsFor = 0
+/** Taking the pictures blocks the page for a moment: it waits until 預覽 has unfolded (its spinners
+ * shown), then two frames so they have painted. Open, it stays open for a redraw. */
+let gate: Promise<void> = Promise.resolve()
+let openGate: () => void = () => {}
+const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
 async function drawShots(): Promise<void> {
   const k = ++shotsFor
   drawingShots.value = true
+  await gate
+  await twoFrames()
+  if (k !== shotsFor || !pv.value) return
   const shot = await panelShot()
   if (k !== shotsFor || !pv.value) return
   if (shot) {
@@ -113,7 +121,10 @@ watch(pv, (on) => {
   page.value = null
   crops.value = new Map()
   drawingShots.value = false
-  if (on) void drawShots()
+  openGate()
+  if (!on) return
+  gate = new Promise((done) => (openGate = done))
+  void drawShots()
 })
 /** how long the marks must stay as they are before the page is drawn again (a run of deletes draws
  * once, after the edits have painted) */
@@ -264,9 +275,15 @@ async function togglePreview(): Promise<void> {
   if (k !== pvSeq || !pv.value) return
   unfolding = true
   unfolded.value = true
+  // unfolded: the pictures may be taken
+  const ms = motionMs()
   pvTimer = setTimeout(() => {
-    if (k === pvSeq) unfolding = false
-  }, motionMs() + 40)
+    if (k !== pvSeq) return
+    openGate()
+    pvTimer = setTimeout(() => {
+      if (k === pvSeq) unfolding = false
+    }, 40)
+  }, ms)
 }
 // -- where it opens: under the icon, its right edge on the icon's, inside the window; beside a mark
 // when a badge opened it; where the author dragged it, once they have ----------------------------

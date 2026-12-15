@@ -47,6 +47,12 @@ async function openIt() {
   await nextTick()
   await flushPromises()
 }
+/** 預覽 open: its pictures are taken once it has unfolded (two frames after) */
+async function shotsIn() {
+  await flushPromises()
+  await new Promise((r) => setTimeout(r, 60))
+  await flushPromises()
+}
 function key(el: Element, k: string, o: KeyboardEventInit = {}) {
   el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }))
 }
@@ -469,7 +475,7 @@ describe('AgentComposer', () => {
     await flushPromises()
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    await flushPromises()
+    await shotsIn()
     const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
     expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['Whole page', '@image1'])
     expect(figs.map((f) => f.querySelector('img')!.getAttribute('src'))).toEqual(['data:image/png;base64,PAGE', 'data:image/png;base64,CROP40'])
@@ -494,7 +500,7 @@ describe('AgentComposer', () => {
     await flushPromises()
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    await flushPromises()
+    await shotsIn()
     const caps = () => [...box()!.querySelectorAll('.ag-pv .pv-imgs figcaption')].map((f) => f.textContent)
     expect(caps()).toEqual(['Whole page', '@image1'])
     // the chip is deleted: the prompt is empty, and no picture of the mark is left in 預覽
@@ -533,7 +539,7 @@ describe('AgentComposer', () => {
     await flushPromises()
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    await flushPromises()
+    await shotsIn()
     await new Promise((r) => setTimeout(r, 5))
     await flushPromises()
     vi.mocked(shot.panelShot).mockClear()
@@ -577,7 +583,7 @@ describe('AgentComposer', () => {
     await flushPromises()
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    await flushPromises()
+    await shotsIn()
     const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
     expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['@image1'])
     expect(figs[0].querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,THUMB')
@@ -801,6 +807,7 @@ describe('AgentComposer, marking v2', () => {
     const waits = () => box()!.querySelectorAll('.ag-pv .pv-imgs .pv-wait').length
     expect(waits()).toBe(2)
     expect(box()).toBe(el)
+    await shotsIn()
     done('PAGE')
     await flushPromises()
     expect(waits()).toBe(0)
@@ -816,7 +823,7 @@ describe('AgentComposer, marking v2', () => {
     const marks = useMarks()
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    await flushPromises()
+    await shotsIn()
     const caps = () => [...box()!.querySelectorAll('.ag-pv .pv-imgs figcaption')].map((f) => f.textContent)
     expect(caps()).toEqual(['Whole page'])
     marks.pick({ kind: 'box', rect: { x: 70, y: 50, width: 30, height: 20 } })
@@ -842,7 +849,7 @@ describe('AgentComposer, marking v2', () => {
     await flushPromises()
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    await flushPromises()
+    await shotsIn()
     const fig = box()!.querySelector<HTMLElement>('.pv-imgs figure')!
     expect(fig.getAttribute('role')).toBe('button')
     expect(fig.tabIndex).toBe(0)
@@ -1062,5 +1069,58 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     const rule = /\.pv-wait\s*\{([^}]*)\}/.exec(src)![1]
     expect(rule).toMatch(/height:\s*64px/)
     expect(rule).toMatch(/box-sizing:\s*border-box/)
+  })
+})
+
+describe('AgentComposer, 預覽 takes its pictures after it has unfolded', () => {
+  it('the capture starts only once the preview has unfolded and its motion time has passed, the spinners showing', async () => {
+    const root = document.documentElement
+    root.style.setProperty('--motion', '40ms')
+    onTestFinished(() => void root.style.removeProperty('--motion'))
+    await make()
+    const { panelShot } = await import('../composables/markShot')
+    const seen: { on: boolean; waits: number; t: number }[] = []
+    let t0 = 0
+    vi.mocked(panelShot).mockImplementation(async () => {
+      const b = box()!
+      seen.push({ on: b.querySelector('.ag-pv')!.classList.contains('on'), waits: b.querySelectorAll('.pv-wait').length, t: performance.now() - t0 })
+      return null
+    })
+    onTestFinished(() => void vi.mocked(panelShot).mockImplementation(async () => null))
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    useMarks().kept = useMarks().kept.map((k) => ({ ...k, thumb: null }))
+    await openIt()
+    vi.mocked(panelShot).mockClear()
+    seen.length = 0
+    t0 = performance.now()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    await nextTick()
+    // unfolded, spinners in, no capture yet
+    expect(box()!.querySelector('.ag-pv')!.classList.contains('on')).toBe(true)
+    expect(box()!.querySelectorAll('.pv-wait').length).toBe(2)
+    expect(panelShot).not.toHaveBeenCalled()
+    await new Promise((r) => setTimeout(r, 150))
+    expect(panelShot).toHaveBeenCalledTimes(1)
+    expect(seen[0].on).toBe(true)
+    expect(seen[0].waits).toBe(2)
+    expect(seen[0].t).toBeGreaterThanOrEqual(40)
+  })
+
+  it('closing 預覽 before the capture starts drops it', async () => {
+    const root = document.documentElement
+    root.style.setProperty('--motion', '40ms')
+    onTestFinished(() => void root.style.removeProperty('--motion'))
+    await make()
+    const { panelShot } = await import('../composables/markShot')
+    await openIt()
+    vi.mocked(panelShot).mockClear()
+    const pv = () => box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    pv()
+    await flushPromises()
+    pv()
+    await new Promise((r) => setTimeout(r, 150))
+    expect(panelShot).not.toHaveBeenCalled()
   })
 })
