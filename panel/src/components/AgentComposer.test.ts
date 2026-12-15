@@ -1369,6 +1369,28 @@ describe('AgentComposer, 預覽 never draws the whole panel', () => {
   })
 })
 
+describe('AgentComposer, Tab with 預覽 open', () => {
+  it('the box that scrolls 預覽 is no Tab stop of its own (a browser makes a scroller with nothing to focus one): text, the pictures, then 預覽', async () => {
+    await make()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    expect(box()!.querySelectorAll('.pv-imgs')).toHaveLength(0)
+    expect(box()!.querySelector<HTMLElement>('.pv-box')!.getAttribute('tabindex')).toBe('-1')
+  })
+  it('an @mark link in the text takes a click, not a Tab stop: after the pictures comes 預覽', async () => {
+    await make()
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    const links = [...box()!.querySelectorAll<HTMLAnchorElement>('.ag-pv pre a.pv-tok')]
+    expect(links.length).toBeGreaterThan(0)
+    for (const a of links) expect(a.getAttribute('tabindex')).toBe('-1')
+  })
+})
+
 describe('AgentComposer, 預覽 gives way so the box never scrolls', () => {
   /** a window `w` x `h`; the box `full` tall in all (scrollHeight), its preview part `part` tall */
   async function fit(h: number, full: number, part: number) {

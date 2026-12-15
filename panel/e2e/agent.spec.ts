@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { open as openKit, slider, stepTo } from './checklist-kit'
+import { open as openKit, slider, stepTo, title } from './checklist-kit'
 import { BASE, expect, expectNoSidewaysScroll, test, token } from './helpers'
 import { expectText, fieldIn } from './field'
 
@@ -214,12 +214,29 @@ test('Tab goes round the composer (PrimeVue FocusTrap): × → text → 預覽 �
   expect(await name()).toBe('close')
   await page.keyboard.press('Shift+Tab')
   expect(await name()).toBe('send')
-  // 預覽 open: from the text the next stops are its pictures, then 預覽
+  // 預覽 open, nothing marked: no pictures, and its scrolling box is no stop of its own
   await box(page).locator('[data-a="preview"]').click()
+  await expect(box(page).locator('[data-preview]')).toBeVisible()
+  await expect(box(page).locator('.pv-imgs')).toHaveCount(0)
+  await box(page).locator('[data-field]').focus()
+  await page.keyboard.press('Tab')
+  expect(await name()).toBe('preview')
+  // one mark: from the text the next stops are its picture, then 預覽
+  await box(page).locator('[data-a="mark"]').click()
+  const at = await title(page, 's:menu')
+  await page.mouse.click(at.x, at.y)
+  await page.keyboard.press('Escape')
+  await expect(box(page).locator('[data-a="mark"]')).toHaveAttribute('aria-pressed', 'false')
+  await expect(box(page).locator('.pv-imgs .pv-th')).toHaveCount(1)
   await expect(box(page).locator('.pv-imgs .pv-wait')).toHaveCount(0, { timeout: 20_000 })
   await box(page).locator('[data-field]').focus()
   await page.keyboard.press('Tab')
-  expect(await name()).toBe('picture')
+  const round: string[] = []
+  for (let i = 0; i < 6; i++) {
+    round.push(await name())
+    await page.keyboard.press('Tab')
+  }
+  expect(round).toEqual(['picture', 'preview', 'mark', 'send', 'close', 'text'])
   // the focus never leaves the box
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab')

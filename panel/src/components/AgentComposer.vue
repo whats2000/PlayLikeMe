@@ -841,8 +841,10 @@ function dropJudgement(seq: number): void {
         </div>
         <div ref="pvPart" class="ag-pv" :class="{ on: unfolded }">
           <div>
-            <!-- one box scrolls: the pictures, the note and the text together -->
-            <div v-show="pv" ref="pvScroll" class="pv-box">
+            <!-- one box scrolls: the pictures, the note and the text together. It is no Tab stop: a
+                 browser makes a scroller with nothing focusable in it one (nothing marked), and the
+                 round from the text goes to the pictures, then 預覽 -->
+            <div v-show="pv" ref="pvScroll" class="pv-box" tabindex="-1">
             <template v-if="pv && pvPics.length">
               <div class="pv-imgs">
                 <figure
@@ -873,7 +875,7 @@ function dropJudgement(seq: number): void {
               </div>
               <p class="pv-note">{{ t('mk.shotNote') }}</p>
             </template>
-            <pre data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.xml" :class="r.xml === 'tag' ? 'xt' : r.xml === 'attr' ? 'xa' : 'xv'">{{ r.text }}</span><a v-else-if="r.mark" class="pv-tok" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
+            <pre data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.xml" :class="r.xml === 'tag' ? 'xt' : r.xml === 'attr' ? 'xa' : 'xv'">{{ r.text }}</span><a v-else-if="r.mark" class="pv-tok" tabindex="-1" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
             </div>
           </div>
         </div>
