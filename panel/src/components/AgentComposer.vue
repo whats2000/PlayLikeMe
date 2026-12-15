@@ -241,14 +241,35 @@ const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** The preview is the part that gives way: its scroller is at most what the window leaves under the
  * title bar once the rest of the box is in (46vh at most, 80 px at least), so more pictures or
  * text scroll inside it and the box itself never scrolls. Fitted whenever the box is placed. */
-function pvFit(): void {
+function pvFit(at?: number): void {
   const b = box.value
   const part = pvPart.value
   const sc = pvScroll.value
   if (!b || !part || !sc) return
   const vh = window.innerHeight
+  // the box's top: as high as it may go (it is being placed), or where it is (it stays)
+  const top = at ?? barBottom() + 4
   const rest = b.scrollHeight + 2 - part.offsetHeight
-  sc.style.maxHeight = `${Math.round(Math.max(80, Math.min(vh * 0.46, vh - 8 - (barBottom() + 4) - rest - 6)))}px`
+  sc.style.maxHeight = `${Math.round(Math.max(80, Math.min(vh * 0.46, vh - 8 - top - rest - 6)))}px`
+}
+/** The prompt field resized (its handle, or its text grew), or another part of the box: with 預覽
+ * open the preview gives the room where the box is; only when it is down to its least and the box
+ * still passes the window's bottom is the box placed again. */
+function refit(): void {
+  const b = box.value
+  if (!b || !pv.value || !unfolded.value || unfolding) return
+  pvFit(b.getBoundingClientRect().top)
+  if (b.getBoundingClientRect().top + fullH() > window.innerHeight - 8) place()
+}
+let fitRo: ResizeObserver | undefined
+function watchParts(): void {
+  fitRo?.disconnect()
+  fitRo = undefined
+  const b = box.value
+  if (!b || typeof ResizeObserver === 'undefined') return
+  fitRo = new ResizeObserver(refit)
+  // the parts that can change height, not the preview itself
+  for (const el of [...b.children, ...(ta.value ? [ta.value] : [])]) if (el !== pvPart.value) fitRo.observe(el)
 }
 async function roomFor(): Promise<void> {
   pvFit()
@@ -313,7 +334,7 @@ const barBottom = () => {
 }
 function boxSize(): { w: number; h: number } {
   const r = box.value?.getBoundingClientRect()
-  return { w: box.value?.offsetWidth || r?.width || Math.min(360, window.innerWidth - 12), h: box.value?.offsetHeight || r?.height || 240 }
+  return { w: box.value?.offsetWidth || r?.width || Math.min(360, window.innerWidth - 12), h: fullH() || r?.height || 240 }
 }
 /** at (x, y), kept inside the window, below the title bar */
 function clampSpot(x: number, y: number): [number, number] {
@@ -350,7 +371,7 @@ function placeBeside(n: number): boolean {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const w = Math.min(360, vw - 12)
-  const h = Math.min(box.value?.offsetHeight || 320, vh - 12)
+  const h = Math.min(fullH() || 320, vh - 12)
   // clear of the mark's badge, which sits over its top left corner
   const gap = 16
   const cx = r.x + r.width / 2
@@ -396,12 +417,31 @@ function obstacles(but: number | null = null): Box[] {
 function place(): void {
   pvFit()
   if (unfolding) return
-  const h = box.value?.offsetHeight ?? 0
   placeNow()
-  if (!pv.value || !unfolded.value || !h) return
+  if (!pv.value || !unfolded.value) return
+  const h = fullH()
+  if (!h) return
   const y = parseFloat(pos.value.top ?? '')
   const up = Math.max(barBottom() + 4, window.innerHeight - 8 - h)
   if (Number.isFinite(y) && y > up) pos.value = { ...pos.value, top: `${up}px`, maxHeight: `${window.innerHeight - up - 8}px` }
+}
+/** the box's whole height, its preview fitted: what it needs, though a max-height squeezes it now */
+function fullH(): number {
+  const b = box.value
+  return b ? Math.max(b.offsetHeight, b.scrollHeight ? b.scrollHeight + 2 : 0) : 0
+}
+/** Opened (or opened again) with 預覽 on: once the box is in the page, its preview is fitted and it is
+ * placed whole, with no move to watch - all before it is painted, so it never shows off the window
+ * first. */
+async function placeWhole(): Promise<void> {
+  await nextTick()
+  const b = box.value
+  if (!b || !pv.value) return
+  b.style.transition = 'none'
+  place()
+  await nextTick()
+  void b.offsetHeight
+  b.style.transition = ''
 }
 function placeNow(): void {
   if (userAt.value) return placeUser(userAt.value)
@@ -411,7 +451,7 @@ function placeNow(): void {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const w = Math.min(360, vw - 12)
-  const h = box.value?.offsetHeight || 240
+  const h = fullH() || 240
   const left = Math.max(6, Math.min(vw - w - 6, b.right - w))
   const usual = {
     top: `${b.bottom + 4}px`,
@@ -832,6 +872,8 @@ watch(
     // one floating box at a time: the run start box folds away (the versions list watches this too)
     if (rs.isOpen) rs.close()
     place()
+    // 預覽 kept on from before: fitted and placed whole as it appears
+    if (pv.value) await placeWhole()
     await nextTick()
     ta.value?.focus({ preventScroll: true })
   },
@@ -904,11 +946,17 @@ onMounted(() => {
   document.addEventListener('selectionchange', onSelection)
   window.addEventListener('resize', place)
 })
+// the parts of the box are watched again when one comes or goes
+watch(
+  () => [box.value, ta.value, agent.judgements.length, !!lostMark.value] as const,
+  () => void nextTick(watchParts),
+)
 onBeforeUnmount(() => {
   if (marks.revealer === reveal) marks.revealer = null
   window.removeEventListener('keydown', zoomEsc, true)
   clearTimeout(againTimer)
   clearTimeout(pvTimer)
+  fitRo?.disconnect()
   // a drawing still waiting is dropped
   shotsFor++
   openGate()

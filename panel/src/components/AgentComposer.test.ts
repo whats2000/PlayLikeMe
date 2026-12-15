@@ -1169,3 +1169,165 @@ describe('AgentComposer, 預覽 gives way so the box never scrolls', () => {
     }
   })
 })
+
+describe('AgentComposer, opened with 預覽 already on, it is placed whole', () => {
+  /** a box 200 px tall without its preview, the preview 400 px of content; every box the page makes
+   * (a reopen makes a new one) measures so */
+  function model() {
+    const P = HTMLElement.prototype
+    const keep = (k: string) => Object.getOwnPropertyDescriptor(P, k) ?? Object.getOwnPropertyDescriptor(Element.prototype, k)
+    const was = { sh: keep('scrollHeight'), oh: keep('offsetHeight'), ow: keep('offsetWidth'), r: P.getBoundingClientRect }
+    onTestFinished(() => {
+      for (const [k, d] of [['scrollHeight', was.sh], ['offsetHeight', was.oh], ['offsetWidth', was.ow]] as const) if (d) Object.defineProperty(P, k, d)
+      P.getBoundingClientRect = was.r
+    })
+    const pvH = (ag: Element) => {
+      const sc = ag.querySelector<HTMLElement>('.pv-box')
+      const part = ag.querySelector('.ag-pv')
+      if (!sc || !part?.classList.contains('on')) return 0
+      return Math.min(400, parseFloat(sc.style.maxHeight) || window.innerHeight * 0.46) + 6
+    }
+    const full = (ag: Element) => 200 + pvH(ag)
+    Object.defineProperty(P, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('ag') ? full(this) : 0 } })
+    Object.defineProperty(P, 'offsetWidth', { configurable: true, get(this: HTMLElement) { return this.classList.contains('ag') ? 360 : 0 } })
+    Object.defineProperty(P, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList.contains('ag')) return Math.min(full(this) + 2, parseFloat(this.style.maxHeight) || Infinity)
+        if (this.classList.contains('ag-pv')) return pvH(this.closest('.ag')!)
+        return 0
+      },
+    })
+    P.getBoundingClientRect = function (this: HTMLElement) {
+      if (!this.classList.contains('ag')) return was.r.call(this)
+      const x = parseFloat(this.style.left) || 0
+      const y = parseFloat(this.style.top) || 0
+      const h = this.offsetHeight
+      return { x, y, left: x, top: y, width: 360, height: h, right: x + 360, bottom: y + h, toJSON: () => ({}) } as DOMRect
+    }
+  }
+  const sized = (h: number) => {
+    const h0 = window.innerHeight
+    const w0 = window.innerWidth
+    onTestFinished(() => void Object.assign(window, { innerWidth: w0, innerHeight: h0 }))
+    Object.assign(window, { innerWidth: 1600, innerHeight: h })
+  }
+  /** the box's bottom is in the window and it does not scroll */
+  function whole(h: number) {
+    const b = box()!
+    const top = parseFloat(b.style.top)
+    const need = b.scrollHeight + 2
+    expect(top + need).toBeLessThanOrEqual(h - 8)
+    expect(need).toBeLessThanOrEqual(parseFloat(b.style.maxHeight))
+    expect(b.querySelector<HTMLElement>('.pv-box')!.style.maxHeight).not.toBe('')
+  }
+  async function previewOn() {
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await vi.waitFor(() => expect(box()!.querySelector('.ag-pv')!.classList.contains('on')).toBe(true), { timeout: 3000, interval: 5 })
+    await new Promise((r) => setTimeout(r, 80))
+  }
+
+  it('opened again near the window bottom with 預覽 on: its bottom in the window, its preview fitted, no scroll of its own', async () => {
+    sized(800)
+    model()
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 560]))
+    await make()
+    await openIt()
+    await previewOn()
+    whole(800)
+    useAgent().open = false
+    await nextTick()
+    await openIt()
+    await nextTick()
+    whole(800)
+    // and once more, in a smaller window
+    useAgent().open = false
+    await nextTick()
+    sized(600)
+    await openIt()
+    await nextTick()
+    whole(600)
+  })
+
+  it('placed under its icon (no spot of its own), opened with 預覽 on: whole in the window', async () => {
+    sized(700)
+    model()
+    await make()
+    await openIt()
+    await previewOn()
+    useAgent().open = false
+    await nextTick()
+    btn().getBoundingClientRect = () => new DOMRect(1100, 400, 28, 28)
+    await openIt()
+    await nextTick()
+    whole(700)
+  })
+})
+
+describe('AgentComposer, the prompt field grows: the preview gives the room, the box stays', () => {
+  it('at a 600 px window: a 160 px field changes nothing; at 240 px the preview goes 276 → 228, the top stays at 44, the bottom at 592, no scroll', async () => {
+    // every ResizeObserver watching the prompt field, fired by hand
+    const all: { cb: () => void; els: Element[] }[] = []
+    class RO {
+      o: { cb: () => void; els: Element[] }
+      constructor(cb: () => void) {
+        this.o = { cb, els: [] }
+        all.push(this.o)
+      }
+      observe(el: Element) {
+        this.o.els.push(el)
+      }
+      disconnect() {
+        this.o.els = []
+      }
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', RO)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    const h0 = window.innerHeight
+    const w0 = window.innerWidth
+    onTestFinished(() => void Object.assign(window, { innerWidth: w0, innerHeight: h0 }))
+    Object.assign(window, { innerWidth: 1600, innerHeight: 600 })
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 44]))
+    await make()
+    // the title bar ends at 40
+    const bar = document.createElement('div')
+    bar.dataset.region = 'titlebar'
+    bar.getBoundingClientRect = () => new DOMRect(0, 0, 1600, 40)
+    document.body.appendChild(bar)
+    await openIt()
+    let field = 160
+    const b = box()!
+    const sc = () => b.querySelector<HTMLElement>('.pv-box')!
+    const part = () => b.querySelector<HTMLElement>('.ag-pv')!
+    const pvH = () => (part().classList.contains('on') ? Math.min(400, parseFloat(sc().style.maxHeight) || 276) + 6 : 0)
+    const full = () => 72 + field + pvH()
+    Object.defineProperty(b, 'scrollHeight', { configurable: true, get: full })
+    Object.defineProperty(b, 'offsetWidth', { configurable: true, value: 360 })
+    Object.defineProperty(b, 'offsetHeight', { configurable: true, get: () => Math.min(full() + 2, parseFloat(b.style.maxHeight) || Infinity) })
+    Object.defineProperty(part(), 'offsetHeight', { configurable: true, get: pvH })
+    b.getBoundingClientRect = () => {
+      const y = parseFloat(b.style.top) || 0
+      const x = parseFloat(b.style.left) || 0
+      return { x, y, left: x, top: y, width: 360, height: b.offsetHeight, right: x + 360, bottom: y + b.offsetHeight, toJSON: () => ({}) } as DOMRect
+    }
+    b.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await vi.waitFor(() => expect(part().classList.contains('on')).toBe(true), { timeout: 3000, interval: 5 })
+    await new Promise((r) => setTimeout(r, 80))
+    await nextTick()
+    const resized = async () => {
+      for (const o of all) if (o.els.some((e) => e.tagName === 'TEXTAREA')) o.cb()
+      await nextTick()
+    }
+    await resized()
+    expect(sc().style.maxHeight).toBe('276px')
+    expect(b.style.top).toBe('44px')
+    field = 240
+    await resized()
+    expect(sc().style.maxHeight).toBe('228px')
+    expect(b.style.top).toBe('44px')
+    expect(parseFloat(b.style.top) + full() + 2).toBe(592)
+    // the box does not scroll: all of it fits under its max-height
+    expect(full() + 2).toBeLessThanOrEqual(parseFloat(b.style.maxHeight))
+  })
+})
