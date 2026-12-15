@@ -20,6 +20,9 @@ export type MarkTarget =
   | { kind: 'frame'; frame: string; box: [number, number, number, number] }
   /** a free box on the panel, in client px */
   | { kind: 'box'; rect: Rect }
+  /** a box drawn on the canvas, in graph units at its level (`states` or `state:<id>`): it moves
+   * with the canvas as it pans and zooms */
+  | { kind: 'area'; level: string; box: [number, number, number, number] }
 
 export interface Surface {
   /** the thing at client (x, y), or null when the point is not on one of this surface's things */
@@ -66,12 +69,14 @@ export function hitTest(x: number, y: number): MarkTarget | null {
   return domAt(x, y)
 }
 
-/** A dragged box: frame pixels when it starts on a frame, else a box on the panel. */
+/** A dragged box: frame pixels when it starts on a frame, graph units when on the canvas, else a
+ * box on the panel. */
 export function boxTarget(r: Rect): MarkTarget {
-  for (const s of surfaces.frame) {
-    const t = s.boxed?.(r)
-    if (t) return t
-  }
+  for (const k of ORDER)
+    for (const s of surfaces[k]) {
+      const t = s.boxed?.(r)
+      if (t) return t
+    }
   return { kind: 'box', rect: { x: r.x, y: r.y, width: r.width, height: r.height } }
 }
 
@@ -109,6 +114,8 @@ export function targetKey(t: MarkTarget): string {
       return `frame:${t.frame}:${t.box.join(',')}`
     case 'box':
       return `box:${[t.rect.x, t.rect.y, t.rect.width, t.rect.height].map(Math.round).join(',')}`
+    case 'area':
+      return `area:${t.level}:${t.box.map(Math.round).join(',')}`
   }
 }
 export const sameTarget = (a: MarkTarget, b: MarkTarget) => targetKey(a) === targetKey(b)
@@ -127,6 +134,8 @@ export function targetName(tg: MarkTarget, tr: Tr): string {
       return tr('mk.frameBox', { b: `[${tg.box.join(', ')}]` })
     case 'box':
       return tr('mk.box')
+    case 'area':
+      return tr('mk.area')
   }
 }
 

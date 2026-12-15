@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { addSurface, boxTarget, hitTest, rectOf, sameTarget, seenOf, type MarkTarget, type Surface } from './markTarget'
+import { addSurface, boxTarget, hitTest, rectOf, sameTarget, seenOf, targetKey, targetName, type MarkTarget, type Surface } from './markTarget'
 
 const offs: (() => void)[] = []
 afterEach(() => {
@@ -80,5 +80,23 @@ describe('seenOf: where a thing is, though scrolled or panned out of view', () =
   })
   it('a thing not shown at all is null', () => {
     expect(seenOf({ kind: 'dom', ref: 'nowhere', name: 'x' })).toBeNull()
+  })
+})
+
+describe('an area on the canvas: a dragged box kept in graph space', () => {
+  const area: MarkTarget = { kind: 'area', level: 'states', box: [10, 20, 300, 100] }
+  it('a drag that starts on the canvas is the canvas\'s (after the frame viewer\'s)', () => {
+    offs.push(addSurface('canvas', { ...square(0, 0, area), boxed: (r) => (r.x < 100 ? area : null) }))
+    expect(boxTarget({ x: 10, y: 10, width: 50, height: 50 })).toEqual(area)
+    expect(boxTarget({ x: 500, y: 10, width: 50, height: 50 })).toEqual({ kind: 'box', rect: { x: 500, y: 10, width: 50, height: 50 } })
+    const fr: MarkTarget = { kind: 'frame', frame: 'f', box: [0, 0, 1, 1] }
+    offs.push(addSurface('frame', { ...square(0, 0, fr), boxed: () => fr }))
+    expect(boxTarget({ x: 10, y: 10, width: 50, height: 50 })).toEqual(fr)
+  })
+  it('its rect is the canvas\'s answer; its key and name are its own', () => {
+    offs.push(addSurface('canvas', { ...square(0, 0, area), rect: (t) => (t.kind === 'area' ? { x: 1, y: 2, width: 3, height: 4 } : null) }))
+    expect(rectOf(area)).toEqual({ x: 1, y: 2, width: 3, height: 4 })
+    expect(targetKey(area)).toBe('area:states:10,20,300,100')
+    expect(targetName(area, (k) => k)).toBe('mk.area')
   })
 })

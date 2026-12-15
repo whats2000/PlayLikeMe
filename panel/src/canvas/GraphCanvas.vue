@@ -2412,10 +2412,17 @@ function markName(r: SelRef): string {
 /** a node or group's whole client rect, though panned out of view, and the canvas it shows in */
 function markSeen(tg: MarkTarget): Seen | null {
   const c = cv.value
-  if (tg.kind !== 'node' || !c || !lgc || busy) return null
-  const it = itemOf(tg.ref)
-  if (!it || (it instanceof LGraphNode && isHidden(it))) return null
-  const b = itemRect(it)
+  if ((tg.kind !== 'node' && tg.kind !== 'area') || !c || !lgc || busy) return null
+  let b: readonly number[]
+  if (tg.kind === 'area') {
+    // an area is on the level it was drawn on
+    if (tg.level !== levelKey(at)) return null
+    b = tg.box
+  } else {
+    const it = itemOf(tg.ref)
+    if (!it || (it instanceof LGraphNode && isHidden(it))) return null
+    b = itemRect(it)
+  }
   const v = getView()
   const cr = c.getBoundingClientRect()
   return {
@@ -2445,6 +2452,16 @@ const offMark = addSurface('canvas', {
     return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null
   },
   full: (tg) => markSeen(tg),
+  // a box dragged on the canvas is kept in graph units: it pans and zooms with the canvas
+  boxed: (r) => {
+    const c = cv.value
+    if (!c || !lgc || busy) return null
+    if (document.elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2) !== c) return null
+    const [x0, y0] = graphPoint({ clientX: r.x, clientY: r.y })
+    const [x1, y1] = graphPoint({ clientX: r.x + r.width, clientY: r.y + r.height })
+    const q = (v: number) => Math.round(v * 10) / 10
+    return { kind: 'area', level: levelKey(at), box: [q(x0), q(y0), q(x1 - x0), q(y1 - y0)] }
+  },
   busy: () => busy,
 })
 onBeforeUnmount(offMark)
@@ -2465,7 +2482,11 @@ watch(
       sel.set([...rv.items], rv.primary)
       sel.showStep = rv.showStep
       mirror(sel.items)
-      if (!rv.ref) return
+      if (!rv.ref) {
+        // an area on the canvas: the view pans (and zooms if needed) to it
+        if (rv.box) tweenTo(focusView(rv.box), scaled(REVIEW_MS))
+        return
+      }
       const it = itemOf(rv.ref)
       if (!it) return
       const go = () => {

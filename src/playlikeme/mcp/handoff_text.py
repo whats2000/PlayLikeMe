@@ -47,6 +47,9 @@ def _pin_line(pin: dict) -> tuple[str, dict | None]:
                  else f"point on frame {t['frame']} at {list(at)}" if isinstance(at, list) and len(at) == 2
                  else f"frame {t['frame']}")
         return f"{n} {where}", (t if box else None)
+    if t.get("kind") == "area" and isinstance(t.get("box"), list):
+        box = [round(v) for v in t["box"]]
+        return f"{n} area on the canvas ({t.get('level', '')}), graph {box}", None
     return f"{n} {t.get('kind', 'place')} {t.get('ref', '')}".rstrip(), None
 
 

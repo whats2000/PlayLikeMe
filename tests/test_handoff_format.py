@@ -261,3 +261,14 @@ def test_a_handoff_with_both_pins_and_marks_lists_one_set_never_mixed():
     assert images(h)["mark 1"][1] == ("crop", "run/a/000001.png", [1, 2, 3, 4])
     h = SimpleNamespace(shot=None, context={"marks": [mark]})
     assert images(h)["mark 1"][1] == ("crop", "run/b/000009.png", [5, 6, 7, 8])
+
+
+def test_an_area_on_the_canvas_reads_as_its_level_and_graph_box():
+    """A box drawn on the canvas is kept in graph units at its level: the agent reads where it is,
+    and its picture is the screenshot cut at where it was on screen."""
+    from types import SimpleNamespace
+    from playlikeme.mcp.handoff_text import _pin_line, images
+    m = {"n": 2, "screen_box": [40, 30, 100, 50], "target": {"kind": "area", "level": "state:list", "box": [10, 20, 300, 100]}}
+    assert _pin_line(m)[0].endswith("area on the canvas (state:list), graph [10, 20, 300, 100]")
+    h = SimpleNamespace(shot=b"x", context={"marks": [m]})
+    assert images(h)["mark 2"][1] == ("shotcrop", [40, 30, 100, 50])

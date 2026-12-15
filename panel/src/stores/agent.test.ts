@@ -251,6 +251,17 @@ describe('useAgent', () => {
     expect(sent).toHaveLength(1)
     expect(toasts.current!.text).toBe('Sent without the screenshot: it could not be drawn')
   })
+  it('Ctrl+Z after a send brings nothing back (復原 is the way back)', async () => {
+    const { agent } = setup()
+    const marks = useMarks()
+    agent.text = 'sent words'
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await agent.send()
+    expect(agent.text).toBe('')
+    expect(marks.undo()).toBeNull()
+    expect(agent.text).toBe('')
+    expect(marks.marks).toEqual([])
+  })
   it('no marks, no screenshot', async () => {
     const { agent, sent } = setup()
     agent.text = 'plain'

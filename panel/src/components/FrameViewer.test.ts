@@ -7,7 +7,7 @@ import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
-import { boxTarget, hitTest, rectOf } from '../domain/markTarget'
+import { boxTarget, hitTest, rectOf, seenOf } from '../domain/markTarget'
 import FrameViewer from './FrameViewer.vue'
 
 const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', ok: true, index: 0 }]
@@ -58,6 +58,11 @@ describe('FrameViewer', () => {
     expect(Math.round(r.width)).toBe(Math.round(128 * k))
     // off the image (the margin above it): not a frame pixel
     expect(hitTest(104 + 1, 50 + 1)?.kind).not.toBe('frame')
+    // where the box is, whole, and the viewer it is seen through (an edge arrow when zoomed off it)
+    const seen = seenOf(t)!
+    expect(seen.clip).toEqual({ x: 100, y: 50, width: W, height: H })
+    expect(Math.round(seen.r.x)).toBe(Math.round(104 + 64 * k))
+    expect(Math.round(seen.r.width)).toBe(Math.round(128 * k))
     // the viewer itself can be marked when there is no frame
     expect(w.get('.fvw').attributes('data-mark')).toBe('viewer')
   })

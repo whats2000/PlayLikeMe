@@ -101,6 +101,32 @@ describe('AgentComposer', () => {
     expect(agent.open).toBe(false)
   })
 
+  it('the chips lie on their tokens: the overlay takes the field\'s own metrics and scrolls with it', async () => {
+    await make()
+    await openIt()
+    const el = ta()
+    Object.assign(el.style, { fontSize: '13px', lineHeight: '18.75px', letterSpacing: '0.2px', fontFamily: 'serif', padding: '7px 9px 5px 9px', whiteSpace: 'pre-wrap' })
+    vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(300)
+    vi.spyOn(el, 'clientHeight', 'get').mockReturnValue(120)
+    el.scrollTop = 64
+    el.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    await nextTick()
+    const m = box()!.querySelector<HTMLElement>('.ag-mirror')!
+    expect(m.style.lineHeight).toBe('18.75px')
+    expect(m.style.fontSize).toBe('13px')
+    expect(m.style.letterSpacing).toBe('0.2px')
+    expect(m.style.fontFamily).toBe('serif')
+    expect(m.style.paddingTop).toBe('7px')
+    expect(m.style.paddingLeft).toBe('9px')
+    expect(m.style.paddingRight).toBe('9px')
+    // the wrap width is the field's (no scrollbar), and it can scroll as far as the field
+    expect(m.style.width).toBe('300px')
+    expect(m.style.boxSizing).toBe('border-box')
+    expect(parseFloat(m.style.paddingBottom)).toBeGreaterThanOrEqual(5 + 120)
+    expect(m.scrollTop).toBe(64)
+  })
+
   it('closing the composer (any way) closes the note box too', async () => {
     const { agent } = await make()
     const marks = useMarks()

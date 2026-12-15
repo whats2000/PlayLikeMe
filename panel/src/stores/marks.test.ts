@@ -236,6 +236,17 @@ describe('useMarks, fix round 1', () => {
     expect(canvas.reveal).toMatchObject({ ref: null, items: [PICK], primary: PICK, showStep: true })
   })
 
+  it('an area on the canvas: away on another level, and goTo pans the canvas back to it', async () => {
+    const { marks, canvas } = setup()
+    marks.pick({ kind: 'area', level: 'states', box: [10, 20, 300, 100] })
+    canvas.enterState('list')
+    expect(marks.away(marks.marks[0])).toBe('第 1 層')
+    expect(marks.whereTo(marks.marks[0])).toBe('canvas')
+    await marks.goTo(1, 0)
+    expect(canvas.level).toEqual({ kind: 'states' })
+    expect(canvas.reveal).toMatchObject({ ref: null, box: [10, 20, 300, 100] })
+  })
+
   it('markOnce (Alt+click) marks without entering marking; its note box opens', () => {
     const { marks, agent } = setup()
     marks.markOnce(timeline)

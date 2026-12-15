@@ -260,6 +260,11 @@ export const useMarks = defineStore('marks', () => {
   function clear(): Kept[] {
     const was = kept.value
     kept.value = []
+    // sent: the history starts again from the empty composer (復原 is the way back, and it
+    // withdraws the handoff)
+    started = true
+    mine = ''
+    history.reset({ text: '', kept: [], caret: 0 })
     editing.value = null
     lost.value = null
     picking.value = false
@@ -302,6 +307,8 @@ export const useMarks = defineStore('marks', () => {
     if (p.run && p.run !== (run.doc?.run?.id ?? null)) return { why: t('mk.otherRun'), where: 'run' }
     if (tg.kind === 'node' && levelKey(p.level) !== levelKey(canvas.level))
       return { why: p.level.kind === 'state' ? t('mk.inState', { s: p.level.id }) : t('mk.level1'), where: 'canvas' }
+    if (tg.kind === 'area' && tg.level !== levelKey(canvas.level))
+      return { why: tg.level === 'states' ? t('mk.level1') : t('mk.inState', { s: tg.level.slice('state:'.length) }), where: 'canvas' }
     const stepBound = tg.kind === 'frame' || (tg.kind === 'dom' && tg.ref === 'timeline')
     const s = run.steps[run.index]
     if (stepBound && p.seq !== null && s?.seq !== p.seq) return { why: `#${p.seq}`, where: 'timeline' }
@@ -354,7 +361,7 @@ export const useMarks = defineStore('marks', () => {
     } else {
       sel.set([...p.items], p.primary)
       sel.showStep = p.showStep
-      canvas.revealRef(null, { items: [...p.items], primary: p.primary, showStep: p.showStep })
+      canvas.revealRef(null, { items: [...p.items], primary: p.primary, showStep: p.showStep, ...(tg.kind === 'area' ? { box: [...tg.box] } : {}) })
     }
     if (tg.kind === 'frame' || p.inspector) layout.open()
     if ((tg.kind === 'dom' && tg.ref.startsWith('log:')) || p.log) log.open = true

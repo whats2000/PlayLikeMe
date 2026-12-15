@@ -234,16 +234,44 @@ const segs = computed(() => {
   return out
 })
 const mirrorStyle = ref<Record<string, string>>({})
+/** what decides where each character of the field falls: the overlay takes the field's own */
+const METRICS = [
+  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'fontKerning', 'fontFeatureSettings',
+  'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent', 'textTransform', 'textRendering',
+  'whiteSpace', 'overflowWrap', 'wordBreak', 'direction', 'paddingTop', 'paddingRight', 'paddingLeft',
+] as const
+/** The overlay lies on the field's padding box less its scrollbar (so it wraps at the same width),
+ * with the field's metrics, and can scroll as far as the field does: room below its text for a
+ * whole field's height. It scrolls with the field. */
 function fitMirror(): void {
   const el = ta.value
   if (!el) return
-  mirrorStyle.value = {
+  const cs = getComputedStyle(el)
+  const st: Record<string, string> = {}
+  for (const k of METRICS) {
+    const v = cs[k as keyof CSSStyleDeclaration]
+    if (typeof v === 'string' && v) st[k] = v
+  }
+  const pb = parseFloat(cs.paddingBottom) || 0
+  Object.assign(st, {
+    boxSizing: 'border-box',
     left: `${el.offsetLeft + el.clientLeft}px`,
     top: `${el.offsetTop + el.clientTop}px`,
     width: `${el.clientWidth}px`,
     height: `${el.clientHeight}px`,
-  }
-  if (mirror.value) mirror.value.scrollTop = el.scrollTop
+    paddingBottom: `${pb + el.clientHeight}px`,
+  })
+  mirrorStyle.value = st
+  syncScroll()
+  // once the style is applied the overlay can reach the field's scroll
+  void nextTick(syncScroll)
+}
+function syncScroll(): void {
+  const el = ta.value
+  const m = mirror.value
+  if (!el || !m) return
+  m.scrollTop = el.scrollTop
+  m.scrollLeft = el.scrollLeft
 }
 let taRo: ResizeObserver | undefined
 watch(ta, (el) => {
@@ -763,14 +791,9 @@ function dropJudgement(seq: number): void {
 }
 .ag-mirror {
   position: absolute;
-  box-sizing: border-box;
-  padding: 6px;
   overflow: hidden;
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  font: inherit;
-  font-size: 12.5px;
-  line-height: normal;
   color: transparent;
   pointer-events: none;
 }

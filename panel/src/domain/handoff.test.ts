@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { i18n } from '../i18n'
-import { buildHandoff, numberRuns, TRANSITION, type HandoffContext } from './handoff'
+import { buildHandoff, markWhat, numberRuns, TRANSITION, type HandoffContext } from './handoff'
 
 function ctx(p: Partial<HandoffContext> = {}): HandoffContext {
   return {
@@ -200,5 +200,12 @@ describe('numberRuns', () => {
     const runs = numberRuns(text)
     expect(runs.map((r) => r.text).join('')).toBe(text)
     expect(runs.filter((r) => r.num).map((r) => r.text)).toEqual(['12', '1', '54', '0.98', '0.85', '0001', '000012'])
+  })
+})
+
+describe('markWhat', () => {
+  it('an area on the canvas is said with its level and graph box', () => {
+    i18n.global.locale.value = 'en'
+    expect(markWhat({ kind: 'area', level: 'state:list', box: [10, 20, 300, 100] })).toBe('area on the canvas (state:list), graph [10, 20, 300, 100]')
   })
 })

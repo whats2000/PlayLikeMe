@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { cv, emptyPoint, enter, insp, leave, open as openKit, settle, slider, stepTo, title } from './checklist-kit'
+import { cv, dragBy, emptyPoint, enter, insp, leave, open as openKit, settle, slider, stepTo, title } from './checklist-kit'
 import { BASE, expect, test, token } from './helpers'
 
 // Feedback marks (plm2-feedback-marks), in the ticket's wording (zh-TW): 📍 in the composer starts
@@ -12,7 +12,7 @@ interface Handoff {
   note: string
   state: string
   shot: boolean
-  context: { marks?: { n: number; target: { kind: string; frame?: string; box?: unknown[]; ref?: unknown }; text: string; screen_box?: number[] }[] } | null
+  context: { marks?: { n: number; target: { kind: string; frame?: string; box?: unknown[]; ref?: unknown; level?: string }; text: string; screen_box?: number[] }[] } | null
 }
 const handoffs = async (p: Page) => (await (await p.request.get(`${BASE}/api/handoffs`, auth())).json()) as Handoff[]
 const mine = async (p: Page, words: string) => (await handoffs(p)).filter((h) => h.note.includes(words))
@@ -326,4 +326,133 @@ test('marks, their notes and the words survive F5', async ({ page }) => {
   // and they go once the composer is emptied
   await box(page).locator('textarea').fill('')
   await expect(badge(page, 1)).toHaveCount(0)
+})
+
+test('a box drawn on the canvas stays on its area: the badge follows pans and zooms, the crop is of it, goTo pans back', async ({ page }) => {
+  const words = `e2e area ${Date.now()}`
+  sent.push(words)
+  await open(page)
+  // an Alt+drag on empty canvas: an area kept in graph units
+  const e = await emptyPoint(page)
+  const [gx0, gy0] = await cv(page).toGraph(e.x, e.y)
+  const [gx1, gy1] = await cv(page).toGraph(e.x + 60, e.y + 40)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(e.x, e.y)
+  await page.mouse.down()
+  await page.mouse.move(e.x + 60, e.y + 40, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  await expect(badge(page, 1)).toBeVisible()
+  await page.keyboard.press('Escape')
+  /** where the badge should be: on the area's top left corner, as the view puts it now */
+  const expected = async () => {
+    const [x, y] = await cv(page).toClient(gx0, gy0)
+    return { x: Math.round(x - 10), y: Math.round(y - 10) }
+  }
+  const at = async () => {
+    const b = (await badge(page, 1).boundingBox())!
+    return { x: Math.round(b.x), y: Math.round(b.y) }
+  }
+  const near = async () => {
+    const [a, b] = [await at(), await expected()]
+    return Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) <= 2
+  }
+  expect(await near()).toBe(true)
+  // a pan (a drag on empty canvas) and a wheel zoom: the badge goes with the area
+  await dragBy(page, await emptyPoint(page, true), 50, 30)
+  await expect.poll(near).toBe(true)
+  await page.mouse.move(e.x + 100, e.y + 20)
+  await page.mouse.wheel(0, -240)
+  await settle(page)
+  await expect.poll(near).toBe(true)
+  // what goes to the agent: the area where it is now on the screen
+  await icon(page).click()
+  await page.keyboard.type(words)
+  const [cx0, cy0] = await cv(page).toClient(gx0, gy0)
+  const [cx1, cy1] = await cv(page).toClient(gx1, gy1)
+  await box(page).locator('[data-a="send"]').click()
+  await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
+  const [h] = await mine(page, words)
+  const m = h.context!.marks![0]
+  expect(m.target.kind).toBe('area')
+  const sb = m.screen_box!
+  for (const [a, b] of [[sb[0], cx0], [sb[1], cy0], [sb[0] + sb[2], cx1], [sb[1] + sb[3], cy1]]) expect(Math.abs(a - b)).toBeLessThanOrEqual(2)
+  // 復原 brings the mark back; panned far away, its badge waits at the canvas edge
+  await page.locator('.gc-toast').getByRole('button').first().click()
+  await expect(badge(page, 1)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await dragBy(page, await emptyPoint(page), 0, 600)
+  await dragBy(page, await emptyPoint(page), 0, 600)
+  await expect(badge(page, 1)).toHaveClass(/edge/)
+  // goTo: the canvas pans back to the area
+  await badge(page, 1).click()
+  await settle(page)
+  await expect(badge(page, 1)).not.toHaveClass(/edge/)
+  const cb = (await page.locator('.gc-cv').boundingBox())!
+  const [ax, ay] = await cv(page).toClient(gx0, gy0)
+  const [bx, by] = await cv(page).toClient(gx1, gy1)
+  expect(ax).toBeGreaterThanOrEqual(cb.x)
+  expect(ay).toBeGreaterThanOrEqual(cb.y)
+  expect(bx).toBeLessThanOrEqual(cb.x + cb.width)
+  expect(by).toBeLessThanOrEqual(cb.y + cb.height)
+  await expect.poll(near).toBe(true)
+})
+
+/** Where a token really is in the composer's field: a hidden copy of the field (every computed
+ * property, its text up to the token, then the token) laid over it, scrolled as it is. */
+async function tokenRect(page: Page, token: string) {
+  return page.locator('.ag textarea').evaluate((ta: HTMLTextAreaElement, tok) => {
+    const cs = getComputedStyle(ta)
+    const d = document.createElement('div')
+    for (const p of cs) d.style.setProperty(p, cs.getPropertyValue(p))
+    const r = ta.getBoundingClientRect()
+    Object.assign(d.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, margin: '0', visibility: 'hidden', pointerEvents: 'none', overflow: 'scroll', overflowX: 'hidden' })
+    if (ta.scrollHeight <= ta.clientHeight) d.style.overflowY = 'hidden'
+    const at = ta.value.indexOf(tok)
+    d.append(document.createTextNode(ta.value.slice(0, at)))
+    const s = document.createElement('span')
+    s.textContent = tok
+    d.append(s, document.createTextNode(ta.value.slice(at + tok.length)))
+    document.body.append(d)
+    d.scrollTop = ta.scrollTop
+    const b = s.getBoundingClientRect()
+    d.remove()
+    return { x: b.x, y: b.y, width: b.width, height: b.height }
+  }, token)
+}
+
+test('each chip lies on its token, on a lower line, unscrolled and scrolled; words beside it still take the caret', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  // many lines, one of them long enough to wrap, then a mark: its token is far down
+  const lines = Array.from({ length: 14 }, (_, i) => (i === 3 ? 'a long line that wraps around the field more than once, '.repeat(3) : `line ${i + 1}`))
+  await page.keyboard.type(lines.join('\n'))
+  const at = await title(page, 's:menu')
+  await altPress(page, at.x, at.y)
+  await page.keyboard.type('the note after it')
+  await page.keyboard.press('Enter')
+  const ta = box(page).locator('textarea')
+  await expect(ta).toHaveValue(/@圖片1 the note after it$/)
+  const chip = box(page).locator('.ag-chip[data-n="1"]')
+  const close = async () => {
+    const c = (await chip.boundingBox())!
+    const t = await tokenRect(page, '@圖片1')
+    return Math.abs(c.x - t.x) <= 2 && Math.abs(c.y - t.y) <= 2 && Math.abs(c.width - t.width) <= 2
+  }
+  // unscrolled
+  await ta.evaluate((e: HTMLTextAreaElement) => (e.scrollTop = 0))
+  await expect.poll(close).toBe(true)
+  // scrolled to the bottom, where the token is in view
+  await ta.evaluate((e: HTMLTextAreaElement) => (e.scrollTop = e.scrollHeight))
+  expect(await ta.evaluate((e: HTMLTextAreaElement) => e.scrollTop)).toBeGreaterThan(0)
+  await expect.poll(close).toBe(true)
+  // a click on the words after the chip, and on the line above it: the caret goes there, the
+  // token stays where it was
+  const c = (await chip.boundingBox())!
+  const start = (await ta.inputValue()).indexOf('@圖片1')
+  await page.mouse.click(c.x + c.width + 30, c.y + c.height / 2)
+  expect(await ta.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBeGreaterThan(start + '@圖片1'.length)
+  await page.mouse.click(c.x + c.width / 2, c.y - c.height / 2 - 4)
+  expect(await ta.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBeLessThan(start)
+  await expect(ta).toHaveValue(/@圖片1 the note after it$/)
 })

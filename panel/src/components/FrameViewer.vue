@@ -264,6 +264,14 @@ const offMark = addSurface('frame', {
     const y1 = Math.min(r.top + r.height, r.top + s.top + s.height)
     return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null
   },
+  // the box whole, though zoomed or panned off the viewer, and the viewer it is seen through
+  full: (tg) => {
+    const e = el.value
+    if (tg.kind !== 'frame' || !e || !zoomable.value || tg.frame !== url.value) return null
+    const r = e.getBoundingClientRect()
+    const s = toScreen(view.value, tg.box)
+    return { r: { x: r.left + s.left, y: r.top + s.top, width: s.width, height: s.height }, clip: { x: r.left, y: r.top, width: r.width, height: r.height } }
+  },
   boxed: (b) => {
     if (!onFrame(b.x + b.width / 2, b.y + b.height / 2)) return null
     const a = toFrame(b.x, b.y)!

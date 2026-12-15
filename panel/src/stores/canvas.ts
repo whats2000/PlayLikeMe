@@ -16,6 +16,8 @@ export interface Reveal {
   items: Ref[]
   primary: Ref | null
   showStep: boolean
+  /** an area on the canvas (graph units) to pan to, when there is no ref */
+  box?: readonly number[]
   n: number
 }
 export interface SavedView {
@@ -237,7 +239,7 @@ export const useCanvas = defineStore('canvas', () => {
   const reveal = shallowRef<Reveal | null>(null)
   /** `ref`: the thing to select and pan to; with none, the selection (and level 2's shown step) to
    * put back */
-  function revealRef(ref: Ref | null, back: { items: Ref[]; primary: Ref | null; showStep: boolean } = { items: ref ? [ref] : [], primary: ref, showStep: false }): void {
+  function revealRef(ref: Ref | null, back: { items: Ref[]; primary: Ref | null; showStep: boolean; box?: readonly number[] } = { items: ref ? [ref] : [], primary: ref, showStep: false }): void {
     reveal.value = { ref, ...back, n: (reveal.value?.n ?? 0) + 1 }
   }
 

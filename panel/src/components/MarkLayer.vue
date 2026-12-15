@@ -231,6 +231,17 @@ watch(
 )
 const offMoved = onMoved(kick)
 let ro: ResizeObserver | undefined
+let mo: MutationObserver | undefined
+const watched = new WeakSet<Element>()
+function watchRegions(): void {
+  if (!ro) return
+  for (const el of document.querySelectorAll('[data-region]'))
+    if (!watched.has(el)) {
+      watched.add(el)
+      ro.observe(el)
+      kick()
+    }
+}
 
 /** the canvas' top left, after its breadcrumb: where badges of things not on screen line up */
 function strip(): { x: number; y: number } {
@@ -380,7 +391,12 @@ onMounted(() => {
   window.addEventListener('wheel', kick, { capture: true, passive: true })
   if (typeof ResizeObserver !== 'undefined') {
     ro = new ResizeObserver(kick)
-    for (const el of document.querySelectorAll('[data-region]')) ro.observe(el)
+    watchRegions()
+    // a pane mounted later (the log opening, the inspector docked again) is watched too
+    if (typeof MutationObserver !== 'undefined') {
+      mo = new MutationObserver(watchRegions)
+      mo.observe(document.body, { childList: true, subtree: true })
+    }
   }
   measure()
 })
@@ -390,6 +406,7 @@ onBeforeUnmount(() => {
   offEsc()
   offMoved()
   ro?.disconnect()
+  mo?.disconnect()
   window.removeEventListener('pointerdown', onDown, true)
   window.removeEventListener('pointermove', onMove, true)
   window.removeEventListener('pointerup', onUp, true)

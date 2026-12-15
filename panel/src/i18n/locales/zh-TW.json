@@ -546,7 +546,8 @@
     "mFrame": "畫面 {f} 上的框，畫面像素 {b}",
     "mDom": "{x}（{r}）",
     "mBox": "面板上的框，螢幕像素 {b}",
-    "shot": "螢幕截圖：面板與標記（用 get_handoff_image(交接編號, \"screenshot\" 或 \"mark N\") 讀取）"
+    "shot": "螢幕截圖：面板與標記（用 get_handoff_image(交接編號, \"screenshot\" 或 \"mark N\") 讀取）",
+    "mArea": "畫布上的區域（{l}），圖座標 {b}"
   },
   "ag": {
     "open": "交給 Agent：自動附上目前位置",
@@ -617,6 +618,7 @@
     "thumbsTip": "只給你看：agent 收到下面的文字，需要時自己讀圖",
     "shotTooBig": "已送出，沒有附截圖：截圖超過 8 MB",
     "shotFailed": "已送出，沒有附截圖：截圖畫不出來",
-    "edge": "{tok} 在畫面外 · 點一下回到它"
+    "edge": "{tok} 在畫面外 · 點一下回到它",
+    "area": "畫布上的區域"
   }
 }

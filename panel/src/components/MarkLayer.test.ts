@@ -157,6 +157,27 @@ describe('MarkLayer', () => {
     expect(marks.marks[0].text).toBe('kept over')
   })
 
+  it('a pane that appears after the layer (the log opening) is watched for resizes too', async () => {
+    const seen: Element[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(el: Element) {
+          seen.push(el)
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    )
+    await make()
+    const pane = document.createElement('div')
+    pane.dataset.region = 'log'
+    document.body.append(pane)
+    await wait(0)
+    expect(seen).toContain(pane)
+    vi.unstubAllGlobals()
+  })
+
   it('the note box closes when its mark leaves the screen', async () => {
     const { marks, canvas } = await make()
     await click(120, 110, { altKey: true })

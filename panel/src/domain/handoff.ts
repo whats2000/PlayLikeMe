@@ -127,6 +127,8 @@ export function markWhat(tg: MarkTarget, tr: Tr = globalT as Tr): string {
       return tr('ho.mDom', { x: tg.name, r: tg.ref })
     case 'box':
       return tr('ho.mBox', { b: px([tg.rect.x, tg.rect.y, tg.rect.width, tg.rect.height]) })
+    case 'area':
+      return tr('ho.mArea', { l: tg.level, b: px(tg.box) })
   }
 }
 
