@@ -24,8 +24,12 @@ async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light')
 }
 const icon = (p: Page) => p.locator('[data-agent]')
 const box = (p: Page) => p.locator('.ag')
-/** the box has finished growing out of the icon */
-const grown = (p: Page) => box(p).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)))
+/** the box has finished growing out of the icon: shown, at its full size, and nothing left moving (a
+ * transition the Transition cuts off as its last frame lands counts as over, not as a failure) */
+const grown = (p: Page) =>
+  expect
+    .poll(() => box(p).evaluate((e) => getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).transform === 'none' && e.getAnimations().length === 0))
+    .toBe(true)
 
 /** the words of the handoffs this test sent: only those are ever taken back by the clean-up */
 let sent: string[] = []
