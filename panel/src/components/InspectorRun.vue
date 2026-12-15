@@ -107,6 +107,8 @@ function openIncident(id: string, seq: number): void {
             :memory="s?.memory"
             :names="run.doc.memory_names"
             :evidence="shown.own"
+            :seq="s?.seq ?? null"
+            :state="s?.state ?? null"
           />
         </template>
         <p v-if="run.doc.run.mode === 'observe'" class="note">{{ t('insp.observe') }}</p>

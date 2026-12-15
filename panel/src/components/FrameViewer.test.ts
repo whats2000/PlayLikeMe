@@ -43,7 +43,7 @@ afterEach(() => {
 const maxOf = (src: string | undefined) => Number(new URL(src ?? '', 'http://x').searchParams.get('max'))
 
 describe('FrameViewer', () => {
-  it('answers marks in frame pixels: a click marks the frame, a drag a box on it', async () => {
+  it('answers marks in frame pixels: a click marks a point (or the labelled box under it), a drag a box on it', async () => {
     const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
     await flushPromises()
     const el = w.get('.fv').element as HTMLElement
@@ -52,7 +52,13 @@ describe('FrameViewer', () => {
     // fitted: 640 x 360 into 300 x 240 less 4 px each side is 292/640 a px, centred
     const k = (W - 8) / 640
     const y0 = 50 + (H - 360 * k) / 2
-    expect(hitTest(104 + 1, y0 + 1)).toEqual({ kind: 'frame', frame: 'run/r/abc', box: [0, 0, 640, 360] })
+    // a point in frame pixels, shown as a 16 px square on it
+    const pt = hitTest(104 + 100 * k, y0 + 50 * k)!
+    expect(pt).toMatchObject({ kind: 'frame', frame: 'run/r/abc', at: [100, 50] })
+    const pr = rectOf(pt)!
+    expect([Math.round(pr.x + pr.width / 2), Math.round(pr.y + pr.height / 2), pr.width, pr.height]).toEqual([Math.round(104 + 100 * k), Math.round(y0 + 50 * k), 16, 16])
+    // on a labelled box: that box, with its label
+    expect(hitTest(104 + 300 * k, y0 + 280 * k)).toEqual({ kind: 'frame', frame: 'run/r/abc', box: [270, 260, 100, 50], label: '1.00 / 0.9' })
     const t = boxTarget({ x: 104 + 64 * k, y: y0 + 36 * k, width: 128 * k, height: 72 * k })
     expect(t).toEqual({ kind: 'frame', frame: 'run/r/abc', box: [64, 36, 128, 72] })
     const r = rectOf(t)!

@@ -98,6 +98,8 @@ watchEffect(() => {
         :memory="k >= 0 ? steps[k].memory : undefined"
         :names="run.doc?.memory_names"
         :evidence="shown.own"
+        :seq="k >= 0 ? steps[k].seq : null"
+        :state="sid"
       />
       <template v-if="st?.identify.length">
         <div class="sec">{{ t('insp.identify') }} <span class="n">{{ st.identify.length }}</span><LockedPen /></div>

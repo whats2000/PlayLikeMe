@@ -21,8 +21,11 @@ const props = withDefaults(
     open?: number | null
     /** the record of the step has not come: no check is claimed */
     pending?: boolean
+    /** feedback marks: the rule's path and step and its name; each condition is marked by
+     * `cond:<path>.conditions[i]@<seq>` */
+    mark?: { path: string; seq: number; name: string } | null
   }>(),
-  { memory: () => ({}), names: () => [], evidence: false, open: null, pending: false },
+  { memory: () => ({}), names: () => [], evidence: false, open: null, pending: false, mark: null },
 )
 const emit = defineEmits<{ evidence: [index: number] }>()
 const { t } = useI18n()
@@ -73,6 +76,8 @@ function pick(r: Row): void {
       :key="r.index"
       v-tooltip.left="evidence && r.region ? { value: t('insp.evidenceTip'), showDelay: 500 } : null"
       class="cd"
+      :data-mark="mark ? `cond:${mark.path}.conditions[${r.index}]@${mark.seq}` : undefined"
+      :data-mark-name="mark ? t('mk.cond', { x: mark.name, n: r.index + 1 }) : undefined"
       :class="{ ev: evidence && r.region, on: open === r.index }"
       :role="evidence && r.region ? 'button' : undefined"
       :tabindex="evidence && r.region ? 0 : undefined"

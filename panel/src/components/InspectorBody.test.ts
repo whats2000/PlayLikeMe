@@ -73,6 +73,20 @@ describe('InspectorBody', () => {
     expect(openRule(w)).toEqual(['start'])
   })
 
+  it('a rule row and a condition row can be marked, by their path in the scenario and the step', async () => {
+    const { w, run } = await make(1)
+    const seq = run.steps[1].seq
+    const row0 = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
+    expect(row0.find('.rh').attributes('data-mark')).toBe(`rule:states.list.events.pick_row_0@${seq}`)
+    expect(row0.find('.rh').attributes('data-mark-name')).toBe('pick_row_0')
+    const close = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
+    expect(close.find('.rh').attributes('data-mark')).toBe(`rule:global_events.close_popup@${seq}`)
+    await row0.find('button.rh').trigger('click')
+    const cd = row0.findAll('.cd')[1]
+    expect(cd.attributes('data-mark')).toBe(`cond:states.list.events.pick_row_0.conditions[1]@${seq}`)
+    expect(cd.attributes('data-mark-name')).toBe('pick_row_0 · condition 2')
+  })
+
   it('a blocked rule reads "blocked at N" and a condition reads value · need', async () => {
     const { w } = await make(1)
     const row0 = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!

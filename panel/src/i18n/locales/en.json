@@ -554,7 +554,12 @@
     "mDom": "{x} ({r})",
     "mBox": "box on the panel, screen px {b}",
     "shot": "screenshot: the panel with the marks drawn (read with get_handoff_image(handoff id, \"screenshot\" or \"mark N\"))",
-    "mArea": "area on the canvas ({l}), graph {b}"
+    "mArea": "area on the canvas ({l}), graph {b}",
+    "mPoint": "point on frame {f} at {p}",
+    "mFrameLabel": "box “{l}” on frame {f}, frame px {b}",
+    "mAround": "box around “{x}” ({r})",
+    "mIn": "box in “{x}” ({r})",
+    "mStep": "timeline step #{n}"
   },
   "ag": {
     "open": "Hand to the agent: where you are is attached",
@@ -627,6 +632,8 @@
     "shotTooBig": "Sent without the screenshot: it was over 8 MB",
     "shotFailed": "Sent without the screenshot: it could not be drawn",
     "edge": "{tok} is off view · click to bring it back",
-    "area": "Area on the canvas"
+    "area": "Area on the canvas",
+    "point": "Point on the frame {p}",
+    "cond": "{x} · condition {n}"
   }
 }

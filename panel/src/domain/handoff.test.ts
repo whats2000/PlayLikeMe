@@ -208,4 +208,12 @@ describe('markWhat', () => {
     i18n.global.locale.value = 'en'
     expect(markWhat({ kind: 'area', level: 'state:list', box: [10, 20, 300, 100] })).toBe('area on the canvas (state:list), graph [10, 20, 300, 100]')
   })
+  it('a box on a part of the panel names what it surrounds; a step, a frame point and a labelled box say what they are', () => {
+    i18n.global.locale.value = 'en'
+    expect(markWhat({ kind: 'around', ref: 'breadcrumb', name: 'home', fit: 'edges', d: [-5, -5, 5, 5] })).toBe('box around “home” (breadcrumb)')
+    expect(markWhat({ kind: 'around', ref: 'region:inspector', name: 'Inspector', fit: 'corner', d: [50, 260, 50, 20] })).toBe('box in “Inspector” (region:inspector)')
+    expect(markWhat({ kind: 'step', ref: '#7', seq: 7, name: 'Timeline #7' })).toBe('timeline step #7')
+    expect(markWhat({ kind: 'frame', frame: 'toy-0001/000003.png', box: [92, 42, 16, 16], at: [100, 50] })).toBe('point on frame toy-0001/000003.png at [100, 50]')
+    expect(markWhat({ kind: 'frame', frame: 'toy-0001/000003.png', box: [1, 2, 3, 4], label: 'ok' })).toBe('box “ok” on frame toy-0001/000003.png, frame px [1, 2, 3, 4]')
+  })
 })

@@ -8,8 +8,10 @@ import { useI18n } from 'vue-i18n'
 import type { MemoryName, UiEvent, UiRule } from '../api/contract'
 import { motionMs } from '../canvas/motion'
 import { featured, ruleWords } from '../domain/inspect'
+import { eventPath } from '../domain/markTarget'
 import { verdictOf, type Verdict } from '../domain/verdict'
 import { useInspector } from '../stores/inspector'
+import { useRun } from '../stores/run'
 import RuleConditions from './RuleConditions.vue'
 
 const props = withDefaults(
@@ -25,11 +27,15 @@ const props = withDefaults(
     names?: readonly MemoryName[]
     /** the frame is the step's own: conditions can open their evidence on it */
     evidence?: boolean
+    /** the step these rules are of, and its state: a row is marked by its path and this step */
+    seq?: number | null
+    state?: string | null
   }>(),
-  { pending: false, never: false, memory: () => ({}), names: () => [], evidence: false },
+  { pending: false, never: false, memory: () => ({}), names: () => [], evidence: false, seq: null, state: null },
 )
 const { t } = useI18n()
 const ins = useInspector()
+const run = useRun()
 const list = ref<HTMLDivElement | null>(null)
 
 const openId = computed(() => (props.never ? null : (featured(props.rules, ins.pick)?.event_id ?? null)))
@@ -43,6 +49,8 @@ interface Row {
   open: boolean
   canOpen: boolean
   actions: string
+  /** feedback marks: its path and step (null: no step to say) */
+  mark: { path: string; seq: number; name: string } | null
 }
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
 function actionLine(e: UiEvent | null): string {
@@ -77,6 +85,7 @@ const rows = computed<Row[]>(() =>
       open: !!rule && openId.value === id,
       canOpen: !!rule,
       actions: actionLine(def),
+      mark: props.seq === null ? null : { path: eventPath(run.doc?.scenario, id, props.state), seq: props.seq, name: id },
     }
   }),
 )
@@ -140,13 +149,21 @@ function onEvidence(i: number): void {
 <template>
   <div ref="list" class="rules" role="list">
     <div v-for="r in rows" :key="r.id" class="ru" :class="[`v-${r.kind}`, { open: r.open }]" role="listitem">
-      <button v-if="r.canOpen" type="button" class="rh" :aria-expanded="r.open" @click="toggle(r, $event)">
+      <button
+        v-if="r.canOpen"
+        type="button"
+        class="rh"
+        :aria-expanded="r.open"
+        :data-mark="r.mark ? `rule:${r.mark.path}@${r.mark.seq}` : undefined"
+        :data-mark-name="r.mark?.name"
+        @click="toggle(r, $event)"
+      >
         <span class="chv" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" /></svg></span>
         <span class="dot" :class="`v-${r.kind}`" aria-hidden="true" />
         <span class="ru-name">{{ r.id }}</span>
         <span class="ru-verdict">{{ r.words }}</span>
       </button>
-      <div v-else class="rh static">
+      <div v-else class="rh static" :data-mark="r.mark ? `rule:${r.mark.path}@${r.mark.seq}` : undefined" :data-mark-name="r.mark?.name">
         <span class="chv" aria-hidden="true" />
         <span class="dot" :class="`v-${r.kind}`" aria-hidden="true" />
         <span class="ru-name">{{ r.id }}</span>
@@ -161,6 +178,7 @@ function onEvidence(i: number): void {
             :names="names"
             :evidence="evidence && r.open"
             :open="r.open ? ins.evidence : null"
+            :mark="r.mark"
             @evidence="onEvidence"
           />
           <div v-if="r.actions" class="act">

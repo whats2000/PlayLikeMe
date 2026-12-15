@@ -301,6 +301,11 @@ export const useMarks = defineStore('marks', () => {
   function whereTo(m: Kept): Where | null {
     return block(m)?.where ?? null
   }
+  /** a ref of a thing in the log or the inspector pane (which may be closed) */
+  function inPane(ref: string, pane: 'log' | 'inspector'): boolean {
+    if (pane === 'log') return ref.startsWith('log:') || ref === 'log-header' || ref === 'region:log'
+    return ref === 'region:inspector' || ref === 'inspector-header' || /^(alert|section|kv|row):/.test(ref)
+  }
   function block(m: Kept): { why: string; where: Where } | null {
     const p = m.place
     const tg = m.target
@@ -309,11 +314,14 @@ export const useMarks = defineStore('marks', () => {
       return { why: p.level.kind === 'state' ? t('mk.inState', { s: p.level.id }) : t('mk.level1'), where: 'canvas' }
     if (tg.kind === 'area' && tg.level !== levelKey(canvas.level))
       return { why: tg.level === 'states' ? t('mk.level1') : t('mk.inState', { s: tg.level.slice('state:'.length) }), where: 'canvas' }
-    const stepBound = tg.kind === 'frame' || (tg.kind === 'dom' && tg.ref === 'timeline')
+    const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
+    // a rule or a condition row is of the step it was marked at
+    const ruled = /^(rule|cond):/.test(ref)
+    const stepBound = tg.kind === 'frame' || ref === 'timeline' || ruled
     const s = run.steps[run.index]
     if (stepBound && p.seq !== null && s?.seq !== p.seq) return { why: `#${p.seq}`, where: 'timeline' }
-    if (tg.kind === 'frame' && !layout.inspectorOpen) return { why: t('mk.viewerClosed'), where: 'inspector' }
-    if (tg.kind === 'dom' && tg.ref.startsWith('log:') && !log.open) return { why: t('mk.logClosed'), where: 'log' }
+    if ((tg.kind === 'frame' || ruled || inPane(ref, 'inspector')) && !layout.inspectorOpen) return { why: t('mk.viewerClosed'), where: 'inspector' }
+    if (inPane(ref, 'log') && !log.open) return { why: t('mk.logClosed'), where: 'log' }
     return null
   }
 
@@ -346,8 +354,10 @@ export const useMarks = defineStore('marks', () => {
       }
       if (p.run !== (run.doc?.run?.id ?? null)) return opened(n, null)
     }
-    if (p.seq !== null) {
-      const i = run.steps.findIndex((s) => s.seq === p.seq)
+    // a timeline step goes to its own step
+    const seq = tg.kind === 'step' ? tg.seq : p.seq
+    if (seq !== null) {
+      const i = run.steps.findIndex((s) => s.seq === seq)
       if (i >= 0 && i !== run.index) run.select(i)
     }
     if (levelKey(p.level) !== levelKey(canvas.level)) canvas.level = p.level.kind === 'state' ? { kind: 'state', id: p.level.id } : { kind: 'states' }
@@ -363,8 +373,9 @@ export const useMarks = defineStore('marks', () => {
       sel.showStep = p.showStep
       canvas.revealRef(null, { items: [...p.items], primary: p.primary, showStep: p.showStep, ...(tg.kind === 'area' ? { box: [...tg.box] } : {}) })
     }
-    if (tg.kind === 'frame' || p.inspector) layout.open()
-    if ((tg.kind === 'dom' && tg.ref.startsWith('log:')) || p.log) log.open = true
+    const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
+    if (tg.kind === 'frame' || /^(rule|cond):/.test(ref) || inPane(ref, 'inspector') || p.inspector) layout.open()
+    if (inPane(ref, 'log') || p.log) log.open = true
     opened(n, await waitRect(tg, wait))
   }
   /** after goTo: the outline flashes (or, with reduced motion, lights) once; the composer opens

@@ -276,3 +276,48 @@ describe('useMarks, fix round 1', () => {
     expect(marks.whereTo(marks.marks[3])).toBe('run')
   })
 })
+
+describe('useMarks, every part of the panel', () => {
+  it('a rule or condition row is of its step: away on another step (the inspector closed says so first), goTo goes back', async () => {
+    const { marks, run, layout } = setup()
+    run.select(2)
+    const seq = run.steps[2].seq
+    layout.open()
+    marks.pick({ kind: 'dom', ref: `rule:states.list.events.pick_row_0@${seq}`, name: 'pick_row_0' })
+    marks.pick({ kind: 'dom', ref: `cond:states.list.events.pick_row_0.conditions[1]@${seq}`, name: 'c' })
+    run.select(5)
+    expect(marks.away(marks.marks[0])).toBe(`#${seq}`)
+    expect(marks.whereTo(marks.marks[1])).toBe('timeline')
+    run.select(2)
+    layout.close()
+    expect(marks.whereTo(marks.marks[0])).toBe('inspector')
+    run.select(5)
+    await marks.goTo(1, 0)
+    expect(run.index).toBe(2)
+    expect(layout.inspectorOpen).toBe(true)
+  })
+
+  it('a timeline step is never away for another step shown; goTo shows that step', async () => {
+    const { marks, run } = setup()
+    run.select(1)
+    const seq = run.steps[4].seq
+    marks.pick({ kind: 'step', ref: `#${seq}`, seq, name: 'Timeline' })
+    run.select(6)
+    expect(marks.away(marks.marks[0])).toBeNull()
+    await marks.goTo(1, 0)
+    expect(run.index).toBe(4)
+  })
+
+  it('a box around a log row or in the log opens the log; one in the inspector opens the inspector', async () => {
+    const { marks, log, layout } = setup()
+    marks.pick({ kind: 'around', ref: 'log:3:line:k', name: 'row', fit: 'edges', d: [-2, -2, 2, 2] })
+    marks.pick({ kind: 'around', ref: 'region:inspector', name: 'Inspector', fit: 'corner', d: [5, 5, 20, 10] })
+    layout.close()
+    expect(marks.away(marks.marks[0])).toBe('記錄關著')
+    expect(marks.whereTo(marks.marks[1])).toBe('inspector')
+    await marks.goTo(1, 0)
+    expect(log.open).toBe(true)
+    await marks.goTo(2, 0)
+    expect(layout.inspectorOpen).toBe(true)
+  })
+})

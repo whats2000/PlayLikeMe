@@ -38,9 +38,19 @@ async function make(extra: Partial<Surface> = {}) {
   mounted.push(w)
   return { w, marks: useMarks(), agent: useAgent(), canvas: useCanvas() }
 }
+/** the work area the page's presses land in (the test DOM lays nothing out: every press is on it) */
+function work(): HTMLElement {
+  let w = document.querySelector<HTMLElement>('body > .work')
+  if (!w) {
+    w = document.createElement('div')
+    w.className = 'work'
+    document.body.appendChild(w)
+  }
+  return w
+}
 function pointer(type: string, x: number, y: number, o: PointerEventInit = {}) {
   const e = new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true, ...o })
-  document.body.dispatchEvent(e)
+  work().dispatchEvent(e)
   return e
 }
 async function click(x: number, y: number, o: PointerEventInit = {}) {
@@ -329,6 +339,43 @@ describe('MarkLayer', () => {
     pointer('pointerup', 60, 40)
     await nextTick()
     expect(marks.marks.map((m) => m.target)).toEqual([{ kind: 'box', rect: { x: 10, y: 10, width: 50, height: 30 } }])
+  })
+
+  it('while marking every part of the work area is marked, a button there too; the title bar and the spared controls still work', async () => {
+    const { marks } = await make()
+    const host = document.createElement('div')
+    host.innerHTML = `
+      <div data-region="titlebar"><div class="st"><span class="st-tx">Running</span></div><button id="runs">runs</button></div>
+      <div class="work"><div data-region="canvas"><nav class="bc"><span class="bc-tx">home</span></nav><div class="cc"><button id="zin">+</button></div></div>
+      <div data-region="inspector"><div class="ib"><button class="rh" data-mark="rule:states.a.events.go@3" data-mark-name="go"><span id="rn">go</span></button><div id="blank"></div></div></div></div>`
+    document.body.appendChild(host)
+    marks.start()
+    await nextTick()
+    /** a press and release on `el`, as the page's own pointer events */
+    const on = async (id: string) => {
+      const el = document.querySelector(id)!
+      document.elementFromPoint = () => el
+      const o = { clientX: 500, clientY: 500, button: 0, bubbles: true, cancelable: true }
+      const down = new PointerEvent('pointerdown', o)
+      el.dispatchEvent(down)
+      el.dispatchEvent(new PointerEvent('pointerup', o))
+      await new Promise((r) => setTimeout(r, 0))
+      return down.defaultPrevented
+    }
+    expect(await on('.bc-tx')).toBe(true)
+    // a rule row's button is marked, not pressed
+    expect(await on('#rn')).toBe(true)
+    // blank pane space: the press is marking's, but marks nothing
+    expect(await on('#blank')).toBe(true)
+    expect(marks.marks.map((m) => m.target)).toEqual([
+      { kind: 'dom', ref: 'breadcrumb', name: 'home' },
+      { kind: 'dom', ref: 'rule:states.a.events.go@3', name: 'go' },
+    ])
+    // the title bar (its status too) and the zoom controls still do what they do
+    expect(await on('.st-tx')).toBe(false)
+    expect(await on('#runs')).toBe(false)
+    expect(await on('#zin')).toBe(false)
+    expect(marks.marks).toHaveLength(2)
   })
 
   it('Esc ends picking first', async () => {

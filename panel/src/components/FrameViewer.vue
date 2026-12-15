@@ -254,13 +254,31 @@ function onFrame(x: number, y: number): boolean {
   const p = toFrame(x, y)
   return !!p && p[0] >= 0 && p[1] >= 0 && p[0] <= img.value.w && p[1] <= img.value.h
 }
+/** a point mark's square on screen, in css px */
+const POINT_PX = 16
+/** where frame-pixel mark `tg` is drawn, relative to the viewer: a point is a 16 px square on it */
+function drawn(tg: Extract<MarkTarget, { kind: 'frame' }>): { left: number; top: number; width: number; height: number } {
+  if (!tg.at) return toScreen(view.value, tg.box)
+  const c = toScreen(view.value, [tg.at[0], tg.at[1], 0, 0])
+  return { left: c.left - POINT_PX / 2, top: c.top - POINT_PX / 2, width: POINT_PX, height: POINT_PX }
+}
+/** the mark a click at (x, y) makes: the labelled box under it, else a point in frame pixels */
+function pointAt(x: number, y: number): MarkTarget | null {
+  const p = onFrame(x, y) ? toFrame(x, y) : null
+  if (!p) return null
+  const b = shownBoxes.value.find(({ rect: r }) => p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3])
+  if (b) return { kind: 'frame', frame: url.value!, box: b.rect.map(Math.round) as [number, number, number, number], ...(b.label ? { label: b.label } : {}) }
+  const h = POINT_PX / 2 / view.value.scale
+  const at: [number, number] = [Math.round(p[0]), Math.round(p[1])]
+  return { kind: 'frame', frame: url.value!, box: [Math.round(p[0] - h), Math.round(p[1] - h), Math.round(2 * h), Math.round(2 * h)], at }
+}
 const offMark = addSurface('frame', {
-  hit: (x, y) => (onFrame(x, y) ? { kind: 'frame', frame: url.value!, box: [0, 0, img.value.w, img.value.h] } : null),
+  hit: pointAt,
   rect: (tg: MarkTarget): ClientRect | null => {
     const e = el.value
     if (tg.kind !== 'frame' || !e || !zoomable.value || tg.frame !== url.value) return null
     const r = e.getBoundingClientRect()
-    const s = toScreen(view.value, tg.box)
+    const s = drawn(tg)
     // only the part inside the viewer is on screen
     const x0 = Math.max(r.left, r.left + s.left)
     const y0 = Math.max(r.top, r.top + s.top)
@@ -273,7 +291,7 @@ const offMark = addSurface('frame', {
     const e = el.value
     if (tg.kind !== 'frame' || !e || !zoomable.value || tg.frame !== url.value) return null
     const r = e.getBoundingClientRect()
-    const s = toScreen(view.value, tg.box)
+    const s = drawn(tg)
     return { r: { x: r.left + s.left, y: r.top + s.top, width: s.width, height: s.height }, clip: { x: r.left, y: r.top, width: r.width, height: r.height } }
   },
   boxed: (b) => {

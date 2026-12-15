@@ -3,8 +3,10 @@
 // so, with how many lines were added and 完成; things are outlined with their name as the pointer
 // passes, a click marks one (again: takes it back) and a drag of more than 5 px marks a free box.
 // Alt+click (Alt+drag) anywhere marks once without entering marking: nothing on the page moves. A
-// press that marks never reaches what is under it; buttons, sashes, the title bar and the composer
-// still work as usual. The thing marked is the one under the press (not the release).
+// press that marks never reaches what is under it: while marking that is any press in the work
+// area, the log and the timeline, buttons there too, but for the zoom controls, the sashes and a
+// few others (takes); the title bar and the composer still work as usual. The thing marked is the
+// one under the press (not the release).
 // Each mark has a numbered badge on its thing; at the edge of the pane, pointing at it, when it is
 // scrolled or panned out of view; or a grey one at the canvas' top left that says why (another
 // step, level, run, a closed pane, gone). Hovering a badge outlines its thing, or where the click
@@ -14,7 +16,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn, register } from '../domain/escStack'
-import { boxTarget, hitTest, onMoved, rectOf, sameTarget, seenOf, settling, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
+import { boxTarget, hitTest, markable, onMoved, rectOf, sameTarget, seenOf, settling, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
 import { motionMs } from '../canvas/motion'
 import { useMarks, type Mark, type Where } from '../stores/marks'
 
@@ -26,15 +28,17 @@ const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
 const numeral = (n: number) => CIRCLED[n - 1] ?? String(n)
 const nameOf = (tg: MarkTarget) => targetName(tg, t)
 
-// ---- what stays usable while marking ----------------------------------------------------------
-const PASS =
-  'button, a[href], input, textarea, select, [role="separator"], [role="menu"], [role="menuitem"], [data-region="titlebar"], [data-region="health"], .ag, .mk-ui'
-/** a press here does what it always does: a control (unless it is itself the markable thing) */
-function passes(el: Element | null): boolean {
-  const b = el?.closest?.(PASS)
-  if (!b) return false
-  const m = el!.closest('[data-mark]')
-  return !m || (m !== b && m.contains(b))
+// ---- what marking takes ---------------------------------------------------------------------
+// While marking, a press in the work area, the log or the timeline is marking's, a button there
+// too (a rule row is marked, not opened); the zoom controls, the inspector header's buttons, the
+// sashes, the log button, ⏭ and the connection dot keep working (markable). Alt+press takes any
+// press but those on the title bar, the composer, menus, popovers, toasts and the marks' own UI.
+const UI = '[data-region="titlebar"], .ag, .mk-ui, .mk-w, .p-popover, .p-menu, [role="menu"], .gc-toast'
+const inUi = (el: Element | null) => !!el?.closest?.(UI)
+/** a press here is the mark's: marking takes the marked area, Alt+press anything but the UI */
+function takes(el: Element | null, alt: boolean): boolean {
+  if (inUi(el)) return false
+  return marks.picking ? markable(el) : alt
 }
 
 // ---- hover, press, drag -----------------------------------------------------------------------
@@ -55,7 +59,7 @@ const boxOf = (x0: number, y0: number, x1: number, y1: number): Rect => ({
 })
 
 function look(x: number, y: number, el: Element | null): void {
-  if (!active.value || passes(el)) {
+  if (!active.value || inUi(el) || !markable(el)) {
     hover.value = null
     return
   }
@@ -79,7 +83,7 @@ function onDown(e: PointerEvent): void {
   const el = e.target as Element | null
   // the note box open after an Alt mark closes on a press elsewhere (the press still does its thing)
   if (!marks.picking && !e.altKey && marks.editing !== null && !el?.closest?.('.mk-note')) marks.editing = null
-  if (e.button !== 0 || !(marks.picking || e.altKey) || passes(el)) return
+  if (e.button !== 0 || !takes(el, e.altKey)) return
   e.preventDefault()
   e.stopPropagation()
   eatClick = false
@@ -104,7 +108,7 @@ function onUp(e: PointerEvent): void {
 }
 /** the click (and double-click) of a press that marked is the mark's, not the page's */
 function onClick(e: MouseEvent): void {
-  if (!eatClick && !(marks.picking && e.type === 'dblclick' && !passes(e.target as Element | null))) return
+  if (!eatClick && !(marks.picking && e.type === 'dblclick' && takes(e.target as Element | null, false))) return
   eatClick = false
   e.preventDefault()
   e.stopPropagation()

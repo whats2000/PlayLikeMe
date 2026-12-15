@@ -231,7 +231,9 @@ test('a frame mark and a timeline mark made inside a state go back there from le
   await altPress(page, tb.x + tb.width / 3, tb.y + 6)
   await expect(badge(page, 2)).toBeVisible()
   await page.keyboard.press('Escape')
-  for (const n of [1, 2]) {
+  const tm = (await mine0(page))
+  expect(tm.kind).toBe('step')
+  for (const n of [1]) {
     // elsewhere: level 1, another state selected, another step
     await leave(page)
     const mt = await title(page, 's:menu')
@@ -251,7 +253,22 @@ test('a frame mark and a timeline mark made inside a state go back there from le
     await expect(badge(page, n)).not.toHaveClass(/away/)
     await page.keyboard.press('Escape')
   }
+  // 2. the timeline step: on screen from any step, its badge on that step's x; goTo shows it
+  await stepTo(page, 4)
+  await expect(badge(page, 2)).not.toHaveClass(/away/)
+  await badge(page, 2).click()
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', new RegExp(`^#${tm.seq} `))
 })
+
+/** the newest mark's kind, and for a step its seq */
+async function mine0(page: Page): Promise<{ kind: string; seq: number }> {
+  return page.evaluate(() => {
+    const raw = sessionStorage.getItem('plm.compose') ?? ''
+    const ms = (JSON.parse(raw) as { marks: { target: { kind: string; seq?: number } }[] }).marks
+    const tg = ms[ms.length - 1].target
+    return { kind: tg.kind, seq: tg.seq ?? -1 }
+  })
+}
 
 test('a frame mark made on level 1 goes back there from inside a state: what was selected then is selected again', async ({ page }) => {
   await open(page)
@@ -455,4 +472,103 @@ test('each chip lies on its token, on a lower line, unscrolled and scrolled; wor
   await page.mouse.click(c.x + c.width / 2, c.y - c.height / 2 - 4)
   expect(await ta.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBeLessThan(start)
   await expect(ta).toHaveValue(/@圖片1 the note after it$/)
+})
+
+test('a box drawn around the breadcrumb stays around it when the layout above it changes', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  await box(page).locator('[data-a="pin"]').click()
+  // the marking bar has slid in: the work area, and the breadcrumb on it, sit 34 px lower
+  await barIn(page)
+  const crumb = page.locator('[data-region="canvas"] .bc')
+  const b0 = (await crumb.boundingBox())!
+  // a drag from just outside its top left to just outside its bottom right
+  await page.mouse.move(b0.x - 6, b0.y - 6)
+  await page.mouse.down()
+  await page.mouse.move(b0.x + b0.width + 6, b0.y + b0.height + 6, { steps: 5 })
+  await page.mouse.up()
+  await expect(badge(page, 1)).toBeVisible()
+  await page.keyboard.press('Escape')
+  /** the box (outlined while its badge is hovered) against the breadcrumb: its edges' offsets */
+  const offset = async () => {
+    await badge(page, 1).hover()
+    const [a, c] = [(await page.locator('.mk-peek').boundingBox())!, (await crumb.boundingBox())!]
+    const q = (v: number) => Math.round(v)
+    return { l: q(a.x - c.x), t: q(a.y - c.y), r: q(a.x + a.width - c.x - c.width), b: q(a.y + a.height - c.y - c.height), crumbY: q(c.y) }
+  }
+  const was = await offset()
+  for (const [v, want] of [[was.l, -6], [was.t, -6], [was.r, 6], [was.b, 6]]) expect(Math.abs(v - want)).toBeLessThanOrEqual(1)
+  await page.mouse.move(5, 300)
+  // 完成: the bar slides away, everything below it moves up; the box stays around the breadcrumb
+  await bar(page).getByRole('button', { name: '完成' }).click()
+  await expect.poll(async () => (await offset()).crumbY).toBe(was.crumbY - 34)
+  await expect.poll(async () => ({ ...(await offset()), crumbY: 0 })).toEqual({ ...was, crumbY: 0 })
+  // it says what it surrounds
+  await expect(badge(page, 1)).toHaveAttribute('aria-label', /框 · /)
+})
+
+test('every part of the work area, the log and the timeline can be marked, each reaching the agent with its ref; the title bar cannot', async ({ page }) => {
+  const words = `e2e parts ${Date.now()}`
+  sent.push(words)
+  await open(page)
+  await stepTo(page, 2)
+  await page.locator('[data-log-button]').click()
+  await expect(page.locator('[data-region="log"] .evf')).toBeVisible()
+  await icon(page).click()
+  await page.keyboard.type(words)
+  await box(page).locator('[data-a="pin"]').click()
+  await barIn(page)
+  const mid = async (sel: string) => {
+    const r = (await page.locator(sel).first().boundingBox())!
+    return { x: r.x + Math.min(r.width / 2, 30), y: r.y + r.height / 2 }
+  }
+  /** hover names it, a click marks it */
+  const mark = async (sel: string, n: number) => {
+    const at = await mid(sel)
+    await page.mouse.move(at.x, at.y)
+    await expect(page.locator('.mk-hl .mk-name')).not.toHaveText('')
+    await page.mouse.click(at.x, at.y)
+    await expect(badge(page, n)).toBeVisible()
+    await page.keyboard.press('Escape')
+  }
+  await mark('[data-region="canvas"] .bc', 1)
+  await mark('[data-region="inspector"] .ih .ih-t', 2)
+  await mark('[data-region="inspector"] .ib .sec', 3)
+  // a rule row's button is marked, not opened or closed
+  const rh = page.locator('[data-region="inspector"] .rh').first()
+  const open0 = await rh.getAttribute('aria-expanded')
+  await mark('[data-region="inspector"] .rh', 4)
+  expect(await rh.getAttribute('aria-expanded')).toBe(open0)
+  await mark('[data-region="inspector"] .ru.open .cd', 5)
+  await mark('[data-region="log"] .evf', 6)
+  const tr = (await page.locator('.tl-track').boundingBox())!
+  await page.mouse.click(tr.x + tr.width / 2, tr.y + tr.height / 2)
+  await expect(badge(page, 7)).toBeVisible()
+  await page.keyboard.press('Escape')
+  // the frame viewer: the labelled box under the pointer, else a point in frame pixels
+  const fv = (await page.locator('[data-region="inspector"] .fv').boundingBox())!
+  await page.mouse.click(fv.x + fv.width / 2, fv.y + fv.height / 2)
+  await expect(badge(page, 8)).toBeVisible()
+  await page.keyboard.press('Escape')
+  // the title bar is not marked: its status stays a status
+  const st = await mid('[data-region="titlebar"] .st')
+  await page.mouse.move(st.x, st.y)
+  await expect(page.locator('.mk-hl')).toHaveCount(0)
+  await page.mouse.click(st.x, st.y)
+  await expect(badge(page, 9)).toHaveCount(0)
+  await bar(page).getByRole('button', { name: '完成' }).click()
+  await box(page).locator('[data-a="send"]').click()
+  await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
+  const [h] = await mine(page, words)
+  const ts = (h.context?.marks ?? []).map((m) => m.target as { kind: string; ref?: string })
+  expect(ts.map((t) => t.kind)).toEqual(['dom', 'dom', 'dom', 'dom', 'dom', 'dom', 'step', 'frame'])
+  const fm = ts[7] as { label?: string; at?: number[] }
+  expect(typeof fm.label === 'string' || fm.at?.length === 2).toBe(true)
+  expect(ts[0].ref).toBe('breadcrumb')
+  expect(ts[1].ref).toBe('inspector-header')
+  expect(ts[2].ref).toMatch(/^section:/)
+  expect(ts[3].ref).toMatch(/^rule:(states\.\w+\.events|global_events|on_unknown)\.\w+@\d+$/)
+  expect(ts[4].ref).toMatch(/^cond:.+\.conditions\[\d+\]@\d+$/)
+  expect(ts[5].ref).toBe('log-header')
+  expect(ts[6].ref).toMatch(/^#\d+$/)
 })

@@ -122,6 +122,8 @@ export function markWhat(tg: MarkTarget, tr: Tr = globalT as Tr): string {
       return tr(`ho.kind.${kind}`, { x: tg.name })
     }
     case 'frame':
+      if (tg.at) return tr('ho.mPoint', { f: tg.frame, p: px(tg.at) })
+      if (tg.label) return tr('ho.mFrameLabel', { l: tg.label, f: tg.frame, b: px(tg.box) })
       return tr('ho.mFrame', { f: tg.frame, b: px(tg.box) })
     case 'dom':
       return tr('ho.mDom', { x: tg.name, r: tg.ref })
@@ -129,6 +131,10 @@ export function markWhat(tg: MarkTarget, tr: Tr = globalT as Tr): string {
       return tr('ho.mBox', { b: px([tg.rect.x, tg.rect.y, tg.rect.width, tg.rect.height]) })
     case 'area':
       return tr('ho.mArea', { l: tg.level, b: px(tg.box) })
+    case 'around':
+      return tr(tg.fit === 'edges' ? 'ho.mAround' : 'ho.mIn', { x: tg.name, r: tg.ref })
+    case 'step':
+      return tr('ho.mStep', { n: tg.seq })
   }
 }
 
