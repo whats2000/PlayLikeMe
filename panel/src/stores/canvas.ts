@@ -10,6 +10,14 @@ import * as prefs from '../domain/prefs'
 export type Level = { kind: 'states' } | { kind: 'state'; id: string }
 /** `states` for level 1, `state:<id>` for a state's level 2 */
 export const levelKey = (l: Level) => (l.kind === 'states' ? 'states' : `state:${l.id}`)
+/** what a feedback mark's goTo asks of the canvas once any change of level has played */
+export interface Reveal {
+  ref: Ref | null
+  items: Ref[]
+  primary: Ref | null
+  showStep: boolean
+  n: number
+}
 export interface SavedView {
   offset: [number, number]
   scale: number
@@ -226,9 +234,11 @@ export const useCanvas = defineStore('canvas', () => {
 
   /** a thing to bring into view (a feedback mark's goTo): the canvas opens what hides it and pans
    * to it once any level change has played; `n` tells repeats apart */
-  const reveal = shallowRef<{ ref: Ref; n: number } | null>(null)
-  function revealRef(ref: Ref): void {
-    reveal.value = { ref, n: (reveal.value?.n ?? 0) + 1 }
+  const reveal = shallowRef<Reveal | null>(null)
+  /** `ref`: the thing to select and pan to; with none, the selection (and level 2's shown step) to
+   * put back */
+  function revealRef(ref: Ref | null, back: { items: Ref[]; primary: Ref | null; showStep: boolean } = { items: ref ? [ref] : [], primary: ref, showStep: false }): void {
+    reveal.value = { ref, ...back, n: (reveal.value?.n ?? 0) + 1 }
   }
 
   /** an editing control outside the canvas was used (the inspector's locked pen): the canvas

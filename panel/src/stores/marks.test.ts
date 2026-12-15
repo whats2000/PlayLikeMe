@@ -16,6 +16,7 @@ import { useSelection, type Ref } from './selection'
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
   panelShot: vi.fn(async () => 'iVBORw0KGgo='),
+  SHOT_MAX: 8 * 1024 * 1024,
 }))
 
 const PICK: Ref = { kind: 'node', state: 'list', event: 'pick_row_0', list: 'actions', index: 0 }
@@ -36,6 +37,7 @@ function setup() {
 beforeEach(() => {
   i18n.global.locale.value = 'zh-TW'
   localStorage.clear()
+  sessionStorage.clear()
 })
 afterEach(() => {
   // Esc layers outlive a test's pinia: none is left picking
@@ -147,5 +149,119 @@ describe('useMarks', () => {
     await marks.goTo(1, 0)
     expect(marks.lost).toBe(1)
     expect(marks.marks[0].thumb).toBe('data:image/png;base64,THUMB')
+  })
+})
+
+describe('useMarks, fix round 1', () => {
+  it('Backspace on @圖片12 in the composer removes mark 12 only; no note moves to another mark', () => {
+    const { marks, agent } = setup()
+    for (let i = 1; i <= 12; i++) {
+      marks.pick({ kind: 'dom', ref: `log:${i}`, name: `row ${i}` })
+      marks.setNote(i, `note ${i}`)
+    }
+    const old = agent.text
+    const end = old.indexOf('@圖片12') + '@圖片12'.length
+    const r = marks.edit(old.slice(0, end - 1) + old.slice(end), end - 1)
+    expect(marks.marks.map((m) => m.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    expect(marks.marks[0].text).toBe('note 1')
+    expect(agent.text).toBe(r.text)
+    expect(agent.text.split('\n').at(-1)).toBe('note 12')
+  })
+
+  it('one history: Ctrl+Z steps back through typing, marking and notes, and Ctrl+Y forward', () => {
+    const { marks, agent } = setup()
+    marks.edit('hi', 2)
+    marks.pick(timeline)
+    marks.setNote(1, 'n')
+    expect(agent.text).toBe('hi\n@圖片1 n')
+    marks.undo()
+    expect(agent.text).toBe('hi\n@圖片1 ')
+    marks.undo()
+    expect(agent.text).toBe('hi')
+    expect(marks.marks).toEqual([])
+    marks.redo()
+    expect(marks.marks.map((m) => m.target)).toEqual([timeline])
+    // a removed mark comes back with its line on undo
+    marks.redo()
+    marks.remove(1)
+    expect(marks.marks).toEqual([])
+    marks.undo()
+    expect(marks.marks.map((m) => [m.n, m.text])).toEqual([[1, 'n']])
+  })
+
+  it('marks, notes and the text survive a reload of the tab (a new store reads them back)', () => {
+    const { marks, agent } = setup()
+    agent.text = 'look'
+    marks.pick(frame)
+    marks.setNote(1, 'this')
+    // F5: a fresh pinia in the same tab
+    const again = setup()
+    expect(again.agent.text).toBe('look\n@圖片1 this')
+    expect(again.marks.marks.map((m) => [m.n, m.target, m.text])).toEqual([[1, frame, 'this']])
+    // sent: nothing is restored after
+    again.marks.clear()
+    again.agent.text = ''
+    const third = setup()
+    expect(third.marks.marks).toEqual([])
+    expect(third.agent.text).toBe('')
+  })
+
+  it('a corrupt saved session is ignored', () => {
+    sessionStorage.setItem('plm.compose', '{not json')
+    const { marks, agent } = setup()
+    expect(marks.marks).toEqual([])
+    expect(agent.text).toBe('')
+  })
+
+  it('goTo of a run that no longer loads says the place is gone', async () => {
+    const { marks, run, agent } = setup()
+    marks.pick(timeline)
+    run.doc!.run!.id = 'toy-0002'
+    vi.spyOn(run, 'load').mockRejectedValue(new Error('no run toy-0001'))
+    await marks.goTo(1, 0)
+    expect(marks.lost).toBe(1)
+    expect(agent.open).toBe(true)
+  })
+
+  it('goTo of a frame mark asks the canvas to put the selection and the shown step back once the level has changed', async () => {
+    const { marks, run, canvas, sel } = setup()
+    canvas.enterState('list')
+    sel.set([PICK], PICK)
+    run.select(2)
+    sel.showStep = true
+    marks.pick(frame)
+    canvas.leave()
+    sel.set([{ kind: 'state', id: 'menu' }])
+    await marks.goTo(1, 0)
+    expect(canvas.reveal).toMatchObject({ ref: null, items: [PICK], primary: PICK, showStep: true })
+  })
+
+  it('markOnce (Alt+click) marks without entering marking; its note box opens', () => {
+    const { marks, agent } = setup()
+    marks.markOnce(timeline)
+    expect(marks.picking).toBe(false)
+    expect(marks.editing).toBe(1)
+    expect(agent.text).toBe('@圖片1 ')
+  })
+
+  it('whereTo names what a badge click opens first for a mark not on screen', () => {
+    const { marks, run, log, canvas, layout } = setup()
+    run.select(3)
+    marks.pick({ kind: 'dom', ref: 'log:3', name: 'row' })
+    expect(marks.whereTo(marks.marks[0])).toBe('log')
+    log.open = true
+    expect(marks.whereTo(marks.marks[0])).toBeNull()
+    marks.pick(timeline)
+    run.select(4)
+    expect(marks.whereTo(marks.marks[1])).toBe('timeline')
+    marks.pick(node(PICK))
+    canvas.enterState('menu')
+    expect(marks.whereTo(marks.marks[2])).toBe('canvas')
+    run.select(1)
+    marks.pick(frame)
+    layout.close()
+    expect(marks.whereTo(marks.marks[3])).toBe('inspector')
+    marks.kept[3].place.run = 'another'
+    expect(marks.whereTo(marks.marks[3])).toBe('run')
   })
 })

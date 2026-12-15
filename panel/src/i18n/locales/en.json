@@ -612,6 +612,11 @@
     "frame": "Frame #{n}",
     "box": "Box",
     "minimap": "Minimap",
-    "frameBox": "Frame {b}"
+    "frameBox": "Frame {b}",
+    "chipKeys": "Drag to move · Backspace deletes",
+    "thumbsTip": "For you only: the agent gets the text below and reads the pictures it needs",
+    "shotTooBig": "Sent without the screenshot: it was over 8 MB",
+    "shotFailed": "Sent without the screenshot: it could not be drawn",
+    "edge": "{tok} is off view · click to bring it back"
   }
 }

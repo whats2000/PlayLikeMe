@@ -143,8 +143,9 @@ def images(h) -> dict[str, tuple[str, tuple]]:
     if h.shot:
         out["screenshot"] = ("the panel screenshot with the marks drawn", ("shot",))
     ctx = h.context if isinstance(h.context, dict) else {}
-    # "pins": an older pointed handoff; "marks": the panel composer's (its screen box beside the target)
-    for p in [*(ctx.get("pins") or []), *(ctx.get("marks") or [])]:
+    # "pins": an older pointed handoff; "marks": the panel composer's (its screen box beside the
+    # target). Each numbers from 1, so a handoff's images come from one of them, never both.
+    for p in ctx.get("pins") or ctx.get("marks") or []:
         if not isinstance(p, dict):
             continue
         n = int(p.get("n") or 0)

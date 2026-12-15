@@ -7,8 +7,9 @@
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { thumbOf } from '../composables/markShot'
-import { register } from '../domain/escStack'
-import { addLine, noteOf, removeToken, setNote as setLineNote, tokensIn } from '../domain/markText'
+import { History } from '../domain/history'
+import { addLine, moveToken, noteOf, noteRaw, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
+import { loadSession } from '../domain/session'
 import { rectOf, sameTarget, type MarkTarget, type Rect } from '../domain/markTarget'
 import { t } from '../i18n'
 import { useAgent } from './agent'
@@ -29,7 +30,7 @@ export interface Place {
   primary: Ref | null
   showStep: boolean
 }
-interface Kept {
+export interface Kept {
   n: number
   target: MarkTarget
   place: Place
@@ -53,7 +54,36 @@ interface Composer {
 /** how long goTo waits for the thing to be drawn (a level change, a pane opening) */
 const WAIT_MS = 900
 
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null
+/** marks saved in this tab (a reload): the well formed ones */
+function restored(): Kept[] {
+  const saved = loadSession('compose', (x): x is { marks: unknown[] } => isObj(x) && Array.isArray(x.marks))
+  return (saved?.marks ?? []).filter(
+    (m): m is Kept => isObj(m) && typeof m.n === 'number' && isObj(m.target) && typeof m.target.kind === 'string' && isObj(m.place),
+  )
+}
+/** text and marks agreeing: marks without a token go (the rest count down), a token without a mark
+ * (or a second of one) is no mark */
+function settle(text: string, list: Kept[]): { text: string; kept: Kept[] } {
+  const spans = tokenSpans(text)
+  const have = new Set(spans.map((x) => x.n))
+  const gone = list.filter((m) => !have.has(m.n)).map((m) => m.n)
+  const known = new Set(list.map((m) => m.n))
+  let out = text
+  for (const t of [...spans].reverse()) {
+    const first = spans.find((x) => x.n === t.n) === t
+    if (!known.has(t.n) || !first) out = `${out.slice(0, t.start)}＠${out.slice(t.start + 1)}`
+  }
+  if (!gone.length) return { text: out, kept: list }
+  const at = (n: number) => n - gone.filter((g) => g < n).length
+  out = out.replace(/@(圖片|图片|画像|image)(\d+)(?!\d)/g, (_a, w: string, d: string) => `@${w}${at(Number(d))}`)
+  return { text: out, kept: list.filter((m) => !gone.includes(m.n)).map((m) => ({ ...m, n: at(m.n) })) }
+}
+
 const frameMs = () => new Promise<void>((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => r()) : setTimeout(r, 16)))
+
+/** the part of the panel a badge click opens first */
+export type Where = 'run' | 'canvas' | 'timeline' | 'inspector' | 'log'
 
 export const useMarks = defineStore('marks', () => {
   const run = useRun()
@@ -63,7 +93,11 @@ export const useMarks = defineStore('marks', () => {
   const log = useLog()
 
   const picking = ref(false)
-  const kept = ref<Kept[]>([])
+  /** Alt is held: things are outlined as the pointer passes (the canvas keeps its own tip away) */
+  const alt = ref(false)
+  /** the mark whose token the pointer is on in the composer: its thing lights on the page */
+  const hovered = ref<number | null>(null)
+  const kept = ref<Kept[]>(restored())
   /** the mark whose note box is open beside it (picking), or null */
   const editing = ref<number | null>(null)
   /** the outline to flash once (goTo); `k` tells repeats apart */
@@ -74,6 +108,79 @@ export const useMarks = defineStore('marks', () => {
   const word = () => t('mk.word')
   // the agent store is read lazily (it reads this one in its own setup), through what marks need of it
   const agent = (): Composer => useAgent()
+
+  // ---- one history for the composer: its words and the marks together ------------------------
+  interface Snap {
+    text: string
+    kept: Kept[]
+    caret: number
+  }
+  const history = new History<Snap>({ text: '', kept: [], caret: 0 })
+  /** the text as this store last wrote or saw it: anything else was written from outside */
+  let mine = ''
+  // the composer's state is read on first use (the agent store, which restores it, is still being
+  // set up when this one is)
+  let started = false
+  function ensure(): void {
+    if (started) return
+    started = true
+    mine = agent().text ?? ''
+    history.reset({ text: mine, kept: kept.value, caret: mine.length })
+  }
+  /** Text and marks change together, as one step of the history (`key` groups a run of one kind). */
+  function commit(text: string, next: Kept[], key?: string, caret = text.length): void {
+    ensure()
+    mine = text
+    kept.value = next
+    agent().text = text
+    history.push({ text, kept: next, caret }, key)
+  }
+  function restore(sn: Snap): number {
+    mine = sn.text
+    kept.value = sn.kept
+    agent().text = sn.text
+    editing.value = null
+    return sn.caret
+  }
+  /** Ctrl+Z / Ctrl+Y in the composer: the caret to put back, or null when there is nothing */
+  function undo(): number | null {
+    ensure()
+    const sn = history.undo()
+    return sn ? restore(sn) : null
+  }
+  function redo(): number | null {
+    ensure()
+    const sn = history.redo()
+    return sn ? restore(sn) : null
+  }
+  /** the marks numbered again after some were removed (by their old numbers) */
+  const without = (list: Kept[], gone: number[]) =>
+    list.filter((m) => !gone.includes(m.n)).map((m) => ({ ...m, n: m.n - gone.filter((g) => g < m.n).length }))
+
+  /** The composer's own edit (its textarea now `next`, the caret at `caret`), made whole for
+   * tokens: what text and caret the composer should show. */
+  function edit(next: string, caret: number): { text: string; caret: number } {
+    const r = reconcile(agent().text ?? '', next, caret)
+    const list = r.removed.length ? without(kept.value, r.removed) : kept.value
+    if (r.removed.length) fixRefs(r.removed)
+    commit(r.text, list, r.removed.length ? 'mark' : 'type', r.caret)
+    return { text: r.text, caret: r.caret }
+  }
+  /** a chip dragged in the composer: its token goes to `to` */
+  function moveTo(n: number, to: number): number {
+    const r = moveToken(agent().text ?? '', n, to)
+    commit(r.text, kept.value, 'move', r.caret)
+    return r.caret
+  }
+  /** the numbers other state holds (the open note box, the lost mark, the composer beside one)
+   * follow a removal */
+  function fixRefs(gone: number[]): void {
+    const at = (n: number | null) => (n === null || gone.includes(n) ? null : n - gone.filter((g) => g < n).length)
+    editing.value = at(editing.value)
+    lost.value = at(lost.value)
+    agent().beside = at(agent().beside)
+    hovered.value = null
+  }
 
   const marks = computed<Mark[]>(() => {
     const text = agent().text ?? ''
@@ -109,9 +216,7 @@ export const useMarks = defineStore('marks', () => {
   function pick(target: MarkTarget): Mark {
     const n = kept.value.length + 1
     const k: Kept = { n, target, place: placeNow(), thumb: null }
-    kept.value = [...kept.value, k]
-    const a = agent()
-    a.text = addLine(a.text, n, word())
+    commit(addLine(agent().text ?? '', n, word()), [...kept.value, k], 'mark')
     editing.value = n
     lost.value = null
     void thumbOf(rectOf(target)).then((url) => {
@@ -119,6 +224,12 @@ export const useMarks = defineStore('marks', () => {
       if (x && url) kept.value = kept.value.map((m) => (m === x ? { ...m, thumb: url } : m))
     })
     return marks.value[n - 1]
+  }
+  /** Alt+click: one mark, without entering marking (the page and the composer stay as they are) */
+  function markOnce(target: MarkTarget): void {
+    const had = find(target)
+    if (had) remove(had.n)
+    else pick(target)
   }
   const find = (target: MarkTarget) => kept.value.find((m) => sameTarget(m.target, target)) ?? null
   /** a click while picking: a new mark, or the one already on it taken back */
@@ -131,20 +242,18 @@ export const useMarks = defineStore('marks', () => {
   /** Take mark n out: its token and note go, the later marks count one down (here and in the text). */
   function remove(n: number): void {
     if (!kept.value.some((m) => m.n === n)) return
-    kept.value = kept.value.filter((m) => m.n !== n).map((m) => (m.n > n ? { ...m, n: m.n - 1 } : m))
-    const a = agent()
     // the mark and its note go together; a line left empty goes too
-    a.text = removeToken(setLineNote(a.text, n, ''), n)
-    if (editing.value === n) editing.value = null
-    else if (editing.value !== null && editing.value > n) editing.value--
-    if (lost.value === n) lost.value = null
-    if (a.beside === n) a.beside = null
-    else if (a.beside !== null && a.beside > n) a.beside--
+    const text = removeToken(setLineNote(agent().text ?? '', n, ''), n)
+    fixRefs([n])
+    commit(text, without(kept.value, [n]), 'mark')
   }
 
+  /** mark n's note as typed, spaces and all (its note box shows this) */
+  function noteOfRaw(n: number): string {
+    return noteRaw(agent().text ?? '', n) ?? ''
+  }
   function setNote(n: number, note: string): void {
-    const a = agent()
-    a.text = setLineNote(a.text, n, note)
+    commit(setLineNote(agent().text ?? '', n, note), kept.value, `note:${n}`)
   }
 
   /** everything at once (sent); `put` brings a set back (復原) */
@@ -160,29 +269,44 @@ export const useMarks = defineStore('marks', () => {
     kept.value = was.map((m) => ({ ...m }))
   }
 
-  // a token deleted from the composer takes its mark with it (the highest first: no renumbering
-  // of one removal disturbs the next)
+  // Text written from outside (a send clears it, 復原 or Debug with agent writes it): a mark whose
+  // token is gone goes, a token with no mark (or a second one of the same mark) is no mark; it is
+  // one step of the history.
   watch(
     () => agent().text ?? '',
-    (text) => {
-      const have = tokensIn(text)
-      const gone = kept.value.filter((m) => !have.has(m.n)).map((m) => m.n).sort((a, b) => b - a)
-      for (const n of gone) remove(n)
+    (text, was) => {
+      if (!started) {
+        started = true
+        history.reset({ text: was, kept: kept.value, caret: was.length })
+      }
+      if (text === mine) return
+      const fixed = settle(text, kept.value)
+      mine = fixed.text
+      kept.value = fixed.kept
+      if (fixed.text !== text) agent().text = fixed.text
+      history.push({ text: fixed.text, kept: fixed.kept, caret: fixed.text.length })
     },
   )
 
   /** why mark `m` is not on screen now, in the panel's words; null when nothing stands between */
   function away(m: Kept): string | null {
+    return block(m)?.why ?? null
+  }
+  /** what a badge click opens first for mark `m` (its hover outlines it); null when nothing */
+  function whereTo(m: Kept): Where | null {
+    return block(m)?.where ?? null
+  }
+  function block(m: Kept): { why: string; where: Where } | null {
     const p = m.place
     const tg = m.target
-    if (p.run && p.run !== (run.doc?.run?.id ?? null)) return t('mk.otherRun')
+    if (p.run && p.run !== (run.doc?.run?.id ?? null)) return { why: t('mk.otherRun'), where: 'run' }
     if (tg.kind === 'node' && levelKey(p.level) !== levelKey(canvas.level))
-      return p.level.kind === 'state' ? t('mk.inState', { s: p.level.id }) : t('mk.level1')
+      return { why: p.level.kind === 'state' ? t('mk.inState', { s: p.level.id }) : t('mk.level1'), where: 'canvas' }
     const stepBound = tg.kind === 'frame' || (tg.kind === 'dom' && tg.ref === 'timeline')
     const s = run.steps[run.index]
-    if (stepBound && p.seq !== null && s?.seq !== p.seq) return `#${p.seq}`
-    if (tg.kind === 'frame' && !layout.inspectorOpen) return t('mk.viewerClosed')
-    if (tg.kind === 'dom' && tg.ref.startsWith('log:') && !log.open) return t('mk.logClosed')
+    if (stepBound && p.seq !== null && s?.seq !== p.seq) return { why: `#${p.seq}`, where: 'timeline' }
+    if (tg.kind === 'frame' && !layout.inspectorOpen) return { why: t('mk.viewerClosed'), where: 'inspector' }
+    if (tg.kind === 'dom' && tg.ref.startsWith('log:') && !log.open) return { why: t('mk.logClosed'), where: 'log' }
     return null
   }
 
@@ -207,7 +331,14 @@ export const useMarks = defineStore('marks', () => {
     const p = m.place
     const tg = m.target
     const id = run.doc?.scenario.id
-    if (p.run && id && p.run !== (run.doc?.run?.id ?? null)) await run.load(id, p.run)
+    if (p.run && id && p.run !== (run.doc?.run?.id ?? null)) {
+      try {
+        await run.load(id, p.run)
+      } catch {
+        // the run is no longer kept: the place is gone
+      }
+      if (p.run !== (run.doc?.run?.id ?? null)) return opened(n, null)
+    }
     if (p.seq !== null) {
       const i = run.steps.findIndex((s) => s.seq === p.seq)
       if (i >= 0 && i !== run.index) run.select(i)
@@ -215,17 +346,23 @@ export const useMarks = defineStore('marks', () => {
     if (levelKey(p.level) !== levelKey(canvas.level)) canvas.level = p.level.kind === 'state' ? { kind: 'state', id: p.level.id } : { kind: 'states' }
     // the step's own selection change has played before the mark's place is put back
     await nextTick()
+    // put now, and again by the canvas once a change of level has played (leaving a level selects
+    // the state left)
     if (tg.kind === 'node') {
       sel.set([tg.ref], tg.ref)
       canvas.revealRef(tg.ref)
-    } else if (p.items.length) {
+    } else {
       sel.set([...p.items], p.primary)
       sel.showStep = p.showStep
+      canvas.revealRef(null, { items: [...p.items], primary: p.primary, showStep: p.showStep })
     }
     if (tg.kind === 'frame' || p.inspector) layout.open()
     if ((tg.kind === 'dom' && tg.ref.startsWith('log:')) || p.log) log.open = true
-    const r = await waitRect(tg, wait)
-    // the outline flashes (or, with reduced motion, lights) once
+    opened(n, await waitRect(tg, wait))
+  }
+  /** after goTo: the outline flashes (or, with reduced motion, lights) once; the composer opens
+   * beside the mark at its line, or says the place is gone */
+  function opened(n: number, r: Rect | null): void {
     flash.value = { n, k: (flash.value?.k ?? 0) + 1 }
     lost.value = r ? null : n
     const a = agent()
@@ -234,9 +371,8 @@ export const useMarks = defineStore('marks', () => {
     a.open = true
   }
 
-  // Esc while picking ends it (the first layer)
-  register('marking', () => picking.value, stop)
-
-  return { picking, marks, editing, flash, lost, start, stop, pick, toggle, remove, setNote, clear, put, away, goTo }
+  return {
+    picking, alt, hovered, kept, marks, editing, flash, lost, start, stop, pick, markOnce, toggle, remove, setNote, noteOfRaw, edit, moveTo, undo, redo, clear, put, away, whereTo, goTo,
+  }
 })
 export type MarkSet = ReturnType<typeof useMarks>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { addSurface, boxTarget, hitTest, rectOf, sameTarget, type MarkTarget, type Surface } from './markTarget'
+import { addSurface, boxTarget, hitTest, rectOf, sameTarget, seenOf, type MarkTarget, type Surface } from './markTarget'
 
 const offs: (() => void)[] = []
 afterEach(() => {
@@ -59,5 +59,26 @@ describe('hitTest', () => {
     expect(sameTarget({ kind: 'node', ref: { kind: 'state', id: 'a' }, name: 'a' }, { kind: 'node', ref: { kind: 'state', id: 'a' }, name: 'A' })).toBe(true)
     expect(sameTarget({ kind: 'dom', ref: 'timeline', name: 'a' }, { kind: 'dom', ref: 'log:1', name: 'a' })).toBe(false)
     expect(sameTarget({ kind: 'frame', frame: 'f', box: [0, 0, 2, 2] }, { kind: 'frame', frame: 'f', box: [0, 0, 2, 2] })).toBe(true)
+  })
+})
+
+describe('seenOf: where a thing is, though scrolled or panned out of view', () => {
+  const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height, left: x, top: y, right: x + width, bottom: y + height, toJSON: () => ({}) }) as DOMRect
+  it('a surface gives the unclipped rect and the area it shows through', () => {
+    const t: MarkTarget = { kind: 'node', ref: { kind: 'state', id: 'far' }, name: 'far' }
+    const clip = { x: 0, y: 40, width: 500, height: 400 }
+    offs.push(addSurface('canvas', { ...square(0, 0, t), full: () => ({ r: { x: 700, y: 100, width: 80, height: 30 }, clip }) }))
+    expect(seenOf(t)).toEqual({ r: { x: 700, y: 100, width: 80, height: 30 }, clip })
+  })
+  it('a dom thing shows through the nearest scrolling box it sits in', () => {
+    document.body.innerHTML = '<div id="sc" style="overflow-y:auto"><div data-mark="log:9">row</div></div>'
+    const sc = document.getElementById('sc')!
+    const row = document.querySelector<HTMLElement>('[data-mark="log:9"]')!
+    sc.getBoundingClientRect = () => box(0, 300, 400, 200)
+    row.getBoundingClientRect = () => box(0, 640, 400, 20)
+    expect(seenOf({ kind: 'dom', ref: 'log:9', name: 'row' })).toEqual({ r: { x: 0, y: 640, width: 400, height: 20 }, clip: { x: 0, y: 300, width: 400, height: 200 } })
+  })
+  it('a thing not shown at all is null', () => {
+    expect(seenOf({ kind: 'dom', ref: 'nowhere', name: 'x' })).toBeNull()
   })
 })

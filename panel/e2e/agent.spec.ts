@@ -90,8 +90,11 @@ test('the header row: where you are, and × the same as the inspector\'s; Esc an
   await expect(box(page).locator('textarea')).toHaveValue('kept')
   await x.click()
   await expect(box(page)).toHaveCount(0)
-  // a click outside folds it too
+  // a click outside leaves it open while it holds words; empty, a click outside folds it
   await icon(page).click()
+  await page.locator('[data-region="canvas"]').click({ position: { x: 20, y: 200 } })
+  await expect(box(page)).toBeVisible()
+  await box(page).locator('textarea').fill('')
   await page.locator('[data-region="canvas"]').click({ position: { x: 20, y: 200 } })
   await expect(box(page)).toHaveCount(0)
 })

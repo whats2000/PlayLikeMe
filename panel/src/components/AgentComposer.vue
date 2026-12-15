@@ -12,8 +12,8 @@ import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { numberRuns, TRANSITION } from '../domain/handoff'
 import { register } from '../domain/escStack'
-import { lineEnd } from '../domain/markText'
-import { rectOf } from '../domain/markTarget'
+import { lineEnd, snapCaret, tokenSpans } from '../domain/markText'
+import { rectOf, targetName } from '../domain/markTarget'
 import { useAgent } from '../stores/agent'
 import { useConnection } from '../stores/connection'
 import { useMarks } from '../stores/marks'
@@ -36,6 +36,7 @@ const box = ref<HTMLElement | null>(null)
 const ta = ref<HTMLTextAreaElement | null>(null)
 const pin = ref<{ $el: HTMLElement } | null>(null)
 const pv = ref(false)
+const mirror = ref<HTMLElement | null>(null)
 
 const n = computed(() => agent.judgements.length)
 const btnTip = computed(() => (n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
@@ -165,6 +166,14 @@ function close(focus: boolean): void {
   ;(badge ?? btn.value)?.focus({ preventScroll: true })
 }
 
+// the composer closed (×, Esc, 🤖, sent): the note box beside a mark closes with it
+watch(
+  () => agent.open,
+  (on) => {
+    if (!on && !marks.picking) marks.editing = null
+  },
+)
+
 /** 📍: marking starts and the box folds into the pin it was pressed on */
 function startMarking(): void {
   const b = box.value?.getBoundingClientRect()
@@ -173,6 +182,183 @@ function startMarking(): void {
   agent.beside = null
   marks.start()
 }
+
+// ---- the words: the stores hold them (one model, one history); the field shows them -------------
+let composing = false
+/** the textarea's own edit, made whole for tokens by the store; the field shows the result */
+function onInput(e: Event): void {
+  const el = ta.value
+  if (!el || composing || (e as InputEvent).isComposing) return
+  show(marks.edit(el.value, el.selectionEnd ?? el.value.length))
+}
+function onCompositionEnd(): void {
+  composing = false
+  const el = ta.value
+  if (el) show(marks.edit(el.value, el.selectionEnd ?? el.value.length))
+}
+function show(r: { text: string; caret: number }): void {
+  const el = ta.value
+  if (!el) return
+  if (el.value !== r.text) el.value = r.text
+  el.setSelectionRange(r.caret, r.caret)
+}
+async function caretAtPos(c: number): Promise<void> {
+  await nextTick()
+  const el = ta.value
+  if (!el) return
+  el.value = agent.text
+  el.focus({ preventScroll: true })
+  el.setSelectionRange(c, c)
+}
+/** the caret is never left inside a token: an arrow takes it across, a click to the nearer edge */
+let arrow: -1 | 0 | 1 = 0
+function onSelection(): void {
+  const el = ta.value
+  if (!el || document.activeElement !== el || el.selectionStart !== el.selectionEnd) return
+  const p = el.selectionStart ?? 0
+  const q = snapCaret(el.value, p, arrow)
+  if (q !== p) el.setSelectionRange(q, q)
+}
+
+// ---- chips: each token drawn as one block over the field, at the field's own wrapping -----------
+const segs = computed(() => {
+  const text = agent.text
+  const out: { text: string; n: number | null }[] = []
+  let at = 0
+  for (const sp of tokenSpans(text)) {
+    if (sp.start > at) out.push({ text: text.slice(at, sp.start), n: null })
+    out.push({ text: text.slice(sp.start, sp.end), n: sp.n })
+    at = sp.end
+  }
+  if (at < text.length) out.push({ text: text.slice(at), n: null })
+  return out
+})
+const mirrorStyle = ref<Record<string, string>>({})
+function fitMirror(): void {
+  const el = ta.value
+  if (!el) return
+  mirrorStyle.value = {
+    left: `${el.offsetLeft + el.clientLeft}px`,
+    top: `${el.offsetTop + el.clientTop}px`,
+    width: `${el.clientWidth}px`,
+    height: `${el.clientHeight}px`,
+  }
+  if (mirror.value) mirror.value.scrollTop = el.scrollTop
+}
+let taRo: ResizeObserver | undefined
+watch(ta, (el) => {
+  taRo?.disconnect()
+  if (!el) return
+  fitMirror()
+  if (typeof ResizeObserver !== 'undefined') {
+    taRo = new ResizeObserver(fitMirror)
+    taRo.observe(el)
+  }
+})
+watch(() => agent.text, () => nextTick(fitMirror))
+
+/** the mark the pointer is on in the field: its thing lights on the page, its card shows */
+const card = ref<{ n: number; style: Record<string, string> } | null>(null)
+const cardMark = computed(() => (card.value ? (marks.marks.find((m) => m.n === card.value!.n) ?? null) : null))
+const tokOf = (n: number) => `@${t('mk.word')}${n}`
+function chipIn(e: PointerEvent, n: number): void {
+  marks.hovered = n
+  const c = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const b = box.value?.getBoundingClientRect()
+  const W = 180
+  const left = b && b.left - W - 8 >= 6 ? b.left - W - 8 : (b?.right ?? c.right) + 8
+  card.value = { n, style: { left: `${Math.min(window.innerWidth - W - 6, left)}px`, top: `${Math.max(6, c.top - 8)}px`, width: `${W}px` } }
+}
+function chipOut(): void {
+  marks.hovered = null
+  card.value = null
+}
+/** the text position under client (x, y), by the field's own layout (the chips' mirror) */
+function offsetAt(x: number, y: number): number | null {
+  const m = mirror.value
+  if (!m) return null
+  const was = m.style.pointerEvents
+  m.style.pointerEvents = 'auto'
+  m.style.zIndex = '5'
+  const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
+  let node: Node | null = null
+  let off = 0
+  if (d.caretPositionFromPoint) {
+    const cp = d.caretPositionFromPoint(x, y)
+    if (cp) ({ offsetNode: node, offset: off } = cp)
+  } else if (document.caretRangeFromPoint) {
+    const r = document.caretRangeFromPoint(x, y)
+    if (r) ({ startContainer: node, startOffset: off } = r)
+  }
+  m.style.pointerEvents = was
+  m.style.zIndex = ''
+  if (!node || !m.contains(node)) return null
+  // the chars before that point in the mirror, a chip counting whole (its near half before it)
+  let at = 0
+  for (const child of m.childNodes) {
+    if (child === node || child.contains(node)) {
+      const chip = child instanceof HTMLElement ? child : null
+      if (!chip) return at + off
+      const r = chip.getBoundingClientRect()
+      return at + (x < r.left + r.width / 2 ? 0 : chip.textContent!.length)
+    }
+    at += child.textContent?.length ?? 0
+  }
+  return at
+}
+/** a chip pressed: a click puts the caret before it (its left half) or after it; a drag moves it */
+let chipPress: { n: number; x: number; y: number; moved: boolean; el: HTMLElement } | null = null
+const dragging = ref<number | null>(null)
+function chipDown(e: PointerEvent, n: number): void {
+  if (e.button !== 0) return
+  e.preventDefault()
+  const el = e.currentTarget as HTMLElement
+  chipPress = { n, x: e.clientX, y: e.clientY, moved: false, el }
+  el.setPointerCapture?.(e.pointerId)
+}
+function chipMove(e: PointerEvent): void {
+  const p = chipPress
+  if (!p) return
+  if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) {
+    p.moved = true
+    dragging.value = p.n
+  }
+  if (p.moved) {
+    const at = offsetAt(e.clientX, e.clientY)
+    const el = ta.value
+    if (el && at !== null) {
+      el.focus({ preventScroll: true })
+      el.setSelectionRange(at, at)
+    }
+  }
+}
+function chipUp(e: PointerEvent): void {
+  const p = chipPress
+  chipPress = null
+  dragging.value = null
+  if (!p) return
+  const el = ta.value
+  if (!el) return
+  if (p.moved) {
+    const at = offsetAt(e.clientX, e.clientY)
+    if (at !== null) void caretAtPos(marks.moveTo(p.n, at))
+    return
+  }
+  const sp = tokenSpans(agent.text).find((x) => x.n === p.n)
+  if (!sp) return
+  const r = p.el.getBoundingClientRect()
+  const c = e.clientX < r.left + r.width / 2 ? sp.start : sp.end
+  el.focus({ preventScroll: true })
+  el.setSelectionRange(c, c)
+}
+
+// marks made while it is open (Alt+click): it moves off them, the page stays
+watch(
+  () => marks.marks.length,
+  () => {
+    if (shown.value && agent.beside === null) nextTick(place)
+  },
+)
 
 /** the caret at the end of mark n's line (a badge's goTo), else at the end of the text */
 async function caretAt(n: number | null): Promise<void> {
@@ -222,6 +408,19 @@ const focusables = () =>
   [...(box.value?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea') ?? [])].filter((x) => x.tabIndex >= 0)
 
 function onKey(e: KeyboardEvent): void {
+  const mod = e.ctrlKey || e.metaKey
+  if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y') && e.target === ta.value) {
+    // the composer's own history (words and marks together); the field's native undo never runs
+    e.preventDefault()
+    e.stopPropagation()
+    const redo = e.key === 'y' || e.key === 'Y' || e.shiftKey
+    const c = redo ? marks.redo() : marks.undo()
+    if (c !== null) void caretAtPos(c)
+    return
+  }
+  if (e.key === 'ArrowLeft') arrow = -1
+  else if (e.key === 'ArrowRight') arrow = 1
+  else arrow = 0
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
@@ -243,9 +442,10 @@ function onKey(e: KeyboardEvent): void {
   }
 }
 
-// a click outside folds it; the click still does what it does there (a node is selected)
+// an empty composer folds on a click outside; one holding words or marks stays (the click still
+// does what it does there: a node is selected, a step chosen)
 function outside(e: PointerEvent): void {
-  if (!shown.value) return
+  if (!shown.value || agent.hasSomething) return
   const el = e.target as Element | null
   if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.gc-toast')) return
   agent.open = false
@@ -253,6 +453,7 @@ function outside(e: PointerEvent): void {
 const offEsc = register('popover', () => shown.value, () => close(true))
 onMounted(() => {
   document.addEventListener('pointerdown', outside, true)
+  document.addEventListener('selectionchange', onSelection)
   window.addEventListener('resize', place)
 })
 onBeforeUnmount(() => {
@@ -260,6 +461,8 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(followRaf)
   ro?.disconnect()
   document.removeEventListener('pointerdown', outside, true)
+  document.removeEventListener('selectionchange', onSelection)
+  taRo?.disconnect()
   window.removeEventListener('resize', place)
 })
 
@@ -309,7 +512,35 @@ function dropJudgement(seq: number): void {
           <img v-if="lostMark.thumb" :src="lostMark.thumb" alt="" />
           <span>{{ t('mk.gone') }}</span>
         </div>
-        <textarea ref="ta" v-model="agent.text" :placeholder="t('ag.placeholder')" :aria-label="t('ag.textAria')" />
+        <div class="ag-ed">
+          <textarea
+            ref="ta"
+            :value="agent.text"
+            :placeholder="t('ag.placeholder')"
+            :aria-label="t('ag.textAria')"
+            @input="onInput"
+            @compositionstart="composing = true"
+            @compositionend="onCompositionEnd"
+            @scroll="fitMirror"
+          />
+          <div ref="mirror" class="ag-mirror" :style="mirrorStyle" aria-hidden="true"><template v-for="(sg, i) in segs" :key="i"><span
+            v-if="sg.n !== null"
+            class="ag-chip"
+            :class="{ drag: dragging === sg.n }"
+            :data-n="sg.n"
+            @pointerenter="chipIn($event, sg.n)"
+            @pointerleave="chipOut"
+            @pointerdown="chipDown($event, sg.n)"
+            @pointermove="chipMove"
+            @pointerup="chipUp"
+            @pointercancel="chipUp"
+          >{{ sg.text }}</span><template v-else>{{ sg.text }}</template></template>&#8203;</div>
+        </div>
+        <div v-if="card && cardMark" class="ag-card" :style="card.style" role="tooltip">
+          <img v-if="cardMark.thumb" :src="cardMark.thumb" alt="" />
+          <b>{{ tokOf(cardMark.n) }} · {{ targetName(cardMark.target, t) }}</b>
+          <span>{{ t('mk.chipKeys') }}</span>
+        </div>
         <div v-if="agent.judgements.length" class="ag-j">
           <div v-for="j in agent.judgements" :key="j.seq" class="ag-jr">
             <span>{{ t('judge.line', { n: j.seq, s: asName(j.as) }) }}</span>
@@ -328,6 +559,12 @@ function dropJudgement(seq: number): void {
         </div>
         <div class="ag-pv" :class="{ on: pv }">
           <div>
+            <div v-if="pv && marks.marks.length" v-tooltip.bottom="t('mk.thumbsTip')" class="ag-thumbs" tabindex="0">
+              <template v-for="m in marks.marks" :key="m.n">
+                <img v-if="m.thumb" :src="m.thumb" :alt="`${tokOf(m.n)} ${targetName(m.target, t)}`" />
+                <span v-else class="ag-thumb0">{{ tokOf(m.n) }}</span>
+              </template>
+            </div>
             <pre v-show="pv" data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
           </div>
         </div>
@@ -518,6 +755,90 @@ function dropJudgement(seq: number): void {
   max-height: 64px;
   border: 1px solid var(--border);
   border-radius: 4px;
+}
+/* the field and its chips: the mirror lies over the text area's content box with its own wrapping,
+   transparent but for the tokens, each drawn as one block */
+.ag-ed {
+  position: relative;
+}
+.ag-mirror {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 6px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: normal;
+  color: transparent;
+  pointer-events: none;
+}
+.ag-chip {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--review) 16%, var(--bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--review) 45%, transparent);
+  color: var(--review);
+  cursor: grab;
+  pointer-events: auto;
+  animation: ag-pop var(--motion) var(--ease);
+}
+.ag-chip.drag {
+  cursor: grabbing;
+  opacity: 0.6;
+}
+@keyframes ag-pop {
+  from {
+    transform: scale(0.85);
+  }
+}
+.ag-card {
+  position: fixed;
+  z-index: 1101;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  font-size: 11.5px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.ag-card img {
+  max-width: 100%;
+  max-height: 110px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+.ag-card b {
+  color: var(--fg);
+  font-weight: 600;
+}
+.ag-thumbs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.ag-thumbs img,
+.ag-thumb0 {
+  height: 44px;
+  max-width: 80px;
+  flex: none;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.ag-thumb0 {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--review);
 }
 .ag textarea {
   width: 100%;

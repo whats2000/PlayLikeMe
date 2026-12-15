@@ -28,6 +28,15 @@ export interface Surface {
   rect(t: MarkTarget): Rect | null
   /** a dragged client rect that starts on this surface, as a target of its own (frame pixels) */
   boxed?(r: Rect): MarkTarget | null
+  /** where `t` is though panned out of view (unclipped), and the area this surface shows it through */
+  full?(t: MarkTarget): Seen | null
+  /** true while this surface is between two views (a level change playing): what it shows is not final */
+  busy?(): boolean
+}
+/** a thing's whole rect and the box it is seen through (null: the window) */
+export interface Seen {
+  r: Rect
+  clip: Rect | null
 }
 export type SurfaceKind = 'frame' | 'canvas'
 
@@ -106,3 +115,64 @@ export const sameTarget = (a: MarkTarget, b: MarkTarget) => targetKey(a) === tar
 
 /** is (x, y) inside r */
 export const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
+
+type Tr = (key: string, args?: Record<string, unknown>) => string
+/** a mark's thing in a few words, as the panel names it */
+export function targetName(tg: MarkTarget, tr: Tr): string {
+  switch (tg.kind) {
+    case 'node':
+    case 'dom':
+      return tg.name
+    case 'frame':
+      return tr('mk.frameBox', { b: `[${tg.box.join(', ')}]` })
+    case 'box':
+      return tr('mk.box')
+  }
+}
+
+const plain = (r: Rect): Rect => ({ x: r.x, y: r.y, width: r.width, height: r.height })
+/** the nearest box that scrolls its content, around el */
+function scroller(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const s = getComputedStyle(p)
+    if (/(auto|scroll|hidden)/.test(s.overflowY + s.overflowX)) return p
+  }
+  return null
+}
+/** Where `t` is, even when scrolled or panned out of view, and what it is seen through: a badge
+ * sits on it when the two meet, else at the clip's edge pointing at it. Null: not shown at all. */
+export function seenOf(t: MarkTarget): Seen | null {
+  if (t.kind === 'box') return { r: t.rect, clip: null }
+  if (t.kind === 'dom') {
+    const el = domOf(t.ref)
+    if (!el || !el.isConnected) return null
+    const r = el.getBoundingClientRect()
+    if (!(r.width > 0 && r.height > 0)) return null
+    const sc = scroller(el)
+    return { r: plain(r), clip: sc ? plain(sc.getBoundingClientRect()) : null }
+  }
+  for (const s of surfaces[t.kind === 'frame' ? 'frame' : 'canvas']) {
+    const f = s.full?.(t)
+    if (f) return f
+    const r = s.rect(t)
+    if (r) return { r, clip: null }
+  }
+  return null
+}
+
+/** a surface between two views: badges keep where they were rather than call a thing gone */
+export function settling(): boolean {
+  for (const k of ORDER) for (const s of surfaces[k]) if (s.busy?.()) return true
+  return false
+}
+
+// A surface that moves its things without the page knowing (the canvas pans, zooms, redraws) says
+// so; whoever draws over it measures again.
+const movers = new Set<() => void>()
+export function onMoved(cb: () => void): () => void {
+  movers.add(cb)
+  return () => movers.delete(cb)
+}
+export function moved(): void {
+  for (const cb of movers) cb()
+}

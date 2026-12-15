@@ -19,6 +19,7 @@ import AgentComposer from './AgentComposer.vue'
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
   panelShot: vi.fn(async () => null),
+  SHOT_MAX: 8 * 1024 * 1024,
 }))
 
 const mounted: { unmount(): void }[] = []
@@ -74,7 +75,7 @@ describe('AgentComposer', () => {
     expect(h.querySelector('.ag-x')).not.toBeNull()
   })
 
-  it('×, Esc and a click outside collapse it; the words stay', async () => {
+  it('×, Esc and (only when empty) a click outside collapse it; the words stay', async () => {
     const { agent } = await make()
     await openIt()
     agent.text = 'half a thought'
@@ -88,10 +89,28 @@ describe('AgentComposer', () => {
     await nextTick()
     expect(agent.open).toBe(false)
     await openIt()
+    // with words in it, a click outside (selecting a node, a step) leaves it open
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await nextTick()
+    expect(agent.open).toBe(true)
+    expect(agent.text).toBe('half a thought')
+    // empty, it folds
+    agent.text = ''
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
     await nextTick()
     expect(agent.open).toBe(false)
-    expect(agent.text).toBe('half a thought')
+  })
+
+  it('closing the composer (any way) closes the note box too', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    await openIt()
+    marks.markOnce({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    expect(marks.editing).toBe(1)
+    box()!.querySelector<HTMLButtonElement>('.ag-x')!.click()
+    await nextTick()
+    expect(agent.open).toBe(false)
+    expect(marks.editing).toBeNull()
   })
 
   it('Esc from a button inside it is the popover layer: it does not clear the selection', async () => {
@@ -263,5 +282,95 @@ describe('AgentComposer', () => {
       vi.unstubAllGlobals()
       void agent
     }
+  })
+  /** the textarea edited as the browser would: its value and caret, then an input event */
+  async function typeInto(value: string, caret: number) {
+    ta().value = value
+    ta().setSelectionRange(caret, caret)
+    ta().dispatchEvent(new InputEvent('input', { bubbles: true }))
+    await nextTick()
+  }
+
+  it('Backspace at the end of @image12 takes the whole token and mark 12, nothing else', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    for (let i = 1; i <= 12; i++) marks.pick({ kind: 'dom', ref: `log:${i}`, name: `row ${i}` })
+    marks.setNote(12, 'last')
+    await openIt()
+    const v = ta().value
+    const end = v.indexOf('@image12') + '@image12'.length
+    await typeInto(v.slice(0, end - 1) + v.slice(end), end - 1)
+    expect(marks.marks).toHaveLength(11)
+    expect(ta().value).toBe(agent.text)
+    expect(ta().value.endsWith('\nlast')).toBe(true)
+    expect(ta().selectionStart).toBe(ta().value.length - 'last'.length)
+  })
+
+  it('Ctrl+Z and Ctrl+Y go through the composer\'s own history, marks included', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    await openIt()
+    await typeInto('hi', 2)
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await nextTick()
+    const z = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })
+    ta().dispatchEvent(z)
+    await nextTick()
+    expect(z.defaultPrevented).toBe(true)
+    expect(ta().value).toBe('hi')
+    expect(marks.marks).toEqual([])
+    key(ta(), 'y', { ctrlKey: true })
+    await nextTick()
+    expect(ta().value).toBe('hi\n@image1 ')
+    expect(marks.marks).toHaveLength(1)
+    void agent
+  })
+
+  it('the caret never stops inside a token', async () => {
+    await make()
+    const marks = useMarks()
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await openIt()
+    ta().setSelectionRange(2, 2)
+    document.dispatchEvent(new Event('selectionchange'))
+    await nextTick()
+    expect(ta().selectionStart).toBe(0)
+    ta().setSelectionRange(6, 6)
+    document.dispatchEvent(new Event('selectionchange'))
+    await nextTick()
+    expect(ta().selectionStart).toBe('@image1'.length)
+  })
+
+  it('tokens are drawn as chips; over one, its mark lights and its picture, name and keys show', async () => {
+    await make()
+    const marks = useMarks()
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await flushPromises()
+    await openIt()
+    const chip = box()!.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!
+    expect(chip.textContent).toBe('@image1')
+    chip.dispatchEvent(new PointerEvent('pointerenter'))
+    await nextTick()
+    expect(marks.hovered).toBe(1)
+    const card = document.querySelector('.ag-card')!
+    expect(card.textContent).toContain('Timeline')
+    expect(card.textContent).toContain('Drag to move · Backspace deletes')
+    expect(card.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,THUMB')
+    chip.dispatchEvent(new PointerEvent('pointerleave'))
+    await nextTick()
+    expect(marks.hovered).toBeNull()
+  })
+
+  it('預覽 has a row of the marks\' pictures, each with its name', async () => {
+    await make()
+    const marks = useMarks()
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await flushPromises()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await nextTick()
+    const img = box()!.querySelector<HTMLImageElement>('.ag-thumbs img')!
+    expect(img.getAttribute('src')).toBe('data:image/png;base64,THUMB')
+    expect(img.getAttribute('alt')).toContain('Timeline')
   })
 })

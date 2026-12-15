@@ -1,27 +1,100 @@
 // Pictures for feedback marks: the panel as the author sees it (badges drawn) for the handoff, and
 // a small picture of what a mark points at, kept for when the thing is gone. html-to-image draws
 // the page; a canvas or a frame under the mark is cut from its own pixels.
-import { toCanvas, toPng } from 'html-to-image'
+import { toCanvas, toSvg } from 'html-to-image'
 import type { Rect } from '../domain/markTarget'
 
 /** the composer and floating tips are not part of what the author points at */
 const skip = (n: HTMLElement) => !(n instanceof HTMLElement) || !n.matches?.('.ag, .plm-tip, .p-tooltip, [data-mark-skip]')
 
-/** The whole panel as a PNG (base64, no data: prefix), or null when it cannot be drawn. */
-export async function panelShot(): Promise<string | null> {
-  try {
-    const url = await toPng(document.body, {
-      pixelRatio: 1,
-      width: window.innerWidth,
-      height: window.innerHeight,
-      backgroundColor: getComputedStyle(document.body).backgroundColor || undefined,
-      filter: skip,
-    })
-    const at = url.indexOf(',')
-    return at >= 0 ? url.slice(at + 1) : null
-  } catch {
-    return null
+/** the most PNG bytes the daemon takes for a handoff's screenshot */
+export const SHOT_MAX = 8 * 1024 * 1024
+
+/** how long the screenshot may take before the handoff goes without it */
+const SHOT_MS = 8000
+
+/** p's value, or null when it fails or takes longer than `ms` */
+export function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((done) => {
+    const timer = setTimeout(() => done(null), ms)
+    p.then(
+      (v) => {
+        clearTimeout(timer)
+        done(v)
+      },
+      () => {
+        clearTimeout(timer)
+        done(null)
+      },
+    )
+  })
+}
+
+// html-to-image draws a copy of the page, and a copy is not scrolled: each scrolled box is tagged
+// with its offset first, and in the drawn copy its children move up (left) by that much.
+const TAG = 'data-plm-scroll'
+/** tag every scrolled box under root with "top,left"; returns the function that takes the tags off */
+export function markScrolled(root: HTMLElement): () => void {
+  const tagged: HTMLElement[] = []
+  for (const el of root.querySelectorAll<HTMLElement>('*')) {
+    if (el.scrollTop > 0 || el.scrollLeft > 0) {
+      el.setAttribute(TAG, `${Math.round(el.scrollTop)},${Math.round(el.scrollLeft)}`)
+      tagged.push(el)
+    }
   }
+  return () => tagged.forEach((el) => el.removeAttribute(TAG))
+}
+/** the drawn copy (SVG text) with each tagged box's children moved by its offset */
+export function unscroll(svg: string): string {
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
+  const tagged = [...doc.getElementsByTagName('*')].filter((el) => el.hasAttribute(TAG))
+  for (const box of tagged) {
+    const [top, left] = (box.getAttribute(TAG) ?? '0,0').split(',').map(Number)
+    box.removeAttribute(TAG)
+    for (const child of box.children) {
+      const st = (child.getAttribute('style') ?? '').trim()
+      const was = /(?:^|;)\s*transform:\s*([^;]+)/.exec(st)?.[1]?.trim()
+      const move = `translate(${-(left || 0)}px, ${-(top || 0)}px)`
+      const rest = st.replace(/(?:^|;)\s*transform:\s*[^;]+;?/, ';').replace(/^;+/, '')
+      child.setAttribute('style', `${rest}${rest && !rest.endsWith(';') ? ';' : ''} transform: ${move}${was && was !== 'none' ? ` ${was}` : ''};`)
+    }
+  }
+  return new XMLSerializer().serializeToString(doc)
+}
+
+async function draw(): Promise<string | null> {
+  const w = window.innerWidth
+  const h = window.innerHeight
+  const off = markScrolled(document.body)
+  let url: string
+  try {
+    url = await toSvg(document.body, { width: w, height: h, filter: skip })
+  } finally {
+    off()
+  }
+  const at = url.indexOf(',')
+  const svg = unscroll(decodeURIComponent(url.slice(at + 1)))
+  const img = new Image()
+  img.decoding = 'sync'
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  await img.decode()
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const ctx = c.getContext('2d')
+  if (!ctx) return null
+  ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#fff'
+  ctx.fillRect(0, 0, w, h)
+  ctx.drawImage(img, 0, 0, w, h)
+  const png = c.toDataURL('image/png')
+  const k = png.indexOf(',')
+  return k >= 0 ? png.slice(k + 1) : null
+}
+
+/** The whole panel as a PNG (base64, no data: prefix), as the author sees it (scrolled boxes
+ * included), or null when it cannot be drawn in time. */
+export function panelShot(): Promise<string | null> {
+  return within(draw(), SHOT_MS)
 }
 
 const THUMB = 160

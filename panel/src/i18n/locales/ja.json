@@ -612,6 +612,11 @@
     "frame": "画面 #{n}",
     "box": "枠",
     "minimap": "ミニマップ",
-    "frameBox": "画面 {b}"
+    "frameBox": "画面 {b}",
+    "chipKeys": "ドラッグで移動 · Backspace で削除",
+    "thumbsTip": "あなた用：agent は下のテキストを受け取り、必要な画像を自分で読む",
+    "shotTooBig": "スクリーンショットなしで送信：8 MB を超えていた",
+    "shotFailed": "スクリーンショットなしで送信：描画できなかった",
+    "edge": "{tok} は画面外 · クリックで戻る"
   }
 }

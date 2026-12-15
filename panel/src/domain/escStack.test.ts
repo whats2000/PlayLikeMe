@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { handleEscape, register } from './escStack'
+import { handleEscape, isOn, register } from './escStack'
 
 const offs: (() => void)[] = []
 const reg = (...a: Parameters<typeof register>) => offs.push(register(...a))
@@ -53,5 +53,14 @@ describe('escStack', () => {
     }
     expect(run).not.toHaveBeenCalled()
     expect(handleEscape()).toBe(true)
+  })
+
+  it('isOn tells whether any handler of a layer is active (a menu open over marking)', () => {
+    let open = false
+    reg('popover', () => open, vi.fn())
+    expect(isOn('popover')).toBe(false)
+    open = true
+    expect(isOn('popover')).toBe(true)
+    expect(isOn('review')).toBe(false)
   })
 })

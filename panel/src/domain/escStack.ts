@@ -17,6 +17,12 @@ export function register(layer: Layer, isActive: () => boolean, run: () => void)
   return () => entries.delete(e)
 }
 
+/** is any handler of `layer` active now (marking yields its Esc to a menu open over it) */
+export function isOn(layer: Layer): boolean {
+  for (const e of entries) if (e.layer === layer && e.isActive()) return true
+  return false
+}
+
 function textFieldHasFocus(): boolean {
   const el = document.activeElement
   if (!(el instanceof HTMLElement)) return false

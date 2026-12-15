@@ -13,7 +13,7 @@ import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
 import CanvasToast from '../components/CanvasToast.vue'
-import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
+import { addSurface, moved as marksMoved, type MarkTarget, type Rect as ClientRect, type Seen } from '../domain/markTarget'
 import { formatDuration } from '../domain/timelineBands'
 import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, wheelZoomLog, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
@@ -44,11 +44,13 @@ import { vTooltip } from '../directives/tooltip'
 import { beforeAfter, ghostsIn } from '../domain/review'
 import { useReview } from '../stores/review'
 import { useToasts } from '../stores/toasts'
+import { useMarks } from '../stores/marks'
 
 const { t, locale } = useI18n()
 const run = useRun()
 const store = useCanvas()
 const sel = useSelection()
+const marks = useMarks()
 const layout = useLayout()
 const conn = useConnection()
 const review = useReview()
@@ -799,6 +801,8 @@ function routeLen(B: L1.Bezier): number {
 /** counts on the wires (above the nodes, always readable), snap guides and the Tab focus ring */
 function drawOverlay(ctx: CanvasRenderingContext2D): void {
   if (!lgc) return
+  // a redraw may have panned or zoomed: badges over the canvas measure again
+  marksMoved()
   if (atL2()) return drawOverlay2(ctx)
   if (!g) return
   const P = env.pal
@@ -2405,6 +2409,20 @@ function markName(r: SelRef): string {
 }
 /** the canvas answers marks for its nodes and groups (litegraph's own hit tests), and says where a
  * marked one is on screen; a thing on another level, or out of view, is not on screen */
+/** a node or group's whole client rect, though panned out of view, and the canvas it shows in */
+function markSeen(tg: MarkTarget): Seen | null {
+  const c = cv.value
+  if (tg.kind !== 'node' || !c || !lgc || busy) return null
+  const it = itemOf(tg.ref)
+  if (!it || (it instanceof LGraphNode && isHidden(it))) return null
+  const b = itemRect(it)
+  const v = getView()
+  const cr = c.getBoundingClientRect()
+  return {
+    r: { x: cr.left + b[0] * v.s + v.tx, y: cr.top + b[1] * v.s + v.ty, width: b[2] * v.s, height: b[3] * v.s },
+    clip: { x: cr.left, y: cr.top, width: cr.width, height: cr.height },
+  }
+}
 const offMark = addSurface('canvas', {
   hit: (x, y) => {
     const c = cv.value
@@ -2417,19 +2435,17 @@ const offMark = addSurface('canvas', {
     return r ? { kind: 'node', ref: r, name: markName(r) } : null
   },
   rect: (tg: MarkTarget): ClientRect | null => {
-    const c = cv.value
-    if (tg.kind !== 'node' || !c || !lgc || busy) return null
-    const it = itemOf(tg.ref)
-    if (!it || (it instanceof LGraphNode && isHidden(it))) return null
-    const b = itemRect(it)
-    const v = getView()
-    const cr = c.getBoundingClientRect()
-    const x0 = Math.max(cr.left, cr.left + b[0] * v.s + v.tx)
-    const y0 = Math.max(cr.top, cr.top + b[1] * v.s + v.ty)
-    const x1 = Math.min(cr.right, cr.left + (b[0] + b[2]) * v.s + v.tx)
-    const y1 = Math.min(cr.bottom, cr.top + (b[1] + b[3]) * v.s + v.ty)
+    const f = markSeen(tg)
+    if (!f) return null
+    const { r, clip: cr } = f as { r: ClientRect; clip: ClientRect }
+    const x0 = Math.max(cr.x, r.x)
+    const y0 = Math.max(cr.y, r.y)
+    const x1 = Math.min(cr.x + cr.width, r.x + r.width)
+    const y1 = Math.min(cr.y + cr.height, r.y + r.height)
     return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null
   },
+  full: (tg) => markSeen(tg),
+  busy: () => busy,
 })
 onBeforeUnmount(offMark)
 
@@ -2445,9 +2461,11 @@ watch(
         return
       }
       if (store.reveal !== rv || !lgc || size.w < 60) return
-      // leaving a level selects the state left: the mark's thing is what is selected
-      sel.set([rv.ref], rv.ref)
+      // leaving a level selects the state left: the mark's place is what is selected
+      sel.set([...rv.items], rv.primary)
+      sel.showStep = rv.showStep
       mirror(sel.items)
+      if (!rv.ref) return
       const it = itemOf(rv.ref)
       if (!it) return
       const go = () => {
@@ -2633,7 +2651,7 @@ function testHook() {
     </Transition>
     <CanvasMenu ref="menuEl" :entries="menuEntries" @pick="onMenuPick" @locked="refuse" />
     <Transition name="plm-tip">
-      <div v-if="tip.on" class="gc-tip plm-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
+      <div v-if="tip.on && !marks.picking && !marks.alt" class="gc-tip plm-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
     </Transition>
     <Transition name="gc-mini">
       <canvas

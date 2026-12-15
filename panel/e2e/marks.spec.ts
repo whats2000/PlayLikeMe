@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { cv, enter, insp, open as openKit, settle, stepTo, title } from './checklist-kit'
+import { cv, emptyPoint, enter, insp, leave, open as openKit, settle, slider, stepTo, title } from './checklist-kit'
 import { BASE, expect, test, token } from './helpers'
 
 // Feedback marks (plm2-feedback-marks), in the ticket's wording (zh-TW): 📍 in the composer starts
@@ -147,32 +147,183 @@ test('a badge goes back: the level, the node selected, the composer beside it at
   await expect(badge(page, 1)).toBeFocused()
 })
 
-test('Alt+click marks from anywhere; a second click takes it back; a drag marks a box', async ({ page }) => {
-  await open(page)
-  const at = await title(page, 's:result')
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`Alt+press marks once without marking mode: a held press, nothing moves (${motion} motion)`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion })
+    await open(page)
+    const at = await title(page, 's:result')
+    // a press as a hand makes it: held, then released
+    await page.keyboard.down('Alt')
+    await page.mouse.move(at.x, at.y)
+    // Alt held: the outline names the thing; litegraph's own tip stays away
+    await expect(page.locator('.mk-hl .mk-name')).toHaveText('result')
+    await expect(page.locator('.gc-tip')).toHaveCount(0)
+    await page.mouse.down()
+    await page.waitForTimeout(120)
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    await expect(badge(page, 1)).toBeVisible()
+    // no marking bar, and the page did not move under the press
+    await expect(page.locator('.mk-w.on')).toHaveCount(0)
+    expect(await title(page, 's:result')).toEqual(at)
+    // the note box beside it takes the keys
+    await expect(page.locator('.mk-note')).toBeFocused()
+    await page.keyboard.type('the end')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.mk-note')).toHaveCount(0)
+    // the same thing again, held: its mark goes
+    await page.keyboard.down('Alt')
+    await page.mouse.down()
+    await page.waitForTimeout(120)
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    await expect(badge(page, 1)).toHaveCount(0)
+    // an Alt+drag on empty canvas: a box, not a pan
+    const view = await cv(page).view()
+    const e = await emptyPoint(page)
+    await page.keyboard.down('Alt')
+    await page.mouse.move(e.x, e.y)
+    await page.mouse.down()
+    await page.waitForTimeout(60)
+    await page.mouse.move(e.x + 60, e.y + 30, { steps: 4 })
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    await expect(badge(page, 1)).toBeVisible()
+    expect(await cv(page).view()).toEqual(view)
+    await expect(page.locator('.mk-w.on')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await icon(page).click()
+    await expect(box(page).locator('textarea')).toHaveValue('@圖片1 ')
+  })
+}
+
+/** Alt+press at the middle of a locator, held as a hand holds it */
+async function altPress(page: Page, x: number, y: number) {
   await page.keyboard.down('Alt')
-  await page.mouse.click(at.x, at.y)
-  await page.keyboard.up('Alt')
-  await barIn(page)
-  await expect(badge(page, 1)).toBeVisible()
-  await page.keyboard.press('Escape')
-  // the same thing again (the work area has moved down under the bar): its mark goes
-  const again = await title(page, 's:result')
-  expect(again.y).toBeGreaterThan(at.y)
-  await page.mouse.click(again.x, again.y)
-  await expect(badge(page, 1)).toHaveCount(0)
-  await expect(bar(page)).toContainText('還沒有標記')
-  // a drag on empty canvas: a box, not a pan
-  const view = await cv(page).view()
-  const cb = (await page.locator('.gc-cv').boundingBox())!
-  await page.mouse.move(cb.x + 20, cb.y + cb.height - 60)
+  await page.mouse.move(x, y)
   await page.mouse.down()
-  await page.mouse.move(cb.x + 80, cb.y + cb.height - 30, { steps: 4 })
+  await page.waitForTimeout(110)
   await page.mouse.up()
+  await page.keyboard.up('Alt')
+}
+
+test('a frame mark and a timeline mark made inside a state go back there from level 1, the selection and the shown step with them', async ({ page }) => {
+  await open(page)
+  await enter(page, 'list')
+  // a node selected, then a scrub: the step is shown while the node keeps its ring
+  const n = (await cv(page).nodeRect('n:pick_row_0:conditions:2'))!
+  await page.mouse.click(n.x + n.width / 2, n.y + n.height - 6)
+  await settle(page)
+  await stepTo(page, 2)
+  const viewer = insp(page).locator('.fv')
+  await expect(viewer.locator('img')).toBeVisible()
+  const selected = await cv(page).selected()
+  // a thing on level 2 (not the state itself), which the canvas rings
+  expect(selected).toHaveLength(1)
+  expect(selected[0]).toMatch(/^node:list:/)
+  expect(await cv(page).canvasSelected()).toEqual(selected)
+  // 1. the frame viewer, 2. the timeline
+  const fb = (await viewer.boundingBox())!
+  await altPress(page, fb.x + fb.width / 2, fb.y + fb.height / 2)
   await expect(badge(page, 1)).toBeVisible()
-  expect(await cv(page).view()).toEqual(view)
   await page.keyboard.press('Escape')
+  const tb = (await page.locator('[data-region="timeline"]').boundingBox())!
+  await altPress(page, tb.x + tb.width / 3, tb.y + 6)
+  await expect(badge(page, 2)).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(bar(page)).toHaveCount(0)
-  await expect(box(page).locator('textarea')).toHaveValue('@圖片1 ')
+  for (const n of [1, 2]) {
+    // elsewhere: level 1, another state selected, another step
+    await leave(page)
+    const mt = await title(page, 's:menu')
+    await page.mouse.click(mt.x, mt.y)
+    await settle(page)
+    await stepTo(page, 4)
+    await expect(badge(page, n)).toHaveClass(/away/)
+    await badge(page, n).click()
+    await expect.poll(() => cv(page).level()).toBe('state:list')
+    await settle(page)
+    // once the level has changed: what was selected, and the step shown, as when it was marked
+    await expect.poll(() => cv(page).selected()).toEqual(selected)
+    // and drawn: the canvas rings the same things
+    await expect.poll(() => cv(page).canvasSelected()).toEqual(selected)
+    await expect(slider(page)).toHaveAttribute('aria-valuenow', '2')
+    await expect(viewer.locator('img')).toBeVisible()
+    await expect(badge(page, n)).not.toHaveClass(/away/)
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('a frame mark made on level 1 goes back there from inside a state: what was selected then is selected again', async ({ page }) => {
+  await open(page)
+  const lt = await title(page, 's:list')
+  await page.mouse.click(lt.x, lt.y)
+  await settle(page)
+  await stepTo(page, 2)
+  const selected = await cv(page).selected()
+  const viewer = insp(page).locator('.fv')
+  await expect(viewer.locator('img')).toBeVisible()
+  const fb = (await viewer.boundingBox())!
+  await altPress(page, fb.x + fb.width / 2, fb.y + fb.height / 2)
+  await expect(badge(page, 1)).toBeVisible()
+  await page.keyboard.press('Escape')
+  // inside another state, another step
+  await enter(page, 'menu')
+  await stepTo(page, 4)
+  await badge(page, 1).click()
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await settle(page)
+  // leaving selects the state left; the mark's place wins once the level has changed
+  await page.waitForTimeout(400)
+  expect(await cv(page).selected()).toEqual(selected)
+  expect(await cv(page).canvasSelected()).toEqual(selected)
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '2')
+})
+
+test('the token is one block: Backspace takes it and its mark whole; Ctrl+Z and Ctrl+Y step through', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  await page.keyboard.type('look')
+  for (const k of ['s:menu', 's:list']) {
+    const at = await title(page, k)
+    await altPress(page, at.x, at.y)
+    await page.keyboard.type(`at ${k.slice(2)}`)
+    await page.keyboard.press('Enter')
+  }
+  await expect(badge(page, 2)).toBeVisible()
+  const ta = box(page).locator('textarea')
+  await expect(ta).toHaveValue('look\n@圖片1 at menu\n@圖片2 at list')
+  // the caret right after @圖片1: one Backspace takes the token and its mark; the words stay
+  await ta.focus()
+  await ta.evaluate((e: HTMLTextAreaElement) => e.setSelectionRange('look\n@圖片1'.length, 'look\n@圖片1'.length))
+  await page.keyboard.press('Backspace')
+  await expect(ta).toHaveValue('look\nat menu\n@圖片1 at list')
+  await expect(badge(page, 2)).toHaveCount(0)
+  await expect(badge(page, 1)).toBeVisible()
+  // a chip is drawn over each token
+  await expect(box(page).locator('.ag-chip[data-n="1"]')).toHaveText('@圖片1')
+  await page.keyboard.press('Control+z')
+  await expect(ta).toHaveValue('look\n@圖片1 at menu\n@圖片2 at list')
+  await expect(badge(page, 2)).toBeVisible()
+  await page.keyboard.press('Control+y')
+  await expect(ta).toHaveValue('look\nat menu\n@圖片1 at list')
+  await expect(badge(page, 2)).toHaveCount(0)
+})
+
+test('marks, their notes and the words survive F5', async ({ page }) => {
+  await open(page)
+  const at = await title(page, 's:menu')
+  await altPress(page, at.x, at.y)
+  await page.keyboard.type('kept over a reload')
+  await page.keyboard.press('Enter')
+  await expect(badge(page, 1)).toBeVisible()
+  await page.reload()
+  await expect(page.locator('.work.ready')).toBeVisible({ timeout: 30_000 })
+  await settle(page)
+  await expect(badge(page, 1)).toBeVisible()
+  await expect(badge(page, 1)).not.toHaveClass(/away/)
+  await icon(page).click()
+  await expect(box(page).locator('textarea')).toHaveValue('@圖片1 kept over a reload')
+  // and they go once the composer is emptied
+  await box(page).locator('textarea').fill('')
+  await expect(badge(page, 1)).toHaveCount(0)
 })

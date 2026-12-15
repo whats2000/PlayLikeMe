@@ -612,6 +612,11 @@
     "frame": "畫面 #{n}",
     "box": "框",
     "minimap": "小地圖",
-    "frameBox": "畫面 {b}"
+    "frameBox": "畫面 {b}",
+    "chipKeys": "拖曳移動 · Backspace 刪除",
+    "thumbsTip": "只給你看：agent 收到下面的文字，需要時自己讀圖",
+    "shotTooBig": "已送出，沒有附截圖：截圖超過 8 MB",
+    "shotFailed": "已送出，沒有附截圖：截圖畫不出來",
+    "edge": "{tok} 在畫面外 · 點一下回到它"
   }
 }

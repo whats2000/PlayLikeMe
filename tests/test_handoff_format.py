@@ -248,3 +248,16 @@ def test_the_panels_marks_list_their_images_and_each_crops(auth):
     assert crop.shape[0] >= b.h and crop.shape[1] >= b.w      # cut from the frame, with room around it
     [crop] = _imgs(tools.get_handoff_image(auth, 1, "mark 2"))
     assert crop.shape[:2] == (50 + 32, 100 + 32)              # cut from the screenshot
+
+
+def test_a_handoff_with_both_pins_and_marks_lists_one_set_never_mixed():
+    """An older pointed handoff ("pins") and the panel's ("marks") number from 1 each: when a
+    context carries both, the pins are the handoff's own and no mark overwrites "mark 1"."""
+    from types import SimpleNamespace
+    from playlikeme.mcp.handoff_text import images
+    pin = {"n": 1, "target": {"kind": "frame", "frame": "run/a/000001.png", "box": [1, 2, 3, 4]}}
+    mark = {"n": 1, "target": {"kind": "frame", "frame": "run/b/000009.png", "box": [5, 6, 7, 8]}}
+    h = SimpleNamespace(shot=None, context={"pins": [pin], "marks": [mark]})
+    assert images(h)["mark 1"][1] == ("crop", "run/a/000001.png", [1, 2, 3, 4])
+    h = SimpleNamespace(shot=None, context={"marks": [mark]})
+    assert images(h)["mark 1"][1] == ("crop", "run/b/000009.png", [5, 6, 7, 8])

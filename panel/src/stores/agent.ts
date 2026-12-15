@@ -6,7 +6,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
-import { panelShot } from '../composables/markShot'
+import { panelShot, SHOT_MAX } from '../composables/markShot'
 import type { DraftChange, UiRule } from '../api/contract'
 import { frameRefFor, frameStateAt } from '../domain/frameRanges'
 import { buildHandoff, type Decision, type HandoffContext, type Judgement, type MarkItem } from '../domain/handoff'
@@ -14,6 +14,7 @@ import { rectOf, type MarkTarget } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
 import type { Status } from '../domain/status'
 import { statusWords } from '../domain/statusWords'
+import { loadSession, saveSession } from '../domain/session'
 import { formatDuration } from '../domain/timelineBands'
 import { t } from '../i18n'
 import { useCanvas } from './canvas'
@@ -28,6 +29,14 @@ import { useVersions } from './versions'
 /** a mark's target as plain data (a dragged box's DOMRect is not) */
 function plain(tg: MarkTarget): MarkTarget {
   return tg.kind === 'box' ? { kind: 'box', rect: { x: tg.rect.x, y: tg.rect.y, width: tg.rect.width, height: tg.rect.height } } : tg
+}
+
+/** what a tab keeps of the composer across a reload */
+interface Saved {
+  text: string
+  kept?: Record<string, Kept>
+  incident?: string | null
+  marks?: unknown[]
 }
 
 /** a judgement as kept: the run it is about, so another run's step is never mistaken for it */
@@ -93,11 +102,13 @@ export const useAgent = defineStore('agent', () => {
   const toasts = useToasts()
   const marks = useMarks()
 
+  // what this tab had not sent yet comes back after a reload: words, judgements, incident, marks
+  const saved = loadSession('compose', (x): x is Saved => typeof x === 'object' && x !== null && typeof (x as Saved).text === 'string')
   const open = ref(false)
-  const text = ref('')
+  const text = ref(saved?.text ?? '')
   /** the incident a Debug with agent attached; null for a free message */
-  const incident = ref<string | null>(null)
-  const kept = ref<Record<string, Kept>>({})
+  const incident = ref<string | null>(typeof saved?.incident === 'string' ? saved.incident : null)
+  const kept = ref<Record<string, Kept>>(saved?.kept && typeof saved.kept === 'object' ? saved.kept : {})
   const sending = ref(false)
   /** the mark the composer is open beside (a badge's goTo), null in its usual place */
   const beside = ref<number | null>(null)
@@ -259,6 +270,15 @@ export const useAgent = defineStore('agent', () => {
   const hasSomething = computed(() => !!text.value.trim() || judgements.value.length > 0 || marks.marks.length > 0)
   const canSend = computed(() => hasSomething.value && !conn.offline && !sending.value && !!run.doc)
 
+  watch(
+    [text, kept, incident, () => marks.kept],
+    () => {
+      const empty = !text.value && !Object.keys(kept.value).length && !incident.value && !marks.kept.length
+      saveSession('compose', empty ? null : { text: text.value, kept: kept.value, incident: incident.value, marks: marks.kept })
+    },
+    { deep: true, flush: 'sync' },
+  )
+
   /** the last handoff sent, and what to put back if it is taken back */
   let last: { id: number; text: string; kept: Record<string, Kept>; incident: string | null; marks: ReturnType<typeof marks.clear> } | null = null
 
@@ -275,8 +295,16 @@ export const useAgent = defineStore('agent', () => {
     const sentKeys = judgements.value.map((j) => keyOf(runId.value ?? '', j.seq))
     sending.value = true
     let id: number
+    // a screenshot the daemon would refuse (over 8 MB), or none drawn: the words and marks go
+    // without it, and the toast says so
+    let shotNote: string | null = null
     try {
-      const shot = items.length ? await panelShot() : null
+      let shot = items.length ? await panelShot() : null
+      if (items.length && !shot) shotNote = t('mk.shotFailed')
+      else if (shot && Math.floor((shot.length * 3) / 4) - (shot.endsWith('==') ? 2 : shot.endsWith('=') ? 1 : 0) > SHOT_MAX) {
+        shot = null
+        shotNote = t('mk.shotTooBig')
+      }
       id = (
         await api.handoff({
           note: h.note,
@@ -301,7 +329,7 @@ export const useAgent = defineStore('agent', () => {
     kept.value = rest
     open.value = false
     beside.value = null
-    toasts.show(t('ag.sent'), { label: t('ag.undo'), undo: () => void undo() })
+    toasts.show(shotNote ?? t('ag.sent'), { label: t('ag.undo'), undo: () => void undo() })
   }
 
   /** 復原: the daemon withdraws the handoff (and its note on the incident), and the composer opens
@@ -316,10 +344,14 @@ export const useAgent = defineStore('agent', () => {
       return
     }
     last = null
-    // the marks first: their tokens come back with the words
-    if (!marks.marks.length) marks.put(l.marks)
+    // the marks first: their tokens come back with the words; marks made since keep their numbers
+    // and the ones brought back count on after them
+    const since = marks.kept.length
+    const back = l.marks.map((m) => ({ ...m, n: m.n + since }))
+    const oldText = since ? l.text.replace(/@(圖片|图片|画像|image)(\d+)(?!\d)/g, (_a, w: string, d: string) => `@${w}${Number(d) + since}`) : l.text
+    marks.put([...marks.kept, ...back])
     const now = text.value.trim()
-    text.value = now && now !== l.text.trim() ? `${l.text}\n${text.value}` : l.text
+    text.value = now && now !== l.text.trim() ? `${oldText}\n${text.value}` : oldText
     incident.value = l.incident ?? incident.value
     kept.value = { ...l.kept, ...kept.value }
     open.value = true

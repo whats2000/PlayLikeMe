@@ -12,10 +12,12 @@ import { useMarks } from './marks'
 import { useRun } from './run'
 import { useSelection } from './selection'
 import { useToasts } from './toasts'
+import { panelShot } from '../composables/markShot'
 
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => null),
   panelShot: vi.fn(async () => 'iVBORw0KGgo='),
+  SHOT_MAX: 8 * 1024 * 1024,
 }))
 
 function setup() {
@@ -230,10 +232,44 @@ describe('useAgent', () => {
     ])
   })
 
+  it('a screenshot over 8 MB is left out: the handoff goes without it and says so', async () => {
+    const { agent, sent, toasts } = setup()
+    // base64 of a little over 8 MB of PNG
+    vi.mocked(panelShot).mockResolvedValueOnce('A'.repeat(Math.ceil((8 * 1024 * 1024 + 10) / 3) * 4))
+    useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await agent.send()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].screenshot).toBeUndefined()
+    expect(toasts.current!.text).toBe('Sent without the screenshot: it was over 8 MB')
+    expect(toasts.current!.undo).not.toBeNull()
+  })
+  it('a screenshot that cannot be drawn: the handoff goes without it and says so', async () => {
+    const { agent, sent, toasts } = setup()
+    vi.mocked(panelShot).mockResolvedValueOnce(null)
+    useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await agent.send()
+    expect(sent).toHaveLength(1)
+    expect(toasts.current!.text).toBe('Sent without the screenshot: it could not be drawn')
+  })
   it('no marks, no screenshot', async () => {
     const { agent, sent } = setup()
     agent.text = 'plain'
     await agent.send()
     expect(sent[0].screenshot).toBeUndefined()
+  })
+  it('復原 after new marks: the marks brought back count on after the new ones, no number twice', async () => {
+    const { agent, toasts } = setup()
+    const marks = useMarks()
+    agent.text = 'old'
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await agent.send()
+    marks.pick({ kind: 'dom', ref: 'log:1', name: 'row' })
+    toasts.current!.undo!()
+    await flushPromises()
+    expect(marks.marks.map((m) => [m.n, m.target.kind === 'dom' ? m.target.ref : ''])).toEqual([
+      [1, 'log:1'],
+      [2, 'timeline'],
+    ])
+    expect(agent.text).toBe('old\n@image2 \n@image1 ')
   })
 })
