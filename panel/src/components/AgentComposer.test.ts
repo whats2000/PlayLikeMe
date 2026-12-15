@@ -886,4 +886,29 @@ describe('AgentComposer, marking v2', () => {
     await nextTick()
     expect(document.querySelector('.pv-zoom')).toBeNull()
   })
+
+  it('預覽 scrolls as one box: the pictures, the note and the text in one bordered scroller inside the unfolding part; the text has no scroll of its own', async () => {
+    await make()
+    const { panelShot } = await import('../composables/markShot')
+    vi.mocked(panelShot).mockResolvedValueOnce('PAGE')
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    const scroller = box()!.querySelector<HTMLElement>('.ag-pv .pv-box')!
+    expect(scroller).not.toBeNull()
+    expect(scroller.querySelector('.pv-imgs')).not.toBeNull()
+    expect(scroller.querySelector('.pv-note')).not.toBeNull()
+    expect(scroller.querySelector('pre[data-preview]')).not.toBeNull()
+    // inside the grid child that unfolds, not on it
+    expect(scroller.parentElement!.parentElement!.classList.contains('ag-pv')).toBe(true)
+    // the one rule that scrolls is the box's; the text's own scroll is gone
+    const css = (await import('./AgentComposer.vue?raw')).default as string
+    const rule = (sel: string) => new RegExp(`(^|\\n)${sel.replace(/[.[\]]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? ''
+    expect(rule('.ag-pv .pv-box')).toMatch(/overflow:\s*auto/)
+    expect(rule('.ag-pv .pv-box')).toMatch(/max-height:\s*46vh/)
+    expect(rule('.ag-pv .pv-box')).toMatch(/border:/)
+    expect(rule('.ag-pv pre')).not.toMatch(/overflow(-[xy])?:\s*(auto|scroll)|max-height|border/)
+  })
 })

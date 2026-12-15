@@ -911,6 +911,8 @@ function dropJudgement(seq: number): void {
         </div>
         <div class="ag-pv" :class="{ on: pv }">
           <div>
+            <!-- one box scrolls: the pictures, the note and the text together -->
+            <div v-show="pv" class="pv-box">
             <template v-if="pv && pvShots.length">
               <div class="pv-imgs">
                 <figure
@@ -933,7 +935,8 @@ function dropJudgement(seq: number): void {
               </div>
               <p class="pv-note">{{ t('mk.shotNote') }}</p>
             </template>
-            <pre v-show="pv" data-preview><template v-for="(r, i) in runs" :key="i"><a v-if="r.mark" class="pv-tok" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
+            <pre data-preview><template v-for="(r, i) in runs" :key="i"><a v-if="r.mark" class="pv-tok" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
+            </div>
           </div>
         </div>
         <div class="ag-acts">
@@ -1338,14 +1341,18 @@ function dropJudgement(seq: number): void {
   overflow: hidden;
   min-height: 0;
 }
-/* wraps at spaces (and between CJK characters); a number is one run that never splits */
-.ag-pv pre {
-  margin: 0;
-  max-height: 200px;
+/* the text wraps at spaces (and between CJK characters); a number is one run that never splits.
+   It has no scroll of its own: the box around the pictures, the note and it scrolls as one */
+.ag-pv .pv-box {
+  max-height: 46vh;
   overflow: auto;
+  margin-top: 6px;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+.ag-pv pre {
+  margin: 0 0 6px;
   font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
