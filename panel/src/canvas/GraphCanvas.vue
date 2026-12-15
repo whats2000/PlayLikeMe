@@ -255,6 +255,8 @@ const fittedNow = (): boolean => {
   return Math.abs(v.s - f.v.s) < 1e-3 && Math.abs(v.tx - f.v.tx) < 1.5 && Math.abs(v.ty - f.v.ty) < 1.5
 }
 let refitTimer: ReturnType<typeof setTimeout> | undefined
+/** a resize's refit is waiting for the size to settle (the view is about to move) */
+let refitDue = false
 let lastLeft: number | null = null
 const itemRect = (x: LGraphNode | FoldGroup): readonly number[] =>
   x instanceof FoldGroup ? [x.pos[0], x.pos[1], x.size[0], x.size[1]] : L1.nodeRect(x)
@@ -2424,7 +2426,9 @@ function resize(): void {
   } else if (shown && resized && fitted && !busy) {
     clearTimeout(refitTimer)
     const f = lastFit
+    refitDue = true
     refitTimer = setTimeout(() => {
+      refitDue = false
       if (lastFit !== f || !fittedNow() || busy) return
       // the fit it had, again: level 2 entered on a group frames that group
       if (f?.again) {
@@ -2966,7 +2970,7 @@ function testHook() {
     selectedGroups: () => (lgc ? [...lgc.selectedItems].filter((x): x is FoldGroup => x instanceof FoldGroup).map((x) => x.key) : []),
     canvasSelected: () =>
       lgc ? [...lgc.selectedItems].map((x) => (x instanceof LGraphNode ? refOf(x) : null)).filter((r): r is SelRef => !!r).map(refKey) : [],
-    busy: () => busy || !!tween || fold.busy() || nodeFold.busy() || sliding || nodeAnim.size > 0,
+    busy: () => busy || refitDue || !!tween || fold.busy() || nodeFold.busy() || sliding || nodeAnim.size > 0,
     /** the dot at the left of a node's title (it collapses or expands the node), on screen */
     dotPoint: (key: string) => {
       const n = find(key)

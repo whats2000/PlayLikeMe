@@ -523,10 +523,12 @@ test('entering a state and leaving it moves no node and no wire end on level 1',
 })
 
 // The title size level 1 is left with is its own, taken before level 2 sizes its titles for its
-// own zoom: a narrow fit's large titles (level 1 at 28 %) come back as they were.
+// own zoom: a narrow fit's large titles come back as they were. (Level 1 laid out for a 400 px
+// canvas has the demo's 80 px pictures, so it fits at about 41 %, no longer 28 %: still far under
+// the ~81 % below which titles grow.)
 test('a narrow level 1 comes back from its first state as it was', async ({ page }) => {
   await open(page, 400)
-  expect((await cv(page).view()).s).toBeLessThan(0.4)
+  expect((await cv(page).view()).s).toBeLessThan(0.5)
   const before = await layoutShot(page)
   // level 2's own zoom fits other titles than level 1's
   expect(await enterAndLeave(page, 'list')).toBeGreaterThan(0.6)
@@ -538,7 +540,8 @@ test('a narrow level 1 comes back from its first state as it was', async ({ page
 test('a wide level 1 comes back from a zoomed-out first state at its own title size', async ({ page }) => {
   await open(page, 1400)
   expect((await cv(page).view()).s).toBeGreaterThan(0.82)
-  // a narrow window from now on (the view does not refit): level 2 opens zoomed out to fit it
+  // a narrow window from now on: level 1, untouched, refits to it once the size settles (and lays
+  // itself out for it); level 2 opens zoomed out to fit it
   await page.setViewportSize({ width: 750, height: 800 })
   await settle(page)
   const before = await layoutShot(page)
