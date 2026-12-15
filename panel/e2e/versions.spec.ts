@@ -194,7 +194,16 @@ test('after a go-live the next review reads against it, and level 2 draws its ch
   const before = await yaml(page)
   // draft 1 goes live from the list
   await chip(page).click()
+  // after the spec before (a go-live withdrawn: the daemon appended a version repeating the old one),
+  // draft 1 is made from an older version than live, so going live asks first (46618be): yes
+  await expect(draftRow(page, ONE).locator('.vp-places')).toHaveText('1 change: menu')
+  const stale = await draftRow(page, ONE).locator('.vp-stale').isVisible()
   await draftRow(page, ONE).locator('[data-a="go-live"]').click()
+  if (stale) {
+    const ask = page.locator('[role="alertdialog"]')
+    await expect(ask).toBeVisible()
+    await ask.locator('[data-c="yes"]').click()
+  }
   await expect(page.locator('.p-toast-message .toast-tx').last()).toHaveText(`v${live + 1} is going live`)
   await expect.poll(() => cv(page).live(), { timeout: 20_000 }).toBe(live + 1)
 
@@ -343,9 +352,17 @@ test('a stale draft says so and asks before it goes live; Cancel keeps everythin
   const before = await yaml(page)
   try {
     await open(page)
-    // draft 2 goes live: draft 1 is now made from an older version than live
+    // draft 2 goes live: draft 1 is now made from an older version than live (after the specs
+    // before, draft 2 is made from an older one too, and asks first: yes)
     await chip(page).click()
+    await expect(draftRow(page, TWO).locator('.vp-places')).toHaveText('2 changes: menu, list')
+    const stale2 = await draftRow(page, TWO).locator('.vp-stale').isVisible()
     await draftRow(page, TWO).locator('[data-a="go-live"]').click()
+    if (stale2) {
+      const yes = page.locator('[role="alertdialog"]')
+      await expect(yes).toBeVisible()
+      await yes.locator('[data-c="yes"]').click()
+    }
     await expect.poll(() => stateOf(page, 2), { timeout: 20_000 }).not.toBe('pending')
     if (!(await page.locator('.vp').isVisible())) await chip(page).click()
     const one = draftRow(page, ONE)
