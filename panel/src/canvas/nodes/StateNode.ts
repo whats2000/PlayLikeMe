@@ -4,7 +4,8 @@
 import { formatDuration } from '../../domain/timelineBands'
 import { env, stateColor } from '../env'
 import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
-import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, statusDot, tagChip, titleFont, TITLE_X, EDGE_A, type NodeShadow } from './draw'
+import { badgeGlyph, drawFit, drawPlaceholder, fitText, rr, statusDot, tagChip, titleFont, titleTextW, TITLE_X, EDGE_A, type NodeShadow } from './draw'
+import { foldedSize, onDot, type NodeFoldable } from '../nodeFold'
 import type { FoldGroup } from './FoldGroup'
 import { STATE_MIN } from '../../stores/canvas'
 import { membersGone } from '../groupFold'
@@ -47,7 +48,7 @@ export function resizeCorner(b: ArrayLike<number>, x: number, y: number, scale: 
   return undefined
 }
 
-export class StateNode extends LGraphNode {
+export class StateNode extends LGraphNode implements NodeFoldable {
   static collapsable = false
   sid = ''
   hue = 0
@@ -74,6 +75,11 @@ export class StateNode extends LGraphNode {
   drawnDwell = ''
   /** the pointer is over the ⤵ (enter) at the right of the title */
   hoverEnter = false
+  /** collapse (nodeFold): 0 open .. 1 its title only, and where it is going */
+  ck = 0
+  folded = false
+  /** its open size while it is (or is going) collapsed */
+  full: [number, number] | null = null
 
   constructor(title = '') {
     super(title, 'plm/state')
@@ -89,6 +95,8 @@ export class StateNode extends LGraphNode {
     return !this.hidden && super.isPointInside(x, y)
   }
   override findResizeDirection(x: number, y: number) {
+    // a collapsed node does not resize
+    if (this.ck > 0) return undefined
     // the ⤵ overlaps the top-right resize corner; a press on it is the ⤵'s (enter, or drag the state)
     if (this.hidden || this.enterHit(x, y)) return undefined
     return resizeCorner(this.boundingRect, x, y, env.scale)
@@ -100,6 +108,40 @@ export class StateNode extends LGraphNode {
       out[1] = s[1]
     }
     return s as never
+  }
+
+  /** its size open: what it unfolds to */
+  openSize(): [number, number] {
+    return this.full ? [this.full[0], this.full[1]] : [this.size[0], this.size[1]]
+  }
+  /** set its open size (a reset of the layout): a collapsed node keeps its pill until it unfolds */
+  setOpenSize(w: number, h: number): void {
+    if (this.ck > 0) this.full = [w, h]
+    else this.size = [w, h]
+  }
+  /** collapsed, it is a pill just wide enough for its name, the incident mark and the ⤵ */
+  pillW(): number {
+    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 8 + 18 + this.enterW() + 4)
+  }
+  applyFold(): void {
+    if (this.ck > 0) {
+      this.full ??= [this.size[0], this.size[1]]
+      this.size = foldedSize(this.full, this.pillW(), this.ck)
+    } else if (this.full) {
+      this.size = this.full
+      this.full = null
+    }
+    this.flags.collapsed = this.folded && this.ck >= 1
+  }
+  /** graph point (x, y) is on the dot at the left of its title (it collapses or expands it) */
+  dotHit(x: number, y: number): boolean {
+    return !this.hidden && onDot(this.pos, x, y)
+  }
+  /** collapsed, litegraph draws its title as wide as its pill */
+  onBounding(out: Float32Array | Float64Array | number[]): void {
+    if (!this.flags.collapsed) return
+    out[2] = this.size[0]
+    this._collapsed_width = this.size[0]
   }
 
   paint(): void {
@@ -141,9 +183,11 @@ export class StateNode extends LGraphNode {
     // its base size does not fit beside it; then the name is cut
     const mono = `11px ${MONO}`
     ctx.font = mono
-    let dw = this.dwell != null ? formatDuration(this.dwell) : ''
+    // collapsed (and folding), the title keeps the name, the incident mark (or the run's dot) and the ⤵
+    const pill = this.ck > 0
+    let dw = this.dwell != null && !pill ? formatDuration(this.dwell) : ''
     const dwW = dw ? ctx.measureText(dw).width : 0
-    const badgeW = this.badge ? 18 : 0
+    const badgeW = this.badge || (pill && this.lit) ? 18 : 0
     const ew = this.enterW()
     const base = TITLE_BASE
     ctx.font = `${base}px ${FONT}`
@@ -192,15 +236,29 @@ export class StateNode extends LGraphNode {
     if (this.badge) {
       ctx.translate(x - 6, y)
       badgeGlyph(ctx, 0, 0, this.badge)
+    } else if (pill && this.lit) {
+      // the state the run stands in, collapsed: a green dot where its ring cannot show
+      ctx.fillStyle = env.pal.ok
+      ctx.beginPath()
+      ctx.arc(x - 6, y, 3.5, 0, Math.PI * 2)
+      ctx.fill()
     }
     ctx.restore()
   }
 
   override onDrawForeground(ctx: CanvasRenderingContext2D): void {
-    const [W, H] = this.size
+    if (this.flags.collapsed) return
+    // folding: the body keeps its open height and goes up under the title (clipped to what is left)
+    const W = this.size[0]
+    const H = this.ck > 0 ? this.openSize()[1] : this.size[1]
     const [px, py, pw0, ph] = pictureRect(W, H)
     const t = env.t
     ctx.save()
+    if (this.ck > 0) {
+      ctx.beginPath()
+      ctx.rect(-4, 0, W + 8, this.size[1])
+      ctx.clip()
+    }
     const im = this.frame && this.src !== 'never' ? env.img(this.frame) : null
     if (im) {
       drawFit(ctx, im, px, py, pw0, ph)

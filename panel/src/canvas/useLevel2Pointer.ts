@@ -42,6 +42,8 @@ interface Press2 {
   last: { clientX: number; clientY: number }
   /** the press closed the right-click menu: it selects nothing, and as a click does nothing more */
   quiet: boolean
+  /** the node whose title dot was pressed: it collapses or expands on release (a drag moves it) */
+  dot: PNode | null
 }
 
 export function useLevel2Pointer(h: CanvasHost) {
@@ -65,7 +67,9 @@ export function useLevel2Pointer(h: CanvasHost) {
     h.stopTween()
     const item = h.space || e.button !== 0 ? null : h.itemAt(gx, gy)
     const mods = e.ctrlKey || e.metaKey || e.shiftKey
-    const effect = item && !quiet ? pressSelect(item, mods) : null
+    // the title dot collapses or expands the node: the press selects nothing
+    const dot = e.button === 0 && !quiet && !mods && item instanceof PNode && item.dotHit(gx, gy) ? item : null
+    const effect = item && !quiet && !dot ? pressSelect(item, mods) : null
     const movable = item instanceof PNode || item instanceof EventGroup || item instanceof AnySection
     press = {
       x: e.clientX,
@@ -83,6 +87,7 @@ export function useLevel2Pointer(h: CanvasHost) {
       noted: false,
       last: { clientX: e.clientX, clientY: e.clientY },
       quiet,
+      dot,
     }
     h.cv.value?.setPointerCapture?.(e.pointerId)
   }
@@ -133,6 +138,10 @@ export function useLevel2Pointer(h: CanvasHost) {
       return
     }
     if (cancelled || p.moved || p.btn !== 0 || !h.lgc || p.quiet) return
+    if (p.dot) {
+      h.toggleNodeFold(p.dot)
+      return
+    }
     click(p.item, p.mods, p.effect)
     // empty space (no node, no group title): the click closes the inspector, as its x does; a drag
     // (above), Space or a modifier never; a maximised one covers the canvas, so is never here

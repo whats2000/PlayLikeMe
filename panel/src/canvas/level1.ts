@@ -2,7 +2,7 @@
 // groups that are not part of the flow: states that may appear at any time (no edge in or out)
 // and the any-time group (global events and unknown-screen recovery).
 import type { UiRun, UiScenario, UiStep, StateFrames } from '../api/contract'
-import { GAP_X, layoutStates } from '../domain/autoLayout'
+import { GAP_X, GAP_Y, layoutStates } from '../domain/autoLayout'
 import { dwellUpTo, firedAt, pairEdges, trail, type PairEdge } from '../domain/edges'
 import { frameStateAt } from '../domain/frameRanges'
 import { stateHue } from '../domain/timelineBands'
@@ -146,6 +146,12 @@ export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs):
     gr.k = gr.fold ? 1 : 0
   }
   g.order = [...g._nodes]
+  // the states the author left collapsed
+  for (const n of statesOf(g))
+    if (prefs.fold(`c:${nodeKey(n)}`)) {
+      n.folded = true
+      n.ck = 1
+    }
   for (const n of g._nodes) {
     const p = prefs.positions[nodeKey(n)]
     if (!p) continue
@@ -186,7 +192,10 @@ export function zoomed(s: number): void {
 export function forgetPlaces(g: Level1Graph): void {
   g.userPos.clear()
   g.userSize.clear()
-  for (const [n, s] of g.base) n.size = [s[0], s[1]]
+  for (const [n, s] of g.base) {
+    if (n instanceof StateNode) n.setOpenSize(s[0], s[1])
+    else n.size = [s[0], s[1]]
+  }
   relayout(g)
 }
 
@@ -201,6 +210,8 @@ export function relayout(g: Level1Graph): void {
   // draw it on top, and the layout's first state is its first column, so selecting and dragging
   // nodes moved others that were never touched (and a reload put them back)
   const states = g.order.filter((n): n is StateNode => n instanceof StateNode)
+  // a collapsed (or folding) state is its title, its pill as wide as the title size asks
+  for (const n of states) if (n.ck > 0 || n.full) n.applyFold()
   const inGroup = new Set(g.groups1.flatMap((gr) => gr.members))
   const flow = states.filter((n) => !inGroup.has(n))
   const sw = Math.max(STATE_W, ...flow.map((n) => n.size[0]))
@@ -218,10 +229,19 @@ export function relayout(g: Level1Graph): void {
     n.pos = [x, y]
     placed.push(n)
   }
-  for (const n of flow) {
-    const [x, y] = at[n.sid]
-    place(n, x, y + TH())
+  // a column stacks its states by their height: a collapsed one leaves its room to those below
+  const tops = new Map<string, number>()
+  const cols = new Map<number, StateNode[]>()
+  for (const n of flow) cols.set(at[n.sid][0], [...(cols.get(at[n.sid][0]) ?? []), n])
+  for (const col of cols.values()) {
+    col.sort((a, b) => at[a.sid][1] - at[b.sid][1])
+    let y = 0
+    for (const n of col) {
+      tops.set(n.sid, y)
+      y += (n.ck > 0 ? n.size[1] + TH() : sh) + GAP_Y
+    }
   }
+  for (const n of flow) place(n, at[n.sid][0], tops.get(n.sid)! + TH())
   // the groups stack in a column left of the flow; a folded group closes the gap below it
   // a group is as wide as its widest member, or its title at the current size (arrow, bold text)
   for (const gr of g.groups1) gr.minW = Math.ceil(26 * env.k + textW(gr.title) * 1.08 * env.k + 12)
@@ -377,7 +397,8 @@ const SIDES: Record<Side, [number, number]> = { r: [1, 0], l: [-1, 0], b: [0, 1]
 export const PORT_Y = 14
 
 function sidePoint(r: readonly number[], s: Side): [number, number] {
-  const y = Math.min(r[1] + r[3], r[1] + TH() + PORT_Y)
+  // on a collapsed state (its title only) the middle of its title; folding, on the way there
+  const y = r[1] + Math.min(TH() + PORT_Y, Math.max(TH() / 2, r[3] - TH() / 2))
   if (s === 'r') return [r[0] + r[2], y]
   if (s === 'l') return [r[0], y]
   if (s === 'b') return [r[0] + r[2] / 2, r[1] + r[3]]

@@ -24,6 +24,7 @@ import { useRun } from '../stores/run'
 import { refKey, useSelection, type Ref as SelRef } from '../stores/selection'
 import { env, imageCache, readPalette } from './env'
 import { autoFold, createGroupFold, FOLD_MS, foldPhase } from './groupFold'
+import { createNodeFold, NODE_FOLD_MS } from './nodeFold'
 import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
 import { arrowAt, startAt, wireBody, type ArrowHead } from './wireEnds'
@@ -313,6 +314,24 @@ const fold = createGroupFold({
   motionMs: () => scaled(FOLD_MS),
 })
 
+/** a node's own collapse: its body folds up into its title (the dot at the left of the title) */
+const nodeFold = createNodeFold({
+  relayout: () => {
+    if (sliding) return
+    relayoutCur()
+  },
+  motionMs: () => scaled(NODE_FOLD_MS),
+})
+/** where a node's collapse is kept: level 1's `c:<node>`, level 2's `l2:<state>:c:<node>` */
+const collapseKey = (n: StateNode | PNode): string => (n instanceof StateNode ? `c:${L1.nodeKey(n)}` : `l2:${g2?.sid ?? ''}:c:${L2.offKey(n)}`)
+/** The dot at the left of a node's title: collapse it, or expand it; the choice is kept. */
+function toggleNode(n: StateNode | PNode): void {
+  const folded = !n.folded
+  store.setFold(scn(), collapseKey(n), folded ? true : null)
+  hideTip()
+  nodeFold.set(n, folded, true)
+}
+
 // ---------------------------------------------------------------- level 2: previews open and close
 
 /** a level-2 node's preview opening or closing (the demo's 160 ms) */
@@ -386,6 +405,8 @@ function rebuild(d: UiRun): void {
   // folds of groups the scenario no longer has are forgotten
   store.keepFolds(id, g.groups1.map((gr) => gr.key))
   store.keepStates(id, d.scenario.states.map((x) => x.id))
+  // and collapses of states it no longer has
+  store.keepFolds(id, d.scenario.states.map((x) => `c:s:${x.id}`), 'c:')
   titleGroups1()
   if (keep) {
     rebuild2(d)
@@ -680,6 +701,7 @@ const host: CanvasHost = {
   },
   hideTip,
   showToast,
+  toggleNodeFold: (n) => toggleNode(n),
   foldArrowHit: (gr, gx, gy) => fold.arrowHit(boxOf(gr), TH(), gx, gy, getView().s),
   toggleFold: (gr) => fold.toggle(gr),
   setGuides: (gs) => {
@@ -1176,7 +1198,8 @@ function drawGuides(ctx: CanvasRenderingContext2D): void {
 function drawHalo(ctx: CanvasRenderingContext2D): void {
   if (!g) return
   for (const n of L1.statesOf(g)) {
-    if (!n.lit || isHidden(n)) continue
+    // a collapsed state shows a dot in its title instead
+    if (!n.lit || isHidden(n) || n.ck > 0) continue
     const fa = 1 - fadeOf(n)
     if (fa <= 0) continue
     ctx.save()
@@ -1361,6 +1384,8 @@ interface Press {
   enter: StateNode | null
   /** the press closed the right-click menu: as a click it does nothing more */
   quiet: boolean
+  /** the state whose title dot was pressed: it collapses or expands on release, unless the press became a drag */
+  dot: StateNode | null
 }
 interface Drag {
   start: Map<LGraphNode, [number, number]>
@@ -1438,7 +1463,7 @@ function onDownCapture(e: PointerEvent): void {
   if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
-  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet }
+  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet, dot: e.button === 0 && !space && !quiet && !enter ? (L1.statesOf(g).find((n) => n.dotHit(gx, gy)) ?? null) : null }
   // what litegraph selects on a click that only closes the menu is put back on release
   heldSel = quiet ? [...lgc.selectedItems] : null
   drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
@@ -1612,7 +1637,8 @@ function afterUp(p: Press, d: Drag | null): void {
     const key = L1.nodeKey(n)
     if (!key) continue
     g.userPos.add(n)
-    store.savePosition(id, key, [n.pos[0], n.pos[1]], g.userSize.has(n) ? [n.size[0], n.size[1]] : undefined)
+    const open = n instanceof StateNode ? n.openSize() : [n.size[0], n.size[1]]
+    store.savePosition(id, key, [n.pos[0], n.pos[1]], g.userSize.has(n) ? [open[0], open[1]] : undefined)
   }
   if (d?.resized) {
     const n = d.resized
@@ -1625,6 +1651,12 @@ function afterUp(p: Press, d: Drag | null): void {
     L1.routeLinks(g)
   }
   fromCanvas()
+  // a click (not a drag) on the title dot collapses or expands the state, and only that
+  if (!p.moved && p.dot && !p.mods && !p.space) {
+    toggleNode(p.dot)
+    dirty()
+    return
+  }
   // a click (not a drag) on ⤵ enters its state, at once (no double-click wait)
   if (!p.moved && p.enter && !p.mods && !p.space) {
     dirty()
@@ -1733,7 +1765,7 @@ function setHoverEnter(n: StateNode | null): void {
 }
 function hover(e: PointerEvent): void {
   if (atL2()) return hover2(e)
-  if (!g || !lgc || tween || busy || fold.busy() || sliding) {
+  if (!g || !lgc || tween || busy || fold.busy() || nodeFold.busy() || sliding) {
     setHoverEnter(null)
     return hideTip()
   }
@@ -1792,7 +1824,7 @@ function nodeTip(n: LGraphNode): string {
 }
 
 function hover2(e: PointerEvent): void {
-  if (!g2 || tween || busy || fold.busy() || nodeAnim.size) return hideTip()
+  if (!g2 || tween || busy || fold.busy() || nodeFold.busy() || nodeAnim.size) return hideTip()
   const [gx, gy] = graphPoint(e)
   const it = itemAt(gx, gy)
   if (!it) return hideTip()
@@ -2691,7 +2723,17 @@ function testHook() {
     selectedGroups: () => (lgc ? [...lgc.selectedItems].filter((x): x is FoldGroup => x instanceof FoldGroup).map((x) => x.key) : []),
     canvasSelected: () =>
       lgc ? [...lgc.selectedItems].map((x) => (x instanceof LGraphNode ? refOf(x) : null)).filter((r): r is SelRef => !!r).map(refKey) : [],
-    busy: () => busy || !!tween || fold.busy() || sliding || nodeAnim.size > 0,
+    busy: () => busy || !!tween || fold.busy() || nodeFold.busy() || sliding || nodeAnim.size > 0,
+    /** the dot at the left of a node's title (it collapses or expands the node), on screen */
+    dotPoint: (key: string) => {
+      const n = find(key)
+      return n ? client(n.pos[0] + 15, n.pos[1] - TH() / 2) : null
+    },
+    /** a node's collapse: 0 open .. 1 its title only, and whether litegraph draws it collapsed */
+    collapse: (key: string) => {
+      const n = find(key) as StateNode | PNode | null
+      return n && 'ck' in n ? { ck: n.ck, folded: n.folded, collapsed: !!n.flags.collapsed } : null
+    },
     /** the grid lines a drag lights now (what drawGuides draws) */
     guides: () => guides.map((x) => ({ ...x })),
     selected: () => sel.items.map(refKey),

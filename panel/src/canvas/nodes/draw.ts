@@ -182,3 +182,18 @@ export function nodeEdge(node: Shadowed, ctx: CanvasRenderingContext2D, dpr = de
 }
 
 const devicePixelRatio = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)
+
+let mctx: CanvasRenderingContext2D | null | undefined
+/** a text's width at the base title size (13 px); an estimate where there is no canvas (tests) */
+export function titleTextW(s: string): number {
+  if (mctx === undefined) {
+    try {
+      mctx = typeof document !== 'undefined' && !/jsdom/i.test(navigator.userAgent) ? document.createElement('canvas').getContext('2d') : null
+    } catch {
+      mctx = null
+    }
+  }
+  if (!mctx) return s.length * 7.5
+  mctx.font = `13px ${FONT}`
+  return mctx.measureText(s).width
+}

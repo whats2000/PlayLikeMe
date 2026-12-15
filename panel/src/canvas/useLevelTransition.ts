@@ -260,8 +260,15 @@ export function useLevelTransition(h: CanvasHost) {
     gg.key = L2.level2Key(st, d.scenario.global_events)
     // where the author dragged its nodes and groups (panel layout)
     gg.off = new Map(Object.entries(store.l2Offsets(d.scenario.id, st.id)))
+    // the nodes the author left collapsed
+    const ck = (n: L2.PNode) => `l2:${st.id}:c:${L2.offKey(n)}`
+    for (const n of L2.nodesOf(gg))
+      if (store.foldOf(d.scenario.id, ck(n))) {
+        n.folded = true
+        n.ck = 1
+      }
     L2.relayout(gg)
-    store.keepFolds(d.scenario.id, [...(gg.section ? [gg.section.key] : []), ...gg.groups2.map((x) => x.key)], `l2:${st.id}:`)
+    store.keepFolds(d.scenario.id, [...(gg.section ? [gg.section.key] : []), ...gg.groups2.map((x) => x.key), ...L2.nodesOf(gg).map(ck)], `l2:${st.id}:`)
     return gg
   }
 

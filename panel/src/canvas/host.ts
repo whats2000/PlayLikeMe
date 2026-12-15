@@ -9,6 +9,7 @@ import type * as L1 from './level1'
 import type * as L2 from './level2'
 import type { MoveSession } from './level2Move'
 import type { LGraphCanvas, LGraphNode } from './lg'
+import type { PNode } from './nodes/level2Nodes'
 
 export type Item = LGraphNode | FoldGroup
 
@@ -69,6 +70,8 @@ export interface CanvasHost {
   hideTip(): void
   /** a toast; `undo` is its button (labelled `label`, default Undo) */
   showToast(text: string, undo: (() => void) | null, label?: string): void
+  /** the dot at the left of a node's title was clicked: collapse or expand it (kept) */
+  toggleNodeFold(n: PNode): void
   foldArrowHit(gr: FoldGroup, gx: number, gy: number): boolean
   toggleFold(gr: FoldGroup): void
   /** the snap guides drawn while something is dragged */

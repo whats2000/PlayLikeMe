@@ -5,7 +5,7 @@ import type { PNode } from './nodes/level2Nodes'
 import { build, contentBox, baAt, focusGroup, frameFor, ghostBoxes, roomFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
 import { bezierAt, wireCurve } from './level1'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
-import { setupLiteGraph } from './lg'
+import { LiteGraph, setupLiteGraph } from './lg'
 
 /** a move to (dx, dy), with Shift held (the snap these tests were written for), and whether the
  * pointer, there, asks for a reorder */
@@ -575,5 +575,41 @@ describe('room for a change drawn in place (review)', () => {
   it('no lines, no room', () => {
     expect(roomFor(0)).toBe(0)
     expect(roomFor(2)).toBeGreaterThan(roomFor(1))
+  })
+})
+
+describe('level 2: a collapsed node', () => {
+  it('is its title only; the node under it in its column moves up, and its group closes the gap', () => {
+    setupLiteGraph()
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const gr = g.groups2.find((x) => x.eid === 'pick_row_1')!
+    const conds = nodesOf(g).filter((n) => n.fg === gr && n.list === 'conditions')
+    expect(conds.length).toBeGreaterThan(1)
+    const [top, next] = conds
+    const y0 = next.pos[1]
+    const gh0 = gr.size[1]
+    const h0 = top.size[1]
+    top.ck = 1
+    top.folded = true
+    relayout(g)
+    expect([...top.size]).toEqual([top.pillW(), 0])
+    expect(top.flags.collapsed).toBe(true)
+    expect(next.pos[1]).toBeCloseTo(y0 - h0, 5)
+    expect(gr.size[1]).toBeLessThanOrEqual(gh0)
+  })
+
+  it('its wires leave and reach its title', () => {
+    setupLiteGraph()
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const gr = g.groups2.find((x) => x.eid === 'pick_row_1')!
+    const D = nodesOf(g).find((n) => n.fg === gr && n.cat === 'decide')!
+    D.ck = 1
+    D.folded = true
+    relayout(g)
+    const into = g.links2.find((l) => l.b === D)!
+    const e = linkEnds(into)
+    expect(e.q).toEqual([D.pos[0], D.pos[1] - LiteGraph.NODE_TITLE_HEIGHT / 2])
   })
 })

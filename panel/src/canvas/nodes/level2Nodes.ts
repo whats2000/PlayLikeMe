@@ -6,7 +6,8 @@ import type { Check, Outcome, UiEvent, UiExpect, UiNode } from '../../api/contra
 import type { Verdict } from '../../domain/verdict'
 import { env, type SlotType } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
-import { drawPlaceholder, fitText, rr, statusDot, titleFont, TITLE_X, type NodeShadow } from './draw'
+import { drawPlaceholder, fitText, rr, statusDot, titleFont, titleTextW, TITLE_X, type NodeShadow } from './draw'
+import { foldedEnd, foldedSize, onDot, type NodeFoldable } from '../nodeFold'
 import { FoldGroup, groupTitleH } from './FoldGroup'
 import { foldPhase, membersGone } from '../groupFold'
 
@@ -198,7 +199,7 @@ export function checkColor(c: Check | 'none' | 'error'): string {
   return P.faint
 }
 
-export class PNode extends LGraphNode {
+export class PNode extends LGraphNode implements NodeFoldable {
   static collapsable = false
   cat: Cat = 'cond'
   ev = ''
@@ -233,6 +234,9 @@ export class PNode extends LGraphNode {
   outs: Slot[] = []
   /** being dragged: lifted off the canvas (a deeper shadow) */
   lifted = false
+  /** collapse (nodeFold): 0 open .. 1 its title only, and where it is going */
+  ck = 0
+  folded = false
 
   constructor(title = '') {
     super(title, 'plm/pipe')
@@ -261,7 +265,31 @@ export class PNode extends LGraphNode {
   }
   /** where slot `i` sits, graph space: inputs on the left, outputs on the right, one row each */
   slotPos(input: boolean, i: number): [number, number] {
-    return [this.pos[0] + (input ? SLOT_X : this.size[0] - SLOT_X), this.pos[1] + (i + 0.7) * LiteGraph.NODE_SLOT_HEIGHT]
+    const at: [number, number] = [this.pos[0] + (input ? SLOT_X : this.size[0] - SLOT_X), this.pos[1] + (i + 0.7) * LiteGraph.NODE_SLOT_HEIGHT]
+    if (this.ck <= 0) return at
+    // collapsing, its wires go to the middle of its title's side
+    const side = [this.pos[0] + (input ? 0 : this.size[0]), this.pos[1] - LiteGraph.NODE_TITLE_HEIGHT / 2]
+    return this.ck >= 1 ? [side[0], side[1]] : foldedEnd(at, side, this.ck)
+  }
+  /** collapsed, it is a pill just wide enough for its name */
+  pillW(): number {
+    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 12)
+  }
+  /** its size now: open (its preview as far as m), or that far into its title */
+  applyFold(): void {
+    const open = this.sizeAt(this.m)
+    this.size = this.ck > 0 ? foldedSize(open, this.pillW(), this.ck) : open
+    this.flags.collapsed = this.folded && this.ck >= 1
+  }
+  /** graph point (x, y) is on the dot at the left of its title (it collapses or expands it) */
+  dotHit(x: number, y: number): boolean {
+    return !this.hidden && onDot(this.pos, x, y)
+  }
+  /** collapsed, litegraph draws its title as wide as its pill */
+  onBounding(out: Float32Array | Float64Array | number[]): void {
+    if (!this.flags.collapsed) return
+    out[2] = this.size[0]
+    this._collapsed_width = this.size[0]
   }
   sizeAt(m: number): [number, number] {
     return [this.w0, this.slotsH() + LINE_H + (this.hasPreview() ? PREVIEW_H * m : 0)]
@@ -325,9 +353,17 @@ export class PNode extends LGraphNode {
   }
 
   override onDrawForeground(ctx: CanvasRenderingContext2D): void {
-    const [W, H] = this.size
+    if (this.flags.collapsed) return
+    // folding: the body keeps its open height and goes up under the title (clipped to what is left)
+    const W = this.size[0]
+    const H = this.ck > 0 ? this.sizeAt(this.m)[1] : this.size[1]
     const P = env.pal
     ctx.save()
+    if (this.ck > 0) {
+      ctx.beginPath()
+      ctx.rect(-4, 0, W + 8, this.size[1])
+      ctx.clip()
+    }
     this.paintSlots(ctx)
     const y0 = this.slotsH()
     if (this.m > 0.05 && this.hasPreview()) {

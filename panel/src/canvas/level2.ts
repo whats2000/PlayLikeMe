@@ -401,7 +401,7 @@ function place(gr: EventGroup, left: number, y: number, at: (k: string) => Off, 
     let w = 0
     for (const n of col) {
       const no = at(offKey(n))
-      n.size = n.sizeAt(n.m)
+      n.applyFold()
       n.pos = [x + no[0], cy + TH() + no[1]]
       cy += n.size[1] + room(offKey(n)) + TH() + ROW_GAP
       w = Math.max(w, n.size[0])

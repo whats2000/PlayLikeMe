@@ -245,3 +245,52 @@ describe('level 1, litegraph grid snap', () => {
     expect(Array.from(ns[1].pos)).toEqual([287.75, 99.125])
   })
 })
+
+describe('level 1: a collapsed state', () => {
+  const TH = () => LiteGraph.NODE_TITLE_HEIGHT
+  it('is its title only, and the state under it in its column moves up into the room', () => {
+    const d = doc()
+    // menu leads to result too: list and result share the second column
+    d.scenario.edges.push({ from: 'menu', event: 'jump', to: 'result' } as never)
+    const g = build(d, {}, prefs)
+    const list = statesOf(g).find((n) => n.sid === 'list')!
+    const result = statesOf(g).find((n) => n.sid === 'result')!
+    // the toy's list and result share a column, list on top
+    expect(list.pos[0]).toBe(result.pos[0])
+    expect(list.pos[1]).toBeLessThan(result.pos[1])
+    const y0 = result.pos[1]
+    const h0 = list.size[1]
+    list.ck = 1
+    list.folded = true
+    list.applyFold()
+    relayout(g)
+    const r = nodeRect(list)
+    expect(r[3]).toBe(TH())
+    expect(r[2]).toBe(list.pillW())
+    expect(result.pos[1]).toBeCloseTo(y0 - h0, 5)
+  })
+
+  it('its wires meet it at the middle of its title', () => {
+    const d = doc()
+    const g = build(d, {}, prefs)
+    const list = statesOf(g).find((n) => n.sid === 'list')!
+    list.ck = 1
+    list.folded = true
+    list.applyFold()
+    relayout(g)
+    routeLinks(g)
+    const l = g.links1.find((x) => x.A === list || x.B === list)!
+    const end = l.A === list ? l.route![0] : l.route![3]
+    const side = l.A === list ? l.sa : l.sb
+    if (side === 'l' || side === 'r') expect(end[1]).toBeCloseTo(list.pos[1] - TH() / 2, 5)
+    else expect(end[1] === list.pos[1] - TH() || end[1] === list.pos[1]).toBe(true)
+  })
+
+  it('is built collapsed when the author left it so', () => {
+    const d = doc()
+    const g = build(d, {}, { positions: {}, fold: (k) => (k === 'c:s:list' ? true : null) })
+    const list = statesOf(g).find((n) => n.sid === 'list')!
+    expect(list.flags.collapsed).toBe(true)
+    expect(nodeRect(list)[3]).toBe(TH())
+  })
+})
