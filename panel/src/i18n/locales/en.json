@@ -435,7 +435,9 @@
     "busy": "Waiting for the last action to finish",
     "chipGoing": "v{v} goes live at the next step",
     "chipPinned": "v{v} pinned",
-    "imported": "imported from file"
+    "imported": "imported from file",
+    "withdrawing": "Withdrawing…",
+    "restoring": "Restoring…"
   },
   "rv": {
     "title": "Review draft {n}",
@@ -540,7 +542,8 @@
     "newest": "newest",
     "tipScenario": "Viewing {s} · click: switch scenario",
     "ariaScenario": "{s}, switch scenario or run",
-    "ariaNone": "Switch scenario"
+    "ariaNone": "Switch scenario",
+    "retrying": "Retrying…"
   },
   "ho": {
     "line": "{k}: {v}",
@@ -634,7 +637,8 @@
     "endMarking": "Stop marking, back to the message",
     "sending": "Handing to the agent…",
     "withdrawn": "Taken back",
-    "chipsTip": "Judgements that go to the agent with this"
+    "chipsTip": "Judgements that go to the agent with this",
+    "withdrawing": "Taking back…"
   },
   "judge": {
     "pick": "Actually this is…",

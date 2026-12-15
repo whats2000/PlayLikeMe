@@ -435,7 +435,9 @@
     "busy": "前の操作の完了を待っています",
     "chipGoing": "v{v} は次のステップで公開",
     "chipPinned": "v{v} を固定中",
-    "imported": "ファイルから取り込み"
+    "imported": "ファイルから取り込み",
+    "withdrawing": "取り消し中…",
+    "restoring": "元に戻しています…"
   },
   "rv": {
     "title": "下書き {n} をレビュー",
@@ -540,7 +542,8 @@
     "newest": "最新",
     "tipScenario": "{s} を表示中 · クリック: シナリオを切り替え",
     "ariaScenario": "{s}、シナリオや実行を切り替え",
-    "ariaNone": "シナリオを切り替え"
+    "ariaNone": "シナリオを切り替え",
+    "retrying": "再試行中…"
   },
   "ho": {
     "line": "{k}：{v}",
@@ -634,7 +637,8 @@
     "endMarking": "マーキングを終えてメッセージに戻る",
     "sending": "agent に渡しています…",
     "withdrawn": "取り消しました",
-    "chipsTip": "一緒に agent に渡す判断"
+    "chipsTip": "一緒に agent に渡す判断",
+    "withdrawing": "取り戻しています…"
   },
   "judge": {
     "pick": "実はこの画面は…",

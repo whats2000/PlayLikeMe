@@ -435,7 +435,9 @@
     "busy": "等上一個動作做完",
     "chipGoing": "v{v} 下一步上線",
     "chipPinned": "已釘選 v{v}",
-    "imported": "從檔案匯入"
+    "imported": "從檔案匯入",
+    "withdrawing": "撤回中…",
+    "restoring": "復原中…"
   },
   "rv": {
     "title": "審閱 草稿 {n}",
@@ -540,7 +542,8 @@
     "newest": "最新",
     "tipScenario": "正在看 {s} · 點開：切換情境",
     "ariaScenario": "{s}，切換情境或執行",
-    "ariaNone": "切換情境"
+    "ariaNone": "切換情境",
+    "retrying": "重試中…"
   },
   "ho": {
     "line": "{k}：{v}",
@@ -634,7 +637,8 @@
     "endMarking": "結束標記，回到對話框",
     "sending": "交給 agent 中…",
     "withdrawn": "已收回",
-    "chipsTip": "會一起交給 agent 的判斷"
+    "chipsTip": "會一起交給 agent 的判斷",
+    "withdrawing": "收回中…"
   },
   "judge": {
     "pick": "這張其實是…",

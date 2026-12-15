@@ -73,9 +73,9 @@ describe('useAgent', () => {
     expect(agent.text).toBe('')
     expect(agent.open).toBe(false)
     expect(agent.judgements).toEqual([])
-    expect(toasts.current?.text).toBe('Handed to the agent')
-    expect(toasts.current?.label).toBe('Undo')
-    toasts.current!.undo!()
+    expect(toasts.latest?.text).toBe('Handed to the agent')
+    expect(toasts.latest?.label).toBe('Undo')
+    toasts.latest!.undo!()
     await flushPromises()
     expect(withdrawn).toEqual([7])
     expect(agent.text).toBe('look here')
@@ -139,7 +139,7 @@ describe('useAgent', () => {
     await agent.send()
     expect(agent.text).toBe('x')
     expect(agent.open).toBe(true)
-    expect(toasts.current?.text).toContain('nope')
+    expect(toasts.latest?.text).toContain('nope')
   })
 
   it('a send lost to a drop says it may have been sent, not that it failed', async () => {
@@ -152,7 +152,7 @@ describe('useAgent', () => {
     agent.text = 'x'
     await agent.send()
     expect(agent.text).toBe('x')
-    expect(toasts.current?.text).toBe('Offline: it may have been handed to the agent; check before sending it again')
+    expect(toasts.latest?.text).toBe('Offline: it may have been handed to the agent; check before sending it again')
   })
 
   it('Debug with agent opens the composer with the incident attached and the where-line says so', () => {
@@ -209,16 +209,16 @@ describe('useAgent', () => {
     const { agent, toasts } = setup()
     agent.text = 'first'
     await agent.send()
-    toasts.current!.undo!()
+    toasts.latest!.undo!()
     await flushPromises()
-    expect(toasts.current!.text).toBe('Taken back')
+    expect(toasts.latest!.text).toBe('Taken back')
   })
 
   it('復原 puts the words back before anything typed since', async () => {
     const { agent, toasts } = setup()
     agent.text = 'first'
     await agent.send()
-    const undo = toasts.current!.undo!
+    const undo = toasts.latest!.undo!
     agent.text = 'second'
     undo()
     await flushPromises()
@@ -246,7 +246,7 @@ describe('useAgent', () => {
       [2, 'frame'],
     ])
     expect(marks.marks).toEqual([])
-    toasts.current!.undo!()
+    toasts.latest!.undo!()
     await flushPromises()
     expect(marks.marks.map((m) => [m.n, m.text])).toEqual([
       [1, ''],
@@ -270,8 +270,8 @@ describe('useAgent', () => {
     await agent.send()
     expect(sent).toHaveLength(1)
     expect(sent[0].screenshot).toBeUndefined()
-    expect(toasts.current!.text).toBe('Sent without the screenshot: it was over 8 MB')
-    expect(toasts.current!.undo).not.toBeNull()
+    expect(toasts.latest!.text).toBe('Sent without the screenshot: it was over 8 MB')
+    expect(toasts.latest!.undo).not.toBeNull()
   })
   it('a screenshot that cannot be drawn: the handoff goes without it and says so', async () => {
     const { agent, sent, toasts } = setup()
@@ -279,7 +279,7 @@ describe('useAgent', () => {
     useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     await agent.send()
     expect(sent).toHaveLength(1)
-    expect(toasts.current!.text).toBe('Sent without the screenshot: it could not be drawn')
+    expect(toasts.latest!.text).toBe('Sent without the screenshot: it could not be drawn')
   })
   it('Ctrl+Z after a send brings nothing back (復原 is the way back)', async () => {
     const { agent } = setup()
@@ -299,7 +299,7 @@ describe('useAgent', () => {
     marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     await agent.send()
     marks.pick({ kind: 'dom', ref: 'log:1', name: 'row' })
-    toasts.current!.undo!()
+    toasts.latest!.undo!()
     await flushPromises()
     expect(marks.marks.map((m) => [m.n, m.target.kind === 'dom' ? m.target.ref : ''])).toEqual([
       [1, 'log:1'],

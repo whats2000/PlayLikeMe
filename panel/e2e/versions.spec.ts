@@ -166,14 +166,14 @@ async function goLiveAndWithdraw(page: Page, live: number, before: string) {
   await page.locator('.rvb [data-a="go-live"]').click()
   // the review ends; the toast says what happened and can withdraw it
   await expect(page.locator('.rvb-w.on')).toHaveCount(0)
-  const toast = page.locator('.gc-toast')
-  await expect(toast.locator('.gt-text')).toHaveText(`v${live + 1} is going live`)
+  const toast = page.locator('.toasts .toast').last()
+  await expect(toast.locator('.toast-tx')).toHaveText(`v${live + 1} is going live`)
   // (the toast lasts a few seconds: withdraw first, look at the daemon after)
   await toast.getByRole('button', { name: 'Withdraw' }).click()
   // the version live before is live again: the chip and the toast name it (the daemon appends a
   // version repeating it, which the panel never shows)
   // (the daemon checks the waiting drafts against each new live version: an answer can take a while)
-  await expect(toast.locator('.gt-text')).toHaveText(`Withdrawn · v${shown} is live`, { timeout: 20_000 })
+  await expect(toast.locator('.toast-tx')).toHaveText(`Withdrawn · v${shown} is live`, { timeout: 20_000 })
   await expect(chip(page).locator('.vc-v')).toHaveText(`v${shown}`)
   await expect.poll(() => yaml(page)).toBe(before)
   await expect.poll(() => stateOf(page, 1)).toBe('pending')
@@ -190,7 +190,7 @@ test('after a go-live the next review reads against it, and level 2 draws its ch
   // draft 1 goes live from the list
   await chip(page).click()
   await draftRow(page, ONE).locator('[data-a="go-live"]').click()
-  await expect(page.locator('.gc-toast .gt-text')).toHaveText(`v${live + 1} is going live`)
+  await expect(page.locator('.toasts .toast-tx').last()).toHaveText(`v${live + 1} is going live`)
   await expect.poll(() => cv(page).live(), { timeout: 20_000 }).toBe(live + 1)
 
   try {
@@ -247,7 +247,7 @@ test('after a go-live the next review reads against it, and level 2 draws its ch
     if (!(await page.locator('.vp').isVisible())) await chip(page).click()
     const row = page.locator('.vp-ver').filter({ has: page.locator('b', { hasText: new RegExp(`^v${shown}$`) }) })
     await row.locator('[data-a="roll-back"]').click()
-    await expect(page.locator('.gc-toast .gt-text')).toHaveText(`v${shown} is going live`)
+    await expect(page.locator('.toasts .toast-tx').last()).toHaveText(`v${shown} is going live`)
     await expect(chip(page).locator('.vc-v')).toHaveText(`v${shown}`)
     await expect(row.locator('.vp-tag')).toHaveText('Live')
     await expect(page.locator('.vp-ver b', { hasText: new RegExp(`^v${live + 2}$`) })).toHaveCount(0)

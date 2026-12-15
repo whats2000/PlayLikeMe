@@ -128,11 +128,11 @@ describe('RunControls', () => {
     const { w } = make(docWith('running'))
     await w.find('[data-a="hold"]').trigger('click')
     await flushPromises()
-    expect(useToasts().current?.text).toBe('Could not pause the run: the run is not running')
+    expect(useToasts().latest?.text).toBe('Could not pause the run: the run is not running')
     vi.spyOn(api, 'stop').mockRejectedValue(new ApiError(404, 'no such run'))
     await w.find('[data-a="stop"]').trigger('click')
     await flushPromises()
-    expect(useToasts().current?.text).toBe('Could not stop the run: no such run')
+    expect(useToasts().latest?.text).toBe('Could not stop the run: no such run')
   })
 
   it('a command lost to a dropped connection says it may have been done', async () => {
@@ -140,7 +140,7 @@ describe('RunControls', () => {
     const { w } = make(docWith('held'))
     await w.find('[data-a="resume"]').trigger('click')
     await flushPromises()
-    expect(useToasts().current?.text).toBe("No answer from the service: the run's status will show whether it took effect")
+    expect(useToasts().latest?.text).toBe("No answer from the service: the run's status will show whether it took effect")
   })
 
   it('the lock lifts after 5 s if no run item follows an ok answer', async () => {

@@ -159,7 +159,8 @@ export const useVersions = defineStore('versions', () => {
     const id = scenario.value!
     toasts.show(t('ver.goingLive', { v: s.going_live ?? s.live }), {
       label: t('ver.withdraw'),
-      undo: before === null ? undefined : () => void withdraw(id, before, n),
+      undo: before === null ? undefined : () => withdraw(id, before, n),
+      busy: t('ver.withdrawing'),
     })
   }
   async function withdraw(id: string, back: number, draft: number | null): Promise<void> {
@@ -192,7 +193,8 @@ export const useVersions = defineStore('versions', () => {
     const id = scenario.value!
     toasts.show(t('ver.goingLive', { v }), {
       label: t('ver.withdraw'),
-      undo: before === null ? undefined : () => void withdraw(id, before, null),
+      undo: before === null ? undefined : () => withdraw(id, before, null),
+      busy: t('ver.withdrawing'),
     })
   }
 
@@ -200,7 +202,7 @@ export const useVersions = defineStore('versions', () => {
   async function reject(n: number): Promise<void> {
     const ok = await act((id) => api.reject(id, n, ''))
     if (!ok) return
-    toasts.show(t('ver.rejected'), { label: t('ver.restoreAct'), undo: () => void restore(n, true) })
+    toasts.show(t('ver.rejected'), { label: t('ver.restoreAct'), undo: () => restore(n, true), busy: t('ver.restoring') })
   }
   async function restore(n: number, say = false): Promise<void> {
     const why = say ? blocked() : null

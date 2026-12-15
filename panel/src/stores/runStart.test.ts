@@ -282,7 +282,7 @@ describe('useRunStart', () => {
     expect(f.calls.some((c) => c.method === 'POST' && c.url === '/api/runs/toy-0003/stop')).toBe(true)
     runItem(useConnection(), 'stopped', 'stopped by the author')
     await settle()
-    expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped before its first step')
+    expect(toasts.latest?.text).toBe('Start cancelled: #0003 was stopped before its first step')
   })
 
   it('the popover stays on 開始中 after the answer, until the run is attached and running', async () => {
@@ -335,7 +335,7 @@ describe('useRunStart', () => {
     expect(f.calls.filter((c) => c.url === '/api/runs/toy-0003/stop')).toHaveLength(1)
     runItem(conn, 'stopped', 'stopped by the author')
     await settle()
-    expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped before its first step')
+    expect(toasts.latest?.text).toBe('Start cancelled: #0003 was stopped before its first step')
     // its running item, late, does not reopen or load anything
     runItem(conn)
     await settle()
@@ -355,7 +355,7 @@ describe('useRunStart', () => {
     await settle()
     runItem(conn, 'stopped', 'stopped by the author')
     await settle()
-    expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped after 1 step')
+    expect(toasts.latest?.text).toBe('Start cancelled: #0003 was stopped after 1 step')
   })
 
   it('a stop that fails is not called a stop: the toast says so and the run is shown', async () => {
@@ -368,7 +368,7 @@ describe('useRunStart', () => {
     await settle()
     rs.close()
     await settle()
-    expect(toasts.current?.text).toBe('Start cancelled, but stopping #0003 was not confirmed: use ■ to stop it')
+    expect(toasts.latest?.text).toBe('Start cancelled, but stopping #0003 was not confirmed: use ■ to stop it')
     expect(run.doc?.run?.id).toBe('toy-0003')
   })
 
@@ -402,7 +402,7 @@ describe('useRunStart', () => {
     f.release()
     await p
     await settle()
-    expect(toasts.current?.text).toBe('Start cancelled after the request was sent: whether the run began shows once the daemon reconnects')
+    expect(toasts.latest?.text).toBe('Start cancelled after the request was sent: whether the run began shows once the daemon reconnects')
   })
 
   it('the reconnect snapshot re-syncs after a drop: a run that began is shown', async () => {
@@ -447,11 +447,11 @@ describe('useRunStart', () => {
     await settle()
     rs.close()
     await settle()
-    expect(toasts.current).toBeNull()
+    expect(toasts.latest).toBeNull()
     conn.receive({ type: 'step', scenario: 'toy', run: 'toy-0003', seq: 0 })
     runItem(conn, 'stopped', 'stopped by the author')
     await settle()
-    expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped after 1 step')
+    expect(toasts.latest?.text).toBe('Start cancelled: #0003 was stopped after 1 step')
   })
 
   it('a stop answered but no end heard (a drop) still says what it knows, after a while', async () => {
@@ -465,9 +465,9 @@ describe('useRunStart', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     rs.close()
     await vi.advanceTimersByTimeAsync(0)
-    expect(toasts.current).toBeNull()
+    expect(toasts.latest).toBeNull()
     await vi.advanceTimersByTimeAsync(STOP_END_MS)
-    expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped before its first step')
+    expect(toasts.latest?.text).toBe('Start cancelled: #0003 was stopped before its first step')
   })
 
   it('a reconnect while the start request is out neither cancels it nor ends 開始中 before the attach', async () => {

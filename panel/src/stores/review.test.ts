@@ -92,13 +92,13 @@ describe('review store', () => {
     review.next()
     review.next()
     review.next()
-    expect(toasts.current).toBeNull()
+    expect(toasts.latest).toBeNull()
     review.next()
     expect(review.at).toBe(0)
-    expect(toasts.current?.text).toBe('Past the last change: back to the first')
+    expect(toasts.latest?.text).toBe('Past the last change: back to the first')
     review.prev()
     expect(review.at).toBe(2)
-    expect(toasts.current?.text).toBe('Before the first change: on to the last')
+    expect(toasts.latest?.text).toBe('Before the first change: on to the last')
   })
 
   it('a draft of one change says so instead of moving', async () => {
@@ -108,7 +108,7 @@ describe('review store', () => {
     expect(review.at).toBe(0)
     review.next()
     expect(review.at).toBe(0)
-    expect(toasts.current?.text).toBe('This is the only change')
+    expect(toasts.latest?.text).toBe('This is the only change')
   })
 
   it('leave restores level, views, selection and inspector', async () => {

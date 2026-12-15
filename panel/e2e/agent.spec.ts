@@ -55,7 +55,7 @@ test('compose, preview, send, and 復原 takes it back', async ({ page }) => {
   // 2. sent: the daemon lists it once, with that exact text
   await page.keyboard.press('Control+Enter')
   await expect(box(page)).toHaveCount(0)
-  const toast = page.locator('.gc-toast')
+  const toast = page.locator('.toasts .toast').last()
   await expect(toast).toContainText('已交給 Agent')
   await expect.poll(async () => (await mine(page, words)).length).toBe(1)
   const [h] = await mine(page, words)
@@ -170,7 +170,7 @@ test('Debug with agent from an incident: sent with the incident, and 復原 leav
   const notes = async () =>
     ((await (await page.request.get(`${BASE}/api/incidents/${id}`, auth())).json()).feedback as { note: string }[]).map((f) => f.note)
   expect(await notes()).toContain(words)
-  await page.locator('.gc-toast').getByRole('button', { name: '復原' }).click()
+  await page.locator('.toasts .toast').getByRole('button', { name: '復原' }).last().click()
   await expect.poll(async () => (await mine(page, words))[0]?.state).toBe('withdrawn')
   expect(await notes()).not.toContain(words)
 })

@@ -101,13 +101,13 @@ describe('versions store', () => {
     await versions.goLive(1)
     expect(calls[0]).toBe('goLive toy draft/1')
     expect(versions.live).toBe(2)
-    expect(toasts.current).toMatchObject({ text: 'v2 is going live', label: 'Withdraw' })
+    expect(toasts.latest).toMatchObject({ text: 'v2 is going live', label: 'Withdraw' })
     calls.length = 0
-    toasts.current!.undo!()
+    toasts.latest!.undo!()
     await flush()
     expect(calls.slice(0, 2)).toEqual(['goLive toy v1', 'restore toy 1'])
     // the version live before is live again: the chip and the toast name it, not the rollback
-    expect(toasts.current?.text).toBe('Withdrawn · v1 is live')
+    expect(toasts.latest?.text).toBe('Withdrawn · v1 is live')
     expect(versions.live).toBe(1)
   })
 
@@ -135,9 +135,9 @@ describe('versions store', () => {
     calls.length = 0
     await versions.reject(1)
     expect(calls[0]).toBe('reject toy 1 ""')
-    expect(toasts.current).toMatchObject({ text: 'Draft sent back', label: 'Restore' })
+    expect(toasts.latest).toMatchObject({ text: 'Draft sent back', label: 'Restore' })
     calls.length = 0
-    toasts.current!.undo!()
+    toasts.latest!.undo!()
     await flush()
     expect(calls[0]).toBe('restore toy 1')
   })
@@ -193,20 +193,20 @@ describe('versions store', () => {
   it('an undo pressed offline sends nothing and says plainly that it did not happen', async () => {
     const { versions, calls, toasts, conn } = await setup()
     await versions.goLive(1)
-    const undo = toasts.current!.undo!
+    const undo = toasts.latest!.undo!
     conn.state = 'offline'
     calls.length = 0
     undo()
     await flush()
     expect(calls).toEqual([])
-    expect(toasts.current?.text).toBe('Not withdrawn: offline. v2 is still live')
-    expect(toasts.current?.undo).toBeFalsy()
+    expect(toasts.latest?.text).toBe('Not withdrawn: offline. v2 is still live')
+    expect(toasts.latest?.undo).toBeFalsy()
   })
 
   it('an undo pressed while another action is in flight sends nothing and says so', async () => {
     const { versions, calls, toasts } = await setup()
     await versions.reject(1)
-    const undo = toasts.current!.undo!
+    const undo = toasts.latest!.undo!
     let answer: (s: LiveState) => void = () => {}
     vi.mocked(api.goLive).mockImplementationOnce(async () => new Promise<LiveState>((r) => (answer = r)))
     const p = versions.goLive(1)
@@ -214,7 +214,7 @@ describe('versions store', () => {
     undo()
     await flush()
     expect(calls).toEqual([])
-    expect(toasts.current?.text).toBe('Not restored: another action is still running')
+    expect(toasts.latest?.text).toBe('Not restored: another action is still running')
     answer({ live: 2, going_live: null, pinned: null })
     await p
   })
@@ -226,7 +226,7 @@ describe('versions store', () => {
       throw new Error('network')
     })
     await versions.goLive(1)
-    expect(toasts.current?.text).toBe('Offline: whether it went live is not known yet; the panel re-reads it on reconnect')
+    expect(toasts.latest?.text).toBe('Offline: whether it went live is not known yet; the panel re-reads it on reconnect')
   })
 
   it('a rollback shows the version it repeats as live, and the list leaves the rollback out', async () => {
@@ -235,17 +235,17 @@ describe('versions store', () => {
     await versions.rollBack(1)
     // at once, before the history is read again
     expect(versions.live).toBe(1)
-    expect(toasts.current?.text).toBe('v1 is going live')
+    expect(toasts.latest?.text).toBe('v1 is going live')
     await flush()
     expect(versions.live).toBe(1)
     expect(versions.listed.map((x) => x.n)).toEqual([2, 1])
     // its withdraw puts back the version shown live before
     calls.length = 0
-    toasts.current!.undo!()
+    toasts.latest!.undo!()
     await flush()
     expect(calls).toContain('goLive toy v2')
     expect(versions.live).toBe(2)
-    expect(toasts.current?.text).toBe('Withdrawn · v2 is live')
+    expect(toasts.latest?.text).toBe('Withdrawn · v2 is live')
   })
 
   it('a draft that goes live after a rollback takes the next number; the rollback stays hidden', async () => {

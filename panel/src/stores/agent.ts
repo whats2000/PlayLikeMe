@@ -330,7 +330,7 @@ export const useAgent = defineStore('agent', () => {
     kept.value = rest
     open.value = false
     beside.value = null
-    toasts.show(shotNote ?? t('ag.sent'), { label: t('ag.undo'), undo: () => void undo() })
+    toasts.show(shotNote ?? t('ag.sent'), { label: t('ag.undo'), undo: () => undo(), busy: t('ag.withdrawing') })
   }
 
   /** 復原: the daemon withdraws the handoff (and its note on the incident), and the composer opens

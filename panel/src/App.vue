@@ -12,6 +12,7 @@ import ReviewBar from './components/ReviewBar.vue'
 import Sash from './components/Sash.vue'
 import TitleBar from './components/TitleBar.vue'
 import Timeline from './components/Timeline.vue'
+import ToastStack from './components/ToastStack.vue'
 import { useStepSelection } from './composables/useStepSelection'
 import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
@@ -258,6 +259,8 @@ onBeforeUnmount(() => {
         @close="closeLog"
       />
     </Transition>
+    <!-- the toasts sit just above the timeline, over whatever is there -->
+    <div class="toast-anchor"><ToastStack /></div>
     <Timeline class="region" data-region="timeline" :aria-label="t('region.timeline')" :match="log.match">
       <template #start><LogButton /></template>
       <template #end><HealthDot /></template>
@@ -271,6 +274,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+
+.toast-anchor {
+  position: relative;
+  z-index: 80;
+  height: 0;
 }
 
 /* ---- canvas + sash + inspector ---- */

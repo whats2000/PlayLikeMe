@@ -358,8 +358,8 @@ describe('run store load failures', () => {
     const toasts = useToasts()
     await r.start('?scenario=toy&run=toy-0001')
     expect(r.doc).toBeNull()
-    expect(toasts.current?.text).toContain('500 boom')
-    expect(toasts.current?.undo).toBeTypeOf('function')
+    expect(toasts.latest?.text).toContain('500 boom')
+    expect(toasts.latest?.undo).toBeTypeOf('function')
     uiRun.mockResolvedValue(doc())
     conn.receive(snapshot)
     await vi.waitFor(() => expect(r.doc?.run?.id).toBe('toy-0001'))
@@ -373,7 +373,7 @@ describe('run store load failures', () => {
     const toasts = useToasts()
     await r.load('toy', 'toy-0001')
     uiRun.mockResolvedValue(doc())
-    toasts.current!.undo!()
+    toasts.latest!.undo!()
     await vi.waitFor(() => expect(r.doc?.run?.id).toBe('toy-0001'))
   })
 
@@ -381,7 +381,7 @@ describe('run store load failures', () => {
     vi.spyOn(api, 'status').mockRejectedValueOnce(new Error('offline'))
     const r = useRun()
     await r.start('')
-    expect(useToasts().current?.text).toContain('offline')
+    expect(useToasts().latest?.text).toContain('offline')
   })
 
   it('a failed pick keeps the run shown and says it could not be loaded', async () => {
@@ -392,7 +392,7 @@ describe('run store load failures', () => {
     uiRun.mockRejectedValueOnce(new Error('gone'))
     await r.load('toy', 'toy-0002')
     expect(r.doc!.run!.id).toBe('toy-0001')
-    expect(useToasts().current?.text).toContain('gone')
+    expect(useToasts().latest?.text).toContain('gone')
     uiRun.mockClear()
     conn.receive(snapshot)
     conn.receive(snapshot)
@@ -412,10 +412,10 @@ describe('run store load failure notice', () => {
     const r = useRun()
     const toasts = useToasts()
     await r.load('toy', 'toy-0001')
-    expect(toasts.current).toMatchObject({ stay: true })
+    expect(toasts.latest).toMatchObject({ stay: true })
     uiRun.mockResolvedValue(doc())
     await r.load('toy', 'toy-0001')
-    expect(toasts.current).toBeNull()
+    expect(toasts.latest).toBeNull()
   })
 
   it('a later toast is not taken away by the load that resolves an earlier failure', async () => {
@@ -426,7 +426,7 @@ describe('run store load failure notice', () => {
     toasts.show('Draft sent back')
     uiRun.mockResolvedValue(doc())
     await r.load('toy', 'toy-0001')
-    expect(toasts.current?.text).toBe('Draft sent back')
+    expect(toasts.latest?.text).toBe('Draft sent back')
   })
 })
 

@@ -65,7 +65,7 @@ export const useRun = defineStore('run', () => {
     const msg = e instanceof Error ? e.message : String(e)
     error.value = msg
     if (!doc.value) retry = again
-    failNotice = toasts.show(t('runs.loadFailed', { e: msg }), { label: t('runs.retry'), undo: () => void again(), stay: true })
+    failNotice = toasts.show(t('runs.loadFailed', { e: msg }), { label: t('runs.retry'), undo: () => again(), busy: t('runs.retrying'), stay: true })
   }
 
   /** a load is out: a re-sync asked meanwhile waits for it (its read may predate the socket) */

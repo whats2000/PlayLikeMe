@@ -1,38 +1,83 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useToasts } from './toasts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TOAST_MS, useToasts } from './toasts'
 
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.useFakeTimers()
+})
+afterEach(() => vi.useRealTimers())
 
 describe('panel toasts', () => {
   it('a toast is a sentence, with an action when it can be undone; a repeat is a new toast', () => {
     const toasts = useToasts()
-    expect(toasts.current).toBeNull()
+    expect(toasts.latest).toBeNull()
     toasts.show('Draft sent back')
-    expect(toasts.current).toMatchObject({ text: 'Draft sent back', undo: null, label: '' })
+    expect(toasts.latest).toMatchObject({ text: 'Draft sent back', undo: null, label: '' })
     const undo = vi.fn()
     toasts.show('v2 is going live', { undo, label: 'Withdraw' })
-    expect(toasts.current).toMatchObject({ text: 'v2 is going live', undo, label: 'Withdraw' })
-    const n = toasts.current!.n
+    expect(toasts.latest).toMatchObject({ text: 'v2 is going live', undo, label: 'Withdraw' })
+    const n = toasts.latest!.n
     toasts.show('v2 is going live', { undo, label: 'Withdraw' })
-    expect(toasts.current!.n).toBe(n + 1)
+    expect(toasts.latest!.n).toBe(n + 1)
+  })
+
+  it('several stay on screen at once, oldest first, each going after 6 s of its own', () => {
+    const toasts = useToasts()
+    expect(TOAST_MS).toBe(6000)
+    toasts.show('one')
+    vi.advanceTimersByTime(2000)
+    toasts.show('two')
+    expect(toasts.items.map((x) => x.text)).toEqual(['one', 'two'])
+    vi.advanceTimersByTime(4000)
+    expect(toasts.items.map((x) => x.text)).toEqual(['two'])
+    vi.advanceTimersByTime(2000)
+    expect(toasts.items).toEqual([])
+  })
+
+  it('the old single toast the canvas drew is no longer fed', () => {
+    const toasts = useToasts()
+    toasts.show('one')
+    expect(toasts.current).toBeNull()
+  })
+
+  it('an action that returns a promise keeps its toast, busy, until the promise settles; past its time too', async () => {
+    const toasts = useToasts()
+    let done!: () => void
+    const n = toasts.show('Handed to the agent', { undo: () => new Promise<void>((r) => { done = r }), label: 'Undo', busy: 'Taking back…' })
+    toasts.act(n)
+    expect(toasts.latest).toMatchObject({ n, working: true, busy: 'Taking back…' })
+    vi.advanceTimersByTime(TOAST_MS + 1000)
+    expect(toasts.latest?.n).toBe(n)
+    done()
+    await vi.runAllTimersAsync()
+    expect(toasts.items).toEqual([])
+  })
+
+  it('an action that returns nothing takes its toast away at once', () => {
+    const toasts = useToasts()
+    const undo = vi.fn()
+    const n = toasts.show('Draft sent back', { undo, label: 'Restore' })
+    toasts.act(n)
+    expect(undo).toHaveBeenCalledOnce()
+    expect(toasts.items).toEqual([])
   })
 })
 
 describe('a toast the author must act on', () => {
-  it('stays until dismissed or resolved: clear takes it away only while it is the one on screen', () => {
+  it('stays until dismissed or resolved: clear takes away only that toast', () => {
     const toasts = useToasts()
     toasts.show('v2 is going live')
-    expect(toasts.current?.stay).toBe(false)
+    expect(toasts.latest?.stay).toBe(false)
     const n = toasts.show('Could not load the run', { stay: true })
-    expect(toasts.current).toMatchObject({ text: 'Could not load the run', stay: true, n })
-    toasts.clear(n - 1)
-    expect(toasts.current?.n).toBe(n)
+    expect(toasts.latest).toMatchObject({ text: 'Could not load the run', stay: true, n })
+    vi.advanceTimersByTime(TOAST_MS * 3)
+    expect(toasts.items.map((x) => x.n)).toEqual([n])
     toasts.clear(n)
-    expect(toasts.current).toBeNull()
+    expect(toasts.items).toEqual([])
     const m = toasts.show('Could not load the run', { stay: true })
     toasts.show('Draft sent back')
     toasts.clear(m)
-    expect(toasts.current?.text).toBe('Draft sent back')
+    expect(toasts.items.map((x) => x.text)).toEqual(['Draft sent back'])
   })
 })
