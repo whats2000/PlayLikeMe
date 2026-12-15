@@ -13,6 +13,7 @@ import FocusTrap from 'primevue/focustrap'
 import Image from 'primevue/image'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useDraggable, useEventListener, useResizeObserver } from '@vueuse/core'
+import { autoUpdate, computePosition, flip, offset, platform, shift, size, type Padding, type Placement, type Platform, type VirtualElement } from '@floating-ui/dom'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { numberRuns, TRANSITION, xmlRuns } from '../domain/handoff'
@@ -212,26 +213,31 @@ const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** The preview is the part that gives way: its scroller is at most what the window leaves under the
  * title bar once the rest of the box is in (46vh at most, 80 px at least), so more pictures or
  * text scroll inside it and the box itself never scrolls. Fitted whenever the box is placed. */
-function pvFit(at?: number): void {
+let fitSeq = 0
+async function pvFit(at?: number): Promise<void> {
   const b = box.value
   const part = pvPart.value
   const sc = pvScroll.value
   if (!b || !part || !sc) return
+  const k = ++fitSeq
   const vh = window.innerHeight
   // the box's top: as high as it may go (it is being placed), or where it is (it stays)
   const top = at ?? barBottom() + 4
   const rest = b.scrollHeight + 2 - part.offsetHeight
-  sc.style.maxHeight = `${Math.round(Math.max(80, Math.min(vh * 0.46, vh - 8 - top - rest - 6)))}px`
+  // the room from that top to the window's bottom: floating-ui's size middleware measures it
+  const room = await roomBelow(top)
+  if (k !== fitSeq) return
+  sc.style.maxHeight = `${Math.round(Math.max(80, Math.min(vh * 0.46, room - rest - 6)))}px`
 }
 /** The prompt field resized (its handle, or it grew with its words), or another part of the box:
  * with 預覽 open the preview gives the room where the box is, and only when it is down to its least
  * and the box still passes the window's bottom is the box placed again; with no preview the box
  * goes up, its bottom kept in the window. */
-function refit(): void {
+async function refit(): Promise<void> {
   const b = box.value
   if (!b || unfolding) return
   const open = pv.value && unfolded.value
-  if (open) pvFit(b.getBoundingClientRect().top)
+  if (open) await pvFit(b.getBoundingClientRect().top)
   const top = b.getBoundingClientRect().top
   if (top + fullH() <= window.innerHeight - 8) return
   if (open) return place()
@@ -248,7 +254,7 @@ function watchParts(): void {
   parts.value = b ? ([...b.children, ...(f ? [f] : [])] as HTMLElement[]).filter((el) => el !== pvPart.value) : []
 }
 async function roomFor(): Promise<void> {
-  pvFit()
+  await pvFit()
   const part = pvPart.value
   const b = box.value
   if (!part || !b) return
@@ -312,16 +318,75 @@ function boxSize(): { w: number; h: number } {
   const r = box.value?.getBoundingClientRect()
   return { w: box.value?.offsetWidth || r?.width || Math.min(360, window.innerWidth - 12), h: fullH() || r?.height || 240 }
 }
-/** at (x, y), kept inside the window, below the title bar */
+/** at (x, y), kept inside the window, below the title bar (the title bar drag, every move) */
 function clampSpot(x: number, y: number): [number, number] {
   const { w, h } = boxSize()
   return [Math.max(8, Math.min(window.innerWidth - w - 8, x)), Math.max(barBottom() + 4, Math.min(window.innerHeight - h - 8, y))]
 }
-/** the author's spot, clamped to the window as it is now (it goes back there when there is room) */
-function placeUser(at: [number, number]): void {
-  const [x, y] = clampSpot(at[0], at[1])
+
+// ---- floating-ui computes each place: the box against its icon, a mark, a corner or the author's
+// spot, offset, flipped and shifted into the window; which place it takes (the one covering no mark,
+// else the least) is ours, the demo's rule ---------------------------------------------------------
+type Box = { x: number; y: number; width: number; height: number }
+/** a rect (client px) as floating-ui's reference */
+const virt = (r: Box): VirtualElement => ({
+  getBoundingClientRect: () => ({ x: r.x, y: r.y, left: r.x, top: r.y, width: r.width, height: r.height, right: r.x + r.width, bottom: r.y + r.height }),
+})
+/** the window, as the panel measures it, is the bound every place is kept in */
+const win = (): Box => ({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight })
+/** floating-ui's measures, the box taken at the size it is placed as (w x h) - its whole height,
+ * though a max-height squeezes it now */
+const sizedAs = (w: number, h: number): Platform => ({
+  ...platform,
+  getElementRects: async (a) => {
+    const e = await platform.getElementRects(a)
+    return { reference: e.reference, floating: { ...e.floating, width: w, height: h } }
+  },
+})
+/** where floating-ui puts a w x h box against `ref` at `placement`: `gap` away, flipped when it
+ * does not fit (`turn`), shifted into the window by `pad` (across too when `across`) */
+async function spotOf(
+  ref: Element | VirtualElement,
+  placement: Placement,
+  gap: number,
+  w: number,
+  h: number,
+  pad: Padding,
+  { turn = false, across = true } = {},
+): Promise<[number, number] | null> {
+  const b = box.value
+  if (!b) return null
+  const bound = { boundary: win(), rootBoundary: win(), padding: pad }
+  const r = await computePosition(ref, b, {
+    strategy: 'fixed',
+    placement,
+    platform: sizedAs(w, h),
+    middleware: [offset(gap), ...(turn ? [flip({ ...bound, crossAxis: false })] : []), shift({ ...bound, crossAxis: across })],
+  })
+  return [r.x, r.y]
+}
+/** the room from `top` down to the window's bottom (8 px kept), by floating-ui's size middleware */
+async function roomBelow(top: number): Promise<number> {
+  const b = box.value
+  let room = window.innerHeight - 8 - top
+  if (!b) return room
+  await computePosition(virt({ x: 0, y: top, width: 0, height: 0 }), b, {
+    strategy: 'fixed',
+    placement: 'bottom-start',
+    platform: sizedAs(1, 1),
+    middleware: [size({ boundary: win(), rootBoundary: win(), padding: { top: 0, bottom: 8, left: 0, right: 0 }, apply: ({ availableHeight }) => void (room = availableHeight) })],
+  })
+  return room
+}
+
+/** the author's spot, kept in the window as it is now (it goes back there when there is room) */
+async function userSpot(at: [number, number]): Promise<Record<string, string> | null> {
+  const { h } = boxSize()
   const w = Math.min(360, window.innerWidth - 12)
-  pos.value = { top: `${y}px`, left: `${x}px`, width: `${w}px`, maxHeight: `${window.innerHeight - y - 8}px`, transformOrigin: 'center' }
+  const xy = await spotOf(virt({ x: at[0], y: at[1], width: 0, height: 0 }), 'bottom-start', 0, w, h, { top: barBottom() + 4, left: 8, right: 8, bottom: 8 })
+  if (!xy) return null
+  const [x, y] = xy
+  return { top: `${y}px`, left: `${x}px`, width: `${w}px`, maxHeight: `${window.innerHeight - y - 8}px`, transformOrigin: 'center' }
 }
 /** the mark the composer stands beside (its badge's goTo), and whether its thing is gone */
 const besideMark = computed(() => (agent.beside === null ? null : (marks.marks.find((m) => m.n === agent.beside) ?? null)))
@@ -329,7 +394,12 @@ const lostMark = computed(() => (besideMark.value && marks.lost === besideMark.v
 function badgeOf(n: number): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-badge="${n}"]`)
 }
-type Box = { x: number; y: number; width: number; height: number }
+/** what mark n is on screen: its thing, or its badge when its thing is gone */
+function markRect(n: number): Box | null {
+  const m = marks.marks.find((x) => x.n === n)
+  const r = (m && marks.lost !== n ? rectOf(m.target) : null) ?? badgeOf(n)?.getBoundingClientRect() ?? null
+  return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
+}
 /** how much of a and b overlap (px²) */
 const over = (a: Box, b: Box) =>
   Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
@@ -337,46 +407,43 @@ const boxOfEl = (q: string): Box | null => {
   const r = document.querySelector(q)?.getBoundingClientRect()
   return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
 }
+/** room under a mark for its stack of badges */
+const BADGE_ROW = 12
 /** Beside the mark (or its badge, when its thing is gone): of nine places around it (right, left and
  * below, each at its top, middle or bottom), the first that covers neither the mark nor other marks
  * and their badges; when every one covers something, the one covering least. */
-function placeBeside(n: number): boolean {
-  const m = marks.marks.find((x) => x.n === n)
-  const r = (m && marks.lost !== n ? rectOf(m.target) : null) ?? badgeOf(n)?.getBoundingClientRect() ?? null
-  if (!r) return false
+async function besideSpot(n: number): Promise<Record<string, string> | null> {
+  const r = markRect(n)
+  if (!r) return null
   const vw = window.innerWidth
   const vh = window.innerHeight
   const w = Math.min(360, vw - 12)
   const h = Math.min(fullH() || 320, vh - 12)
   // clear of the mark's badge, which sits over its top left corner
   const gap = 16
-  const cx = r.x + r.width / 2
-  const cy = r.y + r.height / 2
-  const spots: [number, number][] = []
-  for (const y of [r.y, cy - h / 2, r.y + r.height - h]) spots.push([r.x + r.width + gap, y], [r.x - gap - w, y])
-  for (const x of [r.x, cx - w / 2, r.x + r.width - w]) spots.push([x, r.y + r.height + gap + BADGE_ROW])
+  const places: [Placement, number][] = [
+    ['right-start', gap], ['left-start', gap], ['right', gap], ['left', gap], ['right-end', gap], ['left-end', gap],
+    ['bottom-start', gap + BADGE_ROW], ['bottom', gap + BADGE_ROW], ['bottom-end', gap + BADGE_ROW],
+  ]
+  const spots = await Promise.all(places.map(([pl, g]) => spotOf(virt(r), pl, g, w, h, 6, { turn: true })))
   const own: Box = { x: r.x - 12, y: r.y - 12, width: r.width + 12, height: r.height + 12 }
   const others = obstacles(n)
-  let best: [number, number] = [r.x + r.width + gap, r.y]
+  let best = null as [number, number] | null
   let score = Infinity
-  spots.forEach(([x0, y0], k) => {
-    const x = Math.max(6, Math.min(vw - w - 6, x0))
-    const y = Math.max(6, Math.min(vh - h - 6, y0))
-    const b = { x, y, width: w, height: h }
+  spots.forEach((xy, k) => {
+    if (!xy) return
+    const b = { x: xy[0], y: xy[1], width: w, height: h }
     // its right first, then its left, then below: the first free one, else the one covering least
     const sc = over(b, own) * 1e4 + others.reduce((a, o) => a + over(b, o), 0) * 20 + k
     if (sc < score) {
       score = sc
-      best = [x, y]
+      best = xy
     }
   })
+  if (!best) return null
   const [left, top] = best
-  const next = { top: `${top}px`, left: `${left}px`, width: `${w}px`, maxHeight: `${vh - top - 6}px`, transformOrigin: 'center' }
-  if (JSON.stringify(next) !== JSON.stringify(pos.value)) pos.value = next
-  return true
+  return { top: `${top}px`, left: `${left}px`, width: `${w}px`, maxHeight: `${vh - top - 6}px`, transformOrigin: 'center' }
 }
-/** room under a mark for its stack of badges */
-const BADGE_ROW = 12
 /** what the box must not cover: every mark's thing on screen (but mark `but`), and every badge */
 function obstacles(but: number | null = null): Box[] {
   const out: Box[] = marks.marks
@@ -386,14 +453,30 @@ function obstacles(but: number | null = null): Box[] {
   for (const el of document.querySelectorAll<HTMLElement>('[data-badge]')) if (Number(el.dataset.badge) !== but) out.push(el.getBoundingClientRect())
   return out
 }
-/** Under the icon, unless that covers a mark: then the canvas' corner (clear of its breadcrumb row and
- * zoom controls) that covers no mark; when every place covers something, the one covering least. */
-/** Placed again (opened, the window resized, a mark made): never while the preview unfolds, and with
- * the preview open the whole box stays inside the window. */
-function place(): void {
-  pvFit()
-  if (unfolding) return
-  placeNow()
+/** the box's whole height, its preview fitted: what it needs, though a max-height squeezes it now */
+function fullH(): number {
+  const b = box.value
+  return b ? Math.max(b.offsetHeight, b.scrollHeight ? b.scrollHeight + 2 : 0) : 0
+}
+/** a new place, set only when it differs (a re-render per frame would restart its motion) */
+function setPos(next: Record<string, string>): void {
+  if (JSON.stringify(next) !== JSON.stringify(pos.value)) pos.value = next
+}
+/** placed at least once since it opened: until then it is hidden, so it never shows off the window
+ * first and then jumps */
+const ready = ref(false)
+let placeSeq = 0
+/** Placed again (opened, the window resized, a mark made or moved): never while the preview unfolds,
+ * and with the preview open the whole box stays inside the window. A place worked out for an older
+ * call is dropped. */
+async function place(): Promise<void> {
+  const k = ++placeSeq
+  await pvFit()
+  if (unfolding || k !== placeSeq) return
+  const next = await placeNow()
+  if (k !== placeSeq) return
+  if (next) setPos(next)
+  ready.value = true
   if (!pv.value || !unfolded.value) return
   const h = fullH()
   if (!h) return
@@ -401,36 +484,41 @@ function place(): void {
   const up = Math.max(barBottom() + 4, window.innerHeight - 8 - h)
   if (Number.isFinite(y) && y > up) pos.value = { ...pos.value, top: `${up}px`, maxHeight: `${window.innerHeight - up - 8}px` }
 }
-/** the box's whole height, its preview fitted: what it needs, though a max-height squeezes it now */
-function fullH(): number {
-  const b = box.value
-  return b ? Math.max(b.offsetHeight, b.scrollHeight ? b.scrollHeight + 2 : 0) : 0
-}
 /** Opened (or opened again) with 預覽 on: once the box is in the page, its preview is fitted and it is
- * placed whole, with no move to watch - all before it is painted, so it never shows off the window
+ * placed whole, with no move to watch - all before it is shown, so it never shows off the window
  * first. */
 async function placeWhole(): Promise<void> {
   await nextTick()
   const b = box.value
   if (!b || !pv.value) return
   b.style.transition = 'none'
-  place()
+  await place()
   await nextTick()
   void b.offsetHeight
   b.style.transition = ''
 }
-function placeNow(): void {
-  if (userAt.value) return placeUser(userAt.value)
-  if (agent.beside !== null && placeBeside(agent.beside)) return
-  const b = btn.value?.getBoundingClientRect()
-  if (!b) return
+/** Under the icon, unless that covers a mark: then the canvas' corner (clear of its breadcrumb row and
+ * zoom controls) that covers no mark; when every place covers something, the one covering least. */
+async function placeNow(): Promise<Record<string, string> | null> {
+  if (userAt.value) return userSpot(userAt.value)
+  if (agent.beside !== null) {
+    const at = await besideSpot(agent.beside)
+    if (at) return at
+  }
+  const icon = btn.value
+  const b = icon?.getBoundingClientRect()
+  if (!icon || !b) return null
   const vw = window.innerWidth
   const vh = window.innerHeight
   const w = Math.min(360, vw - 12)
   const h = fullH() || 240
-  const left = Math.max(6, Math.min(vw - w - 6, b.right - w))
+  // its right edge on the icon's, 4 px under it, kept in the window across (it never goes up over
+  // the icon: a max-height squeezes it instead)
+  const under = await spotOf(icon, 'bottom-end', 4, w, h, 6, { across: false })
+  if (!under) return null
+  const [left, top] = under
   const usual = {
-    top: `${b.bottom + 4}px`,
+    top: `${top}px`,
     left: `${left}px`,
     width: `${w}px`,
     maxHeight: `${Math.max(160, vh - b.bottom - 50)}px`,
@@ -442,59 +530,48 @@ function placeNow(): void {
     const at = { x, y, width: w, height: h }
     return hits.reduce((a, r) => a + over(at, r), 0) + chrome.reduce((a, r) => a + over(at, r), 0)
   }
-  if (cost(left, b.bottom + 4) === 0) {
-    pos.value = usual
-    return
-  }
+  if (cost(left, top) === 0) return usual
+  // the canvas' corners: floating-ui sets the box against each corner point, inside the window
   const cv = document.querySelector('[data-region="canvas"]')?.getBoundingClientRect()
-  const spots: [number, number][] = cv
+  const corners: [Box, Placement][] = cv
     ? [
-        [cv.right - w - 8, cv.bottom - h - 8],
-        [cv.left + 8, cv.bottom - h - 8],
-        [cv.left + 8, cv.top + 48],
-        [cv.right - w - 8, cv.top + 48],
+        [{ x: cv.right - 8, y: cv.bottom - 8, width: 0, height: 0 }, 'top-end'],
+        [{ x: cv.left + 8, y: cv.bottom - 8, width: 0, height: 0 }, 'top-start'],
+        [{ x: cv.left + 8, y: cv.top + 48, width: 0, height: 0 }, 'bottom-start'],
+        [{ x: cv.right - 8, y: cv.top + 48, width: 0, height: 0 }, 'bottom-end'],
       ]
     : []
+  const spots = await Promise.all(corners.map(([pt, pl]) => spotOf(virt(pt), pl, 0, w, h, 6)))
   let best: [number, number] | null = null
-  let least = cost(left, b.bottom + 4)
-  for (const [x0, y0] of spots) {
-    const x = Math.max(6, Math.min(vw - w - 6, x0))
-    const y = Math.max(6, Math.min(vh - h - 6, y0))
-    const c = cost(x, y)
+  let least = cost(left, top)
+  for (const xy of spots) {
+    if (!xy) continue
+    const c = cost(xy[0], xy[1])
     if (c < least) {
       least = c
-      best = [x, y]
+      best = xy
     }
   }
-  pos.value = best
+  return best
     ? { top: `${best[1]}px`, left: `${best[0]}px`, width: `${w}px`, maxHeight: `${vh - best[1] - 6}px`, transformOrigin: 'center' }
     : usual
 }
 
-// beside a mark, the box goes where the mark goes (the canvas pans, a pane resizes)
-let followRaf = 0
-function follow(): void {
-  followRaf = 0
-  if (!shown.value || agent.beside === null || userAt.value) return
-  if (!unfolding) placeBeside(agent.beside)
-  followRaf = requestAnimationFrame(follow)
-}
+// floating-ui's autoUpdate keeps it placed: beside a mark it follows the mark each frame (the canvas
+// pans, a pane resizes); else it follows its icon (the bar reflows) and the window (resized,
+// scrolled). The box growing is the fit's (refit), not a new place.
+let stopFollow: (() => void) | null = null
 watch(
-  () => shown.value && agent.beside !== null && !userAt.value,
-  (on) => {
-    cancelAnimationFrame(followRaf)
-    followRaf = on ? requestAnimationFrame(follow) : 0
+  () => [box.value, shown.value && agent.beside !== null && !userAt.value ? agent.beside : null] as const,
+  ([b, n]) => {
+    stopFollow?.()
+    stopFollow = null
+    const icon = btn.value
+    if (!b || (n === null && !icon)) return
+    const ref: Element | VirtualElement = n !== null ? { getBoundingClientRect: () => DOMRect.fromRect(markRect(n) ?? undefined) } : icon!
+    stopFollow = autoUpdate(ref, b, () => void place(), { elementResize: false, animationFrame: n !== null })
   },
 )
-
-// the bar reflows while it is open (a control appears or goes): the box follows the icon
-const barParts = shallowRef<HTMLElement[]>([])
-useResizeObserver(barParts, () => place())
-function watchBar(on: boolean): void {
-  const bar = btn.value?.parentElement
-  // a control that comes or goes resizes its neighbours (the bar's gap): any of them moves the icon
-  barParts.value = on && bar ? ([bar, ...bar.children] as HTMLElement[]) : []
-}
 
 // ---- the title bar is its handle: dragged, it stays where it is put; a double-click gives it back --
 const moving = ref(false)
@@ -644,11 +721,12 @@ async function caretAt(n: number | null): Promise<void> {
 watch(
   () => agent.open,
   async (on) => {
-    watchBar(on)
+    ready.value = false
     if (!on) return
     // one floating box at a time: the run start box folds away (the versions list watches this too)
     if (rs.isOpen) rs.close()
-    place()
+    await nextTick()
+    await place()
     // 預覽 kept on from before: fitted and placed whole as it appears
     if (pv.value) await placeWhole()
     await nextTick()
@@ -704,7 +782,6 @@ function outside(e: PointerEvent): void {
 // while marking, Esc is marking's (it ends, the composer stays)
 const offEsc = register('popover', () => shown.value && !marks.picking, () => close(true))
 useEventListener(document, 'pointerdown', outside, true)
-useEventListener(window, 'resize', place)
 onMounted(() => {
   marks.revealer = reveal
 })
@@ -721,7 +798,7 @@ onBeforeUnmount(() => {
   shotsFor++
   openGate()
   offEsc()
-  cancelAnimationFrame(followRaf)
+  stopFollow?.()
 })
 
 function dropJudgement(seq: number): void {
@@ -757,7 +834,7 @@ function dropJudgement(seq: number): void {
         :class="{ ghost: marks.drawing, moving, placed: !!userAt }"
         role="dialog"
         :aria-label="t('ag.aria')"
-        :style="pos"
+        :style="ready ? pos : { ...pos, visibility: 'hidden' }"
         @keydown="onKey"
       >
         <div ref="inner" class="ag-in">

@@ -21,6 +21,21 @@ import type { Editor } from '@tiptap/core'
 import type { VueWrapper } from '@vue/test-utils'
 import { plainAt, plainOf, posAt, toContent } from '../domain/promptDoc'
 
+// floating-ui as it is, but a test can hold its answers back (a place still being worked out)
+const fui = vi.hoisted(() => ({ hold: null as Promise<void> | null }))
+vi.mock('@floating-ui/dom', async (importOriginal) => {
+  const m = await importOriginal<typeof import('@floating-ui/dom')>()
+  return {
+    ...m,
+    computePosition: vi.fn(async (...a: Parameters<typeof m.computePosition>) => {
+      const held = fui.hold
+      const r = m.computePosition(...a)
+      if (held) await held
+      return r
+    }),
+  }
+})
+
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
   panelShot: vi.fn(async () => null),
@@ -31,6 +46,12 @@ vi.mock('../composables/markShot', () => ({
 }))
 
 const mounted: { unmount(): void }[] = []
+/** a place worked out (floating-ui answers in promises) and drawn */
+async function placed() {
+  await flushPromises()
+  await nextTick()
+  await flushPromises()
+}
 async function make() {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -824,9 +845,50 @@ describe('AgentComposer, marking v2', () => {
     expect([box()!.style.left, box()!.style.top]).toEqual([at.left, at.top])
     // a double-click on the title bar: back to its own place
     box()!.querySelector('.ag-h')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
-    await nextTick()
+    await placed()
     expect(sessionStorage.getItem('plm.composerAt')).toBeNull()
     expect(box()!.style.left).not.toBe(at.left)
+  })
+
+  it('placed by floating-ui: hidden until its first place is worked out, so it never shows off the window first; a place worked out for an older call is dropped', async () => {
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 100]))
+    await make()
+    const w0 = window.innerWidth
+    const h0 = window.innerHeight
+    onTestFinished(() => {
+      fui.hold = null
+      Object.assign(window, { innerWidth: w0, innerHeight: h0 })
+    })
+    Object.assign(window, { innerWidth: 1600, innerHeight: 1000 })
+    let release!: () => void
+    fui.hold = new Promise((r) => (release = r))
+    btn().click()
+    await nextTick()
+    await flushPromises()
+    expect(box()!.style.visibility).toBe('hidden')
+    fui.hold = null
+    release()
+    await placed()
+    expect(box()!.style.visibility).toBe('')
+    expect(box()!.style.left).toBe('300px')
+    Object.defineProperty(box()!, 'offsetWidth', { value: 360, configurable: true })
+    Object.defineProperty(box()!, 'offsetHeight', { value: 240, configurable: true })
+    // a resize to a small window, its place held back; then back to a large one, placed at once
+    let late!: () => void
+    fui.hold = new Promise((r) => (late = r))
+    Object.assign(window, { innerWidth: 500, innerHeight: 400 })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    fui.hold = null
+    Object.assign(window, { innerWidth: 1600, innerHeight: 1000 })
+    window.dispatchEvent(new Event('resize'))
+    await placed()
+    expect(box()!.style.left).toBe('300px')
+    // the older answer comes in last: dropped, the box stays
+    late()
+    await placed()
+    expect(box()!.style.left).toBe('300px')
+    expect(box()!.style.top).toBe('100px')
   })
 
   it('a dragged composer is kept on screen when the window shrinks, and goes back to its spot when there is room', async () => {
@@ -841,16 +903,16 @@ describe('AgentComposer, marking v2', () => {
     Object.defineProperty(box()!, 'offsetWidth', { value: 360, configurable: true })
     Object.defineProperty(box()!, 'offsetHeight', { value: 240, configurable: true })
     window.dispatchEvent(new Event('resize'))
-    await nextTick()
+    await placed()
     expect(box()!.style.left).toBe('900px')
     Object.assign(window, { innerWidth: 700, innerHeight: 600 })
     window.dispatchEvent(new Event('resize'))
-    await nextTick()
+    await placed()
     expect(parseFloat(box()!.style.left) + 360).toBeLessThanOrEqual(700 - 8)
     expect(parseFloat(box()!.style.top) + 240).toBeLessThanOrEqual(600 - 8)
     Object.assign(window, { innerWidth: 1600, innerHeight: 1000 })
     window.dispatchEvent(new Event('resize'))
-    await nextTick()
+    await placed()
     expect(box()!.style.left).toBe('900px')
   })
 
@@ -1149,8 +1211,7 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     await openIt()
     const part = room(200, 300)
     preview()
-    await nextTick()
-    await nextTick()
+    await placed()
     // the text is there at once; the box has gone up (800 - 8 - 500), the preview is still folded
     expect(box()!.querySelector('.ag-pv pre')).not.toBeNull()
     expect(box()!.style.top).toBe('292px')
@@ -1169,8 +1230,7 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     await openIt()
     room(200, 400)
     preview()
-    await nextTick()
-    await nextTick()
+    await placed()
     expect(parseFloat(box()!.style.top)).toBeGreaterThanOrEqual(4)
     expect(parseFloat(box()!.style.top)).toBeLessThan(250)
   })
@@ -1297,7 +1357,7 @@ describe('AgentComposer, 預覽 gives way so the box never scrolls', () => {
     Object.defineProperty(b, 'scrollHeight', { get: () => full, configurable: true })
     Object.defineProperty(b.querySelector('.ag-pv')!, 'offsetHeight', { get: () => part, configurable: true })
     window.dispatchEvent(new Event('resize'))
-    await nextTick()
+    await placed()
     return b.querySelector<HTMLElement>('.pv-box')!
   }
   async function opened() {
@@ -1479,7 +1539,7 @@ describe('AgentComposer, the prompt field grows: the preview gives the room, the
     await nextTick()
     const resized = async () => {
       for (const o of all) if (o.els.some((e) => e.hasAttribute('data-field'))) o.cb()
-      await nextTick()
+      await placed()
     }
     await resized()
     expect(sc().style.maxHeight).toBe('276px')
