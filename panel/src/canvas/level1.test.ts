@@ -357,3 +357,24 @@ describe('level 1: a collapsed any-time event', () => {
     expect(a.dotHit(a.pos[0] + 60, a.pos[1] - TH() / 2)).toBe(false)
   })
 })
+
+describe('level 1: an any-time event says its verdict at the step (the demo\'s lane chip)', () => {
+  it('blocked at this step: it says so and is dimmed; a step with no record says none', () => {
+    const d = doc()
+    const g = build(d, {}, prefs)
+    update(g, d, 1, {})
+    const a = lanesOf(g)[0]
+    expect(a.verdict).toEqual({ kind: 'blocked', at: expect.anything() })
+    expect(a.verdictText).toBe('verdict.blocked')
+    expect(a.dim).toBe(true)
+    d.run!.steps[1].rules![0].outcome = 'fired'
+    d.run!.steps[1].fired = ['close_popup']
+    update(g, d, 1, {})
+    expect(a.verdictText).toBe('verdict.fired')
+    expect(a.dim).toBe(false)
+    d.run!.steps[5].rules = null
+    update(g, d, 5, {})
+    expect(a.verdict).toBeNull()
+    expect(a.verdictText).toBe('verdict.none')
+  })
+})

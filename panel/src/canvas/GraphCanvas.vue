@@ -1912,7 +1912,7 @@ function nodeTip(n: LGraphNode): string {
     return lines.join('\n')
   }
   if (n instanceof LaneNode)
-    return `${t('canvas.tipLane', { e: n.eid, lane: t(n.lane === 'global' ? 'canvas.laneGlobal' : 'canvas.laneUnknown') })}\n${t('canvas.tipLaneCount', { n: n.count })}`
+    return `${t('canvas.tipLane', { e: n.eid, lane: t(n.lane === 'global' ? 'canvas.laneGlobal' : 'canvas.laneUnknown') })}\n${n.verdictText ? `${n.verdictText} · ` : ''}${t('canvas.tipLaneCount', { n: n.count })}`
   if (n instanceof PNode) return `${n.title}\n${n.line}`
   return n.title
 }

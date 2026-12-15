@@ -8,6 +8,8 @@ import type { FoldGroup } from './FoldGroup'
 import { LANE_MIN } from '../../stores/canvas'
 import { resizeCorner } from './StateNode'
 import { membersGone } from '../groupFold'
+import type { Verdict } from '../../domain/verdict'
+import { toneColor } from './level2Nodes'
 import { foldedSize, onDot, type NodeFoldable } from '../nodeFold'
 
 export class LaneNode extends LGraphNode implements NodeFoldable {
@@ -17,6 +19,10 @@ export class LaneNode extends LGraphNode implements NodeFoldable {
   fg: FoldGroup | null = null
   count = 0
   firedNow = false
+  /** its verdict at the step (null: the step's record is not here), its words, and dimmed unless it fired */
+  verdict: Verdict | null = null
+  verdictText = ''
+  dim = false
   /** the title's font size as last drawn (graph units) */
   drawnFs = 0
   /** collapse (nodeFold): 0 open .. 1 its title only, and where it is going */
@@ -132,6 +138,21 @@ export class LaneNode extends LGraphNode implements NodeFoldable {
     ctx.fillStyle = env.pal.sub
     ctx.textBaseline = 'middle'
     ctx.fillText(label, 14, H / 2 + 0.5)
+    // its verdict at this step, in the verdict's colour, after the lane chip (dimmed unless it fired)
+    if (this.verdictText) {
+      ctx.save()
+      if (this.dim) ctx.globalAlpha *= 0.6
+      const room = W - (8 + lw + 6) - 40
+      const vt = fitText(ctx, this.verdictText, Math.max(0, room - 12))
+      const vw = ctx.measureText(vt).width + 12
+      ctx.fillStyle = env.pal.chip
+      rr(ctx, 8 + lw + 6, (H - 18) / 2, vw, 18, 9)
+      ctx.fill()
+      ctx.fillStyle = toneColor(this.verdict ? this.verdict.kind : 'not_reached')
+      ctx.textAlign = 'left'
+      ctx.fillText(vt, 8 + lw + 12, H / 2 + 0.5)
+      ctx.restore()
+    }
     ctx.font = `11px ${MONO}`
     ctx.textAlign = 'right'
     ctx.fillStyle = this.firedNow ? env.pal.ok : env.pal.sub

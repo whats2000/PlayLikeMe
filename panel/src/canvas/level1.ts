@@ -10,6 +10,7 @@ import type { Placed } from '../stores/canvas'
 import { FONT, LGraph, LiteGraph, type LGraphNode } from './lg'
 import { TITLE_H } from '../domain/viewport'
 import { env } from './env'
+import { verdictOf, verdictWords } from '../domain/verdict'
 import { observedPairs, type Observed } from './observed'
 import { foldPhase } from './groupFold'
 import { FoldGroup, GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
@@ -373,9 +374,18 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
   const counts = new Map<string, number>()
   for (const st of upTo) for (const id of firedAt(st)) counts.set(id, (counts.get(id) ?? 0) + 1)
   const now = new Set(i >= 0 ? firedAt(steps[i]) : [])
+  // each any-time event's verdict at this step (none when the step's record is not here), dimmed
+  // unless it fired
+  const rules = i >= 0 ? steps[i].rules : null
+  const defs = new Map([...s.global_events, ...s.on_unknown].map((e) => [e.id, e]))
   for (const n of lanesOf(g)) {
     n.count = counts.get(n.eid) ?? 0
     n.firedNow = now.has(n.eid)
+    const def = defs.get(n.eid)
+    n.verdict = rules && def ? verdictOf(rules.find((r) => r.event_id === n.eid), def) : null
+    const [k, a] = verdictWords(n.verdict)
+    n.verdictText = env.t(k, a)
+    n.dim = !n.firedNow
   }
   for (const gr of g.groups1) gr.lit = gr.members.some((m) => m instanceof LaneNode && m.firedNow)
 

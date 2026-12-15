@@ -841,3 +841,18 @@ test('level 1 lists no observed wire when every change is declared', async ({ pa
   const ws = (await cv(page).wires()) as unknown as { obs: boolean }[]
   expect(ws.every((w) => !w.obs)).toBe(true)
 })
+
+// The demo's any-time event says its verdict at the step on level 1 (graph.js:147, 581-582, 820):
+// a chip on the node and a line in its tooltip.
+test('an any-time event says its verdict at the step in its tooltip', async ({ page }) => {
+  await open(page)
+  const t = (await page.evaluate(() => (window as unknown as { __plm: { canvas: { groupTitle(k: string): { x: number; y: number; width: number; height: number; folded: boolean } } } }).__plm.canvas.groupTitle('g:any')))!
+  if (t.folded) {
+    await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2, { button: 'right' })
+    await page.getByRole('menuitem', { name: 'Unfold' }).click()
+    await settle(page)
+  }
+  const r = (await cv(page).nodeRect('e:close_popup'))!
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height - 8)
+  await expect(page.locator('.gc-tip')).toContainText('blocked')
+})
