@@ -472,6 +472,42 @@ describe('MarkLayer', () => {
     expect(marks.marks.map((m) => m.target)).toEqual([{ kind: 'box', rect: { x: 10, y: 10, width: 50, height: 30 } }])
   })
 
+  it('a mark stays outlined on its thing after the pointer leaves, follows it through a pan and a re-render, and a second click there takes it back', async () => {
+    let at = { ...R }
+    const { marks } = await make({ rect: (t) => (t.kind === 'node' ? at : null) })
+    marks.start()
+    await nextTick()
+    await click(120, 110)
+    pointer('pointermove', 600, 600)
+    await frame()
+    await nextTick()
+    // the pointer is gone: no hover outline, yet the mark's own outline sits on its thing
+    expect(document.querySelector('.mk-hl')).toBeNull()
+    const out = () => document.querySelector<HTMLElement>('.mk-o[data-mark-n="1"]')
+    expect(styleBox(out()!)).toMatchObject({ x: R.x, y: R.y, width: R.width })
+    // the canvas pans (and re-renders): the outline goes with its thing
+    at = { ...R, x: R.x + 30, y: R.y + 40 }
+    moved()
+    await frame()
+    await nextTick()
+    expect(styleBox(out()!)).toMatchObject({ x: R.x + 30, y: R.y + 40 })
+    // a drawn box is outlined too
+    marks.toggle({ kind: 'box', rect: { x: 300, y: 300, width: 50, height: 40 } })
+    await frame()
+    await nextTick()
+    expect(styleBox(document.querySelector<HTMLElement>('.mk-o[data-mark-n="2"]')!)).toMatchObject({ x: 300, y: 300, width: 50 })
+    // a second click on the thing where it is now takes its mark back, outline and badge with it
+    at = { ...R }
+    moved()
+    await frame()
+    await click(120, 110)
+    await frame()
+    await nextTick()
+    expect(marks.marks.map((m) => m.n)).toEqual([1])
+    expect(document.querySelectorAll('.mk-o')).toHaveLength(1)
+    expect(document.querySelectorAll('.mk-badge')).toHaveLength(1)
+  })
+
   it('a press inside a drawn box takes the box back (the smallest box wins), even over a thing it holds', async () => {
     const { marks } = await make()
     marks.start()

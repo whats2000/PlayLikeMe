@@ -326,6 +326,13 @@ function shelf(): { x: number; y: number; area: Rect; obstacles: Rect[] } {
   return { x: (bc ? bc.x + bc.width : area.x) + 8, y: area.y + 8, area, obstacles }
 }
 const ROW = 28
+/** each mark's own outline on its thing while that is in view (dashed when made on another step;
+ * lit while its badge or token is hovered) - a badge never stands without its thing outlined */
+const outlines = computed(() =>
+  placed.value
+    .filter((p): p is Placed & { r: Rect } => !!p.r && p.r.width >= 1 && p.r.height >= 1)
+    .map((p) => ({ n: p.m.n, r: p.r, other: p.other !== null, hot: (peek.value ?? marks.hovered) === p.m.n })),
+)
 const badges = computed(() => {
   const vw = typeof window === 'undefined' ? 1200 : window.innerWidth
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight
@@ -573,7 +580,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mk-w" :class="{ on: marks.picking }" :inert="!marks.picking || undefined">
+  <div class="mk-w" data-mark-skip :class="{ on: marks.picking }" :inert="!marks.picking || undefined">
     <div class="mk-bar mk-ui" role="toolbar" :aria-label="t('mk.picking')">
       <Button
         v-tooltip.bottom="t('mk.barPinTip')"
@@ -597,12 +604,21 @@ onBeforeUnmount(() => {
   </div>
   <Teleport to="body">
     <div class="mk-layer" :class="{ picking: marks.picking }">
-      <div v-if="hover" class="mk-hl" :class="{ again: hoverAgain }" :style="px(hover.r)" aria-hidden="true">
+      <div v-if="hover" data-mark-skip class="mk-hl" :class="{ again: hoverAgain }" :style="px(hover.r)" aria-hidden="true">
         <span class="mk-name" :class="{ below: nameBelow }">{{ hoverLabel }}</span>
       </div>
-      <div v-if="dragBox" class="mk-drag" :style="px(dragBox)" aria-hidden="true" />
-      <div v-if="peekRect" class="mk-peek" :style="px(peekRect)" aria-hidden="true" />
-      <div v-if="flashRect && flashing" :key="flashing.k" class="mk-flash" :style="px(flashRect)" aria-hidden="true" />
+      <div v-if="dragBox" data-mark-skip class="mk-drag" :style="px(dragBox)" aria-hidden="true" />
+      <div v-if="peekRect" data-mark-skip class="mk-peek" :style="px(peekRect)" aria-hidden="true" />
+      <div v-if="flashRect && flashing" :key="flashing.k" data-mark-skip class="mk-flash" :style="px(flashRect)" aria-hidden="true" />
+      <div
+        v-for="o in outlines"
+        :key="`o${o.n}`"
+        class="mk-o"
+        :class="{ other: o.other, hot: o.hot }"
+        :data-mark-n="o.n"
+        :style="px(o.r)"
+        aria-hidden="true"
+      />
       <button
         v-for="b in badges"
         :key="b.n"
@@ -626,7 +642,7 @@ onBeforeUnmount(() => {
         <span v-if="b.away && b.why" class="mk-why">{{ b.why }}</span>
         <span v-if="b.other !== null && !b.away" class="mk-step">#{{ b.other }}</span>
       </button>
-      <div v-if="noteStyle && marks.editing !== null" class="mk-nb mk-ui" :style="noteStyle">
+      <div v-if="noteStyle && marks.editing !== null" data-mark-skip class="mk-nb mk-ui" :style="noteStyle">
         <span class="mk-chip">{{ tok(marks.editing) }}</span>
         <input
           ref="noteEl"
@@ -747,6 +763,20 @@ body:has(.mk-layer.picking) .region :is(button, [role='separator'], a[href], inp
   box-sizing: border-box;
   border-radius: 3px;
   pointer-events: none;
+}
+.mk-o {
+  position: fixed;
+  box-sizing: border-box;
+  border: 2px solid var(--review);
+  border-radius: 4px;
+}
+.mk-o.other {
+  border-style: dashed;
+  opacity: 0.75;
+}
+.mk-o.hot {
+  border-width: 3px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--review) 30%, transparent);
 }
 .mk-hl {
   outline: 2px solid var(--accent);
