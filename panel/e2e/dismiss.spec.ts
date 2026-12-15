@@ -52,7 +52,8 @@ async function enter(page: Page, sid: string) {
 /** a click on a node's title opens the inspector (the same way an author does) */
 async function titleOf(page: Page, key: string) {
   const r = (await cv(page).nodeRect(key))!
-  return { x: r.x + 30, y: r.y + 8 }
+  // clear of the title dot (it collapses the node), which reaches 30 px in at a zoom over 100 %
+  return { x: r.x + r.width / 2, y: r.y + 8 }
 }
 async function openOn(page: Page, key: string) {
   const t = await titleOf(page, key)
@@ -103,6 +104,23 @@ async function unfold(page: Page, key: string) {
   await settle(page)
   expect((await cv(page).groupTitle(key))!.folded).toBe(false)
   expect(await isOpen(page)).toBe(true)
+}
+/** a point on `key`'s title where the canvas itself is under the pointer (an open right-click menu
+ * may cover part of the title): clear of the title dot at the left and the ⤵ at the right */
+async function titleClear(page: Page, key: string): Promise<{ x: number; y: number }> {
+  // the menu where it ends up: it grows in from the press
+  await page.locator('.gc-menu').evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))))
+  const r = (await cv(page).nodeRect(key))!
+  const s = (await cv(page).view()).s
+  for (let x = r.x + r.width / 2; x < r.x + r.width - 40 * s; x += 6) {
+    const onCanvas = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.classList.contains('gc-cv') ?? false, [x, r.y + 8])
+    if (onCanvas) return { x, y: r.y + 8 }
+  }
+  for (let x = r.x + r.width / 2; x > r.x + 36 * s; x -= 6) {
+    const onCanvas = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.classList.contains('gc-cv') ?? false, [x, r.y + 8])
+    if (onCanvas) return { x, y: r.y + 8 }
+  }
+  throw new Error(`the right-click menu covers all of ${key}'s title`)
 }
 async function dragFrom(page: Page, at: { x: number; y: number }, dx: number, dy: number) {
   await page.mouse.move(at.x, at.y)
@@ -303,7 +321,8 @@ for (const level of [1, 2] as const) {
       await page.mouse.click(first.x, first.y, { button: 'right' })
       await expect(menu).toBeVisible()
       const r0 = (await cv(page).nodeRect(A))!
-      await dragFrom(page, await titleOf(page, A), 60, 40)
+      // pressed on the node itself, not on the menu over part of it
+      await dragFrom(page, await titleClear(page, A), 60, 40)
       await expect(menu).toBeHidden()
       const r1 = (await cv(page).nodeRect(A))!
       expect(r1.x - r0.x).toBeGreaterThan(40)

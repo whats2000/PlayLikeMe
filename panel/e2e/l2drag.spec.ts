@@ -54,7 +54,8 @@ async function enter(page: Page, sid: string) {
 /** a node's title bar, a little in from its left */
 async function titleOf(page: Page, key: string) {
   const r = (await cv(page).nodeRect(key))!
-  return { x: r.x + 30, y: r.y + 8 }
+  // clear of the title dot (it collapses the node), which reaches 30 px in at a zoom over 100 %
+  return { x: r.x + r.width / 2, y: r.y + 8 }
 }
 async function groupBar(page: Page, key: string) {
   const r = (await cv(page).groupTitle(key))!
