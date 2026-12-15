@@ -9,6 +9,8 @@ import { i18n } from '../i18n'
 import { useInspector } from '../stores/inspector'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
+import { useLayout } from '../stores/layout'
+import InspectorPane from './InspectorPane.vue'
 import InspectorBody from './InspectorBody.vue'
 
 function ch(p: Partial<DraftChange>): DraftChange {
@@ -49,6 +51,9 @@ async function make() {
 beforeEach(() => {
   i18n.global.locale.value = 'en'
   vi.spyOn(api, 'draftChanges').mockResolvedValue(doc)
+  vi.spyOn(api, 'verify').mockResolvedValue({})
+  vi.spyOn(api, 'drafts').mockResolvedValue([])
+  vi.spyOn(api, 'versions').mockResolvedValue([])
 })
 afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
@@ -62,7 +67,7 @@ describe('the inspector while reviewing', () => {
     const { w, ins } = await make()
     expect(w.text()).toContain('raise the menu bar')
     expect(w.text()).toContain('Reason: it misread')
-    expect(ins.head).toMatchObject({ title: 'Review draft 1', sub: '2 changes' })
+    expect(ins.head).toMatchObject({ title: 'Review draft 1', sub: '2 changes in all' })
     expect(w.findAll('.ic-row')).toHaveLength(2)
   })
 
@@ -94,8 +99,75 @@ describe('the inspector while reviewing', () => {
     await w.findAll('.ic-row')[1].trigger('click')
     await flushPromises()
     expect(review.at).toBe(1)
-    expect(w.find('.ic-card').text()).toContain('Scenario settings: used by the whole script; no node for it')
-    expect(w.find('.ic-card').text()).toContain('No step of this run is affected')
+    expect(w.find('.ic-where').text()).toContain("Used by the whole script, no node for it; the mark at the canvas's lower left points here")
+    // a scenario setting cannot have changed a recorded frame
+    expect(w.find('.ic-card').text()).toContain('Affects only later steps; the recorded frames stay the same')
     expect(w.findAll('.ic-row')[1].classes()).toContain('on')
+  })
+
+  it('a change of several fields labels each pair; its path and the template files it reads are named', async () => {
+    const two = ch({
+      n: 1, state: 'menu', place: 'menu', path: 'states.menu.identify[0]',
+      fields: [{ name: 'a', label: 'Bar', before: 1, after: 2 }, { name: 'b', label: 'Region', before: 'x', after: 'y' }],
+      files: [{ path: 'templates/ok.png', kind: 'changed' }, { path: 'templates/no.png', kind: 'new' }], hits: [],
+    })
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, changes: [two] })
+    const { w, review } = await make()
+    review.next()
+    await flushPromises()
+    expect(w.findAll('.ic-ba .ic-fl').map((x) => x.text())).toEqual(['Bar', 'Region'])
+    expect(w.find('.ic-path').text()).toBe('states.menu.identify[0]')
+    expect(w.find('.ic-files').text()).toBe('Templates used: templates/ok.png, templates/no.png')
+    expect(w.find('.ic-card').text()).toContain('No decision on the kept frames is affected')
+  })
+
+  it('hits: the total, up to 4 steps of this run, and how many are elsewhere', async () => {
+    const many = { ...bar, hits: [2, 3, 4, 5, 6].map((seq) => ({ frame: 'f', run: 'toy-0001', seq })).concat([{ frame: 'g', run: 'other', seq: 1 }]) }
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, changes: [many] })
+    const { w, review, run } = await make()
+    const reachable = many.hits.filter((h) => h.run === 'toy-0001' && run.steps.some((s) => s.seq === h.seq)).length
+    review.next()
+    await flushPromises()
+    const row = w.find('.ic-vf.chg')
+    expect(row.text()).toContain('In the kept frames, 6 decide differently:')
+    expect(row.findAll('.ic-step')).toHaveLength(Math.min(4, reachable))
+    expect(row.text()).toContain(`(${6 - reachable} more in other runs or incidents, not reachable from here)`)
+  })
+
+  it('a change never verified has verify, which shows the draft verifying', async () => {
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, verify: { ...doc.verify! }, changes: [{ ...bar, hits: null }] })
+    let done: () => void = () => {}
+    vi.mocked(api.verify).mockImplementation(() => new Promise((r) => (done = () => r({}))))
+    const { w, review } = await make()
+    review.next()
+    await flushPromises()
+    expect(w.find('.ic-card .ic-vf').text()).toContain('Not verified yet')
+    await w.find('[data-a="verify"]').trigger('click')
+    await flushPromises()
+    expect(api.verify).toHaveBeenCalledWith('toy', 1)
+    expect(w.find('.ic-card [data-a="verifying"]').text()).toBe('Verifying… (only recorded frames are replayed)')
+    done()
+    await flushPromises()
+    expect(w.find('[data-a="verifying"]').exists()).toBe(false)
+  })
+
+  it('the footer names decisions no change explains, and an unverified draft says so', async () => {
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, unattributed: [{ frame: 'a', run: 'toy-0001', seq: 1 }, { frame: 'b', run: 'toy-0001', seq: 3 }] })
+    const { w } = await make()
+    expect(w.find('[data-a="foot"]').text()).toBe('On the 12 kept frames, 1 decision changes')
+    expect(w.find('[data-a="unattributed"]').text()).toBe('2 more frames decide differently, caused by no change')
+  })
+
+  it('while reviewing, the inspector close tip says the review goes on', async () => {
+    const { review } = await make()
+    useLayout().inspectorOpen = true
+    const p = mount(InspectorPane, { attachTo: document.body, global: { plugins: [i18n, PrimeVue] } })
+    mounted.push(p)
+    await flushPromises()
+    const x = p.find('.ih-close')
+    ;(x.element as HTMLElement).focus()
+    await flushPromises()
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('the review goes on')
+    review.leave()
   })
 })

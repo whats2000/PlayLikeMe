@@ -41,6 +41,14 @@ export interface ReviewContext {
   verify?: { checked: number; identified: number; changed: number } | null
   /** the change shown, in words: where · what · before → after */
   change?: string | null
+  /** the live version the draft is weighed against, and its note */
+  live?: number | null
+  liveNote?: string | null
+  /** the change shown: its path in the script and its raw diff lines */
+  path?: string | null
+  raw?: [string, string][]
+  /** no change shown yet: every change, in words */
+  all?: string[]
 }
 
 /** what decided the step: the rule that fired (and where it leads), or with none the candidate
@@ -170,10 +178,17 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr): Handoff
   const r = c.review
   if (r) {
     out.push(sub(tr('ho.review', { d: r.draft, i: r.at, n: r.total, s: r.seen })))
+    if (r.live != null) out.push(sub(r.liveNote ? tr('ho.rvAgainstNote', { v: r.live, x: r.liveNote }) : tr('ho.rvAgainst', { v: r.live })))
     if (r.title) out.push(sub(tr('ho.rvTitle', { x: r.title })))
     if (r.why) out.push(sub(tr('ho.rvWhy', { x: r.why })))
     if (r.verify) out.push(sub(tr('ho.rvVerify', { c: r.verify.checked, i: r.verify.identified, n: r.verify.changed })))
     if (r.change) out.push(sub(tr('ho.rvChange', { x: r.change })))
+    if (r.change && r.path) out.push(sub(tr('ho.rvPath', { x: r.path })))
+    if (r.change) for (const [k, l] of r.raw ?? []) out.push(sub(`  ${k} ${l.trim()}`))
+    if (!r.change && r.all?.length) {
+      out.push(sub(tr('ho.rvAll')))
+      r.all.forEach((x, i) => out.push(sub(`  ${i + 1}. ${x}`)))
+    }
   }
 
   // 執行狀態: the status sentence; then which run (mode, tab, past) and its incident

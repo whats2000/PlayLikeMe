@@ -213,6 +213,15 @@ export type ChangeHit =
   | { frame: string; run: string; seq: number }
   | { frame: string; incident: string; seq: number }
 
+/** a node that reads a changed template file */
+export interface ChangeUse {
+  path: string
+  lane: 'state' | 'global' | 'unknown'
+  state: string | null
+  event: string | null
+  node: { list: string; index: number; type: string; as: string | null } | null
+}
+
 export interface DraftChange {
   n: number
   kind: 'changed' | 'new' | 'removed'
@@ -228,8 +237,10 @@ export interface DraftChange {
   after?: unknown
   summary: { key: string; args: Record<string, unknown>; text: string; consequence: string | null }
   raw: { path: string; lines: [' ' | '-' | '+', string][]; truncated: boolean }
-  files: string[]
-  uses: string[]
+  /** the template files a node reads that also changed */
+  files: { path: string; kind: 'changed' | 'new' | 'removed' }[]
+  /** a template change: the nodes that read the file */
+  uses: ChangeUse[]
   glyph: string
   /** null: never verified; []: none differ. */
   hits: ChangeHit[] | null

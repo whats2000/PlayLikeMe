@@ -241,6 +241,11 @@ export const useAgent = defineStore('agent', () => {
         why: dr.why,
         verify: dr.verify ? { checked: dr.verify.checked, identified: dr.verify.identified, changed: dr.verify.changed } : null,
         change: c ? changeLine(c) : null,
+        live: dr.against.version,
+        liveNote: versions.history.find((v) => v.n === dr.against.version)?.reason || null,
+        path: c?.path || null,
+        raw: c ? c.raw.lines.map(([k, l]) => [k, l] as [string, string]) : [],
+        all: c ? [] : review.changes.map(changeLine),
       }
     }
     if (incident.value) ctx.incident = incident.value

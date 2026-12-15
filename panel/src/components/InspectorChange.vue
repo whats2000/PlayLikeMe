@@ -2,7 +2,9 @@
 // The inspector while a draft is reviewed (it shows the review, not the step): before the first
 // change the draft's title and reason; on a change, where it is, what it does in words, before →
 // after, the script's lines as a diff (− red, + green), and the steps of this run that would
-// decide differently (each jumps the timeline there). Below, every change: a click goes to it.
+// decide differently (each jumps the timeline there; hits in other runs or incidents are counted).
+// A change never verified has 驗證 (the draft is replayed on the kept frames). Below, every change:
+// a click goes to it; then how the check went, and decisions no change explains.
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ChangeHit, DraftChange } from '../api/contract'
@@ -10,12 +12,14 @@ import { vTooltip } from '../directives/tooltip'
 import { useInspector } from '../stores/inspector'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
+import { useVersions } from '../stores/versions'
 import InspectorScroll from './InspectorScroll.vue'
 
 const { t } = useI18n()
 const review = useReview()
 const run = useRun()
 const ins = useInspector()
+const versions = useVersions()
 
 const d = computed(() => review.draft)
 const c = computed<DraftChange | null>(() => review.changes[review.at] ?? null)
@@ -26,7 +30,7 @@ watchEffect(() => {
   ins.head = {
     icon: 'review',
     title: t('rv.title', { n: review.number }),
-    sub: c.value ? t('rv.sub', { i: review.at + 1, n: total.value, p: c.value.place }) : t('rv.count', { n: total.value }, total.value),
+    sub: c.value ? t('rv.sub', { i: review.at + 1, n: total.value, p: c.value.place }) : t('rv.sub0', { n: total.value }, total.value),
   }
 })
 
@@ -35,7 +39,12 @@ const show = (v: unknown): string => (v === null || v === undefined ? t('rv.none
 const label = (x: DraftChange) => (x.fields.length ? x.fields.map((f) => f.label).join(', ') : x.summary.text)
 /** before → after, one pair per changed field */
 const pairs = (x: DraftChange): [string, string][] => x.fields.map((f) => [show(f.before), show(f.after)])
-const noNode = (x: DraftChange) => x.scope === 'scenario' || x.scope === 'template'
+/** where it is: a scenario setting has no node, and the canvas' corner mark points to it */
+const where = (x: DraftChange) => (x.scope === 'scenario' ? t('rv.scnWhere') : x.place)
+/** the template files it reads (a node) or is (a template change) */
+const files = (x: DraftChange) => (x.files ?? []).map((f) => f.path)
+/** a change that cannot have touched a recorded frame: a new event, a scenario setting */
+const later = (x: DraftChange) => (x.kind === 'new' && x.scope === 'event') || x.scope === 'scenario'
 
 /** this run's steps the change decides differently (a hit of another run or an incident is not here) */
 function steps(x: DraftChange): { seq: number; i: number }[] {
@@ -49,7 +58,13 @@ function steps(x: DraftChange): { seq: number; i: number }[] {
   return out
 }
 const hits = computed(() => (c.value ? steps(c.value) : []))
+/** frames that decide differently and cannot be jumped to: another run's, or an incident's */
+const elsewhere = computed(() => (c.value?.hits?.length ?? 0) - hits.value.length)
 const verify = computed(() => d.value?.verify ?? null)
+const verifying = computed(() => review.number !== null && versions.verifying.has(review.number))
+function verifyNow(): void {
+  if (review.number !== null) void versions.verify(review.number)
+}
 </script>
 
 <template>
@@ -60,30 +75,38 @@ const verify = computed(() => d.value?.verify ?? null)
         <p v-if="d.why" class="ic-note">{{ t('ver.why', { w: d.why }) }}</p>
         <p v-if="d.stale" class="ic-note warn">{{ t('rv.stale') }}</p>
         <p class="ic-note">{{ t('rv.start') }}</p>
+        <div v-if="verifying" class="ic-vf" role="status" data-a="verifying"><i class="ic-spin" aria-hidden="true" />{{ t('rv.verifying') }}</div>
       </template>
       <div v-else class="ic-card" :data-n="c.n">
         <div class="ic-k">
           <span class="ic-kind" :class="c.kind">{{ t(`rv.kind.${c.kind}`) }}</span>
           <b>{{ label(c) }}</b>
         </div>
-        <div class="ic-where"><span class="ic-mu">{{ t('rv.where') }}</span> {{ c.place }}</div>
+        <div class="ic-where">
+          <span class="ic-mu">{{ t('rv.where') }}</span> {{ where(c) }}<span v-if="c.path" class="ic-mu ic-path"> {{ c.path }}</span>
+        </div>
         <p class="ic-say">{{ c.summary.text }}</p>
-        <p v-if="noNode(c)" class="ic-note">{{ t('rv.noNode') }}</p>
         <div v-for="(p, k) in pairs(c)" :key="k" class="ic-ba">
+          <span v-if="c.fields.length > 1" class="ic-mu ic-fl">{{ c.fields[k].label }}</span>
           <del>{{ p[0] }}</del>
           <ins>{{ p[1] }}</ins>
         </div>
+        <div v-if="files(c).length" class="ic-mu ic-files">{{ t('rv.tplFiles', { f: files(c).join(t('ver.placeSep')) }) }}</div>
         <div v-if="c.raw.lines.length" class="ic-raw" :aria-label="t('rv.raw')" role="group">
           <div class="ctx">{{ c.raw.path }}</div>
           <div v-for="(l, k) in c.raw.lines" :key="k" :class="l[0] === '+' ? 'pl' : l[0] === '-' ? 'mi' : 'ctx'">
             {{ l[0] === ' ' ? l[1].trim() : `${l[0]} ${l[1].trim()}` }}
           </div>
         </div>
-        <div v-if="c.hits === null" class="ic-vf">{{ t('rv.unverifiedHits') }}</div>
-        <div v-else-if="hits.length" class="ic-vf chg">
-          <span>{{ t('rv.hits', { n: hits.length }, hits.length) }}</span>
+        <div v-if="verifying" class="ic-vf" role="status" data-a="verifying"><i class="ic-spin" aria-hidden="true" />{{ t('rv.verifying') }}</div>
+        <div v-else-if="c.hits === null" class="ic-vf">
+          <span>{{ t('rv.unverifiedHits') }}</span>
+          <button v-tooltip.top="t('ver.verifyBtnTip')" type="button" class="ic-step" data-a="verify" @click="verifyNow">{{ t('ver.verifyBtn') }}</button>
+        </div>
+        <div v-else-if="c.hits.length" class="ic-vf chg">
+          <span>{{ t('rv.hits', { n: c.hits.length }, c.hits.length) }}</span>
           <button
-            v-for="h in hits.slice(0, 6)"
+            v-for="h in hits.slice(0, 4)"
             :key="h.i"
             v-tooltip.top="t('rv.hitTip')"
             type="button"
@@ -93,8 +116,9 @@ const verify = computed(() => d.value?.verify ?? null)
           >
             #{{ h.seq }}
           </button>
+          <span v-if="elsewhere > 0" class="ic-mu">{{ t('rv.hitsMore', { n: elsewhere }, elsewhere) }}</span>
         </div>
-        <div v-else class="ic-vf same">{{ t('rv.noHits') }}</div>
+        <div v-else class="ic-vf same">{{ later(c) ? t('rv.hitsLater') : t('rv.noHits') }}</div>
       </div>
       <div class="sec">{{ t('rv.all') }} <span class="n">{{ total }}</span></div>
       <button
@@ -112,9 +136,13 @@ const verify = computed(() => d.value?.verify ?? null)
         <span class="ic-rs">{{ x.place }} · {{ label(x) }}</span>
         <span v-if="pairs(x).length" class="ic-rv"><del>{{ pairs(x)[0][0] }}</del><ins>{{ pairs(x)[0][1] }}</ins></span>
       </button>
-      <div v-if="verify" class="ic-vf" :class="verify.changed ? 'chg' : 'same'">
-        {{ t('rv.verifyFoot', { b: verify.checked, n: verify.changed }, verify.changed) }}
-      </div>
+      <template v-if="verify">
+        <div class="ic-vf" :class="verify.changed ? 'chg' : 'same'" data-a="foot">
+          {{ t('rv.verifyFoot', { b: verify.checked, n: verify.changed }, verify.changed) }}
+        </div>
+        <p v-if="d.unattributed.length" class="ic-note" data-a="unattributed">{{ t('rv.footUn', { n: d.unattributed.length }, d.unattributed.length) }}</p>
+      </template>
+      <div v-else-if="!verifying" class="ic-vf" data-a="foot">{{ t('ver.unverified') }}</div>
     </InspectorScroll>
   </div>
 </template>
@@ -241,6 +269,36 @@ const verify = computed(() => d.value?.verify ?? null)
 }
 .ic-step:hover {
   background: color-mix(in srgb, var(--fg) 7%, var(--card));
+}
+.ic-path,
+.ic-files {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.ic-fl {
+  font-size: 11.5px;
+  margin-right: 2px;
+}
+.ic-spin {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: ic-spin 0.8s linear infinite;
+}
+@keyframes ic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ic-spin {
+    animation: none;
+  }
 }
 .ic-row {
   display: flex;

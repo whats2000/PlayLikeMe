@@ -495,13 +495,13 @@
     },
     "where": "Where",
     "noNode": "Scenario settings: used by the whole script; no node for it",
-    "hits": "{n} step of this run would decide differently: | {n} steps of this run would decide differently:",
-    "noHits": "No step of this run is affected",
-    "unverifiedHits": "Not verified: which steps change is not known",
+    "hits": "In the kept frames, {n} decides differently: | In the kept frames, {n} decide differently:",
+    "noHits": "No decision on the kept frames is affected",
+    "unverifiedHits": "Not verified yet",
     "hitTip": "See that step (the timeline goes there)",
     "all": "All changes",
     "jumpTip": "Go to this change: {p}",
-    "verifyFoot": "Replayed {b} frames when the draft came · {n} decision changes | Replayed {b} frames when the draft came · {n} decisions change",
+    "verifyFoot": "On the {b} kept frames, {n} decision changes | On the {b} kept frames, {n} decisions change",
     "none": "(none)",
     "start": "The purple dashed marks on the canvas are the changes; ▾ or F7 starts with the first",
     "stale": "Made from an older version: going live also undoes what the newer versions changed",
@@ -509,7 +509,16 @@
     "markTip": "Draft {d} changes {k} thing here:\n{lines}\nClick to go there | Draft {d} changes {k} things here:\n{lines}\nClick to go to the first",
     "ghost": "New",
     "gone": "This draft is no longer waiting; the review ended",
-    "staleBar": "Made from v{b}; v{l} is live now: going live also undoes the later changes, and asks first"
+    "staleBar": "Made from v{b}; v{l} is live now: going live also undoes the later changes, and asks first",
+    "sub0": "{n} change in all | {n} changes in all",
+    "scnWhere": "Used by the whole script, no node for it; the mark at the canvas's lower left points here",
+    "tplFiles": "Templates used: {f}",
+    "hitsMore": "({n} more in other runs or incidents, not reachable from here)",
+    "hitsLater": "Affects only later steps; the recorded frames stay the same",
+    "verifying": "Verifying… (only recorded frames are replayed)",
+    "footUn": "{n} more frame decides differently, caused by no change | {n} more frames decide differently, caused by no change",
+    "markRemoved": "Removed {n}",
+    "closeTip": "Close the inspector\n(the review goes on; the next change opens it again)"
   },
   "start": {
     "title": "Start a run",
@@ -630,7 +639,11 @@
     "mFrameLabel": "box “{l}” on frame {f}, frame px {b}",
     "mAround": "box around “{x}” ({r})",
     "mIn": "box in “{x}” ({r})",
-    "mStep": "timeline step #{n}"
+    "mStep": "timeline step #{n}",
+    "rvAgainst": "Against: live v{v}",
+    "rvAgainstNote": "Against: live v{v} ({x})",
+    "rvPath": "Path: {x}",
+    "rvAll": "No change picked yet; all changes:"
   },
   "ag": {
     "open": "Hand to the agent: where you are is attached",

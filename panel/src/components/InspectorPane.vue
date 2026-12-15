@@ -314,8 +314,9 @@ const dropLabel = computed(() => {
             <path d="M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14" />
           </svg>
         </Button>
+        <!-- while reviewing, closing leaves the review on: the next change opens the panel again -->
         <Button
-          v-tooltip.bottom="t('inspector.close')"
+          v-tooltip.bottom="review.active ? t('rv.closeTip') : t('inspector.close')"
           class="ih-close"
           variant="text"
           severity="secondary"

@@ -147,6 +147,27 @@ describe('buildHandoff', () => {
     ])
   })
 
+  it('reviewing: the live version it is weighed against, the change\'s path and diff lines, or every change when none is shown', () => {
+    const one = buildHandoff(
+      ctx({
+        review: {
+          draft: 2, at: 1, total: 2, seen: 1, live: 3, liveNote: 'longer wait', change: 'menu · bar 0.8 → 0.9',
+          path: 'states.menu.identify[0]', raw: [['-', 'threshold: 0.8'], ['+', 'threshold: 0.9']],
+        },
+      }),
+    ).prompt
+    expect(section(one, '腳本與版本').slice(1)).toEqual([
+      '  審閱中：草稿 2 · 第 1/2 處 · 已看 1/2',
+      '  比對：上線中 v3（longer wait）',
+      '  這一處：menu · bar 0.8 → 0.9',
+      '  路徑：states.menu.identify[0]',
+      '    - threshold: 0.8',
+      '    + threshold: 0.9',
+    ])
+    const all = buildHandoff(ctx({ review: { draft: 2, at: 0, total: 2, seen: 0, all: ['menu · bar 0.8 → 0.9', 'scenario · wait 8 → 60'] } })).prompt
+    expect(section(all, '腳本與版本').slice(2)).toEqual(['  還沒選一處；全部改動：', '    1. menu · bar 0.8 → 0.9', '    2. scenario · wait 8 → 60'])
+  })
+
   it('可讀的圖片 lists this step\'s frame and every judged step\'s, gone ones said as gone', () => {
     const { prompt } = buildHandoff(
       ctx({
