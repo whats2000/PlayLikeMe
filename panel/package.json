@@ -13,6 +13,7 @@
   "dependencies": {
     "@comfyorg/litegraph": "0.17.2",
     "@floating-ui/dom": "1.8.0",
+    "@panzoom/panzoom": "4.6.2",
     "@primevue/themes": "4.5.4",
     "@tanstack/vue-virtual": "3.13.58",
     "@tiptap/core": "3.35.2",
