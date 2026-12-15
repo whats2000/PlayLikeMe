@@ -9,7 +9,7 @@ import type { LogLevel } from '../domain/logLines'
 import { LEVELS, useLog } from '../stores/log'
 import { LOG_ICONS, type LogIcon } from './logIcons'
 
-defineProps<{ /** the rows in view of all rows, and the lines */ count: string }>()
+defineProps<{ /** the rows in view of all rows, and the lines */ count: string; /** what the count means */ countTip?: string }>()
 const emit = defineEmits<{ close: []; down: [] }>()
 const { t } = useI18n()
 const log = useLog()
@@ -23,13 +23,13 @@ function levelTip(l: LogLevel): string {
   return t(log.off.includes(l) ? 'log.levelShow' : 'log.levelHide', { l: name, n: log.count[l] })
 }
 
-/** Esc here clears the filter, the words first, then the levels, and nothing else: it neither
- * closes the log nor reaches the inspector or the selection. */
+/** Esc here clears the filter, the words first, then the levels; with nothing left to clear it
+ * closes the log. It never reaches the inspector or the selection. */
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
-    log.clearStep()
+    if (!log.clearStep()) emit('close')
   } else if (e.key === 'ArrowDown') {
     e.preventDefault()
     emit('down')
@@ -71,10 +71,10 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
         <svg class="evf-ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.x" :key="d" :d="d" /></svg>
       </Button>
     </label>
-    <span class="evf-count" data-testid="log-count">{{ count }}</span>
+    <span v-tooltip.top="countTip" class="evf-count" data-testid="log-count" :tabindex="countTip ? 0 : undefined">{{ count }}</span>
     <span v-if="log.active" class="evf-nav">
       <Button
-        v-tooltip.top="t('log.prev') + ' · Shift+F8'"
+        v-tooltip.top="t('log.prevTip') + ' · Shift+F8'"
         class="evf-btn"
         variant="text"
         severity="secondary"
@@ -86,7 +86,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
         <svg class="evf-ic" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in LOG_ICONS.up" :key="d" :d="d" /></svg>
       </Button>
       <Button
-        v-tooltip.top="t('log.next') + ' · F8'"
+        v-tooltip.top="t('log.nextTip') + ' · F8'"
         class="evf-btn"
         variant="text"
         severity="secondary"
@@ -116,7 +116,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
     </Button>
     <span class="evf-rule" />
     <Button
-      v-tooltip.top="t('log.close')"
+      v-tooltip.top="t('log.close') + ' · Esc'"
       class="evf-btn"
       variant="text"
       severity="secondary"

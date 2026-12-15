@@ -58,7 +58,7 @@ export const useLog = defineStore('log', () => {
   let t0 = 0
   function say(l: LogLine): string {
     const t = i18n.global.t
-    if (l.kind === 'stop') return t(l.key, { ...l.args, s: t(`log.st.${l.args.s}`) })
+    if (l.kind === 'stop') return t(l.key, { ...l.args, s: t(`log.st.${l.args.s}`), r: l.args.w ? t(String(l.args.w)) : (l.args.r ?? '') })
     if (l.kind === 'start') return t(l.key, { ...l.args, m: t(`start.modes.${l.args.m}`) }) + (l.args.dr ? t('log.startDrafts') : '')
     if (l.kind === 'wait' && 'e' in l.args) return t(l.key, { ...l.args, e: formatDuration(Number(l.args.e)), l: formatDuration(Number(l.args.l)) })
     return t(l.key, l.args)
@@ -226,8 +226,10 @@ export const useLog = defineStore('log', () => {
     let k = dir > 0 ? lo : atV ? lo - 2 : lo - 1
     const wrapped = k < 0 || k >= s.length
     if (wrapped) k = dir > 0 ? 0 : s.length - 1
+    // following the live run, coming round to the first match forward is no news
+    const say = wrapped && !(run.follow && dir > 0)
     run.select(s[k])
-    if (wrapped) canvas.notify(t(dir > 0 ? 'log.wrapNext' : 'log.wrapPrev', { n: run.steps[s[k]]?.seq ?? s[k] }))
+    if (say) canvas.notify(t(dir > 0 ? 'log.wrapNext' : 'log.wrapPrev', { n: run.steps[s[k]]?.seq ?? s[k] }))
     return s[k]
   }
 

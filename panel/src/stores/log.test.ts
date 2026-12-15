@@ -28,7 +28,8 @@ describe('the log store', () => {
     expect(log.lines.length).toBe(7)
     expect(log.count).toEqual({ error: 1, warn: 1, info: 5 })
     expect(log.say(log.lines[1])).toBe('→ list')
-    expect(log.say(log.lines.at(-1)!)).toBe('Run stopped · stopped by the author')
+    // a known reason is said in the panel's words
+    expect(log.say(log.lines.at(-1)!)).toBe('Run stopped · stopped by you')
   })
 
   it('the filter reads the row as shown, and the timeline dims what it drops', () => {
@@ -47,7 +48,8 @@ describe('the log store', () => {
     log.off = ['info']
     expect(log.active).toBe(true)
     expect(log.shownCount).toBe(2)
-    expect(log.rows.filter((r) => r.type === 'line').map((r) => r.line.level)).toEqual(['error'])
+    // the unknown screen is a warning row inside its section, not a header
+    expect(log.rows.filter((r) => r.type === 'line').map((r) => r.line.level)).toEqual(['warn', 'error'])
   })
 
   it('F8 goes to the next matching step and wraps around', () => {
@@ -77,6 +79,7 @@ describe('the log store', () => {
     const canvas = useCanvas()
     log.text = 'menu'
     run.index = 3
+    run.follow = false
     expect(log.jump(1)).toBe(0)
     expect(canvas.notice?.text).toBe('Past the last matching step: back to the first (#0)')
     expect(log.jump(-1)).toBe(3)
@@ -91,6 +94,20 @@ describe('the log store', () => {
     run.index = 1
     log.jump(1)
     expect(canvas.notice?.n).toBe(n)
+  })
+
+  it('following the live run, F8 coming round to the first says nothing; Shift+F8 still does', () => {
+    const { log, run } = setup()
+    const canvas = useCanvas()
+    log.text = 'menu'
+    run.index = 3
+    run.follow = true
+    expect(log.jump(1)).toBe(0)
+    expect(canvas.notice).toBeNull()
+    run.index = 0
+    run.follow = true
+    expect(log.jump(-1)).toBe(3)
+    expect(canvas.notice?.text).toBe('Before the first matching step: back to the last (#3)')
   })
 
   it('the filter, words and levels, is kept across reloads', () => {

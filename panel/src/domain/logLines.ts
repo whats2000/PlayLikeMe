@@ -6,7 +6,7 @@ import type { UiRun, UiRunInfo, UiStep } from '../api/contract'
 import { runLabel, type Launch } from './runStart'
 
 export type LogLevel = 'info' | 'warn' | 'error'
-export type LogKind = 'start' | 'enter' | 'fire' | 'refuse' | 'pause' | 'stop' | 'swap' | 'wait'
+export type LogKind = 'start' | 'enter' | 'unknown' | 'fire' | 'refuse' | 'pause' | 'stop' | 'swap' | 'wait'
 
 export interface LogLine {
   /** the step's position in `run.steps` (what a click jumps to) */
@@ -19,6 +19,23 @@ export interface LogLine {
   state: string | null
   key: string
   args: Record<string, string | number>
+  /** the daemon's own sentence a worded line stands for (its tip) */
+  raw?: string
+}
+
+/** A line that opens a section (its header): an entry into a state, or waiting between screens for
+ * a named one. An unknown screen is a warning inside the section it came from. */
+export const opensSection = (l: LogLine): boolean => l.kind === 'enter' || (l.kind === 'wait' && l.key === 'log.waitFor')
+
+/** steps where the run waits on the author or the agent: they write no unknown-screen line */
+const ON_HOLD = new Set(['held', 'paused', 'yielded'])
+
+/** reasons the panel says in its own words (the rest: the daemon's English goes to the tip) */
+const KNOWN: Record<string, string> = {
+  'end of frames': 'status.reasonEnd',
+  'stopped by the user': 'status.reasonUser',
+  'stopped by the author': 'status.reasonUser',
+  'not running in this daemon': 'status.reasonNotHere',
 }
 
 export type Row =
@@ -46,7 +63,7 @@ function placeOf(lines: LogLine[]): Place | null {
   // lines built elsewhere: read them once, from the end
   const out: Place = { at: null, fired: null }
   let k = lines.length - 1
-  for (; k >= 0 && lines[k].kind !== 'enter' && lines[k].kind !== 'wait'; k--) {
+  for (; k >= 0 && lines[k].kind !== 'enter' && lines[k].kind !== 'wait' && lines[k].kind !== 'unknown'; k--) {
     if (!out.fired && lines[k].kind === 'fire') out.fired = { e: String(lines[k].args.e), tMs: lines[k].tMs }
   }
   out.at = k < 0 ? null : lines[k].kind === 'wait' ? 'between' : lines[k].state
@@ -62,14 +79,15 @@ export function appendStep(lines: LogLine[], step: UiStep, i: number, expectOf?:
     lines.push({ i, seq: step.seq, tMs: step.t_ms, level, kind, state, key, args })
   const was = placeOf(lines)
   const place: Place = { at: was?.at ?? null, fired: was?.fired ?? null }
-  const now = step.state ?? (step.status === 'expecting' ? 'between' : null)
-  if (!was || now !== was.at) {
+  const to = step.state == null && step.status === 'expecting' && place.fired && expectOf ? expectOf(place.fired.e) : null
+  const now = step.state ?? (to ? 'between' : null)
+  if (step.state == null && ON_HOLD.has(step.status)) {
+    // on hold with no screen: nothing to say; the screen it comes back to is said again
+    place.at = null
+  } else if (!was || now !== was.at) {
     if (step.state != null) add('info', 'enter', 'log.enter', { s: step.state })
-    else if (now === 'between') {
-      const to = place.fired && expectOf ? expectOf(place.fired.e) : null
-      if (to && place.fired) add('info', 'wait', 'log.waitFor', { s: to.state, e: step.t_ms - place.fired.tMs, l: to.timeoutMs }, null)
-      else add('info', 'wait', 'log.wait', {}, null)
-    } else add('warn', 'enter', 'log.unknown')
+    else if (to && place.fired) add('info', 'wait', 'log.waitFor', { s: to.state, e: step.t_ms - place.fired.tMs, l: to.timeoutMs }, null)
+    else add('warn', 'unknown', 'log.unknown')
     place.at = now
   }
   for (const e of step.fired) {
@@ -89,6 +107,10 @@ export function endLine(run: UiRunInfo | null): LogLine | null {
   if (!run || !st || !last || st === 'running') return null
   const level: LogLevel = st === 'error' ? 'error' : st === 'paused' ? 'warn' : 'info'
   const reason = run.reason ?? ''
+  // a known reason in panel words; the daemon's English as "reason in the tip"; anything else as given
+  const known = KNOWN[reason]
+  const english = !known && /[A-Za-z]{3,}/.test(reason)
+  const args: Record<string, string | number> = !reason ? { s: st } : known ? { s: st, w: known } : english ? { s: st, w: 'status.whyMore' } : { s: st, r: reason }
   return {
     i: run.steps.length - 1,
     seq: last.seq,
@@ -97,7 +119,8 @@ export function endLine(run: UiRunInfo | null): LogLine | null {
     kind: 'stop',
     state: last.state,
     key: reason ? 'log.end' : 'log.endBare',
-    args: reason ? { s: st, r: reason } : { s: st },
+    args,
+    ...(english ? { raw: reason } : {}),
   }
 }
 
@@ -163,7 +186,7 @@ export function sectionize(lines: readonly LogLine[], visible: (l: LogLine) => b
   // sections: [first line, end) over `lines`
   const starts: number[] = []
   lines.forEach((l, k) => {
-    if (l.kind === 'enter' || k === 0) starts.push(k)
+    if (opensSection(l) || k === 0) starts.push(k)
   })
   const out: Row[] = []
   const lastT = lines.length ? lines[lines.length - 1].tMs : 0
@@ -191,7 +214,7 @@ export function sectionize(lines: readonly LogLine[], visible: (l: LogLine) => b
       errors,
     })
     let run: { type: 'line'; line: LogLine; times: number; last: LogLine } | null = null
-    for (let k = head.kind === 'enter' ? a + 1 : a; k < b; k++) {
+    for (let k = opensSection(head) ? a + 1 : a; k < b; k++) {
       const l = lines[k]
       if (!visible(l)) {
         run = null // only lines next to each other in the log merge

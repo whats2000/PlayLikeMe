@@ -380,7 +380,11 @@
     "linesMatch": " · 符合 {m} / {t} 筆",
     "start": "開始 {r} · {m} · {t} · 跑 v{v}",
     "startNoTab": "開始 {r} · {m} · 跑 v{v}",
-    "startDrafts": "（草稿不用）"
+    "startDrafts": "（草稿不用）",
+    "countTip": "符合篩選 {n} 筆，共 {t} 筆",
+    "keys": "↑ ↓ 逐筆；Enter 開啟",
+    "prevTip": "上一個符合的步\n到最前面會繞回最後一個",
+    "nextTip": "下一個符合的步\n到最後面會繞回第一個"
   },
   "ver": {
     "chipTip": "上線中 v{v}",

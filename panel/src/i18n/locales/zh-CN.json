@@ -380,7 +380,11 @@
     "linesMatch": " · 符合 {m} / {t} 条",
     "start": "开始 {r} · {m} · {t} · 运行 v{v}",
     "startNoTab": "开始 {r} · {m} · 运行 v{v}",
-    "startDrafts": "（草稿不用）"
+    "startDrafts": "（草稿不用）",
+    "countTip": "符合筛选 {n} 条，共 {t} 条",
+    "keys": "↑ ↓ 逐条；Enter 打开",
+    "prevTip": "上一个符合的步\n到最前面会绕回最后一个",
+    "nextTip": "下一个符合的步\n到最后面会绕回第一个"
   },
   "ver": {
     "chipTip": "上线中 v{v}",

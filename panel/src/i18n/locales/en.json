@@ -380,7 +380,11 @@
     "linesMatch": " · {m} / {t} lines",
     "start": "Start {r} · {m} · {t} · runs v{v}",
     "startNoTab": "Start {r} · {m} · runs v{v}",
-    "startDrafts": " (drafts not used)"
+    "startDrafts": " (drafts not used)",
+    "countTip": "{n} line matches the filter, of {t} lines | {n} lines match the filter, of {t} lines",
+    "keys": "↑ ↓ one by one; Enter opens",
+    "prevTip": "Previous matching step\npast the first it goes round to the last",
+    "nextTip": "Next matching step\npast the last it goes round to the first"
   },
   "ver": {
     "chipTip": "Live: v{v}",

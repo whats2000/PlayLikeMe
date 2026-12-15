@@ -6,6 +6,7 @@ import Button from 'primevue/button'
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
+import { isOn } from '../domain/escStack'
 import { useLog } from '../stores/log'
 import { LOG_ICONS } from './logIcons'
 
@@ -20,7 +21,7 @@ const BUSY = '[role="menu"], [role="menubar"], [role="dialog"], [role="alertdial
 
 function onKey(e: KeyboardEvent): void {
   if (e.key !== 'F8' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !log.active) return
-  if (document.activeElement?.closest?.(BUSY)) return
+  if (document.activeElement?.closest?.(BUSY) || isOn('marking') || isOn('popover')) return
   e.preventDefault()
   log.jump(e.shiftKey ? -1 : 1)
 }

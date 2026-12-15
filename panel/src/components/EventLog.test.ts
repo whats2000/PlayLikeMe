@@ -219,7 +219,7 @@ describe('EventLog', () => {
     expect(log.text).toBe('')
   })
 
-  it('Esc in the filter clears the words first, then the levels, and never closes the log', async () => {
+  it('Esc in the filter clears the words first, then the levels, and with nothing left closes the log', async () => {
     const { w, log } = make(bigRun(12))
     await settle()
     log.text = 'menu'
@@ -230,22 +230,64 @@ describe('EventLog', () => {
     expect([log.text, log.off]).toEqual(['', ['info']])
     await input.trigger('keydown', { key: 'Escape' })
     expect(log.off).toEqual([])
+    expect(w.emitted('close')).toBeUndefined()
     const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
     input.element.dispatchEvent(e)
-    expect(w.emitted('close')).toBeUndefined()
+    expect(w.emitted('close')).toHaveLength(1)
     // and it is not passed on (it would close the inspector or drop the selection)
     expect(e.defaultPrevented).toBe(true)
   })
 
-  it('the close button names no key: Esc does not close the log', async () => {
-    const { w } = make(bigRun(12))
+  it('Esc in the list closes the log; Ctrl+F in the log goes to the filter', async () => {
+    const { w, tree } = make(bigRun(12))
     await settle()
-    const close = w.get<HTMLElement>('button[aria-label="Close"]')
-    close.element.focus()
+    tree().focus()
+    const f = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true })
+    tree().dispatchEvent(f)
+    expect(f.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(w.get('input').element)
+    tree().focus()
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    tree().dispatchEvent(e)
+    expect(w.emitted('close')).toHaveLength(1)
+    expect(e.defaultPrevented).toBe(true)
+  })
+
+  it('the close button names Esc; the count, the list and the way between matches explain themselves', async () => {
+    const { w, log, tree } = make(bigRun(12))
     await settle()
-    const tip = document.querySelector('[role="tooltip"]')
-    expect(tip?.textContent).toContain('Close')
-    expect(tip?.textContent).not.toContain('Esc')
+    const tipOf = async (el: HTMLElement) => {
+      el.focus()
+      await settle()
+      return document.querySelector('[role="tooltip"]')?.textContent ?? ''
+    }
+    expect(await tipOf(w.get<HTMLElement>('button[aria-label="Close"]').element)).toContain('Esc')
+    expect(await tipOf(tree())).toContain('↑ ↓ one by one; Enter opens')
+    log.text = 'menu'
+    await settle()
+    expect(await tipOf(w.get<HTMLElement>('[data-testid="log-count"]').element)).toMatch(/^\d+ lines? match(es)? the filter, of \d+ lines$/)
+    expect(await tipOf(w.get<HTMLElement>('button[aria-label="Next matching step"]').element)).toContain('past the last it goes round to the first')
+  })
+
+  it('a scenario that cannot be read says so in the log', async () => {
+    const { w, run } = make(bigRun(3))
+    run.doc = null
+    run.error = 'bad yaml'
+    await settle()
+    expect(w.get('[data-testid="log-none"]').text()).toBe('Cannot read this scenario')
+  })
+
+  it('the end line with an English reason says it is in the tip, and the tip has it', async () => {
+    const d = bigRun(3)
+    d.run!.status = 'stopped'
+    d.run!.reason = 'the frame source closed'
+    const { w } = make(d)
+    await settle()
+    const row = w.findAll('[role="treeitem"]').at(-1)!
+    expect(row.text()).toContain('reason in the tip')
+    row.element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 500))
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('the frame source closed')
   })
 
   it('a click on a row with the inspector closed opens it and flashes it', async () => {

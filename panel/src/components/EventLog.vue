@@ -157,13 +157,15 @@ function open(p: number): void {
     layout.flash()
   }
 }
+// the step on screen moved elsewhere: its row is brought to the middle when it is out of view
 watch(
   () => run.index,
   (v) => {
     if (fromList || run.follow) return
     void nextTick(() => {
       const p = log.rowOf(v)
-      if (p >= 0) list.value.scrollToIndex(p, { align: 'auto' })
+      const r = list.value.range
+      if (p >= 0 && (!r || p <= r.startIndex || p >= r.endIndex)) list.value.scrollToIndex(p, { align: 'center' })
     })
   },
 )
@@ -176,7 +178,22 @@ const KEYS: Record<string, (p: number, last: number, page: number) => number> = 
   PageDown: (p, _l, page) => p + page,
   PageUp: (p, _l, page) => p - page,
 }
+/** Ctrl+F anywhere in the log: the filter box */
+function onLogKey(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault()
+    e.stopPropagation()
+    filterBar.value?.focus()
+  }
+}
 function onKey(e: KeyboardEvent): void {
+  // Esc in the list closes the log (the keyboard goes back to its button)
+  if (e.target === scroller.value && e.key === 'Escape' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault()
+    e.stopPropagation()
+    emit('close')
+    return
+  }
   if (e.target !== scroller.value || e.altKey || e.ctrlKey || e.metaKey) return
   const last = log.rows.length - 1
   if (last < 0) return
@@ -258,6 +275,7 @@ const count = computed(() => {
   const tail = log.active ? t('log.linesMatch', { m: fmt(log.shownCount), t: fmt(total) }) : t('log.linesAll', { t: fmt(total) })
   return t('log.rows', { a: fmt(a), b: fmt(b), n: fmt(n) }) + tail
 })
+const countTip = computed(() => t('log.countTip', { n: log.shownCount.toLocaleString(locale.value), t: log.lines.length.toLocaleString(locale.value) }, log.shownCount))
 
 const gutter = computed(() => ({
   '--evl-bar': `${bar.value}px`,
@@ -267,6 +285,8 @@ const gutter = computed(() => ({
 
 const empty = computed(() => {
   if (log.rows.length) return null
+  // a scenario that cannot be read says so in one line, not as an empty run
+  if (!run.doc && run.error) return { text: t('canvas.errShort'), clear: false, error: true }
   if (!log.lines.length) return { text: t('log.empty'), clear: false }
   if (log.off.length === 3) return { text: t('log.noneLevels'), clear: true }
   const q = log.text.trim()
@@ -282,11 +302,12 @@ void nextTick(() => filterBar.value?.focus())
 </script>
 
 <template>
-  <section class="evl" :aria-label="t('log.region')" :style="gutter">
-    <LogFilter ref="filterBar" :count="count" @close="emit('close')" @down="intoList" />
+  <section class="evl" :aria-label="t('log.region')" :style="gutter" @keydown="onLogKey">
+    <LogFilter ref="filterBar" :count="count" :count-tip="countTip" @close="emit('close')" @down="intoList" />
     <div class="evl-frame">
       <div
         ref="scroller"
+        v-tooltip.top="t('log.keys')"
         class="evl-list"
         role="tree"
         tabindex="0"
@@ -318,6 +339,7 @@ void nextTick(() => filterBar.value?.focus())
               'evl-row--cursor': p === current,
             }"
             :style="{ transform: `translateY(${y}px)` }"
+            v-tooltip.top="log.rows[p].line.raw ?? null"
             @click="onRow(p)"
           >
             <template v-for="r in [log.rows[p]]" :key="p">
@@ -383,7 +405,7 @@ void nextTick(() => filterBar.value?.focus())
         <span>{{ t('log.fresh', { n: log.fresh }) }}</span>
       </Button>
     </div>
-    <div v-if="empty" class="evl-empty" role="status" data-testid="log-none">
+    <div v-if="empty" class="evl-empty" :class="{ 'evl-empty--error': empty.error }" role="status" data-testid="log-none">
       <span>{{ empty.text }}</span>
       <Button v-if="empty.clear" class="evl-clear" variant="outlined" severity="secondary" size="small" @click="clearAll">{{ t('log.clear') }}</Button>
     </div>
@@ -657,6 +679,9 @@ void nextTick(() => filterBar.value?.focus())
   padding: 8px 10px;
   font-size: 12px;
   color: var(--muted);
+}
+.evl-empty--error {
+  color: var(--danger);
 }
 .evl-clear {
   height: 26px;

@@ -4,6 +4,7 @@ import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
+import { register } from '../domain/escStack'
 import { i18n } from '../i18n'
 import { useLog } from '../stores/log'
 import { useRun } from '../stores/run'
@@ -54,5 +55,17 @@ describe('LogButton', () => {
       expect(run.index).toBe(1)
       box.remove()
     }
+  })
+
+  it('F8 yields while something floats (a menu, the run-start box, the version list) or marking is on', () => {
+    const { run } = make()
+    for (const layer of ['popover', 'marking'] as const) {
+      const off = register(layer, () => true, () => {})
+      f8()
+      expect(run.index).toBe(1)
+      off()
+    }
+    f8()
+    expect(run.index).toBe(3)
   })
 })

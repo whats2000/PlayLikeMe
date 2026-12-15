@@ -3,7 +3,7 @@
 // line's words are formatted once and kept; a new filter re-reads those, a new language
 // formats them again.
 import { isEmpty, matches, type LogFilter } from './logFilter'
-import type { LogLevel, LogLine, Row } from './logLines'
+import { opensSection, type LogLevel, type LogLine, type Row } from './logLines'
 
 /** the three columns of a line as the row shows them: time, step, words */
 export type Columns = (l: LogLine) => [string, string, string]
@@ -98,7 +98,7 @@ export class LogIndex {
     if (time.length > this.widths.time) this.widths.time = time.length
     if (step.length > this.widths.step) this.widths.step = step.length
 
-    const opens = l.kind === 'enter' || !this.sections.length
+    const opens = opensSection(l) || !this.sections.length
     if (opens) {
       const prev = this.sections[this.sections.length - 1]
       if (prev) prev.head.dwellMs = l.tMs - prev.head.line.tMs
@@ -133,7 +133,7 @@ export class LogIndex {
       this.rowOfL.set(h.line, sec.at)
     }
     // the entry line is its section's header, not a row of its own
-    if (opens && l.kind === 'enter') return
+    if (opens && opensSection(l)) return
     const last = this.rows[this.rows.length - 1]
     if (this.open && last.type === 'line' && sameText(last.line, l)) {
       last.times++

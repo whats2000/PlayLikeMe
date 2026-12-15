@@ -380,7 +380,11 @@
     "linesMatch": " · 一致 {m} / {t} 件",
     "start": "開始 {r} · {m} · {t} · v{v} を実行",
     "startNoTab": "開始 {r} · {m} · v{v} を実行",
-    "startDrafts": "（下書きは使いません）"
+    "startDrafts": "（下書きは使いません）",
+    "countTip": "フィルターに一致 {n} 件、全 {t} 件",
+    "keys": "↑ ↓ で 1 件ずつ、Enter で開く",
+    "prevTip": "前の一致するステップ\n先頭を過ぎると最後に戻ります",
+    "nextTip": "次の一致するステップ\n最後を過ぎると先頭に戻ります"
   },
   "ver": {
     "chipTip": "公開中 v{v}",

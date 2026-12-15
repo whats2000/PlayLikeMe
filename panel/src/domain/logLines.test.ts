@@ -42,7 +42,7 @@ describe('buildLines', () => {
       ['enter', 'log.enter', 'info', 1],
       ['enter', 'log.enter', 'info', 2],
       ['enter', 'log.enter', 'info', 3],
-      ['enter', 'log.unknown', 'warn', 4],
+      ['unknown', 'log.unknown', 'warn', 4],
       ['pause', 'log.pause', 'error', 6],
       ['stop', 'log.end', 'info', 7],
     ])
@@ -87,14 +87,30 @@ describe('buildLines', () => {
       step(6, null),
     ]
     steps.forEach((s, i) => appendStep(lines, s, i))
+    // with no event naming where it leads, a step between screens is an unknown screen
     expect(lines.map((l) => [l.kind, l.key, l.i])).toEqual([
       ['enter', 'log.enter', 0],
       ['fire', 'log.fire', 0],
-      ['enter', 'log.unknown', 1],
-      ['wait', 'log.wait', 2],
+      ['unknown', 'log.unknown', 1],
       ['fire', 'log.fire', 3],
-      ['enter', 'log.unknown', 5],
     ])
+  })
+
+  it('a held, paused or yielded step on no screen writes no unknown line; coming back writes the entry again', () => {
+    const lines = linesOf([step(1, 'menu'), step(2, null, { status: 'held' }), step(3, null, { status: 'paused' }), step(4, 'menu')])
+    expect(lines.map((l) => [l.kind, l.key, l.i])).toEqual([
+      ['enter', 'log.enter', 0],
+      ['enter', 'log.enter', 3],
+    ])
+  })
+
+  it('the end line says a known reason in words, an English one as "in the tip" with the raw text kept', () => {
+    const d = doc()
+    d.run!.status = 'stopped'
+    d.run!.reason = 'stopped by the user'
+    expect(endLine(d.run)).toMatchObject({ key: 'log.end', args: { s: 'stopped', w: 'status.reasonUser' } })
+    d.run!.reason = 'the frame source closed'
+    expect(endLine(d.run)).toMatchObject({ key: 'log.end', args: { s: 'stopped', w: 'status.whyMore' }, raw: 'the frame source closed' })
   })
 
   it('appendStep grows the list without touching earlier lines', () => {
@@ -116,6 +132,7 @@ describe('sectionize', () => {
       step(4, null),
       step(5, null, { fired: ['d'] }),
     ])
+    // an unknown screen is a warning row inside the section it came from
     const rows = sectionize(lines, all)
     expect(rows.map((r) => (r.type === 'head' ? `H:${r.line.key}:${r.line.args.s ?? ''}` : `L:${r.line.args.e}`))).toEqual([
       'H:log.enter:menu',
@@ -123,15 +140,14 @@ describe('sectionize', () => {
       'L:b',
       'H:log.enter:list',
       'L:c',
-      'H:log.unknown:',
+      'L:undefined',
       'L:d',
     ])
     const heads = rows.filter((r) => r.type === 'head')
     // the header counts its own line; dwell runs to the next section, the last one to the last line
     expect(heads.map((h) => [h.section, h.count, h.matched, h.dwellMs, h.warns])).toEqual([
       [0, 3, 3, 200, 0],
-      [1, 2, 2, 100, 1],
-      [2, 2, 2, 100, 1],
+      [1, 4, 4, 200, 2],
     ])
   })
 
