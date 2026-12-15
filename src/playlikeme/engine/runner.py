@@ -101,6 +101,7 @@ class Runner:
         self._sample_times: dict[str, int] = {}
         self.activity = activity or NoActivity()
         self._warned_no_activity = False
+        self._resumed_ms: int | None = None   # when the user last pressed continue
         self._control = threading.Lock()
         self._held_reason = ""
         self.stop_reason = ""
@@ -148,6 +149,9 @@ class Runner:
                 self.status, self.pause, self._expect = RunStatus.RUNNING, None, None
                 self._unknown_since, self._recoveries = None, 0
                 self._last_new_ms = self.clock.now_ms()
+                # continuing is the user's own word: their touches before it do not hold the
+                # run back for the idle wait; a touch after it does
+                self._resumed_ms = self.clock.now_ms()
 
     def stop(self, reason: str = "") -> None:
         with self._control:
@@ -204,6 +208,8 @@ class Runner:
                 self._warned_no_activity = True
                 self.trace.add(self.clock.now_ms(), self._last_seq or -1, self.state, "no_activity_signal")
             return False
+        if self._resumed_ms is not None and idle >= self.clock.now_ms() - self._resumed_ms:
+            return False                          # no touch since the user pressed continue
         return idle < self.scenario.settings.resume_after_idle_ms
 
     # -- stepping -----------------------------------------------------------
