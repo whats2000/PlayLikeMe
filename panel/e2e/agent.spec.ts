@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { open as openKit, slider, stepTo } from './checklist-kit'
 import { BASE, expect, expectNoSidewaysScroll, test, token } from './helpers'
+import { expectText, fieldIn } from './field'
 
 // The agent composer and 「這張其實是…」 (plm2-agent, plm2-judge), in the ticket's wording (zh-TW).
 // A handoff is only recorded by the e2e daemon. Each test that sends one finds it by its own
@@ -43,7 +44,7 @@ test('compose, preview, send, and 復原 takes it back', async ({ page }) => {
   sent.push(words)
   await open(page)
   await icon(page).click()
-  await expect(box(page).locator('textarea')).toBeFocused()
+  await expect(fieldIn(box(page))).toBeFocused()
   await page.keyboard.type(words)
   // 1. 預覽 is the text the agent receives
   await box(page).getByRole('button', { name: '預覽' }).click()
@@ -65,7 +66,7 @@ test('compose, preview, send, and 復原 takes it back', async ({ page }) => {
   // 3. 復原: withdrawn, and the composer opens again with the words
   await toast.getByRole('button', { name: '復原' }).click()
   await expect.poll(async () => (await mine(page, words))[0]?.state).toBe('withdrawn')
-  await expect(box(page).locator('textarea')).toHaveValue(words)
+  await expectText(fieldIn(box(page)), words)
 })
 
 test('the header row: where you are, and × the same as the inspector\'s; Esc and × keep the words', async ({ page }) => {
@@ -87,14 +88,14 @@ test('the header row: where you are, and × the same as the inspector\'s; Esc an
   await expect(box(page)).toHaveCount(0)
   await expect(icon(page)).toBeFocused()
   await icon(page).click()
-  await expect(box(page).locator('textarea')).toHaveValue('kept')
+  await expectText(fieldIn(box(page)), 'kept')
   await x.click()
   await expect(box(page)).toHaveCount(0)
   // a click outside leaves it open while it holds words; empty, a click outside folds it
   await icon(page).click()
   await page.locator('[data-region="canvas"]').click({ position: { x: 20, y: 200 } })
   await expect(box(page)).toBeVisible()
-  await box(page).locator('textarea').fill('')
+  await fieldIn(box(page)).fill('')
   await page.locator('[data-region="canvas"]').click({ position: { x: 20, y: 200 } })
   await expect(box(page)).toHaveCount(0)
 })
@@ -157,7 +158,7 @@ test('Debug with agent from an incident: sent with the incident, and 復原 leav
   await open(page)
   await page.locator('[data-region="inspector"] button.row', { hasText: 'unknown_state' }).click()
   await page.getByRole('button', { name: '交給 agent 除錯' }).click()
-  const ta = box(page).locator('textarea')
+  const ta = fieldIn(box(page))
   await expect(ta).toBeFocused()
   const words = `e2e agent debug ${Date.now()}`
   sent.push(words)

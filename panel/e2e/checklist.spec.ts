@@ -744,7 +744,7 @@ test.describe('Live and honest', () => {
     const debug = page.getByRole('button', { name: /Debug with agent/i })
     await expect(debug).toBeVisible({ timeout: 4000 })
     await debug.click()
-    await expect(page.locator('.ag textarea')).toBeFocused()
+    await expect(page.locator('.ag [data-field]')).toBeFocused()
     await expect(page.locator('.ag .ag-where')).toContainText('unknown_state')
   })
 })
