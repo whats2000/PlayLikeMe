@@ -939,7 +939,7 @@ describe('AgentComposer, marking v2', () => {
     expect(caps()).toEqual(['Whole page'])
   })
 
-  it('a drawn thumbnail in 預覽 opens at its own size over everything (click, Enter or Space); a click or Esc closes it, focus back on it, the composer stays', async () => {
+  it('a drawn thumbnail in 預覽 opens at its own size over everything (PrimeVue Image; its button takes a click, Enter or Space); Esc or a click closes only it, focus back on the thumbnail, no mark made, the composer stays', async () => {
     i18n.global.locale.value = 'zh-TW'
     const { agent } = await make()
     const { panelShot } = await import('../composables/markShot')
@@ -952,37 +952,53 @@ describe('AgentComposer, marking v2', () => {
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await shotsIn()
     const fig = box()!.querySelector<HTMLElement>('.pv-imgs figure')!
-    expect(fig.getAttribute('role')).toBe('button')
-    expect(fig.tabIndex).toBe(0)
-    expect(fig.getAttribute('aria-description')).toContain('點一下看原尺寸（Esc 關閉）')
-    fig.click()
-    await nextTick()
-    const z = document.querySelector<HTMLElement>('.pv-zoom')!
+    // the thumbnail's button: a real button (Enter and Space click it), named with what a click does
+    const open = fig.querySelector<HTMLButtonElement>('button.p-image-preview-mask')!
+    expect(open).not.toBeNull()
+    expect(open.getAttribute('aria-label')).toContain('點一下看原尺寸（Esc 關閉）')
+    const shown = async () => {
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 40))
+      await flushPromises()
+    }
+    open.click()
+    await shown()
+    const z = document.querySelector<HTMLElement>('.p-image-mask.pv-zoom')!
     expect(z).not.toBeNull()
     expect(z.hasAttribute('data-mark-skip')).toBe(true)
-    expect(z.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,PAGE')
-    expect(marks.marks).toHaveLength(1)
-    // Esc closes the picture only
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(z.querySelector('img.pv-zoom-img')!.getAttribute('src')).toBe('data:image/png;base64,PAGE')
+    // no rotate or zoom buttons: the demo has none; its × is there for the keyboard only
+    for (const sec of ['rotaterightbutton', 'rotateleftbutton', 'zoominbutton', 'zoomoutbutton'])
+      expect(z.querySelector<HTMLElement>(`[data-pc-section="${sec}"]`)!.style.display).toBe('none')
+    // a click inside is not outside: the composer stays; a pointerdown in it marks nothing (MarkLayer
+    // lists .pv-zoom as panel UI)
+    z.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
     await nextTick()
-    expect(document.querySelector('.pv-zoom')).toBeNull()
     expect(agent.open).toBe(true)
-    expect(document.activeElement).toBe(fig)
-    // Enter on the focused thumbnail opens it; a click anywhere closes it
-    key(fig, 'Enter')
-    await nextTick()
-    expect(document.querySelector('.pv-zoom')).not.toBeNull()
-    document.querySelector<HTMLElement>('.pv-zoom')!.click()
-    await nextTick()
-    expect(document.querySelector('.pv-zoom')).toBeNull()
-    key(fig, ' ')
-    await nextTick()
-    expect(document.querySelector('.pv-zoom')).not.toBeNull()
+    expect(marks.marks).toHaveLength(1)
+    // Esc (on the preview, which holds the focus) closes the picture only
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
+    ;(document.activeElement && z.contains(document.activeElement) ? document.activeElement : z).dispatchEvent(esc)
+    expect(esc.defaultPrevented).toBe(true)
+    await shown()
+    await new Promise((r) => setTimeout(r, 220))
+    await flushPromises()
+    expect(document.querySelector('.p-image-mask .pv-zoom-img')).toBeNull()
+    expect(agent.open).toBe(true)
+    expect(document.activeElement).toBe(open)
+    // opened again, a click anywhere on it (the picture too) closes it, and the focus is back
+    open.click()
+    await shown()
+    document.querySelector<HTMLElement>('.pv-zoom-img')!.click()
+    await shown()
+    await new Promise((r) => setTimeout(r, 220))
+    await flushPromises()
+    expect(document.querySelector('.p-image-mask .pv-zoom-img')).toBeNull()
+    expect(document.activeElement).toBe(open)
   })
 
   it('a picture is stored at device px: the zoom shows it at its own css size (natural / scale), and each small box shows it with contain at the size its picture was made for', async () => {
-    const { agent } = await make()
-    void agent
+    await make()
     const shot = await import('../composables/markShot')
     vi.mocked(shot.panelShot).mockResolvedValue('PAGE')
     vi.mocked(shot.shotScale).mockReturnValue(2)
@@ -995,9 +1011,11 @@ describe('AgentComposer, marking v2', () => {
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await shotsIn()
-    box()!.querySelector<HTMLElement>('.pv-imgs figure')!.click()
-    await nextTick()
-    const img = document.querySelector<HTMLImageElement>('.pv-zoom img')!
+    box()!.querySelector<HTMLButtonElement>('.pv-imgs button.p-image-preview-mask')!.click()
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 40))
+    await flushPromises()
+    const img = document.querySelector<HTMLImageElement>('.pv-zoom-img')!
     Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 2400 })
     img.dispatchEvent(new Event('load'))
     expect(img.style.width).toBe('1200px')

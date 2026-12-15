@@ -10,6 +10,7 @@
 // mark, the caret at the end of that mark's line - unless the author placed it.
 import Button from 'primevue/button'
 import FocusTrap from 'primevue/focustrap'
+import Image from 'primevue/image'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useDraggable, useEventListener, useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -168,72 +169,29 @@ const pvShots = computed<Shot[]>(() => {
   return list
 })
 
-// ---- a drawn picture in 預覽 opens at its own size over everything; a click or Esc closes it ----
-const zoom = shallowRef<{ src: string; from: HTMLElement } | null>(null)
-const zoomEl = ref<HTMLElement | null>(null)
-/** the thumbnail's rect as a transform of the big picture: it grows out of it, shrinks back in */
-function fromThumb(big: HTMLElement, thumb: Element | null | undefined): string | null {
-  const a = thumb?.getBoundingClientRect()
-  const z = big.getBoundingClientRect()
-  if (!a || !z.width || !z.height) return null
-  return `translate(${a.left + a.width / 2 - (z.left + z.width / 2)}px, ${a.top + a.height / 2 - (z.top + z.height / 2)}px) scale(${a.width / z.width}, ${a.height / z.height})`
-}
+// ---- a drawn picture in 預覽 opens at its own size over everything (PrimeVue Image's preview); a
+// click anywhere on it or Esc closes it, and the keyboard is back on its thumbnail ----------------
 /** a picture is stored at device px: shown at its own css size, not one css px per stored px */
 function atSize(img: HTMLImageElement): void {
   if (img.naturalWidth) img.style.width = `${img.naturalWidth / shotScale()}px`
 }
-async function openZoom(s: Shot, e: Event): Promise<void> {
-  if (!s.src) return
-  zoom.value = { src: s.src, from: e.currentTarget as HTMLElement }
-  await nextTick()
-  const o = zoomEl.value
-  o?.focus({ preventScroll: true })
-  const big = o?.querySelector('img')
-  const ms = motionMs()
-  if (!o || !big || ms <= 0 || typeof big.animate !== 'function') return
-  const go = (): void => {
-    const tf = fromThumb(big, zoom.value?.from.querySelector('img'))
-    if (!tf) return
-    big.animate([{ transform: tf }, { transform: 'none' }], { duration: ms, easing: 'ease-out' })
-    o.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' })
-  }
-  if (big.complete) {
-    atSize(big)
-    go()
-  } else big.addEventListener('load', go, { once: true })
+/** the preview as the demo has it: no rotate or zoom buttons, its × kept only for the keyboard (it
+ * takes the focus, so Esc reaches the preview), scrolled when a picture is larger than the window,
+ * left out of the screenshot */
+const hidden = 'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);border:0'
+const zoomPt = {
+  mask: { class: 'pv-zoom', 'data-mark-skip': '', style: 'overflow:auto;cursor:zoom-out' },
+  originalContainer: { class: 'pv-zoom-in' },
+  rotateRightButton: { style: 'display:none' },
+  rotateLeftButton: { style: 'display:none' },
+  zoomInButton: { style: 'display:none' },
+  zoomOutButton: { style: 'display:none' },
+  closeButton: { style: hidden },
 }
-function closeZoom(): void {
-  const z = zoom.value
-  if (!z) return
-  const o = zoomEl.value
-  const big = o?.querySelector('img')
-  const done = (): void => {
-    if (zoom.value !== z) return
-    zoom.value = null
-    if (z.from.isConnected) z.from.focus({ preventScroll: true })
-  }
-  const ms = Math.round(motionMs() * 0.9)
-  if (!o || !big || ms <= 0 || typeof o.animate !== 'function') return done()
-  const tf = fromThumb(big, z.from.querySelector('img'))
-  if (tf) big.animate([{ transform: 'none' }, { transform: tf }], { duration: ms, easing: 'ease-out', fill: 'forwards' })
-  o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'ease-out', fill: 'forwards' }).onfinish = done
+/** the picture closed (Esc or a click): the keyboard goes back to its thumbnail */
+function zoomClosed(key: string): void {
+  box.value?.querySelector<HTMLElement>(`[data-shot="${key}"] .p-image-preview-mask`)?.focus({ preventScroll: true })
 }
-function zoomKey(s: Shot, e: KeyboardEvent): void {
-  if (e.key !== 'Enter' && e.key !== ' ') return
-  e.preventDefault()
-  e.stopPropagation()
-  void openZoom(s, e)
-}
-/** Esc closes the picture only (never the composer, never marking) */
-function zoomEsc(e: KeyboardEvent): void {
-  if (!zoom.value || e.key !== 'Escape') return
-  e.preventDefault()
-  e.stopImmediatePropagation()
-  closeZoom()
-}
-watch(pv, (on) => {
-  if (!on) zoom.value = null
-})
 /** a picture's tip: what it is, and that a click shows it at its own size */
 const shotTip = (s: Shot) => `${s.mark === null ? t('mk.pvShotTip') : t('mk.pvMarkTip', { tok: s.label })}${s.src ? `\n${t('mk.zoomTip')}` : ''}`
 /** a token in the preview: its picture comes into view */
@@ -740,12 +698,11 @@ function onKey(e: KeyboardEvent): void {
 function outside(e: PointerEvent): void {
   if (!shown.value || agent.hasSomething) return
   const el = e.target as Element | null
-  if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.p-toast-message, .pv-zoom')) return
+  if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.p-toast-message, .pv-zoom, .p-image-mask')) return
   agent.open = false
 }
 // while marking, Esc is marking's (it ends, the composer stays)
 const offEsc = register('popover', () => shown.value && !marks.picking, () => close(true))
-useEventListener(window, 'keydown', zoomEsc, true)
 useEventListener(document, 'pointerdown', outside, true)
 useEventListener(window, 'resize', place)
 onMounted(() => {
@@ -859,14 +816,21 @@ function dropJudgement(seq: number): void {
                   :key="s.key"
                   v-tooltip.bottom="shotTip(s)"
                   class="pv-th"
-                  :role="s.src ? 'button' : undefined"
-                  :tabindex="s.src ? 0 : undefined"
-                  :aria-description="s.src ? shotTip(s) : undefined"
+                  :data-shot="s.key"
                   :aria-busy="s.src ? undefined : 'true'"
-                  @click="openZoom(s, $event)"
-                  @keydown="zoomKey(s, $event)"
                 >
-                  <img v-if="s.src" :src="s.src" :alt="s.label" />
+                  <Image
+                    v-if="s.src"
+                    :src="s.src"
+                    :alt="s.label"
+                    preview
+                    :preview-button-props="{ 'aria-label': `${s.label}: ${t('mk.zoomTip')}`, 'aria-description': shotTip(s) }"
+                    :pt="zoomPt"
+                    @hide="zoomClosed(s.key)"
+                  >
+                    <template #previewicon><span /></template>
+                    <template #original><img class="pv-zoom-img" :src="s.src" alt="" @load="atSize($event.target as HTMLImageElement)" /></template>
+                  </Image>
                   <span v-else class="pv-wait"><i class="ag-spin" aria-hidden="true" /></span>
                   <figcaption>{{ s.label }}</figcaption>
                 </figure>
@@ -915,18 +879,7 @@ function dropJudgement(seq: number): void {
         </div>
       </div>
     </Transition>
-    <div
-      v-if="zoom"
-      ref="zoomEl"
-      class="pv-zoom"
-      data-mark-skip
-      role="dialog"
-      :aria-label="t('mk.zoomAria')"
-      tabindex="-1"
-      @click="closeZoom"
-    >
-      <div class="pv-zoom-in"><img :src="zoom.src" alt="" @load="atSize($event.target as HTMLImageElement)" /></div>
-    </div>
+
   </Teleport>
 </template>
 
@@ -1446,19 +1399,29 @@ function dropJudgement(seq: number): void {
   border-radius: 4px;
   color: var(--muted);
 }
-/* a drawn picture opens at its own size */
-.pv-th[role='button'] {
-  cursor: zoom-in;
-  border-radius: 4px;
+/* a drawn picture opens at its own size (PrimeVue Image): its whole thumbnail is the button, no eye */
+.pv-th .p-image {
+  position: relative;
+  display: inline-flex;
 }
-.pv-th[role='button']:hover img {
+.pv-th .p-image-preview-mask {
+  position: absolute;
+  inset: 0;
+  opacity: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: zoom-in;
+}
+.pv-th:hover img {
   border-color: var(--accent);
 }
-.pv-th[role='button']:focus-visible {
+.pv-th .p-image-preview-mask:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.pv-zoom {
+.p-image-mask.pv-zoom {
   position: fixed;
   inset: 0;
   z-index: 1200;
@@ -1477,6 +1440,5 @@ function dropJudgement(seq: number): void {
   max-width: none;
   border-radius: 4px;
   box-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
-  transform-origin: center;
 }
 </style>
