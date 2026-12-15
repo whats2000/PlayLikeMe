@@ -100,6 +100,17 @@ def test_pick_target_two_matches_refused():
         pick_target([page("Game one", "http://a"), page("Game two", "http://b")], "game")
 
 
+def test_pick_target_takes_the_tab_id_the_panel_sends():
+    # the panel's start box lists /api/targets and sends the chosen tab's id
+    tabs = [dict(page("Game", "http://g"), id="848B8CBA"), dict(page("Docs", "http://d"), id="11AA")]
+    assert pick_target(tabs, "848B8CBA")["title"] == "Game"
+
+
+def test_pick_target_id_wins_over_a_text_match():
+    tabs = [dict(page("ABC", "http://a"), id="X1"), dict(page("other", "http://b"), id="ABC")]
+    assert pick_target(tabs, "ABC")["id"] == "ABC"
+
+
 def test_pick_target_ignores_non_pages():
     t = pick_target([page("Game", "http://g", type="service_worker"), page("Game", "http://g")], "game")
     assert t["type"] == "page"

@@ -107,8 +107,12 @@ def launch_chrome(url: str | None = None, port: int = DEFAULT_PORT, profile: Pat
 
 
 def pick_target(targets: list[dict], pattern: str) -> dict:
-    """The one page tab whose URL or title contains pattern (case-insensitive)."""
+    """The page tab whose id is pattern (what the panel sends), else the one page tab
+    whose URL or title contains pattern (case-insensitive; the CLI's --target)."""
     pages = [t for t in targets if t.get("type") == "page"]
+    by_id = [t for t in pages if t.get("id") == pattern]
+    if by_id:
+        return by_id[0]
     want = pattern.lower()
     found = [t for t in pages if want in (t.get("url", "") + " " + t.get("title", "")).lower()]
     if len(found) == 1:
