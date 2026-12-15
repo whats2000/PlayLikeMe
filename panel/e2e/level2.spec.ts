@@ -134,6 +134,21 @@ const reshape = (p: Page, o: { add?: string; drop?: string }) =>
     c.setDoc(d)
   }, o)
 
+test('a new state graph while level 2 is open keeps the entered state open, on canvas and in the breadcrumb', async ({ page }) => {
+  await open(page)
+  await enterMenu(page)
+  await reshape(page, { add: 'added' })
+  await settle(page)
+  await expect.poll(() => cv(page).level()).toBe('state:menu')
+  await expect(crumb(page)).toContainText('menu')
+  await expect.poll(async () => (await cv(page).groups()).length).toBeGreaterThan(0)
+  // the way back still works, onto the new state graph
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await expect(crumb(page)).not.toContainText('menu')
+  await expect.poll(async () => !!(await cv(page).nodeRect('s:added'))).toBe(true)
+})
+
 test('a new state graph without the entered state goes back to the state graph, breadcrumb too', async ({ page }) => {
   await open(page)
   await enterMenu(page)

@@ -98,6 +98,8 @@ let l2k = -1
 // the recorded frames of the scenario shown; a scenario switch starts from none
 const frames = createFramesLoader((id) => api.stateFrames(id), () => step())
 let structKey = ''
+/** the scenario the state graph was built from: a rebuild of the same one may keep level 2 open */
+let builtId = ''
 let size = { w: 0, h: 0 }
 let shown = false
 let tween: { from: View; to: View; t0: number; dur: number; done?: () => void } | null = null
@@ -351,16 +353,25 @@ function paint(): void {
 
 function rebuild(d: UiRun): void {
   if (!lgc) return
-  // a new scenario (or a changed one) starts on its state graph
-  dropLevel2()
+  // the same scenario's state graph changed (a new version went live) while a state's level 2 is
+  // open and that state is still there: level 2 stays open, rebuilt, over the new state graph
+  const sid = at.kind === 'state' ? at.id : null
+  const keep = !!g && !!g2 && !busy && sid !== null && builtId === d.scenario.id && d.scenario.states.some((x) => x.id === sid)
+  // otherwise a new scenario (or a changed one) starts on its state graph
+  if (!keep) dropLevel2()
   const id = d.scenario.id
   frames.want(id)
   g = L1.build(d, frames.get(id), { positions: store.positions(d.scenario), fold: (k) => store.foldOf(id, k) })
   structKey = keyOf(d.scenario)
+  builtId = id
   // folds of groups the scenario no longer has are forgotten
   store.keepFolds(id, g.groups1.map((gr) => gr.key))
   store.keepStates(id, d.scenario.states.map((x) => x.id))
   titleGroups1()
+  if (keep) {
+    rebuild2(d)
+    return
+  }
   lgc.setGraph(g)
   paint()
   lastIndex = -1
