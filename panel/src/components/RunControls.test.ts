@@ -51,6 +51,13 @@ describe('RunControls', () => {
     expect(labels(w)).toEqual(['start'])
   })
 
+  it('the lone play button says it opens the start dialog, where a tab and a mode are picked', () => {
+    const { w } = make(null)
+    const b = w.find('[data-a="start"]')
+    expect(b.attributes('aria-haspopup')).toBe('dialog')
+    expect(b.attributes('aria-label')).toBe('Start a run… pick the tab and the mode')
+  })
+
   it('a finished run shows play alone too', () => {
     expect(labels(make(docWith('stopped')).w)).toEqual(['start'])
   })

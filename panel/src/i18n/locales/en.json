@@ -120,7 +120,7 @@
     "hold": "Pause the run (can resume)",
     "resume": "Resume the run",
     "stop": "Stop the run",
-    "start": "Start a run",
+    "start": "Start a run… pick the tab and the mode",
     "offline": "Disconnected: the service cannot take commands until it reconnects",
     "busy": "Working…",
     "group": "Run controls",
@@ -505,7 +505,7 @@
     "mismatch": "The daemon runs {d}; the disk has {k}",
     "go": "Start",
     "going": "Starting…",
-    "goTip": "Start a new run on the chosen tab and mode · Ctrl+Enter",
+    "goTip": "Start a new run on the chosen tab and mode · Enter or Ctrl+Enter · Esc closes",
     "err": {
       "offline": "The daemon is not connected: start again once it reconnects. Nothing was sent.",
       "dropped": "The daemon dropped while starting: whether the run began shows once it reconnects. It is not sent again.",
