@@ -39,12 +39,22 @@ test.describe('event log', () => {
     // the timeline raises what matches and dims the rest
     await expect(page.locator('.tl-band[data-hit]').first()).toBeAttached()
     await expect(page.locator('.tl-band[data-dim]').first()).toBeAttached()
-    // F8: the next matching step; from the end of the run it goes round to the first, and says so
+    // F8: the next matching step. From the end of the run, following it, it goes round to the first
+    // and says nothing (the approved design's jumpMatch: no note while following, going forward)
+    const toast = page.locator('.p-toast-message')
     const before = await now(page)
     await page.keyboard.press('F8')
     await expect.poll(() => now(page)).not.toBe(before)
-    await expect(page.locator('.p-toast-message')).toContainText('Past the last matching step: back to the first (#0)')
     const first = await now(page)
+    await expect(toast).toHaveCount(0)
+    // Shift+F8 before the first goes round to the last, and says so
+    await page.keyboard.press('Shift+F8')
+    await expect.poll(() => now(page)).not.toBe(first)
+    await expect(toast.filter({ hasText: 'Before the first matching step: back to the last' })).toHaveCount(1)
+    // no longer following, F8 past the last goes round to the first, and says so
+    await page.keyboard.press('F8')
+    await expect.poll(() => now(page)).toBe(first)
+    await expect(toast.filter({ hasText: 'Past the last matching step: back to the first (#0)' })).toHaveCount(1)
     await page.keyboard.press('F8')
     await expect.poll(() => now(page)).not.toBe(first)
     await page.keyboard.press('Shift+F8')
@@ -77,7 +87,9 @@ test.describe('event log', () => {
   test('sections: a header per state entered, warnings tinted with their bar', async ({ page }) => {
     await openLog(page)
     const tree = log(page).getByRole('tree')
-    await expect(tree.locator('[aria-level="1"]')).toHaveCount(5)
+    // an unknown screen is a warning row inside the section it came from, not a section of its own
+    // (the approved design, ported in "word its sections and end as the approved design does")
+    await expect(tree.locator('[aria-level="1"]')).toHaveCount(4)
     await expect(tree.locator('[aria-level="1"]').first()).toContainText('menu')
     const err = tree.locator('.evl-row--error').first()
     await expect(err).toBeVisible()
