@@ -2810,7 +2810,18 @@ const offMark = addSurface('canvas', {
     const [x0, y0] = graphPoint({ clientX: r.x, clientY: r.y })
     const [x1, y1] = graphPoint({ clientX: r.x + r.width, clientY: r.y + r.height })
     const q = (v: number) => Math.round(v * 10) / 10
-    return { kind: 'area', level: levelKey(at), box: [q(x0), q(y0), q(x1 - x0), q(y1 - y0)] }
+    // what it surrounds (each node whose middle is inside it): the agent is told their addresses
+    const gr = atL2() ? g2 : g
+    const around: SelRef[] = []
+    for (const n of gr?._nodes ?? []) {
+      if (isHidden(n)) continue
+      const [nx, ny, nw, nh] = itemRect(n)
+      const cx = nx + nw / 2
+      const cy = ny + nh / 2
+      const r = cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1 ? markRef(n) : null
+      if (r) around.push(r)
+    }
+    return { kind: 'area', level: levelKey(at), box: [q(x0), q(y0), q(x1 - x0), q(y1 - y0)], ...(around.length ? { around } : {}) }
   },
   busy: () => busy,
 })

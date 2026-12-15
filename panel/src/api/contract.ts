@@ -300,8 +300,8 @@ export interface HandoffBody {
   marks?: Mark[]
   context?: Record<string, unknown>
   prompt?: string
-  /** base64 of a PNG. */
-  screenshot?: string
+  /** each mark's own picture: its number and the base64 of a PNG (8 MB at most each) */
+  pictures?: { n: number; png: string }[]
 }
 
 export interface GoLiveBody {

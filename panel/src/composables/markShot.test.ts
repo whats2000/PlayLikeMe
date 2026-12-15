@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { cropOf, markScrolled, SHOWN, shotScale, thumbOf, unscroll, within } from './markShot'
+import { markScrolled, pngOf, SHOWN, shotScale, thumbOf, unscroll, within } from './markShot'
+
+const { toSvg } = vi.hoisted(() => ({ toSvg: vi.fn(async (_el: Element, _o?: unknown) => 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E') }))
+vi.mock('html-to-image', () => ({ toSvg }))
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -130,21 +133,82 @@ describe('mark pictures are as sharp as the screen shows them', () => {
       expect(w + 1).toBeGreaterThanOrEqual(r.width * 1.25)
     }
   })
+})
 
-  it('cropOf cuts a 2x screenshot in device px: a thing 240 css px wide is at least 480 px wide', async () => {
-    dpr(2)
+// plm2-handoff-noshot: no picture of the whole panel is ever drawn; a part of the panel is drawn
+// alone by html-to-image, a canvas item and a frame mark are cut from their own pixels
+describe('a mark\'s own picture is that thing alone, never the whole panel', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => ({ drawImage: () => {}, fillRect: () => {}, strokeRect: () => {} }) as unknown as CanvasRenderingContext2D,
+    )
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function (this: HTMLCanvasElement) {
+      return `data:image/png;base64,${this.width}x${this.height}`
+    })
     class FakeImage {
-      naturalWidth = 2000
-      naturalHeight = 1200
       src = ''
+      decoding = ''
       decode = () => Promise.resolve()
     }
     vi.stubGlobal('Image', FakeImage)
-    onTestFinished(() => void vi.unstubAllGlobals())
-    const url = await cropOf('PNG', { x: 100, y: 100, width: 240, height: 60 })
-    const [w] = url!.split(',')[1].split('x').map(Number)
-    expect(w).toBeGreaterThanOrEqual(480)
-    // the source rectangle is the thing and its room, in the screenshot's px
-    expect(made[0].draws[0].slice(1, 5)).toEqual([152, 152, 576, 216])
+    toSvg.mockClear()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+  const at = (el: HTMLElement, x: number, y: number, w: number, h: number) => (el.getBoundingClientRect = () => new DOMRect(x, y, w, h))
+
+  it('a part of the panel is drawn by html-to-image on that element only', async () => {
+    document.body.innerHTML = '<main id="app"><section id="insp"><div id="row" data-mark="rule:x@1">go</div></section></main>'
+    const row = document.getElementById('row')!
+    at(row, 10, 20, 200, 30)
+    at(document.getElementById('insp')!, 0, 0, 400, 600)
+    const url = await thumbOf({ x: 10, y: 20, width: 200, height: 30 }, row)
+    expect(url).toMatch(/^data:image\/png;base64,/)
+    expect(toSvg).toHaveBeenCalledTimes(1)
+    expect(toSvg.mock.calls[0][0]).toBe(row)
+  })
+
+  it('a box drawn around a part is drawn with the nearest element that holds all of it', async () => {
+    document.body.innerHTML = '<main id="app"><nav id="bar"><span id="bc">toy</span></nav></main>'
+    const bc = document.getElementById('bc')!
+    at(bc, 50, 10, 40, 20)
+    at(document.getElementById('bar')!, 0, 0, 600, 40)
+    await thumbOf({ x: 46, y: 6, width: 48, height: 28 }, bc)
+    expect(toSvg.mock.calls[0][0]).toBe(document.getElementById('bar'))
+  })
+
+  it('what is under the composer, the marks\' layer or a tip is what is drawn, never them', async () => {
+    document.body.innerHTML = '<div class="ag" id="ag"></div><div id="log"><p id="line">#3</p></div>'
+    const line = document.getElementById('line')!
+    at(line, 0, 100, 300, 20)
+    document.elementsFromPoint = () => [document.getElementById('ag')!, line]
+    onTestFinished(() => void delete (document as { elementsFromPoint?: unknown }).elementsFromPoint)
+    await thumbOf({ x: 0, y: 100, width: 300, height: 20 })
+    expect(toSvg.mock.calls[0][0]).toBe(line)
+  })
+
+  it('the page itself is never drawn: nothing holds the box, so there is no picture', async () => {
+    document.body.innerHTML = '<p id="p">x</p>'
+    const p = document.getElementById('p')!
+    at(p, 0, 0, 10, 10)
+    expect(await thumbOf({ x: 0, y: 0, width: 300, height: 300 }, p)).toBeNull()
+    expect(toSvg).not.toHaveBeenCalled()
+  })
+
+  it('a scrolled element is drawn as the author sees it: it is tagged too', () => {
+    document.body.innerHTML = '<div id="log" style="overflow:auto"><p>a</p></div>'
+    const log = document.getElementById('log')!
+    log.scrollTop = 12
+    const off = markScrolled(log)
+    expect(log.dataset.plmScroll).toBe('12,0')
+    off()
+  })
+
+  it('pngOf reads a picture\'s base64 and its size in bytes', () => {
+    expect(pngOf('data:image/png;base64,iVBORw0KGgo=')).toEqual({ b64: 'iVBORw0KGgo=', bytes: 8 })
+    expect(pngOf('data:image/jpeg;base64,xx')).toBeNull()
+    expect(pngOf(null)).toBeNull()
   })
 })

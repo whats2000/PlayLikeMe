@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { i18n } from '../i18n'
-import { buildHandoff, markWhat, numberRuns, TRANSITION, xmlRuns, type HandoffContext } from './handoff'
+import type { Ref } from '../stores/selection'
+import { buildHandoff, markAddress, markWhat, numberRuns, TRANSITION, xmlRuns, type HandoffContext } from './handoff'
 
 function ctx(p: Partial<HandoffContext> = {}): HandoffContext {
   return {
@@ -228,31 +229,52 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     expect(tag(prompt, 'images')).toEqual(['#12 的畫面 toy-0001/000012.png', '#4 的畫面 f4', '#9 畫面已清除，沒有圖片可附'])
   })
 
-  it('marks: each @圖片N is said in place as what it points at; the images list them and the screenshot; a box on a frame can be checked', () => {
+  it('marks: each @圖片N is said in place as its kind and name · its address; <images> has one line per mark and no screenshot; a box on a frame can be checked', () => {
     const { prompt, context, note } = build(
       ctx({
         said: '整體卡住了\n@圖片1 這個標錯了\n@圖片2 畫面',
         marks: [
-          { n: 1, target: { kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' }, text: '這個標錯了' },
-          { n: 2, target: { kind: 'frame', frame: 'toy-0001/000012.png', box: [10, 20, 30, 40] }, text: '畫面' },
-          { n: 3, target: { kind: 'dom', ref: 'timeline', name: '時間軸 #12' }, text: '' },
+          { n: 1, target: { kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' }, text: '這個標錯了', address: 'states.menu' },
+          { n: 2, target: { kind: 'frame', frame: 'toy-0001/000012.png', box: [10, 20, 30, 40] }, text: '畫面', address: 'get_frame("toy-0001/000012.png", box=[10, 20, 30, 40])' },
+          { n: 3, target: { kind: 'dom', ref: 'timeline', name: '時間軸 #12' }, text: '', address: null },
         ],
       }),
     )
     expect(tag(prompt, 'author_request')).toEqual([
       '整體卡住了',
-      '@圖片1（狀態「menu」） 這個標錯了',
-      '@圖片2（畫面 toy-0001/000012.png 上的框，畫面像素 [10, 20, 30, 40]） 畫面',
+      '@圖片1（狀態「menu」 · states.menu） 這個標錯了',
+      '@圖片2（畫面 toy-0001/000012.png 上的框，畫面像素 [10, 20, 30, 40] · get_frame("toy-0001/000012.png", box=[10, 20, 30, 40])） 畫面',
     ])
-    // a mark the words do not mention is still listed
-    const imgs = tag(prompt, 'images')!
-    expect(imgs).toContain('標記 3：時間軸 #12（timeline）')
-    expect(imgs).toContain('標記 1：狀態「menu」')
-    expect(imgs.some((l) => l.includes('螢幕截圖'))).toBe(true)
+    // one line per mark: how to read its picture and what the picture shows; no screenshot
+    expect(tag(prompt, 'images')).toEqual([
+      '#12 的畫面 toy-0001/000012.png',
+      '@圖片1: get_handoff_image(<id>, "mark 1") - 作者看到的面板上被標記的那一塊',
+      '@圖片2: get_handoff_image(<id>, "mark 2") - 畫面 toy-0001/000012.png 的裁圖（外加 16 px）',
+      '@圖片3: get_handoff_image(<id>, "mark 3") - 作者看到的面板上被標記的那一塊',
+    ])
+    expect(prompt).not.toMatch(/screenshot|螢幕截圖/)
     expect(tag(prompt, 'verify')).toEqual(['identify_frame("toy", "toy-0001/000012.png")', 'get_frame("toy-0001/000012.png", box=[10, 20, 30, 40])'])
     // the note keeps the author's own words; the context carries the marks as data
     expect(note).toBe('整體卡住了\n@圖片1 這個標錯了\n@圖片2 畫面')
     expect((context.marks as unknown[]).length).toBe(3)
+  })
+
+  it('the images say a mark\'s picture in the panel\'s language, its call never translated', () => {
+    i18n.global.locale.value = 'en'
+    const { prompt } = build(
+      ctx({
+        said: '@image1 @image2',
+        marks: [
+          { n: 1, target: { kind: 'frame', frame: 'f9', box: [1, 2, 3, 4], at: [2, 3] }, text: '', address: 'f9 at [2, 3]' },
+          { n: 2, target: { kind: 'area', level: 'states', box: [0, 0, 10, 10] }, text: '' },
+        ],
+      }),
+    )
+    expect(tag(prompt, 'images')!.slice(1)).toEqual([
+      '@image1: get_handoff_image(<id>, "mark 1") - crop of frame f9 (+16 px)',
+      '@image2: get_handoff_image(<id>, "mark 2") - the marked part of the panel as the author saw it',
+    ])
+    expect(tag(prompt, 'author_request')).toEqual(['@image1 (point on frame f9 at [2, 3] · f9 at [2, 3]) @image2 (area on the canvas (states), graph [0, 0, 10, 10])'])
   })
 
   it('the context is what was summarised, without the words', () => {
@@ -307,5 +329,96 @@ describe('markWhat', () => {
     expect(markWhat({ kind: 'step', ref: '#7', seq: 7, name: 'Timeline #7' })).toBe('timeline step #7')
     expect(markWhat({ kind: 'frame', frame: 'toy-0001/000003.png', box: [92, 42, 16, 16], at: [100, 50] })).toBe('point on frame toy-0001/000003.png at [100, 50]')
     expect(markWhat({ kind: 'frame', frame: 'toy-0001/000003.png', box: [1, 2, 3, 4], label: 'ok' })).toBe('box “ok” on frame toy-0001/000003.png, frame px [1, 2, 3, 4]')
+  })
+})
+
+// plm2-handoff-noshot: each mark carries an address the agent's tools take (get_scenario's
+// paths, get_step, get_frame); a panel name such as 任何時候 means nothing to them
+describe('markAddress: where the agent\'s tools find what a mark points at', () => {
+  const SC = {
+    states: [
+      { id: 'main', events: [{ id: 'go_home' }, { id: 'dup' }] },
+      { id: 'result', events: [{ id: 'ok' }] },
+      { id: 'popup', events: [] },
+    ],
+    global_events: [{ id: 'close_popup' }, { id: 'dup' }],
+    on_unknown: [{ id: 'back' }],
+    edges: [
+      { from: 'main', event: 'go_home', to: 'result' },
+      { from: 'result', event: 'ok', to: 'main' },
+    ],
+  }
+  const RUN = 'toy-0001'
+  const at = (tg: Parameters<typeof markAddress>[0]) => markAddress(tg, SC, RUN)
+  const node = (ref: Ref, name = 'x') => ({ kind: 'node' as const, ref, name })
+
+  it('a state, and an event in a state', () => {
+    expect(at(node({ kind: 'state', id: 'main' }))).toBe('states.main')
+    expect(at(node({ kind: 'event', state: 'main', id: 'go_home' }))).toBe('states.main.events.go_home')
+  })
+  it('an event of the any-time lane by the list the scenario holds it in; the lane itself is both lists', () => {
+    expect(at(node({ kind: 'event', state: '', id: 'close_popup' }))).toBe('global_events.close_popup')
+    expect(at(node({ kind: 'event', state: '', id: 'back' }))).toBe('on_unknown.back')
+    expect(at(node({ kind: 'group', state: '', id: '@any' }))).toBe('global_events, on_unknown')
+    // level 2's Any time section holds the global events only (unknown-screen events act where no state is)
+    expect(at(node({ kind: 'group', state: 'main', id: '@any' }))).toBe('global_events')
+  })
+  it('the other groups: their members', () => {
+    expect(at(node({ kind: 'group', state: '', id: '@maybe' }))).toBe('states.popup')
+    expect(at(node({ kind: 'group', state: 'main', id: '@perceive' }))).toBe('states.main.perceive')
+  })
+  it('a level-2 node: its event\'s list and place', () => {
+    const n = (list: string, index: number, event = 'go_home', state = 'main') => at(node({ kind: 'node', state, event, list, index }))
+    expect(n('conditions', 0)).toBe('states.main.events.go_home.conditions[0]')
+    expect(n('actions', 2)).toBe('states.main.events.go_home.actions[2]')
+    expect(n('expect', 0)).toBe('states.main.events.go_home.expect')
+    expect(n('decide', 0)).toBe('states.main.events.go_home')
+    expect(n('perceive', 1, '')).toBe('states.main.perceive[1]')
+    expect(n('frame', 0, '')).toBe('states.main.perceive')
+    // a global event drawn inside a state is still the global event
+    expect(n('conditions', 1, 'close_popup')).toBe('global_events.close_popup.conditions[1]')
+    // a state's own event wins over a global one of the same id there; elsewhere the global one is checked
+    expect(n('conditions', 0, 'dup')).toBe('states.main.events.dup.conditions[0]')
+    expect(n('conditions', 0, 'dup', 'result')).toBe('global_events.dup.conditions[0]')
+  })
+  it('an inspector rule and a condition row: their path', () => {
+    expect(at({ kind: 'dom', ref: 'rule:global_events.close_popup@2', name: 'close_popup' })).toBe('global_events.close_popup')
+    expect(at({ kind: 'dom', ref: 'cond:states.result.events.ok.conditions[0]@2', name: 'ok · condition 1' })).toBe('states.result.events.ok.conditions[0]')
+  })
+  it('a log line and a timeline step: get_step of the run', () => {
+    expect(at({ kind: 'dom', ref: 'log:7:line:k3', name: 'Log #7' })).toBe('get_step("toy-0001", 7)')
+    expect(at({ kind: 'step', ref: '#5', seq: 5, name: 'Timeline #5' })).toBe('get_step("toy-0001", 5)')
+    expect(markAddress({ kind: 'step', ref: '#5', seq: 5, name: 'Timeline #5' }, SC, null)).toBeNull()
+  })
+  it('a box on a frame: get_frame; a point on a frame: the frame and the point', () => {
+    expect(at({ kind: 'frame', frame: 'run/toy-0001/abc', box: [10.4, 20, 30, 40] })).toBe('get_frame("run/toy-0001/abc", box=[10, 20, 30, 40])')
+    expect(at({ kind: 'frame', frame: 'run/toy-0001/abc', box: [92, 42, 16, 16], at: [100, 50] })).toBe('run/toy-0001/abc at [100, 50]')
+  })
+  it('a canvas area: the addresses of what it surrounds; none when it surrounds nothing', () => {
+    expect(at({ kind: 'area', level: 'states', box: [0, 0, 10, 10], around: [{ kind: 'state', id: 'main' }, { kind: 'event', state: '', id: 'back' }] })).toBe('states.main, on_unknown.back')
+    expect(at({ kind: 'area', level: 'states', box: [0, 0, 10, 10] })).toBeNull()
+  })
+  it('panel parts and a free box have no address; a box around a rule row has the rule\'s', () => {
+    expect(at({ kind: 'dom', ref: 'breadcrumb', name: 'toy' })).toBeNull()
+    expect(at({ kind: 'dom', ref: 'timeline', name: 'Timeline #3' })).toBeNull()
+    expect(at({ kind: 'around', ref: 'breadcrumb', name: 'toy', fit: 'edges', d: [-3, -3, 3, 3] })).toBeNull()
+    expect(at({ kind: 'around', ref: 'rule:states.main.events.go_home@3', name: 'go_home', fit: 'edges', d: [-3, -3, 3, 3] })).toBe('states.main.events.go_home')
+    expect(at({ kind: 'box', rect: { x: 1, y: 2, width: 3, height: 4 } })).toBeNull()
+  })
+  it('the acceptance examples, as the mention says them', () => {
+    i18n.global.locale.value = 'en'
+    const { prompt } = build(
+      ctx({
+        said: '@image1 @image2 @image3',
+        marks: [
+          { n: 1, target: node({ kind: 'state', id: 'main' }, 'main'), text: '', address: at(node({ kind: 'state', id: 'main' })) },
+          { n: 2, target: node({ kind: 'group', state: '', id: '@any' }, 'Any time'), text: '', address: at(node({ kind: 'group', state: '', id: '@any' })) },
+          { n: 3, target: node({ kind: 'event', state: '', id: 'close_popup' }, 'close_popup'), text: '', address: at(node({ kind: 'event', state: '', id: 'close_popup' })) },
+        ],
+      }),
+    )
+    expect(tag(prompt, 'author_request')).toEqual([
+      '@image1 (state “main” · states.main) @image2 (group “Any time” · global_events, on_unknown) @image3 (any-time event “close_popup” · global_events.close_popup)',
+    ])
   })
 })

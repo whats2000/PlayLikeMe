@@ -1,9 +1,9 @@
 // Level 1: the state graph. One node per state, one wire per pair of states, and on the left the
 // groups that are not part of the flow: states that may appear at any time (no edge in or out)
 // and the any-time group (global events and unknown-screen recovery).
-import type { UiRun, UiScenario, UiStep, StateFrames } from '../api/contract'
+import type { UiRun, UiStep, StateFrames } from '../api/contract'
 import { GAP_X, GAP_Y, ranks } from '../domain/autoLayout'
-import { dwellUpTo, firedAt, pairEdges, trail, type PairEdge } from '../domain/edges'
+import { anyTimeStates, dwellUpTo, firedAt, pairEdges, trail, type PairEdge } from '../domain/edges'
 import { frameStateAt } from '../domain/frameRanges'
 import { stateHue } from '../domain/timelineBands'
 import type { Placed } from '../stores/canvas'
@@ -111,12 +111,7 @@ function textW(s: string): number {
   return mctx.measureText(s).width
 }
 
-/** States with no edge in or out: they may appear at any time. */
-export function anyTimeStates(s: UiScenario): string[] {
-  const touched = new Set<string>()
-  for (const e of s.edges) if (e.from !== e.to) touched.add(e.from).add(e.to)
-  return s.edges.length ? s.states.map((x) => x.id).filter((id) => !touched.has(id)) : []
-}
+export { anyTimeStates }
 
 /** Build level 1 for a run document. `stateFrames` gives unreached states their recorded frame;
  * `prefs` the author's places and folds. The graph stands on the run's last step. */

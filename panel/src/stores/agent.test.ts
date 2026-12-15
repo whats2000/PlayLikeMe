@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { HandoffBody, UiRun } from '../api/contract'
@@ -12,14 +12,13 @@ import { useMarks } from './marks'
 import { useRun } from './run'
 import { useSelection } from './selection'
 import { useToasts } from './toasts'
-import { panelShot } from '../composables/markShot'
+import { thumbOf } from '../composables/markShot'
 
-vi.mock('../composables/markShot', () => ({
+vi.mock('../composables/markShot', async (orig) => ({
+  ...(await orig<typeof import('../composables/markShot')>()),
   thumbOf: vi.fn(async () => null),
-  panelShot: vi.fn(async () => 'iVBORw0KGgo='),
-  SHOT_MAX: 8 * 1024 * 1024,
-  shotScale: vi.fn(() => 1),
 }))
+const PNG = 'data:image/png;base64,iVBORw0KGgo='
 
 function setup() {
   setActivePinia(createPinia())
@@ -240,9 +239,10 @@ describe('useAgent', () => {
     await flushPromises()
     expect(agent.text).toBe('first\nsecond')
   })
-  it('marks go with the handoff: in the context, the preview and a screenshot; 復原 brings them back', async () => {
+  it('marks go with the handoff: in the context with their address, the preview, and each one\'s own picture; 復原 brings them back', async () => {
     const { run, agent, sent, toasts } = setup()
     const marks = useMarks()
+    vi.mocked(thumbOf).mockResolvedValueOnce(PNG)
     run.select(2)
     agent.text = 'stuck'
     marks.start()
@@ -250,67 +250,61 @@ describe('useAgent', () => {
     marks.pick({ kind: 'frame', frame: 'toy-0001/000002.png', box: [1, 2, 3, 4] })
     marks.setNote(2, 'this frame')
     marks.stop()
+    await flushPromises()
     // marks alone are something to send
     expect(agent.hasSomething).toBe(true)
-    expect(agent.preview).toContain('@image2 (box on frame toy-0001/000002.png, frame px [1, 2, 3, 4]) this frame')
+    expect(agent.preview).toContain('@image1 (state “menu” · states.menu)')
+    expect(agent.preview).toContain('@image2 (box on frame toy-0001/000002.png, frame px [1, 2, 3, 4] · get_frame("toy-0001/000002.png", box=[1, 2, 3, 4])) this frame')
     await agent.send()
     expect(sent).toHaveLength(1)
     const [b] = sent
-    expect(b.screenshot).toBe('iVBORw0KGgo=')
-    expect((b.context as { marks: { n: number; target: { kind: string } }[] }).marks.map((m) => [m.n, m.target.kind])).toEqual([
-      [1, 'node'],
-      [2, 'frame'],
+    // no picture of the whole panel: each mark's own (the frame mark has none here)
+    expect(b).not.toHaveProperty('screenshot')
+    expect(b.pictures).toEqual([{ n: 1, png: 'iVBORw0KGgo=' }])
+    expect((b.context as { marks: { n: number; target: { kind: string }; address: string }[] }).marks.map((m) => [m.n, m.target.kind, m.address])).toEqual([
+      [1, 'node', 'states.menu'],
+      [2, 'frame', 'get_frame("toy-0001/000002.png", box=[1, 2, 3, 4])'],
     ])
     expect(marks.marks).toEqual([])
     toasts.latest!.undo!()
     await flushPromises()
-    expect(marks.marks.map((m) => [m.n, m.text])).toEqual([
-      [1, ''],
-      [2, 'this frame'],
+    expect(marks.marks.map((m) => [m.n, m.text, !!m.thumb])).toEqual([
+      [1, '', true],
+      [2, 'this frame', false],
     ])
   })
 
-  it('every handoff carries the panel screenshot, marks or not', async () => {
+  it('a handoff without marks sends no pictures and takes none', async () => {
     const { agent, sent } = setup()
+    vi.mocked(thumbOf).mockClear()
     agent.text = 'just words'
     await agent.send()
     expect(sent).toHaveLength(1)
-    expect(sent[0].screenshot).toBe('iVBORw0KGgo=')
+    expect(sent[0]).not.toHaveProperty('pictures')
+    expect(sent[0]).not.toHaveProperty('screenshot')
+    expect(vi.mocked(thumbOf)).not.toHaveBeenCalled()
   })
 
-  it('the screenshot says its scale (px per css px), so the daemon cuts each mark where it was; none without a screenshot', async () => {
-    const shot = await import('../composables/markShot')
-    vi.mocked(shot.shotScale).mockReturnValue(1.25)
-    onTestFinished(() => void vi.mocked(shot.shotScale).mockReturnValue(1))
+  it('a mark still without a picture gets one as it is sent', async () => {
     const { agent, sent } = setup()
     useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await flushPromises()
+    vi.mocked(thumbOf).mockResolvedValueOnce(PNG)
     await agent.send()
-    expect((sent[0].context as { shot_scale?: number }).shot_scale).toBe(1.25)
-    vi.mocked(panelShot).mockResolvedValueOnce(null)
-    agent.text = 'just words'
-    await agent.send()
-    expect(sent[1].screenshot).toBeUndefined()
-    expect((sent[1].context as { shot_scale?: number }).shot_scale).toBeUndefined()
+    expect(sent[0].pictures).toEqual([{ n: 1, png: 'iVBORw0KGgo=' }])
   })
 
-  it('a screenshot over 8 MB is left out: the handoff goes without it and says so', async () => {
+  it('a picture over 8 MB is left out: the handoff goes without it and says so', async () => {
     const { agent, sent, toasts } = setup()
     // base64 of a little over 8 MB of PNG
-    vi.mocked(panelShot).mockResolvedValueOnce('A'.repeat(Math.ceil((8 * 1024 * 1024 + 10) / 3) * 4))
+    vi.mocked(thumbOf).mockResolvedValueOnce(`data:image/png;base64,${'A'.repeat(Math.ceil((8 * 1024 * 1024 + 10) / 3) * 4)}`)
     useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await flushPromises()
     await agent.send()
     expect(sent).toHaveLength(1)
-    expect(sent[0].screenshot).toBeUndefined()
-    expect(toasts.latest!.text).toBe('Sent without the screenshot: it was over 8 MB')
+    expect(sent[0]).not.toHaveProperty('pictures')
+    expect(toasts.latest!.text).toBe('Sent without the picture of @image1: it was over 8 MB')
     expect(toasts.latest!.undo).not.toBeNull()
-  })
-  it('a screenshot that cannot be drawn: the handoff goes without it and says so', async () => {
-    const { agent, sent, toasts } = setup()
-    vi.mocked(panelShot).mockResolvedValueOnce(null)
-    useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
-    await agent.send()
-    expect(sent).toHaveLength(1)
-    expect(toasts.latest!.text).toBe('Sent without the screenshot: it could not be drawn')
   })
   it('Ctrl+Z after a send brings nothing back (復原 is the way back)', async () => {
     const { agent } = setup()

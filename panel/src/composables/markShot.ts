@@ -1,17 +1,19 @@
-// Pictures for feedback marks: the panel as the author sees it (badges drawn) for the handoff, and
-// a small picture of what a mark points at, kept for when the thing is gone. html-to-image draws
-// the page; a canvas or a frame under the mark is cut from its own pixels.
-import { toCanvas, toSvg } from 'html-to-image'
+// Pictures for feedback marks: each mark's own picture, cut by the panel when it is made - a canvas
+// item from the canvas, a frame mark from the frame, a part of the panel by html-to-image on that
+// element only (never the whole panel). It is the mark's peek, its 預覽 thumbnail, the picture
+// shown when the thing is gone, and the picture the handoff sends for it.
+import { toSvg } from 'html-to-image'
 import type { Rect } from '../domain/markTarget'
 
-/** the composer and floating tips are not part of what the author points at */
-const skip = (n: HTMLElement) => !(n instanceof HTMLElement) || !n.matches?.('.ag, .plm-tip, .p-tooltip, [data-mark-skip]')
+/** the composer, the marks' own layer and floating tips are not part of what the author points at */
+const OVER = '.ag, .mk-layer, .mk-ui, .plm-tip, .p-tooltip, [data-mark-skip]'
+const skip = (n: HTMLElement) => !(n instanceof HTMLElement) || !n.matches?.(OVER)
 
-/** the most PNG bytes the daemon takes for a handoff's screenshot */
-export const SHOT_MAX = 8 * 1024 * 1024
+/** the most PNG bytes the daemon takes for one mark's picture */
+export const PIC_MAX = 8 * 1024 * 1024
 
-/** how long the screenshot may take before the handoff goes without it */
-const SHOT_MS = 8000
+/** how long one picture may take before the mark goes without it */
+const PIC_MS = 8000
 
 /** p's value, or null when it fails or takes longer than `ms` */
 export function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
@@ -33,10 +35,11 @@ export function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
 // html-to-image draws a copy of the page, and a copy is not scrolled: each scrolled box is tagged
 // with its offset first, and in the drawn copy its children move up (left) by that much.
 const TAG = 'data-plm-scroll'
-/** tag every scrolled box under root with "top,left"; returns the function that takes the tags off */
+/** tag every scrolled box in root (root included) with "top,left"; returns the function that takes
+ * the tags off */
 export function markScrolled(root: HTMLElement): () => void {
   const tagged: HTMLElement[] = []
-  for (const el of root.querySelectorAll<HTMLElement>('*')) {
+  for (const el of [root, ...root.querySelectorAll<HTMLElement>('*')]) {
     if (el.scrollTop > 0 || el.scrollLeft > 0) {
       el.setAttribute(TAG, `${Math.round(el.scrollTop)},${Math.round(el.scrollLeft)}`)
       tagged.push(el)
@@ -82,41 +85,56 @@ function grow(w: number, h: number, boxes: readonly { w: number; h: number }[]):
   return Math.max(1, ...boxes.map((b) => Math.min(b.w / Math.max(1, w), b.h / Math.max(1, h))))
 }
 
-async function draw(): Promise<string | null> {
-  const w = window.innerWidth
-  const h = window.innerHeight
-  const k = shotScale()
-  const off = markScrolled(document.body)
+/** the colour under an element: its own background, else the nearest one behind it, else the page's */
+function backdrop(el: HTMLElement): string {
+  for (let e: HTMLElement | null = el; e; e = e.parentElement) {
+    const c = getComputedStyle(e).backgroundColor
+    if (c && c !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(c)) return c
+  }
+  return '#fff'
+}
+
+/** `el` alone drawn again by html-to-image at `px` output px per css px (scrolled boxes as the
+ * author sees them): vector text and borders at the output's own px, so nothing is scaled up */
+async function drawEl(el: HTMLElement, px: number): Promise<HTMLCanvasElement | null> {
+  const b = el.getBoundingClientRect()
+  const off = markScrolled(el)
   let url: string
   try {
-    url = await toSvg(document.body, { width: w, height: h, filter: skip })
+    url = await toSvg(el, { width: b.width, height: b.height, filter: skip })
   } finally {
     off()
   }
-  const at = url.indexOf(',')
-  const svg = unscroll(decodeURIComponent(url.slice(at + 1)))
+  const svg = unscroll(decodeURIComponent(url.slice(url.indexOf(',') + 1)))
   const img = new Image()
   img.decoding = 'sync'
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   await img.decode()
   const c = document.createElement('canvas')
-  c.width = Math.round(w * k)
-  c.height = Math.round(h * k)
+  c.width = Math.max(1, Math.round(b.width * px))
+  c.height = Math.max(1, Math.round(b.height * px))
   const ctx = c.getContext('2d')
   if (!ctx) return null
-  ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#fff'
+  ctx.fillStyle = backdrop(el)
   ctx.fillRect(0, 0, c.width, c.height)
-  // the SVG is vector: drawn k times larger it is rasterised at device px, not scaled up
   ctx.drawImage(img, 0, 0, c.width, c.height)
-  const png = c.toDataURL('image/png')
-  const k2 = png.indexOf(',')
-  return k2 >= 0 ? png.slice(k2 + 1) : null
+  return c
 }
 
-/** The whole panel as a PNG (base64, no data: prefix), as the author sees it (scrolled boxes
- * included) at shotScale() device px per css px, or null when it cannot be drawn in time. */
-export function panelShot(): Promise<string | null> {
-  return within(draw(), SHOT_MS)
+/** what the page shows at (x, y) under the composer, the marks' layer and tips */
+function under(x: number, y: number): Element[] {
+  const all = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(x, y) : [document.elementFromPoint(x, y)]
+  return all.filter((e): e is Element => !!e && !e.closest?.(OVER))
+}
+const SLACK = 1
+/** from `el` up, the first element whose box holds all of `r` (never the page itself) */
+function holderOf(el: Element | null, r: Rect): HTMLElement | null {
+  for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+    if (!(e instanceof HTMLElement)) continue
+    const b = e.getBoundingClientRect()
+    if (b.left <= r.x + SLACK && b.top <= r.y + SLACK && b.right >= r.x + r.width - SLACK && b.bottom >= r.y + r.height - SLACK) return e
+  }
+  return null
 }
 
 /** cut `r` (client px) out of a canvas or an image drawn at `on` (client px), at `px` output px per
@@ -133,56 +151,33 @@ function cut(src: CanvasImageSource, sw: number, sh: number, on: DOMRect, r: Rec
   return c.toDataURL('image/png')
 }
 
-/** A picture of what is at `r` now, or null: as large as the largest box it is shown in (or its
- * own size, for the zoom), times shotScale(). */
-export async function thumbOf(r: Rect | null): Promise<string | null> {
-  if (!r || r.width < 1 || r.height < 1 || typeof document === 'undefined') return null
+async function picture(r: Rect, host: HTMLElement | null): Promise<string | null> {
   const px = shotScale() * grow(r.width, r.height, [SHOWN.peek, SHOWN.pv, SHOWN.lost])
-  try {
-    const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-    if (el instanceof HTMLCanvasElement) return cut(el, el.width, el.height, el.getBoundingClientRect(), r, px)
-    const img = el?.closest?.('.fv')?.querySelector('img')
-    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth) return cut(img, img.naturalWidth, img.naturalHeight, img.getBoundingClientRect(), r, px)
-    const host = el?.closest?.('[data-mark]')
-    if (!(host instanceof HTMLElement)) return null
-    // a page element is drawn again at the output's own px, so its text is sharp, not scaled up
-    const whole = await toCanvas(host, { pixelRatio: px, filter: skip })
-    return cut(whole, whole.width, whole.height, host.getBoundingClientRect(), r, px)
-  } catch {
-    return null
-  }
+  const [el] = under(r.x + r.width / 2, r.y + r.height / 2)
+  // a canvas item from the canvas's own pixels
+  if (!host && el instanceof HTMLCanvasElement) return cut(el, el.width, el.height, el.getBoundingClientRect(), r, px)
+  // a frame mark from the frame
+  const img = host ? null : el?.closest?.('.fv')?.querySelector('img')
+  if (img instanceof HTMLImageElement && img.complete && img.naturalWidth) return cut(img, img.naturalWidth, img.naturalHeight, img.getBoundingClientRect(), r, px)
+  // a part of the panel: that element alone (or the nearest one holding all of the box drawn on it)
+  const box = holderOf(host ?? el ?? null, r)
+  if (!box) return null
+  const drawn = await drawEl(box, px)
+  return drawn ? cut(drawn, drawn.width, drawn.height, box.getBoundingClientRect(), r, px) : null
 }
 
-/** room kept around a mark in its picture (css px) */
-const CROP_PAD = 24
-
-/** Mark `r` (client px) cut from the panel picture `shot` (base64 PNG at shotScale() px per css px)
- * with room around it and its place outlined, as a data URL; null when it cannot be drawn. It keeps
- * the screenshot's own pixels: the zoom shows it at its own size, 預覽 smaller. */
-export async function cropOf(shot: string, r: Rect): Promise<string | null> {
-  try {
-    const img = new Image()
-    img.src = `data:image/png;base64,${shot}`
-    await img.decode()
-    const k = shotScale()
-    const x0 = Math.max(0, Math.floor(r.x - CROP_PAD))
-    const y0 = Math.max(0, Math.floor(r.y - CROP_PAD))
-    const x1 = Math.min(img.naturalWidth / k, Math.ceil(r.x + r.width + CROP_PAD))
-    const y1 = Math.min(img.naturalHeight / k, Math.ceil(r.y + r.height + CROP_PAD))
-    if (x1 <= x0 || y1 <= y0) return null
-    // a thing smaller than 預覽's thumbnail box is drawn larger, not scaled up by the browser
-    const px = k * grow(x1 - x0, y1 - y0, [SHOWN.pv])
-    const c = document.createElement('canvas')
-    c.width = Math.max(1, Math.round((x1 - x0) * px))
-    c.height = Math.max(1, Math.round((y1 - y0) * px))
-    const ctx = c.getContext('2d')
-    if (!ctx) return null
-    ctx.drawImage(img, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, 0, 0, c.width, c.height)
-    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--review').trim() || '#8b5cf6'
-    ctx.lineWidth = 2 * k
-    ctx.strokeRect((r.x - x0) * px, (r.y - y0) * px, r.width * px, r.height * px)
-    return c.toDataURL('image/png')
-  } catch {
-    return null
-  }
+/** A picture of what is at `r` now, or null: as large as the largest box it is shown in (or its
+ * own size, for the zoom), times shotScale(). `host`: the part of the panel the mark names (it is
+ * drawn alone); without one, what the page shows at `r`. Never the whole panel. */
+export async function thumbOf(r: Rect | null, host: HTMLElement | null = null): Promise<string | null> {
+  if (!r || r.width < 1 || r.height < 1 || typeof document === 'undefined') return null
+  return within(picture(r, host).catch(() => null), PIC_MS)
 }
+
+/** a data: URL's PNG bytes as base64 (what the daemon takes), and how many bytes they are */
+export function pngOf(url: string | null | undefined): { b64: string; bytes: number } | null {
+  if (!url?.startsWith('data:image/png;base64,')) return null
+  const b64 = url.slice('data:image/png;base64,'.length)
+  return { b64, bytes: Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0) }
+}
+

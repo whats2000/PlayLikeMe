@@ -22,7 +22,7 @@ import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rec
 import { revealShift } from '../domain/markReveal'
 import { loadSession, saveSession } from '../domain/session'
 import { motionMs } from '../canvas/motion'
-import { cropOf, panelShot, shotScale } from '../composables/markShot'
+import { shotScale } from '../composables/markShot'
 import { useAgent } from '../stores/agent'
 import { useCanvas } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
@@ -86,88 +86,34 @@ const runs = computed(() => {
   }
   return out
 })
-// 預覽 shows the pictures as the agent gets them: the whole panel (整頁), then each mark cut from
-// it with its place outlined. The text shows at once; the pictures are drawn behind it (the composer
-// stays on the page and is left out of the picture), each not drawn yet a spinner. The row is
-// derived from the marks: one taken out (its chip deleted, clicked again, the prompt cleared) leaves
-// in the same paint, one put back (Ctrl+Z) or added shows at once - its crop or thumbnail if it has
-// one, else a spinner. Only a change in the marks draws again, once they have settled (never inside
-// the edit); an older drawing that lands late is dropped. Typing never draws.
-const page = ref<string | null>(null)
-const crops = shallowRef(new Map<string, string>())
-/** a drawing is under way */
-const drawingShots = ref(false)
-let shotsFor = 0
-/** Taking the pictures blocks the page for a moment: it waits until 預覽 has unfolded (its spinners
- * shown), then two frames so they have painted. Open, it stays open for a redraw. */
-let gate: Promise<void> = Promise.resolve()
-let openGate: () => void = () => {}
-const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
-async function drawShots(): Promise<void> {
-  const k = ++shotsFor
-  drawingShots.value = true
-  await gate
-  await twoFrames()
-  if (k !== shotsFor || !pv.value) return
-  const shot = await panelShot()
-  if (k !== shotsFor || !pv.value) return
-  if (shot) {
-    const made = new Map<string, string>()
-    for (const m of marks.marks) {
-      const r = rectOf(m.target)
-      const src = r ? await cropOf(shot, r) : null
-      if (k !== shotsFor) return
-      if (src) made.set(targetKey(m.target), src)
-    }
-    page.value = shot
-    // a mark's crop from before stays when this drawing could not cut it again
-    crops.value = new Map([...crops.value, ...made])
-  }
-  drawingShots.value = false
-}
-let againTimer: ReturnType<typeof setTimeout> | undefined
-watch(pv, (on) => {
-  shotsFor++
-  clearTimeout(againTimer)
-  page.value = null
-  crops.value = new Map()
-  drawingShots.value = false
-  openGate()
-  if (!on) return
-  gate = new Promise((done) => (openGate = done))
-  void drawShots()
-})
-/** how long the marks must stay as they are before the page is drawn again (a run of deletes draws
- * once, after the edits have painted) */
-const AGAIN_MS = 300
-// the marks changed while 預覽 is open: drawn again once they settle
-watch(
-  () => marks.marks.map((m) => targetKey(m.target)).join('|'),
-  () => {
-    if (!pv.value) return
-    shotsFor++
-    drawingShots.value = true
-    clearTimeout(againTimer)
-    againTimer = setTimeout(() => void drawShots(), AGAIN_MS)
-  },
-)
+// 預覽 shows the pictures the agent can read: one per mark, its own picture (cut by the panel when
+// it was marked: a canvas item from the canvas, a frame mark from the frame, a part of the panel
+// from that element alone). There is no picture of the whole panel, so 預覽 never waits on one: the
+// text and the thumbnails show at once. A mark whose picture is still being cut shows a spinner,
+// one that has none says so. The row is derived from the marks: one taken out leaves in the same
+// paint, one put back (Ctrl+Z) or added shows at once.
 interface Shot {
   key: string
-  /** null: not drawn yet (a spinner) */
+  /** null: no picture (yet) */
   src: string | null
+  /** its picture is being cut (a spinner) */
+  wait: boolean
   label: string
-  mark: number | null
+  mark: number
 }
-const pvShots = computed<Shot[]>(() => {
+const pvPics = computed<Shot[]>(() => {
   if (!pv.value) return []
-  const list: Shot[] = []
-  if (page.value || drawingShots.value)
-    list.push({ key: 'page', src: page.value ? `data:image/png;base64,${page.value}` : null, label: t('mk.pvShot'), mark: null })
-  for (const m of marks.marks) {
-    const src = crops.value.get(targetKey(m.target)) ?? m.thumb
-    if (src || drawingShots.value) list.push({ key: `m${m.n}`, src: src ?? null, label: tokOf(m.n), mark: m.n })
-  }
-  return list
+  return marks.marks.map((m) => ({
+    key: `m${m.n}`,
+    src: m.thumb,
+    wait: !m.thumb && marks.cutting.has(targetKey(m.target)),
+    label: tokOf(m.n),
+    mark: m.n,
+  }))
+})
+// opened: a mark made off screen (or restored without a picture) gets one where it is now
+watch(pv, (on) => {
+  if (on) void marks.cutMissing()
 })
 
 // ---- a drawn picture in 預覽 opens at its own size over everything (PrimeVue Image's preview); a
@@ -194,7 +140,7 @@ function zoomClosed(key: string): void {
   box.value?.querySelector<HTMLElement>(`[data-shot="${key}"] .p-image-preview-mask`)?.focus({ preventScroll: true })
 }
 /** a picture's tip: what it is, and that a click shows it at its own size */
-const shotTip = (s: Shot) => `${s.mark === null ? t('mk.pvShotTip') : t('mk.pvMarkTip', { tok: s.label })}${s.src ? `\n${t('mk.zoomTip')}` : ''}`
+const shotTip = (s: Shot) => `${t('mk.pvMarkTip', { tok: s.label })}${s.src ? `\n${t('mk.zoomTip')}` : ''}`
 /** a token in the preview: its picture comes into view */
 function toShot(n: number): void {
   box.value?.querySelector(`#pv-mark-${n}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -293,11 +239,9 @@ async function togglePreview(): Promise<void> {
   if (k !== pvSeq || !pv.value) return
   unfolding = true
   unfolded.value = true
-  // unfolded: the pictures may be taken
   const ms = motionMs()
   pvTimer = setTimeout(() => {
     if (k !== pvSeq) return
-    openGate()
     pvTimer = setTimeout(() => {
       if (k === pvSeq) unfolding = false
     }, 40)
@@ -792,11 +736,7 @@ watch(
 )
 onBeforeUnmount(() => {
   if (marks.revealer === reveal) marks.revealer = null
-  clearTimeout(againTimer)
   clearTimeout(pvTimer)
-  // a drawing still waiting is dropped
-  shotsFor++
-  openGate()
   offEsc()
   stopFollow?.()
 })
@@ -885,16 +825,16 @@ function dropJudgement(seq: number): void {
           <div>
             <!-- one box scrolls: the pictures, the note and the text together -->
             <div v-show="pv" ref="pvScroll" class="pv-box">
-            <template v-if="pv && pvShots.length">
+            <template v-if="pv && pvPics.length">
               <div class="pv-imgs">
                 <figure
-                  v-for="s in pvShots"
-                  :id="s.mark === null ? undefined : `pv-mark-${s.mark}`"
+                  v-for="s in pvPics"
+                  :id="`pv-mark-${s.mark}`"
                   :key="s.key"
                   v-tooltip.bottom="shotTip(s)"
                   class="pv-th"
                   :data-shot="s.key"
-                  :aria-busy="s.src ? undefined : 'true'"
+                  :aria-busy="s.wait ? 'true' : undefined"
                 >
                   <Image
                     v-if="s.src"
@@ -908,7 +848,8 @@ function dropJudgement(seq: number): void {
                     <template #previewicon><span /></template>
                     <template #original><img class="pv-zoom-img" :src="s.src" alt="" @load="atSize($event.target as HTMLImageElement)" /></template>
                   </Image>
-                  <span v-else class="pv-wait"><i class="ag-spin" aria-hidden="true" /></span>
+                  <span v-else-if="s.wait" class="pv-wait"><i class="ag-spin" aria-hidden="true" /></span>
+                  <span v-else class="pv-none">{{ t('mk.peekNone') }}</span>
                   <figcaption>{{ s.label }}</figcaption>
                 </figure>
               </div>
@@ -1464,8 +1405,9 @@ function dropJudgement(seq: number): void {
     transition: none;
   }
 }
-/* a picture not drawn yet: as tall as a picture can be, so the box does not grow when one arrives */
-.pv-wait {
+/* a picture not drawn yet (or none): as tall as a picture can be, so the box does not grow when one arrives */
+.pv-wait,
+.pv-none {
   box-sizing: border-box;
   width: 96px;
   height: 64px;
@@ -1475,6 +1417,12 @@ function dropJudgement(seq: number): void {
   border: 1px solid var(--border);
   border-radius: 4px;
   color: var(--muted);
+}
+/* a mark with no picture (it was never on screen): its slot says so */
+.pv-none {
+  padding: 4px;
+  font-size: 11px;
+  text-align: center;
 }
 /* a drawn picture opens at its own size (PrimeVue Image): its whole thumbnail is the button, no eye */
 .pv-th .p-image {

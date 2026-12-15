@@ -5,6 +5,8 @@
 // own daemon; nothing here talks to anything else.
 import { t as globalT } from '../i18n'
 import type { FrameState } from './frameRanges'
+import type { Ref } from '../stores/selection'
+import { anyTimeStates } from './edges'
 import { expandTokens } from './markText'
 import type { MarkTarget } from './markTarget'
 
@@ -22,12 +24,21 @@ export interface Judgement {
 }
 
 /** a feedback mark as the agent gets it: its number, what it points at, the author's note on it;
- * `screen_box`: where it was in the attached screenshot (CSS px), when it was on screen */
+ * `address`: where the agent's tools find it (markAddress), null when it has none */
 export interface MarkItem {
   n: number
   target: MarkTarget
   text: string
-  screen_box?: [number, number, number, number]
+  address?: string | null
+}
+
+/** what of the scenario an address needs: its states and their events, the any-time lanes, the
+ * edges (a state with none is one of the states that may appear any time) */
+export interface ScenarioShape {
+  states: { id: string; events: { id: string }[] }[]
+  global_events: { id: string }[]
+  on_unknown: { id: string }[]
+  edges: { from: string; to: string }[]
 }
 
 export interface ReviewContext {
@@ -106,6 +117,10 @@ export interface Handoff {
 
 type Tr = (key: string, args?: Record<string, unknown>) => string
 
+/** where a handoff's own id goes in its text: it has none until the daemon records it, and the
+ * daemon writes it in when the agent reads the handoff */
+export const HANDOFF_ID = '<id>'
+
 /** the handoff's sections, as XML tags (Anthropic's prompt format): the context first, the author's
  * request after it, the rules last */
 export const TAGS = ['handoff', 'context', 'where', 'review', 'step', 'images', 'verify', 'author_request', 'judgements', 'rules'] as const
@@ -156,6 +171,86 @@ export function markWhat(tg: MarkTarget, tr: Tr = globalT as Tr): string {
   }
 }
 
+// ---- addresses: where get_scenario / get_step / get_frame find what a mark points at. They are
+// the scenario's own paths (as the engine loads it), never translated.
+
+/** event `id`'s path: a state's own event there first (it is that state's), then the any-time
+ * lanes (global events are checked in every state; unknown-screen ones where none is known), then
+ * the first state that has it */
+function eventAt(sc: ScenarioShape | null | undefined, id: string, state: string): string {
+  const has = (s: { events: { id: string }[] }) => s.events.some((e) => e.id === id)
+  const own = sc?.states.find((s) => s.id === state)
+  if (state && (!sc || (own && has(own)))) return `states.${state}.events.${id}`
+  if (sc?.global_events.some((e) => e.id === id)) return `global_events.${id}`
+  if (sc?.on_unknown.some((e) => e.id === id)) return `on_unknown.${id}`
+  const st = sc?.states.find(has)
+  return st ? `states.${st.id}.events.${id}` : state ? `states.${state}.events.${id}` : id
+}
+
+/** a canvas thing's address */
+function refAddress(r: Ref, sc: ScenarioShape | null | undefined): string | null {
+  switch (r.kind) {
+    case 'state':
+      return `states.${r.id}`
+    case 'event':
+      return eventAt(sc, r.id, r.state)
+    case 'node': {
+      // the values a state reads every step: its perceive list (the Frame is the list's input)
+      if (r.list === 'perceive') return `states.${r.state}.perceive[${r.index}]`
+      if (!r.event) return `states.${r.state}.perceive`
+      const ev = eventAt(sc, r.event, r.state)
+      if (r.list === 'conditions' || r.list === 'actions') return `${ev}.${r.list}[${r.index}]`
+      if (r.list === 'expect') return `${ev}.expect`
+      // the event's Frame and its decision are the event's own
+      return ev
+    }
+    case 'group':
+      // level 1's Any time lane holds both lists; level 2's section only the global events (the
+      // unknown-screen events act where no state is recognised, so a state does not draw them)
+      if (r.id === '@any') return r.state ? 'global_events' : 'global_events, on_unknown'
+      if (r.id === '@perceive') return `states.${r.state}.perceive`
+      return sc ? anyTimeStates(sc).map((s) => `states.${s}`).join(', ') || null : null
+    case 'incident':
+    case 'change':
+      return null
+  }
+}
+
+/** a panel part's address, when its ref carries one: an inspector rule or condition row its path,
+ * a log line its step */
+function domAddress(ref: string, run: string | null | undefined): string | null {
+  const ruled = /^(?:rule|cond):(.+)@\d+$/.exec(ref)
+  if (ruled) return ruled[1]
+  const line = /^log:(\d+):/.exec(ref)
+  return line && run ? `get_step("${run}", ${line[1]})` : null
+}
+
+/** Where the agent's tools find what `tg` points at, in run `run` of scenario `sc`: a scenario path
+ * (get_scenario), get_step("run", seq), get_frame("ref", box=[…]) or a frame and a point; null for
+ * a part of the panel that has none. */
+export function markAddress(tg: MarkTarget, sc: ScenarioShape | null | undefined, run: string | null | undefined): string | null {
+  switch (tg.kind) {
+    case 'node':
+      return refAddress(tg.ref, sc)
+    case 'frame':
+      return tg.at ? `${tg.frame} at ${px(tg.at)}` : `get_frame("${tg.frame}", box=${px(tg.box)})`
+    case 'step':
+      return run ? `get_step("${run}", ${tg.seq})` : null
+    case 'dom':
+    case 'around':
+      return domAddress(tg.ref, run)
+    case 'area':
+      return (tg.around ?? []).map((r) => refAddress(r, sc)).filter((x): x is string => !!x).join(', ') || null
+    case 'box':
+      return null
+  }
+}
+
+/** what a mark's own picture shows (the panel cuts it; the agent reads it by its number) */
+function picWhat(tg: MarkTarget, tr: Tr): string {
+  return tg.kind === 'frame' ? tr('ho.picFrame', { f: tg.frame }) : tr('ho.picPanel')
+}
+
 function decided(d: Decision, tr: Tr): string {
   const args = { e: d.event, s: d.score === null ? '—' : d.score.toFixed(2), b: d.bar === null ? '—' : String(d.bar) }
   if (d.kind === 'best') return tr('ho.best', args)
@@ -166,11 +261,13 @@ function decided(d: Decision, tr: Tr): string {
  * writes them), the note the queue lists, and the context as data. `now`: its time. */
 export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Date = new Date()): Handoff {
   const said = c.said.trim()
-  // each @圖片N said in place as what it points at
+  // each @圖片N said in place as what it points at, as the panel names it, then where the agent's
+  // tools find it
   const byN = new Map(c.marks.map((m) => [m.n, m]))
+  const tok = (n: number) => `@${tr('mk.word')}${n}`
   const spoken = expandTokens(said, (n) => {
     const m = byN.get(n)
-    return m ? tr('ho.markIn', { tok: `@${tr('mk.word')}${n}`, x: markWhat(m.target, tr) }) : null
+    return m ? tr('ho.markIn', { tok: tok(n), x: m.address ? `${markWhat(m.target, tr)} · ${m.address}` : markWhat(m.target, tr) }) : null
   })
   const labelled = (k: string, v: string) => tr('ho.line', { k: tr(`ho.${k}`), v })
 
@@ -226,12 +323,12 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
     step = section('step', [bits.join(' · ')], [['seq', String(s.seq)]])
   } else step = section('step', [tr('ho.noStep')])
 
-  // <images>: this step's frame, then each judged step's, each mark and the screenshot
+  // <images>: this step's frame, then each judged step's, then each mark's own picture: how the
+  // agent reads it (the daemon fills in the handoff's id) and what it shows
   const images: string[] = []
   images.push(s ? frameLine(s.seq, s.frameRef, s.frameState, tr) : tr('ho.none'))
   for (const j of c.judgements) if (!s || j.seq !== s.seq) images.push(frameLine(j.seq, j.frameRef, j.frameState, tr))
-  for (const m of c.marks) images.push(tr('ho.mark', { i: m.n, x: markWhat(m.target, tr) }))
-  if (c.marks.length) images.push(tr('ho.shot'))
+  for (const m of c.marks) images.push(`${tok(m.n)}: get_handoff_image(${HANDOFF_ID}, "mark ${m.n}") - ${picWhat(m.target, tr)}`)
 
   // <verify>: the calls that check it - the step's frame identified, each box on a frame read
   const verify: string[] = []

@@ -36,13 +36,10 @@ vi.mock('@floating-ui/dom', async (importOriginal) => {
   }
 })
 
-vi.mock('../composables/markShot', () => ({
+vi.mock('../composables/markShot', async (orig) => ({
+  ...(await orig<typeof import('../composables/markShot')>()),
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
-  panelShot: vi.fn(async () => null),
-  cropOf: vi.fn(async (_shot: string, r: { x: number }) => `data:image/png;base64,CROP${r.x}`),
-  SHOT_MAX: 8 * 1024 * 1024,
   shotScale: vi.fn(() => 1),
-  SHOWN: { peek: { w: 166, h: 110 }, pv: { w: 120, h: 64 }, lost: { w: 96, h: 64 } },
 }))
 
 const mounted: { unmount(): void }[] = []
@@ -545,10 +542,10 @@ describe('AgentComposer', () => {
     expect(marks.hovered).toBeNull()
   })
 
-  it('預覽 shows what the agent gets: the whole page (整頁), then each mark\'s picture under its token, a note, then the text', async () => {
+  it('預覽 shows what the agent can read: each mark\'s own picture under its token (no whole page), a note, then the text', async () => {
     await make()
-    const { panelShot } = await import('../composables/markShot')
-    vi.mocked(panelShot).mockResolvedValueOnce('PAGE')
+    const { thumbOf } = await import('../composables/markShot')
+    vi.mocked(thumbOf).mockResolvedValueOnce('data:image/png;base64,BOX40')
     const marks = useMarks()
     marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
     await flushPromises()
@@ -556,14 +553,14 @@ describe('AgentComposer', () => {
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await shotsIn()
     const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
-    expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['Whole page', '@image1'])
-    expect(figs.map((f) => f.querySelector('img')!.getAttribute('src'))).toEqual(['data:image/png;base64,PAGE', 'data:image/png;base64,CROP40'])
-    // the note says the pictures are the author's; the agent reads the ones it wants
+    expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['@image1'])
+    expect(figs.map((f) => f.querySelector('img')!.getAttribute('src'))).toEqual(['data:image/png;base64,BOX40'])
+    // the note says each mark carries where it is; the agent reads a picture only when it needs it
     expect(box()!.querySelector('.ag-pv .pv-note')!.textContent).toBe(i18n.global.t('mk.shotNote'))
     // the token in the text links to its picture
     const a = box()!.querySelector<HTMLAnchorElement>('.ag-pv pre a.pv-tok')!
     expect(a.textContent).toBe('@image1')
-    expect(box()!.querySelector(a.getAttribute('href')!)).toBe(figs[1])
+    expect(box()!.querySelector(a.getAttribute('href')!)).toBe(figs[0])
     // the text is still exactly what the agent receives
     expect(box()!.querySelector('.ag-pv pre')!.textContent).toBe(useAgent().preview)
   })
@@ -605,9 +602,6 @@ describe('AgentComposer', () => {
 
   it('a mark taken out of the prompt leaves 預覽 and the handoff at once; Ctrl+Z brings it back to both', async () => {
     await make()
-    const { panelShot } = await import('../composables/markShot')
-    vi.mocked(panelShot).mockResolvedValue('PAGE')
-    onTestFinished(() => void vi.mocked(panelShot).mockImplementation(async () => null))
     const marks = useMarks()
     const agent = useAgent()
     marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
@@ -616,21 +610,21 @@ describe('AgentComposer', () => {
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await shotsIn()
     const caps = () => [...box()!.querySelectorAll('.ag-pv .pv-imgs figcaption')].map((f) => f.textContent)
-    expect(caps()).toEqual(['Whole page', '@image1'])
+    expect(caps()).toEqual(['@image1'])
     // the chip is deleted: the prompt is empty, and no picture of the mark is left in 預覽
     fieldTo('')
     await nextTick()
     expect(agent.text).toBe('')
     expect(marks.marks).toEqual([])
-    expect(caps()).toEqual(['Whole page'])
+    expect(caps()).toEqual([])
     await flushPromises()
-    expect(caps()).toEqual(['Whole page'])
+    expect(caps()).toEqual([])
     // Ctrl+Z: the chip and its mark come back, and so does its picture
     key(ta(), 'z', { ctrlKey: true })
     await flushPromises()
     expect(agent.text).toContain('@image1')
     expect(marks.marks.map((m) => m.n)).toEqual([1])
-    expect(caps()).toEqual(['Whole page', '@image1'])
+    expect(caps()).toEqual(['@image1'])
     // the chip deleted again and words written instead: the handoff carries no mark
     fieldTo('make it faster')
     await nextTick()
@@ -640,11 +634,10 @@ describe('AgentComposer', () => {
     expect(body.prompt).not.toMatch(/@image|\[\[mark/)
   })
 
-  it('an edit never captures inside the keystroke: typing draws nothing; a deleted chip leaves the pictures in the same paint and is drawn again only after it', async () => {
+  it('an edit never draws: typing cuts nothing; a deleted chip leaves the pictures in the same paint, the other mark keeping its own', async () => {
     await make()
     const shot = await import('../composables/markShot')
-    vi.mocked(shot.panelShot).mockResolvedValue('PAGE')
-    onTestFinished(() => void vi.mocked(shot.panelShot).mockImplementation(async () => null))
+    vi.mocked(shot.thumbOf).mockResolvedValueOnce('data:image/png;base64,A40').mockResolvedValueOnce('data:image/png;base64,A90')
     const marks = useMarks()
     marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
     marks.pick({ kind: 'box', rect: { x: 90, y: 50, width: 30, height: 20 } })
@@ -652,49 +645,48 @@ describe('AgentComposer', () => {
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await shotsIn()
-    await new Promise((r) => setTimeout(r, 5))
-    await flushPromises()
-    vi.mocked(shot.panelShot).mockClear()
-    vi.mocked(shot.cropOf).mockClear()
     vi.mocked(shot.thumbOf).mockClear()
     // words typed: nothing is drawn
     const t0 = useAgent().text
     fieldTo(`${t0}more`)
     await flushPromises()
     await new Promise((r) => setTimeout(r, 5))
-    expect(vi.mocked(shot.panelShot)).not.toHaveBeenCalled()
+    expect(vi.mocked(shot.thumbOf)).not.toHaveBeenCalled()
     // the caret right after @image1, its token deleted: the store has one mark before any render
     const t1 = useAgent().text
     const at = t1.indexOf('@image1')
     fieldTo(t1.slice(0, at) + t1.slice(at + '@image1'.length), at)
     expect(marks.marks.map((m) => m.target)).toEqual([{ kind: 'box', rect: { x: 90, y: 50, width: 30, height: 20 } }])
     await nextTick()
-    // its picture went in the same paint; the other's crop was reused, under its new token; nothing
-    // was drawn or cut inside the edit
+    // its picture went in the same paint; the other kept its own, under its new token
     const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
-    expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['Whole page', '@image1'])
-    expect(figs[1].querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,CROP90')
-    expect(vi.mocked(shot.panelShot)).not.toHaveBeenCalled()
-    expect(vi.mocked(shot.cropOf)).not.toHaveBeenCalled()
+    expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['@image1'])
+    expect(figs[0].querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,A90')
     expect(vi.mocked(shot.thumbOf)).not.toHaveBeenCalled()
     // Ctrl+Z puts it back with its own picture at once
     key(ta(), 'z', { ctrlKey: true })
     await nextTick()
-    expect(box()!.querySelectorAll('.ag-pv .pv-imgs figure')).toHaveLength(3)
-    expect(box()!.querySelectorAll('.ag-pv .pv-imgs img')).toHaveLength(3)
+    expect([...box()!.querySelectorAll('.ag-pv .pv-imgs img')].map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,A40', 'data:image/png;base64,A90'])
+    expect(vi.mocked(shot.thumbOf)).not.toHaveBeenCalled()
   })
 
-  it('預覽 without a page picture drawn falls back to each mark\'s own thumbnail', async () => {
+  it('a mark with no picture is cut again when 預覽 opens; one that still has none says so', async () => {
     await make()
+    const shot = await import('../composables/markShot')
+    vi.mocked(shot.thumbOf).mockResolvedValue(null)
+    onTestFinished(() => void vi.mocked(shot.thumbOf).mockImplementation(async () => 'data:image/png;base64,THUMB'))
     const marks = useMarks()
     marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     await flushPromises()
     await openIt()
+    vi.mocked(shot.thumbOf).mockClear()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await shotsIn()
+    expect(vi.mocked(shot.thumbOf)).toHaveBeenCalledTimes(1)
     const figs = [...box()!.querySelectorAll<HTMLElement>('.ag-pv .pv-imgs figure')]
     expect(figs.map((f) => f.querySelector('figcaption')!.textContent)).toEqual(['@image1'])
-    expect(figs[0].querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,THUMB')
+    expect(figs[0].querySelector('img')).toBeNull()
+    expect(figs[0].querySelector('.pv-none')!.textContent).toBe(i18n.global.t('mk.peekNone'))
   })
 })
 
@@ -954,59 +946,58 @@ describe('AgentComposer, marking v2', () => {
     expect(go).not.toHaveBeenCalled()
   })
 
-  it('預覽 opens at once with the text, a spinner for each picture not drawn yet, and the composer never leaves the page', async () => {
+  it('預覽 opens at once with the text and the thumbnails; a picture still being cut is a spinner; the composer never leaves the page', async () => {
     await make()
-    const { panelShot } = await import('../composables/markShot')
+    const { thumbOf } = await import('../composables/markShot')
     let done: ((v: string | null) => void) | null = null
-    vi.mocked(panelShot).mockImplementationOnce(() => new Promise((r) => (done = r)))
+    vi.mocked(thumbOf).mockImplementationOnce(() => new Promise((r) => (done = r)))
     const marks = useMarks()
     marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
-    marks.kept[0].thumb = null
+    marks.pick({ kind: 'box', rect: { x: 90, y: 50, width: 30, height: 20 } })
     await flushPromises()
-    marks.kept = marks.kept.map((k) => ({ ...k, thumb: null }))
     await openIt()
     const el = box()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await nextTick()
     expect(box()!.querySelector('.ag-pv pre')!.textContent).toBe(useAgent().preview)
     const waits = () => box()!.querySelectorAll('.ag-pv .pv-imgs .pv-wait').length
-    expect(waits()).toBe(2)
+    // the second mark's picture is there in the first paint; the first one's is still being cut
+    expect(waits()).toBe(1)
+    expect([...box()!.querySelectorAll('.ag-pv .pv-imgs img')].map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,THUMB'])
     expect(box()).toBe(el)
-    // the page is drawn once 預覽 has unfolded
-    await vi.waitFor(() => expect(done).not.toBeNull(), { timeout: 3000, interval: 10 })
-    done!('PAGE')
+    done!('data:image/png;base64,FIRST')
     await flushPromises()
     expect(waits()).toBe(0)
-    expect([...box()!.querySelectorAll('.ag-pv .pv-imgs img')].map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,PAGE', 'data:image/png;base64,CROP40'])
+    expect([...box()!.querySelectorAll('.ag-pv .pv-imgs img')].map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,FIRST', 'data:image/png;base64,THUMB'])
     expect(box()).toBe(el)
   })
 
-  it('預覽 open: a new mark shows in the pictures at once (a spinner until drawn); its chip deleted, its picture goes', async () => {
+  it('預覽 open: a new mark shows in the pictures at once (a spinner until cut); its chip deleted, its picture goes', async () => {
     await make()
-    const { panelShot } = await import('../composables/markShot')
-    vi.mocked(panelShot).mockResolvedValue('PAGE')
-    onTestFinished(() => void vi.mocked(panelShot).mockImplementation(async () => null))
+    const { thumbOf } = await import('../composables/markShot')
     const marks = useMarks()
     await openIt()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await shotsIn()
     const caps = () => [...box()!.querySelectorAll('.ag-pv .pv-imgs figcaption')].map((f) => f.textContent)
-    expect(caps()).toEqual(['Whole page'])
+    expect(caps()).toEqual([])
+    let done: ((v: string | null) => void) | null = null
+    vi.mocked(thumbOf).mockImplementationOnce(() => new Promise((r) => (done = r)))
     marks.pick({ kind: 'box', rect: { x: 70, y: 50, width: 30, height: 20 } })
     await nextTick()
-    expect(caps()).toEqual(['Whole page', '@image1'])
-    await vi.waitFor(() => expect(box()!.querySelector('#pv-mark-1 img')?.getAttribute('src')).toBe('data:image/png;base64,CROP70'), { timeout: 3000, interval: 10 })
+    expect(caps()).toEqual(['@image1'])
+    expect(box()!.querySelector('#pv-mark-1 .pv-wait')).not.toBeNull()
+    done!('data:image/png;base64,NEW70')
+    await flushPromises()
+    expect(box()!.querySelector('#pv-mark-1 img')?.getAttribute('src')).toBe('data:image/png;base64,NEW70')
     fieldTo('')
     await nextTick()
-    expect(caps()).toEqual(['Whole page'])
+    expect(caps()).toEqual([])
   })
 
   it('a drawn thumbnail in 預覽 opens at its own size over everything (PrimeVue Image; its button takes a click, Enter or Space); Esc or a click closes only it, focus back on the thumbnail, no mark made, the composer stays', async () => {
     i18n.global.locale.value = 'zh-TW'
     const { agent } = await make()
-    const { panelShot } = await import('../composables/markShot')
-    vi.mocked(panelShot).mockResolvedValue('PAGE')
-    onTestFinished(() => void vi.mocked(panelShot).mockImplementation(async () => null))
     const marks = useMarks()
     marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
     await flushPromises()
@@ -1028,7 +1019,7 @@ describe('AgentComposer, marking v2', () => {
     const z = document.querySelector<HTMLElement>('.p-image-mask.pv-zoom')!
     expect(z).not.toBeNull()
     expect(z.hasAttribute('data-mark-skip')).toBe(true)
-    expect(z.querySelector('img.pv-zoom-img')!.getAttribute('src')).toBe('data:image/png;base64,PAGE')
+    expect(z.querySelector('img.pv-zoom-img')!.getAttribute('src')).toBe('data:image/png;base64,THUMB')
     // no rotate or zoom buttons: the demo has none; its × is there for the keyboard only
     for (const sec of ['rotaterightbutton', 'rotateleftbutton', 'zoominbutton', 'zoomoutbutton'])
       expect(z.querySelector<HTMLElement>(`[data-pc-section="${sec}"]`)!.style.display).toBe('none')
@@ -1062,12 +1053,8 @@ describe('AgentComposer, marking v2', () => {
   it('a picture is stored at device px: the zoom shows it at its own css size (natural / scale), and each small box shows it with contain at the size its picture was made for', async () => {
     await make()
     const shot = await import('../composables/markShot')
-    vi.mocked(shot.panelShot).mockResolvedValue('PAGE')
     vi.mocked(shot.shotScale).mockReturnValue(2)
-    onTestFinished(() => {
-      vi.mocked(shot.panelShot).mockImplementation(async () => null)
-      vi.mocked(shot.shotScale).mockReturnValue(1)
-    })
+    onTestFinished(() => void vi.mocked(shot.shotScale).mockReturnValue(1))
     useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
     await flushPromises()
     await openIt()
@@ -1098,8 +1085,11 @@ describe('AgentComposer, marking v2', () => {
 
   it('a spinner placeholder in 預覽 is not a button', async () => {
     await make()
+    const { thumbOf } = await import('../composables/markShot')
+    // a picture still being cut
+    vi.mocked(thumbOf).mockImplementationOnce(() => new Promise(() => {}))
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
     await openIt()
-    // (right after the click: the pictures are taken once 預覽 has unfolded)
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
     await nextTick()
     const fig = box()!.querySelector<HTMLElement>('.pv-imgs figure')!
@@ -1112,8 +1102,6 @@ describe('AgentComposer, marking v2', () => {
 
   it('預覽 scrolls as one box: the pictures, the note and the text in one bordered scroller inside the unfolding part; the text has no scroll of its own', async () => {
     await make()
-    const { panelShot } = await import('../composables/markShot')
-    vi.mocked(panelShot).mockResolvedValueOnce('PAGE')
     useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
     await flushPromises()
     await openIt()
@@ -1284,65 +1272,31 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     expect(box()!.style.top).toBe('500px')
   })
 
-  it('a picture not drawn yet holds the room a picture takes: 64 px tall, border included', async () => {
+  it('a picture not drawn yet (or a mark with none) holds the room a picture takes: 64 px tall, border included', async () => {
     const { default: src } = await import('./AgentComposer.vue?raw')
-    const rule = /\.pv-wait\s*\{([^}]*)\}/.exec(src)![1]
+    const rule = /\.pv-wait,\s*\.pv-none\s*\{([^}]*)\}/.exec(src)![1]
     expect(rule).toMatch(/height:\s*64px/)
     expect(rule).toMatch(/box-sizing:\s*border-box/)
   })
 })
 
-describe('AgentComposer, 預覽 takes its pictures after it has unfolded', () => {
-  it('the capture starts only once the preview has unfolded and its motion time has passed, the spinners showing', async () => {
-    const root = document.documentElement
-    root.style.setProperty('--motion', '40ms')
-    onTestFinished(() => void root.style.removeProperty('--motion'))
+describe('AgentComposer, 預覽 never draws the whole panel', () => {
+  it('opening 預覽 cuts no picture again: the marks\' own are shown as they are', async () => {
     await make()
-    const { panelShot } = await import('../composables/markShot')
-    const seen: { on: boolean; waits: number; t: number }[] = []
-    let t0 = 0
-    // (no answer queued by another test)
-    vi.mocked(panelShot).mockReset()
-    vi.mocked(panelShot).mockImplementation(async () => {
-      const b = box()!
-      seen.push({ on: b.querySelector('.ag-pv')!.classList.contains('on'), waits: b.querySelectorAll('.pv-wait').length, t: performance.now() - t0 })
-      return null
-    })
-    onTestFinished(() => void vi.mocked(panelShot).mockImplementation(async () => null))
+    const { thumbOf } = await import('../composables/markShot')
     useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
     await flushPromises()
-    useMarks().kept = useMarks().kept.map((k) => ({ ...k, thumb: null }))
     await openIt()
-    vi.mocked(panelShot).mockClear()
-    seen.length = 0
-    t0 = performance.now()
+    vi.mocked(thumbOf).mockClear()
     box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    await flushPromises()
     await nextTick()
-    // unfolded, spinners in, no capture yet
-    expect(box()!.querySelector('.ag-pv')!.classList.contains('on')).toBe(true)
-    expect(box()!.querySelectorAll('.pv-wait').length).toBe(2)
-    expect(panelShot).not.toHaveBeenCalled()
-    await vi.waitFor(() => expect(panelShot).toHaveBeenCalledTimes(1), { timeout: 3000, interval: 10 })
-    expect(seen[0].on).toBe(true)
-    expect(seen[0].waits).toBe(2)
-    expect(seen[0].t).toBeGreaterThanOrEqual(40)
-  })
-
-  it('closing 預覽 before the capture starts drops it', async () => {
-    const root = document.documentElement
-    root.style.setProperty('--motion', '40ms')
-    onTestFinished(() => void root.style.removeProperty('--motion'))
-    await make()
-    const { panelShot } = await import('../composables/markShot')
-    await openIt()
-    vi.mocked(panelShot).mockClear()
-    const pv = () => box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-    pv()
-    await flushPromises()
-    pv()
+    expect(box()!.querySelectorAll('.ag-pv .pv-imgs img')).toHaveLength(1)
     await new Promise((r) => setTimeout(r, 150))
-    expect(panelShot).not.toHaveBeenCalled()
+    await flushPromises()
+    expect(thumbOf).not.toHaveBeenCalled()
+    // and nothing of the old whole-panel capture is left in the composer
+    const src = (await import('./AgentComposer.vue?raw')).default as string
+    expect(src).not.toMatch(/panelShot|cropOf|整頁|mk\.pvShot/)
   })
 })
 

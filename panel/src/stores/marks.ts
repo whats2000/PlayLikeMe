@@ -11,7 +11,7 @@ import { thumbOf } from '../composables/markShot'
 import { History } from '../domain/history'
 import { addLine, moveToken, noteOf, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
 import { loadSession } from '../domain/session'
-import { domOf, rectOf, sameTarget, seenOf, type MarkTarget, type Rect } from '../domain/markTarget'
+import { domOf, rectOf, sameTarget, seenOf, targetKey, type MarkTarget, type Rect } from '../domain/markTarget'
 import { t } from '../i18n'
 import { useAgent } from './agent'
 import { useToasts } from './toasts'
@@ -37,7 +37,8 @@ export interface Kept {
   n: number
   target: MarkTarget
   place: Place
-  /** a small picture of the thing when it was marked (shown when it is gone) */
+  /** the mark's own picture, cut when it was marked: its peek, its 預覽 thumbnail, what shows when
+   * the thing is gone, and the picture the handoff sends for it */
   thumb: string | null
 }
 export interface Mark extends Kept {
@@ -225,11 +226,35 @@ export const useMarks = defineStore('marks', () => {
     a.open = true
     a.caretTo(n)
     void revealer.value?.(target)
-    void thumbOf(rectOf(target)).then((url) => {
-      const x = kept.value.find((m) => m === k || sameTarget(m.target, target))
-      if (x && url) kept.value = kept.value.map((m) => (m === x ? { ...m, thumb: url } : m))
-    })
+    void cut(target)
     return marks.value[n - 1]
+  }
+
+  // ---- each mark's own picture: the thing alone (a canvas item from the canvas, a frame mark from
+  // the frame, a part of the panel by that element), never the whole panel ---------------------
+  /** the marks whose picture is being cut (by targetKey): 預覽 shows a spinner for them */
+  const cutting = ref<Set<string>>(new Set())
+  const hostOf = (tg: MarkTarget) => (tg.kind === 'dom' || tg.kind === 'around' ? domOf(tg.ref) : null)
+  /** Cut `target`'s picture now, if it is on screen, and keep it on its mark. */
+  async function cut(target: MarkTarget): Promise<void> {
+    const key = targetKey(target)
+    if (cutting.value.has(key)) return
+    cutting.value = new Set([...cutting.value, key])
+    let url: string | null = null
+    try {
+      url = await thumbOf(rectOf(target), hostOf(target))
+    } finally {
+      const left = new Set(cutting.value)
+      left.delete(key)
+      cutting.value = left
+    }
+    const x = kept.value.find((m) => sameTarget(m.target, target))
+    if (x && url) kept.value = kept.value.map((m) => (m === x ? { ...m, thumb: url } : m))
+  }
+  /** the marks with no picture yet (made off screen, or restored without one): cut now where they
+   * are on screen; resolves once each is done */
+  async function cutMissing(): Promise<void> {
+    await Promise.all(kept.value.filter((m) => !m.thumb).map((m) => cut(m.target)))
   }
   /** Alt+click: one mark, without entering marking (the page and the composer stay as they are) */
   function markOnce(target: MarkTarget): void {
@@ -450,7 +475,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, drawing, hovered, kept, marks, flash, lost, start, stop, pick, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, cutMissing, start, stop, pick, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

@@ -6,11 +6,11 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
-import { panelShot, SHOT_MAX, shotScale } from '../composables/markShot'
+import { PIC_MAX, pngOf } from '../composables/markShot'
 import type { DraftChange, UiRule } from '../api/contract'
 import { frameRefFor, frameStateAt } from '../domain/frameRanges'
-import { buildHandoff, type Decision, type HandoffContext, type Judgement, type MarkItem } from '../domain/handoff'
-import { rectOf, type MarkTarget } from '../domain/markTarget'
+import { buildHandoff, markAddress, type Decision, type HandoffContext, type Judgement } from '../domain/handoff'
+import type { MarkTarget } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
 import type { Status } from '../domain/status'
 import { statusWords } from '../domain/statusWords'
@@ -229,7 +229,13 @@ export const useAgent = defineStore('agent', () => {
           }
         : null,
       judgements: judgements.value,
-      marks: marks.marks.map((m) => ({ n: m.n, target: plain(m.target), text: m.text })),
+      // each mark with where the agent's tools find it (the run it was made on, for a step)
+      marks: marks.marks.map((m) => ({
+        n: m.n,
+        target: plain(m.target),
+        text: m.text,
+        address: markAddress(m.target, d?.scenario, m.place.run ?? r?.id),
+      })),
     }
     const dr = review.draft
     if (review.active && review.number !== null && dr) {
@@ -300,34 +306,30 @@ export const useAgent = defineStore('agent', () => {
     void preview.value
     const h = buildHandoff(context.value, undefined, builtAt)
     const was = { text: text.value, kept: { ...kept.value }, incident: incident.value }
-    // the panel's screenshot goes with every handoff; with marks, where each is in it (badges drawn)
-    const items = h.context.marks as MarkItem[]
-    for (const m of items) {
-      const r = rectOf(m.target)
-      if (r && r.width > 0 && r.height > 0) m.screen_box = [r.x, r.y, r.width, r.height].map((v) => Math.round(v)) as MarkItem['screen_box']
-    }
     const sentKeys = judgements.value.map((j) => keyOf(runId.value ?? '', j.seq))
     sending.value = true
     let id: number
-    // a screenshot the daemon would refuse (over 8 MB), or none drawn: the words and marks go
-    // without it, and the toast says so
-    let shotNote: string | null = null
+    // each mark's own picture goes with it (no picture of the whole panel); one the daemon would
+    // refuse (over 8 MB) stays behind, and the toast says so
+    let picNote: string | null = null
     try {
-      let shot = await panelShot()
-      if (items.length && !shot) shotNote = t('mk.shotFailed')
-      else if (shot && Math.floor((shot.length * 3) / 4) - (shot.endsWith('==') ? 2 : shot.endsWith('=') ? 1 : 0) > SHOT_MAX) {
-        shot = null
-        shotNote = t('mk.shotTooBig')
+      // a mark still without a picture gets one now, where it is on screen
+      if (marks.kept.some((m) => !m.thumb)) await marks.cutMissing()
+      const pictures: { n: number; png: string }[] = []
+      for (const m of marks.kept) {
+        const png = pngOf(m.thumb)
+        if (!png) continue
+        if (png.bytes > PIC_MAX) picNote = t('mk.picTooBig', { tok: `@${t('mk.word')}${m.n}` })
+        else pictures.push({ n: m.n, png: png.b64 })
       }
       id = (
         await api.handoff({
           note: h.note,
           prompt: h.prompt,
-          // the screenshot is drawn at device px: the daemon scales each screen_box (css px) by this
-          context: shot ? { ...h.context, shot_scale: shotScale() } : h.context,
+          context: h.context,
           scenario: h.scenario,
           ...(h.incident ? { incident: h.incident } : {}),
-          ...(shot ? { screenshot: shot } : {}),
+          ...(pictures.length ? { pictures } : {}),
         })
       ).id
     } catch (e) {
@@ -345,7 +347,7 @@ export const useAgent = defineStore('agent', () => {
     kept.value = rest
     open.value = false
     beside.value = null
-    toasts.show(shotNote ?? t('ag.sent'), { label: t('ag.undo'), undo: () => undo(), busy: t('ag.withdrawing') })
+    toasts.show(picNote ?? t('ag.sent'), { label: t('ag.undo'), undo: () => undo(), busy: t('ag.withdrawing') })
   }
 
   /** 復原: the daemon withdraws the handoff (and its note on the incident), and the composer opens

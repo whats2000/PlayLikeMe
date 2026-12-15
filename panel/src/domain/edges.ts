@@ -91,3 +91,10 @@ export function dwellUpTo(steps: readonly UiStep[], index: number): { by: Record
   const total = last > 0 ? Math.max(0, steps[last].t_ms - steps[0].t_ms) : 0
   return { by, total }
 }
+
+/** States with no edge in or out: they may appear at any time (level 1's fold group of them). */
+export function anyTimeStates(s: { states: { id: string }[]; edges: { from: string; to: string }[] }): string[] {
+  const touched = new Set<string>()
+  for (const e of s.edges) if (e.from !== e.to) touched.add(e.from).add(e.to)
+  return s.edges.length ? s.states.map((x) => x.id).filter((id) => !touched.has(id)) : []
+}

@@ -28,8 +28,8 @@ export type MarkTarget =
   /** a free box on the panel, in client px (nothing holds it) */
   | { kind: 'box'; rect: Rect }
   /** a box drawn on the canvas, in graph units at its level (`states` or `state:<id>`): it moves
-   * with the canvas as it pans and zooms */
-  | { kind: 'area'; level: string; box: [number, number, number, number] }
+   * with the canvas as it pans and zooms; `around`: the things it surrounded when drawn */
+  | { kind: 'area'; level: string; box: [number, number, number, number]; around?: Ref[] }
   /** a box drawn on a part of the panel (`ref` as domOf finds it, `name` what it is): `edges` - it
    * surrounds the part, `d` its edges' offsets from the part's (left, top, right, bottom), so it
    * stays around it as it moves and grows; `corner` - it sits inside the part, `d` its offset from
