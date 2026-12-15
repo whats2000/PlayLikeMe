@@ -1031,11 +1031,10 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 500]))
     await make()
     await openIt()
-    const part = room(200, 300)
+    const part = room(200, 300, 300)
     preview()
-    await wait(60)
-    await nextTick()
-    expect(part.classList.contains('on')).toBe(true)
+    // the move up takes the motion time; the unfold starts after it
+    await vi.waitFor(() => expect(part.classList.contains('on')).toBe(true), { timeout: 3000, interval: 5 })
     expect(box()!.style.top).toBe('292px')
     // mid-unfold: a resize, a new mark - the box stays where the move put it
     window.dispatchEvent(new Event('resize'))
@@ -1122,5 +1121,51 @@ describe('AgentComposer, 預覽 takes its pictures after it has unfolded', () =>
     pv()
     await new Promise((r) => setTimeout(r, 150))
     expect(panelShot).not.toHaveBeenCalled()
+  })
+})
+
+describe('AgentComposer, 預覽 gives way so the box never scrolls', () => {
+  /** a window `w` x `h`; the box `full` tall in all (scrollHeight), its preview part `part` tall */
+  async function fit(h: number, full: number, part: number) {
+    const w0 = window.innerWidth
+    const h0 = window.innerHeight
+    onTestFinished(() => void Object.assign(window, { innerWidth: w0, innerHeight: h0 }))
+    Object.assign(window, { innerWidth: 1600, innerHeight: h })
+    const b = box()!
+    Object.defineProperty(b, 'scrollHeight', { get: () => full, configurable: true })
+    Object.defineProperty(b.querySelector('.ag-pv')!, 'offsetHeight', { get: () => part, configurable: true })
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    return b.querySelector<HTMLElement>('.pv-box')!
+  }
+  async function opened() {
+    await make()
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 60))
+  }
+
+  it("the preview's max-height is min(46vh, the window less the rest of the box), at least 80 px", async () => {
+    await opened()
+    // the rest of the box: 500 + 2 (its border) - 300 = 202; no title bar here (top 0 + 4)
+    expect((await fit(800, 500, 300)).style.maxHeight).toBe(`${Math.round(Math.min(800 * 0.46, 800 - 8 - 4 - 202 - 6))}px`)
+    expect((await fit(600, 500, 300)).style.maxHeight).toBe(`${Math.round(Math.min(600 * 0.46, 600 - 8 - 4 - 202 - 6))}px`)
+    // little room: the window less the rest, not 46vh
+    expect((await fit(600, 600, 100)).style.maxHeight).toBe(`${600 - 8 - 4 - 502 - 6}px`)
+    // no room at all: 80 px
+    expect((await fit(600, 800, 100)).style.maxHeight).toBe('80px')
+  })
+
+  it('the box does not scroll: the rest of it, the preview at its most and the gaps fit in the window (800 and 600 px)', async () => {
+    await opened()
+    for (const h of [800, 600]) {
+      const full = 520
+      const part = 330
+      const pvb = await fit(h, full, part)
+      const rest = full + 2 - part
+      const top = 4
+      expect(top + rest + parseFloat(pvb.style.maxHeight) + 6).toBeLessThanOrEqual(h - 8)
+    }
   })
 })

@@ -48,6 +48,8 @@ const pv = ref(false)
 /** the preview part unfolded (after 預覽 has made room for it) */
 const unfolded = ref(false)
 const pvPart = ref<HTMLElement | null>(null)
+/** the preview's one scroller (pictures, note and text) */
+const pvScroll = ref<HTMLElement | null>(null)
 const mirror = ref<HTMLElement | null>(null)
 
 const n = computed(() => agent.judgements.length)
@@ -236,7 +238,20 @@ let pvSeq = 0
 let pvTimer: ReturnType<typeof setTimeout> | undefined
 const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** the room the unfolded preview needs: the box moves up when it would pass the window's bottom */
+/** The preview is the part that gives way: its scroller is at most what the window leaves under the
+ * title bar once the rest of the box is in (46vh at most, 80 px at least), so more pictures or
+ * text scroll inside it and the box itself never scrolls. Fitted whenever the box is placed. */
+function pvFit(): void {
+  const b = box.value
+  const part = pvPart.value
+  const sc = pvScroll.value
+  if (!b || !part || !sc) return
+  const vh = window.innerHeight
+  const rest = b.scrollHeight + 2 - part.offsetHeight
+  sc.style.maxHeight = `${Math.round(Math.max(80, Math.min(vh * 0.46, vh - 8 - (barBottom() + 4) - rest - 6)))}px`
+}
 async function roomFor(): Promise<void> {
+  pvFit()
   const part = pvPart.value
   const b = box.value
   if (!part || !b) return
@@ -379,6 +394,7 @@ function obstacles(but: number | null = null): Box[] {
 /** Placed again (opened, the window resized, a mark made): never while the preview unfolds, and with
  * the preview open the whole box stays inside the window. */
 function place(): void {
+  pvFit()
   if (unfolding) return
   const h = box.value?.offsetHeight ?? 0
   placeNow()
@@ -1010,7 +1026,7 @@ function dropJudgement(seq: number): void {
         <div ref="pvPart" class="ag-pv" :class="{ on: unfolded }">
           <div>
             <!-- one box scrolls: the pictures, the note and the text together -->
-            <div v-show="pv" class="pv-box">
+            <div v-show="pv" ref="pvScroll" class="pv-box">
             <template v-if="pv && pvShots.length">
               <div class="pv-imgs">
                 <figure
