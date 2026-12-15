@@ -218,3 +218,90 @@ describe('run store', () => {
     expect(r.doc!.run).toBe(now)
   })
 })
+
+/** the toy run while it was still going: its first five steps, running */
+function running(): UiRun {
+  const d = doc()
+  d.run!.steps = d.run!.steps.slice(0, 5)
+  d.run!.frame_ranges = [[0, 4, true]]
+  d.run!.status = 'running'
+  d.run!.reason = null
+  return d
+}
+const snapshot = { type: 'snapshot', status: [], pending: 0, live: {} }
+
+describe('run store re-sync (reconnect, gap)', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'health').mockResolvedValue({ version: '0.1.0', disk_version: '0.1.0' } as never)
+  })
+
+  it('a snapshot after a close re-reads the viewed run: its end, its missed steps, the step kept', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    const conn = useConnection()
+    await r.load('toy', 'toy-0001')
+    conn.receive(snapshot) // the first: the load just read it
+    expect(uiRun).toHaveBeenCalledTimes(1)
+    r.select(2)
+    uiRun.mockResolvedValue(doc())
+    conn.receive(snapshot)
+    await vi.waitFor(() => expect(r.doc!.run!.status).toBe('stopped'))
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    expect(r.doc!.run!.reason).toBe('stopped by the author')
+    expect(r.steps.length).toBe(8)
+    expect(r.doc!.run!.frame_ranges).toEqual([[0, 7, true]])
+    expect(r.index).toBe(2)
+    expect(r.follow).toBe(false)
+  })
+
+  it('a gap re-reads the viewed run; following stays on the tail', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    const conn = useConnection()
+    await r.load('toy', 'toy-0001')
+    expect(r.index).toBe(4)
+    uiRun.mockResolvedValue(doc())
+    conn.receive({ type: 'gap', dropped: 3 })
+    await vi.waitFor(() => expect(r.steps.length).toBe(8))
+    expect(r.index).toBe(7)
+    expect(r.follow).toBe(true)
+    expect(r.doc!.run!.status).toBe('stopped')
+  })
+
+  it('steps and a status that arrive while the re-read is out are kept', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    const conn = useConnection()
+    await r.load('toy', 'toy-0001')
+    const short = running()
+    short.run!.steps = short.run!.steps.slice(0, 3)
+    short.run!.frame_ranges = [[0, 2, true]]
+    let answer!: (d: UiRun) => void
+    uiRun.mockImplementation(() => new Promise<UiRun>((res) => (answer = res)))
+    conn.receive({ type: 'gap', dropped: 1 })
+    r.stepItem({ type: 'step', run: 'toy-0001', seq: 5, state: null, frame: null })
+    r.runItem({ type: 'run', run: 'toy-0001', status: 'held', reason: 'by the author' })
+    answer(short)
+    await vi.waitFor(() => expect(uiRun).toHaveBeenCalledTimes(2))
+    await Promise.resolve()
+    await vi.waitFor(() => expect(r.steps.map((s) => s.seq)).toEqual([0, 1, 2, 3, 4, 5]))
+    expect(r.doc!.run!.frame_ranges).toEqual([[0, 5, true]])
+    expect(r.doc!.run!.status).toBe('held')
+    expect(r.index).toBe(5)
+  })
+
+  it('a re-read of another run, or after a load, is dropped', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    const conn = useConnection()
+    await r.load('toy', 'toy-0001')
+    const other = doc()
+    other.run!.id = 'toy-0002'
+    uiRun.mockResolvedValue(other)
+    conn.receive({ type: 'gap', dropped: 1 })
+    await vi.waitFor(() => expect(uiRun).toHaveBeenCalledTimes(2))
+    await new Promise((res) => setTimeout(res, 0))
+    expect(r.doc!.run!.id).toBe('toy-0001')
+    expect(r.steps.length).toBe(5)
+  })
+})

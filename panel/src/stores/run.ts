@@ -56,11 +56,17 @@ export const useRun = defineStore('run', () => {
   /** the re-read in flight, and the one more asked meanwhile (any number of asks: one read) */
   let rereading: Promise<void> | null = null
   let next: Promise<void> | null = null
+  /** a re-read asked to bring the run itself up to date (see `resync`) */
+  let wantRun = false
+  /** counts `run` items, so a re-read knows one came while it was out */
+  let runItems = 0
   /** Read the scenario and its versions again (a version went live): the run, the step and
-   * following stay as they are. Never two reads at once: asked while one is in flight, it reads
-   * once more after it (the change may have landed after that one began). An answer for another
-   * run, or after a load, is dropped. */
-  function reread(): Promise<void> {
+   * following stay as they are. With `run`, the viewed run is brought up to date too (`resync`).
+   * Never two reads at once: asked while one is in flight, it reads once more after it (the
+   * change may have landed after that one began). An answer for another run, or after a load,
+   * is dropped. */
+  function reread(run = false): Promise<void> {
+    wantRun ||= run
     if (!rereading) {
       rereading = readAgain().finally(() => (rereading = null))
       return rereading
@@ -74,16 +80,63 @@ export const useRun = defineStore('run', () => {
   async function readAgain(): Promise<void> {
     const d = doc.value
     if (!d) return
+    const withRun = wantRun
+    wantRun = false
     const at = loadSeq
+    const items = runItems
     try {
       const n = await api.uiRun(d.scenario.id, d.run?.id)
       const now = doc.value
       if (at !== loadSeq || !now || now.scenario.id !== d.scenario.id) return
-      doc.value = { ...now, scenario: n.scenario, versions: n.versions }
+      const run = withRun ? caughtUp(now.run, n.run, items !== runItems) : now.run
+      doc.value = { ...now, scenario: n.scenario, versions: n.versions, run }
+      if (run !== now.run) keepPlace(now.run!, run!)
     } catch {
       /* offline or a refusal: what is shown stays; the next change reads again */
     }
   }
+
+  /** The run as the daemon has it now, plus the steps the socket brought after the read began.
+   * A `run` item that came meanwhile is newer than the read: its status stays. Another run is
+   * not this one's update: the shown one stays. */
+  function caughtUp(shown: UiRun['run'], read: UiRun['run'], moved: boolean): UiRun['run'] {
+    if (!shown || !read || read.id !== shown.id) return shown
+    const run = { ...read, steps: read.steps.slice(), frame_ranges: read.frame_ranges.map((r) => [...r] as typeof r) }
+    const lastSeq = run.steps.at(-1)?.seq ?? -1
+    shown.steps.forEach((s, i) => {
+      if (s.seq <= lastSeq) return
+      const n = run.steps.length
+      run.steps.push(s)
+      const state = shown.frame_ranges.find((r) => r[0] <= i && i <= r[1])?.[2] ?? null
+      const tail = run.frame_ranges.at(-1)
+      if (tail && tail[1] === n - 1 && tail[2] === state) tail[1] = n
+      else run.frame_ranges.push([n, n, state])
+    })
+    if (moved) Object.assign(run, { status: shown.status, reason: shown.reason })
+    return run
+  }
+
+  /** after a re-read replaced the run: following stays on the tail, else on the same step */
+  function keepPlace(was: NonNullable<UiRun['run']>, run: NonNullable<UiRun['run']>): void {
+    const lastNow = Math.max(0, run.steps.length - 1)
+    if (follow.value) {
+      index.value = lastNow
+      return
+    }
+    const seq = was.steps[index.value]?.seq
+    const i = run.steps.findIndex((s) => s.seq === seq)
+    index.value = i >= 0 ? i : Math.min(index.value, lastNow)
+  }
+
+  /** The socket came back, or dropped items (`gap`): what the viewed run did meanwhile (its
+   * end, its steps) is read again. The first snapshot is the one the load just read. */
+  let snapshots = 0
+  function resync(item: WsItem): void {
+    if (item.type === 'snapshot' && snapshots++ === 0) return
+    void reread(true)
+  }
+  conn.on('snapshot', resync)
+  conn.on('gap', resync)
 
   /** The run named by `?scenario=&run=`, else the first scenario's latest run. */
   async function start(search: string = typeof location === 'undefined' ? '' : location.search): Promise<void> {
@@ -182,6 +235,7 @@ export const useRun = defineStore('run', () => {
     if (!d?.run || item.run !== d.run.id) return
     const status = item.status as RunStatus
     const reason = typeof item.reason === 'string' && item.reason ? item.reason : null
+    runItems++
     doc.value = { ...d, run: { ...d.run, status, reason } }
   }
 
