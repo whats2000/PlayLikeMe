@@ -1366,6 +1366,20 @@ function fromCanvas(): void {
   syncing = true
   sel.set(refs, picked && ns.includes(picked) ? refOf(picked) : null)
   syncing = false
+  followSel()
+}
+/** the selection the previews last followed (level 2) */
+let followedSel = ''
+/** Level 2's previews follow the selection when it changes (however it changed: a click, Ctrl+A,
+ * a box, the inspector); a second click on the one selected node still opens or folds it alone. */
+function followSel(): void {
+  if (!atL2() || !g2 || !lgc) return
+  const on = L2.nodesOf(g2).filter((n) => lgc!.selectedItems.has(n))
+  const key = `${g2.sid}|${on.map((n) => L2.offKey(n)).join(',')}`
+  if (key === followedSel) return
+  followedSel = key
+  L2.previewsFollow(g2, (n) => on.includes(n))
+  animateNodes(true)
 }
 watch(
   () => sel.items,
@@ -1398,6 +1412,7 @@ function mirror(items: SelRef[]): void {
   } finally {
     mirroring = false
   }
+  followSel()
   dirty()
 }
 

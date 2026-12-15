@@ -1039,3 +1039,33 @@ test('☰ rings the group it jumps to, and the ring fades away', async ({ page }
   await expect.poll(async () => (await ring())?.k ?? 0).toBeGreaterThan(0)
   await expect.poll(ring, { timeout: 3000 }).toBeNull()
 })
+
+// The demo's previews follow the selection (graph.js:292-296): click node A, its preview opens;
+// click node B, B opens and A folds back; Ctrl+A opens them all.
+test('level 2: previews follow the selection', async ({ page }) => {
+  await open(page, 1400)
+  await enterMenu(page)
+  type K = { __plm: { canvas: { nodeKeys(): string[] } } }
+  const keys = await page.evaluate(() => (window as unknown as K).__plm.canvas.nodeKeys())
+  const closed: string[] = []
+  for (const k of keys) {
+    const p = await cv(page).preview(k)
+    const r = await cv(page).nodeRect(k)
+    if (p && !p.evaluated && p.m === 0 && r && !r.hidden) closed.push(k)
+  }
+  expect(closed.length).toBeGreaterThan(1)
+  const [a, b] = closed
+  const click = async (k: string) => {
+    const r = (await cv(page).nodeRect(k))!
+    await page.mouse.click(r.x + 30, r.y + 8)
+    await settle(page)
+  }
+  await click(a)
+  await expect.poll(async () => (await cv(page).preview(a))!.m).toBe(1)
+  await click(b)
+  await expect.poll(async () => (await cv(page).preview(b))!.m).toBe(1)
+  await expect.poll(async () => (await cv(page).preview(a))!.m).toBe(0)
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('Control+a')
+  await expect.poll(async () => (await cv(page).preview(a))!.m).toBe(1)
+})

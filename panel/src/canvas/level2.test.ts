@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, contentBox, baAt, focusGroup, pickedGroup, frameFor, ghostBoxes, roomFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
+import { build, contentBox, baAt, focusGroup, pickedGroup, previewsFollow, frameFor, ghostBoxes, roomFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
 import { bezierAt, wireCurve } from './level1'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 import { LiteGraph, setupLiteGraph } from './lg'
@@ -648,5 +648,19 @@ describe('level 2: a collapsed node', () => {
     const into = g.links2.find((l) => l.b === D)!
     const e = linkEnds(into)
     expect(e.q).toEqual([D.pos[0], D.pos[1] - LiteGraph.NODE_TITLE_HEIGHT / 2])
+  })
+})
+
+describe('level 2: previews follow the selection (the demo\'s watchSel)', () => {
+  it('a selected node opens its preview; one no longer selected folds back', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const [a, b] = nodesOf(g).filter((n) => n.hasPreview() && !n.evaluated)
+    previewsFollow(g, (n) => n === a)
+    expect([a.manual, b.manual]).toEqual([true, false])
+    previewsFollow(g, (n) => n === b)
+    expect([a.manual, b.manual]).toEqual([false, true])
+    previewsFollow(g, () => true)
+    expect(nodesOf(g).every((n) => n.manual)).toBe(true)
   })
 })

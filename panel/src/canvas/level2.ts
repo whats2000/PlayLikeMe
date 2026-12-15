@@ -589,3 +589,9 @@ export function ghostBoxes(content: readonly number[], n: number): [number, numb
   const top = content[1] + content[3] + GHOST.below
   return Array.from({ length: n }, (_, i) => [content[0], top + i * (GHOST.h + GHOST.gap), GHOST.w, GHOST.h])
 }
+
+/** The previews follow the selection (the demo's watchSel): a selected node opens its preview by
+ * hand, every other one folds back to its line (an evaluated one stays open regardless). */
+export function previewsFollow(g: Level2Graph, selected: (n: PNode) => boolean): void {
+  for (const n of nodesOf(g)) n.manual = selected(n)
+}
