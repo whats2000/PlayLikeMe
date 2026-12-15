@@ -405,8 +405,27 @@ async def handoff(request):
     hid = await _checked(_auth(request).handoff, _field(body, "incident", str, None),
                          _field(body, "note", str), _marks(body), context,
                          _field(body, "prompt", str, None), _field(body, "scenario", str, None),
-                         screenshot=shot)
+                         screenshot=shot, pictures=_pictures(body))
     return {"id": hid}
+
+
+def _pictures(body: dict) -> dict[int, bytes]:
+    """Each mark's own picture: `pictures` is [{n, png}], png base64 (the store checks it is a
+    PNG and its size). A malformed one refuses the whole handoff."""
+    out: dict[int, bytes] = {}
+    for p in _field(body, "pictures", list, []):
+        if not isinstance(p, dict):
+            raise ApiError(400, "each picture must be an object {n, png}")
+        n, png = p.get("n"), p.get("png")
+        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+            raise ApiError(400, "a picture's n must be a mark number (1 or more)")
+        if not isinstance(png, str):
+            raise ApiError(400, f"the picture of mark {n} has no png")
+        try:
+            out[n] = base64.b64decode(png, validate=True)
+        except (binascii.Error, ValueError):
+            raise ApiError(400, f"the picture of mark {n} is not valid base64") from None
+    return out
 
 
 async def withdraw_handoff(request):

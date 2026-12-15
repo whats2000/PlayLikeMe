@@ -35,7 +35,7 @@ from playlikeme.store.workspace import Workspace
 _DRAFT_REF = re.compile(r"draft/(\d+)")
 _SOURCES = ("auto", "author", "agent")
 _PNG = bytes.fromhex("89504e470d0a1a0a")  # the PNG signature
-_SHOT_MAX = 8 * 1024 * 1024  # bytes of PNG a handoff's screenshot may be
+_SHOT_MAX = 8 * 1024 * 1024  # bytes of PNG a handoff's picture (or an older one's screenshot) may be
 _CONTEXT_MAX = 256 * 1024  # bytes of JSON a handoff's context may hold
 # Names Windows cannot hold; the store refuses them on every platform, so a scenario
 # written anywhere checks out anywhere.
@@ -270,15 +270,25 @@ class Authoring:
     # -- handoffs ---------------------------------------------------------
     def handoff(self, incident: str | None, note: str, marks: list[Mark], context: dict | None = None,
                 prompt: str | None = None, scenario: str | None = None,
-                screenshot: bytes | None = None) -> int:
+                screenshot: bytes | None = None, pictures: dict[int, bytes] | None = None) -> int:
         """Queue a note for the coding agent. `incident=None` is a free message; its marks are
         stored under `scenario`, which it then needs. With an incident, the incident's scenario
-        is used; a `scenario` given beside it must be the same one. The handoff records it."""
+        is used; a `scenario` given beside it must be the same one. The handoff records it.
+        `pictures`: each mark's own picture by its number, as the panel cut it (PNG, 8 MB at most
+        each); `screenshot` is what older panels sent instead, kept so it can still be given."""
         if screenshot is not None:
             if not screenshot.startswith(_PNG):
                 raise StoreError("the screenshot is not a PNG")
             if len(screenshot) > _SHOT_MAX:
                 raise StoreError("the screenshot is over 8 MB")
+        pictures = dict(pictures or {})
+        for n, png in pictures.items():
+            if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                raise StoreError(f"a picture's mark number must be 1 or more, not {n!r}")
+            if not isinstance(png, bytes) or not png.startswith(_PNG):
+                raise StoreError(f"the picture of mark {n} is not a PNG")
+            if len(png) > _SHOT_MAX:
+                raise StoreError(f"the picture of mark {n} is over 8 MB")
         if context is not None:
             try:
                 size = len(json.dumps(context, ensure_ascii=False).encode("utf-8"))  # as the queue stores it
@@ -313,6 +323,7 @@ class Authoring:
             hid = queue.next_id()
             bundle = self.ws.incidents_dir / incident if incident is not None else None
             shot = queue.shot_path(hid) if screenshot is not None else None
+            pics = queue.pic_dir(hid) if pictures else None
             noted = False
             try:
                 if bundle is not None:  # linked, so withdrawing the handoff takes the note back
@@ -321,12 +332,18 @@ class Authoring:
                 if shot is not None:
                     shot.parent.mkdir(parents=True, exist_ok=True)
                     shot.write_bytes(screenshot)
+                if pics is not None:
+                    pics.mkdir(parents=True, exist_ok=True)
+                    for n, png in pictures.items():
+                        queue.pic_path(hid, n).write_bytes(png)
                 queue.add(incident, note, list(marks), added, context, prompt, scenario)
             except BaseException:
                 if noted:
                     remove_feedback(bundle, hid)
                 if shot is not None:
                     shot.unlink(missing_ok=True)
+                if pics is not None:
+                    shutil.rmtree(pics, ignore_errors=True)
                 raise
             return hid
 
@@ -334,6 +351,12 @@ class Authoring:
         """The panel screenshot handoff `id` came with, if any."""
         with self._lock:
             path = HandoffQueue(self.ws.queue_file).shot_path(id)
+            return path.read_bytes() if path.is_file() else None
+
+    def handoff_pic(self, id: int, n: int) -> bytes | None:
+        """Mark `n`'s own picture in handoff `id`, if one came with it."""
+        with self._lock:
+            path = HandoffQueue(self.ws.queue_file).pic_path(id, n)
             return path.read_bytes() if path.is_file() else None
 
     def handoffs(self, mark_seen: bool = True) -> list[Handoff]:

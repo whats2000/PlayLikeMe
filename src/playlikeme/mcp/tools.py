@@ -323,8 +323,11 @@ def _handoff_block(auth: Authoring, h) -> str:
     about = f"incident {h.incident}" if h.incident else "a free message"
     lines = [f"handoff {h.id} ({h.state}, {h.added}) about {about}"
              + (f" in {h.scenario}" if h.scenario else "")]
-    if h.prompt:
-        lines.append(f"prompt: {h.prompt}")
+    # The panel's prompt is the handoff's text, as 預覽 showed it; the daemon only writes in the
+    # id the handoff got, and lists after it the images the prompt does not name.
+    prompt = handoff_text.with_id(h, h.prompt) if h.prompt else None
+    if prompt:
+        lines.append(f"prompt: {prompt}")
     if not handoff_text.repeats(h.note, h.prompt):   # the panel's prompt carries the words
         lines.append(f"note: {h.note}")
     for m in h.marks:
@@ -332,7 +335,8 @@ def _handoff_block(auth: Authoring, h) -> str:
     if h.context is not None:
         lines.append("context: " + _cut(json.dumps(h.context, ensure_ascii=False), CONTEXT_TEXT))
     lines += [f'image: get_handoff_image({h.id}, "{name}") - {what}'
-              for name, (what, _) in handoff_text.images(h).items()]
+              for name, (what, _) in handoff_text.images(h).items()
+              if f'get_handoff_image({h.id}, "{name}")' not in (prompt or "")]
     if h.reply:
         lines.append(f"reply: {h.reply}")
     if h.draft:
@@ -342,7 +346,7 @@ def _handoff_block(auth: Authoring, h) -> str:
 
 @_errors
 def get_handoff_image(auth: Authoring, id: int | str, which: str) -> list[dict]:
-    """One image a handoff lists: "screenshot" or "mark <n>"."""
+    """One image a handoff lists: "mark <n>" (or an older handoff's "screenshot")."""
     hid = _whole(id, "id")
     h = next((x for x in auth.handoffs(mark_seen=False) if x.id == hid), None)
     if h is None:
@@ -351,7 +355,7 @@ def get_handoff_image(auth: Authoring, id: int | str, which: str) -> list[dict]:
     if found is None:
         raise ToolError(f'no image "{which}" in handoff {hid}')
     return [_image(handoff_text.image_bytes(h, found[1], lambda r: _frame(auth, r), _encode,
-                                            auth.handoff_shot))]
+                                            auth.handoff_shot, auth.handoff_pic))]
 
 
 # -- authoring -----------------------------------------------------------------

@@ -30,7 +30,8 @@ class Handoff:
     context: dict | None = None
     prompt: str | None = None
     scenario: str | None = None  # the incident's, or the one a free message names
-    shot: bool = False           # a panel screenshot came with it (read it with shot_path)
+    shot: bool = False           # a panel screenshot came with it (an older handoff; read it with shot_path)
+    pics: tuple[int, ...] = ()   # the marks whose own picture came with it (read each with pic_path)
 
 
 class HandoffQueue:
@@ -90,7 +91,7 @@ class HandoffQueue:
         return [Handoff(r["id"], r["incident"], r["note"],
                         [Mark(m["frame"], tuple(m["box"]), m["label"], m["template"]) for m in r["marks"]],
                         r["state"], r["added"], r["reply"], r["draft"], r.get("context"), r.get("prompt"),
-                        r.get("scenario"), self._shot(r["id"]))
+                        r.get("scenario"), self._shot(r["id"]), self._pics(r["id"]))
                 for r in sorted(rows.values(), key=lambda r: -r["id"])]
 
     def shot_path(self, id: int) -> Path:
@@ -98,6 +99,20 @@ class HandoffQueue:
 
     def _shot(self, id: int) -> bool:
         return self.shot_path(id).is_file()
+
+    def pic_dir(self, id: int) -> Path:
+        return self.path.parent / "pics" / str(id)
+
+    def pic_path(self, id: int, n: int) -> Path:
+        """Mark `n`'s own picture, as the panel cut it."""
+        return self.pic_dir(id) / f"mark-{n}.png"
+
+    def _pics(self, id: int) -> tuple[int, ...]:
+        d = self.pic_dir(id)
+        if not d.is_dir():
+            return ()
+        ns = (f.stem.removeprefix("mark-") for f in d.glob("mark-*.png"))
+        return tuple(sorted(int(n) for n in ns if n.isdigit()))
 
     def mark_seen(self, ids: list[int]) -> None:
         if ids:

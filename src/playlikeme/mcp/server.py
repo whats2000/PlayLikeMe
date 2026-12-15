@@ -102,8 +102,9 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
 
     @tool
     async def get_handoff_image(id: int | str, which: str):
-        """One image a handoff lists under "Images": "screenshot" (the panel with the marks
-        drawn) or "mark <n>" (that mark's crop). Read only the ones you need."""
+        """One image a handoff lists under <images>: "mark <n>" (a mark on a frame: that frame
+        cut around it; any other mark: the marked part of the panel as the author saw it), or
+        an older handoff's "screenshot". Read only the ones you need."""
         return await call(tools.get_handoff_image, id, which)
 
     @tool

@@ -165,16 +165,24 @@ def _kept(run: str, ln: dict | None) -> str | None:
     return f"run/{run}/{ln['frame']}" if ln and ln.get("frame") else None
 
 
+PANEL_PIC = "the marked part of the panel as the author saw it"
+
+
 def images(h) -> dict[str, tuple[str, tuple]]:
-    """Every image the agent may read for handoff `h`, by name ("screenshot",
-    "mark <n>"): (what it shows, how to get its bytes). None is sent unasked;
-    the agent reads the ones it needs with get_handoff_image."""
+    """Every image the agent may read for handoff `h`, by name ("mark <n>", and "screenshot"
+    for an older handoff): (what it shows, how to get its bytes). None is sent unasked; the
+    agent reads the ones it needs with get_handoff_image.
+
+    A mark on a frame is cut from the frame itself (the panel's own picture of it stands in
+    when the frame is gone); any other mark is the picture the panel cut of it. An older
+    handoff came with a whole-panel screenshot instead, and its marks are cut from that."""
     out: dict[str, tuple[str, tuple]] = {}
+    pics = set(getattr(h, "pics", ()) or ())
     if h.shot:
         out["screenshot"] = ("the panel screenshot with the marks drawn", ("shot",))
     ctx = h.context if isinstance(h.context, dict) else {}
-    # "pins": an older pointed handoff; "marks": the panel composer's (its screen box beside the
-    # target). Each numbers from 1, so a handoff's images come from one of them, never both.
+    # "pins": an older pointed handoff; "marks": the panel composer's. Each numbers from 1, so a
+    # handoff's images come from one of them, never both.
     for p in ctx.get("pins") or ctx.get("marks") or []:
         if not isinstance(p, dict):
             continue
@@ -183,13 +191,29 @@ def images(h) -> dict[str, tuple[str, tuple]]:
         t = p.get("target") if isinstance(p.get("target"), dict) else {}
         screen = t.get("screen_box", p.get("screen_box"))
         if box_target is not None:
-            out[f"mark {n}"] = (f"crop of {box_target['frame']} at mark {_n(n)} (+{CROP_PAD} px)",
-                                ("crop", box_target["frame"], box_target["box"]))
+            out[f"mark {n}"] = (f"crop of frame {box_target['frame']} (+{CROP_PAD} px)",
+                                ("crop", box_target["frame"], box_target["box"], n))
+        elif n in pics:
+            out[f"mark {n}"] = (PANEL_PIC, ("pic", n))
         elif h.shot and _is_box(screen):
             # A mark on a panel element: the element as the author saw it.
             out[f"mark {n}"] = (f"crop of the screenshot at mark {_n(n)} (+{CROP_PAD} px)",
                                 ("shotcrop", list(screen), _shot_scale(ctx)))
     return out
+
+
+_ID_CALL = re.compile(r'get_handoff_image\(<id>, ')
+
+
+def with_id(h, prompt: str) -> str:
+    """The panel's prompt with the handoff's id written into its <images> section: the panel
+    builds the text before the daemon gives the handoff its id. The author's words are left
+    as typed."""
+    m = re.search(r"\n<images(?: [^>]*)?>\n(.*?)\n</images>", prompt, re.S)
+    if not m:
+        return prompt
+    filled = _ID_CALL.sub(f"get_handoff_image({h.id}, ", m.group(1))
+    return prompt[:m.start(1)] + filled + prompt[m.end(1):]
 
 
 # The sections, as XML tags (Anthropic's prompt format): the context first, the author's request
@@ -331,7 +355,9 @@ def _shot_scale(ctx: dict) -> float:
     return 1.0
 
 
-def image_bytes(h, spec, frame_of, encode, shot_of) -> bytes:
+def image_bytes(h, spec, frame_of, encode, shot_of, pic_of=None) -> bytes:
+    if spec[0] == "pic":
+        return pic_of(h.id, spec[1])
     if spec[0] == "shot":
         return shot_of(h.id)
     if spec[0] == "shotcrop":
@@ -340,5 +366,13 @@ def image_bytes(h, spec, frame_of, encode, shot_of) -> bytes:
         k = spec[2] if len(spec) > 2 else 1.0
         box = tuple(round(v * k) for v in spec[1])
         return encode(img, box, CROP_SIDE, round(CROP_PAD * k))
-    _, ref, box = spec
-    return encode(frame_of(ref), tuple(box), CROP_SIDE, CROP_PAD)
+    _, ref, box, *n = spec
+    try:
+        frame = frame_of(ref)
+    except Exception:
+        # the frame is gone (cleared, or the run pruned): the panel's own picture of the mark
+        pic = pic_of(h.id, n[0]) if n and pic_of is not None and n[0] in (getattr(h, "pics", ()) or ()) else None
+        if pic is None:
+            raise
+        return pic
+    return encode(frame, tuple(box), CROP_SIDE, CROP_PAD)

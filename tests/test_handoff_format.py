@@ -299,9 +299,9 @@ def test_a_handoff_with_both_pins_and_marks_lists_one_set_never_mixed():
     pin = {"n": 1, "target": {"kind": "frame", "frame": "run/a/000001.png", "box": [1, 2, 3, 4]}}
     mark = {"n": 1, "target": {"kind": "frame", "frame": "run/b/000009.png", "box": [5, 6, 7, 8]}}
     h = SimpleNamespace(shot=None, context={"pins": [pin], "marks": [mark]})
-    assert images(h)["mark 1"][1] == ("crop", "run/a/000001.png", [1, 2, 3, 4])
+    assert images(h)["mark 1"][1] == ("crop", "run/a/000001.png", [1, 2, 3, 4], 1)
     h = SimpleNamespace(shot=None, context={"marks": [mark]})
-    assert images(h)["mark 1"][1] == ("crop", "run/b/000009.png", [5, 6, 7, 8])
+    assert images(h)["mark 1"][1] == ("crop", "run/b/000009.png", [5, 6, 7, 8], 1)
 
 
 def test_an_area_on_the_canvas_reads_as_its_level_and_graph_box():
