@@ -14,6 +14,14 @@ export function stepMode(from: RunMode, dir: 1 | -1): RunMode {
   return MODES[Math.min(MODES.length - 1, Math.max(0, i))]
 }
 
+/** The port a field holds, or null: a whole number from 1024 to 65535 (spaces around it allowed). */
+export function parsePort(text: string): number | null {
+  const s = text.trim()
+  if (!/^[0-9]+$/.test(s)) return null
+  const n = Number(s)
+  return n >= 1024 && n <= 65535 ? n : null
+}
+
 /** A tab's host for the list; a URL with none (about:blank) shows as it is. */
 export function hostOf(url: string): string {
   try {

@@ -541,7 +541,21 @@
     "refresh": "重新列出 debug Chrome 的分頁",
     "listing": "正在列出 debug Chrome 的分頁…",
     "noTabs": "找不到 debug Chrome 的分頁",
-    "noTabsHow": "用除錯模式開 Chrome（{cmd} 或 --remote-debugging-port），打開要跑的分頁，再按 ⟳。",
+    "noTabsHow": "用除錯模式開 Chrome（{cmd} 或 --remote-debugging-port），打開要跑的分頁，或改下面的 port，再按 ⟳。",
+    "port": {
+      "label": "Port",
+      "find": "用這個 port 重新找 · Enter",
+      "range": "請輸入 1024–65535 的 port",
+      "none": "port {port} 沒有 debug Chrome",
+      "searching": "尋找中…",
+      "offline": "daemon 沒有回應：沒有任何改變",
+      "failed": "無法使用這個 port：{e}",
+      "changed": "已改用 port {port}，下次也會用這個",
+      "line": "port {port} · 已記住",
+      "lineNew": "port {port}",
+      "change": "改",
+      "changeTip": "改用別的 port（只連本機）"
+    },
     "mode": "模式",
     "modes": {
       "observe": "觀察",

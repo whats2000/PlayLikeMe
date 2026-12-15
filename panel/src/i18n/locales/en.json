@@ -541,7 +541,21 @@
     "refresh": "List the debug Chrome's tabs again",
     "listing": "Listing the debug Chrome's tabs…",
     "noTabs": "No debug Chrome tab found",
-    "noTabsHow": "Open Chrome in debug mode ({cmd} or --remote-debugging-port), open the tab to run on, then press ⟳.",
+    "noTabsHow": "Open Chrome in debug mode ({cmd} or --remote-debugging-port), open the tab to run on, or change the port below, then press ⟳.",
+    "port": {
+      "label": "Port",
+      "find": "Look again with this port · Enter",
+      "range": "Enter a port from 1024 to 65535",
+      "none": "No debug Chrome on port {port}",
+      "searching": "Looking…",
+      "offline": "The daemon did not answer: nothing changed",
+      "failed": "Could not use that port: {e}",
+      "changed": "Now using port {port}; it is remembered for next time",
+      "line": "port {port} · remembered",
+      "lineNew": "port {port}",
+      "change": "change",
+      "changeTip": "Use another port (this machine only)"
+    },
     "mode": "Mode",
     "modes": {
       "observe": "Observe",

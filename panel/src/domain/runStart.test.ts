@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Target } from '../api/contract'
 import * as prefs from './prefs'
-import { hostOf, isRemembered, loadLaunch, preselect, runLabel, saveLaunch, stepMode } from './runStart'
+import { hostOf, isRemembered, loadLaunch, parsePort, preselect, runLabel, saveLaunch, stepMode } from './runStart'
 
 const tab = (id: string, url: string, title = id): Target => ({ id, title, url })
 
@@ -65,4 +65,18 @@ describe('the launch record', () => {
     prefs.save('runStart.launch', { run: 'toy-0003', mode: 'fast' })
     expect(loadLaunch('toy-0003')).toBeNull()
   })
+})
+
+describe('parsePort', () => {
+  it('takes a whole number from 1024 to 65535, spaces around it allowed', () => {
+    expect(parsePort('9333')).toBe(9333)
+    expect(parsePort('  59997 ')).toBe(59997)
+    expect(parsePort('1024')).toBe(1024)
+    expect(parsePort('65535')).toBe(65535)
+  })
+
+  it.each(['', ' ', 'abc', '80', '1023', '65536', '9333.5', '-9333', '+9333', '1e4', '9 333', '0x2000', '９３３３'])(
+    'refuses %j',
+    (s) => expect(parsePort(s)).toBeNull(),
+  )
 })

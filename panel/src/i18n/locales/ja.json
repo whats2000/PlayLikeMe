@@ -541,7 +541,21 @@
     "refresh": "debug Chrome のタブを再取得",
     "listing": "debug Chrome のタブを取得中…",
     "noTabs": "debug Chrome のタブが見つかりません",
-    "noTabsHow": "デバッグモードで Chrome を開き（{cmd} または --remote-debugging-port）、実行するタブを開いてから ⟳ を押してください。",
+    "noTabsHow": "デバッグモードで Chrome を開き（{cmd} または --remote-debugging-port）、実行するタブを開くか、下のポートを変えてから ⟳ を押してください。",
+    "port": {
+      "label": "ポート",
+      "find": "このポートでもう一度探す · Enter",
+      "range": "1024〜65535 のポートを入力してください",
+      "none": "ポート {port} に debug Chrome はありません",
+      "searching": "探しています…",
+      "offline": "daemon から応答がありません：何も変わっていません",
+      "failed": "このポートは使えません：{e}",
+      "changed": "ポート {port} に切り替えました。次回もこのポートを使います",
+      "line": "ポート {port} · 記憶済み",
+      "lineNew": "ポート {port}",
+      "change": "変更",
+      "changeTip": "別のポートを使う（このマシンのみ）"
+    },
     "mode": "モード",
     "modes": {
       "observe": "観察",

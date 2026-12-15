@@ -33,7 +33,7 @@ export default defineConfig({
   server: {
     // the e2e daemon renames folders in its workspace; a watcher holding them open on
     // Windows makes that fail while `pnpm dev` runs
-    watch: { ignored: ['**/e2e/.ws/**', '**/test-results/**', '**/playwright-report/**'] },
+    watch: { ignored: ['**/e2e/.ws/**', '**/e2e/.ws-port/**', '**/test-results/**', '**/playwright-report/**'] },
     proxy: {
       '/api': asDaemon(),
       '/ws': asDaemon(true),

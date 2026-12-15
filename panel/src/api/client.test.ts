@@ -77,3 +77,22 @@ describe('api client', () => {
     expect(frameUrl('run/toy-0001/f1', 640)).toBe('/frames/run/toy-0001/f1?max=640')
   })
 })
+
+describe('the debug Chrome port', () => {
+  it('reads the port in use', async () => {
+    const fn = stub(200, { port: 9333, remembered: true })
+    expect(await api.chromePort()).toEqual({ port: 9333, remembered: true })
+    expect(fn).toHaveBeenCalledWith('/api/chrome-port', expect.objectContaining({ method: 'GET' }))
+  })
+
+  it('asks to use another with a PUT of the port alone, and no host', async () => {
+    const fn = stub(200, { port: 9444, remembered: true, targets: [] })
+    await api.setChromePort(9444)
+    expect(fn).toHaveBeenCalledWith('/api/chrome-port', expect.objectContaining({ method: 'PUT', body: '{"port":9444}', credentials: 'same-origin' }))
+  })
+
+  it('a port with no Chrome is an ApiError carrying the daemon\'s sentence', async () => {
+    stub(503, { error: 'no Chrome on debug port 12345' })
+    await expect(api.setChromePort(12345)).rejects.toMatchObject({ status: 503, message: 'no Chrome on debug port 12345' })
+  })
+})

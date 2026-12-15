@@ -1,7 +1,7 @@
 // The panel's calls to the daemon's JSON API (src/playlikeme/daemon/api.py). The session cookie
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
-  ChangeLang, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, LiveState, Mark,
+  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, LiveState, Mark,
   ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
@@ -19,7 +19,7 @@ export class ApiError extends Error {
 export const frameUrl = (ref: string, max?: number): string =>
   '/frames/' + ref + (max ? `?max=${max}` : '')
 
-async function call<T>(method: 'GET' | 'POST', url: string, body?: unknown): Promise<T> {
+async function call<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin' }
   if (body !== undefined) {
     init.headers = { 'Content-Type': 'application/json' }
@@ -37,6 +37,7 @@ async function call<T>(method: 'GET' | 'POST', url: string, body?: unknown): Pro
 }
 
 const get = <T>(url: string) => call<T>('GET', url)
+const put = <T>(url: string, body: unknown) => call<T>('PUT', url, body)
 const post = <T>(url: string, body: unknown = {}) => call<T>('POST', url, body)
 const enc = encodeURIComponent
 const scn = (id: string) => `/api/scenarios/${enc(id)}`
@@ -71,6 +72,10 @@ export const api = {
   pin: (id: string, version: number) => post<LiveState>(`${scn(id)}/pin`, { version }),
   unpin: (id: string) => post<LiveState>(`${scn(id)}/unpin`),
   targets: () => get<Target[]>('/api/targets'),
+  /** the port the tab list and new runs use (the debug Chrome is always on this machine) */
+  chromePort: () => get<ChromePort>('/api/chrome-port'),
+  /** use this port if a debug Chrome answers there, and remember it; 503 when none does */
+  setChromePort: (port: number) => put<ChromePortFound>('/api/chrome-port', { port }),
   startRun: (body: StartRunBody) => post<{ run: string }>('/api/runs', body),
   stop: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/stop`),
   hold: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/hold`),

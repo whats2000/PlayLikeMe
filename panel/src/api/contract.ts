@@ -285,6 +285,16 @@ export interface Target {
   url: string
 }
 
+/** the debug Chrome's port in use (always on this machine), and whether the workspace remembers it */
+export interface ChromePort {
+  port: number
+  remembered: boolean
+}
+/** a port that has a debug Chrome: it is now in use and remembered, and these are its tabs */
+export interface ChromePortFound extends ChromePort {
+  targets: Target[]
+}
+
 export type RunMode = 'observe' | 'safe' | 'live'
 
 export interface StartRunBody {

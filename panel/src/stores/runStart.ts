@@ -14,12 +14,16 @@
 //
 // The tab and an observe or safe mode are remembered for next time; live never is, and is cleared
 // whenever the popover closes.
+//
+// The debug Chrome's port can be changed here, on this machine only: where no tab is found (and
+// from 改 beside the tabs) the field asks the daemon to look at another port. The daemon tries it
+// first and keeps it, for the next run and the next start, only when a debug Chrome answers.
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../api/client'
 import type { RunMode, Target } from '../api/contract'
 import * as prefs from '../domain/prefs'
-import { isLastTarget, isRemembered, preselect, runLabel, saveLaunch, type LastTarget, type Remembered } from '../domain/runStart'
+import { isLastTarget, isRemembered, parsePort, preselect, runLabel, saveLaunch, type LastTarget, type Remembered } from '../domain/runStart'
 import { t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
 import { HOSTED, useRun } from './run'
@@ -41,6 +45,8 @@ export interface StartError {
   key: string
   args: Record<string, string | number>
 }
+/** what is said under the port field */
+export type PortMsg = StartError
 
 export const useRunStart = defineStore('runStart', () => {
   const conn = useConnection()
@@ -61,12 +67,21 @@ export const useRunStart = defineStore('runStart', () => {
   const phase = ref<Phase>('idle')
   const error = ref<StartError | null>(null)
 
+  /** the debug Chrome's port the daemon uses (null until it has said) and whether it is remembered */
+  const port = ref<number | null>(null)
+  const portRemembered = ref(false)
+  /** a port is being looked at: the field and the start wait */
+  const finding = ref(false)
+  /** the field is open beside the tabs (改) */
+  const portEditing = ref(false)
+  const portMsg = ref<PortMsg | null>(null)
+
   const scenario = computed(() => run.doc?.scenario.id ?? null)
   const chosen = computed(() => targets.value.find((x) => x.id === target.value) ?? null)
   /** a start request is out (its answer not back yet) */
   const inFlight = ref(false)
   const canStart = computed(
-    () => !inFlight.value && phase.value !== 'starting' && conn.state === 'online' && !!scenario.value && !!chosen.value && !!mode.value,
+    () => !inFlight.value && !finding.value && phase.value !== 'starting' && conn.state === 'online' && !!scenario.value && !!chosen.value && !!mode.value,
   )
 
   const rememberedMode = (): Remembered | null => prefs.load<Remembered | null>(MODE_KEY, null, isRemembered)
@@ -94,6 +109,72 @@ export const useRunStart = defineStore('runStart', () => {
     }
   }
 
+  /** the port in use, best effort: a daemon that cannot say leaves the tabs working */
+  async function readPort(): Promise<void> {
+    try {
+      const p = await api.chromePort()
+      if (finding.value) return
+      port.value = p.port
+      portRemembered.value = p.remembered
+    } catch {
+      /* the field then offers no port to restore; the list says what is wrong */
+    }
+  }
+
+  const say = (key: string, args: Record<string, string | number> = {}): void => void (portMsg.value = { key: `start.port.${key}`, args })
+  function clearPortMsg(): void {
+    portMsg.value = null
+  }
+  function editPort(): void {
+    if (finding.value) return
+    portMsg.value = null
+    portEditing.value = true
+  }
+  /** Esc: back to the port in use, field closed, nothing said */
+  function restorePort(): void {
+    portMsg.value = null
+    portEditing.value = false
+  }
+
+  /** Look for a debug Chrome on the port in the field. Only a whole number 1024-65535 is sent, and
+   * the daemon connects to this machine alone; a port with none changes nothing. True when found. */
+  async function findPort(text: string): Promise<boolean> {
+    if (finding.value) return false
+    const n = parsePort(text)
+    if (n === null) {
+      say('range')
+      return false
+    }
+    portMsg.value = null
+    finding.value = true
+    const seq = ++listSeq
+    try {
+      const found = await api.setChromePort(n)
+      const before = port.value
+      port.value = found.port
+      portRemembered.value = found.remembered
+      targets.value = found.targets
+      listing.value = found.targets.length ? 'ok' : 'none'
+      listingWhy.value = ''
+      if (!found.targets.some((x) => x.id === target.value)) target.value = preselect(found.targets, lastTarget())
+      if (error.value?.key === 'start.err.tabGone' || error.value?.key === 'start.err.noChrome') clearError()
+      portEditing.value = false
+      if (before !== found.port) toasts.show(t('start.port.changed', { port: found.port }))
+      return true
+    } catch (e) {
+      if (seq === listSeq) {
+        if (e instanceof ApiError && e.status === 503) {
+          say('none', { port: n })
+          if (listing.value === 'none') listingWhy.value = e.message
+        } else if (e instanceof ApiError) say('failed', { e: e.message })
+        else say('offline')
+      }
+      return false
+    } finally {
+      finding.value = false
+    }
+  }
+
   function clearError(): void {
     error.value = null
     if (phase.value === 'error') phase.value = 'idle'
@@ -112,6 +193,7 @@ export const useRunStart = defineStore('runStart', () => {
     }
     mode.value = rememberedMode()
     void refreshTargets()
+    void readPort()
   }
 
   /** a cancel asked while a start was in flight: its answer is undone */
@@ -134,6 +216,8 @@ export const useRunStart = defineStore('runStart', () => {
     if (mode.value === 'live') mode.value = null
     phase.value = 'idle'
     error.value = null
+    portMsg.value = null
+    portEditing.value = false
     clearTimeout(followTimer)
   }
 
@@ -380,6 +464,7 @@ export const useRunStart = defineStore('runStart', () => {
 
   return {
     isOpen, openedAt, targets, listing, listingWhy, target, mode, phase, error, inFlight, canStart, chosen,
+    port, portRemembered, finding, portEditing, portMsg, findPort, editPort, restorePort, clearPortMsg,
     rememberedMode, refreshTargets, open, close, pickTarget, pickMode, start,
   }
 })

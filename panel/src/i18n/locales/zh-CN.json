@@ -541,7 +541,21 @@
     "refresh": "重新列出 debug Chrome 的标签页",
     "listing": "正在列出 debug Chrome 的标签页…",
     "noTabs": "找不到 debug Chrome 的标签页",
-    "noTabsHow": "用调试模式打开 Chrome（{cmd} 或 --remote-debugging-port），打开要运行的标签页，再按 ⟳。",
+    "noTabsHow": "用调试模式打开 Chrome（{cmd} 或 --remote-debugging-port），打开要运行的标签页，或改下面的 port，再按 ⟳。",
+    "port": {
+      "label": "Port",
+      "find": "用这个 port 重新查找 · Enter",
+      "range": "请输入 1024–65535 的 port",
+      "none": "port {port} 没有 debug Chrome",
+      "searching": "查找中…",
+      "offline": "daemon 没有响应：没有任何改变",
+      "failed": "无法使用这个 port：{e}",
+      "changed": "已改用 port {port}，下次也会用这个",
+      "line": "port {port} · 已记住",
+      "lineNew": "port {port}",
+      "change": "改",
+      "changeTip": "改用别的 port（只连本机）"
+    },
     "mode": "模式",
     "modes": {
       "observe": "观察",

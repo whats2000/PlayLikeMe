@@ -2,7 +2,9 @@
 // What ▶ opens: the debug Chrome's tabs (title and host; the one used last preselected), the mode
 // as a three-way segment whose tooltips say whether input is sent, and 開始. Only a click on 開始,
 // Enter on 開始 or Ctrl+Enter anywhere in it starts; the key that opened it, a held key repeating
-// and Enter on a tab or a mode never do. An error is said here, with the focus on it.
+// and Enter on a tab or a mode never do. An error is said here, with the focus on it. Where no tab
+// is found the debug Chrome's port can be changed (RunStartPort); found, a line says which port
+// and offers 改.
 import Button from 'primevue/button'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -12,6 +14,7 @@ import { hostOf, MODES, stepMode } from '../domain/runStart'
 import { useConnection } from '../stores/connection'
 import { OPEN_GUARD_MS, useRunStart } from '../stores/runStart'
 import { useVersions } from '../stores/versions'
+import RunStartPort from './RunStartPort.vue'
 
 const { t } = useI18n()
 const rs = useRunStart()
@@ -19,8 +22,25 @@ const conn = useConnection()
 const versions = useVersions()
 
 const root = ref<HTMLElement | null>(null)
+const portField = ref<InstanceType<typeof RunStartPort> | null>(null)
 const errEl = ref<HTMLElement | null>(null)
 const starting = computed(() => rs.phase === 'starting')
+/** the not-found card (also while a port is being looked at: the field stays) */
+const noTabs = computed(() => !rs.targets.length && (rs.listing === 'none' || rs.finding))
+const portLine = computed(() => {
+  if (rs.port === null) return ''
+  return t(rs.portRemembered ? 'start.port.line' : 'start.port.lineNew', { port: rs.port })
+})
+/** ⟳: with the port field open it looks on the port typed, else the port in use */
+function refresh(): void {
+  if (portField.value) void portField.value.find()
+  else void rs.refreshTargets()
+}
+/** the field is done (a port found, Esc): the keyboard goes back to what the box offers */
+async function fieldDone(): Promise<void> {
+  await nextTick()
+  focusIn()
+}
 const modeTip = (m: RunMode) => t(`start.modeTip.${m}`)
 /** the mode that takes the segment's one tab stop: the chosen one, else the first */
 const modeStop = computed(() => rs.mode ?? 'observe')
@@ -114,10 +134,13 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
         data-a="refresh"
         :aria-label="t('start.refresh')"
         :disabled="starting"
-        :aria-busy="rs.listing === 'loading' || undefined"
-        @click="rs.refreshTargets()"
+        :loading="rs.finding"
+        :aria-busy="rs.listing === 'loading' || rs.finding || undefined"
+        @click="refresh"
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" /></svg>
+        <template #icon>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" /></svg>
+        </template>
       </Button>
     </div>
 
@@ -141,15 +164,25 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
         <span class="rsp-host">{{ hostOf(x.url) }}</span>
       </button>
     </div>
-    <div v-else-if="rs.listing === 'loading' || rs.listing === 'idle'" class="rsp-listing rsp-mu" data-listing>{{ t('start.listing') }}</div>
+    <div v-else-if="!noTabs" class="rsp-listing rsp-mu" data-listing>{{ t('start.listing') }}</div>
     <div v-else class="rsp-empty" data-empty>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
       <div>
         <b>{{ t('start.noTabs') }}</b>
         <div class="rsp-mu">{{ t('start.noTabsHow', { cmd: 'playlikeme chrome' }) }}</div>
         <div v-if="rs.listingWhy" class="rsp-mu rsp-why">{{ rs.listingWhy }}</div>
+        <RunStartPort ref="portField" @found="fieldDone" />
       </div>
     </div>
+    <template v-if="rs.targets.length">
+      <RunStartPort v-if="rs.portEditing" ref="portField" @found="fieldDone" @left="fieldDone" />
+      <div v-else-if="portLine" class="rsp-pline rsp-mu" data-port-line>
+        {{ portLine }} ·
+        <button v-tooltip.bottom="t('start.port.changeTip')" type="button" class="rsp-link" data-a="port-edit" :disabled="starting" @click="rs.editPort()">
+          {{ t('start.port.change') }}
+        </button>
+      </div>
+    </template>
 
     <div class="rsp-sec">{{ t('start.mode') }}</div>
     <div class="rsp-seg" role="radiogroup" :aria-label="t('start.mode')">
@@ -364,6 +397,29 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
   margin-top: 2px;
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+.rsp-pline {
+  padding: 3px 6px 0;
+  font-size: 11.5px;
+}
+.rsp-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.rsp-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.rsp-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rsp-link:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .rsp-seg {
   display: flex;
