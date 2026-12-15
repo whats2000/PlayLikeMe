@@ -265,4 +265,23 @@ describe('versions store', () => {
     await flush()
     expect(calls.filter((c) => c.startsWith('uiRun'))).toHaveLength(1)
   })
+
+  it.each([
+    ['reject', (v: ReturnType<typeof useVersions>) => v.reject(1), 'reject'],
+    ['restore', (v: ReturnType<typeof useVersions>) => v.restore(2), 'restore'],
+    ['pin', (v: ReturnType<typeof useVersions>) => v.pin(1), 'pin'],
+  ] as const)('a go-live from elsewhere during a %s re-reads the scenario', async (_n, act, route) => {
+    const { versions, calls, conn } = await setup()
+    let answer: () => void = () => {}
+    const spy = vi.mocked(api[route] as (...a: never[]) => Promise<unknown>)
+    const real = spy.getMockImplementation()!
+    spy.mockImplementationOnce((...a: never[]) => new Promise((r) => (answer = () => r(real(...a)))))
+    calls.length = 0
+    const p = act(versions)
+    conn.receive({ type: 'live', scenario: 'toy', live: 7, going_live: null, pinned: null })
+    answer()
+    await p
+    await flush()
+    expect(calls).toContain('uiRun toy toy-0001')
+  })
 })

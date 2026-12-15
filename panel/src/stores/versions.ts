@@ -32,6 +32,8 @@ export const useVersions = defineStore('versions', () => {
   const pending = computed(() => drafts.value.length)
   /** an action is in flight: the controls wait for its answer */
   const busy = ref(false)
+  /** the action in flight moves the live version and reads the scenario itself when it ends */
+  let selfReads = false
   const canAct = computed(() => !conn.offline && !busy.value && !!scenario.value)
   /** the number the next version gets */
   const nextVersion = computed(() => Math.max(live.value ?? 0, goingLive.value ?? 0, ...history.value.map((v) => v.n)) + 1)
@@ -82,10 +84,11 @@ export const useVersions = defineStore('versions', () => {
     if (item.scenario !== scenario.value) return
     const before = [live.value, goingLive.value]
     apply(item as unknown as LiveState)
-    // with an action of this panel in flight the item is its answer told to everyone: the action
-    // reads the scenario itself when it ends
+    // with a go-live of this panel in flight the item is its answer told to everyone: the action
+    // reads the scenario itself when it ends. During any other action (a reject, a restore, a pin)
+    // the move came from elsewhere, and the scenario is read as at rest.
     if (live.value !== before[0] || goingLive.value !== before[1]) {
-      if (busy.value) void refresh()
+      if (busy.value && selfReads) void refresh()
       else moved()
     }
   })
@@ -102,10 +105,11 @@ export const useVersions = defineStore('versions', () => {
 
   /** Run one action: never offline, never while another is in flight, never again on its own.
    * `unknown` is what to say when the socket drops before the answer: the action may have been done. */
-  async function act<T>(send: (id: string) => Promise<T>, unknown = 'ver.unknown'): Promise<T | null> {
+  async function act<T>(send: (id: string) => Promise<T>, unknown = 'ver.unknown', reads = false): Promise<T | null> {
     const id = scenario.value
     if (!id || !canAct.value) return null
     busy.value = true
+    selfReads = reads
     try {
       return await send(id)
     } catch (e) {
@@ -116,6 +120,7 @@ export const useVersions = defineStore('versions', () => {
       return null
     } finally {
       busy.value = false
+      selfReads = false
       void refresh()
     }
   }
@@ -134,7 +139,7 @@ export const useVersions = defineStore('versions', () => {
    * draft back to waiting). */
   async function goLive(n: number): Promise<void> {
     const before = live.value
-    const s = await act((id) => liveWith(id, `draft/${n}`), 'ver.unknownLive')
+    const s = await act((id) => liveWith(id, `draft/${n}`), 'ver.unknownLive', true)
     if (!s) return
     void run.reread()
     const id = scenario.value!
@@ -153,7 +158,7 @@ export const useVersions = defineStore('versions', () => {
       const s = await liveWith(id, `v${back}`)
       if (draft !== null) await api.restore(id, draft)
       return s
-    }, 'ver.unknownWithdraw')
+    }, 'ver.unknownWithdraw', true)
     if (!s) return
     void run.reread()
     toasts.show(t('ver.withdrawn', { v: s.going_live ?? s.live, was: back }))
@@ -161,7 +166,7 @@ export const useVersions = defineStore('versions', () => {
   /** An earlier version goes live again (a rollback version); the toast withdraws it. */
   async function rollBack(v: number): Promise<void> {
     const before = live.value
-    const s = await act((id) => liveWith(id, `v${v}`), 'ver.unknownLive')
+    const s = await act((id) => liveWith(id, `v${v}`), 'ver.unknownLive', true)
     if (!s) return
     void run.reread()
     const id = scenario.value!
