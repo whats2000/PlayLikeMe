@@ -210,6 +210,39 @@ test('a new state graph without the state being entered goes back to the state g
   expect(r.y + r.height).toBeLessThanOrEqual(box.y + box.height + 1)
 })
 
+test('a state graph rebuilt under level 2 comes back laid out as a fresh build would', async ({ page }) => {
+  // narrow: level 1 fits zoomed out, so its title bars are taller than level 2's
+  await open(page, 700)
+  type H = { pos(k: string): number[] | null; doc(): any; setDoc(d: unknown): void }
+  const at = () =>
+    page.evaluate(() => {
+      const c = (window as unknown as { __plm: { canvas: H } }).__plm.canvas
+      return ['s:menu', 's:result', 's:list'].map((k) => c.pos(k))
+    })
+  const th = () => page.evaluate(() => (window as unknown as { __plm: { canvas: { nodeRect(k: string): { height: number }; view(): { s: number } } } }).__plm.canvas.nodeRect('s:menu').height / (window as unknown as { __plm: { canvas: { view(): { s: number } } } }).__plm.canvas.view().s)
+  const fresh = await at()
+  const fh = await th()
+  await enterMenu(page)
+  // a new version whose state graph changed only where level 1 lays nothing out (an unknown-screen event)
+  await page.evaluate(() => {
+    const c = (window as unknown as { __plm: { canvas: H } }).__plm.canvas
+    const d = structuredClone(c.doc())
+    d.scenario.on_unknown.push({ ...structuredClone(d.scenario.states[0].events[0]), id: 'x' })
+    c.setDoc(d)
+  })
+  await settle(page)
+  expect(await cv(page).level()).toBe('state:menu')
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await settle(page)
+  expect(await th()).toBeCloseTo(fh, 1)
+  const back = await at()
+  back.forEach((p, i) => {
+    expect(p![0]).toBeCloseTo(fresh[i]![0], 0)
+    expect(p![1]).toBeCloseTo(fresh[i]![1], 0)
+  })
+})
+
 test('level 2 is rebuilt when the entered state gains an event', async ({ page }) => {
   await open(page)
   await enterMenu(page)
