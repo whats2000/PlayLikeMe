@@ -261,6 +261,8 @@ let lastLeft: number | null = null
 /** until then a resize is the inspector opening, closing or changing edge: the content stays where
  * it is on screen and the view is not fitted again (the demo's hold, 700 ms past the motion) */
 let holdUntil = 0
+/** the inspector is opening: once it is out, the view may pan to what it shows (busy until then) */
+let revealDue = false
 /** the window's size at the last resize: a window resize is never held */
 let lastWin = { w: 0, h: 0 }
 const itemRect = (x: LGraphNode | FoldGroup): readonly number[] =>
@@ -2680,7 +2682,9 @@ watch(
     // opening, closing or docking it moves the view by 0 px: no refit (the demo's)
     holdUntil = performance.now() + viewMs() + 700
     if (!open) return
+    revealDue = true
     setTimeout(() => {
+      revealDue = false
       if (!layout.inspectorOpen || busy || !lgc) return
       const ns = selItems()
       const it = picked && ns.includes(picked) ? picked : ns[0]
@@ -2982,7 +2986,7 @@ function testHook() {
     selectedGroups: () => (lgc ? [...lgc.selectedItems].filter((x): x is FoldGroup => x instanceof FoldGroup).map((x) => x.key) : []),
     canvasSelected: () =>
       lgc ? [...lgc.selectedItems].map((x) => (x instanceof LGraphNode ? refOf(x) : null)).filter((r): r is SelRef => !!r).map(refKey) : [],
-    busy: () => busy || refitDue || !!tween || fold.busy() || nodeFold.busy() || sliding || nodeAnim.size > 0,
+    busy: () => busy || refitDue || revealDue || !!tween || fold.busy() || nodeFold.busy() || sliding || nodeAnim.size > 0,
     /** the dot at the left of a node's title (it collapses or expands the node), on screen */
     dotPoint: (key: string) => {
       const n = find(key)
