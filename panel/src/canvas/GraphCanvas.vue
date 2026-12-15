@@ -2439,15 +2439,24 @@ function resize(): void {
     clearTimeout(refitTimer)
     const f = lastFit
     refitDue = true
+    // what is placed against the marks (the composer) waits for the refit and moves once, after it
+    store.refitStart()
     refitTimer = setTimeout(() => {
       refitDue = false
-      if (lastFit !== f || !fittedNow() || busy) return
+      if (lastFit !== f || !fittedNow() || busy) return refitDone()
       // the fit it had, again: level 2 entered on a group frames that group
       if (f?.again) {
         const to = f.again()
         lastFit = { ...f, v: to }
         tweenTo(to)
       } else fitAll(true)
+      if (tween) {
+        refitPlaying = true
+        tween.done = () => {
+          refitPlaying = false
+          refitDone()
+        }
+      } else refitDone()
     }, 260)
   } else if (shown && lastLeft !== null && Math.abs(r.left - lastLeft) >= 1 && (!fitted || held) && !tween) {
     const v = getView()
@@ -2455,6 +2464,23 @@ function resize(): void {
   }
   lastLeft = r.left
   lgc.draw(true, true)
+}
+
+/** a resize's refit is playing (its view moving) */
+let refitPlaying = false
+/** a resize's refit is over (played, stopped, or not needed after all); one due again waits on */
+function refitDone(): void {
+  if (!refitDue && !refitPlaying) store.refitEnd()
+}
+let winGuard: ReturnType<typeof setTimeout> | undefined
+/** The window resized: an untouched view is about to be fitted again. Said here, in the window's own
+ * resize event, as the canvas' size reaches it only a frame or so later (its ResizeObserver) and
+ * what is placed against the marks must not place before then; if no refit follows, the wait ends. */
+function winResized(): void {
+  if (!shown || busy || !fittedNow()) return
+  store.refitStart()
+  clearTimeout(winGuard)
+  winGuard = setTimeout(refitDone, 120)
 }
 
 let ro: ResizeObserver | undefined
@@ -2563,6 +2589,7 @@ onMounted(() => {
   window.addEventListener('pointerup', onUpCapture, true)
   window.addEventListener('pointercancel', onCancel, true)
   ro = new ResizeObserver(resize)
+  window.addEventListener('resize', winResized)
   ro.observe(el)
   mo = new MutationObserver(paint)
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
@@ -2590,6 +2617,12 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', winResized)
+  clearTimeout(refitTimer)
+  clearTimeout(winGuard)
+  refitDue = false
+  refitPlaying = false
+  store.refitEnd()
   offSnapshot?.()
   lgc?.stopRendering()
   ro?.disconnect()

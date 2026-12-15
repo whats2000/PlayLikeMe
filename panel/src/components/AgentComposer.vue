@@ -502,8 +502,26 @@ async function placeNow(): Promise<Record<string, string> | null> {
 }
 
 // floating-ui's autoUpdate keeps it placed: beside a mark it follows the mark each frame (the canvas
-// pans, a pane resizes); else it follows its icon (the bar reflows) and the window (resized,
-// scrolled). The box growing is the fit's (refit), not a new place.
+// pans, a pane resizes); else it follows its icon (the bar reflows) and the page (scrolled). The box
+// growing is the fit's (refit), not a new place.
+// A window resize the canvas refits after moves every mark 260 ms later: a box the author has not
+// dragged waits for that refit and moves once, with the marks (the demo moves both in one go). The
+// resize is placed a frame late, once the canvas has seen it and said whether a refit is due; one
+// the author dragged is only kept in the window, at once.
+const follow = () => {
+  if (userAt.value || !canvas.refitting) void place()
+}
+useEventListener(window, 'resize', () => {
+  if (!shown.value) return
+  if (userAt.value) return void place()
+  requestAnimationFrame(() => requestAnimationFrame(() => (shown.value ? follow() : undefined)))
+})
+watch(
+  () => canvas.refitted,
+  () => {
+    if (shown.value) void place()
+  },
+)
 let stopFollow: (() => void) | null = null
 watch(
   () => [box.value, shown.value && agent.beside !== null && !userAt.value ? agent.beside : null] as const,
@@ -513,7 +531,7 @@ watch(
     const icon = btn.value
     if (!b || (n === null && !icon)) return
     const ref: Element | VirtualElement = n !== null ? { getBoundingClientRect: () => DOMRect.fromRect(markRect(n) ?? undefined) } : icon!
-    stopFollow = autoUpdate(ref, b, () => void place(), { elementResize: false, animationFrame: n !== null })
+    stopFollow = autoUpdate(ref, b, follow, { elementResize: false, ancestorResize: false, animationFrame: n !== null })
   },
 )
 

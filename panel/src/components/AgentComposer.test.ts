@@ -375,6 +375,75 @@ describe('AgentComposer', () => {
     }
   })
 
+  it('a window resize the canvas refits after: it is placed once, when the refit is done, never at the resize', async () => {
+    await make()
+    const marks = useMarks()
+    const canvas = useCanvas()
+    btn().getBoundingClientRect = () => new DOMRect(1100, 8, 28, 28)
+    const region = document.createElement('div')
+    region.dataset.region = 'canvas'
+    region.getBoundingClientRect = () => new DOMRect(0, 40, 800, 700)
+    document.body.appendChild(region)
+    vi.stubGlobal('innerWidth', 1200)
+    vi.stubGlobal('innerHeight', 800)
+    // the mark clear of the usual place: it opens under the icon
+    let at = { x: 100, y: 400, width: 120, height: 60 }
+    const off = addSurface('canvas', { hit: () => null, rect: () => at })
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))
+    try {
+      marks.pick({ kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' })
+      await openIt()
+      await placed()
+      const where = () => [parseFloat(box()!.style.left), parseFloat(box()!.style.top)]
+      const usual = where()
+      // the window resizes; the canvas says a refit is due, the mark has not moved yet
+      canvas.refitStart()
+      window.dispatchEvent(new Event('resize'))
+      await frames()
+      await placed()
+      expect(where()).toEqual(usual)
+      // the refit moves the mark under the usual place: still nothing until the refit is done
+      at = { x: 900, y: 60, width: 120, height: 60 }
+      await frames()
+      await placed()
+      expect(where()).toEqual(usual)
+      canvas.refitEnd()
+      await placed()
+      const after = where()
+      expect(after).not.toEqual(usual)
+      expect(after[0]).toBeLessThan(800)
+    } finally {
+      off()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('a window resize with no refit due places it after the canvas has had the resize', async () => {
+    await make()
+    const marks = useMarks()
+    btn().getBoundingClientRect = () => new DOMRect(1100, 8, 28, 28)
+    const region = document.createElement('div')
+    region.dataset.region = 'canvas'
+    region.getBoundingClientRect = () => new DOMRect(0, 40, 800, 700)
+    document.body.appendChild(region)
+    vi.stubGlobal('innerWidth', 1200)
+    vi.stubGlobal('innerHeight', 800)
+    let at = { x: 100, y: 400, width: 120, height: 60 }
+    const off = addSurface('canvas', { hit: () => null, rect: () => at })
+    try {
+      marks.pick({ kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' })
+      await openIt()
+      await placed()
+      const usual = [parseFloat(box()!.style.left), parseFloat(box()!.style.top)]
+      at = { x: 900, y: 60, width: 120, height: 60 }
+      window.dispatchEvent(new Event('resize'))
+      await vi.waitFor(() => expect([parseFloat(box()!.style.left), parseFloat(box()!.style.top)]).not.toEqual(usual), { timeout: 1000, interval: 10 })
+    } finally {
+      off()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('when every place touches a mark, it takes the one covering least, never the zoom controls or the breadcrumb', async () => {
     await make()
     const marks = useMarks()
@@ -1311,6 +1380,8 @@ describe('AgentComposer, 預覽 gives way so the box never scrolls', () => {
     Object.defineProperty(b, 'scrollHeight', { get: () => full, configurable: true })
     Object.defineProperty(b.querySelector('.ag-pv')!, 'offsetHeight', { get: () => part, configurable: true })
     window.dispatchEvent(new Event('resize'))
+    // placed once the canvas has had the resize (two frames on)
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     await placed()
     return b.querySelector<HTMLElement>('.pv-box')!
   }

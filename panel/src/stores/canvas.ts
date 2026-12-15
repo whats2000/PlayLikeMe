@@ -255,6 +255,19 @@ export const useCanvas = defineStore('canvas', () => {
     pan.value = { dx, dy, n: (pan.value?.n ?? 0) + 1 }
   }
 
+  /** a resize's refit is due or playing (the view, and every mark on it, is about to move):
+   * `refitted` counts the refits done, so what is placed against the marks places once, after */
+  const refitting = ref(false)
+  const refitted = ref(0)
+  function refitStart(): void {
+    refitting.value = true
+  }
+  function refitEnd(): void {
+    if (!refitting.value) return
+    refitting.value = false
+    refitted.value++
+  }
+
   /** an editing control outside the canvas was used (the inspector's locked pen): the canvas
    * shows its one view-only note */
   const refused = ref(0)
@@ -262,5 +275,5 @@ export const useCanvas = defineStore('canvas', () => {
     refused.value++
   }
 
-  return { notice, notify, level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse, reveal, revealRef, pan, panBy }
+  return { notice, notify, level, views, minimap, enterState, leave, saveView, viewOf, positions, savePosition, resetLayout, restoreLayout, l2Offsets, saveL2Offsets, resetL2Layout, foldOf, setFold, keepFolds, keepStates, collapsed, refused, refuse, reveal, revealRef, pan, panBy, refitting, refitted, refitStart, refitEnd }
 })
