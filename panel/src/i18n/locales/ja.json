@@ -10,7 +10,7 @@
     "ok": "接続中",
     "connecting": "接続しています",
     "offlineTip": "ローカルサービスから切断されました。再接続しています",
-    "age": "{n} 秒",
+    "age": "画面 {a}",
     "last": "最終更新 {time}",
     "versions": "daemon v{daemon} · ディスク v{disk} · シナリオ v{scenario}",
     "bannerOffline": "切断 · 最終更新 {time}（{n} 秒前）",
@@ -18,7 +18,10 @@
     "reconnecting": "再接続中…",
     "offline": "オフライン",
     "announceOffline": "切断されました",
-    "never": "なし"
+    "never": "なし",
+    "bannerOld": "バージョン不一致: 実行中 v{a}、最新 v{b}",
+    "old": "実行中 v{a}、最新 v{b}",
+    "noLive": "ライブ実行なし"
   },
   "inspector": {
     "none": "未選択",

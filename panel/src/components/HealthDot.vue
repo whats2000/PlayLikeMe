@@ -33,7 +33,7 @@ const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown
     </Transition>
     <span class="hs-dot" aria-hidden="true" />
     <span v-if="offline" class="hs-tx">{{ t('health.offline') }}</span>
-    <span v-else-if="age != null" class="hs-tx">{{ t('health.age', { n: age }) }}</span>
+    <span v-else-if="age != null" class="hs-tx">{{ t('health.age', { a: age }) }}</span>
   </div>
 </template>
 

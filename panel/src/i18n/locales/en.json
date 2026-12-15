@@ -10,7 +10,7 @@
     "ok": "Connected",
     "connecting": "Connecting",
     "offlineTip": "Disconnected from the local service; reconnecting",
-    "age": "{n} s",
+    "age": "frame {a}",
     "last": "Last update {time}",
     "versions": "daemon v{daemon} · disk v{disk} · scenario v{scenario}",
     "bannerOffline": "Disconnected · last update {time} ({n} s ago)",
@@ -18,7 +18,10 @@
     "reconnecting": "Reconnecting…",
     "offline": "Offline",
     "announceOffline": "Disconnected",
-    "never": "never"
+    "never": "never",
+    "bannerOld": "Version mismatch: running v{a}, newest v{b}",
+    "old": "running v{a}, newest v{b}",
+    "noLive": "no live run"
   },
   "inspector": {
     "none": "Nothing selected",

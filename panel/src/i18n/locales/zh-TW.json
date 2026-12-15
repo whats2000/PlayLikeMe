@@ -10,7 +10,7 @@
     "ok": "已連線",
     "connecting": "連線中",
     "offlineTip": "和本機服務斷線，正在重連",
-    "age": "{n} 秒",
+    "age": "畫面 {a}",
     "last": "最後更新 {time}",
     "versions": "daemon v{daemon} · 磁碟 v{disk} · 腳本 v{scenario}",
     "bannerOffline": "已斷線 · 最後更新 {time}（{n} 秒前）",
@@ -18,7 +18,10 @@
     "reconnecting": "重新連線中…",
     "offline": "離線",
     "announceOffline": "已斷線",
-    "never": "尚無"
+    "never": "尚無",
+    "bannerOld": "版本不符：執行中 v{a}，最新 v{b}",
+    "old": "執行中 v{a}，最新 v{b}",
+    "noLive": "沒有即時執行"
   },
   "inspector": {
     "none": "未選取",
