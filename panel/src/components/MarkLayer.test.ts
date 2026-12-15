@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
@@ -236,6 +236,39 @@ describe('MarkLayer', () => {
     expect(bs[0].x).toBeGreaterThanOrEqual(68)
     // more than one row
     expect(new Set(bs.map((b) => b.y)).size).toBeGreaterThan(1)
+  })
+
+  it('the shelf sits on the breadcrumb\'s centre line: the badge and its tag centred on it, each wrapped row centred the same', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    onTestFinished(() => void (i18n.global.locale.value = 'en'))
+    const { marks, canvas } = await make()
+    const cvEl = document.createElement('div')
+    cvEl.dataset.region = 'canvas'
+    cvEl.innerHTML = '<nav class="bc"></nav><div class="cc"></div>'
+    document.body.appendChild(cvEl)
+    stubRect(cvEl, 0, 40, 400, 500)
+    // a breadcrumb 34 px tall: its centre at 65, not at the canvas top + 8 + 10
+    stubRect(cvEl.querySelector('.bc')!, 8, 48, 60, 34)
+    stubRect(cvEl.querySelector('.cc')!, 300, 48, 92, 28)
+    for (let i = 0; i < 4; i++) marks.pick({ kind: 'node', ref: { kind: 'state', id: `s${i}` }, name: `s${i}` })
+    canvas.enterState('list')
+    await frame()
+    await nextTick()
+    const bs = [1, 2, 3, 4].map((n) => document.querySelector<HTMLElement>(`[data-badge="${n}"]`)!)
+    expect(bs[0].querySelector('.mk-why')!.textContent).toBe('在第 1 層 →')
+    const crumb = 48 + 34 / 2
+    const ys = bs.map((b) => parseFloat(b.style.top) + 20 / 2)
+    expect(Math.abs(ys[0] - crumb)).toBeLessThanOrEqual(1)
+    // a row below keeps the same centring, one row down
+    const rows = [...new Set(ys)].sort((a, b) => a - b)
+    expect(rows.length).toBeGreaterThan(1)
+    for (const y of rows) expect((y - crumb) % 28).toBe(0)
+    // the tag is centred in its badge: a flex row centred across, one line the badge's height
+    const css = (await import('./MarkLayer.vue?raw')).default as string
+    const rule = (sel: string) => new RegExp(`(^|\\n)${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? ''
+    expect(rule('.mk-badge')).toMatch(/align-items:\s*center/)
+    expect(rule('.mk-badge')).toMatch(/height:\s*20px/)
+    expect(rule('.mk-badge')).toMatch(/line-height:\s*20px/)
   })
 
   it('a mark whose thing is gone says so on its grey badge, to a screen reader too', async () => {

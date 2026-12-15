@@ -711,8 +711,8 @@
   "mk": {
     "word": "圖片",
     "otherRun": "另一次執行",
-    "inState": "在 {s} 裡",
-    "level1": "第 1 層",
+    "inState": "在 {s} 裡 →",
+    "level1": "在第 1 層 →",
     "viewerClosed": "檢視器關著",
     "logClosed": "記錄關著",
     "gone": "原本的位置已不在",

@@ -711,8 +711,8 @@
   "mk": {
     "word": "画像",
     "otherRun": "別の実行",
-    "inState": "{s} の中",
-    "level1": "第 1 層",
+    "inState": "{s} の中 →",
+    "level1": "第 1 層にある →",
     "viewerClosed": "ビューアが閉じている",
     "logClosed": "ログが閉じている",
     "gone": "元の場所はもうありません",

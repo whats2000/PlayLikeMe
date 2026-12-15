@@ -269,11 +269,29 @@ describe('useMarks, fix round 1', () => {
     expect(canvas.reveal).toMatchObject({ ref: null, items: [PICK], primary: PICK, showStep: true })
   })
 
+  it('a mark on level 2 seen from elsewhere: its shelf tag says the state it is in, and the arrow that a click goes there', () => {
+    const { marks, canvas } = setup()
+    marks.pick({ kind: 'area', level: 'state:list', box: [1, 2, 3, 4] })
+    expect(marks.away(marks.marks[0])).toBe('在 list 裡 →')
+    canvas.enterState('menu')
+    expect(marks.away(marks.marks[0])).toBe('在 list 裡 →')
+    for (const [loc, l1, l2] of [
+      ['en', 'on level 1 →', 'in list →'],
+      ['zh-CN', '在第 1 层 →', '在 list 里 →'],
+      ['ja', '第 1 層にある →', 'list の中 →'],
+    ] as const) {
+      i18n.global.locale.value = loc
+      expect(i18n.global.t('mk.level1')).toBe(l1)
+      expect(i18n.global.t('mk.inState', { s: 'list' })).toBe(l2)
+    }
+  })
+
   it('an area on the canvas: away on another level, and goTo pans the canvas back to it', async () => {
     const { marks, canvas } = setup()
     marks.pick({ kind: 'area', level: 'states', box: [10, 20, 300, 100] })
     canvas.enterState('list')
-    expect(marks.away(marks.marks[0])).toBe('第 1 層')
+    // the shelf tag says where it is, and the arrow that a click goes there
+    expect(marks.away(marks.marks[0])).toBe('在第 1 層 →')
     expect(marks.whereTo(marks.marks[0])).toBe('canvas')
     await marks.goTo(1, 0)
     expect(canvas.level).toEqual({ kind: 'states' })

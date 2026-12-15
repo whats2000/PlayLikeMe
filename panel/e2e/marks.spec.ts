@@ -121,7 +121,7 @@ test('a badge goes back: the level, the node selected, the composer beside it at
   // elsewhere: inside another state, where the mark is not on screen and its badge says why
   await enter(page, 'menu')
   await expect(badge(page, 1)).toHaveClass(/away/)
-  await expect(badge(page, 1)).toContainText('第 1 層')
+  await expect(badge(page, 1)).toContainText('在第 1 層 →')
   // hovering moves nothing
   const view = await cv(page).view()
   await badge(page, 1).hover()
@@ -997,4 +997,21 @@ test.describe('on a 200% display', () => {
     const whole = ag.locator('.pv-imgs figure').first().locator('img')
     expect(await whole.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(page.viewportSize()!.width * 2)
   })
+})
+
+test('a mark on another level waits beside the breadcrumb on its centre line: 在第 1 層 →, crumb, badge and tag centres within 1 px', async ({ page }) => {
+  await open(page)
+  const at = await title(page, 's:list')
+  await altPress(page, at.x, at.y)
+  await expect(badge(page, 1)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await enter(page, 'menu')
+  await expect(badge(page, 1)).toHaveClass(/away/)
+  const tag = badge(page, 1).locator('.mk-why')
+  await expect(tag).toHaveText('在第 1 層 →')
+  const mid = async (l: import('@playwright/test').Locator) => { const r = (await l.boundingBox())!; return r.y + r.height / 2 }
+  const crumb = await mid(page.locator('[data-region="canvas"] .bc'))
+  const b = await mid(badge(page, 1))
+  expect(Math.abs(crumb - b)).toBeLessThanOrEqual(1)
+  expect(Math.abs(b - (await mid(tag)))).toBeLessThanOrEqual(1)
 })

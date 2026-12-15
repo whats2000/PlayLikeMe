@@ -711,8 +711,8 @@
   "mk": {
     "word": "image",
     "otherRun": "another run",
-    "inState": "in {s}",
-    "level1": "level 1",
+    "inState": "in {s} →",
+    "level1": "on level 1 →",
     "viewerClosed": "viewer closed",
     "logClosed": "log closed",
     "gone": "Its place is no longer there",

@@ -329,8 +329,8 @@ function watchRegions(): void {
     }
 }
 
-/** where badges of things not on screen line up: after the canvas' breadcrumb, inside the canvas
- * (else the window), clear of the zoom controls and the composer */
+/** where badges of things not on screen line up: after the canvas' breadcrumb and on its centre
+ * line, inside the canvas (else the window), clear of the zoom controls and the composer */
 function shelf(): { x: number; y: number; area: Rect; obstacles: Rect[] } {
   const box = (q: string) => {
     const r = document.querySelector(q)?.getBoundingClientRect()
@@ -342,7 +342,8 @@ function shelf(): { x: number; y: number; area: Rect; obstacles: Rect[] } {
   const area = cv && cv.width > 60 && cv.height > 60 ? cv : { x: 0, y: lid.value, width: vw, height: vh - lid.value }
   const bc = box('[data-region="canvas"] .bc')
   const obstacles = [box('[data-region="canvas"] .cc'), box('.ag')].filter((r): r is Rect => !!r)
-  return { x: (bc ? bc.x + bc.width : area.x) + 8, y: area.y + 8, area, obstacles }
+  // on the breadcrumb's centre line: each badge (and the tag in it) centred on it, as the demo has it
+  return { x: (bc ? bc.x + bc.width : area.x) + 8, y: bc ? bc.y + bc.height / 2 - BADGE / 2 : area.y + 8, area, obstacles }
 }
 const ROW = 28
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
