@@ -327,7 +327,7 @@ test('Reset layout puts a moved node back and Undo returns it', async ({ page })
   await page.getByRole('menuitem', { name: 'Reset layout' }).click()
   await settle(page)
   expect(await cv(page).pos('s:result')).toEqual(auto)
-  await page.locator('.gc-toast').getByRole('button', { name: 'Undo' }).click()
+  await page.locator('.toasts .toast').getByRole('button', { name: 'Undo' }).click()
   await settle(page)
   await expect.poll(() => cv(page).pos('s:result')).toEqual(moved)
 })
@@ -845,7 +845,7 @@ test('opening the inspector on a node at the right edge brings that node back in
 // pressed (graph.js:753-756): that is where wiring will be edited.
 test('pressing a wire end says editing comes later, on both levels', async ({ page }) => {
   await open(page)
-  const toast = page.locator('.gc-toast')
+  const toast = page.locator('.toasts .toast')
   const w = (await cv(page).wires())[0]
   await page.mouse.click(w.ends[1][0], w.ends[1][1])
   await expect(toast).toContainText('Editing comes in the next stage')
@@ -853,7 +853,7 @@ test('pressing a wire end says editing comes later, on both levels', async ({ pa
   await page.mouse.click(x, y)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __plm: { canvas: { level(): string } } }).__plm.canvas.level())).toBe('state:menu')
   await settle(page)
-  await page.locator('.gc-toast').getByRole('button', { name: /close|×/i }).click().catch(() => {})
+  await page.locator('.toasts .toast').getByRole('button', { name: /close|×/i }).click().catch(() => {})
   type K = { __plm: { canvas: { wires2(): { q: [number, number]; b: string }[]; nodeRect(k: string): { hidden?: boolean } | null } } }
   const ends = await page.evaluate(() => (window as unknown as K).__plm.canvas.wires2())
   let at: [number, number] | null = null

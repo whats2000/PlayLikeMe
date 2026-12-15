@@ -200,7 +200,7 @@ test('level 1: undoing a reset of the layout gives a collapsed state its own ope
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'Reset layout' }).click()
   await settle(page)
-  await page.locator('.gc-toast').getByRole('button', { name: 'Undo' }).click()
+  await page.locator('.toasts .toast').getByRole('button', { name: 'Undo' }).click()
   await settle(page)
   expect((await collapse(page, 's:menu'))!.folded).toBe(true)
   await clickDot(page, 's:menu')

@@ -12,7 +12,6 @@ import type { UiRun, UiScenario, UiStep } from '../api/contract'
 import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
-import CanvasToast from '../components/CanvasToast.vue'
 import { addSurface, moved as marksMoved, type MarkTarget, type Rect as ClientRect, type Seen } from '../domain/markTarget'
 import { formatDuration } from '../domain/timelineBands'
 import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, wheelZoomLog, zoomAbout, type Box, type View } from '../domain/viewport'
@@ -66,12 +65,10 @@ const miniEl = ref<HTMLCanvasElement | null>(null)
 const controls = ref<InstanceType<typeof CanvasControls> | null>(null)
 const zoom = ref(1)
 const tip = reactive({ text: '', x: 0, y: 0, on: false })
-const toast = reactive({ on: false, text: '', undo: false, label: '' })
 /** what ⋯ › Reset layout does here: level 1's, or level 2's with nothing / something moved */
 const resetFor = ref<'l1' | 'none' | 'some'>('l1')
 /** the "layout only" note was shown (after the first kept level-2 move of this page's session) */
 let layoutNoteShown = false
-let undo: (() => void) | null = null
 /** the zoom the readout names while the level changes: the level being reached */
 const readout = ref<number | null>(null)
 /** level 2: the step it stands on when not the current one, and its groups for ☰ */
@@ -81,7 +78,6 @@ const off = reactive({ on: false, text: '', jump: -1, label: '' })
 const menuEl = ref<InstanceType<typeof CanvasMenu> | null>(null)
 const menuEntries = ref<MenuEntry[]>([])
 const shotEl = ref<HTMLCanvasElement | null>(null)
-let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 let lgc: LGraphCanvas | null = null
 let g: L1.Level1Graph | null = null
@@ -1181,7 +1177,7 @@ function drawMarks(ctx: CanvasRenderingContext2D): void {
         key: refKey(r),
         x: Math.round(Math.min(rt, size.w - 6)),
         y: Math.round(Math.max(12, Math.min(t0, size.h - 12))),
-        text: t(review.markFor(r, l2) === 'new' ? 'rv.markNew' : 'rv.markChanged', { n: on.length }),
+        text: review.markText(r, l2),
         tip: review.tipFor(r, l2),
         i: on[0],
         now: on.includes(review.at),
@@ -2239,16 +2235,9 @@ function resetLayout(): void {
     })
   })
 }
-/** how long a toast stays (the approved demo's): short, and × takes it away sooner */
-const TOAST_MS = 3200
+/** the canvas' notices (a layout reset and its undo, a refusal) go on the panel's one stack of toasts */
 function showToast(text: string, fn: (() => void) | null, label = ''): void {
-  toast.text = text
-  toast.on = true
-  toast.undo = !!fn
-  toast.label = label
-  undo = fn
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(closeToast, TOAST_MS)
+  toasts.show(text, fn ? { undo: fn, label } : {})
 }
 // a sentence from elsewhere in the panel (the event log's F8 going round, for one)
 watch(
@@ -2257,18 +2246,6 @@ watch(
     if (n) showToast(n.text, null)
   },
 )
-/** × or its time is up: the toast goes, its action with it */
-function closeToast(): void {
-  clearTimeout(toastTimer)
-  toast.on = false
-  undo = null
-}
-function doUndo(): void {
-  toast.on = false
-  const f = undo
-  undo = null
-  f?.()
-}
 
 // ---------------------------------------------------------------- minimap
 
@@ -2599,7 +2576,6 @@ onBeforeUnmount(() => {
   ro?.disconnect()
   mo?.disconnect()
   cancelAnimationFrame(raf)
-  clearTimeout(toastTimer)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('keydown', onWinKey)
   window.removeEventListener('keydown', onTabWay, true)
@@ -2647,13 +2623,6 @@ watch(
 
 // ---------------------------------------------------------------- review
 
-// the panel's toasts (go-live, a draft sent back) show here, in the canvas' one toast
-watch(
-  () => toasts.current,
-  (x) => {
-    if (x) showToast(x.text, x.undo, x.label)
-  },
-)
 // the marks follow the review
 watch([() => review.active, () => review.at, () => review.changes], () => dirty())
 
@@ -3107,11 +3076,8 @@ function testHook() {
       @click="review.go(review.corner.includes(review.at) ? review.at : review.corner[0])"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-      <span>{{ t('rv.corner', { n: review.corner.length }, review.corner.length) }}</span>
+      <span>{{ review.cornerText }}</span>
     </button>
-    <Transition name="gc-toast">
-      <CanvasToast v-if="toast.on" :text="toast.text" :action="toast.undo ? toast.label || t('canvas.undo') : null" @act="doUndo" @close="closeToast" />
-    </Transition>
   </div>
 </template>
 

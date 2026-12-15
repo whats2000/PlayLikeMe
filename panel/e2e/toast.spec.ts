@@ -19,7 +19,7 @@ for (const theme of ['light', 'dark'] as const)
     await open(page, 400, theme)
     await page.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: 'Reset layout' }).click()
-    const toast = page.locator('.gc-toast')
+    const toast = page.locator('.toasts .toast')
     await expect(toast).toContainText('Layout reset')
     // the action reads as a button: an outline all round, not a coloured word
     const undo = toast.getByRole('button', { name: 'Undo' })
@@ -39,16 +39,16 @@ for (const theme of ['light', 'dark'] as const)
     await expect(toast).toBeHidden({ timeout: 500 })
   })
 
-test('a toast with nothing to act on leaves by itself after about 3 s', async ({ page }) => {
+test('a toast with nothing to act on leaves by itself after about 6 s (the panel's one stack)', async ({ page }) => {
   await open(page, 1400)
   const r = (await page.evaluate(() => (window as unknown as W).__plm.canvas.nodeRect('s:menu')))!
   await page.mouse.click(r.x + 40, r.y + 12)
   await page.keyboard.press('Delete')
-  const toast = page.locator('.gc-toast')
+  const toast = page.locator('.toasts .toast')
   await expect(toast).toContainText('view only')
   const t0 = Date.now()
-  await expect(toast).toBeHidden({ timeout: 8000 })
+  await expect(toast).toBeHidden({ timeout: 10000 })
   const ms = Date.now() - t0
-  expect(ms).toBeGreaterThan(2600)
-  expect(ms).toBeLessThan(4300)
+  expect(ms).toBeGreaterThan(5400)
+  expect(ms).toBeLessThan(7400)
 })

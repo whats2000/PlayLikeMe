@@ -35,12 +35,6 @@ describe('panel toasts', () => {
     expect(toasts.items).toEqual([])
   })
 
-  it('the old single toast the canvas drew is no longer fed', () => {
-    const toasts = useToasts()
-    toasts.show('one')
-    expect(toasts.current).toBeNull()
-  })
-
   it('an action that returns a promise keeps its toast, busy, until the promise settles; past its time too', async () => {
     const toasts = useToasts()
     let done!: () => void

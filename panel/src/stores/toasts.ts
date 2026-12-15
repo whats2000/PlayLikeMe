@@ -27,9 +27,6 @@ export const useToasts = defineStore('toasts', () => {
   const items = shallowRef<Toast[]>([])
   /** the newest toast on screen */
   const latest = computed(() => items.value.at(-1) ?? null)
-  /** The canvas once drew one toast from this; toasts are in the stack now, so it stays null
-   * (kept until the canvas stops reading it). */
-  const current = shallowRef<Toast | null>(null)
   let count = 0
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
 
@@ -59,5 +56,5 @@ export const useToasts = defineStore('toasts', () => {
     items.value = items.value.map((y) => (y.n === n ? { ...y, working: true } : y))
     void r.catch(() => {}).finally(() => drop(n))
   }
-  return { items, latest, current, show, clear, act }
+  return { items, latest, show, clear, act }
 })
