@@ -20,6 +20,7 @@ import { motionMs } from '../canvas/motion'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { FRAME_AUTO, useLayout } from '../stores/layout'
+import { useRun } from '../stores/run'
 import Sash from './Sash.vue'
 
 export interface ViewerBox {
@@ -105,8 +106,11 @@ const src = computed(() => {
   if (full.value === u) return frameUrl(u)
   return fitMax.value ? frameUrl(u, fitMax.value) : null
 })
+const run = useRun()
 function onError(): void {
   failed.value = url.value
+  // the daemon may have removed it (live frames are thinned): the run's ranges are read again
+  if (url.value) run.frameGone(url.value)
 }
 const conn = useConnection()
 const offSnap = conn.on('snapshot', () => {

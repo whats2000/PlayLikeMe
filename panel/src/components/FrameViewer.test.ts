@@ -7,6 +7,7 @@ import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
+import { useRun } from '../stores/run'
 import { boxTarget, hitTest, rectOf, seenOf } from '../domain/markTarget'
 import FrameViewer from './FrameViewer.vue'
 
@@ -149,6 +150,14 @@ describe('FrameViewer', () => {
     await flushPromises()
     expect(w.find('img').exists()).toBe(true)
     expect(w.find('.fv-note').exists()).toBe(false)
+  })
+
+  it('a frame that fails to load is told to the run, which checks whether the daemon removed it', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept' })
+    const gone = vi.spyOn(useRun(), 'frameGone').mockImplementation(() => {})
+    await flushPromises()
+    await w.find('img').trigger('error')
+    expect(gone).toHaveBeenCalledWith('run/r/abc')
   })
 
   it('without a height of its own the viewer takes half the body, at most 360', async () => {

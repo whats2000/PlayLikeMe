@@ -263,9 +263,23 @@ export const useRun = defineStore('run', () => {
     if (!d?.run || item.run !== d.run.id) return
     const status = item.status as RunStatus
     const reason = typeof item.reason === 'string' && item.reason ? item.reason : null
+    const ended = HOSTED.includes(d.run.status ?? '') && !HOSTED.includes(status ?? '')
     runItems++
     doc.value = { ...d, run: { ...d.run, status, reason } }
+    // the end-of-run sweep deletes frames the live steps marked kept: their ranges are read again
+    if (ended) void reread(true)
   }
 
-  return { doc, index, follow, error, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem }
+  /** frames of the viewed run already checked after failing to load (each is asked once) */
+  const checked = new Set<string>()
+  /** A frame of the viewed run would not load: the daemon may have thinned it (its rolling window
+   * of live frames). The run is read again, so its step says cleared rather than failed. */
+  function frameGone(ref: string): void {
+    const id = doc.value?.run?.id
+    if (!id || !ref.startsWith(`run/${id}/`) || checked.has(ref)) return
+    checked.add(ref)
+    void reread(true)
+  }
+
+  return { doc, index, follow, error, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, frameGone }
 })

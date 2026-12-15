@@ -5,6 +5,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { UiRun } from '../api/contract'
 import { useConnection } from './connection'
+import { frameStateAt } from '../domain/frameRanges'
 import { useRun } from './run'
 import { useToasts } from './toasts'
 
@@ -404,5 +405,42 @@ describe('the scenario the health tooltip names', () => {
     await r.load('toy', 'toy-0001')
     await nextTick()
     expect(conn.versions.scenario).toBe(3)
+  })
+})
+
+describe('frames the daemon thinned', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'health').mockResolvedValue({ version: '0.1.0', disk_version: '0.1.0' } as never)
+  })
+
+  it('a live frame that will not load is read again, and its step then says cleared', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    r.stepItem({ type: 'step', run: 'toy-0001', seq: 5, state: 'menu', frame: 'run/toy-0001/f5' })
+    expect(frameStateAt(r.doc!.run!.frame_ranges, 5)).toBe('kept')
+    const thinned = running()
+    thinned.run!.frame_ranges = [[0, 4, false]]
+    uiRun.mockResolvedValue(thinned)
+    r.frameGone('run/toy-0001/f0')
+    await vi.waitFor(() => expect(frameStateAt(r.doc!.run!.frame_ranges, 0)).toBe('cleared'))
+    expect(frameStateAt(r.doc!.run!.frame_ranges, 5)).toBe('kept')
+    // asked once per frame; another run's frame is not this run's to check
+    r.frameGone('run/toy-0001/f0')
+    r.frameGone('run/other/f1')
+    await new Promise((res) => setTimeout(res, 0))
+    expect(uiRun).toHaveBeenCalledTimes(2)
+  })
+
+  it("the run's end reads it again: the end-of-run sweep clears frames", async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const swept = doc()
+    swept.run!.frame_ranges = [[0, 6, false], [7, 7, true]]
+    uiRun.mockResolvedValue(swept)
+    r.runItem({ type: 'run', scenario: 'toy', run: 'toy-0001', status: 'stopped', reason: 'stopped by the author' })
+    await vi.waitFor(() => expect(r.doc!.run!.frame_ranges).toEqual([[0, 6, false], [7, 7, true]]))
+    expect(r.doc!.run!.status).toBe('stopped')
   })
 })
