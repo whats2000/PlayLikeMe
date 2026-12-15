@@ -13,6 +13,8 @@ interface Handoff {
   state: string
   prompt: string | null
   scenario: string | null
+  shot: boolean
+  pics: number[]
 }
 const handoffs = async (p: Page) => (await (await p.request.get(`${BASE}/api/handoffs`, auth())).json()) as Handoff[]
 const mine = async (p: Page, words: string) => (await handoffs(p)).filter((h) => h.note === words)
@@ -56,6 +58,9 @@ test('compose, preview, send, and 復原 takes it back', async ({ page }) => {
   await expect(pre).toContainText('toy')
   await expect(pre).toContainText('#')
   await expect(pre).toContainText(`<author_request>\n${words}\n</author_request>`)
+  // no picture of the whole panel is listed, and none is taken
+  await expect(pre).not.toContainText('螢幕截圖')
+  await expect(box(page).locator('.pv-imgs')).toHaveCount(0)
   await expect(pre.locator('.xt').first()).toHaveText('<handoff')
   const shown = await pre.textContent()
   // 2. sent: the daemon lists it once, with that exact text
@@ -67,6 +72,9 @@ test('compose, preview, send, and 復原 takes it back', async ({ page }) => {
   const [h] = await mine(page, words)
   expect(h.prompt).toBe(shown)
   expect(h.scenario).toBe('toy')
+  // nothing marked: no pictures went with it, and no screenshot
+  expect(h.shot).toBe(false)
+  expect(h.pics).toEqual([])
   expect(h.state).not.toBe('withdrawn')
   // 3. 復原: withdrawn, and the composer opens again with the words
   await toast.getByRole('button', { name: '復原' }).click()

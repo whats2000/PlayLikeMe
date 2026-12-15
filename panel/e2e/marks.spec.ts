@@ -5,7 +5,8 @@ import { caretOf, caretTo, expectText, fieldIn, textOf } from './field'
 
 // Feedback marks (plm2-feedback-marks), in the ticket's wording (zh-TW): 標記 in the composer turns
 // marking on (標記中), a click marks a thing, each mark is a line "@圖片N note" in the composer with
-// the caret after its chip, and the handoff carries the marks and a screenshot. A handoff is only recorded by the e2e daemon; each
+// the caret after its chip, and the handoff carries the marks, where the agent's tools find each, and
+// each mark's own picture (no picture of the whole panel). A handoff is only recorded by the e2e daemon; each
 // test finds its own by unique words and takes it back.
 const auth = () => ({ headers: { Authorization: `Bearer ${token()}` } })
 interface Handoff {
@@ -13,7 +14,9 @@ interface Handoff {
   note: string
   state: string
   shot: boolean
-  context: { marks?: { n: number; target: { kind: string; frame?: string; box?: unknown[]; ref?: unknown; level?: string }; text: string; screen_box?: number[] }[] } | null
+  pics: number[]
+  prompt: string | null
+  context: { marks?: { n: number; target: { kind: string; frame?: string; box?: unknown[]; ref?: unknown; level?: string }; text: string; address?: string | null }[] } | null
 }
 const handoffs = async (p: Page) => (await (await p.request.get(`${BASE}/api/handoffs`, auth())).json()) as Handoff[]
 const mine = async (p: Page, words: string) => (await handoffs(p)).filter((h) => h.note.includes(words))
@@ -49,7 +52,7 @@ const markOff = async (p: Page) => {
   await expect(toggle(p)).toHaveAttribute('aria-pressed', 'false')
 }
 
-test('pick a state node and the frame viewer, then send: the handoff carries 2 marks and a screenshot', async ({ page }) => {
+test('pick a state node and the frame viewer, then send: the handoff carries 2 marks, their addresses and each one\'s own picture, no screenshot', async ({ page }) => {
   const words = `e2e marks ${Date.now()}`
   sent.push(words)
   await open(page)
@@ -83,9 +86,17 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   await page.keyboard.press('Escape')
   await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
   await expectText(ta, `${words}\n@圖片1 這個標錯了\n@圖片2 `)
-  // 預覽 says each mark in place
+  // 預覽 says each mark in place: its kind and name, then where the agent's tools find it
   await box(page).getByRole('button', { name: '預覽' }).click()
-  await expect(box(page).locator('pre')).toContainText('@圖片1（狀態「menu」） 這個標錯了')
+  const pre = box(page).locator('pre')
+  await expect(pre).toContainText('@圖片1（狀態「menu」 · states.menu） 這個標錯了')
+  await expect(pre).toContainText(/@圖片2（畫面 \S+ 上的(框|點)[^）]* · (get_frame\("\S+", box=\[\d+, \d+, \d+, \d+\]\)|\S+ at \[\d+, \d+\])）/)
+  // <images>: one line per mark, no screenshot; a thumbnail per mark, no 整頁
+  await expect(pre).toContainText('@圖片1: get_handoff_image(<id>, "mark 1") - 作者看到的面板上被標記的那一塊')
+  await expect(pre).toContainText(/@圖片2: get_handoff_image\(<id>, "mark 2"\) - 畫面 \S+ 的裁圖（外加 16 px）/)
+  await expect(pre).not.toContainText('螢幕截圖')
+  await expect(box(page).locator('.pv-imgs figcaption')).toHaveText(['@圖片1', '@圖片2'])
+  await expect(box(page).locator('.pv-imgs img')).toHaveCount(2)
   await box(page).locator('[data-a="send"]').click()
   await expect(box(page)).toHaveCount(0)
   await expect(page.locator('.p-toast-message')).toContainText('已交給 Agent')
@@ -98,9 +109,12 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   expect(typeof fm.target.frame).toBe('string')
   expect(fm.target.box).toHaveLength(4)
   expect(fm.target.box!.every((v) => typeof v === 'number')).toBe(true)
-  // where each was in the screenshot, and the screenshot itself
-  expect(ms.every((m) => m.screen_box?.length === 4)).toBe(true)
-  expect(h.shot).toBe(true)
+  // where the agent's tools find each; each one's own picture, and no screenshot
+  expect(ms[0].address).toBe('states.menu')
+  expect(fm.address).toMatch(/^(get_frame\(".+", box=\[.+\]\)|.+ at \[\d+, \d+\])$/)
+  expect(h.shot).toBe(false)
+  expect(h.pics).toEqual([1, 2])
+  expect(h.prompt).not.toContain('screenshot')
   // the marks went with it
   await expect(badge(page, 1)).toHaveCount(0)
 })
@@ -344,7 +358,7 @@ test('marks, their notes and the words survive F5', async ({ page }) => {
   await expect(badge(page, 1)).toHaveCount(0)
 })
 
-test('a box drawn on the canvas stays on its area: the badge follows pans and zooms, the crop is of it, goTo pans back', async ({ page }) => {
+test('a box drawn on the canvas stays on its area: the badge follows pans and zooms, it goes as graph units with its own picture, goTo pans back', async ({ page }) => {
   const words = `e2e area ${Date.now()}`
   sent.push(words)
   await open(page)
@@ -381,18 +395,19 @@ test('a box drawn on the canvas stays on its area: the badge follows pans and zo
   await page.mouse.wheel(0, -240)
   await settle(page)
   await expect.poll(near).toBe(true)
-  // what goes to the agent: the area where it is now on the screen
+  // what goes to the agent: the area in graph units (wherever the view is now) and its own picture,
+  // cut from the canvas when it was drawn
   await icon(page).click()
   await page.keyboard.type(words)
-  const [cx0, cy0] = await cv(page).toClient(gx0, gy0)
-  const [cx1, cy1] = await cv(page).toClient(gx1, gy1)
   await box(page).locator('[data-a="send"]').click()
   await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
   const [h] = await mine(page, words)
   const m = h.context!.marks![0]
   expect(m.target.kind).toBe('area')
-  const sb = m.screen_box!
-  for (const [a, b] of [[sb[0], cx0], [sb[1], cy0], [sb[0] + sb[2], cx1], [sb[1] + sb[3], cy1]]) expect(Math.abs(a - b)).toBeLessThanOrEqual(2)
+  const gb = m.target.box as number[]
+  for (const [a, b] of [[gb[0], gx0], [gb[1], gy0], [gb[0] + gb[2], gx1], [gb[1] + gb[3], gy1]]) expect(Math.abs(a - b)).toBeLessThanOrEqual(1)
+  expect(h.pics).toEqual([1])
+  expect(h.shot).toBe(false)
   // 復原 brings the mark back; panned far away, its badge waits at the canvas edge
   await page.locator('.p-toast-message').getByRole('button').first().click()
   await expect(badge(page, 1)).toBeVisible()
@@ -743,19 +758,19 @@ test('a mark whose chip is deleted leaves 預覽 and the handoff; Ctrl+Z brings 
   await expectText(ta, /@圖片1/)
   await box(page).locator('[data-a="preview"]').click()
   const caps = box(page).locator('.ag-pv .pv-imgs figcaption')
-  await expect(caps).toHaveText(['整頁', '@圖片1'])
+  await expect(caps).toHaveText(['@圖片1'])
   // the prompt cleared: the mark's picture leaves 預覽 at once
   await ta.focus()
   await page.keyboard.press('Control+a')
   await page.keyboard.press('Backspace')
   await expectText(ta, '')
   await expect(badge(page, 1)).toHaveCount(0)
-  await expect(caps).toHaveText(['整頁'])
+  await expect(caps).toHaveCount(0)
   // Ctrl+Z: the chip, the badge and the picture come back together
   await page.keyboard.press('Control+z')
   await expectText(ta, /@圖片1/)
   await expect(badge(page, 1)).toBeVisible()
-  await expect(caps).toHaveText(['整頁', '@圖片1'])
+  await expect(caps).toHaveText(['@圖片1'])
   // deleted again and words sent instead: the handoff has no mark
   await page.keyboard.press('Control+a')
   await page.keyboard.type(words)
@@ -953,7 +968,7 @@ test('a chip click goes to its mark from level 2 and flashes it; a thing under a
   await expect(page.locator('.ag-card')).toBeVisible()
 })
 
-test('預覽 opens at once with the text and spinners, the composer never leaves; a drawn picture opens at its own size, Esc closes only it', async ({ page }) => {
+test('預覽 opens at once with the text and each mark\'s picture, the composer never leaves; a picture opens at its own size, Esc closes only it', async ({ page }) => {
   await open(page)
   await icon(page).click()
   const at = await title(page, 's:menu')
@@ -967,8 +982,9 @@ test('預覽 opens at once with the text and spinners, the composer never leaves
   })
   await ag.locator('[data-a="preview"]').click()
   await expect(ag.locator('.ag-pv pre')).not.toBeEmpty()
-  await expect(ag.locator('.pv-imgs figure')).toHaveCount(2)
-  await expect(ag.locator('.pv-imgs .pv-wait')).toHaveCount(0, { timeout: 20_000 })
+  // one picture: the mark's own (no 整頁), there at once - nothing of the panel is drawn now
+  await expect(ag.locator('.pv-imgs figure')).toHaveCount(1)
+  await expect(ag.locator('.pv-imgs .pv-wait')).toHaveCount(0, { timeout: 2_000 })
   expect(await page.evaluate(() => (window as unknown as { gone: number }).gone)).toBe(0)
   const fig = ag.locator('.pv-imgs figure').first()
   // (PrimeVue Image: the thumbnail's button opens its preview)
@@ -1001,13 +1017,13 @@ test('預覽 opens at once with the text and spinners, the composer never leaves
   // 預覽 open: a new mark shows at once, its chip deleted takes its picture away
   const b = await title(page, 's:list')
   await altPress(page, b.x, b.y)
-  await expect(ag.locator('.pv-imgs figcaption')).toHaveText(['整頁', '@圖片1', '@圖片2'])
+  await expect(ag.locator('.pv-imgs figcaption')).toHaveText(['@圖片1', '@圖片2'])
   await fieldIn(ag).focus()
   await page.keyboard.press('End')
   await page.keyboard.press('Control+End')
   await page.keyboard.press('Backspace')
   await page.keyboard.press('Backspace')
-  await expect(ag.locator('.pv-imgs figcaption')).toHaveText(['整頁', '@圖片1'])
+  await expect(ag.locator('.pv-imgs figcaption')).toHaveText(['@圖片1'])
 })
 
 test.describe('on a 200% display', () => {
@@ -1028,15 +1044,13 @@ test.describe('on a 200% display', () => {
     })
     // object-fit: contain - the picture fills one side of the box
     expect(pn >= pw * 2 - 1 || pnh >= ph * 2 - 1).toBe(true)
-    // 預覽: the mark's crop is at least twice the node's css width
+    // 預覽: the mark's own picture is at least twice the node's css width, and there is no other
     const nr = (await cv(page).nodeRect('s:menu'))!
     await ag.locator('[data-a="preview"]').click()
-    await expect(ag.locator('.pv-imgs .pv-wait')).toHaveCount(0, { timeout: 20_000 })
-    const crop = ag.locator('.pv-imgs figure').nth(1).locator('img')
-    expect(await crop.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThanOrEqual(Math.floor(nr.width * 2))
-    // the whole page is drawn at 2 px per css px
-    const whole = ag.locator('.pv-imgs figure').first().locator('img')
-    expect(await whole.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(page.viewportSize()!.width * 2)
+    await expect(ag.locator('.pv-imgs .pv-wait')).toHaveCount(0, { timeout: 2_000 })
+    await expect(ag.locator('.pv-imgs figure')).toHaveCount(1)
+    const pic = ag.locator('.pv-imgs figure').first().locator('img')
+    expect(await pic.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThanOrEqual(Math.floor(nr.width * 2))
   })
 })
 
@@ -1055,4 +1069,50 @@ test('a mark on another level waits beside the breadcrumb on its centre line: �
   const b = await mid(badge(page, 1))
   expect(Math.abs(crumb - b)).toBeLessThanOrEqual(1)
   expect(Math.abs(b - (await mid(tag)))).toBeLessThanOrEqual(1)
+})
+
+// plm2-handoff-noshot: the agent's tools take a scenario path, get_step or get_frame; a panel name
+// such as 任何時候 means nothing to them, so each mention adds where they find the thing
+test('each mention adds where the agent\'s tools find it: the Any time lane, an event in it, a level-2 node, a timeline step, a log line', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 2)
+  await page.locator('[data-log-button]').click()
+  await expect(page.locator('[data-region="log"] .evf')).toBeVisible()
+  await icon(page).click()
+  // the Any time lane (opened first when folded), then an event in it
+  let lane = (await cv(page).groupTitle('g:any'))!
+  if (lane.folded) {
+    await page.mouse.click(lane.x + 8, lane.y + lane.height / 2)
+    await page.mouse.move(2, 2)
+    await settle(page)
+    lane = (await cv(page).groupTitle('g:any'))!
+  }
+  await altPress(page, lane.x + lane.width - 16, lane.y + lane.height / 2)
+  await expect(badge(page, 1)).toBeVisible()
+  const ev = (await cv(page).nodeRect('e:close_popup'))!
+  await altPress(page, ev.x + ev.width / 2, ev.y + ev.height / 2)
+  await expect(badge(page, 2)).toBeVisible()
+  // a log line and a timeline step: get_step of the run
+  const row = page.locator('[data-region="log"] [role="treeitem"][data-mark^="log:"]').last()
+  const rb = (await row.boundingBox())!
+  await altPress(page, rb.x + 40, rb.y + rb.height / 2)
+  await expect(badge(page, 3)).toBeVisible()
+  const tr = (await page.locator('.tl-track').boundingBox())!
+  await altPress(page, tr.x + tr.width / 2, tr.y + tr.height / 2)
+  await expect(badge(page, 4)).toBeVisible()
+  // inside menu: a condition node
+  await enter(page, 'menu')
+  const n = (await cv(page).nodeRect('n:start:conditions:0'))!
+  await altPress(page, n.x + n.width / 2, n.y + n.height / 2)
+  await expect(badge(page, 5)).toBeVisible()
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  const pre = box(page).locator('pre')
+  await expect(pre).toContainText('@圖片1（群組「任何時候」 · global_events, on_unknown）')
+  await expect(pre).toContainText('@圖片2（任何時候的事件「close_popup」 · global_events.close_popup）')
+  await expect(pre).toContainText(/@圖片3（.+ · get_step\("toy-0001", \d+\)）/)
+  await expect(pre).toContainText(/@圖片4（時間軸第 #\d+ 步 · get_step\("toy-0001", \d+\)）/)
+  await expect(pre).toContainText('@圖片5（節點「start · conditions 1」 · states.menu.events.start.conditions[0]）')
+  // one picture per mark, no 整頁
+  await expect(box(page).locator('.pv-imgs figcaption')).toHaveText(['@圖片1', '@圖片2', '@圖片3', '@圖片4', '@圖片5'])
+  for (let i = 1; i <= 5; i++) await expect(pre).toContainText(`@圖片${i}: get_handoff_image(<id>, "mark ${i}") - `)
 })
