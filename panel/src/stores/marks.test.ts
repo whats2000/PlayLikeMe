@@ -8,6 +8,7 @@ import { useAgent } from './agent'
 import { useCanvas } from './canvas'
 import { useConnection } from './connection'
 import { useLayout } from './layout'
+import { useInspector } from './inspector'
 import { useLog } from './log'
 import { useMarks } from './marks'
 import { useRun } from './run'
@@ -342,5 +343,44 @@ describe('useMarks, why a mark is away', () => {
     expect(marks.awayWhy(marks.marks[0])).toBe(i18n.global.t('mk.goneInsp'))
     marks.kept[0].place.run = 'another'
     expect(marks.awayWhy(marks.marks[0])).toBe(i18n.global.t('mk.goneRun', { r: 'another' }))
+  })
+})
+
+describe('useMarks, goTo brings the thing into view', () => {
+  it('a frame mark zoomed off the viewer: the viewer fits again so its box shows', async () => {
+    const { marks, run } = setup()
+    run.select(2)
+    const ins = useInspector()
+    offs.push(
+      addSurface('frame', {
+        hit: () => null,
+        rect: () => ({ x: 0, y: 0, width: 4, height: 4 }),
+        full: () => (ins.view ? { r: { x: 900, y: 0, width: 20, height: 20 }, clip: { x: 0, y: 0, width: 300, height: 200 } } : { r: { x: 10, y: 10, width: 20, height: 20 }, clip: { x: 0, y: 0, width: 300, height: 200 } }),
+      }),
+    )
+    marks.pick(frame)
+    ins.view = { x: -500, y: 0, scale: 3 }
+    await marks.goTo(1, 0)
+    expect(ins.view).toBeNull()
+  })
+
+  it('a condition row: its rule opens, and the row is scrolled into view', async () => {
+    const { marks, run } = setup()
+    run.select(2)
+    const seq = run.steps[2].seq
+    const ref = `cond:states.list.events.pick_row_0.conditions[1]@${seq}`
+    marks.pick({ kind: 'dom', ref, name: 'c' })
+    const ins = useInspector()
+    ins.pick = 'start'
+    const el = document.createElement('div')
+    el.dataset.mark = ref
+    el.getBoundingClientRect = () => ({ x: 1, y: 1, width: 10, height: 10, left: 1, top: 1, right: 11, bottom: 11, toJSON: () => ({}) }) as DOMRect
+    const seen = vi.fn()
+    el.scrollIntoView = seen
+    document.body.appendChild(el)
+    await marks.goTo(1, 0)
+    expect(ins.pick).toBe('pick_row_0')
+    expect(seen).toHaveBeenCalled()
+    el.remove()
   })
 })

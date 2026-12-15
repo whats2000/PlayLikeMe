@@ -10,10 +10,11 @@ import { thumbOf } from '../composables/markShot'
 import { History } from '../domain/history'
 import { addLine, moveToken, noteOf, noteRaw, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
 import { loadSession } from '../domain/session'
-import { rectOf, sameTarget, type MarkTarget, type Rect } from '../domain/markTarget'
+import { domOf, rectOf, sameTarget, seenOf, type MarkTarget, type Rect } from '../domain/markTarget'
 import { t } from '../i18n'
 import { useAgent } from './agent'
 import { levelKey, useCanvas, type Level } from './canvas'
+import { useInspector } from './inspector'
 import { useLayout } from './layout'
 import { useLog } from './log'
 import { useRun } from './run'
@@ -91,6 +92,7 @@ export const useMarks = defineStore('marks', () => {
   const sel = useSelection()
   const layout = useLayout()
   const log = useLog()
+  const ins = useInspector()
 
   const picking = ref(false)
   /** Alt is held: things are outlined as the pointer passes (the canvas keeps its own tip away) */
@@ -391,7 +393,25 @@ export const useMarks = defineStore('marks', () => {
     const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
     if (tg.kind === 'frame' || /^(rule|cond):/.test(ref) || inPane(ref, 'inspector') || p.inspector) layout.open()
     if (inPane(ref, 'log') || p.log) log.open = true
-    opened(n, await waitRect(tg, wait))
+    // a rule or condition row: its rule is the one open
+    const rule = /^(?:rule|cond):(?:[\w-]+\.)*?([\w-]+)(?:\.conditions\[\d+\])?@\d+$/.exec(ref)
+    if (rule) ins.pick = rule[1]
+    const r = await waitRect(tg, wait)
+    if (r) show(tg)
+    opened(n, r)
+  }
+  /** after goTo, the thing whole in its pane: a frame box zoomed or panned off the viewer fits the
+   * viewer again; a part of a pane scrolls into view */
+  function show(tg: MarkTarget): void {
+    const seen = seenOf(tg)
+    if (tg.kind === 'frame') {
+      const c = seen?.clip
+      const r = seen?.r
+      if (c && r && !(r.x >= c.x && r.y >= c.y && r.x + r.width <= c.x + c.width && r.y + r.height <= c.y + c.height)) ins.view = null
+      return
+    }
+    const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : null
+    if (ref) domOf(ref)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
   /** after goTo: the outline flashes (or, with reduced motion, lights) once; the composer opens
    * beside the mark at its line, or says the place is gone */
