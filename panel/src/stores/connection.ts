@@ -113,9 +113,7 @@ export const useConnection = defineStore('connection', () => {
         if (typeof id === 'string') live.value = { ...live.value, [id]: rest as unknown as LiveState }
         break
       }
-      case 'ui_changed':
-        location.reload()
-        break
+      // 'ui_changed': the reload store waits for a quiet moment (its listener)
     }
     for (const h of handlers.get(item.type) ?? []) {
       try { h(item) } catch (e) { console.error(e) }

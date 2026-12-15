@@ -133,13 +133,16 @@ describe('connection store', () => {
     expect(c.status[0].state).toBe('list')
   })
 
-  it('reloads the page on ui_changed', () => {
+  it('hands ui_changed to its listeners and does not reload by itself (the reload store waits for a quiet moment)', () => {
     const reload = vi.fn()
     vi.stubGlobal('location', { ...location, reload, protocol: 'http:', host: 'x' })
     const c = useConnection()
+    const seen = vi.fn()
+    c.on('ui_changed', seen)
     c.start()
     FakeWS.last().emit({ type: 'ui_changed' })
-    expect(reload).toHaveBeenCalled()
+    expect(seen).toHaveBeenCalledOnce()
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('lastUpdateAt starts null', () => {

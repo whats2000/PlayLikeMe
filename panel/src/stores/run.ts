@@ -6,6 +6,7 @@ import { api } from '../api/client'
 import type { RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
 import { t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
+import { savedView } from './reload'
 import { useToasts } from './toasts'
 
 /** the run statuses of a run its daemon still hosts */
@@ -196,6 +197,9 @@ export const useRun = defineStore('run', () => {
 
   /** The run named by `?scenario=&run=`, else the first scenario's latest run. */
   async function start(search: string = typeof location === 'undefined' ? '' : location.search): Promise<void> {
+    // a reload after a rebuild: what was on screen
+    const back = savedView()
+    if (back) return load(back.scenario, back.run)
     const q = new URLSearchParams(search)
     const scenario = q.get('scenario')
     if (scenario) return load(scenario, q.get('run') ?? 'latest')

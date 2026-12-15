@@ -20,6 +20,7 @@ import { useConnection } from './stores/connection'
 import { useLog } from './stores/log'
 import { useReview } from './stores/review'
 import { clampTo, DEFAULT_SIZES, inspectorBounds, useLayout, withLog, withoutLog } from './stores/layout'
+import { useReload } from './stores/reload'
 import { useRun } from './stores/run'
 import { useSelection } from './stores/selection'
 import { useVersions } from './stores/versions'
@@ -28,6 +29,7 @@ const { t } = useI18n()
 const conn = useConnection()
 const layout = useLayout()
 const run = useRun()
+const reload = useReload()
 const sel = useSelection()
 const log = useLog()
 const review = useReview()
@@ -72,6 +74,7 @@ async function closeLog(): Promise<void> {
 
 let offStep: (() => void) | undefined
 let offRun: (() => void) | undefined
+let offUi: (() => void) | undefined
 
 const work = ref<HTMLElement | null>(null)
 const insp = ref<HTMLElement | null>(null)
@@ -194,7 +197,8 @@ onMounted(() => {
   conn.start()
   offStep = conn.on('step', run.stepItem)
   offRun = conn.on('run', run.runItem)
-  void run.start()
+  offUi = conn.on('ui_changed', reload.uiChanged)
+  void Promise.resolve(run.start()).then(() => reload.restore())
   onResize()
   measure()
   window.addEventListener('resize', onResize)
@@ -209,6 +213,7 @@ onBeforeUnmount(() => {
   conn.stop()
   offStep?.()
   offRun?.()
+  offUi?.()
   clearTimeout(unmaxTimer)
   offEsc()
   ro?.disconnect()

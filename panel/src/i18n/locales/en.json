@@ -704,5 +704,9 @@
     "tagNode": "node gone",
     "otherStep": "marked on step #{n}",
     "peekNone": "No preview"
+  },
+  "reload": {
+    "now": "The panel was updated",
+    "wait": "The panel was updated: it reloads when you stop"
   }
 }
