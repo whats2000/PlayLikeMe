@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bezierAt, type Bezier } from './level1'
-import { arrowAt, polyArrow, trimBezier } from './wireEnds'
+import { arrowAt, startAt, trimBezier } from './wireEnds'
 
 const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
@@ -38,20 +38,11 @@ describe('wire ends', () => {
   })
 })
 
-describe('arrowheads on right-angle wires', () => {
-  it('points along the last run and the wire stops at the head base', () => {
-    const r = polyArrow([[0, 0], [50, 0], [50, 40], [100, 40]])
-    expect(r.head.tip).toEqual([97, 40])
-    expect(r.head.base).toEqual([88, 40])
-    expect(r.head.dir).toEqual([1, 0])
-    expect(r.pts).toEqual([[0, 0], [50, 0], [50, 40], [88, 40]])
-  })
-
-  it('a last run shorter than the head keeps its corner and the head stays level', () => {
-    const r = polyArrow([[0, 0], [10, 0], [10, 30], [90, 30], [90, 60], [100, 60]])
-    expect(r.head.dir).toEqual([1, 0])
-    expect(r.head.tip).toEqual([97, 60])
-    expect(r.pts.at(-1)).toEqual([90, 60])
-    expect(r.pts).toHaveLength(5)
+describe('leaving a slot dot', () => {
+  it('the wire starts on the dot edge, the given distance along the curve from its start', () => {
+    const B: Bezier = [[0, 0], [34, 0], [34, 220], [68, 220]]
+    const t = startAt(B, 4)
+    expect(near(bezierAt(B, t), B[0])).toBeCloseTo(4, 1)
+    expect(startAt(B, 0)).toBe(0)
   })
 })

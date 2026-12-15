@@ -26,6 +26,8 @@ export const PREVIEW_H = 112
 export const NODE_W = 200
 /** a slot's dot sits this far in from the node's side (litegraph's half slot height) */
 const SLOT_X = 10
+/** a slot's dot (graph units); wires leave and reach its edge */
+export const SLOT_DOT_R = 4
 
 /** what a header's status says, for its colour: a verdict's kind, or still being fetched */
 export type Tone = Outcome | 'pending'
@@ -299,7 +301,7 @@ export class PNode extends LGraphNode {
         const y = (i + 0.7) * sh
         ctx.fillStyle = P.types[sl.type]
         ctx.beginPath()
-        ctx.arc(x, y, 4, 0, Math.PI * 2)
+        ctx.arc(x, y, SLOT_DOT_R, 0, Math.PI * 2)
         ctx.fill()
         if (!sl.name) return
         ctx.fillStyle = P.sub

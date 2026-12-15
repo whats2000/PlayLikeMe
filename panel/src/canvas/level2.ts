@@ -8,6 +8,7 @@ import { formatDuration } from '../domain/timelineBands'
 import { verdictOf, verdictWords, type Verdict } from '../domain/verdict'
 import { env } from './env'
 import { autoFold, foldPhase, membersGone } from './groupFold'
+import { bezierAt, wireCurve, type Bezier } from './level1'
 import { FONT, LGraph, LiteGraph } from './lg'
 import { GROUP_PAD, groupTitleH } from './nodes/FoldGroup'
 import { AnySection, EventGroup, NODE_W, PNode, type Cat, type List, type Region } from './nodes/level2Nodes'
@@ -487,37 +488,31 @@ export function linkEnds(l: Link2): { p: [number, number]; q: [number, number]; 
   return { p: end(l.a, true), q: end(l.b, false), alpha: same ? 1 - k : 1 }
 }
 
-/** how far a wire runs straight out of a slot before it may turn (graph units) */
-const WIRE_STUB = 10
 type Pt = [number, number]
-/** A wire's route from slot `p` to slot `q`, at right angles (as the demo's): it leaves and enters
- * level, and crosses over at the middle. A target behind its source is reached round an S: out,
- * across at half height, and in. `mid` is where the wire's dot sits, the middle of its crossing.
- * The ends are `p` and `q` themselves, so the route never moves where a wire meets its slots. */
-export function wireRoute(p: Pt, q: Pt): { pts: Pt[]; mid: Pt } {
-  const mx = (p[0] + q[0]) / 2
-  const my = (p[1] + q[1]) / 2
-  if (p[1] === q[1] && q[0] >= p[0]) return { pts: [p, q], mid: [mx, my] }
-  if (q[0] - p[0] >= 2 * WIRE_STUB) return { pts: [p, [mx, p[1]], [mx, q[1]], q], mid: [mx, my] }
-  const a = p[0] + WIRE_STUB
-  const b = q[0] - WIRE_STUB
-  return { pts: [p, [a, p[1]], [a, my], [b, my], [b, q[1]], q], mid: [mx, my] }
+/** A wire's route from slot `p` to slot `q`: level 1's curve, out of the right and into the left,
+ * so both levels draw one kind of wire. The ends are `p` and `q` themselves, so the route never
+ * moves where a wire meets its slots. */
+export function wireRoute(p: Pt, q: Pt): Bezier {
+  return wireCurve(p, 'r', q, 'l')
 }
 
-/** Whether graph point (x, y) is on a drawn wire or its dot, within 6 screen px. */
+/** Whether graph point (x, y) is on a drawn wire, within 6 screen px. */
 export function wireNear(g: Level2Graph, x: number, y: number, scale: number): boolean {
   const tol = 6 / scale
   for (const l of g.links2) {
     const e = linkEnds(l)
     if (e.alpha <= 0.01) continue
     const r = wireRoute(e.p, e.q)
-    if (Math.hypot(x - r.mid[0], y - r.mid[1]) <= tol + 4.5) return true
-    for (let i = 1; i < r.pts.length; i++) {
-      const [a, b] = [r.pts[i - 1], r.pts[i]]
-      // a run is horizontal or vertical: the distance to it is the gap outside its span
-      const dx = Math.max(Math.min(a[0], b[0]) - x, 0, x - Math.max(a[0], b[0]))
-      const dy = Math.max(Math.min(a[1], b[1]) - y, 0, y - Math.max(a[1], b[1]))
-      if (Math.hypot(dx, dy) <= tol) return true
+    let a = r[0] as readonly number[]
+    for (let k = 1; k <= 48; k++) {
+      const b = bezierAt(r, k / 48)
+      // distance to the chord a-b
+      const vx = b[0] - a[0]
+      const vy = b[1] - a[1]
+      const L2 = vx * vx + vy * vy || 1
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / L2))
+      if (Math.hypot(x - a[0] - t * vx, y - a[1] - t * vy) <= tol) return true
+      a = b
     }
   }
   return false

@@ -121,6 +121,28 @@ const addEvent = (p: Page, sid: string) =>
     c.setDoc(d)
   }, sid)
 
+/** a reload whose state graph changed: a state `add` joined (a copy of the first), or `drop` left */
+const reshape = (p: Page, o: { add?: string; drop?: string }) =>
+  p.evaluate((o) => {
+    const c = (window as unknown as { __plm: { canvas: { doc(): any; setDoc(d: unknown): void } } }).__plm.canvas
+    const d = structuredClone(c.doc())
+    if (o.add) d.scenario.states.push({ ...structuredClone(d.scenario.states[0]), id: o.add })
+    if (o.drop) {
+      d.scenario.states = d.scenario.states.filter((x: { id: string }) => x.id !== o.drop)
+      d.scenario.edges = d.scenario.edges.filter((e: { from: string; to: string }) => e.from !== o.drop && e.to !== o.drop)
+    }
+    c.setDoc(d)
+  }, o)
+
+test('a new state graph without the entered state goes back to the state graph, breadcrumb too', async ({ page }) => {
+  await open(page)
+  await enterMenu(page)
+  await reshape(page, { drop: 'menu' })
+  await settle(page)
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await expect(crumb(page)).not.toContainText('menu')
+})
+
 test('level 2 is rebuilt when the entered state gains an event', async ({ page }) => {
   await open(page)
   await enterMenu(page)
@@ -640,10 +662,10 @@ test('Tab on level 2 walks its own groups and nodes, never the hidden level-1 no
   for (const k of back) expect(k, k).toMatch(/^(n:|l2:)/)
 })
 
-// C3: level 2's wires run at right angles (the demo's litegraph straight links): out of a slot,
-// across at the middle, into the next slot, with a dot at the middle of the crossing.
+// C3: level 2's wires are level 1's wires: the same curve, slot to slot (the head's geometry is
+// wireEnds.test's).
 for (const theme of ['light', 'dark'] as const)
-  test(`${theme}: level-2 wires turn at right angles halfway across, with a dot at the middle`, async ({ page }) => {
+  test(`${theme}: level-2 wires are level 1's curve`, async ({ page }) => {
     await open(page, 1400, theme)
     const [x, y] = (await cv(page).enterPoint('list'))!
     await page.mouse.click(x, y)
@@ -653,26 +675,21 @@ for (const theme of ['light', 'dark'] as const)
     const inside = (p: number[]) => p[0] > box.x + 10 && p[0] < box.x + box.width - 10 && p[1] > box.y + 10 && p[1] < box.y + box.height - 10
     type Wire = { a: string; b: string; p: [number, number]; q: [number, number] }
     const wires = await page.evaluate(() => (window as unknown as { __plm: { canvas: { wires2(): Wire[] } } }).__plm.canvas.wires2())
-    const w = wires.find((w) => Math.abs(w.q[1] - w.p[1]) > 40 && w.q[0] - w.p[0] > 40 && inside(w.p) && inside(w.q))!
+    const w = wires.find((w) => w.q[0] - w.p[0] > 40 && Math.abs(w.q[1] - w.p[1]) < 1 && inside(w.p) && inside(w.q))!
     expect(w, JSON.stringify(wires)).toBeTruthy()
     const s = (await cv(page).view()).s
+    // the curve leaves and enters level with the same reach, so its middle is the middle of its ends
     const mx = (w.p[0] + w.q[0]) / 2
     const my = (w.p[1] + w.q[1]) / 2
-    // a quarter of the way down the crossing: on the wire, while the tint beside it is not
-    const qy = w.p[1] + (w.q[1] - w.p[1]) / 4
-    // the dot: wider than the 1.6 px wire, so a point 3.5 graph units beside the crossing is on it
-    const [l, onV, r, offV, onDot, offDot] = await px2(page, [
-      [mx - 1, qy],
-      [mx, qy],
-      [mx + 1, qy],
-      [mx + 12 * s, qy],
-      [mx + 3.5 * s, my],
-      [mx + 12 * s, my],
+    const [l, on, r, upFar] = await px2(page, [
+      [mx - 1, my],
+      [mx, my],
+      [mx + 1, my],
+      [mx, my - 12 * s],
     ])
     const differs = (a: number[], b: number[]) => a.some((v, i) => Math.abs(v - b[i]) > 30)
     // a thin line may straddle two device pixels: one of the three across it is on it
-    expect([l, onV, r].some((c) => differs(c, offV)), `crossing ${[l, onV, r].join(' ')} vs tint ${offV}`).toBe(true)
-    expect(differs(onDot, offDot), `dot ${onDot} vs tint ${offDot}`).toBe(true)
+    expect([l, on, r].some((c) => differs(c, upFar)), `middle ${[l, on, r].join(' ')} vs tint ${upFar}`).toBe(true)
   })
 
 // C4: a condition reading a value the state reads every step (perceive) shows it as an input named

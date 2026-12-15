@@ -392,7 +392,8 @@ export function bezierAt(B: Bezier, t: number): [number, number] {
   ]
 }
 
-function curve(P: [number, number], sa: Side, Q: [number, number], sb: Side): Bezier {
+/** a wire's curve from P, leaving side `sa`, to Q, entering side `sb` (level 2 uses it too) */
+export function wireCurve(P: [number, number], sa: Side, Q: [number, number], sb: Side): Bezier {
   const da = SIDES[sa]
   const db = SIDES[sb]
   let d1: number
@@ -431,7 +432,7 @@ export function routeLinks(g: Level1Graph): void {
         const P = sidePoint(ra, sa)
         const Q = sidePoint(rb, sb)
         if (sa !== sb && (da[0] * (Q[0] - P[0]) + da[1] * (Q[1] - P[1]) < 0 || db[0] * (P[0] - Q[0]) + db[1] * (P[1] - Q[1]) < 0)) continue
-        const B = curve(P, sa, Q, sb)
+        const B = wireCurve(P, sa, Q, sb)
         let hits = 0
         let len = 0
         let pv = P

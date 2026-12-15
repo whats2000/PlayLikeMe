@@ -72,16 +72,9 @@ export function trimBezier(B: Bezier, t0: number, t1: number): Bezier {
   return rev(head(rev(front), 1 - u))
 }
 
-/** a right-angle wire's head at its last point, and the wire as drawn: it stops at the head's base,
- * or at its last corner when the last run is shorter than the head */
-export function polyArrow(pts: readonly (readonly [number, number])[], gap = ARROW_GAP, len = ARROW_LEN): { head: ArrowHead; pts: [number, number][] } {
-  const q = pts[pts.length - 1]
-  const p = pts[pts.length - 2]
-  const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1
-  const dir: [number, number] = [(q[0] - p[0]) / L, (q[1] - p[1]) / L]
-  const tip: [number, number] = [q[0] - dir[0] * gap, q[1] - dir[1] * gap]
-  const base: [number, number] = [tip[0] - dir[0] * len, tip[1] - dir[1] * len]
-  const body = pts.slice(0, -1).map((v) => [v[0], v[1]] as [number, number])
-  if (L > gap + len) body.push(base)
-  return { head: { tip, base, dir, t: 1 }, pts: body }
+/** the t where a wire leaving `B[0]` is `dist` away from it: a wire out of a slot dot starts on the
+ * dot's edge */
+export function startAt(B: Bezier, dist: number): number {
+  if (dist <= 0) return 0
+  return 1 - tBack([B[3], B[2], B[1], B[0]], B[0], dist)
 }

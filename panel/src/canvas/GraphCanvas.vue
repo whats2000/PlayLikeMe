@@ -26,7 +26,7 @@ import { env, imageCache, readPalette } from './env'
 import { autoFold, createGroupFold, FOLD_MS, foldPhase } from './groupFold'
 import { createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
-import { arrowAt, polyArrow, trimBezier, type ArrowHead } from './wireEnds'
+import { arrowAt, startAt, trimBezier, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
 import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
@@ -34,7 +34,7 @@ import { FoldGroup } from './nodes/FoldGroup'
 import { motionMs, scaled } from './motion'
 import { castShadow, countFont, nodeEdge, rr } from './nodes/draw'
 import { LaneNode } from './nodes/LaneNode'
-import { EventGroup, PNode } from './nodes/level2Nodes'
+import { EventGroup, PNode, SLOT_DOT_R } from './nodes/level2Nodes'
 import { StateNode } from './nodes/StateNode'
 import type { CanvasHost } from './host'
 import { liftedNodes, type MoveSession } from './level2Move'
@@ -1167,9 +1167,11 @@ function drawFocus(ctx: CanvasRenderingContext2D): void {
   }
 }
 
-/** the dot in the middle of a level-2 wire (graph units) */
-const WIRE_DOT_R = 4.5
-/** level 2: its wires (under the nodes, graph space), at right angles (L2.wireRoute), with a head at the end the flow runs to */
+/** level 2: its wires (graph space), drawn as level 1 draws its own: the same curve (L2.wireRoute)
+ * and a head at the end the flow runs to, pointing the way the wire runs. A slot sits inside its
+ * node, so the wire is drawn above the nodes to reach it: it leaves the edge of the source slot's
+ * dot, stops at the head's base, and the tip meets the edge of the target slot's dot; both dots stay
+ * whole */
 function drawLinks2(ctx: CanvasRenderingContext2D): void {
   if (!g2) return
   const P = env.pal
@@ -1177,31 +1179,24 @@ function drawLinks2(ctx: CanvasRenderingContext2D): void {
     const e = L2.linkEnds(l)
     if (e.alpha <= 0.01) continue
     const lit = l.a.lit && l.b.lit
-    const r = L2.wireRoute(e.p, e.q)
+    const route = L2.wireRoute(e.p, e.q)
+    const head = arrowAt(route, SLOT_DOT_R)
     ctx.save()
     ctx.globalAlpha = e.alpha * (lit ? 1 : 0.85)
     ctx.strokeStyle = ctx.fillStyle = lit ? P.ok : P.link
     ctx.lineWidth = lit ? 2.6 : 1.6
     ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    // the head shows which way the flow runs; the wire stops at its base
-    const w = polyArrow(r.pts)
-    ctx.beginPath()
-    w.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
-    ctx.stroke()
-    arrowHead(ctx, w.head)
-    // the dot at the middle of the crossing (the demo's link centre)
-    ctx.beginPath()
-    ctx.arc(r.mid[0], r.mid[1], WIRE_DOT_R, 0, Math.PI * 2)
-    ctx.fill()
+    ctx.stroke(pathOf(trimBezier(route, startAt(route, SLOT_DOT_R), head.t)))
+    arrowHead(ctx, head)
     ctx.restore()
   }
 }
 
-/** level 2 above the nodes: the selected groups' (and the Any time section's) outline and the
- * focus ring */
+/** level 2 above the nodes: its wires, the selected groups' (and the Any time section's) outline
+ * and the focus ring */
 function drawOverlay2(ctx: CanvasRenderingContext2D): void {
   if (!lgc || !g2) return
+  drawLinks2(ctx)
   const s = getView().s
   for (const it of lgc.selectedItems) {
     if (!(it instanceof EventGroup || it instanceof L2.AnySection)) continue
@@ -1227,10 +1222,6 @@ function onFrame(ctx: CanvasRenderingContext2D): void {
     zoom.value = s
   }
   if (atL2()) {
-    ctx.save()
-    lgc.ds.toCanvasContext(ctx)
-    drawLinks2(ctx)
-    ctx.restore()
     if (store.minimap) drawMini()
     return
   }
