@@ -9,10 +9,17 @@ import type { CanvasHost } from './host'
  * answers itself: with something selected litegraph takes Delete and Backspace as "delete the
  * selection" and Ctrl+C as "copy", and stops the key, so Backspace never went back up from
  * level 2 and none of the three said this version only views. */
-export function litegraphKey(e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey'>): boolean {
+export function litegraphKey(e: Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'ctrlKey' | 'metaKey'>): boolean {
   if (e.type !== 'keydown') return true
   if (e.key === 'Delete' || e.key === 'Backspace') return false
-  return !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c')
+  return !((e.ctrlKey || e.metaKey) && editLetter(e) === 'c')
+}
+
+/** The editing letter (z, y, x, c, v) of a key, by where it sits (its code), so a layout that
+ * types another letter there (Cyrillic с on the C key) still means Ctrl+C; null for any other. */
+export function editLetter(e: Pick<KeyboardEvent, 'code' | 'key'>): string | null {
+  const m = /^Key([ZYXCV])$/.exec(e.code ?? '')
+  return m ? m[1].toLowerCase() : null
 }
 
 export function useViewOnlyKeys(h: CanvasHost) {
@@ -36,7 +43,7 @@ export function useViewOnlyKeys(h: CanvasHost) {
     const inCanvas = !!el && el === h.cv.value
     const free = inCanvas || el === document.body || !el
     const ctrl = e.ctrlKey || e.metaKey
-    const k = e.key.toLowerCase()
+    const k = editLetter(e) ?? ''
     if (e.key === 'Backspace') {
       // only from the canvas or the page: not from a menu, the breadcrumb or the inspector
       if (!free) return
@@ -49,7 +56,7 @@ export function useViewOnlyKeys(h: CanvasHost) {
       }
       return
     }
-    if (e.key === 'Delete' || (ctrl && !e.altKey && 'zyxcv'.includes(k) && k.length === 1)) {
+    if (e.key === 'Delete' || (ctrl && !e.altKey && k)) {
       if (!free || (!inCanvas && (k === 'c' || k === 'x') && e.key !== 'Delete')) return
       e.preventDefault()
       e.stopImmediatePropagation()
