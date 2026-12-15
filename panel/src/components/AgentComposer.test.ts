@@ -16,6 +16,10 @@ import { useSelection } from '../stores/selection'
 import { useCanvas } from '../stores/canvas'
 import { addSurface } from '../domain/markTarget'
 import AgentComposer from './AgentComposer.vue'
+import PromptField from './PromptField.vue'
+import type { Editor } from '@tiptap/core'
+import type { VueWrapper } from '@vue/test-utils'
+import { plainAt, plainOf, posAt, toContent } from '../domain/promptDoc'
 
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
@@ -40,7 +44,28 @@ async function make() {
 }
 const btn = () => document.querySelector<HTMLButtonElement>('[data-agent]')!
 const box = () => document.querySelector<HTMLElement>('.ag')
-const ta = () => box()!.querySelector('textarea')!
+/** the prompt field (Tiptap's editable element) */
+const ta = () => box()!.querySelector<HTMLElement>('[data-field]')!
+/** the field's editor */
+function ed(): Editor {
+  const w = mounted.at(-1) as VueWrapper
+  return (w.findComponent(PromptField).vm as unknown as { editor(): Editor }).editor()
+}
+/** what the field shows, as plain text (each chip its token, each break \n) */
+const shownText = () => plainOf(ed().state.doc)
+/** the caret in the field, as a text offset */
+const caretOf = () => plainAt(ed().state.doc, ed().state.selection.head)
+/** the field edited to hold `next` (tokens still chips), the caret at `caret`: as an edit by hand */
+function fieldTo(next: string, caret = next.length) {
+  const e = ed()
+  const doc = e.schema.nodeFromJSON(toContent(next))
+  e.chain().setContent(toContent(next), { emitUpdate: true }).setTextSelection(posAt(doc, caret)).run()
+}
+/** the caret put at a text offset (no edit) */
+function caretTo(off: number) {
+  const e = ed()
+  e.commands.setTextSelection(posAt(e.state.doc, off))
+}
 /** open it (a mark may have opened it already) */
 async function openIt() {
   if (!useAgent().open) btn().click()
@@ -94,7 +119,7 @@ describe('AgentComposer', () => {
     expect(agent.open).toBe(false)
     expect(document.activeElement).toBe(btn())
     await openIt()
-    expect(ta().value).toBe('half a thought')
+    expect(shownText()).toBe('half a thought')
     box()!.querySelector<HTMLButtonElement>('.ag-x')!.click()
     await nextTick()
     expect(agent.open).toBe(false)
@@ -111,30 +136,22 @@ describe('AgentComposer', () => {
     expect(agent.open).toBe(false)
   })
 
-  it('the chips lie on their tokens: the overlay takes the field\'s own metrics and scrolls with it', async () => {
+  it('the field is one editable box (no overlay): its chips are real inline elements in it, one per token', async () => {
     await make()
+    const marks = useMarks()
+    marks.pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
     await openIt()
-    const el = ta()
-    Object.assign(el.style, { fontSize: '13px', lineHeight: '18.75px', letterSpacing: '0.2px', fontFamily: 'serif', padding: '7px 9px 5px 9px', whiteSpace: 'pre-wrap' })
-    vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(300)
-    vi.spyOn(el, 'clientHeight', 'get').mockReturnValue(120)
-    el.scrollTop = 64
-    el.dispatchEvent(new Event('scroll'))
-    await nextTick()
-    await nextTick()
-    const m = box()!.querySelector<HTMLElement>('.ag-mirror')!
-    expect(m.style.lineHeight).toBe('18.75px')
-    expect(m.style.fontSize).toBe('13px')
-    expect(m.style.letterSpacing).toBe('0.2px')
-    expect(m.style.fontFamily).toBe('serif')
-    expect(m.style.paddingTop).toBe('7px')
-    expect(m.style.paddingLeft).toBe('9px')
-    expect(m.style.paddingRight).toBe('9px')
-    // the wrap width is the field's (no scrollbar), and it can scroll as far as the field
-    expect(m.style.width).toBe('300px')
-    expect(m.style.boxSizing).toBe('border-box')
-    expect(parseFloat(m.style.paddingBottom)).toBeGreaterThanOrEqual(5 + 120)
-    expect(m.scrollTop).toBe(64)
+    expect(box()!.querySelector('.ag-mirror, textarea')).toBeNull()
+    const f = ta()
+    expect(f.getAttribute('contenteditable')).toBe('true')
+    expect(f.getAttribute('role')).toBe('textbox')
+    expect(f.getAttribute('aria-multiline')).toBe('true')
+    expect(f.getAttribute('spellcheck')).toBe('false')
+    const chip = f.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!
+    expect(chip.textContent).toBe('@image1')
+    expect(chip.getAttribute('contenteditable')).toBe('false')
+    expect(chip.getAttribute('draggable')).toBe('true')
+    expect(shownText()).toBe(useAgent().text)
   })
 
   it('Esc from a button inside it is the popover layer: it does not clear the selection', async () => {
@@ -152,7 +169,7 @@ describe('AgentComposer', () => {
     agent.text = 'x'
     await openIt()
     const order: string[] = []
-    const name = (el: Element | null) => (el?.tagName === 'TEXTAREA' ? 'text' : (el?.getAttribute('data-a') ?? '?'))
+    const name = (el: Element | null) => (el?.hasAttribute('data-field') ? 'text' : (el?.getAttribute('data-a') ?? '?'))
     for (let i = 0; i < 6; i++) {
       order.push(name(document.activeElement))
       key(document.activeElement!, 'Tab')
@@ -234,7 +251,7 @@ describe('AgentComposer', () => {
     await openIt()
     expect(box()!.querySelector('.ag-j')!.getAttribute('aria-description')).toBe(i18n.global.t('ag.chipsTip'))
     useMarks().kept[0].thumb = null
-    box()!.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!.dispatchEvent(new PointerEvent('pointerenter'))
+    box()!.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     await nextTick()
     expect(document.querySelector('.ag-card .ag-card-none')!.textContent).toBe(i18n.global.t('mk.peekNone'))
   })
@@ -270,7 +287,7 @@ describe('AgentComposer', () => {
     await flushPromises()
     expect(agent.beside).toBe(1)
     expect(document.activeElement).toBe(ta())
-    expect(ta().selectionStart).toBe('@image1 here'.length)
+    expect(caretOf()).toBe('@image1 here'.length)
     const lost = box()!.querySelector('[data-lost]')!
     expect(lost.textContent).toContain('Its place is no longer there')
     expect(lost.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,THUMB')
@@ -389,11 +406,9 @@ describe('AgentComposer', () => {
       void agent
     }
   })
-  /** the textarea edited as the browser would: its value and caret, then an input event */
+  /** the field edited by hand to hold `value`, the caret at `caret` */
   async function typeInto(value: string, caret: number) {
-    ta().value = value
-    ta().setSelectionRange(caret, caret)
-    ta().dispatchEvent(new InputEvent('input', { bubbles: true }))
+    fieldTo(value, caret)
     await nextTick()
   }
 
@@ -403,13 +418,19 @@ describe('AgentComposer', () => {
     for (let i = 1; i <= 12; i++) marks.pick({ kind: 'dom', ref: `log:${i}`, name: `row ${i}` })
     marks.setNote(12, 'last')
     await openIt()
-    const v = ta().value
+    const v = shownText()
     const end = v.indexOf('@image12') + '@image12'.length
-    await typeInto(v.slice(0, end - 1) + v.slice(end), end - 1)
+    caretTo(end)
+    // the chip is one character to Backspace
+    const bs = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true })
+    ta().dispatchEvent(bs)
+    await nextTick()
+    expect(bs.defaultPrevented).toBe(true)
     expect(marks.marks).toHaveLength(11)
-    expect(ta().value).toBe(agent.text)
-    expect(ta().value.endsWith('\nlast')).toBe(true)
-    expect(ta().selectionStart).toBe(ta().value.length - 'last'.length)
+    expect(shownText()).toBe(agent.text)
+    expect(shownText().endsWith('\nlast')).toBe(true)
+    expect(ta().querySelector('.ag-chip[data-n="12"]')).toBeNull()
+    expect(caretOf()).toBe(shownText().length - 'last'.length)
   })
 
   it('Ctrl+Z and Ctrl+Y go through the composer\'s own history, marks included', async () => {
@@ -423,28 +444,31 @@ describe('AgentComposer', () => {
     ta().dispatchEvent(z)
     await nextTick()
     expect(z.defaultPrevented).toBe(true)
-    expect(ta().value).toBe('hi')
+    expect(shownText()).toBe('hi')
     expect(marks.marks).toEqual([])
     key(ta(), 'y', { ctrlKey: true })
     await nextTick()
-    expect(ta().value).toBe('hi\n@image1 ')
+    expect(shownText()).toBe('hi\n@image1 ')
+    expect(ta().querySelector('.ag-chip[data-n="1"]')).not.toBeNull()
     expect(marks.marks).toHaveLength(1)
     void agent
   })
 
-  it('the caret never stops inside a token', async () => {
+  it('the caret never stands inside a chip: the field has one place before it and one after', async () => {
     await make()
     const marks = useMarks()
     marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     await openIt()
-    ta().setSelectionRange(2, 2)
-    document.dispatchEvent(new Event('selectionchange'))
-    await nextTick()
-    expect(ta().selectionStart).toBe(0)
-    ta().setSelectionRange(6, 6)
-    document.dispatchEvent(new Event('selectionchange'))
-    await nextTick()
-    expect(ta().selectionStart).toBe('@image1'.length)
+    const e = ed()
+    const p = e.state.doc.firstChild!
+    expect(p.firstChild!.type.name).toBe('markChip')
+    expect(p.firstChild!.nodeSize).toBe(1)
+    for (const off of [1, 2, 6]) {
+      caretTo(off)
+      expect(caretOf()).toBe('@image1'.length)
+    }
+    caretTo(0)
+    expect(caretOf()).toBe(0)
   })
 
   it('tokens are drawn as chips; over one, its mark lights and its picture, name and keys show', async () => {
@@ -455,14 +479,14 @@ describe('AgentComposer', () => {
     await openIt()
     const chip = box()!.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!
     expect(chip.textContent).toBe('@image1')
-    chip.dispatchEvent(new PointerEvent('pointerenter'))
+    chip.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     await nextTick()
     expect(marks.hovered).toBe(1)
     const card = document.querySelector('.ag-card')!
     expect(card.textContent).toContain('Timeline')
     expect(card.textContent).toContain('Drag to move · Backspace deletes')
     expect(card.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,THUMB')
-    chip.dispatchEvent(new PointerEvent('pointerleave'))
+    chip.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
     await nextTick()
     expect(marks.hovered).toBeNull()
   })
@@ -505,8 +529,7 @@ describe('AgentComposer', () => {
     const caps = () => [...box()!.querySelectorAll('.ag-pv .pv-imgs figcaption')].map((f) => f.textContent)
     expect(caps()).toEqual(['Whole page', '@image1'])
     // the chip is deleted: the prompt is empty, and no picture of the mark is left in 預覽
-    ta().value = ''
-    ta().dispatchEvent(new Event('input'))
+    fieldTo('')
     await nextTick()
     expect(agent.text).toBe('')
     expect(marks.marks).toEqual([])
@@ -520,8 +543,7 @@ describe('AgentComposer', () => {
     expect(marks.marks.map((m) => m.n)).toEqual([1])
     expect(caps()).toEqual(['Whole page', '@image1'])
     // the chip deleted again and words written instead: the handoff carries no mark
-    ta().value = 'make it faster'
-    ta().dispatchEvent(new Event('input'))
+    fieldTo('make it faster')
     await nextTick()
     await agent.send()
     const body = vi.mocked(api.handoff).mock.calls[0][0]
@@ -548,18 +570,14 @@ describe('AgentComposer', () => {
     vi.mocked(shot.thumbOf).mockClear()
     // words typed: nothing is drawn
     const t0 = useAgent().text
-    ta().value = `${t0}more`
-    ta().setSelectionRange(ta().value.length, ta().value.length)
-    ta().dispatchEvent(new Event('input'))
+    fieldTo(`${t0}more`)
     await flushPromises()
     await new Promise((r) => setTimeout(r, 5))
     expect(vi.mocked(shot.panelShot)).not.toHaveBeenCalled()
     // the caret right after @image1, its token deleted: the store has one mark before any render
     const t1 = useAgent().text
     const at = t1.indexOf('@image1')
-    ta().value = t1.slice(0, at) + t1.slice(at + '@image1'.length)
-    ta().setSelectionRange(at, at)
-    ta().dispatchEvent(new Event('input'))
+    fieldTo(t1.slice(0, at) + t1.slice(at + '@image1'.length), at)
     expect(marks.marks.map((m) => m.target)).toEqual([{ kind: 'box', rect: { x: 90, y: 50, width: 30, height: 20 } }])
     await nextTick()
     // its picture went in the same paint; the other's crop was reused, under its new token; nothing
@@ -677,9 +695,9 @@ describe('AgentComposer, marking v2', () => {
     marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     await nextTick()
     await flushPromises()
-    expect(ta().value).toBe('look\n@image1 ')
+    expect(shownText()).toBe('look\n@image1 ')
     expect(document.activeElement).toBe(ta())
-    expect(ta().selectionStart).toBe('look\n@image1 '.length)
+    expect(caretOf()).toBe('look\n@image1 '.length)
   })
 
   it('while a box is drawn the composer fades out and lets the pointer through; it comes back after', async () => {
@@ -777,14 +795,15 @@ describe('AgentComposer, marking v2', () => {
     await openIt()
     const go = vi.spyOn(marks, 'goTo').mockResolvedValue()
     const chip = box()!.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!
-    chip.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 5, clientY: 5, bubbles: true, cancelable: true }))
-    chip.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 5, clientY: 5, bubbles: true, cancelable: true }))
+    chip.dispatchEvent(new MouseEvent('click', { button: 0, clientX: 5, clientY: 5, bubbles: true, cancelable: true }))
     await nextTick()
     expect(go).toHaveBeenCalledWith(1, undefined, true)
+    // the caret stays beside it
+    expect(caretOf()).toBe('@image1'.length)
     // arrow keys pass over a chip without going anywhere
     go.mockClear()
     ta().focus()
-    ta().setSelectionRange(0, 0)
+    caretTo(0)
     key(ta(), 'ArrowRight')
     key(ta(), 'ArrowRight')
     expect(go).not.toHaveBeenCalled()
@@ -832,8 +851,7 @@ describe('AgentComposer, marking v2', () => {
     await nextTick()
     expect(caps()).toEqual(['Whole page', '@image1'])
     await vi.waitFor(() => expect(box()!.querySelector('#pv-mark-1 img')?.getAttribute('src')).toBe('data:image/png;base64,CROP70'), { timeout: 3000, interval: 10 })
-    ta().value = ''
-    ta().dispatchEvent(new Event('input'))
+    fieldTo('')
     await nextTick()
     expect(caps()).toEqual(['Whole page'])
   })
@@ -918,7 +936,7 @@ describe('AgentComposer, marking v2', () => {
     expect(rule('.ag-pv pre')).not.toMatch(/overflow(-[xy])?:\s*(auto|scroll)|max-height|border/)
   })
 
-  it('a chip shows room inside it without moving a character: its box is the token\'s own, its word drawn smaller in the middle, its ring 1 px out', async () => {
+  it("a chip is the demo's mention: full-size 12 px label, 5 px room each side, no ring at rest; ring and 28% on hover, hot and anchored; shorter than the line, so stacked chips keep a gap", async () => {
     await make()
     const marks = useMarks()
     marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
@@ -926,29 +944,36 @@ describe('AgentComposer, marking v2', () => {
     await flushPromises()
     await openIt()
     const chips = [...box()!.querySelectorAll<HTMLElement>('.ag-chip')]
-    // the mirror's text is still exactly the field's: the chip holds its token, nothing added
-    expect(box()!.querySelector('.ag-mirror')!.textContent!.replace('​', '')).toBe(ta().value)
-    expect(chips.map((c) => [c.textContent, c.dataset.label])).toEqual([
-      ['@image1', '@image1'],
-      ['@image2', '@image2'],
-    ])
+    expect(chips.map((c) => c.textContent)).toEqual(['@image1', '@image2'])
+    // (jsdom applies no stylesheet: the rules are read as written)
     const css = (await import('./AgentComposer.vue?raw')).default as string
     const rule = (sel: string) => new RegExp(`(^|\\n)${sel.replace(/[.:[\]()]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? ''
-    // nothing that changes where characters fall
-    expect(rule('.ag-chip')).not.toMatch(/padding|margin|border(-width)?:|letter-spacing|font|word-spacing/)
-    // the ring reaches 1 px past the token's box: a space (wider) is left between two chips
-    const spreads = [...rule('.ag-chip').matchAll(/0 0 0 (\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]))
-    expect(Math.max(...spreads)).toBeLessThanOrEqual(1)
-    // the word is drawn from the label, smaller, in the middle of the token's box
-    expect(rule('.ag-chip::after')).toMatch(/content:\s*attr\(data-label\)/)
-    expect(rule('.ag-chip::after')).toMatch(/font-size/)
-    // a token the field wraps over two lines shows its own text instead
-    chips[1].getClientRects = () => [new DOMRect(0, 0, 10, 10), new DOMRect(0, 20, 10, 10)] as unknown as DOMRectList
-    ta().dispatchEvent(new Event('scroll'))
+    const chip = rule('.ag-chip')
+    expect(chip).toMatch(/display:\s*inline-block/)
+    expect(chip).toMatch(/padding:\s*0 5px/)
+    expect(chip).toMatch(/margin:\s*0 1px/)
+    expect(chip).toMatch(/font-size:\s*12px/)
+    expect(chip).toMatch(/font-weight:\s*600/)
+    expect(chip).toMatch(/line-height:\s*1\.35/)
+    expect(chip).toMatch(/background:\s*color-mix\(in srgb, var\(--review\) 16%, transparent\)/)
+    // no ring at rest
+    expect(chip).not.toMatch(/box-shadow:\s*0 0 0/)
+    const lit = /\.ag-chip:hover,\s*\.ag-chip\.hot,\s*\.ag-chip\.anchored\s*\{([^}]*)\}/.exec(css)![1]
+    expect(lit).toMatch(/box-shadow:\s*0 0 0 1px var\(--review\)/)
+    expect(lit).toMatch(/28%, transparent/)
+    // stacked one per line: the chip (12 px x 1.35) is shorter than the line (12.5 px x 1.6), by
+    // more than 1 px; its ring (1 px) is inside that gap
+    const field = rule('.ag-field')
+    expect(field).toMatch(/font-size:\s*12\.5px/)
+    expect(field).toMatch(/line-height:\s*1\.6/)
+    expect(12.5 * 1.6 - 12 * 1.35 - 2 * 1).toBeGreaterThanOrEqual(1)
+    // hot (its badge hovered on the page) and anchored (the composer beside it)
+    marks.hovered = 2
+    useAgent().beside = 1
     await nextTick()
-    await nextTick()
-    expect(chips[1].classList.contains('split')).toBe(true)
-    expect(chips[0].classList.contains('split')).toBe(false)
+    expect(chips[1].classList.contains('hot')).toBe(true)
+    expect(chips[0].classList.contains('anchored')).toBe(true)
+    expect(chips[0].classList.contains('hot')).toBe(false)
   })
 })
 
@@ -1316,7 +1341,7 @@ describe('AgentComposer, the prompt field grows: the preview gives the room, the
     await new Promise((r) => setTimeout(r, 80))
     await nextTick()
     const resized = async () => {
-      for (const o of all) if (o.els.some((e) => e.tagName === 'TEXTAREA')) o.cb()
+      for (const o of all) if (o.els.some((e) => e.hasAttribute('data-field'))) o.cb()
       await nextTick()
     }
     await resized()
@@ -1328,6 +1353,201 @@ describe('AgentComposer, the prompt field grows: the preview gives the room, the
     expect(b.style.top).toBe('44px')
     expect(parseFloat(b.style.top) + full() + 2).toBe(592)
     // the box does not scroll: all of it fits under its max-height
+    expect(full() + 2).toBeLessThanOrEqual(parseFloat(b.style.maxHeight))
+  })
+})
+
+describe('AgentComposer, the prompt field (the demo\'s Cmp, on Tiptap)', () => {
+  it('Enter is a line break in the words, not a new paragraph; Ctrl+Enter still sends', async () => {
+    const { agent } = await make()
+    await openIt()
+    fieldTo('one')
+    await nextTick()
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    ta().dispatchEvent(enter)
+    await nextTick()
+    expect(enter.defaultPrevented).toBe(true)
+    expect(agent.text).toBe('one\n')
+    expect(ed().state.doc.childCount).toBe(1)
+    expect(ta().querySelector('br')).not.toBeNull()
+  })
+
+  it('Delete right before a chip takes it whole with its mark; the line\'s own words stay', async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    marks.setNote(1, 'note')
+    await openIt()
+    caretTo(0)
+    const del = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })
+    ta().dispatchEvent(del)
+    await nextTick()
+    expect(del.defaultPrevented).toBe(true)
+    expect(marks.marks).toEqual([])
+    expect(agent.text).toBe('note')
+  })
+
+  it('a paste is plain text: its line breaks kept, a token in it is no mark', async () => {
+    const { agent } = await make()
+    await openIt()
+    const e = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(e, 'clipboardData', { value: { getData: (k: string) => (k === 'text/plain' ? 'a\n@image1 b' : '<b>a</b>'), types: ['text/plain', 'text/html'] } })
+    ta().dispatchEvent(e)
+    await nextTick()
+    expect(e.defaultPrevented).toBe(true)
+    expect(agent.text).toBe('a\n＠image1 b')
+    expect(useMarks().marks).toEqual([])
+    expect(ta().querySelector('b, .ag-chip')).toBeNull()
+  })
+
+  it("the browser's own undo never runs: its history events go to the composer's", async () => {
+    const { agent } = await make()
+    const marks = useMarks()
+    await openIt()
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await nextTick()
+    const u = new InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true, cancelable: true })
+    ta().dispatchEvent(u)
+    await nextTick()
+    expect(u.defaultPrevented).toBe(true)
+    expect(marks.marks).toEqual([])
+    expect(agent.text).toBe('')
+    ta().dispatchEvent(new InputEvent('beforeinput', { inputType: 'historyRedo', bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(marks.marks).toHaveLength(1)
+    expect(ta().querySelector('.ag-chip[data-n="1"]')).not.toBeNull()
+  })
+
+  it('typing within a second is one undo step', async () => {
+    const { agent } = await make()
+    await openIt()
+    fieldTo('a')
+    fieldTo('ab')
+    fieldTo('abc')
+    await nextTick()
+    key(ta(), 'z', { ctrlKey: true })
+    await nextTick()
+    expect(agent.text).toBe('')
+  })
+
+  it('while an IME composes nothing reaches the words (no step, no redraw); its result lands at the end', async () => {
+    const { agent } = await make()
+    await openIt()
+    ta().dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    expect(ed().view.composing).toBe(true)
+    ed().commands.insertContent('ㄋㄧ')
+    await nextTick()
+    expect(agent.text).toBe('')
+    ed().commands.setContent(toContent('你'), { emitUpdate: false })
+    ta().dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '你' }))
+    await new Promise((r) => setTimeout(r, 30))
+    await nextTick()
+    expect(agent.text).toBe('你')
+  })
+
+  it('blank, it shows the placeholder', async () => {
+    await make()
+    await openIt()
+    const p = ta().querySelector('p')!
+    expect(p.classList.contains('is-editor-empty')).toBe(true)
+    expect(p.getAttribute('data-placeholder')).toBe(i18n.global.t('ag.placeholder'))
+    fieldTo('x')
+    await nextTick()
+    expect(ta().querySelector('p')!.classList.contains('is-editor-empty')).toBe(false)
+  })
+
+  it('a new mark\'s chip pops in, named for screen readers by its mark', async () => {
+    await make()
+    await openIt()
+    useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    await nextTick()
+    await nextTick()
+    const c = ta().querySelector<HTMLElement>('.ag-chip[data-n="1"]')!
+    expect(c.classList.contains('new')).toBe(true)
+    expect(c.getAttribute('aria-label')).toContain('@image1')
+    expect(c.getAttribute('aria-label')).toContain('Timeline')
+  })
+
+  it('the field grows with its words from 80 px to 40vh, then scrolls inside; a height set by its handle is the least it shrinks to', async () => {
+    const all: { cb: () => void; els: Element[] }[] = []
+    class RO {
+      o: { cb: () => void; els: Element[] }
+      constructor(cb: () => void) {
+        this.o = { cb, els: [] }
+        all.push(this.o)
+      }
+      observe(el: Element) {
+        this.o.els.push(el)
+      }
+      disconnect() {
+        this.o.els = []
+      }
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', RO)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    await make()
+    await openIt()
+    const css = (await import('./AgentComposer.vue?raw')).default as string
+    const field = /(^|\n)\.ag-field\s*\{([^}]*)\}/.exec(css)![2]
+    expect(field).toMatch(/min-height:\s*80px/)
+    expect(field).toMatch(/max-height:\s*40vh/)
+    expect(field).toMatch(/overflow:\s*auto/)
+    expect(field).toMatch(/resize:\s*vertical/)
+    expect(field).not.toMatch(/(^|[^-])height:\s*\d/)
+    // the handle dragged to 200 px
+    ta().style.height = '200px'
+    for (const o of all) if (o.els.includes(ta())) o.cb()
+    expect(ta().style.height).toBe('')
+    expect(ta().style.minHeight).toBe('200px')
+  })
+
+  it('the field grown with no preview open: the box goes up, its bottom in the window, and does not scroll', async () => {
+    const all: { cb: () => void; els: Element[] }[] = []
+    class RO {
+      o: { cb: () => void; els: Element[] }
+      constructor(cb: () => void) {
+        this.o = { cb, els: [] }
+        all.push(this.o)
+      }
+      observe(el: Element) {
+        this.o.els.push(el)
+      }
+      disconnect() {
+        this.o.els = []
+      }
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', RO)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    const h0 = window.innerHeight
+    onTestFinished(() => void Object.assign(window, { innerHeight: h0 }))
+    Object.assign(window, { innerHeight: 600 })
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 300]))
+    await make()
+    await openIt()
+    let field = 100
+    const b = box()!
+    const full = () => 150 + field
+    Object.defineProperty(b, 'scrollHeight', { configurable: true, get: full })
+    Object.defineProperty(b, 'offsetWidth', { configurable: true, value: 360 })
+    Object.defineProperty(b, 'offsetHeight', { configurable: true, get: () => Math.min(full() + 2, parseFloat(b.style.maxHeight) || Infinity) })
+    b.getBoundingClientRect = () => {
+      const y = parseFloat(b.style.top) || 0
+      return { x: 300, y, left: 300, top: y, width: 360, height: b.offsetHeight, right: 660, bottom: y + b.offsetHeight, toJSON: () => ({}) } as DOMRect
+    }
+    const grown = async () => {
+      for (const o of all) if (o.els.some((e) => e.hasAttribute?.('data-field'))) o.cb()
+      await nextTick()
+    }
+    await grown()
+    expect(b.style.top).toBe('300px')
+    // 6 chips, one per line: the field grows
+    field = 240
+    await grown()
+    const top = parseFloat(b.style.top)
+    expect(top).toBeLessThan(300)
+    expect(top + full() + 2).toBeLessThanOrEqual(600 - 8)
     expect(full() + 2).toBeLessThanOrEqual(parseFloat(b.style.maxHeight))
   })
 })

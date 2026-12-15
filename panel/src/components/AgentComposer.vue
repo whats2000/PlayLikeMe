@@ -14,7 +14,6 @@ import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { numberRuns, TRANSITION } from '../domain/handoff'
 import { register } from '../domain/escStack'
-import { lineEnd, snapCaret, tokenSpans } from '../domain/markText'
 import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
 import { revealShift } from '../domain/markReveal'
 import { loadSession, saveSession } from '../domain/session'
@@ -27,6 +26,7 @@ import { useInspector } from '../stores/inspector'
 import { useMarks } from '../stores/marks'
 import { useRunStart } from '../stores/runStart'
 import { useRunStatus } from '../composables/useRunStatus'
+import PromptField from './PromptField.vue'
 
 const { t } = useI18n()
 const agent = useAgent()
@@ -43,14 +43,12 @@ watch(status, (s) => (agent.runStatus = s), { immediate: true })
 
 const btn = ref<HTMLButtonElement | null>(null)
 const box = ref<HTMLElement | null>(null)
-const ta = ref<HTMLTextAreaElement | null>(null)
 const pv = ref(false)
 /** the preview part unfolded (after 預覽 has made room for it) */
 const unfolded = ref(false)
 const pvPart = ref<HTMLElement | null>(null)
 /** the preview's one scroller (pictures, note and text) */
 const pvScroll = ref<HTMLElement | null>(null)
-const mirror = ref<HTMLElement | null>(null)
 
 const n = computed(() => agent.judgements.length)
 const btnTip = computed(() => (n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
@@ -252,14 +250,21 @@ function pvFit(at?: number): void {
   const rest = b.scrollHeight + 2 - part.offsetHeight
   sc.style.maxHeight = `${Math.round(Math.max(80, Math.min(vh * 0.46, vh - 8 - top - rest - 6)))}px`
 }
-/** The prompt field resized (its handle, or its text grew), or another part of the box: with 預覽
- * open the preview gives the room where the box is; only when it is down to its least and the box
- * still passes the window's bottom is the box placed again. */
+/** The prompt field resized (its handle, or it grew with its words), or another part of the box:
+ * with 預覽 open the preview gives the room where the box is, and only when it is down to its least
+ * and the box still passes the window's bottom is the box placed again; with no preview the box
+ * goes up, its bottom kept in the window. */
 function refit(): void {
   const b = box.value
-  if (!b || !pv.value || !unfolded.value || unfolding) return
-  pvFit(b.getBoundingClientRect().top)
-  if (b.getBoundingClientRect().top + fullH() > window.innerHeight - 8) place()
+  if (!b || unfolding) return
+  const open = pv.value && unfolded.value
+  if (open) pvFit(b.getBoundingClientRect().top)
+  const top = b.getBoundingClientRect().top
+  if (top + fullH() <= window.innerHeight - 8) return
+  if (open) return place()
+  // no preview to give way: the box goes up, its bottom kept in the window
+  const y = Math.max(barBottom() + 4, window.innerHeight - 8 - fullH())
+  if (y < top) pos.value = { ...pos.value, top: `${y}px`, maxHeight: `${window.innerHeight - y - 8}px` }
 }
 let fitRo: ResizeObserver | undefined
 function watchParts(): void {
@@ -269,7 +274,8 @@ function watchParts(): void {
   if (!b || typeof ResizeObserver === 'undefined') return
   fitRo = new ResizeObserver(refit)
   // the parts that can change height, not the preview itself
-  for (const el of [...b.children, ...(ta.value ? [ta.value] : [])]) if (el !== pvPart.value) fitRo.observe(el)
+  const f = fieldEl()
+  for (const el of [...b.children, ...(f ? [f] : [])]) if (el !== pvPart.value) fitRo.observe(el)
 }
 async function roomFor(): Promise<void> {
   pvFit()
@@ -634,125 +640,18 @@ function toggleMarking(): void {
   else marks.start()
 }
 
-// ---- the words: the stores hold them (one model, one history); the field shows them -------------
-let composing = false
-/** the textarea's own edit, made whole for tokens by the store; the field shows the result */
-function onInput(e: Event): void {
-  const el = ta.value
-  if (!el || composing || (e as InputEvent).isComposing) return
-  show(marks.edit(el.value, el.selectionEnd ?? el.value.length))
-}
-function onCompositionEnd(): void {
-  composing = false
-  const el = ta.value
-  if (el) show(marks.edit(el.value, el.selectionEnd ?? el.value.length))
-}
-function show(r: { text: string; caret: number }): void {
-  const el = ta.value
-  if (!el) return
-  if (el.value !== r.text) el.value = r.text
-  el.setSelectionRange(r.caret, r.caret)
-}
-async function caretAtPos(c: number): Promise<void> {
-  await nextTick()
-  const el = ta.value
-  if (!el) return
-  el.value = agent.text
-  el.focus({ preventScroll: true })
-  el.setSelectionRange(c, c)
-}
-/** the caret is never left inside a token: an arrow takes it across, a click to the nearer edge */
-let arrow: -1 | 0 | 1 = 0
-function onSelection(): void {
-  const el = ta.value
-  if (!el || document.activeElement !== el || el.selectionStart !== el.selectionEnd) return
-  const p = el.selectionStart ?? 0
-  const q = snapCaret(el.value, p, arrow)
-  if (q !== p) el.setSelectionRange(q, q)
-}
-
-// ---- chips: each token drawn as one block over the field, at the field's own wrapping -----------
-const segs = computed(() => {
-  const text = agent.text
-  const out: { text: string; n: number | null }[] = []
-  let at = 0
-  for (const sp of tokenSpans(text)) {
-    if (sp.start > at) out.push({ text: text.slice(at, sp.start), n: null })
-    out.push({ text: text.slice(sp.start, sp.end), n: sp.n })
-    at = sp.end
-  }
-  if (at < text.length) out.push({ text: text.slice(at), n: null })
-  return out
-})
-const mirrorStyle = ref<Record<string, string>>({})
-/** what decides where each character of the field falls: the overlay takes the field's own */
-const METRICS = [
-  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'fontKerning', 'fontFeatureSettings',
-  'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent', 'textTransform', 'textRendering',
-  'whiteSpace', 'overflowWrap', 'wordBreak', 'direction', 'paddingTop', 'paddingRight', 'paddingLeft',
-] as const
-/** The overlay lies on the field's padding box less its scrollbar (so it wraps at the same width),
- * with the field's metrics, and can scroll as far as the field does: room below its text for a
- * whole field's height. It scrolls with the field. */
-function fitMirror(): void {
-  const el = ta.value
-  if (!el) return
-  const cs = getComputedStyle(el)
-  const st: Record<string, string> = {}
-  for (const k of METRICS) {
-    const v = cs[k as keyof CSSStyleDeclaration]
-    if (typeof v === 'string' && v) st[k] = v
-  }
-  const pb = parseFloat(cs.paddingBottom) || 0
-  Object.assign(st, {
-    boxSizing: 'border-box',
-    left: `${el.offsetLeft + el.clientLeft}px`,
-    top: `${el.offsetTop + el.clientTop}px`,
-    width: `${el.clientWidth}px`,
-    height: `${el.clientHeight}px`,
-    paddingBottom: `${pb + el.clientHeight}px`,
-  })
-  mirrorStyle.value = st
-  syncScroll()
-  // once the style is applied the overlay can reach the field's scroll
-  void nextTick(() => {
-    syncScroll()
-    findSplit()
-  })
-}
-/** the chips whose token the field wraps over two lines: they show their own text, not the label */
-const split = shallowRef(new Set<number>())
-function findSplit(): void {
-  const next = new Set<number>()
-  for (const c of mirror.value?.querySelectorAll<HTMLElement>('.ag-chip') ?? []) if (c.getClientRects().length > 1) next.add(Number(c.dataset.n))
-  if ([...next].join() !== [...split.value].join()) split.value = next
-}
-function syncScroll(): void {
-  const el = ta.value
-  const m = mirror.value
-  if (!el || !m) return
-  m.scrollTop = el.scrollTop
-  m.scrollLeft = el.scrollLeft
-}
-let taRo: ResizeObserver | undefined
-watch(ta, (el) => {
-  taRo?.disconnect()
-  if (!el) return
-  fitMirror()
-  if (typeof ResizeObserver !== 'undefined') {
-    taRo = new ResizeObserver(fitMirror)
-    taRo.observe(el)
-  }
-})
-watch(() => agent.text, () => nextTick(fitMirror))
+// ---- the words: the stores hold them (one model, one history); the field (Tiptap) shows them ----
+const field = ref<InstanceType<typeof PromptField> | null>(null)
+/** the field's element */
+const fieldEl = () => field.value?.dom() ?? null
 
 /** the mark the pointer is on in the field: its thing lights on the page, its card shows */
 const card = ref<{ n: number; style: Record<string, string> } | null>(null)
 const cardMark = computed(() => (card.value ? (marks.marks.find((m) => m.n === card.value!.n) ?? null) : null))
 const tokOf = (n: number) => `@${t('mk.word')}${n}`
-function chipIn(e: PointerEvent, n: number): void {
+function chipIn(el: HTMLElement, n: number): void {
   marks.hovered = n
-  const c = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const c = el.getBoundingClientRect()
   const b = box.value?.getBoundingClientRect()
   const W = 180
   const left = b && b.left - W - 8 >= 6 ? b.left - W - 8 : (b?.right ?? c.right) + 8
@@ -762,90 +661,6 @@ function chipOut(): void {
   marks.hovered = null
   card.value = null
 }
-/** the text position under client (x, y), by the field's own layout (the chips' mirror) */
-function offsetAt(x: number, y: number): number | null {
-  const m = mirror.value
-  if (!m) return null
-  const was = m.style.pointerEvents
-  m.style.pointerEvents = 'auto'
-  m.style.zIndex = '5'
-  const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
-  let node: Node | null = null
-  let off = 0
-  if (d.caretPositionFromPoint) {
-    const cp = d.caretPositionFromPoint(x, y)
-    if (cp) ({ offsetNode: node, offset: off } = cp)
-  } else if (document.caretRangeFromPoint) {
-    const r = document.caretRangeFromPoint(x, y)
-    if (r) ({ startContainer: node, startOffset: off } = r)
-  }
-  m.style.pointerEvents = was
-  m.style.zIndex = ''
-  if (!node || !m.contains(node)) return null
-  // the chars before that point in the mirror, a chip counting whole (its near half before it)
-  let at = 0
-  for (const child of m.childNodes) {
-    if (child === node || child.contains(node)) {
-      const chip = child instanceof HTMLElement ? child : null
-      if (!chip) return at + off
-      const r = chip.getBoundingClientRect()
-      return at + (x < r.left + r.width / 2 ? 0 : chip.textContent!.length)
-    }
-    at += child.textContent?.length ?? 0
-  }
-  return at
-}
-/** a chip pressed: a click puts the caret before it (its left half) or after it; a drag moves it */
-let chipPress: { n: number; x: number; y: number; moved: boolean; el: HTMLElement } | null = null
-const dragging = ref<number | null>(null)
-function chipDown(e: PointerEvent, n: number): void {
-  if (e.button !== 0) return
-  e.preventDefault()
-  const el = e.currentTarget as HTMLElement
-  chipPress = { n, x: e.clientX, y: e.clientY, moved: false, el }
-  try {
-    el.setPointerCapture?.(e.pointerId)
-  } catch {
-    /* no such pointer (a synthetic press): the drag still works while over the chip */
-  }
-}
-function chipMove(e: PointerEvent): void {
-  const p = chipPress
-  if (!p) return
-  if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) {
-    p.moved = true
-    dragging.value = p.n
-  }
-  if (p.moved) {
-    const at = offsetAt(e.clientX, e.clientY)
-    const el = ta.value
-    if (el && at !== null) {
-      el.focus({ preventScroll: true })
-      el.setSelectionRange(at, at)
-    }
-  }
-}
-function chipUp(e: PointerEvent): void {
-  const p = chipPress
-  chipPress = null
-  dragging.value = null
-  if (!p) return
-  const el = ta.value
-  if (!el) return
-  if (p.moved) {
-    const at = offsetAt(e.clientX, e.clientY)
-    if (at !== null) void caretAtPos(marks.moveTo(p.n, at))
-    return
-  }
-  // a click goes to the marked thing (the caret after its line); arrow keys pass a chip by
-  const sp = tokenSpans(agent.text).find((x) => x.n === p.n)
-  if (!sp) return
-  el.focus({ preventScroll: true })
-  el.setSelectionRange(sp.end, sp.end)
-  chipOut()
-  void marks.goTo(p.n, undefined, true)
-}
-
 // marks made while it is open (Alt+click): it moves off them, the page stays
 watch(
   () => marks.marks.length,
@@ -857,11 +672,7 @@ watch(
 /** the caret at the end of mark n's line (a badge's goTo), else at the end of the text */
 async function caretAt(n: number | null): Promise<void> {
   await nextTick()
-  const el = ta.value
-  if (!el) return
-  const at = n === null ? el.value.length : lineEnd(el.value, n)
-  el.focus({ preventScroll: true })
-  el.setSelectionRange(at, at)
+  field.value?.caretAtLine(n)
 }
 
 watch(
@@ -875,7 +686,7 @@ watch(
     // 預覽 kept on from before: fitted and placed whole as it appears
     if (pv.value) await placeWhole()
     await nextTick()
-    ta.value?.focus({ preventScroll: true })
+    field.value?.focus()
   },
   { immediate: true },
 )
@@ -890,22 +701,12 @@ watch(
 )
 
 const focusables = () =>
-  [...(box.value?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea') ?? [])].filter((x) => x.tabIndex >= 0)
+  [...(box.value?.querySelectorAll<HTMLElement>('button:not(:disabled), [data-field]') ?? [])].filter((x) => x.tabIndex >= 0 || x.isContentEditable)
 
 function onKey(e: KeyboardEvent): void {
   const mod = e.ctrlKey || e.metaKey
-  if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y') && e.target === ta.value) {
-    // the composer's own history (words and marks together); the field's native undo never runs
-    e.preventDefault()
-    e.stopPropagation()
-    const redo = e.key === 'y' || e.key === 'Y' || e.shiftKey
-    const c = redo ? marks.redo() : marks.undo()
-    if (c !== null) void caretAtPos(c)
-    return
-  }
-  if (e.key === 'ArrowLeft') arrow = -1
-  else if (e.key === 'ArrowRight') arrow = 1
-  else arrow = 0
+  // (the field's own keys - Ctrl+Z, Ctrl+Y, Enter - are the field's)
+  if (mod && !e.altKey && /^[zy]$/i.test(e.key) && fieldEl()?.contains(e.target as globalThis.Node)) return
   if (e.key === 'Escape') {
     // marking ends first, and the composer stays
     e.preventDefault()
@@ -943,12 +744,11 @@ onMounted(() => {
   marks.revealer = reveal
   window.addEventListener('keydown', zoomEsc, true)
   document.addEventListener('pointerdown', outside, true)
-  document.addEventListener('selectionchange', onSelection)
   window.addEventListener('resize', place)
 })
 // the parts of the box are watched again when one comes or goes
 watch(
-  () => [box.value, ta.value, agent.judgements.length, !!lostMark.value] as const,
+  () => [box.value, field.value, agent.judgements.length, !!lostMark.value] as const,
   () => void nextTick(watchParts),
 )
 onBeforeUnmount(() => {
@@ -964,14 +764,12 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(followRaf)
   ro?.disconnect()
   document.removeEventListener('pointerdown', outside, true)
-  document.removeEventListener('selectionchange', onSelection)
-  taRo?.disconnect()
   window.removeEventListener('resize', place)
 })
 
 function dropJudgement(seq: number): void {
   agent.drop(seq)
-  ta.value?.focus({ preventScroll: true })
+  field.value?.focus()
 }
 </script>
 
@@ -1024,31 +822,7 @@ function dropJudgement(seq: number): void {
           <img v-if="lostMark.thumb" :src="lostMark.thumb" alt="" />
           <span>{{ t('mk.gone') }}</span>
         </div>
-        <div class="ag-ed">
-          <textarea
-            ref="ta"
-            :value="agent.text"
-            :placeholder="t('ag.placeholder')"
-            :aria-label="t('ag.textAria')"
-            @input="onInput"
-            @compositionstart="composing = true"
-            @compositionend="onCompositionEnd"
-            @scroll="fitMirror"
-          />
-          <div ref="mirror" class="ag-mirror" :style="mirrorStyle" aria-hidden="true"><template v-for="(sg, i) in segs" :key="i"><span
-            v-if="sg.n !== null"
-            class="ag-chip"
-            :class="{ drag: dragging === sg.n, split: split.has(sg.n) }"
-            :data-n="sg.n"
-            :data-label="sg.text"
-            @pointerenter="chipIn($event, sg.n)"
-            @pointerleave="chipOut"
-            @pointerdown="chipDown($event, sg.n)"
-            @pointermove="chipMove"
-            @pointerup="chipUp"
-            @pointercancel="chipUp"
-          >{{ sg.text }}</span><template v-else>{{ sg.text }}</template></template>&#8203;</div>
-        </div>
+        <PromptField ref="field" class="ag-ed" @chip-in="chipIn" @chip-out="chipOut" />
         <div v-if="card && cardMark" class="ag-card" :style="card.style" role="tooltip">
           <img v-if="cardMark.thumb" :src="cardMark.thumb" alt="" />
           <span v-else class="ag-card-none">{{ t('mk.peekNone') }}</span>
@@ -1333,60 +1107,93 @@ function dropJudgement(seq: number): void {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
-/* the field and its chips: the mirror lies over the text area's content box with its own wrapping,
-   transparent but for the tokens, each drawn as one block */
-.ag-ed {
-  position: relative;
-}
-.ag-mirror {
-  position: absolute;
-  overflow: hidden;
+/* the prompt field (the demo's .cmp): it grows with its words from 80 px to 40vh, then scrolls
+   inside; its handle still sets a height. Each mark is a chip (the demo's .mention): a real inline
+   box, shorter than the line, so chips stacked line on line keep a gap */
+.ag-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 80px;
+  max-height: 40vh;
+  overflow: auto;
+  resize: vertical;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
   white-space: pre-wrap;
-  overflow-wrap: break-word;
-  color: transparent;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.ag-field:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.ag-field.dropping {
+  border-color: var(--review);
+  box-shadow: 0 0 0 1px var(--review);
+}
+.ag-field p {
+  margin: 0;
+}
+/* blank: the placeholder */
+.ag-field p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted);
   pointer-events: none;
 }
-/* The chip's box is exactly its token's in the field (nothing here may move a character: no padding,
-   margin, border or font change). Its room inside comes from drawing the word smaller, from the
-   label, in the middle of that box; its ring reaches 1 px out, less than the space beside it, so two
-   chips on a line never touch. A token wrapped over two lines shows its own text instead. */
 .ag-chip {
-  position: relative;
+  display: inline-block;
+  line-height: 1.35;
+  padding: 0 5px;
+  margin: 0 1px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--review) 16%, var(--bg));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--review) 45%, transparent);
-  color: transparent;
-  cursor: grab;
-  pointer-events: auto;
-  animation: ag-pop var(--motion) var(--ease);
-}
-.ag-chip::after {
-  content: attr(data-label);
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  font-size: 0.82em;
+  background: color-mix(in srgb, var(--review) 16%, transparent);
+  color: var(--review);
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  color: var(--review);
-  pointer-events: none;
+  user-select: none;
+  cursor: grab;
+  vertical-align: baseline;
+  transition:
+    background 0.12s ease-out,
+    box-shadow 0.12s ease-out;
 }
-.ag-chip.split {
-  color: var(--review);
+.ag-chip:hover,
+.ag-chip.hot,
+.ag-chip.anchored {
+  background: color-mix(in srgb, var(--review) 28%, transparent);
+  box-shadow: 0 0 0 1px var(--review);
 }
-.ag-chip.split::after {
-  content: none;
+.ag-chip.dragging {
+  opacity: 0.4;
 }
-.ag-chip.drag {
-  cursor: grabbing;
-  opacity: 0.6;
+.ag-chip.new {
+  animation: ag-pop 160ms var(--ease);
 }
 @keyframes ag-pop {
   from {
-    transform: scale(0.85);
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-chip {
+    transition: none;
+  }
+  .ag-chip.new {
+    animation: none;
   }
 }
 .ag-card {
@@ -1470,23 +1277,6 @@ function dropJudgement(seq: number): void {
 .ag-pv pre .pv-tok {
   color: var(--review);
   text-decoration: none;
-}
-.ag textarea {
-  width: 100%;
-  min-height: 80px;
-  box-sizing: border-box;
-  resize: vertical;
-  padding: 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12.5px;
-  outline: none;
-}
-.ag textarea:focus {
-  border-color: var(--accent);
 }
 .ag-j {
   display: flex;
