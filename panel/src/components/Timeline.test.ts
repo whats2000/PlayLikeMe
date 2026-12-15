@@ -13,6 +13,7 @@ import Timeline from './Timeline.vue'
 import TimelineBands from './TimelineBands.vue'
 import { hitTest, rectOf } from '../domain/markTarget'
 import { positions } from '../domain/timelineBands'
+import { TIP_EVENT, tipShown } from '../directives/tooltip'
 
 const mounted: { unmount(): void }[] = []
 
@@ -206,6 +207,24 @@ describe('Timeline', () => {
     await nextTick()
     expect(renders.n).toBe(1)
     expect(w.get('[role=slider]').attributes('aria-valuemax')).toBe('8')
+  })
+
+  it('its tip gives way to another tip, and says it shows (one tip at a time, as the demo)', async () => {
+    const { w } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
+    const track = w.get('[role=slider]')
+    sized(track.element)
+    const seen: string[] = []
+    const f = (e: Event) => seen.push((e as CustomEvent).detail)
+    document.addEventListener(TIP_EVENT, f)
+    await track.trigger('pointermove', { clientX: 300, clientY: 110 })
+    await nextTick()
+    expect(document.querySelector('.tl-tip')).not.toBeNull()
+    expect(seen).toContain('timeline')
+    tipShown('shared')
+    await nextTick()
+    // (teleported to the body; it leaves through its fade)
+    expect(document.querySelector('.tl-tip-at:not(.plm-tip-leave-active)')).toBeNull()
+    document.removeEventListener(TIP_EVENT, f)
   })
 
   it('← → step from anywhere inside the canvas region, not from other controls', async () => {

@@ -10,7 +10,7 @@
 // modifier names (below when none, as in the demo), flips to the other side when it does not fit, and is kept
 // inside the window. While it shows, the anchor is described by it (aria-describedby).
 // The look and the 120 ms fade are in tip.css.
-import type { Directive, DirectiveBinding } from 'vue'
+import { onBeforeUnmount, watch, type Directive, type DirectiveBinding } from 'vue'
 
 /** the wait before a hovered tip shows */
 export const TIP_DELAY = 380
@@ -27,6 +27,29 @@ export function tipHtml(text: string): string {
   const key = i >= 0 ? text.slice(i + 3) : ''
   if (i >= 0 && KEYS.test(key)) return `${esc(text.slice(0, i))} <kbd>${esc(key)}</kbd>`
   return esc(text)
+}
+
+/** One tip on screen at a time (the demo's one Tip): every tip that shows says so on the document
+ * with `tipShown(who)`, and every other tip gives way (`onOtherTip`). The shared tip is 'shared'; a
+ * tip a component draws itself (the timeline's) names itself. */
+export const TIP_EVENT = 'plm-tip-shown'
+export function tipShown(who: string): void {
+  document.dispatchEvent(new CustomEvent(TIP_EVENT, { detail: who }))
+}
+/** `hide` runs whenever a tip other than `who` shows; the answer stops listening */
+export function onOtherTip(who: string, hide: () => void): () => void {
+  const f = (e: Event) => {
+    if ((e as CustomEvent).detail !== who) hide()
+  }
+  document.addEventListener(TIP_EVENT, f)
+  return () => document.removeEventListener(TIP_EVENT, f)
+}
+
+/** A component's own tip (`on` says when it shows) joins the one-at-a-time rule: it says when it
+ * shows, and `hide` runs when another shows. */
+export function useOneTip(who: string, on: () => boolean, hide: () => void): void {
+  watch(on, (v) => v && tipShown(who), { flush: 'sync' })
+  onBeforeUnmount(onOtherTip(who, hide))
 }
 
 export type Side = 'top' | 'bottom' | 'left' | 'right'
@@ -135,6 +158,7 @@ function show(a: Anchor) {
   t.hidden = false
   t.removeAttribute('aria-hidden')
   place(t, a, spec)
+  tipShown('shared')
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
     // the frame before drew it at its start (faded, 3 px toward the anchor); now it moves in
@@ -185,6 +209,7 @@ let installed = false
 function install() {
   if (installed) return
   installed = true
+  onOtherTip('shared', () => anchor && hide())
   document.addEventListener('pointerover', (e) => {
     const a = anchorOf(e.target)
     if (a === over) return

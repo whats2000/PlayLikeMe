@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Status } from '../domain/status'
+import { useOneTip } from '../directives/tooltip'
 import { limitText, secs, statusWords } from '../domain/statusWords'
 
 // Bold status, grey reason. At 600 px and below the grey reason gives way to an icon plus a short
@@ -11,6 +12,8 @@ const { t } = useI18n()
 
 const tipId = 'status-tip'
 const tipShown = ref(false)
+// one tip on screen at a time
+useOneTip('status', () => tipShown.value, () => (tipShown.value = false))
 const focusVisible = (el: EventTarget | null) => {
   try { return (el as Element).matches(':focus-visible') } catch { return true }
 }

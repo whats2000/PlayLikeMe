@@ -4,11 +4,14 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHealth } from '../composables/useHealth'
+import { useOneTip } from '../directives/tooltip'
 
 const { t } = useI18n()
 const { offline, age, tip, tone } = useHealth()
 const tipId = 'health-tip'
 const tipShown = ref(false)
+// one tip on screen at a time
+useOneTip('health', () => tipShown.value, () => (tipShown.value = false))
 const focusVisible = (el: EventTarget | null) => {
   try { return (el as Element).matches(':focus-visible') } catch { return true }
 }

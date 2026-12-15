@@ -44,7 +44,7 @@ import { liftedNodes, type MoveSession } from './level2Move'
 import { useLevel2Pointer } from './useLevel2Pointer'
 import { useLevelTransition } from './useLevelTransition'
 import { litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
-import { vTooltip } from '../directives/tooltip'
+import { useOneTip, vTooltip } from '../directives/tooltip'
 import { beforeAfter, cornerIsSettings, ghostsIn } from '../domain/review'
 import { useReview } from '../stores/review'
 import { useToasts } from '../stores/toasts'
@@ -1878,6 +1878,8 @@ function itemAt(gx: number, gy: number): LGraphNode | FoldGroup | null {
 function hideTip(): void {
   tip.on = false
 }
+// one tip on screen at a time: the canvas' gives way to any other, and any other to it
+useOneTip('canvas', () => tip.on, hideTip)
 let hoverEnter: StateNode | null = null
 function setHoverEnter(n: StateNode | null): void {
   if (n === hoverEnter) return

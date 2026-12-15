@@ -3,7 +3,7 @@
 // thin where it was cleared, hollow where the step never had one; red ticks at open incidents, green once recovered; a
 // playhead on the current step. Dragging, clicking and the arrow keys scrub.
 import Button from 'primevue/button'
-import { vTooltip } from '../directives/tooltip'
+import { onOtherTip, tipShown, vTooltip } from '../directives/tooltip'
 import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -144,6 +144,8 @@ async function showTip(text: string, clientX: number): Promise<void> {
   const r = track.value?.getBoundingClientRect()
   if (!r) return
   tip.value = { text, x: clientX, y: r.top }
+  // one tip at a time: any other gives way to this one
+  tipShown('timeline')
   tipLeft.value = clientX
   await nextTick()
   const w = tipEl.value?.offsetWidth ?? 0
@@ -153,6 +155,8 @@ async function showTip(text: string, clientX: number): Promise<void> {
 function hideTip(): void {
   tip.value = null
 }
+// ...and this one gives way to any other (the demo's one Tip)
+onBeforeUnmount(onOtherTip('timeline', hideTip))
 
 function hoverAt(e: PointerEvent): void {
   const a = at(e.clientX)
