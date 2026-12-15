@@ -7,8 +7,10 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameStateAt } from '../domain/frameRanges'
+import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
 import { bands, formatDuration, indexAt, positions, stateHue } from '../domain/timelineBands'
+import { useMarks } from '../stores/marks'
 import { useRun } from '../stores/run'
 import TimelineBands from './TimelineBands.vue'
 
@@ -156,6 +158,28 @@ function onLeave(): void {
   hideTip()
 }
 
+// -- feedback marks: a mark on the track is the step under the pointer, drawn at that step's x ----
+
+const MARK_W = 8
+const offMark = addSurface('strip', {
+  hit: (x: number, y: number): MarkTarget | null => {
+    const tr = track.value
+    const top = document.elementFromPoint?.(x, y)
+    if (!tr || !top || !tr.contains(top)) return null
+    const a = at(x)
+    const s = a ? steps.value[a.j] : undefined
+    return s ? { kind: 'step', ref: `#${s.seq}`, seq: s.seq, name: t('mk.timeline', { n: s.seq }) } : null
+  },
+  rect: (tg: MarkTarget): ClientRect | null => {
+    const r = track.value?.getBoundingClientRect()
+    if (tg.kind !== 'step' || !r || r.width <= 0) return null
+    const j = steps.value.findIndex((s) => s.seq === tg.seq)
+    if (j < 0) return null
+    return { x: r.left + mid(j) * r.width - MARK_W / 2, y: r.top, width: MARK_W, height: r.height }
+  },
+})
+onBeforeUnmount(offMark)
+
 // -- keys ----------------------------------------------------------------------
 
 /** the keyboard gets the same tip, over the step it landed on, with the keys */
@@ -165,11 +189,14 @@ function keyTip(): void {
   void showTip(`${current.value}\n${t('timeline.keys')}${props.match ? ` · ${t('timeline.f8')}` : ''}`, r.left + mid(run.index) * r.width)
 }
 
-/** ← → step one at a time (never skipping cleared or no-frame steps); Home and End go to the ends. */
-function stepKey(key: string): boolean {
+/** ← → step one at a time (never skipping cleared or no-frame steps); PageUp / PageDown by 10 (on
+ * the track); Home and End go to the ends. */
+function stepKey(key: string, pages = false): boolean {
   if (!n.value) return false
   if (key === 'ArrowLeft') run.step(-1)
   else if (key === 'ArrowRight') run.step(1)
+  else if (pages && key === 'PageUp') run.step(-10)
+  else if (pages && key === 'PageDown') run.step(10)
   else if (key === 'Home') run.home()
   else if (key === 'End') run.goLive()
   else return false
@@ -178,7 +205,7 @@ function stepKey(key: string): boolean {
 
 function onKey(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return
-  if (!stepKey(e.key)) return
+  if (!stepKey(e.key, true)) return
   e.preventDefault()
   hoverX.value = null
   keyTip()
@@ -191,14 +218,19 @@ function onFocus(): void {
   if (!dragging.value && focusVisible(track.value)) requestAnimationFrame(keyTip)
 }
 
-// The same keys work from anywhere in the canvas region or with nothing focused; a text field, the sash or any
-// other control keeps its own arrow keys.
+// The same keys work from wherever the focus is (a title-bar or inspector button too), as in the
+// demo; what has arrow keys of its own keeps them: a field, a sash, a slider, an open menu or
+// popover, and marking. Home and End also stay with a list that scrolls (the inspector, the log).
+const OWN_KEYS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="separator"], [role="slider"], [role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], .p-popover'
+const OWN_ENDS = '.ib-sc, .evl-list'
+const marks = useMarks()
 function onWindowKey(e: KeyboardEvent): void {
-  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || marks.picking) return
+  if (document.querySelector('[role="menu"], .p-popover')) return
   const el = document.activeElement
-  // inside the canvas region (the graph canvas and its parts) the keys step the run too
-  const free = !el || el === document.body || !!el.closest?.('[data-region="canvas"]')
-  if (free && stepKey(e.key)) e.preventDefault()
+  if (el?.closest?.(OWN_KEYS)) return
+  if ((e.key === 'Home' || e.key === 'End') && el?.closest?.(OWN_ENDS)) return
+  if (stepKey(e.key)) e.preventDefault()
 }
 
 onMounted(() => window.addEventListener('keydown', onWindowKey))

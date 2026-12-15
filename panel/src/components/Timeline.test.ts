@@ -11,6 +11,8 @@ import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
 import Timeline from './Timeline.vue'
 import TimelineBands from './TimelineBands.vue'
+import { hitTest, rectOf } from '../domain/markTarget'
+import { positions } from '../domain/timelineBands'
 
 const mounted: { unmount(): void }[] = []
 
@@ -63,6 +65,27 @@ describe('Timeline', () => {
     const tr = w.get('.tl-track')
     expect(tr.attributes('data-mark')).toBe('timeline')
     expect(tr.attributes('data-mark-name')).toBe('Timeline #2')
+  })
+
+  it('a mark on the track is the step under the pointer, and stays on that step\'s x', async () => {
+    const { w, r } = make({ doc: withRanges([[0, 7, true]]), index: 2, follow: false })
+    const tr = w.get('.tl-track').element as HTMLElement
+    sized(tr)
+    document.elementFromPoint = () => tr
+    const p = positions(r.steps)
+    const j = 5
+    const x = ((p[j] + p[j + 1]) / 2) * 800
+    const seq = r.steps[j].seq
+    const tg = hitTest(x, 110)
+    expect(tg).toEqual({ kind: 'step', ref: `#${seq}`, seq, name: `Timeline #${seq}` })
+    const at = rectOf(tg!)!
+    expect([Math.round(at.x + at.width / 2), at.y, at.height]).toEqual([Math.round(x), 100, 24])
+    // the playhead moves elsewhere: the mark stays on its step
+    r.select(1)
+    await nextTick()
+    expect(Math.round(rectOf(tg!)!.x + 4)).toBe(Math.round(x))
+    // a step this run does not have is not on screen
+    expect(rectOf({ kind: 'step', ref: '#999', seq: 999, name: 'x' })).toBeNull()
   })
 
   it('timeline renders empty for a null run', () => {
@@ -182,5 +205,56 @@ describe('Timeline', () => {
     field.focus()
     press(field, 'ArrowRight')
     expect(r.index).toBe(3)
+  })
+
+  it('PageUp and PageDown on the track step by 10', async () => {
+    const doc = withRanges([[0, 7, true]])
+    const { w, r } = make({ doc, index: 0, follow: false })
+    const track = w.get('[role=slider]')
+    await track.trigger('keydown', { key: 'PageDown' })
+    expect(r.index).toBe(7)
+    r.select(7)
+    await track.trigger('keydown', { key: 'PageUp' })
+    expect(r.index).toBe(0)
+  })
+
+  it('← → Home End step from any button, not from fields, sliders, separators, menus or scrolling lists', async () => {
+    const { r } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
+    const press = (el: HTMLElement, key: string, opts: KeyboardEventInit = {}) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts }))
+    const titleButton = document.createElement('button')
+    const sash = document.createElement('div')
+    sash.setAttribute('role', 'separator')
+    sash.tabIndex = 0
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    const item = document.createElement('button')
+    menu.appendChild(item)
+    const list = document.createElement('div')
+    list.className = 'ib-sc'
+    const inList = document.createElement('button')
+    list.appendChild(inList)
+    document.body.append(titleButton, sash, list)
+    titleButton.focus()
+    press(titleButton, 'ArrowRight')
+    expect(r.index).toBe(4)
+    press(titleButton, 'ArrowRight', { shiftKey: true })
+    expect(r.index).toBe(4)
+    sash.focus()
+    press(sash, 'ArrowRight')
+    expect(r.index).toBe(4)
+    inList.focus()
+    press(inList, 'ArrowLeft')
+    expect(r.index).toBe(3)
+    press(inList, 'End')
+    expect(r.index).toBe(3)
+    document.body.append(menu)
+    item.focus()
+    press(item, 'ArrowRight')
+    expect(r.index).toBe(3)
+    menu.remove()
+    titleButton.focus()
+    press(titleButton, 'End')
+    expect([r.index, r.follow]).toEqual([7, true])
   })
 })
