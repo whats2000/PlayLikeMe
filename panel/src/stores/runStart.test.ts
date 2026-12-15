@@ -6,7 +6,7 @@ import * as prefs from '../domain/prefs'
 import { i18n } from '../i18n'
 import { useConnection } from './connection'
 import { useRun } from './run'
-import { useRunStart } from './runStart'
+import { STOP_END_MS, useRunStart } from './runStart'
 import { useToasts } from './toasts'
 
 const TABS: Target[] = [
@@ -280,6 +280,8 @@ describe('useRunStart', () => {
     await p
     await settle()
     expect(f.calls.some((c) => c.method === 'POST' && c.url === '/api/runs/toy-0003/stop')).toBe(true)
+    runItem(useConnection(), 'stopped', 'stopped by the author')
+    await settle()
     expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped before its first step')
   })
 
@@ -331,6 +333,8 @@ describe('useRunStart', () => {
     rs.close()
     await settle()
     expect(f.calls.filter((c) => c.url === '/api/runs/toy-0003/stop')).toHaveLength(1)
+    runItem(conn, 'stopped', 'stopped by the author')
+    await settle()
     expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped before its first step')
     // its running item, late, does not reopen or load anything
     runItem(conn)
@@ -348,6 +352,8 @@ describe('useRunStart', () => {
     await settle()
     conn.receive({ type: 'step', scenario: 'toy', run: 'toy-0003', seq: 0 })
     rs.close()
+    await settle()
+    runItem(conn, 'stopped', 'stopped by the author')
     await settle()
     expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped after 1 step')
   })
@@ -429,5 +435,85 @@ describe('useRunStart', () => {
     expect(rs.canStart).toBe(false)
     await rs.start()
     expect(f.posts()).toHaveLength(0)
+  })
+
+  it('a step the run took after the stop was answered is counted: the toast waits for the run to end', async () => {
+    stubFetch()
+    const { rs, conn, toasts } = setup()
+    rs.open()
+    await settle()
+    rs.mode = 'safe'
+    await rs.start()
+    await settle()
+    rs.close()
+    await settle()
+    expect(toasts.current).toBeNull()
+    conn.receive({ type: 'step', scenario: 'toy', run: 'toy-0003', seq: 0 })
+    runItem(conn, 'stopped', 'stopped by the author')
+    await settle()
+    expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped after 1 step')
+  })
+
+  it('a stop answered but no end heard (a drop) still says what it knows, after a while', async () => {
+    stubFetch()
+    const { rs, toasts } = setup()
+    rs.open()
+    await settle()
+    rs.mode = 'safe'
+    await rs.start()
+    await settle()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    rs.close()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(toasts.current).toBeNull()
+    await vi.advanceTimersByTimeAsync(STOP_END_MS)
+    expect(toasts.current?.text).toBe('Start cancelled: #0003 was stopped before its first step')
+  })
+
+  it('a reconnect while the start request is out neither cancels it nor ends 開始中 before the attach', async () => {
+    const f = stubFetch()
+    const { rs, run, conn } = setup()
+    rs.open()
+    await settle()
+    rs.mode = 'observe'
+    f.holdStart()
+    const p = rs.start()
+    await settle()
+    conn.state = 'offline'
+    await settle()
+    // the daemon lists the new run as running before it has attached to its tab
+    conn.receive({ type: 'snapshot', status: [{ id: 'toy', run: 'toy-0003', run_status: 'running', title: null }], pending: 0, live: {} })
+    await settle()
+    f.release()
+    await p
+    await settle()
+    expect(f.calls.some((c) => c.url.endsWith('/stop'))).toBe(false)
+    expect(rs.isOpen).toBe(true)
+    expect(rs.phase).toBe('starting')
+    runItem(conn)
+    await settle()
+    expect(rs.isOpen).toBe(false)
+    expect(run.doc?.run?.id).toBe('toy-0003')
+  })
+
+  it('a snapshot entry with no tab is not an attach; one naming its tab is', async () => {
+    const f = stubFetch()
+    const { rs, run, conn } = setup()
+    rs.open()
+    await settle()
+    rs.mode = 'observe'
+    f.holdStart()
+    const p = rs.start()
+    await settle()
+    conn.receive({ type: 'snapshot', status: [{ id: 'toy', run: 'toy-0003', run_status: 'running', title: null }], pending: 0, live: {} })
+    f.release()
+    await p
+    await settle()
+    expect(rs.phase).toBe('starting')
+    expect(rs.isOpen).toBe(true)
+    conn.receive({ type: 'snapshot', status: [{ id: 'toy', run: 'toy-0003', run_status: 'running', title: 'Example' }], pending: 0, live: {} })
+    await settle()
+    expect(rs.isOpen).toBe(false)
+    expect(run.doc?.run?.id).toBe('toy-0003')
   })
 })

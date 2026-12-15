@@ -32,6 +32,9 @@ const TARGET_KEY = 'runStart.target'
 export const FOLLOW_MS = 1600
 /** a key within this long of opening is the key that opened the popover */
 export const OPEN_GUARD_MS = 400
+/** a cancelled run's stop was answered: how long its end item is awaited before the toast says
+ * what is known without it */
+export const STOP_END_MS = 3000
 
 export type Phase = 'idle' | 'starting' | 'error'
 export interface StartError {
@@ -148,10 +151,18 @@ export const useRunStart = defineStore('runStart', () => {
   /** the run this panel started last, while its answer may still be on the way */
   let mine: string | null = null
 
+  /** a cancelled run whose stop was answered, until its end item says how many steps it took */
+  let ending: { run: string; r: string; timer: ReturnType<typeof setTimeout> } | null = null
+  /** the run being cancelled whose end item came (before the stop's answer, at times) */
+  let endSeen: string | null = null
+
   /** Stop a run whose start was cancelled; the toast says whether the stop was confirmed and how
-   * many steps the run had taken. Unconfirmed, the run is shown so ■ is at hand. */
+   * many steps the run had taken. Unconfirmed, the run is shown so ■ is at hand. The count is
+   * read at the run's end item, not at the stop's answer: a step already under way when the stop
+   * came is published after that answer, and before the end item. */
   async function cancelRun(id: string, rid: string): Promise<void> {
     stepsOf = { run: rid, n: stepsOf?.run === rid ? stepsOf.n : 0 }
+    if (endSeen !== rid) endSeen = null
     const r = runLabel(id, rid)
     try {
       await api.stop(rid)
@@ -160,9 +171,30 @@ export const useRunStart = defineStore('runStart', () => {
       void run.load(id, rid)
       return
     }
-    const n = stepsOf?.run === rid ? stepsOf.n : 0
+    if (ending) sayStopped()
+    ending = { run: rid, r, timer: setTimeout(sayStopped, STOP_END_MS) }
+    if (endSeen === rid) sayStopped()
+  }
+  function sayStopped(): void {
+    const e = ending
+    if (!e) return
+    clearTimeout(e.timer)
+    ending = null
+    endSeen = null
+    const n = stepsOf?.run === e.run ? stepsOf.n : 0
     stepsOf = null
-    toasts.show(n ? t('start.cancelledAfter', { r, n }, n) : t('start.cancelledStopped', { r }))
+    toasts.show(n ? t('start.cancelledAfter', { r: e.r, n }, n) : t('start.cancelledStopped', { r: e.r }))
+  }
+
+  /** what says the started run reached its tab, or ended: a run item heard for it, or a snapshot
+   * entry naming its tab (the daemon lists a run as running before it attaches) or ended */
+  const heard = new Map<string, { status: string; reason: string | null }>()
+  function known(rid: string): { status: string; reason: string | null } | undefined {
+    const h = heard.get(rid)
+    if (h) return h
+    const e = conn.status.find((x) => x.run === rid)
+    if (!e?.run_status || (HOSTED.includes(e.run_status) && !e.title)) return undefined
+    return { status: e.run_status, reason: e.reason ?? null }
   }
 
   /** The started run's status from the daemon: running (or waiting) means attached, the start is
@@ -183,7 +215,13 @@ export const useRunStart = defineStore('runStart', () => {
     }
   }
   conn.on('run', (item: WsItem) => {
-    if (typeof item.run === 'string') settle(item.run, item.status as string, item.reason as string)
+    if (typeof item.run !== 'string') return
+    if (item.run === connecting?.run || item.run === mine) heard.set(item.run, { status: String(item.status), reason: (item.reason as string) || null })
+    settle(item.run, item.status as string, item.reason as string)
+    if (stepsOf?.run === item.run && !HOSTED.includes(String(item.status))) {
+      endSeen = item.run
+      if (ending?.run === item.run) sayStopped()
+    }
   })
   conn.on('step', (item: WsItem) => {
     if (stepsOf && item.run === stepsOf.run) stepsOf.n++
@@ -226,6 +264,7 @@ export const useRunStart = defineStore('runStart', () => {
       if (conn.state !== 'online') return fail('offline')
       sent = true
       stepsOf = null
+      heard.clear()
       const { run: rid } = await api.startRun({ scenario: id, target: tab.id, mode: m })
       mine = rid
       stepsOf = { run: rid, n: 0 }
@@ -239,9 +278,14 @@ export const useRunStart = defineStore('runStart', () => {
       })
       inFlight.value = false
       connecting = { scenario: id, run: rid }
+      // answered once the socket is back: the run began, and 開始中 goes on until it attaches
+      if (!conn.offline && (phase.value as Phase) === 'error') {
+        phase.value = 'starting'
+        error.value = null
+      }
       // its first item may have come before this answer
-      const known = conn.status.find((e) => e.run === rid)
-      settle(rid, known?.run_status, known?.reason)
+      const k = known(rid)
+      settle(rid, k?.status, k?.reason)
     } catch (e) {
       if (cancelled) {
         if (!sent) return void toasts.show(t('start.cancelled'))
@@ -249,7 +293,12 @@ export const useRunStart = defineStore('runStart', () => {
         unsure = true
         return void toasts.show(t('start.cancelUnknown'))
       }
-      if (!(e instanceof ApiError)) return fail(sent ? 'dropped' : 'offline')
+      if (!(e instanceof ApiError)) {
+        fail(sent ? 'dropped' : 'offline')
+        // the socket came back while the request was out: what began is shown now
+        if (sent && unsure && !conn.offline) queueMicrotask(afterDrop)
+        return
+      }
       if (/already running|is paused/.test(e.message)) {
         fail('elsewhere', { s: id })
         followSoon()
@@ -274,7 +323,24 @@ export const useRunStart = defineStore('runStart', () => {
     },
   )
   conn.on('snapshot', () => {
-    if (!unsure) return
+    // a start still under way goes on: its answer, then its attach, settle it (closing here
+    // would cancel it and stop a run the author never cancelled)
+    if (inFlight.value) return
+    const c = connecting
+    if (c) {
+      if (phase.value === 'error' && error.value?.key === 'start.err.dropped') {
+        phase.value = 'starting'
+        error.value = null
+      }
+      unsure = false
+      const k = known(c.run)
+      return settle(c.run, k?.status, k?.reason)
+    }
+    afterDrop()
+  })
+  /** after a drop that hid a start's outcome: the run the daemon hosts, if it began, is shown */
+  function afterDrop(): void {
+    if (!unsure || inFlight.value) return
     unsure = false
     const id = scenario.value
     const hosted = run.hostedRun
@@ -282,7 +348,7 @@ export const useRunStart = defineStore('runStart', () => {
       close()
       void run.load(id, hosted)
     }
-  })
+  }
 
   // -- a run started elsewhere ------------------------------------------------------------------------
   let followTimer: ReturnType<typeof setTimeout> | undefined
