@@ -911,4 +911,37 @@ describe('AgentComposer, marking v2', () => {
     expect(rule('.ag-pv .pv-box')).toMatch(/border:/)
     expect(rule('.ag-pv pre')).not.toMatch(/overflow(-[xy])?:\s*(auto|scroll)|max-height|border/)
   })
+
+  it('a chip shows room inside it without moving a character: its box is the token\'s own, its word drawn smaller in the middle, its ring 1 px out', async () => {
+    await make()
+    const marks = useMarks()
+    marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
+    marks.pick({ kind: 'dom', ref: 'log:1', name: 'row' })
+    await flushPromises()
+    await openIt()
+    const chips = [...box()!.querySelectorAll<HTMLElement>('.ag-chip')]
+    // the mirror's text is still exactly the field's: the chip holds its token, nothing added
+    expect(box()!.querySelector('.ag-mirror')!.textContent!.replace('​', '')).toBe(ta().value)
+    expect(chips.map((c) => [c.textContent, c.dataset.label])).toEqual([
+      ['@image1', '@image1'],
+      ['@image2', '@image2'],
+    ])
+    const css = (await import('./AgentComposer.vue?raw')).default as string
+    const rule = (sel: string) => new RegExp(`(^|\\n)${sel.replace(/[.:[\]()]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? ''
+    // nothing that changes where characters fall
+    expect(rule('.ag-chip')).not.toMatch(/padding|margin|border(-width)?:|letter-spacing|font|word-spacing/)
+    // the ring reaches 1 px past the token's box: a space (wider) is left between two chips
+    const spreads = [...rule('.ag-chip').matchAll(/0 0 0 (\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]))
+    expect(Math.max(...spreads)).toBeLessThanOrEqual(1)
+    // the word is drawn from the label, smaller, in the middle of the token's box
+    expect(rule('.ag-chip::after')).toMatch(/content:\s*attr\(data-label\)/)
+    expect(rule('.ag-chip::after')).toMatch(/font-size/)
+    // a token the field wraps over two lines shows its own text instead
+    chips[1].getClientRects = () => [new DOMRect(0, 0, 10, 10), new DOMRect(0, 20, 10, 10)] as unknown as DOMRectList
+    ta().dispatchEvent(new Event('scroll'))
+    await nextTick()
+    await nextTick()
+    expect(chips[1].classList.contains('split')).toBe(true)
+    expect(chips[0].classList.contains('split')).toBe(false)
+  })
 })

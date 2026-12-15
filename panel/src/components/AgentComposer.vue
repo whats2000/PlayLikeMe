@@ -576,7 +576,17 @@ function fitMirror(): void {
   mirrorStyle.value = st
   syncScroll()
   // once the style is applied the overlay can reach the field's scroll
-  void nextTick(syncScroll)
+  void nextTick(() => {
+    syncScroll()
+    findSplit()
+  })
+}
+/** the chips whose token the field wraps over two lines: they show their own text, not the label */
+const split = shallowRef(new Set<number>())
+function findSplit(): void {
+  const next = new Set<number>()
+  for (const c of mirror.value?.querySelectorAll<HTMLElement>('.ag-chip') ?? []) if (c.getClientRects().length > 1) next.add(Number(c.dataset.n))
+  if ([...next].join() !== [...split.value].join()) split.value = next
 }
 function syncScroll(): void {
   const el = ta.value
@@ -877,8 +887,9 @@ function dropJudgement(seq: number): void {
           <div ref="mirror" class="ag-mirror" :style="mirrorStyle" aria-hidden="true"><template v-for="(sg, i) in segs" :key="i"><span
             v-if="sg.n !== null"
             class="ag-chip"
-            :class="{ drag: dragging === sg.n }"
+            :class="{ drag: dragging === sg.n, split: split.has(sg.n) }"
             :data-n="sg.n"
+            :data-label="sg.text"
             @pointerenter="chipIn($event, sg.n)"
             @pointerleave="chipOut"
             @pointerdown="chipDown($event, sg.n)"
@@ -1184,14 +1195,39 @@ function dropJudgement(seq: number): void {
   color: transparent;
   pointer-events: none;
 }
+/* The chip's box is exactly its token's in the field (nothing here may move a character: no padding,
+   margin, border or font change). Its room inside comes from drawing the word smaller, from the
+   label, in the middle of that box; its ring reaches 1 px out, less than the space beside it, so two
+   chips on a line never touch. A token wrapped over two lines shows its own text instead. */
 .ag-chip {
+  position: relative;
   border-radius: 4px;
   background: color-mix(in srgb, var(--review) 16%, var(--bg));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--review) 45%, transparent);
-  color: var(--review);
+  color: transparent;
   cursor: grab;
   pointer-events: auto;
   animation: ag-pop var(--motion) var(--ease);
+}
+.ag-chip::after {
+  content: attr(data-label);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 0.82em;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--review);
+  pointer-events: none;
+}
+.ag-chip.split {
+  color: var(--review);
+}
+.ag-chip.split::after {
+  content: none;
 }
 .ag-chip.drag {
   cursor: grabbing;
