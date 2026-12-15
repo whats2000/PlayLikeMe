@@ -945,3 +945,122 @@ describe('AgentComposer, marking v2', () => {
     expect(chips[0].classList.contains('split')).toBe(false)
   })
 })
+
+describe('AgentComposer, 預覽 makes room before it unfolds', () => {
+  /** the box measures as it is placed (its top from its style), `h` tall folded; the preview part
+   * is `need` tall unfolded; the motion time is `ms` */
+  function room(h: number, need: number, ms = 40) {
+    const root = document.documentElement
+    root.style.setProperty('--motion', `${ms}ms`)
+    onTestFinished(() => void root.style.removeProperty('--motion'))
+    const b = box()!
+    b.getBoundingClientRect = () => {
+      const y = parseFloat(b.style.top) || 0
+      const x = parseFloat(b.style.left) || 0
+      return { x, y, left: x, top: y, width: 360, height: h, right: x + 360, bottom: y + h, toJSON: () => ({}) } as DOMRect
+    }
+    Object.defineProperty(b, 'offsetWidth', { value: 360, configurable: true })
+    Object.defineProperty(b, 'offsetHeight', { get: () => h, configurable: true })
+    const part = b.querySelector<HTMLElement>('.ag-pv')!
+    Object.defineProperty(part, 'offsetHeight', { get: () => (part.classList.contains('on') ? need : 0), configurable: true })
+    return part
+  }
+  const preview = () => box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  function sized(w: number, h: number) {
+    const w0 = window.innerWidth
+    const h0 = window.innerHeight
+    onTestFinished(() => void Object.assign(window, { innerWidth: w0, innerHeight: h0 }))
+    Object.assign(window, { innerWidth: w, innerHeight: h })
+  }
+
+  it('with no room below, the box moves up first and the preview unfolds only once it is there', async () => {
+    sized(1600, 800)
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 500]))
+    await make()
+    await openIt()
+    const part = room(200, 300)
+    preview()
+    await nextTick()
+    await nextTick()
+    // the text is there at once; the box has gone up (800 - 8 - 500), the preview is still folded
+    expect(box()!.querySelector('.ag-pv pre')).not.toBeNull()
+    expect(box()!.style.top).toBe('292px')
+    expect(part.classList.contains('on')).toBe(false)
+    await wait(60)
+    await nextTick()
+    expect(part.classList.contains('on')).toBe(true)
+    // the author's spot is not the moved one
+    expect(JSON.parse(sessionStorage.getItem('plm.composerAt')!)).toEqual([300, 500])
+  })
+
+  it('never higher than just under the title bar', async () => {
+    sized(1600, 500)
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 250]))
+    await make()
+    await openIt()
+    room(200, 400)
+    preview()
+    await nextTick()
+    await nextTick()
+    expect(parseFloat(box()!.style.top)).toBeGreaterThanOrEqual(4)
+    expect(parseFloat(box()!.style.top)).toBeLessThan(250)
+  })
+
+  it('with room below nothing moves, and the preview unfolds at once', async () => {
+    sized(1600, 1000)
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 100]))
+    await make()
+    await openIt()
+    const part = room(200, 300)
+    preview()
+    await flushPromises()
+    await nextTick()
+    expect(box()!.style.top).toBe('100px')
+    expect(part.classList.contains('on')).toBe(true)
+  })
+
+  it('nothing re-places the box while it unfolds', async () => {
+    sized(1600, 800)
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 500]))
+    await make()
+    await openIt()
+    const part = room(200, 300)
+    preview()
+    await wait(60)
+    await nextTick()
+    expect(part.classList.contains('on')).toBe(true)
+    expect(box()!.style.top).toBe('292px')
+    // mid-unfold: a resize, a new mark - the box stays where the move put it
+    window.dispatchEvent(new Event('resize'))
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await nextTick()
+    await nextTick()
+    expect(box()!.style.top).toBe('292px')
+  })
+
+  it("closing 預覽 takes the box back to the author's spot", async () => {
+    sized(1600, 800)
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 500]))
+    await make()
+    await openIt()
+    const part = room(200, 300)
+    preview()
+    await wait(60)
+    await nextTick()
+    expect(box()!.style.top).toBe('292px')
+    preview()
+    await nextTick()
+    expect(part.classList.contains('on')).toBe(false)
+    await wait(60)
+    await nextTick()
+    expect(box()!.style.top).toBe('500px')
+  })
+
+  it('a picture not drawn yet holds the room a picture takes: 64 px tall, border included', async () => {
+    const { default: src } = await import('./AgentComposer.vue?raw')
+    const rule = /\.pv-wait\s*\{([^}]*)\}/.exec(src)![1]
+    expect(rule).toMatch(/height:\s*64px/)
+    expect(rule).toMatch(/box-sizing:\s*border-box/)
+  })
+})

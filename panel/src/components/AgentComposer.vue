@@ -45,6 +45,9 @@ const btn = ref<HTMLButtonElement | null>(null)
 const box = ref<HTMLElement | null>(null)
 const ta = ref<HTMLTextAreaElement | null>(null)
 const pv = ref(false)
+/** the preview part unfolded (after 預覽 has made room for it) */
+const unfolded = ref(false)
+const pvPart = ref<HTMLElement | null>(null)
 const mirror = ref<HTMLElement | null>(null)
 
 const n = computed(() => agent.judgements.length)
@@ -213,6 +216,58 @@ function toShot(n: number): void {
 }
 const asName = (as: string) => (as === TRANSITION ? t('judge.transition') : as)
 
+// -- 預覽: its text and picture slots fill at once; with no room below, the box first moves up (to
+// just under the title bar at most), and only once it is there does the preview unfold. Nothing
+// re-places it while it unfolds. Closed, the box goes back to its place (the author's spot stays
+// the author's: the move up is not saved). ------------------------------------------------------
+let unfolding = false
+let pvSeq = 0
+let pvTimer: ReturnType<typeof setTimeout> | undefined
+const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
+/** the room the unfolded preview needs: the box moves up when it would pass the window's bottom */
+async function roomFor(): Promise<void> {
+  const part = pvPart.value
+  const b = box.value
+  if (!part || !b) return
+  // its unfolded height, read unfolded for one moment with no transition (nothing paints between)
+  part.style.transition = 'none'
+  part.classList.add('on')
+  const need = part.offsetHeight
+  part.classList.remove('on')
+  void part.offsetHeight
+  part.style.transition = ''
+  const r = b.getBoundingClientRect()
+  const y = Math.max(barBottom() + 4, Math.min(r.top, window.innerHeight - 8 - (r.height + need)))
+  if (y >= r.top - 1) return
+  pos.value = { ...pos.value, top: `${y}px`, maxHeight: `${window.innerHeight - y - 8}px` }
+  const ms = motionMs()
+  if (ms) await later(ms)
+}
+async function togglePreview(): Promise<void> {
+  const k = ++pvSeq
+  clearTimeout(pvTimer)
+  unfolding = false
+  if (pv.value) {
+    pv.value = false
+    unfolded.value = false
+    // folded, it goes back where it belongs
+    const ms = motionMs()
+    if (!ms) return place()
+    pvTimer = setTimeout(() => {
+      if (k === pvSeq && !pv.value) place()
+    }, ms)
+    return
+  }
+  pv.value = true
+  await nextTick()
+  await roomFor()
+  if (k !== pvSeq || !pv.value) return
+  unfolding = true
+  unfolded.value = true
+  pvTimer = setTimeout(() => {
+    if (k === pvSeq) unfolding = false
+  }, motionMs() + 40)
+}
 // -- where it opens: under the icon, its right edge on the icon's, inside the window; beside a mark
 // when a badge opened it; where the author dragged it, once they have ----------------------------
 const pos = ref<Record<string, string>>({})
@@ -304,7 +359,18 @@ function obstacles(but: number | null = null): Box[] {
 }
 /** Under the icon, unless that covers a mark: then the canvas' corner (clear of its breadcrumb row and
  * zoom controls) that covers no mark; when every place covers something, the one covering least. */
+/** Placed again (opened, the window resized, a mark made): never while the preview unfolds, and with
+ * the preview open the whole box stays inside the window. */
 function place(): void {
+  if (unfolding) return
+  const h = box.value?.offsetHeight ?? 0
+  placeNow()
+  if (!pv.value || !unfolded.value || !h) return
+  const y = parseFloat(pos.value.top ?? '')
+  const up = Math.max(barBottom() + 4, window.innerHeight - 8 - h)
+  if (Number.isFinite(y) && y > up) pos.value = { ...pos.value, top: `${up}px`, maxHeight: `${window.innerHeight - up - 8}px` }
+}
+function placeNow(): void {
   if (userAt.value) return placeUser(userAt.value)
   if (agent.beside !== null && placeBeside(agent.beside)) return
   const b = btn.value?.getBoundingClientRect()
@@ -361,7 +427,7 @@ let followRaf = 0
 function follow(): void {
   followRaf = 0
   if (!shown.value || agent.beside === null || userAt.value) return
-  placeBeside(agent.beside)
+  if (!unfolding) placeBeside(agent.beside)
   followRaf = requestAnimationFrame(follow)
 }
 watch(
@@ -809,6 +875,7 @@ onBeforeUnmount(() => {
   if (marks.revealer === reveal) marks.revealer = null
   window.removeEventListener('keydown', zoomEsc, true)
   clearTimeout(againTimer)
+  clearTimeout(pvTimer)
   offEsc()
   cancelAnimationFrame(followRaf)
   ro?.disconnect()
@@ -920,7 +987,7 @@ function dropJudgement(seq: number): void {
             </Button>
           </div>
         </div>
-        <div class="ag-pv" :class="{ on: pv }">
+        <div ref="pvPart" class="ag-pv" :class="{ on: unfolded }">
           <div>
             <!-- one box scrolls: the pictures, the note and the text together -->
             <div v-show="pv" class="pv-box">
@@ -951,7 +1018,7 @@ function dropJudgement(seq: number): void {
           </div>
         </div>
         <div class="ag-acts">
-          <Button v-tooltip.bottom="t('ag.previewTip')" class="ag-text" size="small" data-a="preview" :aria-pressed="pv" @click="pv = !pv">
+          <Button v-tooltip.bottom="t('ag.previewTip')" class="ag-text" size="small" data-a="preview" :aria-pressed="pv" @click="togglePreview">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
             <span>{{ t('ag.preview') }}</span>
           </Button>
@@ -1474,10 +1541,11 @@ function dropJudgement(seq: number): void {
     transition: none;
   }
 }
-/* a picture not drawn yet */
+/* a picture not drawn yet: as tall as a picture can be, so the box does not grow when one arrives */
 .pv-wait {
+  box-sizing: border-box;
   width: 96px;
-  height: 56px;
+  height: 64px;
   display: flex;
   align-items: center;
   justify-content: center;
