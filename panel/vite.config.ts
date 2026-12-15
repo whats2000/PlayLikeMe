@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, type ProxyOptions } from 'vite'
-import { speakAsDaemon } from './src/dev/proxy'
+import { speakAsDaemon } from './src/dev/proxy.ts'
 
 // The daemon `pnpm dev` talks to; PLM_DAEMON points it at another one. The daemon only
 // answers its own host and origin with its token, and the page here never gets its token
