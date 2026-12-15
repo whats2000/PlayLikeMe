@@ -10,6 +10,7 @@ that check it, and the rules the agent works under.
 The author's words may carry mentions: `[[mark N]]` stands where the panel showed the
 @圖片N chip. Each is written in place as `@imageN (what it points at; how to see it)`,
 so the line the author wrote ("@圖片2 this one is wrong") reads the same for the agent."""
+import math
 import re
 
 import cv2
@@ -38,18 +39,35 @@ def _s(ms) -> str:
     return f"{ms / 1000:.1f}s"
 
 
+def _mark_n(p: dict) -> int:
+    """A mark's number; anything but a whole number (a word, NaN, infinity) is 0, so one
+    malformed mark never stops the handoff being written out."""
+    n = p.get("n")
+    if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) or n != int(n):
+        return 0
+    return int(n)
+
+
+def _nums(box) -> bool:
+    """Four finite numbers (a box the panel measured; null or NaN is not one)."""
+    return (isinstance(box, list) and len(box) == 4
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in box))
+
+
 def _pin_line(pin: dict) -> tuple[str, dict | None]:
     t = pin.get("target") if isinstance(pin.get("target"), dict) else {}
-    n = _n(int(pin.get("n") or 0))
+    n = _n(_mark_n(pin))
     if t.get("kind") == "frame" and isinstance(t.get("frame"), str):
         box, at = t.get("box"), t.get("at")
-        where = (f"box on frame {t['frame']}, frame px {list(box)}" if box
+        ok = _nums(box)
+        where = (f"box on frame {t['frame']}, frame px {list(box)}" if ok
                  else f"point on frame {t['frame']} at {list(at)}" if isinstance(at, list) and len(at) == 2
                  else f"frame {t['frame']}")
-        return f"{n} {where}", (t if box else None)
-    if t.get("kind") == "area" and isinstance(t.get("box"), list):
-        box = [round(v) for v in t["box"]]
-        return f"{n} area on the canvas ({t.get('level', '')}), graph {box}", None
+        return f"{n} {where}", (t if ok else None)
+    if t.get("kind") == "area":
+        box = t.get("box")
+        graph = f", graph {[round(v) for v in box]}" if _nums(box) else ""
+        return f"{n} area on the canvas ({t.get('level', '')}){graph}", None
     return f"{n} {t.get('kind', 'place')} {t.get('ref', '')}".rstrip(), None
 
 
@@ -58,7 +76,7 @@ _MENTION = re.compile(r"\[\[mark (\d+)\]\]")
 
 def _mention(h, p: dict, imgs: dict) -> str:
     """What a mention of mark `p` reads as: what it points at, and how to see it."""
-    n = int(p.get("n") or 0)
+    n = _mark_n(p)
     where = _pin_line(p)[0].split(" ", 1)[1]
     see = f'; get_handoff_image({h.id}, "mark {n}")' if f"mark {n}" in imgs else ""
     return f"@image{n} ({where}{see})"
@@ -68,7 +86,7 @@ def _mentions(h, note: str, pins: list[dict], imgs: dict) -> tuple[str, list[str
     """The author's words with each [[mark N]] replaced in place, and the marks the
     words do not mention (each still listed, so none is lost). A number with no mark
     is left as typed."""
-    by_n = {int(p.get("n") or 0): p for p in pins}
+    by_n = {_mark_n(p): p for p in pins}
     used: set[int] = set()
 
     def sub(m):
@@ -79,6 +97,15 @@ def _mentions(h, note: str, pins: list[dict], imgs: dict) -> tuple[str, list[str
         return _mention(h, by_n[n], imgs)
     said = _MENTION.sub(sub, note)
     return said, [_mention(h, p, imgs) for n, p in by_n.items() if n not in used]
+
+
+def repeats(note: str, prompt: str | None) -> bool:
+    """The prompt already carries the note's words: each piece of it between mark tokens (which
+    the prompt says in place, as what they point at) is in the prompt."""
+    if not prompt or not note.strip():
+        return False
+    words = [line.strip() for piece in _MENTION.split(note)[::2] for line in piece.splitlines() if line.strip()]
+    return bool(words) and all(w in prompt for w in words)
 
 
 def _review_lines(r) -> list[str]:
@@ -151,7 +178,7 @@ def images(h) -> dict[str, tuple[str, tuple]]:
     for p in ctx.get("pins") or ctx.get("marks") or []:
         if not isinstance(p, dict):
             continue
-        n = int(p.get("n") or 0)
+        n = _mark_n(p)
         _, box_target = _pin_line(p)
         t = p.get("target") if isinstance(p.get("target"), dict) else {}
         screen = t.get("screen_box", p.get("screen_box"))
@@ -174,7 +201,7 @@ def render(auth, h) -> str:
     pins = [p for p in ctx.get("pins") or [] if isinstance(p, dict)]
     imgs = images(h)
     note = (h.note or h.prompt or "").strip()
-    mentioned = any(int(m.group(1)) in {int(p.get("n") or 0) for p in pins} for m in _MENTION.finditer(note))
+    mentioned = any(int(m.group(1)) in {_mark_n(p) for p in pins} for m in _MENTION.finditer(note))
     out = [f"# Handoff {h.id} · {sid or '-'} · {h.added}", "", "## What the author said"]
     if mentioned:
         said, unmentioned = _mentions(h, note, pins, imgs)

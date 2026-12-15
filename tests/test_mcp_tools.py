@@ -250,3 +250,40 @@ def test_get_draft_changes_reads_the_list_the_author_sees(auth):
 def test_get_draft_changes_refuses_a_missing_draft(auth):
     with pytest.raises(ToolError):
         tools.get_draft_changes(auth, "toy", "draft/9")
+
+
+def test_get_handoffs_does_not_repeat_the_words_the_prompt_already_carries(auth):
+    """The panel writes the author's words into the prompt (each mark token said in place):
+    the note is the same words, and is not listed a second time."""
+    auth.handoff(None, "the button [[mark 1]] is wrong", [], context={"view": "graph"},
+                 prompt="[Panel to Agent]\nSaid: the button @image1 (a frame) is wrong\nScenario: toy")
+    text = _text(tools.get_handoffs(auth))
+    assert text.count("is wrong") == 1
+    assert "note:" not in text
+
+
+@pytest.mark.parametrize("bad", [
+    {"n": 1, "screen_box": [1, 2, 3, 4], "target": {"kind": "area", "level": "states", "box": [None, 2, 3, 4]}},
+    {"n": 1, "target": {"kind": "area", "level": "states", "box": [float("nan"), 2, 3, 4]}},
+    {"n": "one", "target": {"kind": "frame", "frame": "run/toy-0001/f1", "box": [1, 2, 3, 4]}},
+    {"n": float("inf"), "target": {"kind": "step", "ref": "#1"}},
+])
+def test_one_malformed_mark_does_not_break_the_handoff_list(auth, bad):
+    auth.handoff(None, "a good one", [], context={"view": "graph"}, prompt="Look at the graph")
+    auth.handoff(None, "a bad one", [], context={"marks": [bad]}, prompt="Look at this mark")
+    auth.handoff(None, "a bad pointed one", [], context={"run": "toy-0001", "seq": 1, "pins": [bad]}, scenario="toy")
+    text = _text(tools.get_handoffs(auth))
+    assert "Look at the graph" in text and "Look at this mark" in text and "a bad pointed one" in text
+
+
+def test_a_handoff_that_cannot_be_written_out_is_listed_by_its_words(auth, monkeypatch):
+    from playlikeme.mcp import handoff_text
+    auth.handoff(None, "a good one", [], context={"view": "graph"}, prompt="Look at the graph")
+    auth.handoff(None, "a broken one", [], context={"run": "toy-0001", "seq": 1}, scenario="toy")
+
+    def boom(auth, h):
+        raise ValueError("bad context")
+    monkeypatch.setattr(handoff_text, "render", boom)
+    text = _text(tools.get_handoffs(auth))
+    assert "Look at the graph" in text
+    assert "handoff 2" in text and "could not be written out" in text and "a broken one" in text

@@ -307,27 +307,37 @@ def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
     auth.mark_handoffs_seen([h.id for h in items])
     blocks = []
     for h in items:
-        if handoff_text.is_pointed(h.context):
-            blocks.append(handoff_text.render(auth, h))
-            continue
-        about = f"incident {h.incident}" if h.incident else "a free message"
-        lines = [f"handoff {h.id} ({h.state}, {h.added}) about {about}"
-                 + (f" in {h.scenario}" if h.scenario else "")]
-        if h.prompt:
-            lines.append(f"prompt: {h.prompt}")
-        lines.append(f"note: {h.note}")
-        for m in h.marks:
-            lines.append(f"  mark {m.label} {m.template}: box {list(m.box)} on {m.frame}")
-        if h.context is not None:
-            lines.append("context: " + _cut(json.dumps(h.context, ensure_ascii=False), CONTEXT_TEXT))
-        lines += [f'image: get_handoff_image({h.id}, "{name}") - {what}'
-                  for name, (what, _) in handoff_text.images(h).items()]
-        if h.reply:
-            lines.append(f"reply: {h.reply}")
-        if h.draft:
-            lines.append(f"answered by {h.draft}")
-        blocks.append("\n".join(lines))
+        try:
+            blocks.append(_handoff_block(auth, h))
+        except Exception as e:   # one malformed handoff never hides the others
+            log.exception("handoff %s could not be written out", h.id)
+            blocks.append(f"handoff {h.id} ({h.state}, {h.added}) could not be written out "
+                          f"({type(e).__name__}); its words:\n{h.prompt or h.note}")
     return [_text("\n\n".join(blocks) or "no open handoffs")]
+
+
+def _handoff_block(auth: Authoring, h) -> str:
+    """One handoff as get_handoffs lists it."""
+    if handoff_text.is_pointed(h.context):
+        return handoff_text.render(auth, h)
+    about = f"incident {h.incident}" if h.incident else "a free message"
+    lines = [f"handoff {h.id} ({h.state}, {h.added}) about {about}"
+             + (f" in {h.scenario}" if h.scenario else "")]
+    if h.prompt:
+        lines.append(f"prompt: {h.prompt}")
+    if not handoff_text.repeats(h.note, h.prompt):   # the panel's prompt carries the words
+        lines.append(f"note: {h.note}")
+    for m in h.marks:
+        lines.append(f"  mark {m.label} {m.template}: box {list(m.box)} on {m.frame}")
+    if h.context is not None:
+        lines.append("context: " + _cut(json.dumps(h.context, ensure_ascii=False), CONTEXT_TEXT))
+    lines += [f'image: get_handoff_image({h.id}, "{name}") - {what}'
+              for name, (what, _) in handoff_text.images(h).items()]
+    if h.reply:
+        lines.append(f"reply: {h.reply}")
+    if h.draft:
+        lines.append(f"answered by {h.draft}")
+    return "\n".join(lines)
 
 
 @_errors
