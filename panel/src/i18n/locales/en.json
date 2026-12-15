@@ -118,7 +118,7 @@
   "canvas": {
     "aria": "Graph canvas. Wheel zooms, drag empty space or Space+drag pans, . fits, Ctrl+drag box-selects, Tab walks the nodes",
     "states": "States",
-    "recorded": "recorded",
+    "recorded": "last run",
     "noFrame": "no frame",
     "laneGlobal": "global",
     "laneUnknown": "unknown screen",
@@ -143,7 +143,7 @@
     "tipCurrent": "current",
     "tipDwell": "{d} here · {p}% of the run so far",
     "tipSrcLast": "Frame: last seen (#{n})",
-    "tipSrcRec": "Frame: recorded ({r} step {n}; not reached in this run)",
+    "tipSrcRec": "Frame: from the last run ({r} step {n}; not reached in this run)",
     "tipSrcNone": "No frame: not reached in this run, and no earlier run kept one",
     "tipIncOpen": "Incident open",
     "tipIncOk": "Incident recovered",

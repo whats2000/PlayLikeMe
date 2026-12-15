@@ -118,7 +118,7 @@
   "canvas": {
     "aria": "画布。滚轮缩放，拖空白处或按住 Space 拖动平移，. 全部放进画面，Ctrl+拖动框选，Tab 逐一走过节点",
     "states": "状态",
-    "recorded": "录制",
+    "recorded": "上次",
     "noFrame": "没有画面",
     "laneGlobal": "全局",
     "laneUnknown": "未知画面",
@@ -143,7 +143,7 @@
     "tipCurrent": "当前",
     "tipDwell": "停留 {d} · {p}%",
     "tipSrcLast": "画面：最后看到（#{n}）",
-    "tipSrcRec": "画面：录制时的（{r} 第 {n} 步；这次还没遇到）",
+    "tipSrcRec": "画面：上次执行的（{r} 第 {n} 步；这次还没遇到）",
     "tipSrcNone": "没有画面：这次还没遇到，之前的运行也没留下",
     "tipIncOpen": "事故处理中",
     "tipIncOk": "事故已恢复",

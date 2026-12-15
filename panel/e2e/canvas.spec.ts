@@ -341,7 +341,7 @@ test('wire tooltip lists event (from→to) ×n; node tooltip names the frame sou
   await expect(page.locator('.gc-tip')).toHaveText('start (menu→list) ×2')
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
   await expect(page.locator('.gc-tip')).toContainText('list')
-  await expect(page.locator('.gc-tip')).toContainText('Frame: recorded')
+  await expect(page.locator('.gc-tip')).toContainText('Frame: from the last run')
 })
 
 for (const theme of ['light', 'dark'] as const)

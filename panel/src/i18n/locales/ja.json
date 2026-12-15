@@ -118,7 +118,7 @@
   "canvas": {
     "aria": "キャンバス。ホイールでズーム、空白をドラッグか Space+ドラッグでパン、. で全体表示、Ctrl+ドラッグで範囲選択、Tab でノードを順に移動",
     "states": "状態",
-    "recorded": "録画",
+    "recorded": "前回",
     "noFrame": "画面なし",
     "laneGlobal": "グローバル",
     "laneUnknown": "不明な画面",
@@ -143,7 +143,7 @@
     "tipCurrent": "現在",
     "tipDwell": "滞在 {d} · {p}%",
     "tipSrcLast": "画面：最後に見た（#{n}）",
-    "tipSrcRec": "画面：録画時（{r} ステップ {n}。この実行ではまだ）",
+    "tipSrcRec": "画面：前回の実行（{r} ステップ {n}。この実行ではまだ）",
     "tipSrcNone": "画面なし：この実行ではまだで、以前の実行にも残っていない",
     "tipIncOpen": "インシデント対応中",
     "tipIncOk": "インシデント回復済み",
