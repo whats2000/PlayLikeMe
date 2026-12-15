@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import type { UiRun } from '../api/contract'
 import { useConnection } from './connection'
 import { useRun } from './run'
+import { useToasts } from './toasts'
 
 const doc = (): UiRun => structuredClone(toy) as unknown as UiRun
 
@@ -303,5 +304,61 @@ describe('run store re-sync (reconnect, gap)', () => {
     await new Promise((res) => setTimeout(res, 0))
     expect(r.doc!.run!.id).toBe('toy-0001')
     expect(r.steps.length).toBe(5)
+  })
+})
+
+describe('run store load failures', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'health').mockResolvedValue({ version: '0.1.0', disk_version: '0.1.0' } as never)
+  })
+
+  it('a failed first load is said with a retry, and tried again on the next snapshot', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockRejectedValueOnce(new Error('500 boom'))
+    const r = useRun()
+    const conn = useConnection()
+    const toasts = useToasts()
+    await r.start('?scenario=toy&run=toy-0001')
+    expect(r.doc).toBeNull()
+    expect(toasts.current?.text).toContain('500 boom')
+    expect(toasts.current?.undo).toBeTypeOf('function')
+    uiRun.mockResolvedValue(doc())
+    conn.receive(snapshot)
+    await vi.waitFor(() => expect(r.doc?.run?.id).toBe('toy-0001'))
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    expect(r.error).toBeNull()
+  })
+
+  it('the retry on the toast loads again', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockRejectedValueOnce(new Error('500 boom'))
+    const r = useRun()
+    const toasts = useToasts()
+    await r.load('toy', 'toy-0001')
+    uiRun.mockResolvedValue(doc())
+    toasts.current!.undo!()
+    await vi.waitFor(() => expect(r.doc?.run?.id).toBe('toy-0001'))
+  })
+
+  it('a failed status read at start is said too', async () => {
+    vi.spyOn(api, 'status').mockRejectedValueOnce(new Error('offline'))
+    const r = useRun()
+    await r.start('')
+    expect(useToasts().current?.text).toContain('offline')
+  })
+
+  it('a failed pick keeps the run shown and says it could not be loaded', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    const conn = useConnection()
+    await r.load('toy', 'toy-0001')
+    uiRun.mockRejectedValueOnce(new Error('gone'))
+    await r.load('toy', 'toy-0002')
+    expect(r.doc!.run!.id).toBe('toy-0001')
+    expect(useToasts().current?.text).toContain('gone')
+    uiRun.mockClear()
+    conn.receive(snapshot)
+    conn.receive(snapshot)
+    await new Promise((res) => setTimeout(res, 0))
+    // the run shown is re-read; the failed pick is not retried behind the author's back
+    expect(uiRun.mock.calls.every((c) => c[1] === 'toy-0001')).toBe(true)
   })
 })

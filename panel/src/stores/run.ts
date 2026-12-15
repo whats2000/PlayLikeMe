@@ -4,7 +4,9 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef } from 'vue'
 import { api } from '../api/client'
 import type { RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
+import { t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
+import { useToasts } from './toasts'
 
 /** the run statuses of a run its daemon still hosts */
 export const HOSTED: readonly string[] = ['running', 'held', 'paused', 'yielded']
@@ -37,6 +39,17 @@ export const useRun = defineStore('run', () => {
   // Rules of uneventful steps, fetched on demand; keyed by run and seq, one request each.
   let rules = new Map<string, Promise<UiRule[] | null>>()
   let loadSeq = 0
+  /** the first load, failed: asked again on the next snapshot (the daemon may be back) */
+  let retry: (() => Promise<void>) | null = null
+  const toasts = useToasts()
+
+  /** A load that failed is said, with a retry. The run shown, if any, stays. */
+  function failed(e: unknown, again: () => Promise<void>): void {
+    const msg = e instanceof Error ? e.message : String(e)
+    error.value = msg
+    if (!doc.value) retry = again
+    toasts.show(t('runs.loadFailed', { e: msg }), { label: t('runs.retry'), undo: () => void again() })
+  }
 
   async function load(scenario: string, run?: string): Promise<void> {
     const seq = ++loadSeq
@@ -46,10 +59,11 @@ export const useRun = defineStore('run', () => {
       doc.value = d
       rules = new Map()
       error.value = null
+      retry = null
       follow.value = true
       index.value = Math.max(0, (d.run?.steps.length ?? 0) - 1)
     } catch (e) {
-      if (seq === loadSeq) error.value = e instanceof Error ? e.message : String(e)
+      if (seq === loadSeq) failed(e, () => load(scenario, run))
     }
   }
 
@@ -129,11 +143,18 @@ export const useRun = defineStore('run', () => {
   }
 
   /** The socket came back, or dropped items (`gap`): what the viewed run did meanwhile (its
-   * end, its steps) is read again. The first snapshot is the one the load just read. */
+   * end, its steps) is read again. The first snapshot is the one the load just read. With no
+   * run shown because the first load failed, that load is tried again. */
   let snapshots = 0
   function resync(item: WsItem): void {
-    if (item.type === 'snapshot' && snapshots++ === 0) return
-    void reread(true)
+    const first = item.type === 'snapshot' && snapshots++ === 0
+    if (!doc.value) {
+      const again = retry
+      retry = null
+      if (again) void again()
+      return
+    }
+    if (!first) void reread(true)
   }
   conn.on('snapshot', resync)
   conn.on('gap', resync)
@@ -147,7 +168,7 @@ export const useRun = defineStore('run', () => {
       const first = (await api.status())[0]
       if (first) await load(first.id, 'latest')
     } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e)
+      failed(e, () => start(search))
     }
   }
 

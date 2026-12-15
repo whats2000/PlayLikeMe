@@ -492,7 +492,9 @@
     "list": "Runs",
     "tip": "Viewing {r} of {s} · click to switch runs",
     "aria": "{s} {r}, switch runs",
-    "viewing": "Viewing"
+    "viewing": "Viewing",
+    "loadFailed": "Could not load the run: {e}",
+    "retry": "Retry"
   },
   "ho": {
     "line": "{k}: {v}",
