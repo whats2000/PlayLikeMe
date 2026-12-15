@@ -1,38 +1,34 @@
 <script setup lang="ts">
 // The panel's one confirm: going live with a stale draft (made from an older version than live)
 // also undoes what the newer versions changed. A toast's undo could not show that work, so it asks
-// first, beside the 上線 that was pressed: in the version list it opens in the draft's card, under
-// the review bar it floats below the bar's 上線. 取消 has the keyboard; Tab stays inside; Esc and
-// 取消 answer no and hand the keyboard back to 上線.
+// first, beside the 上線 that was pressed (in the version list, the draft card's; else the review
+// bar's): PrimeVue's ConfirmPopup, anchored to that 上線. 取消 has the keyboard; Tab stays inside
+// (the popup's focus trap); Esc and 取消 answer no and hand the keyboard back to 上線. Whatever else
+// closes it (a scroll or resize under it, a click outside) also answers no.
 import Button from 'primevue/button'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ConfirmPopup from 'primevue/confirmpopup'
+import { useConfirm } from 'primevue/useconfirm'
+import { computed, onBeforeUnmount, watch, type VNode } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { register } from '../domain/escStack'
-import { useVersions } from '../stores/versions'
+import { useVersions, type StaleAsk } from '../stores/versions'
 
 const props = defineProps<{
-  /** the 上線 it answers for: focus goes back to it on no, and a floating box sits under it */
+  /** the 上線 it answers for: it opens under it, and focus goes back to it on no */
   anchor: () => HTMLElement | null
-  floating?: boolean
+  /** which 上線 asks here: the version list's or the review bar's */
+  where: StaleAsk['where']
 }>()
 
 const { t } = useI18n()
 const versions = useVersions()
-const box = ref<HTMLElement | null>(null)
+const confirm = useConfirm()
+const group = `stale-${props.where}`
 /** the question, when it is asked here */
-const ask = computed(() => (versions.ask && versions.ask.where === (props.floating ? 'bar' : 'list') ? versions.ask : null))
-const pos = ref<{ left: string; top: string; width: string } | null>(null)
-
-function place(): void {
-  if (!props.floating) return
-  const r = props.anchor()?.getBoundingClientRect()
-  if (!r) return
-  const w = Math.min(320, window.innerWidth - 12)
-  const x = Math.max(6, Math.min(window.innerWidth - w - 6, r.right - w))
-  pos.value = { left: `${x}px`, top: `${r.bottom + 6}px`, width: `${w}px` }
-}
+const ask = computed(() => (versions.ask && versions.ask.where === props.where ? versions.ask : null))
 
 function no(): void {
+  if (!ask.value) return
   const a = props.anchor()
   versions.answer(false)
   a?.focus({ preventScroll: true })
@@ -40,66 +36,94 @@ function no(): void {
 function yes(): void {
   versions.answer(true)
 }
-function onKey(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    e.preventDefault()
-    e.stopPropagation()
-    no()
-    return
-  }
-  if (e.key !== 'Tab' || !box.value) return
-  const f = [...box.value.querySelectorAll<HTMLElement>('button')]
-  const i = f.indexOf(document.activeElement as HTMLElement)
+
+watch(
+  ask,
+  (a, was) => {
+    if (a && a !== was) {
+      confirm.require({
+        group,
+        target: props.anchor() ?? undefined,
+        message: t('ver.staleAsk', { b: a.base, n: a.count }),
+        defaultFocus: 'reject',
+        accept: yes,
+        reject: no,
+        onHide: no,
+      })
+    } else if (!a && was) confirm.close()
+  },
+  { immediate: true, flush: 'post' },
+)
+/** the popup went away by itself (Esc in it, a scroll or resize under it): that is a no */
+function gone(): void {
+  no()
+}
+/** opened: 取消 has the keyboard (the popup's own autofocus waits for its transition) */
+function opened(v: VNode): void {
+  (v.el as HTMLElement | null)?.querySelector<HTMLElement>('[data-c="no"]')?.focus({ preventScroll: true })
+}
+function onKey(e: KeyboardEvent, reject: () => void): void {
+  if (e.key !== 'Escape') return
+  // answered here: neither the popup's own Esc (which closes without an answer) nor the panel's
   e.preventDefault()
-  f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length]?.focus()
+  e.stopPropagation()
+  reject()
 }
 
 // when the keyboard is elsewhere, Esc still answers it before anything else floating
 const offEsc = register('popover', () => !!ask.value, no)
-watch(
-  ask,
-  (a, was) => {
-    if (!a || was) return
-    place()
-    void nextTick(() => box.value?.querySelector<HTMLElement>('[data-c="no"]')?.focus({ preventScroll: true }))
-  },
-  { immediate: true },
-)
-onMounted(() => window.addEventListener('resize', place))
 onBeforeUnmount(() => {
   offEsc()
-  window.removeEventListener('resize', place)
+  if (ask.value) {
+    confirm.close()
+    versions.answer(false)
+  }
 })
 </script>
 
 <template>
-  <Teleport to="body" :disabled="!props.floating">
-    <Transition name="vsc">
-    <div
-      v-if="ask"
-      ref="box"
-      class="vsc"
-      :class="{ fl: props.floating }"
-      :style="props.floating && pos ? pos : undefined"
-      role="alertdialog"
-      :aria-label="t('ver.staleAsk', { b: ask.base, n: ask.count })"
-      @keydown="onKey"
-    >
-      <div class="vsc-t">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
-        <span>{{ t('ver.staleAsk', { b: ask.base, n: ask.count }) }}</span>
+  <ConfirmPopup :group="group" class="vsc-pop" :aria-label="ask ? t('ver.staleAsk', { b: ask.base, n: ask.count }) : undefined">
+    <template #container="{ message, acceptCallback, rejectCallback }">
+      <div
+        class="vsc"
+        @keydown="onKey($event, rejectCallback)"
+        @vue:mounted="opened"
+        @vue:unmounted="gone"
+      >
+        <div class="vsc-t">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
+          <span>{{ message.message }}</span>
+        </div>
+        <div class="vsc-a">
+          <Button class="vsc-no" variant="outlined" severity="secondary" size="small" data-c="no" autofocus @click="rejectCallback">{{ t('ver.cancel') }}</Button>
+          <Button class="vsc-yes" size="small" data-c="yes" @click="acceptCallback">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+            <span>{{ t('ver.staleGo') }}</span>
+          </Button>
+        </div>
       </div>
-      <div class="vsc-a">
-        <Button class="vsc-no" variant="outlined" severity="secondary" size="small" data-c="no" @click="no">{{ t('ver.cancel') }}</Button>
-        <Button class="vsc-yes" size="small" data-c="yes" @click="yes">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-          <span>{{ t('ver.staleGo') }}</span>
-        </Button>
-      </div>
-    </div>
-    </Transition>
-  </Teleport>
+    </template>
+  </ConfirmPopup>
 </template>
+
+<style>
+/* the popup is only the frame: the question's own box draws it, with no arrow, as the demo */
+.p-confirmpopup.vsc-pop {
+  width: min(320px, calc(100vw - 12px));
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.2);
+  border-radius: 6px;
+}
+.p-confirmpopup.vsc-pop::before,
+.p-confirmpopup.vsc-pop::after {
+  display: none;
+}
+.p-confirmpopup-flipped.vsc-pop {
+  margin-top: -6px;
+}
+</style>
 
 <style scoped>
 .vsc {
@@ -113,12 +137,6 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--warn) 8%, var(--card));
   font-size: 12px;
   color: var(--fg);
-  transform-origin: top right;
-}
-.vsc.fl {
-  position: fixed;
-  z-index: 90;
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.2);
 }
 .vsc-t {
   display: flex;
@@ -157,20 +175,5 @@ onBeforeUnmount(() => {
   background: var(--accent);
   color: var(--bg);
   font-weight: 600;
-}
-.vsc-enter-active,
-.vsc-leave-active {
-  transition: opacity var(--motion) var(--ease), transform var(--motion) var(--ease);
-}
-.vsc-enter-from,
-.vsc-leave-to {
-  opacity: 0;
-  transform: scale(0.96);
-}
-@media (prefers-reduced-motion: reduce) {
-  .vsc-enter-active,
-  .vsc-leave-active {
-    transition: none;
-  }
 }
 </style>

@@ -160,7 +160,7 @@ watch(
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
       <span>{{ stale }}</span>
     </div>
-    <StaleConfirm v-if="review.active" floating :anchor="liveBtn" />
+    <StaleConfirm v-if="review.active" where="bar" :anchor="liveBtn" />
   </div>
 </template>
 

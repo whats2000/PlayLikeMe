@@ -349,6 +349,18 @@ test('a stale draft says so and asks before it goes live; Cancel keeps everythin
     const ask = page.locator('[role="alertdialog"]')
     await expect(ask).toBeVisible()
     await expect(ask.locator('[data-c="no"]')).toBeFocused()
+    // Tab stays inside the question (PrimeVue's focus trap), both ways
+    await page.keyboard.press('Tab')
+    await expect(ask.locator('[data-c="yes"]')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(ask.locator('[data-c="no"]')).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(ask.locator('[data-c="yes"]')).toBeFocused()
+    // it opens just under the 上線 pressed
+    const at = await one.locator('[data-a="go-live"]').boundingBox()
+    const box = await ask.boundingBox()
+    expect(box!.y).toBeGreaterThanOrEqual(at!.y + at!.height)
+    expect(box!.y).toBeLessThan(at!.y + at!.height + 16)
     await ask.locator('[data-c="no"]').click()
     await expect(ask).toBeHidden()
     await expect(one.locator('[data-a="go-live"]')).toBeFocused()
@@ -361,6 +373,7 @@ test('a stale draft says so and asks before it goes live; Cancel keeps everythin
     await page.keyboard.press('Escape')
     await expect(page.locator('[role="alertdialog"]')).toBeHidden()
     await expect(bar(page)).toBeVisible()
+    await expect(page.locator('.rvb [data-a="go-live"]')).toBeFocused()
   } finally {
     await putBack(page, live, before)
     if ((await stateOf(page, 2)) !== 'pending') await page.request.post(`${API}/drafts/2/restore`, { ...auth(), data: {} })

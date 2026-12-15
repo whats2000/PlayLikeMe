@@ -110,7 +110,7 @@ describe('the versions list', () => {
 })
 
 describe('the versions list: stale drafts, verifying, work in flight', () => {
-  it('a stale draft says so in its card, and its go-live asks in the card first', async () => {
+  it('a stale draft says so in its card, and its go-live asks first, in a popup under that go-live', async () => {
     vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => ({ ...changes(n, null), stale: n === 3, base_version: 1, changes: [{ scope: 'node' }, { scope: 'template' }] as DraftChanges['changes'] }))
     const { w, versions } = await make()
     const card = w.findAll('.vp-draft')[0]
@@ -119,18 +119,26 @@ describe('the versions list: stale drafts, verifying, work in flight', () => {
     await card.find('[data-a="go-live"]').trigger('click')
     await flushPromises()
     expect(api.goLive).not.toHaveBeenCalled()
-    const ask = card.find('.vsc')
-    expect(ask.text()).toContain('Going live also undoes the changes made after v1 (1 in all). Go live?')
-    expect(document.activeElement).toBe(ask.find('[data-c="no"]').element)
-    // Esc answers no and hands the keyboard back to go-live
-    await ask.trigger('keydown', { key: 'Escape' })
+    // PrimeVue's ConfirmPopup, one for the list, opened on the card's go-live
+    const pop = () => document.querySelector<HTMLElement>('.p-confirmpopup.vsc-pop')
+    expect(pop()?.getAttribute('role')).toBe('alertdialog')
+    expect(pop()?.textContent).toContain('Going live also undoes the changes made after v1 (1 in all). Go live?')
+    expect(document.activeElement).toBe(pop()!.querySelector('[data-c="no"]'))
+    // Esc answers no and hands the keyboard back to go-live; it never reaches the panel's own Esc
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
+    const panel = vi.fn()
+    window.addEventListener('keydown', panel)
+    pop()!.querySelector<HTMLElement>('[data-c="no"]')!.dispatchEvent(esc)
+    window.removeEventListener('keydown', panel)
     await flushPromises()
+    expect(panel).not.toHaveBeenCalled()
     expect(versions.ask).toBeNull()
+    expect(pop()).toBeNull()
     expect(api.goLive).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(card.find('[data-a="go-live"]').element)
     await card.find('[data-a="go-live"]').trigger('click')
     await flushPromises()
-    await card.find('.vsc [data-c="yes"]').trigger('click')
+    pop()!.querySelector<HTMLElement>('[data-c="yes"]')!.click()
     await flushPromises()
     expect(vi.mocked(api.goLive).mock.calls).toEqual([['toy', { ref: 'draft/3' }]])
   })

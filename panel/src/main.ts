@@ -1,6 +1,8 @@
 import Aura from '@primevue/themes/aura'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
+import ConfirmationService from 'primevue/confirmationservice'
+import ToastService from 'primevue/toastservice'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { initTheme } from './composables/useTheme'
@@ -19,4 +21,6 @@ createApp(App)
   .use(createPinia())
   .use(i18n)
   .use(PrimeVue, { theme: { preset: Aura, options: { darkModeSelector: '.dark' } } })
+  .use(ConfirmationService)
+  .use(ToastService)
   .mount('#app')

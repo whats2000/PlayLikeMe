@@ -5,7 +5,7 @@
 // the toast withdraws it) and 退回草稿 (the trash: the toast restores it). Every version but the
 // live one has 退回, which makes it live again. Offline nothing can go live or be sent back.
 // A stale draft (made from an older version than live) says so in its card, and its 上線 asks
-// first, in the card. A draft never verified has 驗證. The button pressed shows its spinner and
+// first, under that 上線. A draft never verified has 驗證. The button pressed shows its spinner and
 // "…中" until the list shows the result; the others wait. A draft going live at a safe point stays
 // listed with a tag.
 import Button from 'primevue/button'
@@ -83,8 +83,8 @@ function reject(n: number): void {
   if (review.number === n) void review.decide('drop', n)
   else void versions.reject(n)
 }
-/** the 上線 of draft `n`: the stale question hands the keyboard back to it */
-const liveBtn = (n: number) => () => document.querySelector<HTMLElement>(`.vp-draft[data-n="${n}"] [data-a="go-live"]`)
+/** the 上線 of the draft asked about: the stale question opens under it and hands the keyboard back to it */
+const liveBtn = () => (versions.ask ? document.querySelector<HTMLElement>(`.vp-draft[data-n="${versions.ask.n}"] [data-a="go-live"]`) : null)
 /** a version's note: the first one, made from the file, in words */
 const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : reason)
 </script>
@@ -174,10 +174,10 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
             </Button>
           </span>
         </div>
-        <StaleConfirm v-if="versions.ask?.n === d.n" :anchor="liveBtn(d.n)" />
       </div>
     </template>
     <div v-else class="vp-empty vp-mu">{{ t('ver.none') }}</div>
+    <StaleConfirm where="list" :anchor="liveBtn" />
     <div class="vp-sec">{{ t('ver.versions') }} <span>{{ versions.listed.length }}</span></div>
     <!-- one grid: the number, the who-and-when and the action slot line up row to row -->
     <div class="vp-vers">
