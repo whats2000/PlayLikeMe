@@ -95,4 +95,20 @@ describe('HealthStrip', () => {
     const { w } = make({ state: 'offline', lastUpdateAt: null })
     expect(w.find('.hs-ban').text()).toContain('never')
   })
+
+  it('the row shrinking after a reconnect keeps its last words, never a mismatch of equal versions', async () => {
+    const { w, c } = make({ state: 'offline', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.0' })
+    const before = w.find('.hs-more').text()
+    expect(before).toMatch(/Disconnected/)
+    c.state = 'online'
+    await w.vm.$nextTick()
+    expect(w.find('.hs-ban').classes()).not.toContain('on')
+    expect(w.find('.hs-more').text()).toBe(before)
+    expect(w.find('.hs-more').text()).not.toMatch(/mismatch/i)
+  })
+
+  it('at rest with equal versions the hidden row holds no mismatch text', () => {
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.0' })
+    expect(w.find('.hs-more').text()).not.toMatch(/mismatch/i)
+  })
 })

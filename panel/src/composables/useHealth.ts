@@ -21,10 +21,14 @@ export function useHealth() {
   const lastTime = computed(() =>
     conn.lastUpdateAt == null ? t('health.never') : new Date(conn.lastUpdateAt).toLocaleTimeString(locale.value, { hour12: false }))
 
-  const banner = computed(() =>
-    offline.value
-      ? t('health.bannerOffline', { time: lastTime.value, n: (conn.lastUpdateAt == null ? 0 : secondsSince(conn.lastUpdateAt)) })
-      : t('health.bannerMismatch', { daemon: conn.versions.daemon, disk: conn.versions.disk }))
+  // While the row shrinks back into the dot it keeps the last words it said: what is true now
+  // (all well) has no sentence, and a mismatch of equal versions is never said.
+  let lastBanner = ''
+  const banner = computed(() => {
+    if (offline.value) lastBanner = t('health.bannerOffline', { time: lastTime.value, n: (conn.lastUpdateAt == null ? 0 : secondsSince(conn.lastUpdateAt)) })
+    else if (conn.mismatch) lastBanner = t('health.bannerMismatch', { daemon: conn.versions.daemon, disk: conn.versions.disk })
+    return lastBanner
+  })
 
   const tip = computed(() => {
     const v = conn.versions
