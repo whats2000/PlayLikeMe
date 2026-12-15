@@ -664,3 +664,101 @@ describe('level 2: previews follow the selection (the demo\'s watchSel)', () => 
     expect(nodesOf(g).every((n) => n.manual)).toBe(true)
   })
 })
+
+describe('level 2: the values a state reads every step (the demo\'s 每步讀取 group)', () => {
+  /** the list state reading `hp` every step, and `hp2` from it */
+  const reading = () => {
+    const d = doc()
+    const st = stateOf(d, 'list')
+    st.perceive = [
+      { node: 'core.read_glyphs', params: { region: { x: 1, y: 2, w: 30, h: 10 } }, template: null, as: 'hp', irreversible: false },
+      { node: 'core.calc', params: { of: 'result.hp' }, template: null, as: 'hp2', irreversible: false },
+    ]
+    return { d, st }
+  }
+  const perceiveOf = (g: ReturnType<typeof build>) => g.groups2.find((gr) => gr.perceive)!
+
+  it('is a group of level 2 like any other, first, above the any-time section, with a Frame and one node per reader', () => {
+    const { d, st } = reading()
+    const g = build(st, d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const gr = perceiveOf(g)
+    expect(g.groups2[0]).toBe(gr)
+    expect(gr.key).toBe('l2:list:@perceive')
+    expect(offKey(gr)).toBe('g:@perceive')
+    expect(gr.pos[1] + gr.size[1]).toBeLessThanOrEqual(g.section!.pos[1])
+    const ns = gr.members as PNode[]
+    expect(ns.map((n) => [n.cat, n.list, n.index, n.ev])).toEqual([
+      ['frame', 'frame', 0, ''],
+      ['det', 'perceive', 0, ''],
+      ['cond', 'perceive', 1, ''],
+    ])
+    expect(ns.map((n) => n.title)).toEqual(['l2.frame', 'read_glyphs', 'calc'])
+    // a reader's value is its output; a reader of another's value takes it as an input, wired
+    expect(ns[1].outs).toEqual([{ name: 'hp', type: 'result' }])
+    expect(ns[2].ins).toEqual([{ name: 'l2.frame', type: 'image' }, { name: 'hp', type: 'result' }])
+    expect(g.links2.some((l) => l.a === ns[0] && l.b === ns[1] && l.bi === 0)).toBe(true)
+    expect(g.links2.some((l) => l.a === ns[1] && l.b === ns[2] && l.bi === 1)).toBe(true)
+    // one column per depth, left to right
+    expect(ns[0].pos[0]).toBeLessThan(ns[1].pos[0])
+    expect(ns[1].pos[0]).toBeLessThan(ns[2].pos[0])
+    // no event: a state with nothing to read has no such group
+    expect(build(stateOf(d, 'menu'), [], [], null, null).groups2.some((x) => x.perceive)).toBe(false)
+  })
+
+  it('has no verdict: its title is its name; each reader says its output is not recorded, or not reached', () => {
+    const { d, st } = reading()
+    const g = build(st, d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const gr = perceiveOf(g)
+    expect(gr.verdict).toBeNull()
+    expect(gr.title).toBe('canvas.perceive')
+    const [F, r0, r1] = gr.members as PNode[]
+    expect([r0.line, r0.check, r1.line]).toEqual(['canvas.notLogged', 'none', 'canvas.notLogged'])
+    expect(F.check).toBe('true')
+    update(g, null, null)
+    expect(r0.line).toBe('verdict.not_reached')
+    expect(F.check).toBe('none')
+    expect(gr.title).toBe('canvas.perceive')
+  })
+
+  it('a reader has no preview to open (nothing of it is recorded); its Frame has', () => {
+    const { d, st } = reading()
+    const g = build(st, d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const [F, r0] = perceiveOf(g).members as PNode[]
+    previewsFollow(g, () => true)
+    expect(r0.hasPreview()).toBe(false)
+    expect(r0.target()).toBe(0)
+    expect(F.hasPreview()).toBe(true)
+  })
+
+  it('folds as the author says, like a state\'s own event; folded, its nodes are hidden and Tab skips them', () => {
+    const { d, st } = reading()
+    const g = build(st, d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    const gr = perceiveOf(g)
+    expect(wantFold(gr, null, true)).toBe(false)
+    expect(wantFold(gr, true, true)).toBe(true)
+    expect(tabOrder(g).slice(0, 4)).toEqual([gr, ...gr.members])
+    gr.fold = true
+    gr.k = 1
+    relayout(g)
+    expect((gr.members as PNode[]).every((n) => n.hidden)).toBe(true)
+    expect(tabOrder(g)[0]).toBe(gr)
+    expect(tabOrder(g)[1]).not.toBe(gr.members[0])
+  })
+
+  it('is never the focus while there is an event group: with nothing fired or blocked the first event is', () => {
+    const { st } = reading()
+    const g = build(st, [], [], null, 'run/x/f')
+    expect(focusGroup(g)!.eid).toBe('pick_row_0')
+    // a state whose only group it is: that group
+    const lone = structuredClone(st)
+    lone.events = []
+    expect(focusGroup(build(lone, [], [], null, null))!.perceive).toBe(true)
+  })
+
+  it('is not listed in ☰ (the events to jump to), as in the demo; every event group is', async () => {
+    const { jumpGroups } = await import('./level2')
+    const { d, st } = reading()
+    const g = build(st, d.scenario.global_events, [], rulesAt(d, 1), 'run/x/f')
+    expect(jumpGroups(g).map((gr) => gr.eid)).toEqual(['close_popup', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
+  })
+})

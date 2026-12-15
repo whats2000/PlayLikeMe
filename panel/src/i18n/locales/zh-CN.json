@@ -191,7 +191,10 @@
     "stepNever": "没遇到",
     "offHere": "#{n} 在 {s}",
     "offJump": "跳到 #{m}",
-    "unknownScreen": "未知画面"
+    "unknownScreen": "未知画面",
+    "perceive": "每步读取",
+    "notLogged": "没记录",
+    "notLoggedTip": "这个节点读到的值还没有写进记录"
   },
   "verdict": {
     "fired": "触发",

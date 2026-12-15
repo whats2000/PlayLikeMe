@@ -191,7 +191,10 @@
     "stepNever": "not reached",
     "offHere": "#{n} is in {s}",
     "offJump": "Jump to #{m}",
-    "unknownScreen": "unknown screen"
+    "unknownScreen": "unknown screen",
+    "perceive": "Read every step",
+    "notLogged": "not recorded",
+    "notLoggedTip": "What this node read is not written to the record yet"
   },
   "verdict": {
     "fired": "fired",

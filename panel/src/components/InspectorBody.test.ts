@@ -145,6 +145,19 @@ describe('InspectorBody', () => {
     expect(pen.attributes('aria-description')).toBe('Editing comes in the next stage (view only for now)')
   })
 
+  it('a reader of the values read every step: its name, not recorded, the reason, and its parameters', async () => {
+    const { w, run, sel, ins } = await make(1)
+    const d = doc()
+    d.scenario.states.find((x) => x.id === 'list')!.perceive = [{ node: 'core.read_glyphs', params: { glyphs: 'digits' }, template: null, as: 'hp', irreversible: false }]
+    run.doc = d
+    sel.set([{ kind: 'node', state: 'list', event: '', list: 'perceive', index: 0 }])
+    await flushPromises()
+    expect(ins.head.sub).toBe('read_glyphs · not recorded')
+    expect(w.find('.note').text()).toBe(i18n.global.t('canvas.notLoggedTip'))
+    expect(w.text()).toContain('glyphs')
+    expect(w.text()).toContain('digits')
+  })
+
   it('a node shown, then the step shown (a scrub inside a state): the run view, the selection kept', async () => {
     const { w, sel } = await make(1)
     sel.set([{ kind: 'node', state: 'list', event: 'pick_row_1', list: 'conditions', index: 2 }])

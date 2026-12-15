@@ -13,7 +13,7 @@ import { foldPhase, membersGone } from '../groupFold'
 
 export type Cat = 'frame' | 'det' | 'cond' | 'decide' | 'act' | 'expect'
 /** where the node sits in the event: its list in the scenario and its index there */
-export type List = 'frame' | 'conditions' | 'decide' | 'actions' | 'expect'
+export type List = 'frame' | 'conditions' | 'decide' | 'actions' | 'expect' | 'perceive'
 export type Region = [number, number, number, number]
 /** a named, typed slot on a node's side: what flows in or out (frame, a condition's bool, the act) */
 export interface Slot {
@@ -115,7 +115,7 @@ function paintBand(ctx: CanvasRenderingContext2D, b: Band): void {
   const room = b.w - 26 * k - 8
   const ty = b.y + th / 2 + 0.5
   ctx.font = `${fs}px ${FONT}`
-  const head = fitText(ctx, `${b.head} · `, room)
+  const head = fitText(ctx, b.status ? `${b.head} · ` : b.head, room)
   ctx.fillStyle = P.text
   ctx.fillText(head, x0, ty)
   const hw = ctx.measureText(head).width
@@ -153,6 +153,10 @@ export class EventGroup extends FoldGroup {
   tone: Tone = 'pending'
   /** the any-time section it sits in (a global event), else null */
   outer: AnySection | null = null
+  /** the values the state reads every step (the demo's 每步讀取): no event, no verdict */
+  perceive = false
+  /** its columns, left to right, when they are not its event's lists (the readers, by depth) */
+  cols: PNode[][] | null = null
   titleH(): number {
     return groupTitleH()
   }
@@ -255,6 +259,8 @@ export class PNode extends LGraphNode implements NodeFoldable {
     return undefined
   }
   hasPreview(): boolean {
+    // a reader of the values read every step: nothing of what it read is recorded to show
+    if (this.list === 'perceive') return false
     return this.cat === 'frame' || this.cat === 'det' || this.cat === 'act'
   }
   /** where m is going */

@@ -40,6 +40,16 @@ describe('where a change is shown', () => {
   it('an any-time event is its lane on level 1', () => {
     expect(targetOf(glob, scn)).toEqual({ level: { kind: 'states' }, ref: { kind: 'event', state: '', id: 'close_popup' } })
   })
+  it('a reader of the values a state reads every step is that node, inside its state (the demo\'s perceive:<i>)', () => {
+    const s2 = structuredClone(scn)
+    s2.states.find((x) => x.id === 'menu')!.perceive = [{ node: 'core.read_glyphs', params: {}, template: null, as: 'hp', irreversible: false }]
+    const p = ch({ scope: 'node', state: 'menu', node: { list: 'perceive', index: 0, type: 'core.read_glyphs', as: 'hp' } })
+    const ref = { kind: 'node', state: 'menu', event: '', list: 'perceive', index: 0 } as const
+    expect(targetOf(p, s2)).toEqual({ level: { kind: 'state', id: 'menu' }, ref })
+    expect(changesOn(ref, [identify, p])).toEqual([1])
+    // one the scenario does not have (yet): the state
+    expect(targetOf(ch({ ...p, node: { ...p.node!, index: 3 } }), s2)).toEqual({ level: { kind: 'states' }, ref: { kind: 'state', id: 'menu' } })
+  })
   it('a scenario setting has no node: the level stays and nothing is selected', () => {
     expect(targetOf(setting, scn)).toEqual({ level: null, ref: null })
     expect(offCanvas([identify, setting, ch({ scope: 'template', lane: null })])).toEqual([1, 2])

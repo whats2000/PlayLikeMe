@@ -25,7 +25,10 @@ const { steps, def, k, pending, rule, verdict, shown } = useEventStep(
 )
 
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
+/** a reader of the values the state reads every step (no event) */
+const reads = computed(() => props.list === 'perceive')
 const spec = computed<UiNode | null>(() => {
+  if (reads.value) return run.doc?.scenario.states.find((x) => x.id === props.state)?.perceive[props.index] ?? null
   const d = def.value
   if (!d) return null
   if (props.list === 'conditions') return d.conditions[props.index] ?? null
@@ -60,7 +63,10 @@ watchEffect(() => {
     ? `${short(spec.value.node)}${spec.value.template ? ` · ${spec.value.template}` : ''}`
     : t(props.list === 'frame' ? 'insp.frameNode' : props.list === 'decide' ? 'insp.decide' : 'insp.expectNode')
   let what: string
-  if (cond.value) what = t(`check.${cond.value.check}`)
+  // what a reader read is not in the record; the Frame they read is the step's
+  if (reads.value) what = t(k.value < 0 ? 'verdict.not_reached' : 'canvas.notLogged')
+  else if (!props.event) what = t(k.value < 0 ? 'verdict.not_reached' : 'canvas.perceive')
+  else if (cond.value) what = t(`check.${cond.value.check}`)
   else if (pending.value) what = t('l2.pending')
   else if (props.list === 'conditions') what = t('check.not_reached')
   else {
@@ -85,6 +91,7 @@ watchEffect(() => {
       :empty-tip="t('fv.notMet')"
     />
     <InspectorScroll>
+      <div v-if="reads" class="note">{{ t('canvas.notLoggedTip') }}</div>
       <template v-if="props.list === 'conditions' && def">
         <RuleConditions
           :defs="spec ? [spec] : null"

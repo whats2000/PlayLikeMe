@@ -27,6 +27,9 @@ export function targetOf(c: DraftChange, s: UiScenario): Target {
   const inside: Level = { kind: 'state', id: st.id }
   // a new event: its ghost, in place on level 2
   if (c.scope === 'event' && c.kind === 'new' && c.event) return { level: inside, ref: { kind: 'event', state: st.id, id: c.event } }
+  // a reader of the values the state reads every step: its node in the state's first group
+  if (c.scope === 'node' && c.kind !== 'new' && c.node?.list === 'perceive' && st.perceive[c.node.index])
+    return { level: inside, ref: { kind: 'node', state: st.id, event: '', list: 'perceive', index: c.node.index } }
   const ev = c.event ? st.events.find((e) => e.id === c.event) : undefined
   if (!ev) return { level: L1, ref: { kind: 'state', id: st.id } }
   const list = c.node?.list
@@ -55,7 +58,7 @@ export function changesOn(r: Ref, cs: readonly DraftChange[], inner = false): nu
         return c.event === r.id && (anyTime(c) || c.state === r.state) && !(inner && c.scope === 'node')
       case 'node':
         return (
-          c.scope === 'node' && c.event === r.event && c.node?.list === r.list && c.node.index === r.index &&
+          c.scope === 'node' && (c.event ?? '') === r.event && c.node?.list === r.list && c.node.index === r.index &&
           (anyTime(c) || c.state === r.state)
         )
       default:

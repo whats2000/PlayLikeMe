@@ -16,6 +16,8 @@ import { AnySection, EventGroup, NODE_W, PNode, type Cat, type List, type Region
 export { AnySection, EventGroup, PNode }
 
 const TH = () => LiteGraph.NODE_TITLE_HEIGHT
+/** the values-read-every-step group's name in keys (no event id starts with @) */
+const PERCEIVE = '@perceive'
 const COL_GAP = 40
 const ROW_GAP = 14
 const GROUP_GAP = 30
@@ -123,6 +125,53 @@ export function build(state: UiState, globals: UiEvent[], unknown: UiEvent[], ru
   // the values the state reads every step (perceive): a condition reading one shows it as an input
   // named after it (the demo's result slots); they are not drawn here, so no wire comes to it
   const everyStep = new Set(state.perceive.map((p) => p.as).filter((a): a is string => !!a))
+  // first, the values the state reads every step: the Frame, then each reader in a column by how
+  // many reads it waits on (a reader of another's value takes it as an input, wired)
+  if (state.perceive.length) {
+    const gr = new EventGroup('', `l2:${state.id}:${PERCEIVE}`)
+    gr.perceive = true
+    gr.cols = []
+    const mk = (cat: Cat, title: string, list: List, index: number, spec: UiNode | null) => {
+      const n = new PNode(title)
+      n.cat = cat
+      n.ev = ''
+      n.list = list
+      n.index = index
+      n.spec = spec
+      n.fg = gr
+      n.viewport = viewport
+      n.w0 = Math.min(280, Math.max(NODE_W - 20, Math.ceil(textW(title)) + 40))
+      g.add(n)
+      gr.members.push(n)
+      return n
+    }
+    const frameName = env.t('l2.frame')
+    const F = mk('frame', frameName, 'frame', 0, null)
+    F.outs = [{ name: frameName, type: 'image' }]
+    gr.cols[0] = [F]
+    const byAs = new Map<string, { n: PNode; depth: number }>()
+    state.perceive.forEach((p, i) => {
+      const n = mk(isDetector(p) ? 'det' : 'cond', nodeTitle(p), 'perceive', i, p)
+      n.ins = [{ name: frameName, type: 'image' }]
+      n.outs = [{ name: p.as ?? '', type: 'result' }]
+      let depth = 1
+      for (const r of resultsRead(p.params)) {
+        const src = byAs.get(r)
+        if (!src) continue
+        n.ins.push({ name: r, type: 'result' })
+        g.links2.push({ a: src.n, b: n, bi: n.ins.length - 1 })
+        depth = Math.max(depth, src.depth + 1)
+      }
+      // a deeper reader's frame is the same frame: an input, not a wire across a column
+      if (depth === 1) g.links2.push({ a: F, b: n, bi: 0 })
+      if (p.as) byAs.set(p.as, { n, depth })
+      ;(gr.cols![depth] ??= []).push(n)
+    })
+    gr.cols = gr.cols.filter(Boolean)
+    for (const n of gr.members as PNode[]) n.size = n.sizeAt(0)
+    g.add(gr)
+    g.groups2.push(gr)
+  }
   // the global events sit in one section above the state's own (drawn under its groups)
   if (globals.length) {
     g.section = new AnySection('', `l2:${state.id}:@any`)
@@ -236,6 +285,10 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
   const t = env.t
   const byId = new Map((rules ?? []).map((r) => [r.event_id, r]))
   for (const gr of g.groups2) {
+    if (gr.perceive) {
+      updateReads(gr, rules, frame, o)
+      continue
+    }
     const rule = byId.get(gr.eid)
     const v: Verdict | null = rules ? verdictOf(rule, gr.def ?? ({ enabled: true } as UiEvent)) : o.pending ? null : { kind: 'not_reached' }
     gr.verdict = v
@@ -327,6 +380,52 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
   relayout(g)
 }
 
+/** The values read every step at this step: no verdict, its name for a title; the Frame as the
+ * step's frame; each reader's output is not in the record (or the state was not reached). */
+function updateReads(gr: EventGroup, rules: UiRule[] | null, frame: string | null, o: UpdateOptions): void {
+  const t = env.t
+  const never = !rules && !o.pending
+  gr.verdict = null
+  gr.firedNow = false
+  gr.lit = false
+  gr.head = t('canvas.perceive')
+  gr.status = ''
+  gr.tone = 'not_reached'
+  gr.title = gr.head
+  const own = o.own !== false && !o.recorded
+  for (const m of gr.members) {
+    const n = m as PNode
+    n.lit = false
+    n.dim = !own
+    n.recorded = !!o.recorded && n.cat === 'frame'
+    n.boxes = []
+    n.crop = null
+    n.aim = null
+    n.score = null
+    n.bar = null
+    if (n.cat === 'frame') {
+      n.frame = frame
+      const looked = !!frame && !never
+      n.check = looked ? 'true' : 'none'
+      n.evaluated = looked
+      n.line = !frame
+        ? t('canvas.noFrame')
+        : o.recorded
+          ? t('l2.recordedFrame')
+          : !own
+            ? t('l2.earlierFrame', { n: o.frameSeq ?? '' })
+            : o.seq !== null && o.seq !== undefined
+              ? `#${o.seq}`
+              : t('l2.frame')
+    } else {
+      n.frame = null
+      n.check = 'none'
+      n.evaluated = false
+      n.line = t(never ? 'verdict.not_reached' : 'canvas.notLogged')
+    }
+  }
+}
+
 /** What level 2 is built from: the events it draws and everything each shows (conditions,
  * actions, expect, their params and templates) and the values the state reads every step. When it
  * changes (a reload, or a version went live) the level is built again. */
@@ -354,7 +453,7 @@ export function frameFor(
 /** The key a node's or a group's offset is kept under: `n:<event>:<list>:<index>`, `g:<event>`,
  * and the Any time section's `g:@any`. */
 export const offKey = (x: PNode | EventGroup | AnySection): string =>
-  x instanceof PNode ? `n:${x.ev}:${x.list}:${x.index}` : x instanceof EventGroup ? `g:${x.eid}` : SECTION_KEY
+  x instanceof PNode ? `n:${x.ev}:${x.list}:${x.index}` : x instanceof EventGroup ? `g:${x.perceive ? PERCEIVE : x.eid}` : SECTION_KEY
 /** the Any time section's offset key (no event id is '@any') */
 const SECTION_KEY = 'g:@any'
 
@@ -367,18 +466,20 @@ export function relayout(g: Level2Graph): void {
   const at = (k: string): Off => g.off.get(k) ?? [0, 0]
   const room = (k: string): number => g.room.get(k) ?? 0
   const sec = g.section
-  // the any-time section first: its title bar, its groups inside it, then its frame round them
-  if (sec) {
-    sec.minW = Math.ceil(26 * env.k + textW(sec.title) * 1.08 * env.k + 12)
-    // its slot is the top left, moved by its own offset; its groups come with it
-    const so = at(offKey(sec))
-    let iy = so[1] + groupTitleH() + SECTION_PAD
-    for (const gr of sec.groups) iy = place(gr, so[0] + SECTION_PAD, iy, at, room) + SECTION_GAP
-    fitSection(sec, so, iy - SECTION_GAP + SECTION_PAD)
-    y = sec.pos[1] + sec.size[1] + GROUP_GAP
-  }
   for (const gr of g.groups2) {
-    if (gr.outer) continue
+    // the any-time section where its first group would stand: its title bar, its groups inside
+    // it, then its frame round them; its slot moved by its own offset, its groups with it
+    if (gr.outer) {
+      if (!sec || gr !== sec.groups[0]) continue
+      sec.minW = Math.ceil(26 * env.k + textW(sec.title) * 1.08 * env.k + 12)
+      const so = at(offKey(sec))
+      const top: Off = [so[0], y + so[1]]
+      let iy = top[1] + groupTitleH() + SECTION_PAD
+      for (const x of sec.groups) iy = place(x, top[0] + SECTION_PAD, iy, at, room) + SECTION_GAP
+      fitSection(sec, top, iy - SECTION_GAP + SECTION_PAD)
+      y = sec.pos[1] + sec.size[1] + GROUP_GAP
+      continue
+    }
     y = place(gr, 0, y, at, room) + GROUP_GAP
   }
   // the section's band runs as wide as the groups under it (its own groups may be folded narrow)
@@ -390,12 +491,13 @@ export function relayout(g: Level2Graph): void {
 function place(gr: EventGroup, left: number, y: number, at: (k: string) => Off, room: (k: string) => number): number {
   gr.minW = Math.ceil(26 * env.k + textW(gr.title) * 1.08 * env.k + 12)
   const go = at(offKey(gr))
-  const cols: PNode[][] = []
+  const cols: PNode[][] = gr.cols ? gr.cols.map((c) => [...c]) : []
   const order: List[] = ['frame', 'conditions', 'decide', 'actions', 'expect']
-  for (const l of order) {
-    const c = gr.members.filter((n) => (n as PNode).list === l) as PNode[]
-    if (c.length) cols.push(c)
-  }
+  if (!gr.cols)
+    for (const l of order) {
+      const c = gr.members.filter((n) => (n as PNode).list === l) as PNode[]
+      if (c.length) cols.push(c)
+    }
   const slotTop = y + go[1]
   const top = slotTop + groupTitleH() + 6
   let x = left + go[0] + GROUP_PAD
@@ -478,10 +580,15 @@ export function pickedGroup(g: Level2Graph): EventGroup | null {
 export function focusGroup(g: Level2Graph): EventGroup | null {
   const picked = pickedGroup(g)
   if (picked) return picked
-  // never one the section is folding away (its fold, not how far it has got)
-  const gs = g.groups2.filter((gr) => !gr.outer || !gr.outer.fold)
-  return gs.find((gr) => gr.verdict?.kind === 'fired') ?? gs.find((gr) => gr.verdict?.kind === 'blocked') ?? gs[0] ?? null
+  // never one the section is folding away (its fold, not how far it has got); the values read every
+  // step only when there is no event group at all (the demo's)
+  const evs = jumpGroups(g)
+  const gs = evs.filter((gr) => !gr.outer || !gr.outer.fold)
+  return gs.find((gr) => gr.verdict?.kind === 'fired') ?? gs.find((gr) => gr.verdict?.kind === 'blocked') ?? gs[0] ?? (evs.length ? null : (g.groups2[0] ?? null))
 }
+
+/** The groups ☰ lists to jump to: every event's, not the values read every step (the demo's). */
+export const jumpGroups = (g: Level2Graph): EventGroup[] => g.groups2.filter((gr) => !gr.perceive)
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 

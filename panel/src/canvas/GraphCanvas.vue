@@ -303,7 +303,8 @@ const refOf = (n: LGraphNode | FoldGroup): SelRef | null => {
   if (n instanceof StateNode) return { kind: 'state', id: n.sid }
   if (n instanceof LaneNode) return { kind: 'event', state: '', id: n.eid }
   if (n instanceof PNode && g2) return { kind: 'node', state: g2.sid, event: n.ev, list: n.list, index: n.index }
-  if (n instanceof EventGroup && g2) return { kind: 'event', state: n.anyTime ? '' : g2.sid, id: n.eid }
+  // the values read every step are no event: nothing for the inspector to open
+  if (n instanceof EventGroup && g2 && !n.perceive) return { kind: 'event', state: n.anyTime ? '' : g2.sid, id: n.eid }
   return null
 }
 function selectedNodes(): LGraphNode[] {
@@ -1940,7 +1941,8 @@ function nodeTip(n: LGraphNode): string {
   }
   if (n instanceof LaneNode)
     return `${t('canvas.tipLane', { e: n.eid, lane: t(n.lane === 'global' ? 'canvas.laneGlobal' : 'canvas.laneUnknown') })}\n${n.verdictText ? `${n.verdictText} · ` : ''}${t('canvas.tipLaneCount', { n: n.count })}`
-  if (n instanceof PNode) return `${n.title}\n${n.line}`
+  // a reader of the values read every step: what it read is not in the record (the demo's tip)
+  if (n instanceof PNode) return `${n.title}\n${n.line}${n.list === 'perceive' ? `\n${t('canvas.notLoggedTip')}` : ''}`
   return n.title
 }
 
@@ -2859,7 +2861,7 @@ function crumbGroups(): void {
   const gg = g2
   if (!gg) return
   const focus = L2.pickedGroup(gg)
-  crumb.groups = gg.groups2.map((gr) => ({ key: gr.key, title: gr.title, on: gr === focus }))
+  crumb.groups = L2.jumpGroups(gg).map((gr) => ({ key: gr.key, title: gr.title, on: gr === focus }))
 }
 /** the current state's crumb: on level 2 it drops the group picked from ☰ and shows all of the level */
 function crumbFit(): void {

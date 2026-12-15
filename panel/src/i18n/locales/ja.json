@@ -191,7 +191,10 @@
     "stepNever": "未到達",
     "offHere": "#{n} は {s}",
     "offJump": "#{m} へ移動",
-    "unknownScreen": "不明な画面"
+    "unknownScreen": "不明な画面",
+    "perceive": "毎ステップ読み取り",
+    "notLogged": "記録なし",
+    "notLoggedTip": "このノードが読んだ値はまだ記録に残りません"
   },
   "verdict": {
     "fired": "発火",
