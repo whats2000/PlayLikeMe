@@ -226,8 +226,13 @@ export const useCanvas = defineStore('canvas', () => {
     if (level.value.kind === 'states') return
     level.value = { kind: 'states' }
   }
-  /** Each level keeps its own view for the session (not stored: a fresh page fits again). */
-  function saveView(l: Level, v: SavedView): void {
+  /** Each level keeps its own view for the session (not stored: a fresh page fits again), the one
+   * the author moved to: a level left fitted (`moved` false) keeps none and fits again (the demo's) */
+  function saveView(l: Level, v: SavedView, moved = true): void {
+    if (!moved) {
+      delete views[levelKey(l)]
+      return
+    }
     views[levelKey(l)] = { offset: [v.offset[0], v.offset[1]], scale: v.scale }
   }
   function viewOf(l: Level): SavedView | null {

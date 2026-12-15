@@ -125,7 +125,8 @@ export function useLevelTransition(h: CanvasHost) {
     // level 1's own title size, before level 2 sizes the shared titles for its zoom (groupTarget)
     k1 = env.k
     h.setView(v0)
-    store.saveView({ kind: 'states' }, toSaved(v0))
+    // kept only if the author moved it: left fitted, level 1 fits again on the way back
+    store.saveView({ kind: 'states' }, toSaved(v0), !h.fitted())
     const ms = scaled(LEVEL_MS)
     // the node on screen now, and level 1's picture to zoom into it
     const r0 = onScreen(L1.nodeRect(n), v0)
@@ -156,6 +157,10 @@ export function useLevelTransition(h: CanvasHost) {
       })
     }
     h.setView(to)
+    if (!saved) {
+      const fg = L2.focusGroup(gg) ?? gg.groups2[0]
+      h.markFit(to, fg ? () => h.groupTarget(fg) : undefined)
+    }
     h.readout.value = null
   }
 
@@ -186,7 +191,7 @@ export function useLevelTransition(h: CanvasHost) {
     const vc = h.target()
     h.stopTween()
     h.setView(vc)
-    store.saveView(h.at, toSaved(vc))
+    store.saveView(h.at, toSaved(vc), !h.fitted())
     const ms = scaled(LEVEL_MS)
     // what level 2 shrinks by: the group it is about (else all of it)
     const fb = L2.focusGroup(g2)
@@ -215,6 +220,7 @@ export function useLevelTransition(h: CanvasHost) {
       await fly(ms, shot, (t) => leaveFrame(cam, t, v1))
     } else if (shot) shot.style.display = 'none'
     h.setView(v1)
+    if (!saved) h.markFit(v1)
     h.readout.value = null
     h.leftAt = performance.now()
     h.busy = false

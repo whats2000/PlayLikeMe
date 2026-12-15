@@ -250,7 +250,7 @@ function fitAll(animate: boolean): void {
 }
 /** the view the last fit went to, on its level: while the view is still there it counts as fitted,
  * and a resize fits again; once the author moves it, a resize leaves it where it is */
-let lastFit: { key: string; v: View } | null = null
+let lastFit: { key: string; v: View; again?: () => View } | null = null
 const fittedNow = (): boolean => {
   const f = lastFit
   if (!f || f.key !== levelKey(at)) return false
@@ -697,6 +697,10 @@ const host: CanvasHost = {
   tweenP,
   fitTarget,
   groupTarget,
+  fitted: () => fittedNow(),
+  markFit: (v, again) => {
+    lastFit = { key: levelKey(at), v, again }
+  },
   applyK,
   graphPoint,
   dirty,
@@ -2439,7 +2443,13 @@ function resize(): void {
     clearTimeout(refitTimer)
     const f = lastFit
     refitTimer = setTimeout(() => {
-      if (lastFit === f && fittedNow() && !busy) fitAll(true)
+      if (lastFit !== f || !fittedNow() || busy) return
+      // the fit it had, again: level 2 entered on a group frames that group
+      if (f?.again) {
+        const to = f.again()
+        lastFit = { ...f, v: to }
+        tweenTo(to)
+      } else fitAll(true)
     }, 260)
   } else if (shown && lastLeft !== null && Math.abs(r.left - lastLeft) >= 1 && !fitted && !tween) {
     const v = getView()

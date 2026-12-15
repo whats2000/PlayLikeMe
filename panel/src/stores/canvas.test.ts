@@ -116,6 +116,17 @@ describe('canvas store', () => {
     expect(c.viewOf({ kind: 'state', id: 'list' })).toBeNull()
   })
 
+  it('a level keeps its view only when the author moved it: left fitted, it fits again (the demo\'s fitted flag)', () => {
+    const c = useCanvas()
+    c.saveView({ kind: 'states' }, { offset: [1, 2], scale: 0.5 }, true)
+    c.saveView({ kind: 'state', id: 'menu' }, { offset: [3, 4], scale: 1.5 }, false)
+    expect(c.viewOf({ kind: 'states' })).toEqual({ offset: [1, 2], scale: 0.5 })
+    expect(c.viewOf({ kind: 'state', id: 'menu' })).toBeNull()
+    // moved once and kept, then left fitted again: the old view goes
+    c.saveView({ kind: 'states' }, { offset: [5, 6], scale: 1 }, false)
+    expect(c.viewOf({ kind: 'states' })).toBeNull()
+  })
+
   it('level-2 folds survive the level-1 prune of groups it no longer has', () => {
     const c = useCanvas()
     c.setFold('toy', 'l2:menu:start', true)

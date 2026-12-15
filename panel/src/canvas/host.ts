@@ -49,6 +49,10 @@ export interface CanvasHost {
   tweenP(to: View, ms: number): Promise<void>
   fitTarget(boxOf: () => readonly number[], margin?: number): View
   groupTarget(gr: FoldGroup): View
+  /** the view is still where the last fit put it (the author has not moved it) */
+  fitted(): boolean
+  /** `v` is a fit of the level shown: a resize fits again (with `again`, else the fit button's fit) until the author moves it */
+  markFit(v: View, again?: () => View): void
   applyK(k: number): boolean
   graphPoint(e: { clientX: number; clientY: number }): [number, number]
   dirty(): void

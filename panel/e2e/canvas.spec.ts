@@ -553,6 +553,35 @@ test('a wide level 1 comes back from a zoomed-out first state at its own title s
   expect(await layoutShot(page)).toEqual(before)
 })
 
+// A level keeps its view only if the author moved it (the demo's fitted flag): level 1 left fitted
+// comes back fitted to the canvas as it is now; one the author zoomed comes back as they left it.
+test('a level left fitted fits again on the way back; one the author moved comes back as it was', async ({ page }) => {
+  await open(page, 1400)
+  const fit1 = await cv(page).view()
+  const [x, y] = (await cv(page).enterPoint('menu'))!
+  await page.mouse.click(x, y)
+  await expect.poll(() => cv(page).level()).toBe('state:menu')
+  await settle(page)
+  await page.setViewportSize({ width: 800, height: 800 })
+  await settle(page)
+  await page.locator('.gc-cv').focus()
+  await page.keyboard.press('Backspace')
+  await expect.poll(() => cv(page).level()).toBe('states')
+  await settle(page)
+  // fitted to the narrower canvas, not the view it was left at
+  expect((await cv(page).view()).s).toBeLessThan(fit1.s - 0.01)
+  // zoomed by the author: kept through a visit to level 2
+  const box = (await page.locator('.gc-cv').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -120)
+  await settle(page)
+  const moved = await cv(page).view()
+  await enterAndLeave(page, 'menu')
+  const back = await cv(page).view()
+  expect(Math.abs(back.s - moved.s)).toBeLessThan(0.005)
+  expect(Math.abs(back.tx - moved.tx)).toBeLessThan(1.5)
+})
+
 // A wire's end ring is drawn above the nodes, as in the demo: zoomed in on the ring at a node's
 // edge, its stroke shows the same on the node's side as on the outside (under the node, the
 // node's side would be the node's own colour).
