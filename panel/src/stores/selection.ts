@@ -35,6 +35,8 @@ function focusInCanvas(): boolean {
 export const useSelection = defineStore('selection', () => {
   const items = ref<Ref[]>([])
   const primaryKey = ref<string | null>(null)
+  /** inside a state a scrub shows the step while the selection keeps its ring; touching the selection again ends it */
+  const showStep = ref(false)
 
   const primary = computed<Ref | null>(() => {
     const k = primaryKey.value
@@ -44,6 +46,7 @@ export const useSelection = defineStore('selection', () => {
   /** Plain: the selection becomes `r`. Additive (Ctrl/Shift): `r` is added, or removed if it was in. */
   function select(r: Ref, additive: boolean): void {
     const k = refKey(r)
+    showStep.value = false
     if (!additive) {
       items.value = [r]
       primaryKey.value = k
@@ -59,16 +62,18 @@ export const useSelection = defineStore('selection', () => {
   /** Replace the whole selection (the canvas reports its own); `primary` names the last picked. */
   function set(rs: Ref[], primary?: Ref | null): void {
     items.value = rs
+    showStep.value = false
     if (primary) primaryKey.value = refKey(primary)
   }
 
   function clear(): void {
     items.value = []
     primaryKey.value = null
+    showStep.value = false
   }
 
   // Esc clears it only from inside the canvas region; elsewhere Esc goes on to the next layer
   register('selection', () => items.value.length > 0 && focusInCanvas(), clear)
 
-  return { items, primary, select, set, clear }
+  return { items, primary, showStep, select, set, clear }
 })

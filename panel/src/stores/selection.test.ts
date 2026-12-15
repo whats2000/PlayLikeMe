@@ -25,6 +25,15 @@ describe('selection store', () => {
     expect(s.items.map(refKey)).toEqual(['event::x'])
   })
 
+  it('showStep lasts until the selection is touched again', () => {
+    const sel = useSelection()
+    for (const touch of [() => sel.set([{ kind: 'state', id: 'a' }]), () => sel.select({ kind: 'state', id: 'a' }, false), () => sel.clear()]) {
+      sel.showStep = true
+      touch()
+      expect(sel.showStep).toBe(false)
+    }
+  })
+
   it('set keeps a primary that is still selected', () => {
     const s = useSelection()
     s.set([{ kind: 'state', id: 'a' }, { kind: 'state', id: 'b' }], { kind: 'state', id: 'a' })

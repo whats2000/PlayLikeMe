@@ -58,6 +58,22 @@ describe('useStepSelection', () => {
     expect(keys(sel)).toEqual(['node:menu:start:conditions:0'])
   })
 
+  it('level 2: a scrub keeps the selection (its ring) but the inspector shows the step', async () => {
+    const { run, sel, canvas } = await make()
+    canvas.level = { kind: 'state', id: 'menu' }
+    sel.set([{ kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }])
+    expect(sel.showStep).toBe(false)
+    run.select(2)
+    await flushPromises()
+    expect(keys(sel)).toEqual(['node:menu:start:conditions:0'])
+    expect(sel.showStep).toBe(true)
+    // an incident stays shown
+    sel.set([{ kind: 'incident', id: 'x' }])
+    run.select(1)
+    await flushPromises()
+    expect(sel.showStep).toBe(false)
+  })
+
   it('a live step arriving does not move the selection', async () => {
     const { run, sel } = await make()
     sel.set([{ kind: 'state', id: 'menu' }])

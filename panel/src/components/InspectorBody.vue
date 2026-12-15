@@ -19,7 +19,8 @@ const sel = useSelection()
 // while a draft is reviewed the inspector shows the review, not the selection's step
 const review = useReview()
 
-const p = computed(() => sel.primary)
+// a scrub inside a state shows the step while the selection keeps its ring
+const p = computed(() => (sel.showStep ? null : sel.primary))
 
 // the body's height: the frame viewer keeps a header, a rule row and its first line in view
 const el = ref<HTMLDivElement | null>(null)

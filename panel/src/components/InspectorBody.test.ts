@@ -130,4 +130,16 @@ describe('InspectorBody', () => {
     expect(pen.attributes('aria-disabled')).toBe('true')
     expect(pen.attributes('aria-description')).toBe('Editing comes in the next stage (view only for now)')
   })
+
+  it('a node shown, then the step shown (a scrub inside a state): the run view, the selection kept', async () => {
+    const { w, sel } = await make(1)
+    sel.set([{ kind: 'node', state: 'list', event: 'pick_row_1', list: 'conditions', index: 2 }])
+    await flushPromises()
+    expect(w.find('button.pen').exists()).toBe(true)
+    sel.showStep = true
+    await flushPromises()
+    expect(w.find('button.pen').exists()).toBe(false)
+    expect(w.findAll('.ru').length).toBeGreaterThan(0)
+    expect(sel.items).toHaveLength(1)
+  })
 })

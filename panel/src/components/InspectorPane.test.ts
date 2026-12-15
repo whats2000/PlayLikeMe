@@ -263,6 +263,16 @@ describe('「這張其實是…」 in the header', () => {
     expect(w.find('.ih button.jm-pick').exists()).toBe(false)
   })
 
+  it('shows while a selection inside a state gives way to the step', async () => {
+    const { w } = withRun()
+    useSelection().set([{ kind: 'node', state: 'list', event: 'pick_row_1', list: 'conditions', index: 2 }])
+    await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(false)
+    useSelection().showStep = true
+    await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(true)
+  })
+
   it('the judgement line shows only on its own step, and × removes it', async () => {
     const { w } = withRun()
     const agent = useAgent()

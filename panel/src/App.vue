@@ -38,6 +38,8 @@ const selTitle = computed(() => {
   const p = sel.primary
   // reviewing: the inspector names the draft (its view sets the heading)
   if (!p || review.active) return undefined
+  // a scrub inside a state: the step is shown (its view sets the heading), the selection keeps its ring
+  if (sel.showStep) return undefined
   // an incident is named by what it is; which one is the line beside it (as in the demo)
   const name = p.kind === 'incident' ? t('insp.incident') : p.kind === 'state' || p.kind === 'event' ? p.id : p.kind === 'change' ? String(p.n) : p.event
   const more = sel.items.length - 1

@@ -72,7 +72,7 @@ const agent = useAgent()
 const judgeable = computed(() => {
   if (review.active || !run.doc?.run || !run.steps.length) return false
   const p = sel.primary
-  if (!p) return true
+  if (!p || sel.showStep) return true
   return sel.items.length === 1 && p.kind === 'state' && p.id === run.steps[run.index]?.state
 })
 const judged = computed(() => {
