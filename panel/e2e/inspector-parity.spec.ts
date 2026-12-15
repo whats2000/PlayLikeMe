@@ -20,6 +20,7 @@ interface Hook {
   busy(): boolean
   selected(): string[]
   enterPoint(sid: string): [number, number] | null
+  nodeRect(key: string): Rect | null
   groupTitle(key: string): Rect | null
 }
 type W = { __plm: { canvas: Hook } }
@@ -28,6 +29,7 @@ const cv = (p: Page) => ({
   selected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.selected()),
   enterPoint: (sid: string) => p.evaluate((s) => (window as unknown as W).__plm.canvas.enterPoint(s), sid),
   groupTitle: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.groupTitle(key), k),
+  nodeRect: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.nodeRect(key), k),
 })
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
 
@@ -56,13 +58,18 @@ async function stepTo(page: Page, i: number): Promise<void> {
 
 test('the others selected ride along as a +N pill beside the name, which says so on hover', async ({ page }) => {
   await open(page)
-  const [mx, my] = (await cv(page).enterPoint('menu'))!
-  await page.mouse.click(mx, my - 30)
+  // a state's title, in its middle (clear of the title dot and the ⤵)
+  const titleOf = async (key: string) => {
+    const r = (await cv(page).nodeRect(key))!
+    return [r.x + r.width / 2, r.y + 8] as const
+  }
+  const [mx, my] = await titleOf('s:menu')
+  await page.mouse.click(mx, my)
   await expect(insp(page).locator('.ih-t')).toHaveText('menu')
   await expect(insp(page).locator('.ih-plus')).toHaveCount(0)
-  const [lx, ly] = (await cv(page).enterPoint('list'))!
+  const [lx, ly] = await titleOf('s:list')
   await page.keyboard.down('Control')
-  await page.mouse.click(lx, ly - 30)
+  await page.mouse.click(lx, ly)
   await page.keyboard.up('Control')
   await expect(insp(page).locator('.ih-t')).toHaveText('list')
   const plus = insp(page).locator('.ih-plus')
@@ -120,7 +127,16 @@ test('level 2: the values read every step, selected by their title, list the Fra
   await page.mouse.click(x, y)
   await expect.poll(() => cv(page).level()).toBe('state:list')
   await settle(page)
+  // level 2 opens framed on the deciding group; a double-click on empty space fits everything, so
+  // the first group (the values read every step) is on the canvas to be clicked
+  const cb = (await page.locator('.gc-cv').boundingBox())!
+  const empty = { x: cb.x + 12, y: cb.y + cb.height - 12 }
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('gc-cv'), [empty.x, empty.y])).toBe(true)
+  await page.mouse.dblclick(empty.x, empty.y)
+  await settle(page)
   const t = (await cv(page).groupTitle('l2:list:@perceive'))!
+  expect(t.y).toBeGreaterThan(cb.y)
+  expect(t.y + t.height).toBeLessThan(cb.y + cb.height)
   await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2)
   await expect.poll(() => cv(page).selected()).toEqual(['group:list:@perceive'])
   const rows = insp(page).locator('button.row')
