@@ -9,6 +9,7 @@ Frames are device pixels of the page viewport. CDP input takes CSS pixels, so
 every coordinate is divided by devicePixelRatio, read again on every capture
 in case the window moved to another display (docs/spikes/cdp.md)."""
 import base64
+import sys
 import time
 import binascii
 
@@ -122,6 +123,11 @@ class CdpBackend:
             return str(visibility), float(w), float(h), float(dpr or 1.0)
         except (KeyError, TypeError, ValueError) as e:
             raise BackendError(f"the page did not report its size ({e!r})") from None
+
+    def user_activity(self):
+        """Yield only to the user working in this tab's window, not to the computer."""
+        from playlikeme.engine.activity import ForegroundActivity, NoActivity
+        return ForegroundActivity(lambda: self.title) if sys.platform == "win32" else NoActivity()
 
     # -- frames -------------------------------------------------------------
 

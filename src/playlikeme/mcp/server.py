@@ -1,0 +1,159 @@
+# PlayLikeMe - MCP server
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The FastMCP server over `tools`. Registers exactly the tools in `tools`; there
+is no tool that makes a version live, pins, runs or sends input. Public SDK API only."""
+import logging
+from functools import partial
+
+import anyio
+from mcp.server.fastmcp import Context, FastMCP, Image
+from mcp.server.transport_security import TransportSecuritySettings
+
+from playlikeme.authoring.core import Authoring
+from playlikeme.mcp import tools
+
+log = logging.getLogger(__name__)
+
+# LocalOnly guards every request by port and token first; the SDK's own check is kept
+# on as a second line, for loopback hosts on any port.
+_LOOPBACK = TransportSecuritySettings(
+    enable_dns_rebinding_protection=True,
+    allowed_hosts=["127.0.0.1:*", "localhost:*"],
+    allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
+)
+
+
+def _content(items: list[dict]) -> list:
+    return [Image(data=i["png"], format="png") if i["type"] == "image" else i["text"] for i in items]
+
+
+def _agent_name(ctx: Context) -> str:
+    params = ctx.session.client_params
+    name = params.clientInfo.name if params is not None else ""
+    return name or "agent"
+
+
+def build_mcp(auth: Authoring, bus=None) -> FastMCP:
+    """`bus`, when given, hears the pending count after the agent proposes or verifies."""
+    mcp = FastMCP("playlikeme", transport_security=_LOOPBACK)
+
+    async def call(fn, *args) -> list:
+        # The authoring core blocks (git, disk, replay): off the event loop.
+        return _content(await anyio.to_thread.run_sync(partial(fn, auth, *args)))
+
+    async def publish_pending() -> None:
+        if bus is None:
+            return
+        try:  # the draft is made: a failure here is logged, never the tool's answer
+            bus.publish({"type": "pending", "count": len(await anyio.to_thread.run_sync(auth.pending))})
+        except Exception:
+            log.exception("could not publish the pending count")
+
+    tool = mcp.tool(structured_output=False)
+    # Arguments are typed loosely (a list, an int or its text) and checked in `tools`, so a
+    # wrong value fails in one sentence rather than a validation dump.
+
+    @tool
+    async def list_scenarios():
+        """Each scenario: its live version, whether it is running, and how many drafts wait."""
+        return await call(tools.list_scenarios)
+
+    @tool
+    async def get_status():
+        """Each scenario's live state, current run, last decisions and run summary."""
+        return await call(tools.get_status)
+
+    @tool
+    async def get_scenario(id: str):
+        """A scenario's live version: its structured graph, then its YAML."""
+        return await call(tools.get_scenario, id)
+
+    @tool
+    async def get_step(run: str, seq: int | str):
+        """One step of a run: each rule in order, its conditions with value and bar, the
+        first blocker, the rule that fired, and memory."""
+        return await call(tools.get_step, run, seq)
+
+    @tool
+    async def get_incident(id: str):
+        """Why a run paused: reason, mode, expected state, versions and node versions, scores
+        against bars, the last trace steps, the author's feedback with marks as boxes, then up
+        to 3 images: crops around marks and evidence (at most 1280 px), else whole frames (960 px)."""
+        return await call(tools.get_incident, id)
+
+    @tool
+    async def get_frame(ref: str, box: list | None = None):
+        """One frame by ref (run/<run>/<frame> or incident/<id>/<seq>), optionally cropped to
+        box [x, y, w, h]. A crop is at most 1280 px on its long side, a whole frame 960 px."""
+        return await call(tools.get_frame, ref, box)
+
+    @tool
+    async def get_samples(scenario: str, template: str, limit: int | str = 8):
+        """A template's labelled samples with their scores, and up to `limit` crops (at most 16)."""
+        return await call(tools.get_samples, scenario, template, limit)
+
+    @tool
+    async def get_handoffs(include_answered: bool = False):
+        """What the author handed over, newest first (at most 20): each prompt, note, marks and
+        context. Only open ones unless include_answered. Marks the ones shown as seen."""
+        return await call(tools.get_handoffs, include_answered)
+
+    @tool
+    async def get_handoff_image(id: int | str, which: str):
+        """One image a handoff lists under "Images": "screenshot" (the panel with the marks
+        drawn) or "mark <n>" (that mark's crop). Read only the ones you need."""
+        return await call(tools.get_handoff_image, id, which)
+
+    @tool
+    async def propose_change(scenario: str, patch: dict, reason: str,
+                             ctx: Context, incident: str | None = None):
+        """Propose a draft: patch maps a scenario file path to its new text, {"base64": ...}
+        for binary content, or null to delete it. Verify runs right after. The author decides
+        whether a draft goes live."""
+        out = await call(tools.propose_change, scenario, patch, reason, incident, _agent_name(ctx))
+        await publish_pending()
+        return out
+
+    @tool
+    async def verify(scenario: str, draft: str):
+        """Replay the author's samples and recorded frames through a draft (draft/<n>)."""
+        out = await call(tools.verify, scenario, draft)
+        await publish_pending()
+        return out
+
+    @tool
+    async def get_draft_changes(scenario: str, draft: str):
+        """What a draft (draft/<n>) changes against the live version, in reading order: the same
+        list the author sees when reviewing it, with the lines before and after, and the kept
+        frames that decide differently once it has been verified."""
+        return await call(tools.get_draft_changes, scenario, draft)
+
+    @tool
+    async def identify_frame(scenario: str, frame: str):
+        """Score a frame (a ref from get_step, get_incident or get_frame) against every state's
+        identify conditions, exactly as a run does: which states hold, each score against its bar."""
+        return await call(tools.identify_frame, scenario, frame)
+
+    @tool
+    async def test_node(scenario: str, frame: str, where: str, params: dict | None = None):
+        """Run one condition on a frame as a run does, after the conditions it reads. where is
+        states.<s>.identify[i], states.<s>.perceive[i], states.<s>.events.<e>.conditions[i],
+        global_events.<e>.conditions[i] or on_unknown.<e>.conditions[i]; params override that
+        condition's parameters for this call only (to try a threshold or region)."""
+        return await call(tools.test_node, scenario, frame, where, params)
+
+    @tool
+    async def cut_template(scenario: str, frame: str, box: list, template: str):
+        """Cut box [x, y, w, h] (frame pixels) from a frame as the next file of a template
+        (<name>.png, or <name>.vN.png beside the existing ones), with its search region. Writes
+        nothing: pass the returned patch to propose_change."""
+        return await call(tools.cut_template, scenario, frame, box, template)
+
+    @tool
+    async def reply_handoff(id: int | str, text: str):
+        """Answer a handoff in words."""
+        return await call(tools.reply_handoff, id, text)
+
+    return mcp

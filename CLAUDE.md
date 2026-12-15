@@ -1,81 +1,77 @@
 # Working rules for this project
 
-These rules are for developing the PlayLikeMe platform. PlayLikeMe has three
-audiences: platform developers (this file), scenario authors (who also clone
-the repo, but whose agent works in the authoring workspace with its own
-instructions) and players (who only use the released app). Before adding a
-feature, name which of them it is for; see "Who it is for" in
-[docs/design.md](docs/design.md).
+For platform developers. PlayLikeMe also serves scenario authors (their agent
+works in the authoring workspace with its own instructions) and players (the
+released app only). Before adding a feature, name which of them it is for
+("Who it is for" in [docs/design.md](docs/design.md)).
 
-## Stay backward compatible
+## Requirements
 
-Scenarios, `.plm` packages, the MCP tools, the backend interface and the
-authoring workspace files are public contracts (see Compatibility in the
-design). Any change to them comes with a schema version bump and a tested
-migration, or a deprecation that keeps the old form working. A change that
-can alter detection scores must pass the reference-scenario corpus
-unchanged.
+[docs/vision.md](docs/vision.md), [docs/design.md](docs/design.md) and
+`docs/superpowers/specs/` are the requirements; everything serves the goal in
+vision.md. Check a screen against the SRS lines it implements; where a demo
+leaves out or contradicts the SRS, the gap goes back to the board as a demo
+built to the SRS, never into code as a silent simplification. The owner's
+method suggestions are input, not spec; their UI/UX feedback names a real
+problem whose fix is yours to design. Propose a better way, with the reason,
+instead of following a suggestion as written.
 
-The reasoning behind these rules is in [docs/lessons.md](docs/lessons.md).
+## Demo first, then port
 
-## Keep examples generic
+Every change to how the panel looks or is operated follows the
+demo-review-flow skill (demo-review-skills plugin), and its UI principles
+apply to every demo and every port. This project adds:
 
-Docs, code, tests and commit messages use invented or generic examples.
-Never use screens, names, terms or measurements taken from a specific game.
-Test fixtures are pages written for the purpose.
+- The owner's requests included: each is a demo on the review board, one
+  ticket per function, before the panel changes.
+- Demos live under `.claude/`. They are never served as the product,
+  copied into `src/` or patched as if they were ship code.
+- Ship code: TypeScript on the front-end framework the owner chooses, in
+  the repo, built, tested, committed. `shipped` on the board means it is in
+  that committed build.
 
-## Language
+## Panel UI
 
-Code, docs, commits and agent-facing text are in English. The App UI supports
-English, Traditional Chinese, Simplified Chinese and Japanese: every UI string
-goes through the translation files, never hard-coded, and a new string is
-added in all four languages at once.
+Reference apps: ComfyUI for the canvas, VS Code for the chrome. The UI
+rules themselves are the plugin's UI principles.
 
-The README is the one document in four languages (`README.md`,
-`README.zh-TW.md`, `README.zh-CN.md`, `README.ja.md`). Any change to one is
-made to all four in the same commit.
+## Contracts and code
 
-## Commits
+- Scenarios, `.plm` packages, MCP tools, the backend interface and workspace
+  files are public contracts: change them only with a schema bump and a
+  tested migration, or a deprecation that keeps the old form working. A
+  change that can alter detection scores must pass the reference-scenario
+  corpus unchanged. Reasons: [docs/lessons.md](docs/lessons.md).
+- Composition over code: routine needs compose nodes and parameters; a new
+  kind of decision is a new node. Never a special case for one screen or game.
+- Hand editing is first-class: the panel and MCP share one edit API and the
+  same checks; no operation only the agent can do. Editing must be as easy
+  as Klick'r (draw a box to add a condition, see every node's output live).
+- Every node implements the node protocol (design, Nodes); built-ins get no
+  shortcuts. A node PR needs fixture tests on matching and non-matching
+  samples, a replay test, labels in all four UI languages, a general purpose.
+- Act only on confident detections; "not found" is unknown, not evidence.
+  Probe in `spike/` rather than reason about timing, input or rendering;
+  choose thresholds only after scoring both kinds of samples.
+- Debug offline from recordings and incident bundles; drive a live game only
+  when the user asks.
 
-Conventional Commits: `type(scope): summary`, lower-case imperative summary.
-Types: `init`, `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `spike`.
-Scope is optional, e.g. `docs(design): add the scheduler`.
+## Text and language
 
-## Composition over code
-
-Routine needs are met by composing nodes and setting parameters. A
-genuinely new kind of decision is met by a new node, which authors may write
-and which, if well designed, is accepted as a core node. What is never
-accepted is a special case for one screen or one game, or code that
-re-implements what existing nodes already do.
-
-## Hand editing is first-class
-
-The agent is the core of authoring, but every authoring operation must also
-work by hand in the panel's node editor, which must be as easy to pick up
-as Klick'r: draw a box on the frame to add a condition, and see every node's
-output, preprocessing included, live. The panel and MCP share one edit API and the same deterministic
-tools; never add an operation only the agent can perform, or a panel
-feature that bypasses the checks the agent's edits go through.
-
-## Nodes follow the protocol
-
-Every condition, action and primitive, built-in or contributed, implements
-the node protocol in the design (Nodes). Built-in nodes get no shortcuts the
-protocol does not offer authors. A node pull request is accepted only with
-fixture tests on both matching and non-matching samples, a replay test,
-labels in all four UI languages, and a general purpose rather than one
-game's.
+- Examples in docs, code, tests and commits are invented or generic, never
+  from a specific game; fixtures are pages written for the purpose.
+- Code, docs, commits and agent-facing text are English. Every UI string goes
+  through the translation files and is added in English, Traditional
+  Chinese, Simplified Chinese and Japanese at once. The README exists in the
+  same four languages; change all four in one commit.
+- Commits: Conventional Commits, `type(scope): summary`, lower-case
+  imperative; types `init feat fix docs refactor test chore spike`.
 
 ## Reusing Klick'r code
 
-Reuse Klick'r (https://github.com/Nain57/Smart-AutoClicker, GPL-3.0-or-later)
-wherever it already solves the problem: its domain model, scenario
-processor, condition verifier, processing state, debug recorders and
-detector are proven. Port them to Python rather than reinventing them.
-
-Every file containing ported or adapted Klick'r code starts with this
-header, filled in per source file:
+Port Klick'r (https://github.com/Nain57/Smart-AutoClicker, GPL-3.0-or-later)
+to Python wherever it already solves the problem. Each file with ported code
+starts with:
 
 ```python
 # PlayLikeMe - <what this file does>
@@ -91,37 +87,19 @@ header, filled in per source file:
 # SPDX-License-Identifier: GPL-3.0-or-later
 ```
 
-- One `Adapted from` block per upstream file used; copy each file's own
-  copyright line, since the years differ.
-- Pin the exact upstream commit, so the source can be found again.
-- When a ported file is changed again, add a dated line to `Changes`.
-- Files with no Klick'r code carry only the first two lines and the SPDX
-  line.
-- Keep [NOTICE.md](NOTICE.md) up to date.
-
-## Act only on confident detections
-
-Input positions are derived from detections, so an action is never more
-reliable than the detection behind it. Confirm what is on screen before
-acting, and treat "not found" as unknown rather than as evidence.
-
-## Observe before deciding
-
-Prefer a quick probe in `spike/` over reasoning about timing, input or
-rendering. A threshold is chosen only after scoring both matching and
-non-matching samples.
-
-## Debug offline
-
-Diagnose from recordings and incident bundles. Drive a live game only when
-the user asks for it.
+One `Adapted from` block per upstream file, with its own copyright line and
+pinned commit; a dated `Changes` line for each later change. Files without
+Klick'r code carry only the first two lines and the SPDX line. Keep
+[NOTICE.md](NOTICE.md) up to date.
 
 ## Development environment
 
-- uv is the tool for developing scenarios and the platform: `uv sync`,
-  `uv run`, and a committed `uv.lock` that pins the versions everything was
-  tested against. Players use the packaged app and need no Python tooling.
-- Displays may be scaled: anything that captures the screen or sends input
-  must be DPI-aware.
-- A long-running process keeps the code it loaded at start. Restart it after
-  changing code, before testing.
+- uv for everything (`uv sync`, `uv run`, committed `uv.lock`); players need
+  no Python tooling.
+- Displays may be scaled: screen capture and input must be DPI-aware.
+- A long-running process keeps the code it loaded: restart it after changing
+  code, before testing.
+- Whatever creates a temporary folder (a test, a script, an agent's
+  workspace copy or recording) deletes it when done, also on Windows where
+  a just-closed browser still holds its files. Leftovers once filled the
+  disk with 20 GB.

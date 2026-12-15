@@ -1,0 +1,252 @@
+# PlayLikeMe - MCP server
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The MCP tools: plain functions over the authoring core."""
+import json
+import logging
+import re
+
+import anyio
+import cv2
+import numpy as np
+import pytest
+from mcp.server.fastmcp.exceptions import ToolError
+
+from fixtures.toy import BUTTONS, render
+from fixtures.workspace import toy_workspace
+from playlikeme.authoring.core import Authoring
+from playlikeme.authoring.drafts import Author
+from playlikeme.clock import FakeClock
+from playlikeme.imageio import write_image
+from playlikeme.mcp import tools
+from playlikeme.mcp.server import build_mcp
+from playlikeme.store.feedback import add_feedback
+from playlikeme.store.git import StoreBroken
+from playlikeme.store.samples import Mark
+
+from test_authoring_drafts import yaml_with
+
+TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
+         "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
+         "identify_frame", "test_node", "cut_template", "get_handoff_image", "get_draft_changes"}
+
+
+@pytest.fixture
+def auth(tmp_path):
+    return Authoring(toy_workspace(tmp_path), FakeClock())
+
+
+def _text(items) -> str:
+    return "\n".join(i["text"] for i in items if i["type"] == "text")
+
+
+def _images(items) -> list[np.ndarray]:
+    return [cv2.imdecode(np.frombuffer(i["png"], np.uint8), cv2.IMREAD_COLOR)
+            for i in items if i["type"] == "image"]
+
+
+def _bundle(auth, name="b1", frames=1, size=None, info=None):
+    d = auth.ws.incidents_dir / name
+    d.mkdir(parents=True)
+    (d / "incident.json").write_text(json.dumps({"scenario_id": "toy", **(info or {})}), encoding="utf-8")
+    shots = []
+    for seq in range(1, frames + 1):
+        img = render("list", row_values=(seq, 73, 40))
+        if size is not None:
+            img = cv2.resize(img, size, interpolation=cv2.INTER_NEAREST)
+        write_image(d / "frames" / f"{seq:06d}.png", img)
+        shots.append(img)
+    return d, shots
+
+
+def test_incident_images_are_capped(auth):
+    d, shots = _bundle(auth, frames=6, size=(3840, 2160),
+                       info={"reason": "the list never showed", "expected": "result"})
+    box = (1000, 500, 200, 100)
+    add_feedback(d, "the go button is here", [Mark("incident/b1/3", box, "should_match", "go")],
+                 "author", "2026-12-08T10:00:00")
+    items = tools.get_incident(auth, "b1")
+    images = _images(items)
+    assert 1 <= len(images) <= 3
+    assert all(max(img.shape[:2]) <= 1280 for img in images)
+    x, y, w, h = box
+    assert np.array_equal(images[0], shots[2][y - 32:y + h + 32, x - 32:x + w + 32])
+    text = _text(items)
+    for seq in range(1, 7):
+        assert f"incident/b1/{seq}" in text
+    assert "the list never showed" in text and "the go button is here" in text
+    assert "[1000, 500, 200, 100] on incident/b1/3" in text
+
+
+def test_incident_without_marks_shows_whole_frames_newest_first(auth):
+    _, shots = _bundle(auth, frames=2, size=(3840, 2160))
+    images = _images(tools.get_incident(auth, "b1"))
+    assert [img.shape[:2] for img in images] == [(540, 960), (540, 960)]
+    newest = cv2.resize(shots[1], (960, 540), interpolation=cv2.INTER_AREA)
+    assert np.array_equal(images[0], newest)
+
+
+def test_get_frame_is_capped_and_cropped(auth):
+    _bundle(auth, frames=1, size=(3840, 2160))
+    [item] = tools.get_frame(auth, "incident/b1/1")
+    assert max(_images([item])[0].shape[:2]) == 960
+    [crop] = _images(tools.get_frame(auth, "incident/b1/1", [10, 20, 30, 40]))
+    assert crop.shape[:2] == (40, 30)
+    with pytest.raises(ToolError, match="that frame is no longer kept"):
+        tools.get_frame(auth, "incident/b1/9")
+    with pytest.raises(ToolError, match="box must be four whole numbers"):
+        tools.get_frame(auth, "incident/b1/1", [1, 2])
+
+
+def test_get_handoffs_marks_seen_and_shows_prompt(auth):
+    auth.handoff(None, "older note", [], prompt="first prompt")
+    auth.handoff(None, "the note", [], context={"view": "graph", "frame": "run/toy-0001/f1"},
+                 prompt="Look at the graph")
+    text = _text(tools.get_handoffs(auth))
+    assert text.index("Look at the graph") < text.index("the note") < text.index("first prompt")
+    assert "run/toy-0001/f1" in text
+    assert [h.state for h in auth.handoffs(mark_seen=False)] == ["seen", "seen"]
+
+
+def test_get_handoffs_lists_marks_as_boxes(auth):
+    _bundle(auth)
+    go = BUTTONS["list"]["go0"]
+    auth.handoff("b1", "see the button", [Mark("incident/b1/1", (go.x, go.y, go.w, go.h), "should_match", "go")])
+    text = _text(tools.get_handoffs(auth))
+    assert f"[{go.x}, {go.y}, {go.w}, {go.h}] on incident/b1/1" in text and "incident b1" in text
+
+
+def test_propose_change_runs_verify_and_names_agent(auth):
+    text = _text(tools.propose_change(auth, "toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "tune",
+                                      agent_name="claude-code"))
+    assert "draft/1" in text and "verify" in text.lower()
+    d = auth.draft("toy", "draft/1")
+    assert d.author == Author("agent", "claude-code")
+    assert d.verify is not None
+
+
+def test_reply_handoff_and_verify(auth):
+    hid = auth.handoff(None, "hi", [])
+    assert _text(tools.reply_handoff(auth, hid, "done")) == "ok"
+    assert auth.handoffs(mark_seen=False)[0].reply == "done"
+    auth.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "tune", Author("agent", "a"))
+    assert "samples" in _text(tools.verify(auth, "toy", "draft/1"))
+
+
+def test_read_tools_answer_text(auth):
+    assert "toy" in _text(tools.list_scenarios(auth))
+    assert "toy" in _text(tools.get_status(auth))
+    scen = _text(tools.get_scenario(auth, "toy"))
+    assert scen.index("graph") < scen.index("schema_version")
+
+
+def test_errors_are_one_sentence(auth, monkeypatch, caplog):
+    with pytest.raises(ToolError, match="^no incident nope$"):
+        tools.get_incident(auth, "nope")
+    with pytest.raises(ToolError, match="^no step 5 in run toy-0001$"):
+        tools.get_step(auth, "toy-0001", 5)
+
+    def broken():
+        raise StoreBroken("git cat-file exploded at /secret/path")
+    monkeypatch.setattr(auth, "status", broken)
+    with caplog.at_level(logging.ERROR), pytest.raises(ToolError, match="^the scenario store failed$"):
+        tools.get_status(auth)
+    assert "exploded" in caplog.text
+
+
+def test_mcp_has_no_live_tools(auth):
+    names = {t.name for t in anyio.run(build_mcp(auth).list_tools)}
+    assert names == TABLE
+    assert not any(w in n for n in names for w in ("go_live", "pin", "run", "replay", "click", "input"))
+
+
+# -- fix round 1 ---------------------------------------------------------------
+
+def test_incident_from_a_real_pause_shows_bars_nodes_trace_and_mode(tmp_path):
+    from test_authoring_views import _incident
+    a, _, bundle = _incident(tmp_path)
+    text = _text(tools.get_incident(a, bundle.name))
+    rows = json.loads((bundle / "evidence.json").read_text(encoding="utf-8"))
+    scored = [r for r in rows if r["score"] is not None and r["bar"] is not None]
+    assert scored, "the bundle records each evidence's bar"
+    assert "vs bar None" not in text
+    assert re.search(r"score [0-9.]+ vs bar [0-9.]+", text)
+    last = a.incident(bundle.name).frames[-1]
+    assert re.search(r"region \[\d+, \d+, \d+, \d+\] on " + re.escape(last), text)
+    assert "mode live" in text
+    assert "core.match" in text  # node versions
+    assert "pause" in text.split("trace:")[1]
+
+
+def test_incident_text_omits_empty_fields_and_caps_the_trace(auth):
+    trace = [{"t_ms": i * 100, "seq": i, "state": "list", "kind": "step", "detail": {}} for i in range(15)]
+    _bundle(auth, frames=1, info={"reason": "stuck", "trace": trace})
+    text = _text(tools.get_incident(auth, "b1"))
+    assert "None" not in text and "(load )" not in text and "expected" not in text
+    tail = text.split("trace:")[1]
+    assert "step 14," in tail and "step 5," in tail and "step 4," not in tail
+
+
+def test_whole_frames_are_960_and_crops_1280(auth):
+    _bundle(auth, frames=1, size=(3840, 2160))
+    [whole] = _images(tools.get_frame(auth, "incident/b1/1"))
+    assert whole.shape[:2] == (540, 960)
+    [big] = _images(tools.get_frame(auth, "incident/b1/1", [0, 0, 3840, 2160]))
+    assert big.shape[:2] == (720, 1280)
+    [inc] = _images(tools.get_incident(auth, "b1"))
+    assert inc.shape[:2] == (540, 960)
+
+
+def test_loose_arguments_fail_in_one_sentence(auth):
+    _bundle(auth)
+    mcp = build_mcp(auth)
+    with pytest.raises(ToolError) as e:
+        anyio.run(mcp.call_tool, "get_frame", {"ref": "incident/b1/1", "box": ["a"]})
+    assert "\n" not in str(e.value) and str(e.value).endswith("box must be four whole numbers")
+    with pytest.raises(ToolError) as e:
+        anyio.run(mcp.call_tool, "get_step", {"run": "toy-0001", "seq": "x"})
+    assert "\n" not in str(e.value) and str(e.value).endswith("seq must be a whole number")
+
+
+def test_handoffs_hide_answered_and_cap_at_twenty(auth):
+    ids = [auth.handoff(None, f"note {i}", []) for i in range(23)]
+    auth.reply_handoff(ids[-1], "done")
+    text = _text(tools.get_handoffs(auth))
+    assert text.count("handoff ") == 20
+    notes = {ln for ln in text.splitlines() if ln.startswith("note: ")}
+    assert notes == {f"note: note {i}" for i in range(2, 22)}  # the answered newest is hidden
+    states = {h.id: h.state for h in auth.handoffs(mark_seen=False)}
+    assert states[ids[0]] == "new" and states[ids[21]] == "seen"  # only what was shown is seen
+    assert "note 22" in _text(tools.get_handoffs(auth, include_answered=True))
+
+
+def test_identify_test_and_cut_answer_as_the_run_scores(auth):
+    _bundle(auth)
+    frame = "incident/b1/1"
+    ident = _text(tools.identify_frame(auth, "toy", frame))
+    assert "list: true" in ident and "states.list.identify[0]" in ident
+    tested = _text(tools.test_node(auth, "toy", frame, "states.list.identify[0]"))
+    assert "states.list.identify[0]" in tested and "true" in tested
+    b = BUTTONS["list"]["go0"]
+    out = tools.cut_template(auth, "toy", frame, [b.x, b.y, b.w, b.h], "go")
+    [img] = _images(out)
+    assert img.shape[:2] == (b.h, b.w)
+    patch = json.loads(_text(out).split("patch: ", 1)[1].splitlines()[0])
+    assert list(patch) == ["templates/go.v2.png"]
+    assert "proposed draft/" in _text(tools.propose_change(auth, "toy", patch, "re-cut go"))
+    with pytest.raises(ToolError, match="is no longer kept$"):
+        tools.identify_frame(auth, "toy", "incident/b1/9")
+
+
+def test_get_draft_changes_reads_the_list_the_author_sees(auth):
+    ref = auth.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "Tune it\nbecause it misses", Author("agent", "bot"))
+    text = _text(tools.get_draft_changes(auth, "toy", ref))
+    assert "draft/1 against live v1" in text and "Tune it" in text and "because it misses" in text
+    assert "1. " in text and "3. " in text and "states.list.events.pick_row_0.conditions[2]" in text
+    assert "not verified" in text
+
+
+def test_get_draft_changes_refuses_a_missing_draft(auth):
+    with pytest.raises(ToolError):
+        tools.get_draft_changes(auth, "toy", "draft/9")

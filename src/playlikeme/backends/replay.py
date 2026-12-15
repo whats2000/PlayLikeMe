@@ -19,9 +19,9 @@ class ReplayBackend:
                                 survives_minimise=True, parallel_safe=True)
 
     def __init__(self, frames: Sequence[np.ndarray], clock: FakeClock, interval_ms: int = 100):
-        if not frames:
+        if len(frames) == 0:
             raise ValueError("no frames to replay")
-        self._frames = list(frames)
+        self._frames = frames  # not copied: a lazy sequence stays lazy
         self._clock = clock
         self._interval = interval_ms
         self._next = 0

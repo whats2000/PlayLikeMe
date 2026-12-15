@@ -1,0 +1,459 @@
+# PlayLikeMe - MCP server
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What a coding agent may do: read, propose and verify, answer a handoff.
+Nothing here makes a version live, pins one, runs a scenario or sends input.
+
+Each tool is a plain function taking the authoring core first and returning a
+list of content items, `{"type": "text", "text": ...}` or
+`{"type": "image", "png": ...}`. Errors are one sentence, raised as ToolError."""
+import base64
+import binascii
+import functools
+import json
+import logging
+
+from mcp.server.fastmcp.exceptions import ToolError
+
+from playlikeme.authoring import tools as authoring_tools
+from playlikeme.mcp import handoff_text
+from playlikeme.authoring.core import Authoring
+from playlikeme.authoring.drafts import Author
+from playlikeme.daemon.errors import error_sentence, one_line as _one_line
+from playlikeme.daemon.frames import encode
+from playlikeme.daemon.wire import to_json
+from playlikeme.imageio import read_image
+
+log = logging.getLogger(__name__)
+
+MAX_SIDE = 1280        # the long side of a crop handed to an agent
+WHOLE_SIDE = 960       # the long side of a whole frame (no crop): smaller, as it is mostly context
+MAX_IMAGES = 3         # images in one incident result; the other frames are listed by ref
+MARK_PAD = 32          # context kept around a marked or evidence box
+THUMB_SIDE = 256       # the long side of a sample thumbnail
+TRACE_LINES = 10       # trace entries shown before an incident's pause
+MAX_HANDOFFS = 20      # handoffs shown at once, newest first
+MAX_SAMPLES = 16       # sample crops in one get_samples result
+CONTEXT_TEXT = 4096    # bytes of a handoff's context shown; the rest is cut
+
+
+def _errors(fn):
+    """Every failure as one plain sentence; never a traceback or a store internal."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kw):
+        try:
+            return fn(*args, **kw)
+        except ToolError:
+            raise
+        except Exception as e:
+            raise ToolError(error_sentence(e, log)[1]) from None
+    return wrapper
+
+
+def _text(text: str) -> dict:
+    return {"type": "text", "text": text}
+
+
+def _image(png: bytes) -> dict:
+    return {"type": "image", "png": png}
+
+
+def _cut(text: str, max_bytes: int) -> str:
+    """`text` cut to at most `max_bytes` UTF-8 bytes, marked when it was cut."""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode("utf-8", errors="ignore") + " (truncated)"
+
+
+def _dump(value) -> str:
+    return json.dumps(to_json(value), ensure_ascii=False)
+
+
+def _whole(value, what: str) -> int:
+    """A whole number from an int or its decimal text; anything else is one sentence."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value)
+    raise ToolError(f"{what} must be a whole number")
+
+
+def _box(box) -> tuple[int, int, int, int]:
+    if not (isinstance(box, (list, tuple)) and len(box) == 4):
+        raise ToolError("box must be four whole numbers")
+    try:
+        box = tuple(_whole(v, "box") for v in box)
+    except ToolError:
+        raise ToolError("box must be four whole numbers") from None
+    if box[2] <= 0 or box[3] <= 0:
+        raise ToolError("box must have a positive width and height")
+    return tuple(box)
+
+
+def _frame(auth: Authoring, ref: str):
+    try:
+        img = auth.ws.frame(ref)
+    except ValueError as e:
+        if str(e).startswith("not a frame ref"):
+            raise ToolError("that is not a frame reference") from None
+        log.error("a kept frame could not be decoded: %s", ref, exc_info=e)
+        raise ToolError("that frame could not be read") from None
+    if img is None:
+        raise ToolError("that frame is no longer kept")
+    return img
+
+
+def _encode(img, box=None, max_side=None, pad=0) -> bytes:
+    if max_side is None:
+        max_side = WHOLE_SIDE if box is None else MAX_SIDE
+    try:
+        return encode(img, box, max_side, pad)
+    except ValueError as e:
+        raise ToolError(_one_line(e)) from None
+
+
+def _mark_line(m: dict) -> str:
+    return f"{m.get('label')} {m.get('template')}: box {list(m.get('box') or [])} on {m.get('frame')}"
+
+
+# -- reading -------------------------------------------------------------------
+
+@_errors
+def list_scenarios(auth: Authoring) -> list[dict]:
+    pending: dict[str, int] = {}
+    for item in auth.pending():
+        pending[item.scenario] = pending.get(item.scenario, 0) + 1
+    lines = []
+    for st in auth.status():
+        running = st.run_status or "not running"
+        lines.append(f"{st.id}: live version {st.live.live}, {running}, {pending.get(st.id, 0)} pending")
+    return [_text("\n".join(lines) or "no scenarios")]
+
+
+@_errors
+def get_status(auth: Authoring) -> list[dict]:
+    out = []
+    for st in auth.status():
+        live = st.live
+        lines = [f"{st.id}: live version {live.live}"
+                 + (f", version {live.going_live} going live" if live.going_live else "")
+                 + (f", pinned at {live.pinned}" if live.pinned else "")]
+        if st.run:
+            lines.append(f"  run {st.run}: {st.run_status or 'no steps yet'}, state {st.state}")
+        else:
+            lines.append("  no run")
+        if st.summary:
+            lines.append(f"  {st.summary.time_ms} ms, {st.summary.stops} stops, "
+                         f"time per state {_dump(st.summary.dwell_ms)}")
+        for d in st.last_decisions:
+            lines.append(f"  last decision: {d.get('event_id')} {d.get('outcome')}")
+        out.append("\n".join(lines))
+    return [_text("\n".join(out) or "no scenarios")]
+
+
+@_errors
+def get_scenario(auth: Authoring, id: str) -> list[dict]:
+    view = auth.scenario(id)
+    edges = "\n".join(f"  {a} --{e}--> {b}" for a, e, b in view.edges) or "  none"
+    return [_text(f"scenario {view.id} ({view.ref})\n"
+                  f"graph:\n{json.dumps(view.graph, ensure_ascii=False, indent=2)}\n"
+                  f"transitions:\n{edges}\n"
+                  f"yaml:\n{view.yaml}")]
+
+
+@_errors
+def get_step(auth: Authoring, run: str, seq: int | str) -> list[dict]:
+    seq = _whole(seq, "seq")
+    view = auth.step(run, seq)
+    if view is None:
+        raise ToolError(f"no step {seq} in run {run}")
+    lines = [f"run {view.run} step {view.seq}: state {view.state}, version {view.version}"]
+    if view.frame:
+        lines.append(f"frame {view.frame}")
+    for rule in view.rules:
+        lines.append(f"rule {rule.get('event_id')} ({rule.get('kind')}): {rule.get('outcome')}")
+        blocker = rule.get("blocker")
+        for c in rule.get("conditions") or []:
+            first = "  <- first blocker" if c.get("index") == blocker else ""
+            lines.append(f"  {c.get('index')}. {c.get('node')}"
+                         + (f" as {c['as']}" if c.get("as") else "")
+                         + f": {c.get('check')}, value {c.get('value')}, "
+                           f"score {c.get('score')} vs bar {c.get('bar')}, region {c.get('region')}{first}")
+    lines.append("fired: " + (", ".join(view.fired) or "nothing"))
+    lines.append("memory: " + _dump(view.values or {}))
+    return [_text("\n".join(lines))]
+
+
+def _region(row: dict):
+    r = row.get("region")
+    if isinstance(r, dict) and all(isinstance(r.get(k), (int, float)) for k in "xywh"):
+        return tuple(int(r[k]) for k in "xywh")
+    return None
+
+
+def _joined(*parts) -> str:
+    """The parts that hold a value, joined; empty ones are left out, not shown as None."""
+    return ", ".join(p for p in parts if p)
+
+
+def _trace_line(e: dict) -> str:
+    detail = e.get("detail") or {}
+    return ("  " + _joined(f"step {e.get('seq')}", f"{e.get('t_ms')} ms",
+                           e.get("state") and f"state {e['state']}", e.get("kind"))
+            + (" " + json.dumps(detail, ensure_ascii=False, default=str) if detail else ""))
+
+
+def _num(v) -> str:
+    return f"{v:.3f}" if isinstance(v, float) else str(v)
+
+
+def _evidence_line(row: dict, frame: str | None) -> str:
+    region = _region(row)
+    score = row.get("score")
+    return "  " + _joined(
+        row.get("node"),
+        score is not None and (f"score {_num(score)}"
+                               + (f" vs bar {_num(row['bar'])}" if row.get("bar") is not None else "")),
+        region and f"region {list(region)}" + (f" on {frame}" if frame else ""),
+        row.get("note"))
+
+
+@_errors
+def get_incident(auth: Authoring, id: str) -> list[dict]:
+    """The text, then at most three images: each mark's region, then each evidence
+    region on the pause frame, then whole frames, newest first. Crops are at most
+    1280 px on the long side, whole frames 960 px."""
+    view = auth.incident(id)
+    last = view.frames[-1] if view.frames else None
+    lines = [f"incident {view.id}" + (f" ({view.kind})" if view.kind else "") + f": {view.reason}"]
+    lines += [x for x in (
+        _joined(view.mode and f"mode {view.mode}", view.state and f"state {view.state}",
+                view.expected and f"expected {view.expected}"),
+        _joined(view.version is not None and f"scenario version {view.version}",
+                view.scenario_version and f"load {view.scenario_version}"),
+        view.nodes and "nodes: " + ", ".join(f"{k} {v}" for k, v in sorted(view.nodes.items())),
+    ) if x]
+    if view.evidence:
+        lines.append("evidence:")
+        lines += [_evidence_line(row, last) for row in view.evidence]
+    if view.trace:
+        lines.append(f"trace: (last {min(len(view.trace), TRACE_LINES)} of {len(view.trace)})")
+        lines += [_trace_line(e) for e in view.trace[-TRACE_LINES:]]
+    crops: list[tuple[str, tuple | None]] = []
+    for fb in view.feedback:
+        lines.append(f"feedback by {fb.get('by')}: {fb.get('note')}")
+        for m in fb.get("marks") or []:
+            lines.append("  mark " + _mark_line(m))
+            if m.get("frame") and m.get("box"):
+                crops.append((m["frame"], tuple(m["box"])))
+    if last is not None:
+        crops += [(last, r) for r in map(_region, view.evidence) if r is not None]
+    crops += [(ref, None) for ref in reversed(view.frames)]  # then whole frames, newest first
+    if view.frames:
+        lines.append("frames: " + ", ".join(view.frames))
+    if view.frames_after:
+        lines.append("frames after: " + ", ".join(view.frames_after))
+    images, shown = [], []
+    for ref, box in crops:
+        if len(images) == MAX_IMAGES:
+            break
+        if (ref, box) in shown:
+            continue
+        try:
+            img = auth.ws.frame(ref)
+            png = None if img is None else encode(img, box, MAX_SIDE if box else WHOLE_SIDE,
+                                                  MARK_PAD if box else 0)
+        except ValueError:
+            png = None  # a frame gone or a box outside it costs only its own image
+        if png is not None:
+            images.append(_image(png))
+            shown.append((ref, box))
+    if shown:
+        lines.append("images: " + ", ".join(f"{r} box {list(b)}" if b else f"{r} whole" for r, b in shown))
+    return [_text("\n".join(lines)), *images]
+
+
+@_errors
+def get_frame(auth: Authoring, ref: str, box=None) -> list[dict]:
+    """A crop is at most 1280 px on its long side; a whole frame 960 px."""
+    box = None if box is None else _box(box)
+    return [_image(_encode(_frame(auth, ref), box))]
+
+
+@_errors
+def get_samples(auth: Authoring, scenario: str, template: str, limit: int | str = 8) -> list[dict]:
+    limit = min(_whole(limit, "limit"), MAX_SAMPLES)
+    views = auth.samples(scenario, template)
+    lines, images = [], []
+    for v in views:
+        s = v.sample
+        lines.append(f"{s.id}: {s.label} by {s.source}, score {v.score}, box {list(s.box)} on {s.origin}")
+        if len(images) < max(0, limit):
+            crop = read_image(s.crop_file) if s.crop_file.is_file() else None
+            if crop is not None:
+                images.append(_image(_encode(crop, max_side=THUMB_SIDE)))
+    return [_text("\n".join(lines) or f"no samples for {template}"), *images]
+
+
+@_errors
+def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
+    """The newest 20 handoffs still open (new or seen), or answered ones too. Marks
+    the ones shown as seen; the others keep their state."""
+    items = [h for h in auth.handoffs(mark_seen=False)
+             if h.state != "withdrawn" and (include_answered or h.state != "answered")]
+    items = sorted(items, key=lambda h: h.id, reverse=True)[:MAX_HANDOFFS]
+    auth.mark_handoffs_seen([h.id for h in items])
+    blocks = []
+    for h in items:
+        if handoff_text.is_pointed(h.context):
+            blocks.append(handoff_text.render(auth, h))
+            continue
+        about = f"incident {h.incident}" if h.incident else "a free message"
+        lines = [f"handoff {h.id} ({h.state}, {h.added}) about {about}"
+                 + (f" in {h.scenario}" if h.scenario else "")]
+        if h.prompt:
+            lines.append(f"prompt: {h.prompt}")
+        lines.append(f"note: {h.note}")
+        for m in h.marks:
+            lines.append(f"  mark {m.label} {m.template}: box {list(m.box)} on {m.frame}")
+        if h.context is not None:
+            lines.append("context: " + _cut(json.dumps(h.context, ensure_ascii=False), CONTEXT_TEXT))
+        if h.reply:
+            lines.append(f"reply: {h.reply}")
+        if h.draft:
+            lines.append(f"answered by {h.draft}")
+        blocks.append("\n".join(lines))
+    return [_text("\n\n".join(blocks) or "no open handoffs")]
+
+
+@_errors
+def get_handoff_image(auth: Authoring, id: int | str, which: str) -> list[dict]:
+    """One image a handoff lists: "screenshot" or "mark <n>"."""
+    hid = _whole(id, "id")
+    h = next((x for x in auth.handoffs(mark_seen=False) if x.id == hid), None)
+    if h is None:
+        raise ToolError(f"no handoff {hid}")
+    found = handoff_text.images(h).get(str(which).strip())
+    if found is None:
+        raise ToolError(f'no image "{which}" in handoff {hid}')
+    return [_image(handoff_text.image_bytes(h, found[1], lambda r: _frame(auth, r), _encode,
+                                            auth.handoff_shot))]
+
+
+# -- authoring -----------------------------------------------------------------
+
+def _patch(raw) -> dict:
+    # Deliberately simpler than the API's {"text": ...} form: an agent writes text, so a
+    # path maps to its new text, {"base64": ...} for binary content, or null to delete it.
+    if not isinstance(raw, dict):
+        raise ToolError("patch must be an object of paths")
+    out = {}
+    for path, content in raw.items():
+        if content is None or isinstance(content, str):
+            out[path] = content
+        elif isinstance(content, dict) and set(content) == {"base64"} and isinstance(content["base64"], str):
+            try:
+                out[path] = base64.b64decode(content["base64"], validate=True)
+            except (binascii.Error, ValueError):
+                raise ToolError(f"{path} is not valid base64") from None
+        else:
+            raise ToolError(f"{path} must be text, {{\"base64\": ...}} or null")
+    return out
+
+
+def _verify_text(result) -> str:
+    r = result
+    lines = [f"verify {r.draft} since version {r.since}: "
+             + ("proven" if r.proven else f"not proven ({r.why_not})"),
+             f"samples {r.samples_passed}/{r.samples_checked} passed, "
+             f"frames {r.frames_identified}/{r.frames_checked} identified"]
+    for label, items in (("missed", r.missed), ("look-alike hits", r.look_alike_hits),
+                         ("changed", r.changed), ("thresholds", r.thresholds)):
+        if items:
+            lines.append(f"{label}: {_dump(items)}")
+    if r.min_margin:
+        lines.append(f"min margin: {_dump(r.min_margin)}")
+    if r.skipped:
+        lines.append("skipped: " + ", ".join(r.skipped))
+    return "\n".join(lines)
+
+
+@_errors
+def propose_change(auth: Authoring, scenario: str, patch: dict, reason: str,
+                   incident: str | None = None, agent_name: str = "agent") -> list[dict]:
+    ref = auth.propose(scenario, _patch(patch), reason, Author("agent", agent_name or "agent"), incident)
+    try:
+        summary = verify(auth, scenario, ref)[0]["text"]
+    except ToolError as e:  # the draft is made: say so, and why it is unverified
+        summary = f"verify failed: {e}"
+    return [_text(f"proposed {ref}; the author decides whether it goes live\n{summary}")]
+
+
+@_errors
+def verify(auth: Authoring, scenario: str, draft: str) -> list[dict]:
+    return [_text(_verify_text(auth.verify(scenario, draft)))]
+
+
+@_errors
+def get_draft_changes(auth: Authoring, scenario: str, draft: str) -> list[dict]:
+    """The list the author sees when reviewing a draft: what it changes against the live version."""
+    doc = auth.draft_changes(scenario, draft, "en")
+    out = [f"{doc['ref']} against live v{doc['against']['version']}"
+           + (" (made from an older version: going live also undoes what changed since)" if doc["stale"] else ""),
+           f"title: {doc['title']}"]
+    if doc["why"]:
+        out.append(f"why: {doc['why']}")
+    v = doc["verify"]
+    out.append(f"verification: {v['checked']} kept frames checked, {v['changed']} decisions differ" if v
+               else "verification: not verified yet (verify runs it)")
+    out.append(f"{len(doc['changes'])} changes in: {', '.join(doc['places']) or 'nothing'}")
+    for c in doc["changes"]:
+        out.append(f"{c['n']}. {c['summary']['text']}  [{c['path']}]")
+        for kind, text in c["raw"]["lines"]:
+            out.append(f"     {kind}{text}")
+        if c["hits"]:
+            out.append("     decides differently on " + ", ".join(h["frame"] for h in c["hits"]))
+    if doc["unattributed"]:
+        out.append("frames that decide differently with no change to explain them: "
+                   + ", ".join(h["frame"] for h in doc["unattributed"]))
+    return [_text("\n".join(out))]
+
+
+@_errors
+def reply_handoff(auth: Authoring, id: int | str, text: str) -> list[dict]:
+    auth.reply_handoff(_whole(id, "id"), text)
+    return [_text("ok")]
+
+
+def _rec_line(r: dict) -> str:
+    score = f" {_num(r['score'])}/{_num(r['bar'])}" if r.get("score") is not None else ""
+    value = f" value {r['value']}" if r.get("value") is not None and r.get("score") is None else ""
+    box = f" at {r['region']}" if r.get("region") else ""
+    return f"  {r['where']} {r['node']}: {r['check']}{score}{value}{box}"
+
+
+@_errors
+def identify_frame(auth: Authoring, scenario: str, frame: str) -> list[dict]:
+    lines = []
+    for s in authoring_tools.identify(auth, scenario, frame):
+        lines.append(f"{s['state']}: {s['check']}")
+        lines += [_rec_line(r) for r in s["conditions"]]
+    return [_text("\n".join(lines))]
+
+
+@_errors
+def test_node(auth: Authoring, scenario: str, frame: str, where: str, params: dict | None = None) -> list[dict]:
+    rows = authoring_tools.test_node(auth, scenario, frame, where, params)
+    return [_text("\n".join(_rec_line(r) for r in rows))]
+
+
+@_errors
+def cut_template(auth: Authoring, scenario: str, frame: str, box, template: str) -> list[dict]:
+    c = authoring_tools.cut(auth, scenario, frame, list(_box(box)), template)
+    patch = json.dumps({c["file"]: {"base64": c["png"]}})
+    return [_image(base64.b64decode(c["png"])),
+            _text(f"cut {c['template']} as {c['file']} from {frame} box {c['box']}; "
+                  f"search region {c['region']}\npatch: {patch}\n"
+                  "Pass that patch to propose_change (with any region change) to make it a draft.")]

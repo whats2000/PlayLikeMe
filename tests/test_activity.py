@@ -101,3 +101,52 @@ def test_resume_clears_an_incident_pause(make):
 def test_windows_idle_reads_a_number():
     idle = WindowsActivity().idle_ms()
     assert isinstance(idle, int) and idle >= 0
+
+
+
+class Clock:
+    def __init__(self, t=0.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def foreground(fg="Game - Google Chrome", tab="Game", idle=0, now=None):
+    from playlikeme.engine.activity import ForegroundActivity
+    state = {"fg": fg, "idle": idle}
+    clock = now or Clock(100.0)
+    a = ForegroundActivity(lambda: tab, foreground_title=lambda: state["fg"],
+                           os_idle_ms=lambda: state["idle"], now=clock)
+    return a, state, clock
+
+
+def test_input_while_the_game_window_is_in_front_is_the_user():
+    a, _, _ = foreground(idle=200)
+    assert a.idle_ms() == 200
+
+
+def test_input_in_another_window_is_not_the_user():
+    a, _, _ = foreground(fg="Report.docx - Word", idle=0)
+    assert a.idle_ms() >= 10 ** 9
+
+
+def test_leaving_the_tab_keeps_the_grace_from_the_last_input_there():
+    a, state, clock = foreground(idle=0)
+    assert a.idle_ms() == 0                      # typing in the game at t = 100 s
+    state["fg"], clock.t = "Report.docx - Word", 110.0
+    assert a.idle_ms() == 10_000                 # elsewhere now: idle counts from the game input
+
+
+def test_unknown_tab_title_or_os_idle_is_unknown():
+    assert foreground(tab="")[0].idle_ms() is None
+    assert foreground(idle=None)[0].idle_ms() is None
+
+
+def test_foreground_activity_says_the_game_tab(make):
+    a, _, _ = foreground(idle=0)
+    runner, backend, _ = make(a)
+    report = runner.step()
+    assert backend.inputs == [] and report.status is RunStatus.YIELDED
+    assert "game tab" in runner.yield_reason()
+    assert "遊戲分頁" in runner.yield_reason("zh-TW")

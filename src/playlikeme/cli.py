@@ -53,6 +53,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--port", type=int, default=DEFAULT_PORT)
     run.add_argument("--incidents", type=Path, default=None)
     run.add_argument("--max-steps", type=int, default=None, help="default: until a pause or Ctrl+C")
+
+    serve = sub.add_parser("serve", help="start the local daemon for the panel and the agent")
+    serve.add_argument("--workspace", type=Path, default=None,
+                       help="default: PlayLikeMe in the user data folder")
+    serve.add_argument("--port", type=int, default=47615)
+    serve.add_argument("--chrome-port", type=int, default=DEFAULT_PORT,
+                       help="the debug Chrome that runs attach to")
+    serve.add_argument("--ui-dir", type=Path, default=None,
+                       help="dev: serve this folder at / instead of the placeholder page")
     return parser
 
 
@@ -72,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run(args)
     if args.command == "cut-glyphs":
         return _cut_glyphs(args)
+    if args.command == "serve":
+        return _serve(args)
     parser.print_help()
     return 0
 
@@ -232,9 +243,8 @@ def _run(args) -> int:
             return 1
         if args.mode == "live":
             print(f"live mode sends input to {backend.title}")
-        from playlikeme.engine import activity
         runner = Runner(loaded, backend, clock, mode=Mode(args.mode), incidents_dir=args.incidents,
-                        activity=activity.default_activity())
+                        activity=backend.user_activity())
         steps, waiting = 0, False
         while args.max_steps is None or steps < args.max_steps:
             r = runner.step()
@@ -257,3 +267,10 @@ def _run(args) -> int:
     finally:
         backend.detach()
     return 0
+
+
+def _serve(args) -> int:
+    from playlikeme.backends.cdp import chrome
+    from playlikeme.daemon import serve
+    workspace = args.workspace or chrome.user_data_dir() / "PlayLikeMe"
+    return serve.run(workspace, args.port, args.chrome_port, ui_dir=args.ui_dir)

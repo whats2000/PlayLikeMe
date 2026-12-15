@@ -1,0 +1,154 @@
+# PlayLikeMe - tests for the run log, on the toy world
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+from fixtures.toy import ToyBackend, write_toy_scenario
+from playlikeme.clock import FakeClock
+from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.runner import Mode, Runner
+from playlikeme.scenario.load import load_scenario
+
+
+def make(tmp_path, steps, mode=Mode.LIVE):
+    clock = FakeClock()
+    loaded = load_scenario(write_toy_scenario(tmp_path))
+    log = RunLog(tmp_path / "run.jsonl")
+    store = FrameStore(tmp_path / "frames")
+    runner = Runner(loaded, ToyBackend(clock, start="list"), clock, mode=mode,
+                    seed=1, run_log=log, frame_store=store)
+    reports = [runner.step() for _ in range(steps)]
+    log.close()
+    return list(RunLog.read(tmp_path / "run.jsonl")), reports, store
+
+
+def test_every_step_is_one_line(tmp_path):
+    lines, _, _ = make(tmp_path, 20)
+    assert len(lines) == 20
+    seqs = [ln["seq"] for ln in lines]
+    assert all(a < b for a, b in zip(seqs, seqs[1:]))
+    assert {"t_ms", "seq", "state", "fired", "refused", "status", "pause", "frame",
+            "decisions"} <= set(lines[0])
+
+
+def test_decision_steps_carry_a_frame(tmp_path):
+    lines, _, store = make(tmp_path, 20)
+    fired = [ln for ln in lines if ln["fired"]]
+    assert fired
+    for ln in fired:
+        assert ln["frame"] and store.path(ln["frame"]) is not None
+
+
+def test_idle_steps_have_no_frame(tmp_path):
+    lines, _, _ = make(tmp_path, 20, Mode.OBSERVE)
+    idle = [ln for ln in lines if not ln["fired"] and not ln["refused"]
+            and not ln["pause"] and ln["frame"] is None]
+    assert idle
+
+
+def test_log_survives_reopen(tmp_path):
+    p = tmp_path / "x.jsonl"
+    log = RunLog(p)
+    from playlikeme.engine.runner import StepReport
+    log.append(StepReport(3, "list", fired=["a"], refused=[("b", "why")]), 120, None)
+    log.close()
+    log2 = RunLog(p)
+    log2.append(StepReport(4, None), 130, "abc")
+    log2.close()
+    with p.open("a") as f:
+        f.write('{"partial"')
+    got = list(RunLog.read(p))
+    assert [g["seq"] for g in got] == [3, 4]
+    assert got[0]["refused"] == [["b", "why"]] and got[0]["t_ms"] == 120
+    assert got[1]["frame"] == "abc" and got[1]["pause"] is None
+
+
+def test_reopen_after_partial_line_keeps_later_lines(tmp_path):
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "y.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, "a"), 10, None)
+    log.close()
+    with p.open("a") as f:
+        f.write('{"seq": 2, "par')
+    log = RunLog(p)
+    log.append(StepReport(3, "a"), 30, None)
+    log.append(StepReport(4, "a"), 40, None)
+    log.close()
+    assert [g["seq"] for g in RunLog.read(p)] == [1, 3, 4]
+
+
+def test_state_change_step_carries_a_frame(tmp_path):
+    lines, _, store = make(tmp_path, 3, Mode.OBSERVE)
+    assert not lines[0]["fired"] and lines[0]["frame"]
+    assert store.path(lines[0]["frame"]) is not None
+    assert lines[1]["frame"] is None  # same state, nothing decided
+
+
+def test_read_survives_a_cut_multibyte_character(tmp_path):
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "z.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, "a"), 10, None)
+    log.close()
+    with p.open("ab") as f:
+        f.write('{"seq": 2, "reason": "'.encode() + "暫".encode("utf-8")[:2])
+    assert [g["seq"] for g in RunLog.read(p)] == [1]
+
+
+def _runner(tmp_path, start, store=None, **kw):
+    clock = FakeClock()
+    loaded = load_scenario(write_toy_scenario(tmp_path))
+    log = RunLog(tmp_path / "run.jsonl")
+    return Runner(loaded, ToyBackend(clock, start=start), clock, mode=Mode.OBSERVE, seed=1,
+                  run_log=log, frame_store=store or FrameStore(tmp_path / "frames"), **kw), log
+
+
+def test_frame_store_failure_of_any_kind_does_not_escape_step(tmp_path):
+    class Broken(FrameStore):
+        def put(self, frame, state=None):
+            raise RuntimeError("cv2.error stand-in")
+    runner, log = _runner(tmp_path, "list", Broken(tmp_path / "f"))
+    seen = []
+    runner.subscribe(seen.append)
+    report = runner.step()
+    log.close()
+    assert report is not None and len(seen) == 1
+    (line,) = list(RunLog.read(tmp_path / "run.jsonl"))
+    assert line["frame"] is None
+    failed = [e for e in runner.trace.entries() if e.kind == "frame_store_failed"]
+    assert failed and "RuntimeError: cv2.error stand-in" in failed[0].detail["error"]
+
+
+def test_an_unknown_spell_stores_one_frame(tmp_path):
+    runner, log = _runner(tmp_path, "blank")
+    for _ in range(3):
+        runner.step()
+    log.close()
+    lines = list(RunLog.read(tmp_path / "run.jsonl"))
+    assert [ln["state"] for ln in lines] == [None] * 3
+    assert sum(1 for ln in lines if ln["frame"]) == 1
+
+
+def test_run_log_carries_values_and_version(tmp_path):
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "v.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, "a"), 10, None)
+    log.append(StepReport(2, "a"), 20, None, {"n": 2.0}, "abc123")
+    log.close()
+    first, second = list(RunLog.read(p))
+    assert first["values"] is None and first["version"] is None
+    assert second["values"] == {"n": 2.0} and second["version"] == "abc123"
+    lines, _, _ = make(tmp_path / "toy", 5)
+    assert all(isinstance(ln["values"], dict) and ln["version"] for ln in lines)
+
+
+def test_stop_line_keeps_its_reason(tmp_path):
+    from playlikeme.engine.runner import RunStatus, StepReport
+    log = RunLog(tmp_path / "log.jsonl")
+    log.append(StepReport(1, "a"), 10, None)
+    log.append(StepReport(2, "a", status=RunStatus.STOPPED, stop_reason="the daily count is used up"), 20, None)
+    log.close()
+    first, last = list(RunLog.read(tmp_path / "log.jsonl"))
+    assert first["stop"] is None and last["stop"] == "the daily count is used up"

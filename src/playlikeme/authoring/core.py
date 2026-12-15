@@ -1,0 +1,665 @@
+# PlayLikeMe - authoring
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The authoring core. Every write goes through one lock."""
+import json
+import os
+import re
+import shutil
+import threading
+from pathlib import Path
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
+from playlikeme.authoring.live import LiveState, _Pending, _Runtime
+from playlikeme.authoring.verify import VerifyResult, to_json
+from playlikeme.authoring.verify import verify as run_verify
+from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, SampleView, ScenarioStatus,
+                                        ScenarioView, StepView)
+from playlikeme.engine.runlog import RunLog
+from playlikeme.imageio import read_image
+from playlikeme.nodes.core.match import best_match
+from playlikeme.nodes.templates import TemplateStore
+from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
+from playlikeme.store.git import DirtyRepo, Git, StoreError
+from playlikeme.store.repo import ScenarioRepo, Version, posix_path
+from playlikeme.store.feedback import add_feedback, read_feedback
+from playlikeme.store.handoffs import Handoff, HandoffQueue, UnknownIncident
+from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
+from playlikeme.store.workspace import Workspace
+
+_DRAFT_REF = re.compile(r"draft/(\d+)")
+_SOURCES = ("auto", "author", "agent")
+_PNG = bytes.fromhex("89504e470d0a1a0a")  # the PNG signature
+_SHOT_MAX = 8 * 1024 * 1024  # bytes of PNG a handoff's screenshot may be
+_CONTEXT_MAX = 256 * 1024  # bytes of JSON a handoff's context may hold
+# Names Windows cannot hold; the store refuses them on every platform, so a scenario
+# written anywhere checks out anywhere.
+_BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
+_RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", re.IGNORECASE)
+
+
+def _one_line(reason: str) -> str:
+    """A commit trailer is one line: a line break travels as a marker and comes back in draft()."""
+    return " ⏎ ".join(x.strip() for x in reason.strip().splitlines())
+
+
+def _unflatten(reason: str) -> str:
+    return re.sub(r"\s*⏎\s*", "\n", reason)
+
+
+def _check_path(raw: str) -> str:
+    try:
+        path = posix_path(raw)
+    except StoreError as e:
+        raise ProposeError(str(e)) from None
+    if not path or path.lower().startswith(".git"):
+        raise ProposeError(f"not a path inside the scenario: {raw}")
+    for part in path.split("/"):
+        if _BAD_CHARS.search(part) or part[-1] in ". " or _RESERVED.fullmatch(part):
+            raise ProposeError(f"not a valid file name: {raw}")
+    return path
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+class Authoring:
+    def __init__(self, root: Path, clock, git: Git | None = None):
+        self.ws = Workspace(root)
+        self.clock = clock
+        self.git = git or Git()
+        self._lock = threading.RLock()
+        self._repos: dict[str, ScenarioRepo] = {}
+        self._runtimes: dict[str, _Runtime] = {}
+
+    # -- reading ----------------------------------------------------------
+    def scenario_ids(self) -> list[str]:
+        return self.ws.scenario_ids()
+
+    def _check_scenario(self, scenario: str) -> None:
+        if scenario not in self.ws.scenario_ids():
+            raise StoreError(f"no scenario {scenario}")
+
+    def _repo(self, scenario: str) -> ScenarioRepo:
+        with self._lock:
+            if scenario not in self._repos:
+                if scenario not in self.ws.scenario_ids():
+                    raise StoreError(f"no scenario {scenario}")
+                self._repos[scenario] = ScenarioRepo.open(self.ws.scenarios_dir / scenario, self.git)
+            return self._repos[scenario]
+
+    def versions(self, scenario: str) -> list[Version]:
+        return self._repo(scenario).versions()
+
+    def _commit_of(self, scenario: str, ref: str) -> str:
+        repo = self._repo(scenario)
+        if ref == "live":
+            return repo.head()
+        if m := re.fullmatch(r"v(\d+)", ref):
+            vs = repo.versions()
+            n = int(m.group(1))
+            if not 1 <= n <= len(vs):
+                raise StoreError(f"{scenario} has no version {ref}")
+            return vs[n - 1].commit
+        if _DRAFT_REF.fullmatch(ref):
+            found = repo.draft_commit(int(ref.split("/")[1]))
+            if found is None:
+                raise StoreError(f"{scenario} has no {ref}")
+            return found
+        raise StoreError(f"unknown ref {ref}")
+
+    def _export(self, scenario: str, commit: str) -> Path:
+        return self._repo(scenario).export(commit, self.ws.cache_dir(scenario) / commit)
+
+    @staticmethod
+    def _scenario_file(root: Path) -> Path:
+        found = sorted(p for p in root.glob("*.yaml") if p.is_file())
+        if len(found) != 1:
+            raise ScenarioError(f"expected exactly one scenario .yaml at the top level, found {len(found)}")
+        return found[0]
+
+    def load(self, scenario: str, ref: str) -> LoadedScenario:
+        root = self._export(scenario, self._commit_of(scenario, ref))
+        return load_scenario(self._scenario_file(root))
+
+    # -- drafts -----------------------------------------------------------
+    def _draft_file(self, scenario: str, n: int) -> Path:
+        return self.ws.drafts_dir(scenario) / f"{n}.json"
+
+    def _draft_numbers(self, scenario: str) -> list[int]:
+        return self._repo(scenario).draft_numbers()
+
+    def propose(self, scenario: str, patch: Patch, reason: str, author: Author,
+                incident: str | None = None) -> str:
+        with self._lock:
+            repo = self._repo(scenario)
+            files: dict[str, bytes | None] = {}
+            for raw, content in patch.items():
+                files[_check_path(raw)] = content.encode("utf-8") if isinstance(content, str) else content
+            if not files:
+                raise ProposeError("the change changes nothing")
+            base = repo.head()
+            n = max(self._draft_numbers(scenario), default=0) + 1
+            # a commit trailer is one line: a line break travels as ⏎ and comes back in draft()
+            trailers = {"Author-Kind": author.kind, "Author-Name": author.name,
+                        "Reason": _one_line(reason)}
+            if incident:
+                trailers["Incident"] = incident
+            trailers["Draft"] = str(n)
+            commit = repo.write_commit(files, base, trailers, reason)
+            if repo.tree(commit) == repo.tree(base):
+                raise ProposeError("the change changes nothing")
+            dest = self.ws.cache_dir(scenario) / commit
+            try:
+                root = repo.export(commit, dest)
+                loaded = load_scenario(self._scenario_file(root))
+            except BaseException as e:
+                shutil.rmtree(dest, ignore_errors=True)
+                if isinstance(e, ScenarioError):
+                    raise ProposeError(str(e)) from None
+                raise
+            final = repo.write_commit(files, base, {**trailers, "Load-Version": loaded.version}, reason)
+            if not (self.ws.cache_dir(scenario) / final).exists():
+                os.replace(dest, self.ws.cache_dir(scenario) / final)  # same tree, new commit
+            else:
+                shutil.rmtree(dest, ignore_errors=True)
+            repo.set_draft(n, final)
+            _write_json(self._draft_file(scenario, n), {"state": "pending", "verify": None, "reject": None})
+            if incident:
+                queue = HandoffQueue(self.ws.queue_file)
+                open_ = [h for h in queue.items() if h.incident == incident and h.state in ("new", "seen")]
+                if open_:
+                    queue.answer(open_[0].id, None, f"draft/{n}")
+            return f"draft/{n}"
+
+    def draft(self, scenario: str, ref: str) -> Draft:
+        m = _DRAFT_REF.fullmatch(ref)
+        if not m:
+            raise StoreError(f"not a draft ref: {ref}")
+        n = int(m.group(1))
+        repo = self._repo(scenario)
+        commit = self._commit_of(scenario, ref)
+        t = repo.trailers(commit)
+        base = repo.parent_version(commit) or len(repo.versions())
+        f = self._draft_file(scenario, n)
+        meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+        if meta.get("state") == "going_live":
+            pending = self._runtime(scenario).pending
+            if pending is None or pending.draft != n:
+                meta["state"] = self._settle(scenario, n)
+        elif meta.get("state") == "live":
+            # Stored when it went live; a later version or a rollback replaces it without
+            # rewriting every older draft, so `live` holds only while its version runs.
+            vs, live = repo.versions(), self.live_state(scenario).live
+            if not (1 <= live <= len(vs) and vs[live - 1].draft == n):
+                meta["state"] = "superseded"
+        return Draft(n, ref, Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),
+                     _unflatten(t.get("Reason", "")), t.get("Incident"), base,
+                     meta.get("state", "pending"), meta.get("verify"), meta.get("reject"))
+
+    def drafts(self, scenario: str) -> list[Draft]:
+        return [self.draft(scenario, f"draft/{n}") for n in self._draft_numbers(scenario)]
+
+    # -- marks ------------------------------------------------------------
+    def check_mark(self, mark: Mark) -> np.ndarray:
+        """The frame the mark names, once the mark is known to be sound. Touches no disk."""
+        if mark.label not in LABELS:
+            raise ValueError(f"unknown label {mark.label!r}")
+        root = self.ws.root / "samples"
+        if not mark.template or TemplateStore(root).inside(mark.template).resolve() == root.resolve():
+            raise ValueError(f"not a template name: {mark.template!r}")
+        image = self.ws.frame(mark.frame)
+        if image is None:
+            raise FrameGone(f"{mark.frame} is no longer kept")
+        x, y, w, h = mark.box
+        ih, iw = image.shape[:2]
+        if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > iw or y + h > ih:
+            raise ValueError(f"box {tuple(mark.box)} does not fit the {iw}x{ih} frame")
+        return image
+
+    def _store_mark(self, scenario: str, mark: Mark, image: np.ndarray, source: str) -> Sample:
+        added = self.clock.local_now().isoformat(timespec="seconds")
+        return SampleSet(self.ws.samples_dir(scenario) / mark.template).add(image, mark, source, added)
+
+    def mark(self, scenario: str, mark: Mark, source: str = "author") -> Sample:
+        with self._lock:
+            self._check_scenario(scenario)
+            if source not in _SOURCES:
+                raise ValueError(f"unknown source {source!r}")
+            image = self.check_mark(mark)
+            return self._store_mark(scenario, mark, image, source)
+
+    def reject(self, scenario: str, ref: str, note: str, marks=()) -> None:
+        with self._lock:
+            d = self.draft(scenario, ref)
+            if d.state != "pending":
+                raise StoreError(f"{ref} is {d.state}, not pending")
+            checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
+            for m, image in checked:
+                self._store_mark(scenario, m, image, "author")
+            _write_json(self._draft_file(scenario, d.n),
+                        {"state": "rejected", "verify": d.verify, "reject": {"note": note}})
+
+    def restore(self, scenario: str, ref: str) -> None:
+        """Take a rejected or superseded draft back to pending (the undo of a reject or of a
+        go-live). History only grows: a go-live stays in the version list."""
+        with self._lock:
+            d = self.draft(scenario, ref)
+            if d.state not in ("rejected", "superseded"):
+                raise StoreError(f"{ref} is {d.state}, not rejected or superseded")
+            f = self._draft_file(scenario, d.n)
+            meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+            _write_json(f, {"verify": None, **meta, "state": "pending", "reject": None})
+
+    def draft_changes(self, scenario: str, ref: str, lang: str = "en") -> dict:
+        """What `ref` changes against the live version: docs/ui-data-contract.md, Draft changes."""
+        from playlikeme.authoring.changes import document
+        if not _DRAFT_REF.fullmatch(ref):
+            raise StoreError(f"not a draft ref: {ref}")
+        return document(self, scenario, ref, lang)
+
+    # -- handoffs ---------------------------------------------------------
+    def handoff(self, incident: str | None, note: str, marks: list[Mark], context: dict | None = None,
+                prompt: str | None = None, scenario: str | None = None,
+                screenshot: bytes | None = None) -> int:
+        """Queue a note for the coding agent. `incident=None` is a free message; its marks are
+        stored under `scenario`, which it then needs. With an incident, the incident's scenario
+        is used; a `scenario` given beside it must be the same one. The handoff records it."""
+        if screenshot is not None:
+            if not screenshot.startswith(_PNG):
+                raise StoreError("the screenshot is not a PNG")
+            if len(screenshot) > _SHOT_MAX:
+                raise StoreError("the screenshot is over 8 MB")
+        if context is not None:
+            try:
+                size = len(json.dumps(context, ensure_ascii=False).encode("utf-8"))  # as the queue stores it
+            except (TypeError, ValueError):
+                raise StoreError("the context is not JSON") from None
+            if size > _CONTEXT_MAX:
+                raise StoreError("the context is over 256 KB")
+        with self._lock:
+            if incident is None:
+                if marks and scenario is None:
+                    raise StoreError("marks need a scenario when no incident is given")
+                if scenario is not None:
+                    self._check_scenario(scenario)
+            else:
+                info = self.ws.incidents_dir / incident / "incident.json"
+                if not info.is_file():
+                    raise UnknownIncident(f"no incident {incident}")
+                about = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
+                if scenario is not None and scenario != about:
+                    raise StoreError(f"incident {incident} is about {about}, not {scenario}")
+                scenario = about
+                if marks and scenario not in self.ws.scenario_ids():
+                    raise StoreError(f"incident {incident} names no scenario of this workspace")
+            checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
+            for m, image in checked:
+                self._store_mark(scenario, m, image, "author")
+            added = self.clock.local_now().isoformat(timespec="seconds")
+            if incident is not None:
+                add_feedback(self.ws.incidents_dir / incident, note, list(marks), "author", added)
+            queue = HandoffQueue(self.ws.queue_file)
+            hid = queue.add(incident, note, list(marks), added, context, prompt,
+                                                        scenario)
+            if screenshot is not None:
+                shot = queue.shot_path(hid)
+                shot.parent.mkdir(parents=True, exist_ok=True)
+                shot.write_bytes(screenshot)
+            return hid
+
+    def handoff_shot(self, id: int) -> bytes | None:
+        """The panel screenshot handoff `id` came with, if any."""
+        with self._lock:
+            path = HandoffQueue(self.ws.queue_file).shot_path(id)
+            return path.read_bytes() if path.is_file() else None
+
+    def handoffs(self, mark_seen: bool = True) -> list[Handoff]:
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            items = queue.items()
+            if mark_seen:
+                queue.mark_seen([h.id for h in items if h.state == "new"])
+            return items
+
+    def mark_handoffs_seen(self, ids: list[int]) -> None:
+        """Mark these handoffs seen, if they are still new; others keep their state."""
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            want = set(ids)
+            queue.mark_seen([h.id for h in queue.items() if h.id in want and h.state == "new"])
+
+    def _handoff_item(self, queue: HandoffQueue, id: int) -> Handoff:
+        found = next((h for h in queue.items() if h.id == id), None)
+        if found is None:
+            raise StoreError(f"no handoff {id}")
+        if found.state == "withdrawn":
+            raise StoreError(f"handoff {id} was withdrawn")
+        return found
+
+    def reply_handoff(self, id: int, text: str) -> None:
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            self._handoff_item(queue, id)
+            queue.answer(id, text, None)
+
+    def withdraw_handoff(self, id: int) -> None:
+        """Take back a handoff the agent has not answered; the agent no longer sees it."""
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            if self._handoff_item(queue, id).state == "answered":
+                raise StoreError(f"handoff {id} is already answered")
+            queue.withdraw(id)
+
+    # -- pinning ----------------------------------------------------------
+    def _state(self, scenario: str) -> dict:
+        f = self.ws.state_file(scenario)
+        return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+
+    def pin(self, scenario: str, version: int) -> None:
+        with self._lock:
+            if not 1 <= version <= len(self.versions(scenario)):
+                raise StoreError(f"{scenario} has no version {version}")
+            _write_json(self.ws.state_file(scenario), {**self._state(scenario), "pinned": version})
+
+    def unpin(self, scenario: str) -> None:
+        with self._lock:
+            self._check_scenario(scenario)
+            st = self._state(scenario)
+            st.pop("pinned", None)
+            _write_json(self.ws.state_file(scenario), st)
+
+    def pinned(self, scenario: str) -> int | None:
+        return self._state(scenario).get("pinned")
+
+    # -- going live ---------------------------------------------------------
+    def _set_draft_state(self, scenario: str, n: int, state: str) -> None:
+        f = self._draft_file(scenario, n)
+        meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+        _write_json(f, {"verify": None, "reject": None, **meta, "state": state})
+
+    def _settle(self, scenario: str, n: int) -> str:
+        """A going_live draft nothing is waiting for: main holds it, or has moved past it."""
+        vs = self.versions(scenario)
+        state = "live" if vs and vs[-1].draft == n else "superseded"
+        self._set_draft_state(scenario, n, state)
+        return state
+
+    def _runtime(self, scenario: str) -> _Runtime:
+        return self._runtimes.setdefault(scenario, _Runtime())
+
+    def attach(self, scenario: str, runner, run_id: str | None = None) -> Callable[[], None]:
+        """Follow `runner`, which runs `scenario`; the returned function detaches."""
+        with self._lock:
+            rt = self._runtime(scenario)
+            vs = self.versions(scenario)
+            if rt.runner is not None and rt.runner is not runner:
+                self._release(scenario)  # the old runner will never apply its pending swap
+                rt = self._runtime(scenario)
+            rt.runner, rt.run_id = runner, run_id
+            rt.running = next((v.n for v in reversed(vs) if v.load_version == runner.loaded.version), len(vs))
+
+        def listener(report) -> None:
+            # Runs on the runner's step thread: an ordinary step must never wait for
+            # the lock (a verify or a go-live may hold it for seconds).
+            if not report.swapped:
+                return
+            with self._lock:
+                self._applied_if_pending(scenario, runner)
+        unsubscribe = runner.subscribe(listener)
+
+        def detach() -> None:
+            unsubscribe()
+            with self._lock:
+                if self._runtime(scenario).runner is runner:
+                    self._release(scenario)
+                    # The runner is let go; status and incidents still name its run.
+                    self._runtime(scenario).run_id = run_id
+        return detach
+
+    def _release(self, scenario: str) -> None:
+        """Forget the attached runner; a go-live it was waiting for settles (main holds it)."""
+        pending = self._runtime(scenario).pending
+        self._runtimes[scenario] = _Runtime()
+        if pending is not None and pending.draft is not None:
+            self.draft(scenario, f"draft/{pending.draft}")
+
+    def _applied_if_pending(self, scenario: str, runner) -> None:
+        rt = self._runtime(scenario)
+        if rt.pending is None or runner.loaded is not rt.pending.loaded or rt.runner is not runner:
+            return
+        pending, rt.pending = rt.pending, None
+        rt.running = pending.version
+        if pending.draft is not None:
+            self._set_draft_state(scenario, pending.draft, "live")
+
+    def _target_commit(self, scenario: str, ref: str) -> tuple[str, int | None]:
+        """The commit to publish and the draft it comes from, if any."""
+        repo = self._repo(scenario)
+        if m := _DRAFT_REF.fullmatch(ref):
+            n = int(m.group(1))
+            state = self.draft(scenario, ref).state
+            if state == "rejected":
+                raise StoreError(f"{ref} was rejected")
+            if state == "going_live":
+                raise StoreError(f"{ref} is going live")
+            if (vs := repo.versions()) and vs[-1].draft == n:
+                raise StoreError(f"{ref} is already live")
+            return self._commit_of(scenario, ref), n
+        if m := re.fullmatch(r"v(\d+)", ref):
+            n = int(m.group(1))
+            old = self._commit_of(scenario, ref)
+            if n == len(repo.versions()):
+                raise StoreError(f"v{n} is already live")
+            loaded = load_scenario(self._scenario_file(self._export(scenario, old)))
+            return repo.write_commit({}, old, {"Author-Kind": "author", "Reason": f"rollback to v{n}",
+                                               "Load-Version": loaded.version},
+                                     f"Roll back to v{n}"), None
+        raise StoreError(f"cannot go live with {ref}")
+
+    def go_live(self, scenario: str, ref: str) -> LiveState:
+        """Make `ref` (draft/<n> or v<n>) the live version. A running runner
+        switches at its next safe point; a halted or absent one at once. A pin moves to
+        the new version: going live is the author choosing what to hold."""
+        with self._lock:
+            repo = self._repo(scenario)
+            if paths := repo.dirty():
+                raise DirtyRepo(paths)
+            commit, draft = self._target_commit(scenario, ref)
+            export = self._export(scenario, commit)
+            loaded = load_scenario(self._scenario_file(export))
+            repo.advance_main(commit)
+            number = len(repo.versions())
+            if self.pinned(scenario) is not None:
+                _write_json(self.ws.state_file(scenario), {**self._state(scenario), "pinned": number})
+            rt = self._runtime(scenario)
+            if rt.pending is not None and rt.pending.draft is not None:
+                if self.draft(scenario, f"draft/{rt.pending.draft}").state == "going_live":
+                    self._set_draft_state(scenario, rt.pending.draft, "superseded")
+            runner = rt.runner
+            if runner is None:
+                rt.pending = None
+                if draft is not None:
+                    self._set_draft_state(scenario, draft, "live")
+                return self.live_state(scenario)
+            rt.pending = _Pending(number, draft, loaded)
+            if draft is not None:
+                self._set_draft_state(scenario, draft, "going_live")
+        # Narrow race, accepted: a step may apply an earlier pending swap between the
+        # lock release above and this call; that draft then stays `superseded`.
+        runner.request_swap(loaded)  # outside the lock: the listener takes it
+        with self._lock:
+            if runner.loaded is loaded:
+                self._applied_if_pending(scenario, runner)
+            return self.live_state(scenario)
+
+    def live_state(self, scenario: str) -> LiveState:
+        with self._lock:
+            rt = self._runtime(scenario)
+            live = rt.running if rt.runner is not None and rt.running else len(self.versions(scenario))
+            return LiveState(live, rt.pending.version if rt.pending else None, self.pinned(scenario))
+
+    def load_live(self, scenario: str) -> LoadedScenario:
+        return self.load(scenario, "live")
+
+    # -- read side ----------------------------------------------------------
+    def _log_lines(self, run: str) -> list[dict]:
+        f = self.ws.runs_dir / run / "log.jsonl"
+        return list(RunLog.read(f)) if f.is_file() else []
+
+    def _version_number(self, scenario: str, load_version: str | None) -> int | None:
+        if not load_version or scenario not in self.ws.scenario_ids():
+            return None
+        return next((v.n for v in reversed(self.versions(scenario)) if v.load_version == load_version), None)
+
+    @staticmethod
+    def _summary(lines: list[dict]) -> RunSummary | None:
+        if not lines:
+            return None
+        dwell: dict[str, int] = {}
+        for a, b in zip(lines, lines[1:]):
+            if a.get("state"):
+                dwell[a["state"]] = dwell.get(a["state"], 0) + max(0, b["t_ms"] - a["t_ms"])
+        stops = sum(1 for prev, ln in zip([None] + lines, lines)
+                    if ln.get("pause") and not (prev and prev.get("pause")))
+        return RunSummary(lines[-1]["t_ms"] - lines[0]["t_ms"], stops, dwell)
+
+    def status(self) -> list[ScenarioStatus]:
+        with self._lock:
+            out = []
+            for sid in self.scenario_ids():
+                rt = self._runtime(sid)
+                lines = self._log_lines(rt.run_id) if rt.run_id else []
+                decided = next((ln for ln in reversed(lines) if ln.get("decisions")), None)
+                last = lines[-1] if lines else None
+                out.append(ScenarioStatus(
+                    sid, self.live_state(sid), rt.run_id if lines or rt.run_id else None,
+                    last.get("status") if last else None, last.get("state") if last else None,
+                    list(decided["decisions"]) if decided else [], self._summary(lines)))
+            return out
+
+    def step(self, run: str, seq: int) -> StepView | None:
+        with self._lock:
+            if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
+                return None
+            line = next((ln for ln in self._log_lines(run) if ln.get("seq") == seq), None)
+            if line is None:
+                return None
+            m = re.fullmatch(r"(.+)-\d+", run)
+            version = self._version_number(m.group(1), line.get("version")) if m else None
+            frame = line.get("frame")
+            return StepView(run, seq, line.get("state"), version, list(line.get("decisions") or []),
+                            list(line.get("fired") or []), line.get("values"),
+                            f"run/{run}/{frame}" if frame else None)
+
+    def _frames_after(self, scenario: str, seq: int | None, kind: str, at_ms: int | None,
+                      run: str | None = None) -> list[str]:
+        """Frames the bundle's run logged after this incident's pause. A bundle that
+        records its run belongs to that run only, attached or not. An older bundle records no run id,
+        so the pause line is matched on seq, kind and time; a run that
+        merely shares a seq does not match. The window is one-sided, 0 to 10 s after the
+        bundle's own pause entry: both are stamped from the runner's one monotonic clock in
+        the same step, and the log line is written after the bundle (the gap is the incident
+        write and its prune I/O), so it is never earlier."""
+        if run is None:   # an older bundle: only the attached run can be matched by time
+            rt = self._runtimes.get(scenario)
+            run = rt.run_id if rt is not None else None
+        if (seq is None or at_ms is None or not isinstance(run, str)
+                or not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run)):
+            return []
+        lines = self._log_lines(run)
+        at = next((i for i, ln in enumerate(lines)
+                   if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind
+                   and 0 <= ln.get("t_ms", -10**9) - at_ms <= 10_000), None)
+        if at is None:
+            return []
+        return [f"run/{run}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
+
+    def incident(self, id: str) -> IncidentView:
+        with self._lock:
+            d = self.ws.incidents_dir / id
+            if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", id) or not (d / "incident.json").is_file():
+                raise UnknownIncident(f"no incident {id}")
+            info = json.loads((d / "incident.json").read_text(encoding="utf-8"))
+            ev = d / "evidence.json"
+            evidence = json.loads(ev.read_text(encoding="utf-8")) if ev.is_file() else []
+            seqs = sorted(int(p.stem) for p in (d / "frames").glob("*.png") if p.stem.isdigit()) \
+                if (d / "frames").is_dir() else []
+            kind = info.get("kind", "")
+            pause_ms = next((e["t_ms"] for e in reversed(info.get("trace") or []) if e.get("kind") == "pause"), None)
+            return IncidentView(
+                id, kind, info.get("reason", ""), info.get("state"), info.get("expected"),
+                [f"incident/{id}/{s}" for s in seqs],
+                self._frames_after(info.get("scenario_id", ""), seqs[-1] if seqs else None, kind, pause_ms,
+                                   info.get("run")),
+                evidence, list(info.get("trace") or []), info.get("scenario_version", ""),
+                self._version_number(info.get("scenario_id", ""), info.get("scenario_version")),
+                dict(info.get("nodes") or {}), read_feedback(d), info.get("mode"))
+
+    def scenario(self, id: str, ref: str = "live") -> ScenarioView:
+        with self._lock:
+            root = self._export(id, self._commit_of(id, ref))
+            loaded = load_scenario(self._scenario_file(root))
+            s = loaded.scenario
+            edges = [(name, e.id, e.expect.state) for name, st in s.states.items()
+                     for e in st.events if e.expect is not None]
+            return ScenarioView(id, ref, self._scenario_file(root).read_text(encoding="utf-8"),
+                                s.model_dump(by_alias=True, exclude_defaults=True), edges)
+
+    def samples(self, scenario: str, template: str) -> list[SampleView]:
+        with self._lock:
+            self._check_scenario(scenario)
+            found = SampleSet(self.ws.samples_dir(scenario) / template).list()
+            if not found:
+                return []
+            try:
+                templates = self.load_live(scenario).templates.get(template)
+            except (StoreError, ScenarioError, OSError):  # live will not load: no scores, samples still listed
+                templates = None
+            out = []
+            for s in found:
+                score = None
+                if templates is not None:
+                    try:
+                        image = read_image(s.frame_file)
+                        x, y, w, h = s.box
+                        x0, y0 = max(0, x - 8), max(0, y - 8)
+                        best = best_match(image[y0:y + h + 8, x0:x + w + 8], templates)
+                        score = None if isinstance(best, str) else best[0]
+                    except (OSError, ValueError, cv2.error):  # an unreadable or odd frame costs only its own score
+                        score = None
+                out.append(SampleView(s, score))
+            return out
+
+    def pending(self) -> list[PendingItem]:
+        with self._lock:
+            items = [PendingItem(sid, d) for sid in self.scenario_ids() for d in self.drafts(sid)
+                     if d.state in ("pending", "going_live")]
+            return sorted(items, key=lambda i: i.draft.n, reverse=True)
+
+    # -- verify -------------------------------------------------------------
+    def verify(self, scenario: str, ref: str, since: int | None = None, max_frames: int = 200) -> VerifyResult:
+        """Replay the author's samples and the recorded frames through `ref` and the live
+        version. Stores the result on the draft; never runs a game, never goes live."""
+        with self._lock:
+            n = self.draft(scenario, ref).n
+            if since is None:
+                since = self.pinned(scenario) or 1
+        # The replay takes seconds and reads only immutable versions: outside the lock.
+        result = run_verify(self, scenario, ref, since, max_frames)
+        with self._lock:
+            # Only the verify field: the stored state may have changed meanwhile, and the state
+            # draft() reads is computed (a stored `live` reads `superseded` once replaced).
+            f = self._draft_file(scenario, n)
+            meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+            _write_json(f, {"state": "pending", "reject": None, **meta, "verify": to_json(result)})
+            return result

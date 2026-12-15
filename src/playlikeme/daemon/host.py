@@ -1,0 +1,373 @@
+# PlayLikeMe - daemon
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Runs scenarios and replays on worker threads, one active run per scenario,
+and fans their steps out on the bus. A run that raises ends as ``error``;
+the host and the other runs carry on."""
+import logging
+import threading
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from playlikeme.authoring.core import Authoring
+from playlikeme.backends.replay import ReplayBackend
+from playlikeme.clock import FakeClock
+from playlikeme.daemon.bus import Bus
+from playlikeme.daemon.wire import to_json
+from playlikeme.engine.activity import default_activity
+from playlikeme.engine.runner import Mode, RunStatus, Runner
+from playlikeme.imageio import read_image
+from playlikeme.store.git import StoreError
+
+log = logging.getLogger(__name__)
+
+_POLL_S = 0.25  # as cli._run: how often a yielded, held or paused run looks again
+_WAITING = (RunStatus.YIELDED, RunStatus.HELD, RunStatus.PAUSED)
+_PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def _one_line(text: str, fallback: str = "") -> str:
+    lines = str(text).strip().splitlines()
+    return lines[0] if lines else fallback
+
+
+class _PngFrames(Sequence):
+    """A folder's PNGs, decoded one at a time as the replay reaches them."""
+    def __init__(self, files: list[Path]):
+        self._files = files
+
+    def __len__(self) -> int:
+        return len(self._files)
+
+    def __getitem__(self, i) -> np.ndarray:
+        return read_image(self._files[i])
+
+
+@dataclass
+class _Hosted:
+    run: str
+    scenario: str
+    kind: str                 # "live" or "replay"
+    mode: str
+    runner: Runner | None     # dropped, with the backend, once the run has ended
+    backend: object
+    log: object
+    max_steps: int | None
+    status: str = "running"
+    reason: str = ""
+    wake: threading.Event = field(default_factory=threading.Event)
+    thread: threading.Thread | None = None
+    detach: Callable[[], None] | None = None
+    abandoned: bool = False   # shutdown gave up waiting for it
+    title: str | None = None  # the attached tab's title; None for a replay
+
+
+def _activity(backend):
+    """The backend's own notion of the user being in the way, else the computer's."""
+    own = getattr(backend, "user_activity", None)
+    return own() if callable(own) else default_activity()
+
+
+class RunnerHost:
+    def __init__(self, auth: Authoring, bus: Bus, clock_factory: Callable[[], object],
+                 backend_factory: Callable[[str], object], janitor=None):
+        self.auth = auth
+        self.janitor = janitor   # frame cleanup runs on its thread when given, else on the caller's
+        if janitor is not None:
+            auth.ws.janitor = janitor
+        self.bus = bus
+        self.clock_factory = clock_factory
+        self.backend_factory = backend_factory
+        self._lock = threading.Lock()
+        self._runs: dict[str, _Hosted] = {}
+        self._active: dict[str, _Hosted | None] = {}  # scenario -> its unfinished run
+        self._closed = False
+        self._finish_old()   # runs of earlier sessions: nothing of this one is running yet
+
+    def _finish_old(self, scenario: str | None = None, leaving: int = 0) -> None:
+        """End-of-run frame cleanup for runs not in progress here. With a janitor it is
+        queued and this returns at once: only the runs that exist now are cleaned, and
+        those in progress when the job runs are skipped, so a run that starts meanwhile
+        is never touched."""
+        known = set(self.auth.ws.runs(scenario))
+
+        def job() -> None:
+            with self._lock:
+                live = {h.run for h in self._runs.values() if h.runner is not None}
+            began = set(self.auth.ws.runs(scenario)) - known   # runs that started since: room was made for them
+            skip = live | began
+            try:
+                self.auth.ws.prune_runs(scenario, skip=skip, leaving=max(0, leaving - len(began)))
+                self.auth.ws.finish_runs(scenario, skip=skip)
+            except Exception:
+                log.exception("could not clean the frames of earlier runs")
+
+        if self.janitor is None:
+            job()
+        else:
+            self.janitor.submit(job)
+
+    # -- starting -----------------------------------------------------------
+
+    def _reserve(self, scenario: str) -> None:
+        with self._lock:
+            if self._closed:
+                raise StoreError("the daemon is shutting down")
+            if scenario in self._active:
+                h = self._active[scenario]
+                if h is not None and h.status == "paused":
+                    raise StoreError(f"{scenario} is paused; resume or stop it")
+                raise StoreError(f"{scenario} is already running")
+            self._active[scenario] = None
+
+    def _release(self, scenario: str) -> None:
+        with self._lock:
+            self._active.pop(scenario, None)
+
+    def start(self, scenario: str, target: str, mode: str = "live") -> str:
+        """Run the live version of `scenario` on `target` until stopped. The
+        runner keeps time with `clock_factory()`; the backend has its own clock."""
+        try:
+            mode = Mode(mode)
+        except ValueError:
+            raise StoreError(f"unknown mode {mode}") from None
+        self._reserve(scenario)
+        try:
+            loaded = self.auth.load_live(scenario)
+            clock = self.clock_factory()
+            backend = self.backend_factory(target)
+            self._finish_old(scenario, leaving=1)
+            run = self.auth.ws.new_run(scenario)
+            runner = Runner(loaded, backend, clock, mode=mode,
+                            incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
+                            frame_store=run.frames, activity=_activity(backend))
+            h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None)
+            return self._launch(h, target)
+        except BaseException:
+            self._release(scenario)
+            raise
+
+    @staticmethod
+    def _png_files(frames_dir: Path) -> list[Path]:
+        d = Path(frames_dir)
+        if not d.is_dir():
+            raise StoreError(f"no folder {frames_dir}")
+        files = sorted(d.glob("*.png"))
+        if not files:
+            raise StoreError(f"no PNG frames in {frames_dir}")
+        for f in files:  # the header only: frames are decoded as the replay reaches them
+            try:
+                with f.open("rb") as fh:
+                    head = fh.read(len(_PNG))
+            except OSError:
+                raise StoreError(f"{f.name} could not be read") from None
+            if head != _PNG:
+                raise StoreError(f"{f.name} is not a PNG image")
+        return files
+
+    def replay(self, scenario: str, frames_dir: Path, interval_ms: int = 100) -> str:
+        """Run the live version of `scenario`, observing only, over the PNGs in
+        `frames_dir` in name order, as a normal run with its log and frames."""
+        self._reserve(scenario)
+        try:
+            files = self._png_files(frames_dir)
+            loaded = self.auth.load_live(scenario)
+            clock = FakeClock()
+            backend = ReplayBackend(_PngFrames(files), clock, interval_ms)
+            self._finish_old(scenario, leaving=1)
+            run = self.auth.ws.new_run(scenario)
+            runner = Runner(loaded, backend, clock, mode=Mode.OBSERVE,
+                            incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
+                            frame_store=run.frames)
+            h = _Hosted(run.id, scenario, "replay", str(Mode.OBSERVE), runner, backend, run.log,
+                        len(files))
+            return self._launch(h, None)
+        except BaseException:
+            self._release(scenario)
+            raise
+
+    def _launch(self, h: _Hosted, target: str | None) -> str:
+        h.detach = self.auth.attach(h.scenario, h.runner, h.run)
+        unsubscribe = h.runner.subscribe(self._listener(h))
+        h.thread = threading.Thread(target=self._work, args=(h, target, unsubscribe),
+                                    name=f"playlikeme-run-{h.run}", daemon=True)
+        with self._lock:
+            if self._closed:
+                raise StoreError("the daemon is shutting down")
+            self._runs[h.run] = h
+            self._active[h.scenario] = h
+        h.thread.start()
+        return h.run
+
+    def _listener(self, h: _Hosted) -> Callable:
+        last = -1
+
+        def listener(report) -> None:
+            # On the step thread: it only publishes. A held, paused or yielded
+            # step repeats the last seq and is not news; a swap is, whatever its seq.
+            nonlocal last
+            if report.seq <= last and not report.swapped:
+                return
+            last = report.seq
+            self.bus.publish({"type": "step", "scenario": h.scenario, "run": h.run,
+                              "seq": report.seq, "state": report.state,
+                              "status": str(report.status), "fired": list(report.fired),
+                              "swapped": bool(report.swapped)})
+        return listener
+
+    # -- the worker ---------------------------------------------------------
+
+    def _set(self, h: _Hosted, status: str, reason: str = "", force: bool = False) -> None:
+        with self._lock:
+            if (h.status, h.reason) == (status, reason) and not force:
+                return
+            h.status, h.reason = status, reason
+        self.bus.publish({"type": "run", "scenario": h.scenario, "run": h.run,
+                          "status": status, "reason": reason, "title": h.title})
+
+    def _publish_live(self, scenario: str) -> None:
+        """A go-live the run left waiting has settled: the panel's live and pending
+        views change. On the worker thread, which may wait for the authoring lock."""
+        try:
+            state = self.auth.live_state(scenario)
+            self.bus.publish({"type": "live", "scenario": scenario, **to_json(state)})
+            self.bus.publish({"type": "pending", "count": len(self.auth.pending())})
+        except Exception:
+            log.exception("could not publish the live state of %s", scenario)
+
+    @staticmethod
+    def _waiting(runner: Runner, r) -> tuple[str, str]:
+        if r.status is RunStatus.YIELDED:
+            return "yielded", runner.yield_reason()
+        if r.status is RunStatus.PAUSED:
+            if r.pause is None:
+                return "paused", ""
+            try:
+                text = r.pause.text("en")
+            except (KeyError, IndexError, ValueError):  # as RunLog: a bad template keeps its key
+                text = r.pause.key
+            return "paused", _one_line(text, r.pause.key)
+        return "held", ""
+
+    def _work(self, h: _Hosted, target: str | None, unsubscribe: Callable[[], None]) -> None:
+        """Mirrors cli._run: waiting steps do not count, a stop ends the run. Unlike
+        the CLI, an engine pause keeps the run, so the author can fix it and resume."""
+        runner, final = h.runner, ("stopped", "")
+        try:
+            if target is not None:
+                h.backend.attach(target)
+                title = getattr(h.backend, "title", None)
+                with self._lock:
+                    h.title = title if isinstance(title, str) else None
+                self._set(h, "running", force=True)   # now naming the tab it drives
+            steps = 0
+            while h.max_steps is None or steps < h.max_steps:
+                r = runner.step()
+                if r.status is RunStatus.STOPPED:
+                    final = ("stopped", r.stop_reason)
+                    break
+                if r.status in _WAITING:
+                    self._set(h, *self._waiting(runner, r))
+                    h.wake.wait(_POLL_S)
+                    h.wake.clear()
+                    continue
+                self._set(h, "running")
+                steps += 1
+            else:
+                runner.stop("end of frames")
+                final = ("stopped", "end of frames")
+        except Exception as e:
+            log.exception("run %s failed", h.run)
+            final = ("error", _one_line(str(e), type(e).__name__))
+            try:
+                runner.stop(final[1])
+            except Exception:
+                log.exception("run %s: stopping after the failure failed", h.run)
+        finally:
+            unsubscribe()
+            try:
+                going_live = self.auth.live_state(h.scenario).going_live is not None
+            except Exception:
+                log.exception("run %s: could not read the live state", h.run)
+                going_live = False
+            # Detaching settles a go-live the last step left pending; Authoring
+            # keeps the run id, so status and incidents still name this run.
+            frames = getattr(runner, "frame_store", None)
+            for what, close in (("detach", h.detach), ("close the log", h.log.close),
+                                ("keep only the frames that matter",
+                                 frames.finalize if frames is not None else (lambda: None)),
+                                ("detach the backend", h.backend.detach)):
+                try:
+                    close()
+                except Exception:
+                    log.exception("run %s: could not %s", h.run, what)
+            with self._lock:
+                h.runner = h.backend = h.detach = h.log = None
+                if self._active.get(h.scenario) is h:
+                    del self._active[h.scenario]
+                abandoned = h.abandoned
+            if going_live:
+                self._publish_live(h.scenario)
+            if not abandoned:
+                self._set(h, *final)
+
+    # -- control ------------------------------------------------------------
+
+    def _runner(self, run: str) -> tuple[_Hosted, Runner | None]:
+        with self._lock:
+            h = self._runs.get(run)
+            if h is None:
+                raise StoreError(f"no run {run}")
+            return h, h.runner
+
+    def hold(self, run: str) -> None:
+        """Hold a running run; a paused or ended one is left as it is."""
+        h, runner = self._runner(run)
+        if runner is not None:
+            runner.hold()
+            h.wake.set()
+
+    def resume(self, run: str) -> None:
+        h, runner = self._runner(run)
+        if runner is not None:
+            runner.resume()
+            h.wake.set()
+
+    def stop(self, run: str) -> None:
+        h, runner = self._runner(run)
+        if runner is not None:
+            runner.stop("stopped by the author")
+            h.wake.set()
+
+    def runs(self) -> list[dict]:
+        with self._lock:
+            return [{"run": h.run, "scenario": h.scenario, "kind": h.kind, "mode": h.mode,
+                     "status": h.status, "reason": h.reason, "title": h.title}
+                    for h in self._runs.values()]
+
+    def shutdown(self, timeout_s: float = 5) -> None:
+        """Stop every run and wait up to `timeout_s` in all for their threads. A run
+        still going at the deadline is marked ``error``; no new run starts after this."""
+        with self._lock:
+            self._closed = True
+            hosted = [(h, h.runner) for h in self._runs.values()]
+        for h, runner in hosted:
+            if runner is not None:
+                runner.stop("daemon shutting down")
+                h.wake.set()
+        deadline = time.monotonic() + timeout_s
+        for h, _ in hosted:
+            if h.thread is not None and h.thread.ident is not None:
+                h.thread.join(max(0.0, deadline - time.monotonic()))
+        for h, _ in hosted:
+            if h.thread is not None and h.thread.is_alive():
+                with self._lock:
+                    h.abandoned = True
+                self._set(h, "error", "did not stop in time")
+        if self.janitor is not None:   # finish what is queued, give up on the rest: the next start redoes it
+            self.janitor.close(3.0)

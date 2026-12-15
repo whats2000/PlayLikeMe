@@ -16,12 +16,24 @@ class TraceEntry:
     detail: dict = field(default_factory=dict)
 
 
+# Entries that say something went wrong or looked wrong (a refusal or a pause has
+# its own entry and its own signal in the runner; an unknown screen counts only
+# as a long streak, so unknown_while_holding is not here).
+WARNING_KINDS = frozenset({
+    "no_activity_signal", "timeout_continue", "listener_failed",
+    "frame_store_failed", "run_log_failed", "samples_failed", "incident_failed",
+})
+
+
 class Trace:
     def __init__(self, capacity: int = 200):
         self._entries: deque[TraceEntry] = deque(maxlen=capacity)
+        self.warnings = 0   # warning entries ever added
 
     def add(self, t_ms: int, seq: int, state: str | None, kind: str, **detail) -> None:
         self._entries.append(TraceEntry(t_ms, seq, state, kind, detail))
+        if kind in WARNING_KINDS:
+            self.warnings += 1
 
     def entries(self) -> list[TraceEntry]:
         return list(self._entries)
