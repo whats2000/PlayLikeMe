@@ -82,7 +82,7 @@ function onMove(e: PointerEvent): void {
 function onDown(e: PointerEvent): void {
   const el = e.target as Element | null
   // the note box open after an Alt mark closes on a press elsewhere (the press still does its thing)
-  if (!marks.picking && !e.altKey && marks.editing !== null && !el?.closest?.('.mk-note')) marks.editing = null
+  if (!marks.picking && !e.altKey && marks.editing !== null && !el?.closest?.('.mk-nb')) marks.editing = null
   if (e.button !== 0 || !takes(el, e.altKey)) return
   e.preventDefault()
   e.stopPropagation()
@@ -228,6 +228,7 @@ function measure(): void {
   const ed = marks.editing
   const pe = ed === null || hold ? null : placed.value.find((p) => p.m.n === ed)
   if (pe && !pe.r) marks.editing = null
+  followNote()
 }
 let raf = 0
 let until = 0
@@ -347,34 +348,89 @@ const note = computed({
     if (marks.editing !== null) marks.setNote(marks.editing, v)
   },
 })
-const NOTE_W = 220
-const NOTE_H = 26
+const NOTE_W = 260
+const NOTE_H = 30
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-/** beside its thing, on the first side where it covers no other mark and stays in the window */
-const noteStyle = computed(() => {
-  const em = editingMark.value
-  const r = em?.r
-  if (!r) return null
+/** how much of a and b overlap (px²) */
+function over(a: Rect, b: Rect | null): number {
+  if (!b) return 0
+  return Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+}
+/** the open composer's box, which the note box never covers */
+function composerBox(): Rect | null {
+  const r = document.querySelector('.ag')?.getBoundingClientRect()
+  return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
+}
+/** where the note box stands: its place, its offset from its mark, and the mark's rect it was put by */
+const noteAt = shallowRef<{ n: number; x: number; y: number; off: [number, number]; at: Rect } | null>(null)
+/** The note box beside its mark `r`: of the spots on each side (at the mark's top, bottom or middle),
+ * the nearest that is inside the window and below the bars, never under the composer, and as little
+ * as can be over its own mark, the mark's name tag and other marks. */
+function placeNote(n: number, r: Rect): void {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const top = lid.value + 4
-  const others = placed.value.filter((p) => p.m.n !== em!.m.n && p.r).map((p) => p.r!)
-  const sides: Rect[] = [
-    { x: r.x + r.width + 8, y: r.y, width: NOTE_W, height: NOTE_H },
-    { x: r.x - NOTE_W - 8, y: r.y, width: NOTE_W, height: NOTE_H },
-    { x: r.x, y: r.y + r.height + 8, width: NOTE_W, height: NOTE_H },
-    { x: r.x, y: r.y - NOTE_H - 8, width: NOTE_W, height: NOTE_H },
-    { x: r.x + r.width - NOTE_W, y: r.y + r.height + 8, width: NOTE_W, height: NOTE_H },
-    { x: r.x + r.width - NOTE_W, y: r.y - NOTE_H - 8, width: NOTE_W, height: NOTE_H },
-  ]
-  const fits = (b: Rect) => b.x >= 6 && b.y >= top && b.x + b.width <= vw - 6 && b.y + b.height <= vh - 6
-  const at = sides.find((b) => fits(b) && !others.some((o) => meets(b, o))) ?? sides.find(fits) ?? sides[0]
-  return {
-    left: `${clampN(at.x, 6, vw - NOTE_W - 6)}px`,
-    top: `${clampN(at.y, top, vh - NOTE_H - 6)}px`,
-    width: `${NOTE_W}px`,
+  const W = NOTE_W
+  const H = NOTE_H
+  const cx = r.x + r.width / 2
+  const cy = r.y + r.height / 2
+  const spots: [number, number][] = []
+  for (const y of [r.y, r.y + r.height - H, cy - H / 2]) spots.push([r.x + r.width + 8, y], [r.x - 8 - W, y])
+  for (const x of [r.x, r.x + r.width - W, cx - W / 2]) spots.push([x, r.y + r.height + 8], [x, r.y - 8 - H])
+  const ag = composerBox()
+  const own: Rect = { x: r.x - 12, y: r.y - 12, width: r.width + 12, height: r.height + 12 }
+  const tag: Rect = { x: r.x + 10, y: r.y - 22, width: 140, height: 22 }
+  const others = placed.value.filter((p) => p.m.n !== n && p.r).map((p) => ({ x: p.r!.x - 12, y: p.r!.y - 12, width: p.r!.width + 12, height: p.r!.height + 12 }))
+  let best: [number, number] = [r.x, r.y]
+  let score = Infinity
+  spots.forEach(([x0, y0], k) => {
+    const x = clampN(x0, 6, vw - W - 6)
+    const y = clampN(y0, top, vh - H - 6)
+    const b = { x, y, width: W, height: H }
+    const sc = over(b, ag) * 1e6 + over(b, own) * 1e4 + others.reduce((a, o) => a + over(b, o), 0) * 20 + over(b, tag) * 10 + Math.hypot(x + W / 2 - cx, y + H / 2 - cy) + k * 0.5
+    if (sc < score) {
+      score = sc
+      best = [x, y]
+    }
+  })
+  noteAt.value = { n, x: best[0], y: best[1], off: [best[0] - r.x, best[1] - r.y], at: { ...r } }
+}
+/** The note box follows its mark (a pan, a zoom, the layout moving) at its offset; it is put again
+ * when that would cover the mark or leave the window. */
+function followNote(): void {
+  const em = editingMark.value
+  const r = em?.r
+  if (!em || !r) {
+    noteAt.value = null
+    return
   }
+  const na = noteAt.value
+  if (!na || na.n !== em.m.n) return placeNote(em.m.n, r)
+  const a = na.at
+  if (Math.abs(a.x - r.x) < 0.5 && Math.abs(a.y - r.y) < 0.5 && Math.abs(a.width - r.width) < 0.5 && Math.abs(a.height - r.height) < 0.5) return
+  const x = r.x + na.off[0]
+  const y = r.y + na.off[1]
+  const cx = clampN(x, 6, window.innerWidth - NOTE_W - 6)
+  const cy = clampN(y, lid.value + 4, window.innerHeight - NOTE_H - 6)
+  const b = { x: cx, y: cy, width: NOTE_W, height: NOTE_H }
+  if (cx !== x || cy !== y || meets(b, { x: r.x - 12, y: r.y - 12, width: r.width + 12, height: r.height + 12 })) placeNote(em.m.n, r)
+  else noteAt.value = { ...na, x, y, at: { ...r } }
+}
+const noteStyle = computed(() => {
+  const na = noteAt.value
+  return na ? { left: `${na.x}px`, top: `${na.y}px`, width: `${NOTE_W}px`, height: `${NOTE_H}px` } : null
 })
+/** × (or Enter): the note box closes, the mark and its note stay; the keys go back to the prompt,
+ * or to 完成 while marking with the composer closed, else to 🤖 */
+function closeNote(): void {
+  const box = document.querySelector('.mk-nb')
+  const had = !!box && box.contains(document.activeElement)
+  marks.editing = null
+  if (!had) return
+  const ta = document.querySelector<HTMLElement>('.ag textarea')
+  const to = ta ?? (marks.picking ? document.querySelector<HTMLElement>('.mk-done') : document.querySelector<HTMLElement>('[data-agent]'))
+  to?.focus({ preventScroll: true })
+}
 // a new mark's note box takes the keys: typing writes the note into its line at once
 watch(
   () => marks.editing,
@@ -388,7 +444,7 @@ function noteKey(e: KeyboardEvent): void {
   if (e.key === 'Escape' || e.key === 'Enter') {
     e.preventDefault()
     e.stopPropagation()
-    marks.editing = null
+    closeNote()
   }
 }
 
@@ -494,16 +550,21 @@ onBeforeUnmount(() => {
         <svg v-if="b.edge" class="mk-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6M5 2l3 3-3 3" /></svg>
         <span v-if="b.away && b.why" class="mk-why">{{ b.why }}</span>
       </button>
-      <input
-        v-if="noteStyle"
-        ref="noteEl"
-        v-model="note"
-        class="mk-note mk-ui"
-        :style="noteStyle"
-        :placeholder="t('mk.note')"
-        :aria-label="t('mk.noteAria', { tok: tok(marks.editing ?? 0) })"
-        @keydown="noteKey"
-      />
+      <div v-if="noteStyle && marks.editing !== null" class="mk-nb mk-ui" :style="noteStyle">
+        <span class="mk-chip">{{ tok(marks.editing) }}</span>
+        <input
+          ref="noteEl"
+          v-model="note"
+          class="mk-note"
+          :placeholder="t('mk.notePh')"
+          :aria-label="t('mk.noteAria', { tok: tok(marks.editing) })"
+          spellcheck="false"
+          @keydown="noteKey"
+        />
+        <button v-tooltip.bottom="`${t('mk.noteClose')} · Enter`" type="button" class="mk-nb-x" :aria-label="t('mk.noteClose')" @click="closeNote">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+        </button>
+      </div>
     </div>
   </Teleport>
 </template>
@@ -729,19 +790,69 @@ body:has(.mk-layer.picking) .region :is(button, [role='separator'], a[href], inp
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.mk-note {
+.mk-nb {
   position: fixed;
   box-sizing: border-box;
-  height: 26px;
-  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 0 6px;
   border: 1px solid var(--review);
   border-radius: 6px;
   background: var(--card);
   color: var(--fg);
+  pointer-events: auto;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
+}
+.mk-chip {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--review) 16%, transparent);
+  color: var(--review);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.mk-note {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   font: inherit;
   font-size: 12px;
   outline: none;
-  pointer-events: auto;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
+}
+.mk-nb-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.mk-nb-x:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+.mk-nb-x:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.mk-nb-x svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 </style>

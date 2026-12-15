@@ -143,7 +143,7 @@ describe('MarkLayer', () => {
     await click(120, 110, { altKey: true })
     await frame()
     await nextTick()
-    const note = document.querySelector<HTMLElement>('.mk-note')
+    const note = document.querySelector<HTMLElement>('.mk-nb')
     expect(note).not.toBeNull()
     expect(overlaps(styleBox(note!), other.rect)).toBe(false)
     expect(overlaps(styleBox(note!), R)).toBe(false)
@@ -151,6 +151,62 @@ describe('MarkLayer', () => {
     await nextTick()
     expect(marks.editing).toBeNull()
     expect(document.querySelector('.mk-note')).toBeNull()
+  })
+
+  it('the note box is one row: the mark\'s chip, the field, and × (Enter) that closes it, the mark and its note kept, the keys back in the prompt', async () => {
+    const { marks, agent } = await make()
+    const ag = document.createElement('div')
+    ag.className = 'ag'
+    ag.innerHTML = '<textarea></textarea>'
+    document.body.appendChild(ag)
+    await click(120, 110, { altKey: true })
+    await frame()
+    await nextTick()
+    const nb = document.querySelector<HTMLElement>('.mk-nb')!
+    expect(nb.querySelector('.mk-chip')!.textContent).toBe('@image1')
+    const input = nb.querySelector<HTMLInputElement>('input.mk-note')!
+    expect(input.placeholder).toBe(i18n.global.t('mk.notePh'))
+    expect(document.activeElement).toBe(input)
+    input.value = 'too dark'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    const x = nb.querySelector<HTMLButtonElement>('.mk-nb-x')!
+    expect(x.getAttribute('aria-label')).toBe(i18n.global.t('mk.noteClose'))
+    x.click()
+    await nextTick()
+    expect(document.querySelector('.mk-nb')).toBeNull()
+    expect(marks.marks.map((m) => [m.n, m.text])).toEqual([[1, 'too dark']])
+    expect(agent.text).toBe('@image1 too dark')
+    expect(document.activeElement).toBe(ag.querySelector('textarea'))
+  })
+
+  it('the note box sits right beside its mark, clear of it and of the composer, and follows the mark as it moves', async () => {
+    let at = { ...R }
+    const { marks } = await make({ rect: (t) => (t.kind === 'node' ? at : null) })
+    // the composer stands right of the mark: the box goes elsewhere
+    const ag = document.createElement('div')
+    ag.className = 'ag'
+    document.body.appendChild(ag)
+    stubRect(ag, 300, 0, 400, 400)
+    await click(120, 110, { altKey: true })
+    await frame()
+    await nextTick()
+    const nb = () => styleBox(document.querySelector<HTMLElement>('.mk-nb')!)
+    const b = nb()
+    expect(overlaps(b, R)).toBe(false)
+    expect(overlaps(b, { x: 300, y: 0, width: 400, height: 400 })).toBe(false)
+    // beside it: within a small gap of one of its sides
+    const gap = Math.max(b.x - (R.x + R.width), R.x - (b.x + b.width), b.y - (R.y + R.height), R.y - (b.y + b.height))
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThanOrEqual(12)
+    // the canvas pans: the box keeps its place beside the mark
+    at = { ...R, x: R.x + 30, y: R.y + 40 }
+    moved()
+    await frame()
+    await nextTick()
+    const c = nb()
+    expect([c.x - b.x, c.y - b.y]).toEqual([30, 40])
+    expect(marks.editing).toBe(1)
   })
 
   it('the note box keeps the spaces typed in it', async () => {

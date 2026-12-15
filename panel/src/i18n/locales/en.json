@@ -643,6 +643,7 @@
     "pvShotTip": "The panel screenshot (marks drawn)",
     "pvMarkTip": "What {tok} points at",
     "shotNote": "The pictures are for you; the agent sees only the list and reads the ones it wants",
-    "how": "click to add, click again to remove; drag to box an area"
+    "how": "click to add, click again to remove; drag to box an area",
+    "notePh": "One line about it (optional)"
   }
 }

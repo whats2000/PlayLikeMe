@@ -572,3 +572,45 @@ test('every part of the work area, the log and the timeline can be marked, each 
   expect(ts[5].ref).toBe('log-header')
   expect(ts[6].ref).toMatch(/^#\d+$/)
 })
+
+test('the note box opens right beside its mark, clear of it and the composer, follows it as the canvas pans, and × closes it into the prompt', async ({ page }) => {
+  await open(page)
+  await icon(page).click()
+  await page.keyboard.type('look')
+  const at = await title(page, 's:list')
+  await altPress(page, at.x, at.y)
+  const nb = page.locator('.mk-nb')
+  await expect(nb.locator('.mk-chip')).toHaveText('@圖片1')
+  await expect(nb.locator('input')).toBeFocused()
+  await expect(nb.locator('input')).toHaveAttribute('placeholder', '一句話說明（可留空）')
+  const meets = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  const b0 = (await nb.boundingBox())!
+  const m0 = (await cv(page).nodeRect('s:list'))!
+  const ag = await box(page).boundingBox()
+  expect(meets(b0, m0)).toBe(false)
+  if (ag) expect(meets(b0, ag)).toBe(false)
+  const gap = Math.max(b0.x - (m0.x + m0.width), m0.x - (b0.x + b0.width), b0.y - (m0.y + m0.height), m0.y - (b0.y + b0.height))
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThanOrEqual(12)
+  // the canvas zooms under the wheel (a press elsewhere would put the box away): it moves with the mark, still beside it
+  await page.keyboard.type('bright')
+  const e = await emptyPoint(page, true)
+  await page.mouse.move(e.x, e.y)
+  await page.mouse.wheel(0, -200)
+  await settle(page)
+  const m1 = (await cv(page).nodeRect('s:list'))!
+  expect(Math.abs(m1.x - m0.x) + Math.abs(m1.y - m0.y)).toBeGreaterThan(4)
+  await expect.poll(async () => {
+    const b1 = (await nb.boundingBox())!
+    const g = Math.max(b1.x - (m1.x + m1.width), m1.x - (b1.x + b1.width), b1.y - (m1.y + m1.height), m1.y - (b1.y + b1.height))
+    return g >= 0 && g <= 12 && !meets(b1, m1)
+  }).toBe(true)
+  // ×: the box goes, the mark and its note stay, the keys are back in the prompt
+  await nb.locator('.mk-nb-x').click()
+  await expect(nb).toHaveCount(0)
+  await expect(badge(page, 1)).toBeVisible()
+  const ta = box(page).locator('textarea')
+  await expect(ta).toHaveValue('look\n@圖片1 bright')
+  await expect(ta).toBeFocused()
+})
