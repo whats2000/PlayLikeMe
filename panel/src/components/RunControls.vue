@@ -3,9 +3,10 @@ import Button from 'primevue/button'
 import { vTooltip } from '../directives/tooltip'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import { useConnection } from '../stores/connection'
 import { HOSTED, useRun } from '../stores/run'
+import { useToasts } from '../stores/toasts'
 
 // ■ on the left, ⏸ / ▶ on the right while a run is hosted; a lone ▶ when there is none. The
 // right-hand button is one element throughout, so a pause that becomes a resume (or a stop that
@@ -15,6 +16,7 @@ const emit = defineEmits<{ 'open-run-start': [e: Event] }>()
 const { t } = useI18n()
 const conn = useConnection()
 const run = useRun()
+const toasts = useToasts()
 
 type Act = 'hold' | 'resume' | 'stop'
 const info = computed(() => run.doc?.run ?? null)
@@ -53,8 +55,10 @@ async function act(a: Act): Promise<void> {
   lockTimer = setTimeout(unlock, LOCK_MS)
   try {
     await api[a](id)
-  } catch {
+  } catch (e) {
     unlock()
+    // refused: the daemon's sentence; no answer (a drop): it may have been done, the status tells
+    toasts.show(e instanceof ApiError ? t(`ctl.refused.${a}`, { e: e.message }) : t('ctl.unsure'))
   }
 }
 function onMain(e: Event): void {

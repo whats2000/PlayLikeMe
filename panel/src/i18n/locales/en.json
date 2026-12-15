@@ -107,7 +107,13 @@
     "start": "Start a run",
     "offline": "Disconnected: the service cannot take commands until it reconnects",
     "busy": "Working…",
-    "group": "Run controls"
+    "group": "Run controls",
+    "refused": {
+      "hold": "Could not pause the run: {e}",
+      "resume": "Could not resume the run: {e}",
+      "stop": "Could not stop the run: {e}"
+    },
+    "unsure": "No answer from the service: the run's status will show whether it took effect"
   },
   "canvas": {
     "aria": "Graph canvas. Wheel zooms, drag empty space or Space+drag pans, . fits, Ctrl+drag box-selects, Tab walks the nodes",

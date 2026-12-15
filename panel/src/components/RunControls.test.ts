@@ -3,11 +3,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type { RunStatus, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
+import { useToasts } from '../stores/toasts'
 import RunControls from './RunControls.vue'
 
 const mounted: { unmount(): void }[] = []
@@ -113,6 +114,26 @@ describe('RunControls', () => {
     fail(new Error('x'))
     await flushPromises()
     expect(hold.attributes('aria-busy')).toBeUndefined()
+  })
+
+  it('a refused command says the daemon sentence in a toast', async () => {
+    vi.spyOn(api, 'hold').mockRejectedValue(new ApiError(409, 'the run is not running'))
+    const { w } = make(docWith('running'))
+    await w.find('[data-a="hold"]').trigger('click')
+    await flushPromises()
+    expect(useToasts().current?.text).toBe('Could not pause the run: the run is not running')
+    vi.spyOn(api, 'stop').mockRejectedValue(new ApiError(404, 'no such run'))
+    await w.find('[data-a="stop"]').trigger('click')
+    await flushPromises()
+    expect(useToasts().current?.text).toBe('Could not stop the run: no such run')
+  })
+
+  it('a command lost to a dropped connection says it may have been done', async () => {
+    vi.spyOn(api, 'resume').mockRejectedValue(new TypeError('Failed to fetch'))
+    const { w } = make(docWith('held'))
+    await w.find('[data-a="resume"]').trigger('click')
+    await flushPromises()
+    expect(useToasts().current?.text).toBe("No answer from the service: the run's status will show whether it took effect")
   })
 
   it('the lock lifts after 5 s if no run item follows an ok answer', async () => {
