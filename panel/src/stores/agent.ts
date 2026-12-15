@@ -234,7 +234,13 @@ export const useAgent = defineStore('agent', () => {
         n: m.n,
         target: plain(m.target),
         text: m.text,
-        address: markAddress(m.target, d?.scenario, m.place.run ?? r?.id),
+        address: markAddress(m.target, d?.scenario, m.place.run ?? r?.id, {
+          seq: m.place.seq,
+          inspected: m.place.primary,
+          level: m.place.level.kind === 'state' ? m.place.level.id : null,
+          scenario: d ? { id: d.scenario.id, live: versions.live, drafts: versions.pending } : undefined,
+          stop: r?.status === 'stopped' ? r.reason : null,
+        }),
       })),
     }
     const dr = review.draft

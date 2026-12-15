@@ -184,6 +184,22 @@ export async function thumbOf(r: Rect | null, host: HTMLElement | null = null): 
   return within(picture(r, host).catch(() => null), PIC_MS)
 }
 
+/** the long side of a whole-frame mark's picture, at most */
+const WHOLE_MAX = 1280
+/** A picture of the whole of `img` (a whole-frame mark's frame), at its own pixels up to WHOLE_MAX
+ * on its long side; null until it has loaded. */
+export function imageThumb(img: HTMLImageElement | null | undefined): string | null {
+  if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight || typeof document === 'undefined') return null
+  const k = Math.min(1, WHOLE_MAX / Math.max(img.naturalWidth, img.naturalHeight))
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(img.naturalWidth * k))
+  c.height = Math.max(1, Math.round(img.naturalHeight * k))
+  const ctx = c.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/png')
+}
+
 /** a data: URL's PNG bytes as base64 (what the daemon takes), and how many bytes they are */
 export function pngOf(url: string | null | undefined): { b64: string; bytes: number } | null {
   if (!url?.startsWith('data:image/png;base64,')) return null

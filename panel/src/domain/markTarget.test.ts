@@ -176,7 +176,7 @@ describe('every named part of the panel can be marked, found again by what it is
   const at = (el: Element | null) => (document.elementFromPoint = () => el)
   it('the breadcrumb, the inspector header, a section, a key-value block, an alert, the log header, review cards and rows, the review pill', () => {
     document.body.innerHTML = `
-      <div data-region="titlebar"><div class="st"><span class="st-tx">Running</span></div><button class="vc">v3</button></div>
+      <div data-region="titlebar"><div class="st"><span class="st-tx">Running</span></div><button class="vc">v3</button><button id="tbx">x</button></div>
       <div class="rvb"><b class="rvb-t">Review 3</b></div>
       <div class="work">
         <div data-region="canvas"><nav class="bc"><span class="bc-tx">home</span></nav><div class="cc"><button id="zin">+</button></div><button class="gc-rvc" data-settings="true">2 here</button></div>
@@ -208,10 +208,16 @@ describe('every named part of the panel can be marked, found again by what it is
     // the corner pill of other changes is named by its words
     document.querySelector('.gc-rvc')!.removeAttribute('data-settings')
     expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'review-pill', name: '2 here' })
-    // only the work area, the log and the timeline are marked: not the title bar (its status and
-    // version chip), the review bar above the work area, the health strip; nor, inside, the zoom
-    // controls, the inspector header's buttons, the log button, the connection dot, blank space
-    for (const sel of ['.st-tx', '.vc', '.rvb-t', '.hb', '#zin', '#close', '#lb', '.hs-tx']) {
+    // of the title bar, only the status and the version chip: each says what it is about
+    at(document.querySelector('.st-tx'))
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'status', name: 'Running' })
+    expect(markable(document.querySelector('.st-tx'))).toBe(true)
+    at(document.querySelector('.vc'))
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'versions', name: 'v3' })
+    // only the work area, the log and the timeline are marked otherwise: not the rest of the title
+    // bar, the review bar above the work area, the health strip; nor, inside, the zoom controls, the
+    // inspector header's buttons, the log button, the connection dot, blank space
+    for (const sel of ['#tbx', '.rvb-t', '.hb', '#zin', '#close', '#lb', '.hs-tx']) {
       at(document.querySelector(sel))
       expect([sel, hitTest(1, 1)]).toEqual([sel, null])
       expect([sel, markable(document.querySelector(sel))]).toEqual([sel, false])

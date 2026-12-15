@@ -17,6 +17,7 @@ import { useToasts } from './toasts'
 
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
+  imageThumb: vi.fn((img: HTMLImageElement | null) => (img ? 'data:image/png;base64,WHOLE' : null)),
   panelShot: vi.fn(async () => 'iVBORw0KGgo='),
   SHOT_MAX: 8 * 1024 * 1024,
   shotScale: vi.fn(() => 1),
@@ -152,6 +153,23 @@ describe('useMarks', () => {
     await marks.goTo(1, 0)
     expect(marks.lost).toBe(1)
     expect(marks.marks[0].thumb).toBe('data:image/png;base64,THUMB')
+  })
+})
+
+describe('a whole-frame mark', () => {
+  it('its picture is the whole frame the viewer shows, not the part of it on screen', async () => {
+    const { marks } = setup()
+    const img = document.createElement('img')
+    const wh: MarkTarget = { kind: 'frame', frame: 'f', box: [0, 0, 640, 360], whole: true, step: 2 }
+    offs.push(
+      addSurface('frame', {
+        hit: () => null,
+        rect: (t) => (t.kind === 'frame' ? { x: 0, y: 0, width: 300, height: 200 } : null),
+        image: (t) => (t.kind === 'frame' && t.frame === 'f' ? img : null),
+      }),
+    )
+    marks.pick(wh)
+    await vi.waitFor(() => expect(marks.marks[0].thumb).toBe('data:image/png;base64,WHOLE'))
   })
 })
 

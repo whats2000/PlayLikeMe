@@ -62,7 +62,7 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     expect(tag(prompt, 'step')).toEqual(['#12 · menu · 觸發 start'])
     expect(tag(prompt, 'images')).toContain('#12 的畫面 toy-0001/000012.png')
     expect(tag(prompt, 'verify')).toEqual(['identify_frame("toy", "toy-0001/000012.png")'])
-    expect(tag(prompt, 'rules')).toHaveLength(3)
+    expect(tag(prompt, 'rules')).toHaveLength(4)
     // every line is inside the handoff, and every tag that opens closes
     expect(prompt.split('\n')[0].startsWith('<handoff ')).toBe(true)
     expect(prompt.endsWith('</handoff>')).toBe(true)
@@ -104,7 +104,17 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
       'Fix only through propose_change (a draft); the author decides go-live.',
       'Sample labels only as a proposal for the author to confirm.',
       'Never drive the game; work from frames and replays.',
+      'If it is unclear which thing the author means or what change they want, ask them in this chat before proposing.',
     ])
+  })
+
+  it('<rules> has the fourth line in every locale', () => {
+    for (const l of ['en', 'zh-TW', 'zh-CN', 'ja']) {
+      i18n.global.locale.value = l as 'en'
+      const rules = tag(build(ctx()).prompt, 'rules')!
+      expect([l, rules.length]).toEqual([l, 4])
+      expect([l, rules[3].length > 10, rules[3] !== rules[2]]).toEqual([l, true, true])
+    }
   })
 
   it('cleared step says no image to attach', () => {
@@ -399,11 +409,65 @@ describe('markAddress: where the agent\'s tools find what a mark points at', () 
     expect(at({ kind: 'area', level: 'states', box: [0, 0, 10, 10] })).toBeNull()
   })
   it('panel parts and a free box have no address; a box around a rule row has the rule\'s', () => {
-    expect(at({ kind: 'dom', ref: 'breadcrumb', name: 'toy' })).toBeNull()
+    expect(at({ kind: 'dom', ref: 'canvas-controls', name: 'toy' })).toBeNull()
     expect(at({ kind: 'dom', ref: 'timeline', name: 'Timeline #3' })).toBeNull()
     expect(at({ kind: 'around', ref: 'breadcrumb', name: 'toy', fit: 'edges', d: [-3, -3, 3, 3] })).toBeNull()
     expect(at({ kind: 'around', ref: 'rule:states.main.events.go_home@3', name: 'go_home', fit: 'edges', d: [-3, -3, 3, 3] })).toBe('states.main.events.go_home')
     expect(at({ kind: 'box', rect: { x: 1, y: 2, width: 3, height: 4 } })).toBeNull()
+  })
+  // handoff v4: a frame mark says its step and what the author saw that get_frame would not show
+  it('a frame mark says the step its frame is of; a frame shown at another step, or from another run, says so', () => {
+    const F = 'run/toy-0001/abc'
+    const pt = { kind: 'frame' as const, frame: F, box: [92, 42, 16, 16] as [number, number, number, number], at: [100, 50] as [number, number] }
+    expect(markAddress({ ...pt, step: 12 }, SC, RUN, { seq: 12 })).toBe('run/toy-0001/abc at [100, 50] · get_step("toy-0001", 12)')
+    expect(markAddress({ ...pt, step: 12 }, SC, RUN, { seq: 14 })).toBe('run/toy-0001/abc at [100, 50] · get_step("toy-0001", 12) · shown at #14, frame from #12')
+    expect(markAddress({ ...pt, step: null }, SC, RUN, { seq: 14 })).toBe('run/toy-0001/abc at [100, 50] · frame from another run')
+    const bx = { kind: 'frame' as const, frame: F, box: [10, 20, 30, 40] as [number, number, number, number], step: 3 }
+    expect(markAddress(bx, SC, RUN, { seq: 3 })).toBe('get_frame("run/toy-0001/abc", box=[10, 20, 30, 40]) · get_step("toy-0001", 3)')
+    // zoomed in: the part of the frame the viewer showed, in frame pixels
+    expect(markAddress({ ...pt, step: 12, view: [40.2, 10, 320, 180] }, SC, RUN, { seq: 12 })).toBe(
+      'run/toy-0001/abc at [100, 50] · get_step("toy-0001", 12) · zoomed in to [40, 10, 320, 180]',
+    )
+    // a mark made before the frame's step was kept: as before
+    expect(markAddress(pt, SC, RUN, { seq: 12 })).toBe('run/toy-0001/abc at [100, 50]')
+  })
+  it('a whole frame: its name with its step, get_frame of the frame, get_step of its step; its picture is the whole frame', () => {
+    const F = 'run/toy-0001/abc'
+    const wh = { kind: 'frame' as const, frame: F, box: [0, 0, 640, 360] as [number, number, number, number], whole: true as const, step: 12 }
+    expect(markAddress(wh, SC, RUN, { seq: 12 })).toBe('get_frame("run/toy-0001/abc") · get_step("toy-0001", 12)')
+    expect(markAddress({ ...wh, view: [0, 0, 320, 180] }, SC, RUN, { seq: 15 })).toBe(
+      'get_frame("run/toy-0001/abc") · get_step("toy-0001", 12) · shown at #15, frame from #12 · zoomed in to [0, 0, 320, 180]',
+    )
+    const { prompt } = build(ctx({ said: '@圖片1 這張', marks: [{ n: 1, target: wh, text: '這張', address: markAddress(wh, SC, RUN, { seq: 12 }) }] }))
+    expect(tag(prompt, 'author_request')).toEqual(['@圖片1（整張畫面 #12 · get_frame("run/toy-0001/abc") · get_step("toy-0001", 12)） 這張'])
+    expect(tag(prompt, 'images')).toContain('@圖片1: get_handoff_image(<id>, "mark 1") - 整張畫面 run/toy-0001/abc')
+    // nothing to check on a whole frame: it is not a box
+    expect(tag(prompt, 'verify')).toEqual(['identify_frame("toy", "toy-0001/000012.png")'])
+    i18n.global.locale.value = 'en'
+    expect(markWhat(wh)).toBe('whole frame #12')
+    expect(markWhat({ ...wh, step: null })).toBe('whole frame #?')
+  })
+  it('panel parts say what they are about: the inspector\'s parts the thing inspected, the status, the versions, the level', () => {
+    const cx = { seq: 7, inspected: { kind: 'state', id: 'main' } as Ref, level: null, scenario: { id: 'toy', live: 3, drafts: 2 }, stop: 'stuck on menu' }
+    for (const ref of ['inspector-header', 'section:Conditions 2', 'kv:a1', 'alert:Stuck'])
+      expect([ref, markAddress({ kind: 'dom', ref, name: 'x' }, SC, RUN, cx)]).toEqual([ref, 'states.main'])
+    expect(markAddress({ kind: 'dom', ref: 'inspector-header', name: 'x' }, SC, RUN, { ...cx, inspected: { kind: 'node', state: 'main', event: 'go_home', list: 'conditions', index: 1 } })).toBe(
+      'states.main.events.go_home.conditions[1]',
+    )
+    expect(markAddress({ kind: 'dom', ref: 'section:x', name: 'x' }, SC, RUN, { ...cx, inspected: { kind: 'event', state: '', id: 'back' } })).toBe('on_unknown.back')
+    // nothing selected: the inspector shows the step
+    expect(markAddress({ kind: 'dom', ref: 'inspector-header', name: 'x' }, SC, RUN, { ...cx, inspected: null })).toBe('get_step("toy-0001", 7)')
+    expect(markAddress({ kind: 'dom', ref: 'status', name: 'x' }, SC, RUN, cx)).toBe('get_status(); stopped: stuck on menu')
+    expect(markAddress({ kind: 'dom', ref: 'status', name: 'x' }, SC, RUN, { ...cx, stop: null })).toBe('get_status()')
+    expect(markAddress({ kind: 'dom', ref: 'versions', name: 'x' }, SC, RUN, cx)).toBe('scenario toy live v3, 2 pending draft(s)')
+    expect(markAddress({ kind: 'dom', ref: 'versions', name: 'x' }, SC, RUN, { ...cx, scenario: { id: 'toy', live: 3, drafts: 0 } })).toBe('scenario toy live v3')
+    expect(markAddress({ kind: 'dom', ref: 'breadcrumb', name: 'x' }, SC, RUN, cx)).toBe('scenario toy')
+    expect(markAddress({ kind: 'dom', ref: 'breadcrumb', name: 'x' }, SC, RUN, { ...cx, level: 'main' })).toBe('states.main')
+    // a box drawn around one says the same
+    expect(markAddress({ kind: 'around', ref: 'inspector-header', name: 'x', fit: 'edges', d: [-2, -2, 2, 2] }, SC, RUN, cx)).toBe('states.main')
+    // a part with no subject keeps its name and text
+    expect(markAddress({ kind: 'dom', ref: 'log-header', name: 'x' }, SC, RUN, cx)).toBeNull()
+    expect(markAddress({ kind: 'dom', ref: 'inspector-header', name: 'x' }, SC, RUN, {})).toBeNull()
   })
   it('the acceptance examples, as the mention says them', () => {
     i18n.global.locale.value = 'en'

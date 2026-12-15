@@ -274,6 +274,31 @@ describe('useAgent', () => {
     ])
   })
 
+  it('a mark\'s address knows what the panel showed when it was made: the step, the inspected thing, the level, the run\'s stop and the versions', async () => {
+    const { run, agent } = setup()
+    const marks = useMarks()
+    const sel = useSelection()
+    run.select(2)
+    const seq = run.steps[2].seq
+    sel.set([{ kind: 'state', id: 'menu' }], { kind: 'state', id: 'menu' })
+    marks.pick({ kind: 'dom', ref: 'inspector-header', name: 'menu state' })
+    sel.set([], null)
+    marks.pick({ kind: 'dom', ref: 'section:Rules 2', name: 'Rules 2' })
+    marks.pick({ kind: 'dom', ref: 'status', name: 'Stopped' })
+    marks.pick({ kind: 'dom', ref: 'breadcrumb', name: 'toy' })
+    // a frame of an earlier step, shown at this one
+    marks.pick({ kind: 'frame', frame: 'f1', box: [0, 0, 640, 360], whole: true, step: run.steps[1].seq })
+    await flushPromises()
+    const addr = (agent.context.marks as { address: string | null }[]).map((m) => m.address)
+    expect(addr).toEqual([
+      'states.menu',
+      `get_step("${run.doc!.run!.id}", ${seq})`,
+      'get_status(); stopped: stopped by the author',
+      `scenario ${run.doc!.scenario.id}`,
+      `get_frame("f1") · get_step("${run.doc!.run!.id}", ${run.steps[1].seq}) · shown at #${seq}, frame from #${run.steps[1].seq}`,
+    ])
+  })
+
   it('a handoff without marks sends no pictures and takes none', async () => {
     const { agent, sent } = setup()
     vi.mocked(thumbOf).mockClear()

@@ -90,7 +90,7 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   await box(page).getByRole('button', { name: '預覽' }).click()
   const pre = box(page).locator('pre')
   await expect(pre).toContainText('@圖片1（狀態「menu」 · states.menu） 這個標錯了')
-  await expect(pre).toContainText(/@圖片2（畫面 \S+ 上的(框|點)[^）]* · (get_frame\("\S+", box=\[\d+, \d+, \d+, \d+\]\)|\S+ at \[\d+, \d+\])）/)
+  await expect(pre).toContainText(/@圖片2（畫面 \S+ 上的(框|點)[^）]* · (get_frame\("\S+", box=\[\d+, \d+, \d+, \d+\]\)|\S+ at \[\d+, \d+\]) · get_step\("toy-0001", \d+\)）/)
   // <images>: one line per mark, no screenshot; a thumbnail per mark, no 整頁
   await expect(pre).toContainText('@圖片1: get_handoff_image(<id>, "mark 1") - 作者看到的面板上被標記的那一塊')
   await expect(pre).toContainText(/@圖片2: get_handoff_image\(<id>, "mark 2"\) - 畫面 \S+ 的裁圖（外加 16 px）/)
@@ -111,7 +111,7 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   expect(fm.target.box!.every((v) => typeof v === 'number')).toBe(true)
   // where the agent's tools find each; each one's own picture, and no screenshot
   expect(ms[0].address).toBe('states.menu')
-  expect(fm.address).toMatch(/^(get_frame\(".+", box=\[.+\]\)|.+ at \[\d+, \d+\])$/)
+  expect(fm.address).toMatch(/^(get_frame\(".+", box=\[.+\]\)|.+ at \[\d+, \d+\]) · get_step\("toy-0001", \d+\)$/)
   expect(h.shot).toBe(false)
   expect(h.pics).toEqual([1, 2])
   expect(h.prompt).not.toContain('screenshot')
@@ -649,7 +649,7 @@ test('a box drawn around the breadcrumb stays around it when the layout changes'
   await expect(badge(page, 1)).toHaveAttribute('aria-label', /框 · /)
 })
 
-test('every part of the work area, the log and the timeline can be marked, each reaching the agent with its ref; the title bar cannot', async ({ page }) => {
+test('every part of the work area, the log and the timeline can be marked, each reaching the agent with its ref; of the title bar only the status and the version chip', async ({ page }) => {
   const words = `e2e parts ${Date.now()}`
   sent.push(words)
   await open(page)
@@ -688,18 +688,22 @@ test('every part of the work area, the log and the timeline can be marked, each 
   const fv = (await page.locator('[data-region="inspector"] .fv').boundingBox())!
   await page.mouse.click(fv.x + fv.width / 2, fv.y + fv.height / 2)
   await expect(badge(page, 8)).toBeVisible()
-  // the title bar is not marked: its status stays a status
-  const st = await mid('[data-region="titlebar"] .st')
-  await page.mouse.move(st.x, st.y)
+  // of the title bar, the status and the version chip are marked (the chip's versions do not open)
+  await mark('[data-region="titlebar"] .st', 9)
+  await mark('[data-region="titlebar"] .vc', 10)
+  await expect(page.locator('.p-popover')).toHaveCount(0)
+  // the rest of the title bar is not: the run picker stays a run picker
+  const rp = await mid('[data-region="titlebar"] .scn')
+  await page.mouse.move(rp.x, rp.y)
   await expect(page.locator('.mk-hl')).toHaveCount(0)
-  await page.mouse.click(st.x, st.y)
-  await expect(badge(page, 9)).toHaveCount(0)
   await markOff(page)
   await box(page).locator('[data-a="send"]').click()
   await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
   const [h] = await mine(page, words)
   const ts = (h.context?.marks ?? []).map((m) => m.target as { kind: string; ref?: string })
-  expect(ts.map((t) => t.kind)).toEqual(['dom', 'dom', 'dom', 'dom', 'dom', 'dom', 'step', 'frame'])
+  expect(ts.map((t) => t.kind)).toEqual(['dom', 'dom', 'dom', 'dom', 'dom', 'dom', 'step', 'frame', 'dom', 'dom'])
+  expect(ts[8].ref).toBe('status')
+  expect(ts[9].ref).toBe('versions')
   const fm = ts[7] as { label?: string; at?: number[] }
   expect(typeof fm.label === 'string' || fm.at?.length === 2).toBe(true)
   expect(ts[0].ref).toBe('breadcrumb')
@@ -1115,4 +1119,76 @@ test('each mention adds where the agent\'s tools find it: the Any time lane, an 
   // one picture per mark, no 整頁
   await expect(box(page).locator('.pv-imgs figcaption')).toHaveText(['@圖片1', '@圖片2', '@圖片3', '@圖片4', '@圖片5'])
   for (let i = 1; i <= 5; i++) await expect(pre).toContainText(`@圖片${i}: get_handoff_image(<id>, "mark ${i}") - `)
+})
+
+// handoff v4 (plm2-handoff-noshot): a point on the frame viewer off the picture marks the whole
+// frame; every frame mark says its step, the step it was shown at, and the zoom; the inspector's
+// header says what it shows, the status what stopped the run; <rules> asks before guessing
+test('handoff v4: the whole frame, a zoomed point, an earlier step\'s frame, the inspector header and the status say where they are', async ({ page }) => {
+  const words = `e2e v4 ${Date.now()}`
+  sent.push(words)
+  await open(page)
+  await stepTo(page, 2)
+  const viewer = insp(page).locator('.fv')
+  await expect(viewer.locator('img')).toBeVisible()
+  await icon(page).click()
+  await page.keyboard.type(words)
+  await markOn(page)
+  // 1. the viewer's border, off the picture: 整張畫面 #2, outlined as the viewer
+  let fb = (await viewer.boundingBox())!
+  await page.mouse.move(fb.x + 1, fb.y + 1)
+  await expect(page.locator('.mk-hl .mk-name')).toHaveText('整張畫面 #2')
+  const hl = (await page.locator('.mk-hl').boundingBox())!
+  expect(Math.abs(hl.width - fb.width)).toBeLessThan(3)
+  await page.mouse.click(fb.x + 1, fb.y + 1)
+  await expect(badge(page, 1)).toBeVisible()
+  // inside the picture a click is still a point (the whole frame is not taken back)
+  await page.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2)
+  await expect(badge(page, 2)).toBeVisible()
+  await expect(badge(page, 1)).toBeVisible()
+  // 2. zoomed in: a point says the part of the frame shown
+  await markOff(page)
+  await page.mouse.move(fb.x + fb.width / 3, fb.y + fb.height / 3)
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -120)
+  await page.waitForTimeout(400)
+  await markOn(page)
+  fb = (await viewer.boundingBox())!
+  await page.mouse.click(fb.x + fb.width / 3 + 7, fb.y + fb.height / 3 + 5)
+  await expect(badge(page, 3)).toBeVisible()
+  // 3. the inspector header (it shows the step's state, result) and the title bar's status
+  const ih = (await insp(page).locator('.ih .ih-t').boundingBox())!
+  await page.mouse.click(ih.x + 10, ih.y + ih.height / 2)
+  await expect(badge(page, 4)).toBeVisible()
+  const st = (await page.locator('[data-region="titlebar"] .st').boundingBox())!
+  await page.mouse.click(st.x + 10, st.y + st.height / 2)
+  await expect(badge(page, 5)).toBeVisible()
+  // 4. step #5 has no frame of its own: it shows #4's
+  await markOff(page)
+  await stepTo(page, 5)
+  fb = (await viewer.boundingBox())!
+  // fitted again first (the zoom is kept across steps)
+  await page.mouse.dblclick(fb.x + fb.width / 2, fb.y + fb.height / 2)
+  await page.waitForTimeout(400)
+  await markOn(page)
+  await page.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2)
+  await expect(badge(page, 6)).toBeVisible()
+  await markOff(page)
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  const pre = box(page).locator('pre')
+  const F = /run\/toy-0001\/[0-9a-f]+/.source
+  await expect(pre).toContainText(new RegExp(`@圖片1（整張畫面 #2 · get_frame\\("${F}"\\) · get_step\\("toy-0001", 2\\)）`))
+  await expect(pre).toContainText(new RegExp(`@圖片2（畫面 ${F} 上的(點|框)[^）]* · get_step\\("toy-0001", 2\\)）`))
+  await expect(pre).toContainText(new RegExp(`@圖片3（[^）]* · get_step\\("toy-0001", 2\\) · zoomed in to \\[\\d+, \\d+, \\d+, \\d+\\]）`))
+  await expect(pre).toContainText(/@圖片4（[^）]*（inspector-header） · states\.result）/)
+  await expect(pre).toContainText(/@圖片5（[^）]*（status） · get_status\(\); stopped: [^）]+）/)
+  await expect(pre).toContainText(new RegExp(`@圖片6（[^）]* · get_step\\("toy-0001", 4\\) · shown at #5, frame from #4）`))
+  // the whole frame's picture is the whole frame; the rules ask before guessing
+  await expect(pre).toContainText(new RegExp(`@圖片1: get_handoff_image\\(<id>, "mark 1"\\) - 整張畫面 ${F}`))
+  await expect(pre).toContainText('不清楚作者指的是哪一個、或想怎麼改時，先在這個對話裡問作者，再提出草稿。')
+  await box(page).locator('[data-a="send"]').click()
+  await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
+  const [h] = await mine(page, words)
+  const wm = h.context!.marks![0]
+  expect(wm.target).toMatchObject({ kind: 'frame', whole: true, step: 2 })
+  expect(h.pics).toContain(1)
 })

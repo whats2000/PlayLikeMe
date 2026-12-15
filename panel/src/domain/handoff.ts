@@ -155,6 +155,7 @@ export function markWhat(tg: MarkTarget, tr: Tr = globalT as Tr): string {
       return tr(`ho.kind.${kind}`, { x: tg.name })
     }
     case 'frame':
+      if (tg.whole) return tr('ho.mWhole', { n: tg.step ?? '?' })
       if (tg.at) return tr('ho.mPoint', { f: tg.frame, p: px(tg.at) })
       if (tg.label) return tr('ho.mFrameLabel', { l: tg.label, f: tg.frame, b: px(tg.box) })
       return tr('ho.mFrame', { f: tg.frame, b: px(tg.box) })
@@ -216,29 +217,74 @@ function refAddress(r: Ref, sc: ScenarioShape | null | undefined): string | null
   }
 }
 
+/** What the panel knew when a mark was made, for the marks whose address depends on it: the step
+ * shown, the thing the inspector showed, the canvas level, the scenario's versions, why the run
+ * stopped. Every field may be missing; an address that needs one it lacks is null. */
+export interface AddressCtx {
+  /** the step shown when the mark was made */
+  seq?: number | null
+  /** what the inspector showed then (null: nothing selected, so the step) */
+  inspected?: Ref | null
+  /** the canvas level then: a state's id (level 2), or null for the state graph */
+  level?: string | null
+  scenario?: { id: string; live: number | null; drafts: number }
+  /** the run's stop reason, when it has stopped */
+  stop?: string | null
+}
+
+/** the inspector's parts: their header, a section, a fact row, an alert are about what it shows */
+const INSPECTOR_PART = /^(?:inspector-header|(?:section|kv|alert):.*)$/
+
 /** a panel part's address, when its ref carries one: an inspector rule or condition row its path,
- * a log line its step */
-function domAddress(ref: string, run: string | null | undefined): string | null {
+ * a log line its step; a part of the inspector the thing it shows; the status, the versions and
+ * the breadcrumb what they are about */
+function domAddress(ref: string, sc: ScenarioShape | null | undefined, run: string | null | undefined, cx: AddressCtx): string | null {
   const ruled = /^(?:rule|cond):(.+)@\d+$/.exec(ref)
   if (ruled) return ruled[1]
   const line = /^log:(\d+):/.exec(ref)
-  return line && run ? `get_step("${run}", ${line[1]})` : null
+  if (line) return run ? `get_step("${run}", ${line[1]})` : null
+  if (INSPECTOR_PART.test(ref)) {
+    if (cx.inspected) return refAddress(cx.inspected, sc)
+    // nothing selected: the inspector shows the run at its step
+    return cx.inspected === null && run && cx.seq != null ? `get_step("${run}", ${cx.seq})` : null
+  }
+  if (ref === 'status') return 'get_status()' + (cx.stop ? `; stopped: ${cx.stop}` : '')
+  const v = cx.scenario
+  if (ref === 'versions') return v && v.live !== null ? `scenario ${v.id} live v${v.live}${v.drafts ? `, ${v.drafts} pending draft(s)` : ''}` : null
+  if (ref === 'breadcrumb') return cx.level ? `states.${cx.level}` : v ? `scenario ${v.id}` : null
+  return null
+}
+
+/** a frame mark's step and what the author saw that get_frame does not show by default: the step
+ * its frame is of, the step shown when that was another, another run's frame, the zoom */
+function frameSays(tg: Extract<MarkTarget, { kind: 'frame' }>, run: string | null | undefined, cx: AddressCtx): string {
+  const out: string[] = []
+  if (tg.step === null) out.push('frame from another run')
+  else if (tg.step !== undefined) {
+    if (run) out.push(`get_step("${run}", ${tg.step})`)
+    if (cx.seq != null && cx.seq !== tg.step) out.push(`shown at #${cx.seq}, frame from #${tg.step}`)
+  }
+  if (tg.view) out.push(`zoomed in to ${px(tg.view)}`)
+  return out.map((x) => ` · ${x}`).join('')
 }
 
 /** Where the agent's tools find what `tg` points at, in run `run` of scenario `sc`: a scenario path
- * (get_scenario), get_step("run", seq), get_frame("ref", box=[…]) or a frame and a point; null for
- * a part of the panel that has none. */
-export function markAddress(tg: MarkTarget, sc: ScenarioShape | null | undefined, run: string | null | undefined): string | null {
+ * (get_scenario), get_step("run", seq), get_frame("ref", box=[…]) or a frame and a point, a frame
+ * mark with its step; `cx`: what the panel knew when it was made. Null for a part of the panel that
+ * has none. */
+export function markAddress(tg: MarkTarget, sc: ScenarioShape | null | undefined, run: string | null | undefined, cx: AddressCtx = {}): string | null {
   switch (tg.kind) {
     case 'node':
       return refAddress(tg.ref, sc)
-    case 'frame':
-      return tg.at ? `${tg.frame} at ${px(tg.at)}` : `get_frame("${tg.frame}", box=${px(tg.box)})`
+    case 'frame': {
+      const base = tg.whole ? `get_frame("${tg.frame}")` : tg.at ? `${tg.frame} at ${px(tg.at)}` : `get_frame("${tg.frame}", box=${px(tg.box)})`
+      return base + frameSays(tg, run, cx)
+    }
     case 'step':
       return run ? `get_step("${run}", ${tg.seq})` : null
     case 'dom':
     case 'around':
-      return domAddress(tg.ref, run)
+      return domAddress(tg.ref, sc, run, cx)
     case 'area':
       return (tg.around ?? []).map((r) => refAddress(r, sc)).filter((x): x is string => !!x).join(', ') || null
     case 'box':
@@ -248,7 +294,8 @@ export function markAddress(tg: MarkTarget, sc: ScenarioShape | null | undefined
 
 /** what a mark's own picture shows (the panel cuts it; the agent reads it by its number) */
 function picWhat(tg: MarkTarget, tr: Tr): string {
-  return tg.kind === 'frame' ? tr('ho.picFrame', { f: tg.frame }) : tr('ho.picPanel')
+  if (tg.kind === 'frame') return tr(tg.whole ? 'ho.picWhole' : 'ho.picFrame', { f: tg.frame })
+  return tr('ho.picPanel')
 }
 
 function decided(d: Decision, tr: Tr): string {
@@ -333,7 +380,7 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
   // <verify>: the calls that check it - the step's frame identified, each box on a frame read
   const verify: string[] = []
   if (s && s.frameState === 'kept' && s.frameRef) verify.push(`identify_frame("${c.scenario.id}", "${s.frameRef}")`)
-  for (const m of c.marks) if (m.target.kind === 'frame' && !m.target.at) verify.push(`get_frame("${m.target.frame}", box=${px(m.target.box)})`)
+  for (const m of c.marks) if (m.target.kind === 'frame' && !m.target.at && !m.target.whole) verify.push(`get_frame("${m.target.frame}", box=${px(m.target.box)})`)
 
   const out = [
     open('handoff', [
@@ -351,7 +398,7 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
     ...section('author_request', [escapeTags(spoken || tr('ho.blank'))]),
     ...(c.judgements.length ? section('judgements', c.judgements.map((j) => escapeTags(judged(j, tr)))) : []),
     '',
-    ...section('rules', [tr('ho.rule1'), tr('ho.rule2'), tr('ho.rule3')]),
+    ...section('rules', [tr('ho.rule1'), tr('ho.rule2'), tr('ho.rule3'), tr('ho.rule4')]),
     '</handoff>',
   ]
 

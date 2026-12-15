@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { markScrolled, pngOf, SHOWN, shotScale, thumbOf, unscroll, within } from './markShot'
+import { imageThumb, markScrolled, pngOf, SHOWN, shotScale, thumbOf, unscroll, within } from './markShot'
 
 const { toSvg } = vi.hoisted(() => ({ toSvg: vi.fn(async (_el: Element, _o?: unknown) => 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E') }))
 vi.mock('html-to-image', () => ({ toSvg }))
@@ -85,6 +85,22 @@ describe('mark pictures are as sharp as the screen shows them', () => {
     document.elementFromPoint = () => cv
     return cv
   }
+
+  it('a whole-frame mark\'s picture is the whole frame, at its own pixels (at most 1280 on its long side)', () => {
+    const loaded = (w: number, h: number) => {
+      const img = document.createElement('img')
+      Object.defineProperty(img, 'complete', { value: true })
+      Object.defineProperty(img, 'naturalWidth', { value: w })
+      Object.defineProperty(img, 'naturalHeight', { value: h })
+      return img
+    }
+    expect(imageThumb(loaded(1920, 1080))).toBe('data:image/png;base64,1280x720')
+    expect(made[0].draws[0].slice(1)).toEqual([0, 0, 1280, 720])
+    expect(imageThumb(loaded(640, 360))).toBe('data:image/png;base64,640x360')
+    // not loaded yet: none
+    expect(imageThumb(document.createElement('img'))).toBeNull()
+    expect(imageThumb(null)).toBeNull()
+  })
 
   it('shotScale is the pixel ratio, at least 1 and at most 2', () => {
     dpr(1.25)

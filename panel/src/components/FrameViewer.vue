@@ -357,8 +357,10 @@ const height = computed({
   set: (v: number) => layout.frameHeight(v === autoH.value ? null : v),
 })
 
-// ---- feedback marks: this viewer answers for its frame's pixels (a click marks the frame, a drag
-// a box on it, both in frame pixels), and says where such a mark is on screen
+// ---- feedback marks: this viewer answers for its frame's pixels (a click marks a point on the
+// frame, a drag a box on it, both in frame pixels; a click on the viewer off the pixels - its border,
+// the letterbox, the note - the whole frame), and says where such a mark is on screen. Each says the
+// step its frame is of, and the part of the frame shown when zoomed in.
 /** client px to frame px, through the view drawn */
 function toFrame(x: number, y: number): [number, number] | null {
   const e = el.value
@@ -367,32 +369,65 @@ function toFrame(x: number, y: number): [number, number] | null {
   const v = view.value
   return [(x - r.left - v.x) / v.scale, (y - r.top - v.y) / v.scale]
 }
-/** the point is on this viewer's frame (not on a control drawn over it) */
-function onFrame(x: number, y: number): boolean {
+/** where (x, y) is on this viewer: on its frame's pixels, on the viewer off them (its border, the
+ * letterbox, the note: the whole frame), or not on it (elsewhere, or on the zoom tools) */
+function spotOf(x: number, y: number): 'pixel' | 'whole' | null {
   const e = el.value
-  if (!e || !zoomable.value || !url.value) return false
+  if (!e || !zoomable.value || !url.value) return null
   const top = document.elementFromPoint?.(x, y)
-  if (!top || !e.contains(top) || top.closest('button, .fv-note')) return false
+  if (!top || !e.contains(top) || top.closest('button')) return null
+  if (top.closest('.fv-note')) return 'whole'
   const p = toFrame(x, y)
-  return !!p && p[0] >= 0 && p[1] >= 0 && p[0] <= img.value.w && p[1] <= img.value.h
+  return p && p[0] >= 0 && p[1] >= 0 && p[0] <= img.value.w && p[1] <= img.value.h ? 'pixel' : 'whole'
+}
+/** the point is on this viewer's frame (not on a control drawn over it) */
+const onFrame = (x: number, y: number) => spotOf(x, y) === 'pixel'
+/** the seq of the step the frame shown is of: frames are kept by content, so several steps may
+ * share one - the step shown when it is its own, else the nearest earlier one that has it, else
+ * any; null when no step of this run has it (another run's frame) */
+function frameStep(): number | null {
+  const st = run.steps
+  const f = url.value
+  for (let i = Math.min(run.index, st.length - 1); i >= 0; i--) if (st[i].frame === f) return st[i].seq
+  return st.find((s) => s.frame === f)?.seq ?? null
+}
+/** what a frame mark says besides its pixels: the step its frame is of (null: none of this run's,
+ * so another run's), and the part of the frame shown when zoomed in */
+function says(): { step?: number | null; view?: [number, number, number, number] } {
+  const out: { step?: number | null; view?: [number, number, number, number] } = {}
+  if (run.doc?.run) out.step = frameStep()
+  if (zoomedIn.value) {
+    const v = view.value
+    const x0 = Math.max(0, -v.x / v.scale)
+    const y0 = Math.max(0, -v.y / v.scale)
+    const x1 = Math.min(img.value.w, (box.value.w - v.x) / v.scale)
+    const y1 = Math.min(img.value.h, (box.value.h - v.y) / v.scale)
+    out.view = [x0, y0, x1 - x0, y1 - y0].map(Math.round) as [number, number, number, number]
+  }
+  return out
 }
 /** a point mark's square on screen, in css px */
 const POINT_PX = 16
 /** where frame-pixel mark `tg` is drawn, relative to the viewer: a point is a 16 px square on it */
 function drawn(tg: Extract<MarkTarget, { kind: 'frame' }>): { left: number; top: number; width: number; height: number } {
+  // the whole frame is the viewer
+  if (tg.whole) return { left: 0, top: 0, width: box.value.w, height: box.value.h }
   if (!tg.at) return toScreen(view.value, tg.box)
   const c = toScreen(view.value, [tg.at[0], tg.at[1], 0, 0])
   return { left: c.left - POINT_PX / 2, top: c.top - POINT_PX / 2, width: POINT_PX, height: POINT_PX }
 }
-/** the mark a click at (x, y) makes: the labelled box under it, else a point in frame pixels */
+/** the mark a click at (x, y) makes: the labelled box under it, else a point in frame pixels; off
+ * the frame's pixels, the whole frame */
 function pointAt(x: number, y: number): MarkTarget | null {
-  const p = onFrame(x, y) ? toFrame(x, y) : null
+  const spot = spotOf(x, y)
+  if (spot === 'whole') return { kind: 'frame', frame: url.value!, box: [0, 0, img.value.w, img.value.h], whole: true, ...says() }
+  const p = spot === 'pixel' ? toFrame(x, y) : null
   if (!p) return null
   const b = shownBoxes.value.find(({ rect: r }) => p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3])
-  if (b) return { kind: 'frame', frame: url.value!, box: b.rect.map(Math.round) as [number, number, number, number], ...(b.label ? { label: b.label } : {}) }
+  if (b) return { kind: 'frame', frame: url.value!, box: b.rect.map(Math.round) as [number, number, number, number], ...(b.label ? { label: b.label } : {}), ...says() }
   const h = POINT_PX / 2 / view.value.scale
   const at: [number, number] = [Math.round(p[0]), Math.round(p[1])]
-  return { kind: 'frame', frame: url.value!, box: [Math.round(p[0] - h), Math.round(p[1] - h), Math.round(2 * h), Math.round(2 * h)], at }
+  return { kind: 'frame', frame: url.value!, box: [Math.round(p[0] - h), Math.round(p[1] - h), Math.round(2 * h), Math.round(2 * h)], at, ...says() }
 }
 const offMark = addSurface('frame', {
   hit: pointAt,
@@ -425,7 +460,12 @@ const offMark = addSurface('frame', {
     const y0 = Math.max(0, Math.min(h - 1, Math.round(a[1])))
     const x1 = Math.max(x0 + 1, Math.min(w, Math.round(z[0])))
     const y1 = Math.max(y0 + 1, Math.min(h, Math.round(z[1])))
-    return { kind: 'frame', frame: url.value!, box: [x0, y0, x1 - x0, y1 - y0] }
+    return { kind: 'frame', frame: url.value!, box: [x0, y0, x1 - x0, y1 - y0], ...says() }
+  },
+  // the frame's own picture (a whole-frame mark's)
+  image: (tg) => {
+    const i = stageEl.value?.querySelector('img')
+    return tg.kind === 'frame' && tg.frame === url.value && i instanceof HTMLImageElement ? i : null
   },
 })
 
@@ -453,7 +493,7 @@ defineExpose({ view })
 </script>
 
 <template>
-  <div class="fvw" data-mark="viewer" :data-mark-name="t('fv.aria')">
+  <div class="fvw">
     <div
       ref="el"
       v-tooltip.top="{ value: zoomable ? t('fv.tip') : !url ? t('fv.noZoom') : null, showDelay: 600 }"

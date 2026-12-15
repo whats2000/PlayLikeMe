@@ -15,7 +15,7 @@ import type { BoxTone } from '../domain/inspect'
 const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', tone: 'ok' as BoxTone, index: 0 }]
 const mounted: { unmount(): void }[] = []
 
-function make(props: { frameRef: string | null; frameState: FrameState; focus?: [number, number, number, number] | null; boxes?: typeof boxes }) {
+function make(props: { frameRef: string | null; frameState: FrameState; focus?: [number, number, number, number] | null; boxes?: typeof boxes; note?: string }) {
   const w = mount(FrameViewer, {
     attachTo: document.body,
     props: { viewport: [640, 360] as [number, number], boxes, ...props },
@@ -64,15 +64,79 @@ describe('FrameViewer', () => {
     expect(t).toEqual({ kind: 'frame', frame: 'run/r/abc', box: [64, 36, 128, 72] })
     const r = rectOf(t)!
     expect(Math.round(r.width)).toBe(Math.round(128 * k))
-    // off the image (the margin above it): not a frame pixel
-    expect(hitTest(104 + 1, 50 + 1)?.kind).not.toBe('frame')
+    // off the image (the margin above it): no frame pixel, the whole frame
+    expect(hitTest(104 + 1, 50 + 1)).toMatchObject({ kind: 'frame', whole: true })
     // where the box is, whole, and the viewer it is seen through (an edge arrow when zoomed off it)
     const seen = seenOf(t)!
     expect(seen.clip).toEqual({ x: 100, y: 50, width: W, height: H })
     expect(Math.round(seen.r.x)).toBe(Math.round(104 + 64 * k))
     expect(Math.round(seen.r.width)).toBe(Math.round(128 * k))
-    // the viewer itself can be marked when there is no frame
-    expect(w.get('.fvw').attributes('data-mark')).toBe('viewer')
+    // the viewer is no part of its own: off the picture it is the whole frame
+    expect(w.get('.fvw').attributes('data-mark')).toBeUndefined()
+  })
+
+  it('a point off the picture marks the whole frame (the border, the letterbox, the note), not the zoom tools; each frame mark says its step', async () => {
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept', boxes: [], note: 'from #5' })
+    useRun().doc = {
+      scenario: { id: 'toy' },
+      run: { id: 'r', steps: [{ seq: 4, frame: 'run/r/old' }, { seq: 5, frame: 'run/r/abc' }, { seq: 6, frame: null }] },
+    } as never
+    await flushPromises()
+    const el = w.get('.fv').element as HTMLElement
+    el.getBoundingClientRect = () => new DOMRect(100, 50, W, H)
+    const k = (W - 8) / 640
+    const y0 = 50 + (H - 360 * k) / 2
+    document.elementFromPoint = () => el
+    // the letterbox above the picture: the whole frame, of step #5, outlined as the viewer
+    const wh = hitTest(104 + 1, 50 + 1)!
+    expect(wh).toEqual({ kind: 'frame', frame: 'run/r/abc', box: [0, 0, 640, 360], whole: true, step: 5 })
+    expect(rectOf(wh)).toEqual({ x: 100, y: 50, width: W, height: H })
+    // the note strip too, even where it lies over the picture
+    const note = w.get('.fv-note').element
+    document.elementFromPoint = () => note
+    expect(hitTest(104 + 10 * k, y0 + 350 * k)).toMatchObject({ kind: 'frame', whole: true })
+    // the zoom tools are not
+    const zoom = w.get('.fv-zoom').element
+    document.elementFromPoint = () => zoom
+    expect(hitTest(104 + 600 * k, y0 + 5 * k)).toBeNull()
+    // inside the picture a click is still a point, and says its step
+    document.elementFromPoint = () => el
+    const pt = hitTest(104 + 100 * k, y0 + 50 * k)!
+    expect(pt).toMatchObject({ kind: 'frame', frame: 'run/r/abc', at: [100, 50], step: 5 })
+    expect(pt).not.toHaveProperty('whole')
+    // a drag is still a box
+    expect(boxTarget({ x: 104 + 64 * k, y: y0 + 36 * k, width: 128 * k, height: 72 * k })).toEqual({ kind: 'frame', frame: 'run/r/abc', box: [64, 36, 128, 72], step: 5 })
+    // frames are kept by content, so two steps may share one: the step shown when it is its own,
+    // else the nearest earlier one that has it
+    const run = useRun()
+    run.doc = {
+      scenario: { id: 'toy' },
+      run: { id: 'r', steps: [{ seq: 4, frame: 'run/r/abc' }, { seq: 5, frame: 'run/r/x' }, { seq: 6, frame: 'run/r/abc' }, { seq: 7, frame: null }] },
+    } as never
+    run.index = 2
+    expect(hitTest(104 + 1, 50 + 1)).toMatchObject({ whole: true, step: 6 })
+    run.index = 3
+    expect(hitTest(104 + 1, 50 + 1)).toMatchObject({ whole: true, step: 6 })
+    run.index = 1
+    expect(hitTest(104 + 1, 50 + 1)).toMatchObject({ whole: true, step: 4 })
+  })
+
+  it('a frame of no step of this run is another run\'s; zoomed in, a frame mark says the part shown', async () => {
+    const w = make({ frameRef: 'run/q/zzz', frameState: 'kept', boxes: [] })
+    useRun().doc = { scenario: { id: 'toy' }, run: { id: 'r', steps: [{ seq: 1, frame: 'run/r/abc' }] } } as never
+    await flushPromises()
+    const el = w.get('.fv').element as HTMLElement
+    el.getBoundingClientRect = () => new DOMRect(0, 0, W, H)
+    document.elementFromPoint = () => el
+    expect(hitTest(1, 1)).toEqual({ kind: 'frame', frame: 'run/q/zzz', box: [0, 0, 640, 360], whole: true, step: null })
+    // zoomed in 2x about the top left corner: 150 x 120 frame px of it show
+    useInspector().view = { scale: 2, x: 0, y: 0 }
+    await flushPromises()
+    expect(hitTest(20, 20)).toMatchObject({ at: [10, 10], step: null, view: [0, 0, 150, 120] })
+    // panned so the picture's right part shows, the rest letterbox: the whole frame, with the part shown
+    useInspector().view = { scale: 1, x: -400, y: 0 }
+    await flushPromises()
+    expect(hitTest(280, 200)).toMatchObject({ whole: true, view: [400, 0, 240, 240] })
   })
 
   it('viewer shows no-frame label without fetching', () => {

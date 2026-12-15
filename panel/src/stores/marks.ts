@@ -7,11 +7,11 @@
 // takes its mark with it, and taking a mark out renumbers the others in both.
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
-import { thumbOf } from '../composables/markShot'
+import { imageThumb, thumbOf } from '../composables/markShot'
 import { History } from '../domain/history'
 import { addLine, moveToken, noteOf, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
 import { loadSession } from '../domain/session'
-import { domOf, rectOf, sameTarget, seenOf, targetKey, type MarkTarget, type Rect } from '../domain/markTarget'
+import { domOf, imageOf, rectOf, sameTarget, seenOf, targetKey, type MarkTarget, type Rect } from '../domain/markTarget'
 import { t } from '../i18n'
 import { useAgent } from './agent'
 import { useToasts } from './toasts'
@@ -242,7 +242,9 @@ export const useMarks = defineStore('marks', () => {
     cutting.value = new Set([...cutting.value, key])
     let url: string | null = null
     try {
-      url = await thumbOf(rectOf(target), hostOf(target))
+      // the whole frame: the frame itself, not the part of it on screen
+      if (target.kind === 'frame' && target.whole) url = imageThumb(imageOf(target))
+      else url = await thumbOf(rectOf(target), hostOf(target))
     } finally {
       const left = new Set(cutting.value)
       left.delete(key)

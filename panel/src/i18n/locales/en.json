@@ -662,7 +662,10 @@
     "picPanel": "the marked part of the panel as the author saw it",
     "rule1": "Fix only through propose_change (a draft); the author decides go-live.",
     "rule2": "Sample labels only as a proposal for the author to confirm.",
-    "rule3": "Never drive the game; work from frames and replays."
+    "rule3": "Never drive the game; work from frames and replays.",
+    "mWhole": "whole frame #{n}",
+    "picWhole": "the whole frame {f}",
+    "rule4": "If it is unclear which thing the author means or what change they want, ask them in this chat before proposing."
   },
   "ag": {
     "open": "Hand to the agent: where you are is attached",
@@ -752,7 +755,8 @@
     "tipOn": "Click to mark, drag to box an area; click again to remove\nPress again or Esc to stop",
     "count": "{n} marked",
     "zoomTip": "Click to see it at full size (Esc closes)",
-    "zoomAria": "Full-size picture"
+    "zoomAria": "Full-size picture",
+    "whole": "Whole frame #{n}"
   },
   "reload": {
     "now": "The panel was updated",

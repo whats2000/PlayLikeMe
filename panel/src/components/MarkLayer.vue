@@ -6,8 +6,8 @@
 // nothing on the page moves. A
 // press that marks never reaches what is under it: while marking that is any press in the work
 // area, the log and the timeline, buttons there too, but for the zoom controls, the sashes and a
-// few others (takes); the title bar and the composer still work as usual. The thing marked is the
-// one under the press (not the release).
+// few others (takes), and the title bar's status and version chip; the rest of the title bar and the
+// composer still work as usual. The thing marked is the one under the press (not the release).
 // Each mark has a numbered badge on its thing; at the edge of the pane, pointing at it, when it is
 // scrolled or panned out of view; or a grey one at the canvas' top left that says why (another
 // step, level, run, a closed pane, gone). Hovering a badge outlines its thing, or where the click
@@ -16,7 +16,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn, register } from '../domain/escStack'
-import { boxTarget, hitTest, markable, onMoved, rectOf, sameTarget, seenOf, settling, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
+import { boxTarget, hitTest, markable, onMoved, rectOf, sameTarget, seenOf, settling, targetName, titlePart, type MarkTarget, type Rect } from '../domain/markTarget'
 import { motionMs } from '../canvas/motion'
 import { useMarks, type Mark, type Where } from '../stores/marks'
 
@@ -32,9 +32,10 @@ const nameOf = (tg: MarkTarget) => targetName(tg, t)
 // While marking, a press in the work area, the log or the timeline is marking's, a button there
 // too (a rule row is marked, not opened); the zoom controls, the inspector header's buttons, the
 // sashes, the log button, ⏭ and the connection dot keep working (markable). Alt+press takes any
-// press but those on the title bar, the composer, menus, popovers, toasts and the marks' own UI.
+// press but those on the title bar (its status and version chip are marked), the composer, menus,
+// popovers, toasts and the marks' own UI.
 const UI = '[data-region="titlebar"], .ag, .pv-zoom, .mk-ui, .p-popover, .p-menu, [role="menu"], .p-toast-message'
-const inUi = (el: Element | null) => !!el?.closest?.(UI)
+const inUi = (el: Element | null) => !!el?.closest?.(UI) && !titlePart(el)
 /** a press here is the mark's: marking takes the marked area, Alt+press anything but the UI */
 function takes(el: Element | null, alt: boolean): boolean {
   if (inUi(el)) return false
@@ -60,9 +61,10 @@ const boxOf = (x0: number, y0: number, x1: number, y1: number): Rect => ({
   height: Math.abs(y1 - y0),
 })
 
-/** a box the author drew (not a picked thing) */
+/** a box the author drew (not a picked thing; the whole frame is picked, and a click inside it is a
+ * point) */
 const drawn = (t: MarkTarget): boolean =>
-  t.kind === 'box' || t.kind === 'area' || t.kind === 'around' || (t.kind === 'frame' && !t.at && !t.label)
+  t.kind === 'box' || t.kind === 'area' || t.kind === 'around' || (t.kind === 'frame' && !t.at && !t.label && !t.whole)
 /** what a press here would take: a drawn box under the pointer (the smallest wins), so a second
  * press inside it takes it back; else the thing under the pointer */
 function hitAt(x: number, y: number): MarkTarget | null {
@@ -543,7 +545,8 @@ onBeforeUnmount(() => {
   z-index: 1050;
   pointer-events: none;
 }
-body:has(.mk-layer.picking) .region:not([data-region='titlebar']):not([data-region='health']) {
+body:has(.mk-layer.picking) .region:not([data-region='titlebar']):not([data-region='health']),
+body:has(.mk-layer.picking) .region[data-region='titlebar'] :is(.st, .vc) {
   cursor: crosshair;
 }
 body:has(.mk-layer.picking) .region :is(button, [role='separator'], a[href], input, textarea) {

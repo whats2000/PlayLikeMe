@@ -23,8 +23,20 @@ export type MarkTarget =
   | { kind: 'dom'; ref: string; name: string }
   | { kind: 'node'; ref: Ref; name: string }
   /** `box`: frame pixels [x, y, w, h]; `label`: the labelled box of the frame it is; `at`: a point
-   * in frame pixels (shown as a 16 px square on it) */
-  | { kind: 'frame'; frame: string; box: [number, number, number, number]; label?: string; at?: [number, number] }
+   * in frame pixels (shown as a 16 px square on it); `whole`: the whole frame (a point on its viewer
+   * outside its pixels), `box` then all of it. `step`: the seq of the step the frame is of (null: a
+   * frame of another run); `view`: the part of the frame the viewer showed, frame pixels, when it
+   * was zoomed in */
+  | {
+      kind: 'frame'
+      frame: string
+      box: [number, number, number, number]
+      label?: string
+      at?: [number, number]
+      whole?: true
+      step?: number | null
+      view?: [number, number, number, number]
+    }
   /** a free box on the panel, in client px (nothing holds it) */
   | { kind: 'box'; rect: Rect }
   /** a box drawn on the canvas, in graph units at its level (`states` or `state:<id>`): it moves
@@ -50,6 +62,8 @@ export interface Surface {
   full?(t: MarkTarget): Seen | null
   /** true while this surface is between two views (a level change playing): what it shows is not final */
   busy?(): boolean
+  /** the picture `t` is of, whole (a whole-frame mark's frame), when this surface shows it */
+  image?(t: MarkTarget): HTMLImageElement | null
 }
 /** a thing's whole rect and the box it is seen through (null: the window) */
 export interface Seen {
@@ -87,7 +101,11 @@ interface Part {
 }
 /** Small, named parts of the panel that can be marked as they are, without a `data-mark` of their
  * own. Blank pane space is none of them, so it is no target. */
+/** the title bar's two parts that can be marked: the status and the version chip */
+const TITLE_PARTS = '[data-region="titlebar"] .st, [data-region="titlebar"] .vc'
 const PARTS: Part[] = [
+  { sel: '[data-region="titlebar"] .st', ref: 'status', name: (el) => clean(el.getAttribute('aria-label'), 60) || firstLine(el) },
+  { sel: '[data-region="titlebar"] .vc', ref: 'versions', name: (el) => clean(el.getAttribute('aria-label'), 60) || firstLine(el) },
   { sel: '[data-region="canvas"] .bc', ref: 'breadcrumb', name: firstLine },
   { sel: '[data-region="canvas"] .cc', ref: 'canvas-controls', name: (el) => el.getAttribute('aria-label') || 'controls' },
   { sel: '[data-region="inspector"] .ih', ref: 'inspector-header', name: (el) => clean(`${words(el.querySelector('.ih-t'))} ${words(el.querySelector('.ih-sub'))}`, 60) },
@@ -123,18 +141,23 @@ const PART_SEL = PARTS.map((p) => p.sel).join(', ')
 /** never marked: the marks' own layer, the composer and its full-size picture, open menus and popovers, the health strip */
 const OFF = '.mk-layer, .mk-ui, .ag, .pv-zoom, .p-popover, .p-menu, [role="menu"], [data-region="health"]'
 /** what marking covers: the work area (canvas and inspector), the log and the timeline - not the
- * title bar, the bars above the work area or the health strip */
+ * title bar (but for its status and version chip, TITLE_PARTS), the bars above the work area or the
+ * health strip */
 const AREA = '.work, [data-region="log"], [data-region="timeline"]'
 /** inside it, what keeps working as usual while marking: the zoom controls, the minimap, the
  * inspector header's buttons, the sashes, the log button, ⏭ and the connection dot */
 const SPARE = '.cc, [data-mark="minimap"], .ih-btns, [role="separator"], [data-log-button], .tl-live, .hs'
 
 /** a press here is marking's (while marking): inside the marked area, not one of the spared
- * controls, not blank pane space */
+ * controls, not blank pane space; of the title bar, its status and version chip */
 export function markable(el: Element | null | undefined): boolean {
-  if (!el?.closest || el.closest(OFF) || !el.closest(AREA) || el.closest(SPARE)) return false
+  if (!el?.closest || el.closest(OFF)) return false
+  if (el.closest(TITLE_PARTS)) return true
+  if (!el.closest(AREA) || el.closest(SPARE)) return false
   return true
 }
+/** one of the title bar's parts that can be marked (the rest of the title bar is not marking's) */
+export const titlePart = (el: Element | null | undefined): boolean => !!el?.closest?.(TITLE_PARTS)
 
 const partRef = (p: Part, el: Element) => (p.many ? `${p.ref}:${words(el)}` : p.ref)
 function partOfEl(el: Element): Part | null {
@@ -316,7 +339,7 @@ export function targetKey(t: MarkTarget): string {
     case 'node':
       return `node:${refKey(t.ref)}`
     case 'frame':
-      return t.at ? `frame:${t.frame}:@${t.at.join(',')}` : `frame:${t.frame}:${t.box.join(',')}`
+      return t.whole ? `frame:${t.frame}:whole` : t.at ? `frame:${t.frame}:@${t.at.join(',')}` : `frame:${t.frame}:${t.box.join(',')}`
     case 'box':
       return `box:${[t.rect.x, t.rect.y, t.rect.width, t.rect.height].map(Math.round).join(',')}`
     case 'area':
@@ -341,6 +364,7 @@ export function targetName(tg: MarkTarget, tr: Tr): string {
     case 'step':
       return tg.name
     case 'frame':
+      if (tg.whole) return tr('mk.whole', { n: tg.step ?? '?' })
       if (tg.label) return `${tr('mk.box')} ${tg.label}`
       if (tg.at) return tr('mk.point', { p: `(${tg.at.join(', ')})` })
       return tr('mk.frameBox', { b: `[${tg.box.join(', ')}]` })
@@ -378,6 +402,15 @@ export function seenOf(t: MarkTarget): Seen | null {
     if (f) return f
     const r = s.rect(t)
     if (r) return { r, clip: null }
+  }
+  return null
+}
+
+/** the whole picture `t` is of, as a surface shows it (a whole-frame mark's frame); null when none does */
+export function imageOf(t: MarkTarget): HTMLImageElement | null {
+  for (const s of surfaces[surfaceOf(t)]) {
+    const i = s.image?.(t)
+    if (i) return i
   }
   return null
 }

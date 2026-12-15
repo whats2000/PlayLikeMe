@@ -441,7 +441,7 @@ describe('MarkLayer', () => {
     expect(marks.marks).toEqual([])
   })
 
-  it('while marking every part of the work area is marked, a button there too; the title bar and the spared controls still work', async () => {
+  it('while marking every part of the work area is marked, a button there too, and the title bar\'s status; the rest of the title bar and the spared controls still work', async () => {
     const { marks } = await make()
     const host = document.createElement('div')
     host.innerHTML = `
@@ -471,11 +471,13 @@ describe('MarkLayer', () => {
       { kind: 'dom', ref: 'breadcrumb', name: 'home' },
       { kind: 'dom', ref: 'rule:states.a.events.go@3', name: 'go' },
     ])
-    // the title bar (its status too) and the zoom controls still do what they do
-    expect(await on('.st-tx')).toBe(false)
+    // the rest of the title bar and the zoom controls still do what they do
     expect(await on('#runs')).toBe(false)
     expect(await on('#zin')).toBe(false)
     expect(marks.marks).toHaveLength(2)
+    // the title bar's status is marked (it says what it is about)
+    expect(await on('.st-tx')).toBe(true)
+    expect(marks.marks.at(-1)!.target).toEqual({ kind: 'dom', ref: 'status', name: 'Running' })
   })
 
   it('Ctrl+Z / Ctrl+Shift+Z outside the composer step its history while there are marks: an Alt+click mark is taken back from the page', async () => {
