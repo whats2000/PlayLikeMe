@@ -2937,9 +2937,10 @@ function testHook() {
       if (!n) return null
       return client(n.pos[0] + n.size[0] - n.enterW() / 2 - 2, n.pos[1] - TH() / 2)
     },
+    /** a level-2 node's preview: how open (m), whether it ran, its line, and whether it has one to open */
     preview: (key: string) => {
       const n = find(key)
-      return n instanceof PNode ? { m: n.m, evaluated: n.evaluated, line: n.line } : null
+      return n instanceof PNode ? { m: n.m, evaluated: n.evaluated, line: n.line, has: n.hasPreview() } : null
     },
     groupTitle: (key: string) => {
       const gr = curGroups().find((x) => x.key === key)

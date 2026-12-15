@@ -77,19 +77,22 @@ async function dragBy(page: Page, at: { x: number; y: number }, dx: number, dy: 
 const A = 'n:pick_row_2:conditions:0'
 const B = 'n:pick_row_1:decide:0'
 
-test('level 2 selection follows the press: only it, Shift adds, kept after the drag, never expands or opens a closed inspector', async ({ page }) => {
+// A selected node opens its preview (the demo's watchSel, ported in "Level 2's previews follow the
+// selection"): the press that selects A opens A's preview, though it never opens the inspector.
+test('level 2 selection follows the press: only it, Shift adds, kept after the drag, opens its preview but never a closed inspector', async ({ page }) => {
   await open(page)
   await enter(page, 'list')
   if (await inspectorOpen(page)) {
     await page.getByRole('button', { name: /^Close/ }).click()
     await expect.poll(() => inspectorOpen(page)).toBe(false)
   }
-  const m0 = (await cv(page).preview(A))!.m
-  // pressing the unselected A and dragging selects only it; nothing opens, nothing expands
+  expect((await cv(page).preview(A))!.m).toBe(0)
+  // pressing the unselected A and dragging selects only it; the inspector stays shut, and A's
+  // preview opens because A is selected
   await dragBy(page, await titleOf(page, A), 40, 30)
   expect(await cv(page).selected()).toEqual(['node:list:pick_row_2:conditions:0'])
   expect(await inspectorOpen(page)).toBe(false)
-  expect((await cv(page).preview(A))!.m).toBe(m0)
+  await expect.poll(async () => (await cv(page).preview(A))!.m).toBe(1)
   expect(await cv(page).level()).toBe('state:list')
   // Shift+press-drag on B adds it
   await dragBy(page, await titleOf(page, B), 20, 0, ['Shift'])

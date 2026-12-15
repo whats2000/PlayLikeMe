@@ -8,7 +8,7 @@ interface Hook {
   enterPoint(sid: string): [number, number] | null
   nodeRect(key: string): { x: number; y: number; width: number; height: number; hidden?: boolean } | null
   groupTitle(key: string): { x: number; y: number; width: number; height: number; folded: boolean } | null
-  preview(key: string): { m: number; evaluated: boolean; line: string } | null
+  preview(key: string): { m: number; evaluated: boolean; line: string; has: boolean } | null
   busy(): boolean
   selected(): string[]
 }
@@ -1044,20 +1044,28 @@ test('☰ rings the group it jumps to, and the ring fades away', async ({ page }
 // click node B, B opens and A folds back; Ctrl+A opens them all.
 test('level 2: previews follow the selection', async ({ page }) => {
   await open(page, 1400)
-  await enterMenu(page)
+  // list, whose rows hold detectors the step never reached (menu's every preview already ran)
+  const [ex, ey] = (await cv(page).enterPoint('list'))!
+  await page.mouse.click(ex, ey)
+  await expect.poll(() => cv(page).level()).toBe('state:list')
+  await settle(page)
   type K = { __plm: { canvas: { nodeKeys(): string[] } } }
   const keys = await page.evaluate(() => (window as unknown as K).__plm.canvas.nodeKeys())
+  const box = (await page.locator('.gc-cv').boundingBox())!
   const closed: string[] = []
   for (const k of keys) {
     const p = await cv(page).preview(k)
     const r = await cv(page).nodeRect(k)
-    if (p && !p.evaluated && p.m === 0 && r && !r.hidden) closed.push(k)
+    // a closed preview that a selection can open (an Expect or a Decide has none: it stays a line),
+    // whose title is on the canvas to be clicked
+    const onCanvas = r && r.y > box.y + 40 && r.y + 20 < box.y + box.height && r.x > box.x && r.x + r.width < box.x + box.width
+    if (p && p.has && !p.evaluated && p.m === 0 && r && !r.hidden && onCanvas) closed.push(k)
   }
   expect(closed.length).toBeGreaterThan(1)
   const [a, b] = closed
   const click = async (k: string) => {
     const r = (await cv(page).nodeRect(k))!
-    await page.mouse.click(r.x + 30, r.y + 8)
+    await page.mouse.click(r.x + r.width / 2, r.y + 8)
     await settle(page)
   }
   await click(a)
