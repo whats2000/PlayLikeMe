@@ -822,6 +822,38 @@ Reads the incident bundle, proposes a fix as a new draft version, verifies
 it on the recordings and past incidents, and waits for approval
 (see Alerts).
 
+### Handing over from the panel
+
+The author writes to the agent in the panel's composer and may point at
+things with marks (@圖片N). The handoff is one fixed text in XML sections:
+`<where>`, `<review>`, `<step>`, `<images>` and `<verify>` inside
+`<context>`, then `<author_request>`, `<judgements>` and `<rules>`. The
+panel builds it, 預覽 shows it as it is, and the daemon stores it as the
+handoff's prompt; `get_handoffs` gives the agent that prompt. The daemon
+only writes in the handoff's id, which the panel cannot know yet.
+
+- **Each mention says where the agent's tools find the thing.** In the
+  author's words each @圖片N becomes its kind and its name as the panel
+  shows them, then ` · ` and an address the MCP tools take, never
+  translated: a scenario path for `get_scenario` (`states.<s>`,
+  `states.<s>.events.<e>`, `…conditions[i]`, `…actions[i]`, `…expect`,
+  `states.<s>.perceive`, `global_events.<e>`, `on_unknown.<e>`, and
+  `global_events, on_unknown` for the Any time lane), `get_step("<run>",
+  <seq>)` for a timeline step or a log line, `get_frame("<ref>",
+  box=[…])` for a box on a frame, `<ref> at [x, y]` for a point on one.
+  A box on the canvas gives its graph box and what it surrounds. A part
+  of the panel (the breadcrumb, a section) keeps its name only.
+- **Each mark has its own picture, and there is no picture of the whole
+  panel.** The panel cuts it when the mark is made: a canvas item from
+  the canvas, a frame mark from the frame, a part of the panel by drawing
+  that element alone. It is sent with the handoff (8 MB at most each).
+  `<images>` has one line per mark, `@圖片N: get_handoff_image(<id>,
+  "mark N") - <what it shows>`: a crop of frame X, or the marked part of
+  the panel as the author saw it. A mark on a frame is served cut from the
+  frame itself, the panel's picture standing in when the frame is gone.
+  Older handoffs that came with a whole-panel screenshot still list and
+  serve it.
+
 ### 3. Agent runs (using a finished scenario, through MCP)
 
 An agent may run a scenario as a tool: `run_scenario(scenario, inputs,
