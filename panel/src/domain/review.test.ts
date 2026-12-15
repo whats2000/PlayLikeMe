@@ -84,6 +84,39 @@ describe('the marks on the canvas', () => {
   })
 })
 
+describe('template changes and removals', () => {
+  const tpl = ch({
+    scope: 'template', lane: null, path: 'templates/start.png',
+    uses: [
+      { path: 'states.menu.events.start.conditions[0]', lane: 'state', state: 'menu', event: 'start', node: { list: 'conditions', index: 0, type: 'core.match', as: 'b' } },
+      { path: 'states.menu.identify[0]', lane: 'state', state: 'menu', event: null, node: { list: 'identify', index: 0, type: 'core.match', as: null } },
+    ],
+  })
+  const unused = ch({ scope: 'template', lane: null, path: 'templates/none.png', uses: [] })
+  it('a template change is found through the nodes that read it: it goes to the first, and each carries it', () => {
+    expect(targetOf(tpl, scn)).toEqual({
+      level: { kind: 'state', id: 'menu' },
+      ref: { kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 },
+    })
+    const cs = [tpl, unused]
+    expect(changesOn({ kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }, cs, true)).toEqual([0])
+    expect(changesOn({ kind: 'state', id: 'menu' }, cs)).toEqual([0])
+    expect(changesOn({ kind: 'event', state: 'menu', id: 'start' }, cs)).toEqual([0])
+    // only a template nothing reads is left to the corner mark
+    expect(offCanvas(cs)).toEqual([1])
+  })
+  it('what has no place on the live canvas goes to the corner: a new state, a new any-time event', () => {
+    const newState = ch({ scope: 'state', kind: 'new', state: 'fresh' })
+    const newGlobal = ch({ scope: 'event', kind: 'new', lane: 'global', event: 'fresh' })
+    expect(offCanvas([identify, newState, newGlobal, setting])).toEqual([1, 2, 3])
+  })
+  it('a mark whose changes all remove something says so', () => {
+    const gone = ch({ scope: 'event', kind: 'removed', state: 'menu', event: 'start' })
+    expect(markOf([0], [gone])).toBe('removed')
+    expect(markOf([0, 1], [gone, evt])).toBe('changed')
+  })
+})
+
 describe('ghosts of new events on level 2', () => {
   it('a state gets one ghost per event the draft adds to it, in order', () => {
     const more = ch({ scope: 'event', kind: 'new', state: 'menu', event: 'later2' })

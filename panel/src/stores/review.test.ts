@@ -300,4 +300,14 @@ describe('review store', () => {
     await vi.waitFor(() => expect(sessionStorage.getItem('plm.review')).toBeNull())
     expect(again.review.active).toBe(false)
   })
+
+  it('a mark on removed things says removed; the corner names other changes apart from settings', async () => {
+    const gone = ch({ n: 1, scope: 'event', kind: 'removed', state: 'list', event: 'pick_row_0' })
+    const newState = ch({ n: 2, scope: 'state', kind: 'new', state: 'fresh' })
+    const { review } = setup([gone, newState, setting])
+    await review.enter(1)
+    expect(review.markText({ kind: 'event', state: 'list', id: 'pick_row_0' })).toBe('Removed 1')
+    expect(review.corner).toEqual([1, 2])
+    expect(review.cornerText).toBe('Other changes · 2')
+  })
 })

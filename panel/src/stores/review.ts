@@ -10,7 +10,7 @@ import { api } from '../api/client'
 import type { DraftChanges } from '../api/contract'
 import { register } from '../domain/escStack'
 import { loadSession, saveSession } from '../domain/session'
-import { changesOn, markOf, offCanvas, stepFrom, targetOf, tipLines } from '../domain/review'
+import { changesOn, cornerIsSettings, markOf, offCanvas, stepFrom, targetOf, tipLines, type MarkWord } from '../domain/review'
 import { currentLocale, i18n, t } from '../i18n'
 import { useCanvas, type Level, type SavedView } from './canvas'
 import { useConnection } from './connection'
@@ -72,6 +72,9 @@ export const useReview = defineStore('review', () => {
   const allSeen = computed(() => changes.value.length > 0 && seen.value.size >= changes.value.length)
   /** changes with no node on the canvas: the corner mark carries them */
   const corner = computed(() => offCanvas(changes.value))
+  /** the corner mark's words: scenario settings, or other changes (a new state, a new any-time event) */
+  const cornerText = computed(() =>
+    t(cornerIsSettings(corner.value, changes.value) ? 'rv.corner' : 'rv.otherPill', { n: corner.value.length }, corner.value.length))
   const nav = shallowRef<Nav | null>(null)
   let saved: Snapshot | null = null
   let navN = 0
@@ -164,8 +167,14 @@ export const useReview = defineStore('review', () => {
 
   /** the changes (indices) a thing on the canvas carries; `inner` (level 2): an event only its own */
   const marksOn = (r: Ref, inner = false): number[] => (active.value ? changesOn(r, changes.value, inner) : [])
-  /** its mark: changed, new, or none */
-  const markFor = (r: Ref, inner = false): 'changed' | 'new' | null => markOf(marksOn(r, inner), changes.value)
+  /** its mark: changed, new, removed, or none */
+  const markFor = (r: Ref, inner = false): MarkWord | null => markOf(marksOn(r, inner), changes.value)
+  /** its mark's label: the word and how many changes it carries */
+  function markText(r: Ref, inner = false): string {
+    const on = marksOn(r, inner)
+    const w = markOf(on, changes.value)
+    return w ? t(w === 'new' ? 'rv.markNew' : w === 'removed' ? 'rv.markRemoved' : 'rv.markChanged', { n: on.length }) : ''
+  }
   /** its mark's tip: the draft, how many changes are here, each before → after; '' with none */
   function tipFor(r: Ref, inner = false): string {
     const on = marksOn(r, inner)
@@ -260,5 +269,5 @@ export const useReview = defineStore('review', () => {
 
   register('review', () => active.value, leave)
 
-  return { number, draft, active, changes, at, seen, allSeen, corner, nav, enter, go, next, prev, leave, decide, restore, marksOn, markFor, tipFor }
+  return { number, draft, active, changes, at, seen, allSeen, corner, cornerText, nav, enter, go, next, prev, leave, decide, restore, marksOn, markFor, markText, tipFor }
 })

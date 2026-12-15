@@ -518,7 +518,8 @@
     "verifying": "Verifying… (only recorded frames are replayed)",
     "footUn": "{n} more frame decides differently, caused by no change | {n} more frames decide differently, caused by no change",
     "markRemoved": "Removed {n}",
-    "closeTip": "Close the inspector\n(the review goes on; the next change opens it again)"
+    "closeTip": "Close the inspector\n(the review goes on; the next change opens it again)",
+    "otherPill": "Other changes · {n} | Other changes · {n}"
   },
   "start": {
     "title": "Start a run",

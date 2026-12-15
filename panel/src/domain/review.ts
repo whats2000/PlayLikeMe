@@ -2,7 +2,8 @@
 // thing to select, and which changes each thing on the canvas carries (its purple mark). The
 // canvas shows the live scenario, so what the draft adds is not on it yet: a new event is drawn as
 // a dashed ghost group on level 2 of the state that gets it (ghostsIn), a new node on its event.
-import type { DraftChange, UiScenario } from '../api/contract'
+// A template file has no node of its own: it is found through the nodes that read it (`uses`).
+import type { ChangeUse, DraftChange, UiScenario } from '../api/contract'
 import type { Level } from '../stores/canvas'
 import type { Ref } from '../stores/selection'
 
@@ -15,9 +16,18 @@ export interface Target {
 const NONE: Target = { level: null, ref: null }
 const L1: Level = { kind: 'states' }
 
+/** a node that reads a template, as the change of that node */
+const asNode = (u: ChangeUse, c: DraftChange): DraftChange => ({ ...c, scope: u.node ? 'node' : 'event', kind: 'changed', lane: u.lane, state: u.state, event: u.event, node: u.node })
+/** what a change is located by: itself, or a template change's readers */
+const placesOf = (c: DraftChange): DraftChange[] => (c.scope === 'template' ? (c.uses ?? []).map((u) => asNode(u, c)) : [c])
+
 /** what the canvas draws for a change: its level and the object it changes */
 export function targetOf(c: DraftChange, s: UiScenario): Target {
-  if (c.scope === 'scenario' || c.scope === 'template') return NONE
+  if (c.scope === 'template') {
+    const u = c.uses?.[0]
+    return u ? targetOf(asNode(u, c), s) : NONE
+  }
+  if (c.scope === 'scenario') return NONE
   if (c.lane === 'global' || c.lane === 'unknown') {
     const lane = c.lane === 'global' ? s.global_events : s.on_unknown
     return c.event && lane.some((e) => e.id === c.event) ? { level: L1, ref: { kind: 'event', state: '', id: c.event } } : NONE
@@ -38,9 +48,22 @@ export function targetOf(c: DraftChange, s: UiScenario): Target {
   return { level: inside, ref: { kind: 'event', state: st.id, id: ev.id } }
 }
 
-/** changes with no node to carry them (scenario settings, template files): the canvas' corner mark */
+/** a change with no place on the live canvas: a scenario setting, a template nothing reads, a new
+ * state, a new any-time event */
+const unplaced = (c: DraftChange): boolean =>
+  c.scope === 'scenario' ||
+  (c.scope === 'template' && !c.uses?.length) ||
+  (c.scope === 'state' && c.kind === 'new') ||
+  (c.scope === 'event' && c.kind === 'new' && c.lane !== 'state')
+
+/** changes with nothing on the canvas to carry them: the canvas' corner mark */
 export function offCanvas(cs: readonly DraftChange[]): number[] {
-  return cs.flatMap((c, i) => (c.scope === 'scenario' || c.scope === 'template' ? [i] : []))
+  return cs.flatMap((c, i) => (unplaced(c) ? [i] : []))
+}
+
+/** the corner mark carries only settings of the whole script (scenario settings, template files) */
+export function cornerIsSettings(on: readonly number[], cs: readonly DraftChange[]): boolean {
+  return on.every((i) => cs[i]?.scope === 'scenario' || cs[i]?.scope === 'template')
 }
 
 const anyTime = (c: DraftChange) => c.lane === 'global' || c.lane === 'unknown'
@@ -65,13 +88,15 @@ export function changesOn(r: Ref, cs: readonly DraftChange[], inner = false): nu
         return false
     }
   }
-  return cs.flatMap((c, i) => (hit(c) ? [i] : []))
+  return cs.flatMap((c, i) => (!unplaced(c) && placesOf(c).some(hit) ? [i] : []))
 }
 
-/** a mark's word: new when every change it carries adds something */
-export function markOf(on: readonly number[], cs: readonly DraftChange[]): 'changed' | 'new' | null {
+export type MarkWord = 'changed' | 'new' | 'removed'
+/** a mark's word: new when every change it carries adds something, removed when every one removes */
+export function markOf(on: readonly number[], cs: readonly DraftChange[]): MarkWord | null {
   if (!on.length) return null
-  return on.every((i) => cs[i]?.kind === 'new') ? 'new' : 'changed'
+  if (on.every((i) => cs[i]?.kind === 'new')) return 'new'
+  return on.every((i) => cs[i]?.kind === 'removed') ? 'removed' : 'changed'
 }
 
 /** the new events (their change indices) a state's level 2 draws as ghost groups, in reading order */
