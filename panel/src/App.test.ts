@@ -58,6 +58,27 @@ describe('App', () => {
     w.unmount()
   })
 
+  it('changing dock morphs the inspector rect to rect: its size changes on the way, not only its place', async () => {
+    document.documentElement.style.setProperty('--motion', '180ms')
+    const animate = vi.fn()
+    const was = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animate as unknown as HTMLElement['animate']
+    const { w, l } = make({ preferredDock: 'right', inspectorOpen: true })
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    await new Promise((r) => setTimeout(r, 20))
+    l.preferredDock = 'bottom'
+    await w.vm.$nextTick()
+    await w.vm.$nextTick()
+    const frames = animate.mock.calls.at(-1)?.[0] as Record<string, string>[] | undefined
+    expect(frames?.[0]).toHaveProperty('flexBasis')
+    expect(frames?.[0]).toHaveProperty('width')
+    expect(frames?.[1]).toHaveProperty('flexBasis')
+    expect(frames?.[0]).toHaveProperty('transform')
+    document.documentElement.style.removeProperty('--motion')
+    HTMLElement.prototype.animate = was
+    w.unmount()
+  })
+
   it('Esc with the inspector closed does nothing', () => {
     const { w, l } = make({ inspectorOpen: false })
     const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })

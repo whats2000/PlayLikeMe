@@ -118,7 +118,7 @@ function motionMs(): number {
   return parseFloat(v) * (v.endsWith('ms') ? 1 : 1000) || 0
 }
 
-// Changing sides: the inspector travels from its old place to the new one.
+// Changing sides: the inspector morphs from its old rect to the new one.
 let before: DOMRect | null = null
 watch(
   () => layout.dock,
@@ -130,9 +130,24 @@ watch(
     const el = insp.value
     const ms = motionMs()
     if (el && before && ms > 0) {
+      // rect to rect: the size changes on the way (the canvas beside it grows or shrinks with it),
+      // and the place slides from where it started
       const after = el.getBoundingClientRect()
+      const cross = side.value ? 'height' : 'width'
+      const from = { main: side.value ? before.width : before.height, cross: side.value ? before.height : before.width }
+      const to = { main: side.value ? after.width : after.height, cross: side.value ? after.height : after.width }
+      // where the inspector would sit at its old size in the new layout: the slide starts from there
+      const kept = { basis: el.style.flexBasis, cross: el.style[cross] }
+      el.style.flexBasis = `${from.main}px`
+      el.style[cross] = `${from.cross}px`
+      const start = el.getBoundingClientRect()
+      el.style.flexBasis = kept.basis
+      el.style[cross] = kept.cross
       el.animate(
-        [{ transform: `translate(${before.left - after.left}px, ${before.top - after.top}px)` }, { transform: 'none' }],
+        [
+          { transform: `translate(${before.left - start.left}px, ${before.top - start.top}px)`, flexBasis: `${from.main}px`, [cross]: `${from.cross}px` },
+          { transform: 'none', flexBasis: `${to.main}px`, [cross]: `${to.cross}px` },
+        ],
         { duration: ms, easing: getComputedStyle(document.documentElement).getPropertyValue('--ease').trim() || 'ease-out' },
       )
     }
