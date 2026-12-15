@@ -2,7 +2,7 @@
 // groups that are not part of the flow: states that may appear at any time (no edge in or out)
 // and the any-time group (global events and unknown-screen recovery).
 import type { UiRun, UiScenario, UiStep, StateFrames } from '../api/contract'
-import { GAP_X, GAP_Y, layoutStates } from '../domain/autoLayout'
+import { GAP_X, GAP_Y, ranks } from '../domain/autoLayout'
 import { dwellUpTo, firedAt, pairEdges, trail, type PairEdge } from '../domain/edges'
 import { frameStateAt } from '../domain/frameRanges'
 import { stateHue } from '../domain/timelineBands'
@@ -18,12 +18,17 @@ import { LaneNode } from './nodes/LaneNode'
 import { BAND, FOOT, StateNode } from './nodes/StateNode'
 
 export const STATE_W = 200
-/** the body: the port band, a 108 px picture and the footer */
-export const STATE_H = BAND + 108 + FOOT
+/** the picture's height by the canvas' size (the demo's PH): 80 on a small canvas, 100 on a short one */
+export const picH = (w: number, h: number): number => (w < 600 || h < 450 ? 80 : h < 600 ? 100 : 120)
+/** the body: the port band, the picture (120 px until the canvas is measured) and the footer */
+export const stateH = (ph: number): number => BAND + ph + FOOT
+export const STATE_H = stateH(120)
 export const LANE_H = 32
 const TH = () => LiteGraph.NODE_TITLE_HEIGHT
 const GROUP_GAP = 30
 const MEMBER_GAP = 12
+/** between any-time events laid in a row */
+const ROW_GAP = 12
 
 export type Bezier = [[number, number], [number, number], [number, number], [number, number]]
 export type Side = 'r' | 'l' | 'b' | 't'
@@ -42,6 +47,10 @@ export interface Link1 {
   /** a pair no declared edge joins, that the run moved between: each time, and on which step */
   obs?: Observed['ts']
 }
+
+/** where a group of level 1 goes: under column k, a column of its own left or right, or (the
+ * any-time events) a row along the bottom */
+export type Slot = number | 'L' | 'R' | 'B'
 
 export interface Level1Prefs {
   positions: Record<string, Placed>
@@ -62,6 +71,17 @@ export class Level1Graph extends LGraph {
   okOver = new Set<string>()
   /** the size each node has before the author resizes it */
   base = new Map<LGraphNode, [number, number]>()
+  /** the flow's columns, left to right, each top to bottom (its order chosen by orderCols) */
+  cols: StateNode[][] = []
+  /** the columns as the ranks give them, before any reordering (a reset of the layout goes back to them) */
+  rankCols: StateNode[][] = []
+  /** the picture's height (picH) */
+  ph = 120
+  /** the canvas' size, once measured */
+  view: { w: number; h: number } | null = null
+  /** where the two groups went, chosen for the canvas' size at `placedAt`; null: choose again */
+  place: { iso: Slot | null; lane: Slot | null } | null = null
+  placedAt: { w: number; h: number } | null = null
   /** the scenario-order of the nodes (litegraph reorders `_nodes` to draw a dragged node on top) */
   order: LGraphNode[] = []
   /** litegraph's own grid snap is off (its Shift+drag snaps each node to the grid on release, so a
@@ -100,10 +120,15 @@ export function anyTimeStates(s: UiScenario): string[] {
 
 /** Build level 1 for a run document. `stateFrames` gives unreached states their recorded frame;
  * `prefs` the author's places and folds. The graph stands on the run's last step. */
-export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs): Level1Graph {
+export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs, view?: { w: number; h: number }): Level1Graph {
   const s = doc.scenario
   const g = new Level1Graph()
   g.scenarioId = s.id
+  if (view) {
+    g.view = { w: view.w, h: view.h }
+    g.ph = picH(view.w, view.h)
+  }
+  const sh = stateH(g.ph)
   const nodes = new Map<string, StateNode>()
   const maybe = new Set(anyTimeStates(s))
   const w = Math.max(STATE_W, ...s.states.map((x) => Math.ceil(textW(x.id)) + 110))
@@ -112,8 +137,8 @@ export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs):
     n.sid = st.id
     n.hue = stateHue(i)
     n.anyTime = maybe.has(st.id)
-    n.size = [w, STATE_H]
-    g.base.set(n, [w, STATE_H])
+    n.size = [w, sh]
+    g.base.set(n, [w, sh])
     g.add(n)
     nodes.set(st.id, n)
   })
@@ -152,6 +177,11 @@ export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs):
     gr.k = gr.fold ? 1 : 0
   }
   g.order = [...g._nodes]
+  // the flow's columns by rank, in the scenario's order inside each
+  const rk = ranks(s.states.map((x) => x.id), s.edges, maybe)
+  for (const st of s.states) if (!maybe.has(st.id)) (g.rankCols[rk[st.id]] ??= []).push(nodes.get(st.id)!)
+  g.rankCols = g.rankCols.filter(Boolean)
+  g.cols = g.rankCols.map((c) => [...c])
   // the overlaps the author made on purpose
   const all = [...statesOf(g), ...lanesOf(g)]
   for (let x = 0; x < all.length; x++)
@@ -175,9 +205,84 @@ export function build(doc: UiRun, stateFrames: StateFrames, prefs: Level1Prefs):
       g.userSize.add(n)
     }
   }
-  relayout(g)
+  orderCols(g)
   update(g, doc, Math.max(0, (doc.run?.steps.length ?? 0) - 1), stateFrames)
   return g
+}
+
+/** The canvas is `w` x `h`: the picture takes the height the size asks for (the author's resized
+ * states keep theirs), and a change of more than 40 px chooses again where the groups go. True
+ * when it laid level 1 out again. */
+export function adapt(g: Level1Graph, w: number, h: number): boolean {
+  let changed = false
+  const ph = picH(w, h)
+  if (ph !== g.ph) {
+    g.ph = ph
+    for (const n of statesOf(g)) {
+      const b: [number, number] = [g.base.get(n)?.[0] ?? n.size[0], stateH(ph)]
+      g.base.set(n, b)
+      if (!g.userSize.has(n)) n.setOpenSize(b[0], b[1])
+    }
+    changed = true
+  }
+  g.view = { w, h }
+  const p = g.placedAt
+  if (!p || Math.abs(w - p.w) > 40 || Math.abs(h - p.h) > 40) {
+    g.place = null
+    changed = true
+  }
+  if (changed) relayout(g)
+  return changed
+}
+
+/** Each column of two to five states takes the order whose wires pass through the fewest other
+ * nodes and rise and fall the least (the demo's orderL1). The author's own places take no part,
+ * so a reload with them orders the same. */
+export function orderCols(g: Level1Graph): void {
+  const keepPos = new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]] as [number, number]]))
+  const userPos = new Set(g.userPos)
+  g.userPos.clear()
+  const score = (): number => {
+    relayout(g)
+    const rects = g._nodes.filter((n) => !isHidden(n)).map((n) => ({ n, r: rectOf(n) }))
+    let hits = 0
+    let len = 0
+    for (const l of g.links1) {
+      if (l.obs) continue
+      const [a, b] = l.B.pos[0] < l.A.pos[0] ? [l.B, l.A] : [l.A, l.B]
+      const ra = rectOf(a)
+      const rb = rectOf(b)
+      const p0 = [ra[0] + ra[2], ra[1] + TH() + PORT_Y]
+      const p3 = [rb[0], rb[1] + TH() + PORT_Y]
+      const d = Math.hypot(p3[0] - p0[0], p3[1] - p0[1]) * 0.25
+      len += Math.abs(p3[1] - p0[1])
+      for (let t = 0.04; t < 0.97; t += 0.04) {
+        const u = 1 - t
+        const x = u * u * u * p0[0] + 3 * u * u * t * (p0[0] + d) + 3 * u * t * t * (p3[0] - d) + t * t * t * p3[0]
+        const y = u * u * u * p0[1] + 3 * u * u * t * p0[1] + 3 * u * t * t * p3[1] + t * t * t * p3[1]
+        if (rects.some(({ n, r }) => n !== a && n !== b && x > r[0] - 4 && x < r[0] + r[2] + 4 && y > r[1] - 4 && y < r[1] + r[3] + 4)) hits++
+      }
+    }
+    return hits * 10000 + len
+  }
+  const perms = <T>(a: T[]): T[][] => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((r) => [x, ...r])))
+  for (const col of g.cols) {
+    if (col.length < 2 || col.length > 5) continue
+    let best = [...col]
+    let bs = Infinity
+    for (const pm of perms([...col])) {
+      col.splice(0, col.length, ...pm)
+      const sc = score()
+      if (sc < bs) {
+        bs = sc
+        best = pm
+      }
+    }
+    col.splice(0, col.length, ...best)
+  }
+  for (const n of userPos) g.userPos.add(n)
+  for (const [n, p] of keepPos) if (g.userPos.has(n)) n.pos = p
+  relayout(g)
 }
 
 /** Grow (or shrink back) every title bar by `k` (the view's titleScale) and lay out again, so the
@@ -187,6 +292,7 @@ export function setTitleK(g: Level1Graph | null, k: number): boolean {
   env.k = k
   LiteGraph.NODE_TITLE_HEIGHT = Math.round(TITLE_H * k)
   if (g) {
+    g.place = null
     for (const gr of g.groups1) gr.fitTitle()
     relayout(g)
   }
@@ -210,7 +316,10 @@ export function forgetPlaces(g: Level1Graph): void {
     if (n instanceof StateNode || n instanceof LaneNode) n.setOpenSize(s[0], s[1])
     else n.size = [s[0], s[1]]
   }
-  relayout(g)
+  // the way a first load lays out: columns by rank, the groups placed afresh, the order chosen again
+  g.cols = g.rankCols.map((c) => [...c])
+  g.place = null
+  orderCols(g)
 }
 
 const rectOf = (n: LGraphNode): [number, number, number, number] => [n.pos[0], n.pos[1] - TH(), n.size[0], n.size[1] + TH()]
@@ -229,13 +338,7 @@ export function relayout(g: Level1Graph): void {
   const inGroup = new Set(g.groups1.flatMap((gr) => gr.members))
   const flow = states.filter((n) => !inGroup.has(n))
   const sw = Math.max(STATE_W, ...flow.map((n) => n.size[0]))
-  const sh = STATE_H + TH()
-  const links = g.links1.map((l) => l.edge)
-  const at = layoutStates(
-    flow.map((n) => n.sid),
-    links,
-    { w: sw, h: sh },
-  )
+  const cols = g.cols.map((c) => c.filter((n) => !inGroup.has(n))).filter((c) => c.length)
   const placed: LGraphNode[] = []
   const place = (n: LGraphNode, x: number, y: number) => {
     g.auto.set(n, [x, y])
@@ -243,34 +346,111 @@ export function relayout(g: Level1Graph): void {
     n.pos = [x, y]
     placed.push(n)
   }
-  // a column stacks its states by their height: a collapsed one leaves its room to those below
-  const tops = new Map<string, number>()
-  const cols = new Map<number, StateNode[]>()
-  for (const n of flow) cols.set(at[n.sid][0], [...(cols.get(at[n.sid][0]) ?? []), n])
-  for (const col of cols.values()) {
-    col.sort((a, b) => at[a.sid][1] - at[b.sid][1])
-    let y = 0
-    for (const n of col) {
-      tops.set(n.sid, y)
-      y += (n.ck > 0 ? n.size[1] + TH() : sh) + GAP_Y
-    }
-  }
-  for (const n of flow) place(n, at[n.sid][0], tops.get(n.sid)! + TH())
-  // the groups stack in a column left of the flow; a folded group closes the gap below it
+  // a state's room in its column: a collapsed one leaves its room to those below; one the author
+  // resized keeps the room its automatic size takes
+  const roomH = (n: StateNode) => (n.ck > 0 ? n.size[1] : g.userSize.has(n) ? (g.base.get(n)?.[1] ?? n.size[1]) : n.size[1]) + TH()
+  const colH = cols.map((c) => c.reduce((y, n) => y + roomH(n), 0) + GAP_Y * (c.length - 1))
   // a group is as wide as its widest member, or its title at the current size (arrow, bold text)
   for (const gr of g.groups1) gr.minW = Math.ceil(26 * env.k + textW(gr.title) * 1.08 * env.k + 12)
-  const gw = Math.max(0, ...g.groups1.map((gr) => Math.max(gr.minW, ...gr.members.map((n) => n.size[0] + 2 * GROUP_PAD))))
-  const gx = g.groups1.length && flow.length ? -(gw + GAP_X) : 0
-  let top = 0
-  for (const gr of g.groups1) {
+  const iso = g.groups1.find((gr) => gr.key === 'g:maybe') ?? null
+  const lane = g.groups1.find((gr) => gr.key === 'g:any') ?? null
+  const gap = (n: LGraphNode) => (n instanceof LaneNode ? MEMBER_GAP / 2 : MEMBER_GAP)
+  const shut = (gr: FoldGroup, full: number) => full + (groupTitleH() - full) * foldPhase(gr).shrink
+  const colBox = (gr: FoldGroup): [number, number] => {
+    const ms = gr.members
+    const inner = ms.reduce((y, n) => y + n.size[1] + TH() + gap(n), 0) - (ms.length ? gap(ms[ms.length - 1]) : 0)
+    return [Math.max(gr.minW, ...ms.map((n) => n.size[0] + 2 * GROUP_PAD)), shut(gr, inner + groupTitleH() + 6 + GROUP_PAD)]
+  }
+  const rowBox = (gr: FoldGroup): [number, number] => {
+    const ms = gr.members
+    const w = ms.reduce((x, n) => x + n.size[0] + ROW_GAP, 0) - ROW_GAP + 2 * GROUP_PAD
+    return [Math.max(gr.minW, w), shut(gr, Math.max(0, ...ms.map((n) => n.size[1] + TH())) + groupTitleH() + 6 + GROUP_PAD)]
+  }
+  // where the groups go: the place that lets the whole fit the canvas largest (the demo's
+  // relayoutL1 option search); before the canvas is measured, a column of their own on the left
+  if (!g.place) {
+    g.place = { iso: iso ? 'L' : null, lane: lane ? 'L' : null }
+    g.placedAt = g.view ? { ...g.view } : null
+    if (g.view) {
+      const v = g.view
+      const iB = iso ? colBox(iso) : [0, 0]
+      const lB = lane ? colBox(lane) : [0, 0]
+      const lR = lane ? rowBox(lane) : [0, 0]
+      const ks = cols.map((_, k) => k)
+      const iOpts: (Slot | null)[] = iso ? ['L', ...ks, 'R'] : [null]
+      const lOpts: (Slot | null)[] = lane ? ['L', ...ks, 'R', 'B'] : [null]
+      let bs = -Infinity
+      for (const ki of iOpts)
+        for (const kl of lOpts) {
+          const ws = new Map<Slot, number>()
+          const hs = new Map<Slot, number>()
+          const add = (k: Slot | null, w: number, h: number) => {
+            if (k === null) return
+            ws.set(k, Math.max(ws.get(k) ?? 0, w))
+            hs.set(k, hs.has(k) ? hs.get(k)! + GROUP_GAP + h : h)
+          }
+          cols.forEach((_, k) => add(k, sw, colH[k]))
+          add(ki, iB[0], iB[1])
+          if (kl !== 'B') add(kl, lB[0], lB[1])
+          let W = [...ws.values()].reduce((x, w) => x + w, 0) + GAP_X * Math.max(0, ws.size - 1)
+          let H = Math.max(0, ...hs.values())
+          if (kl === 'B') {
+            W = Math.max(W, lR[0])
+            H += GROUP_GAP + lR[1]
+          }
+          const sc = Math.min((v.w - 88) / Math.max(1, W), (v.h - 88) / Math.max(1, H))
+          if (sc > bs + 1e-3) {
+            bs = sc
+            g.place = { iso: ki, lane: kl }
+          }
+        }
+    }
+  }
+  const { iso: ki, lane: kl } = g.place
+  const slots: Slot[] = [...(ki === 'L' || kl === 'L' ? ['L' as const] : []), ...cols.map((_, k) => k), ...(ki === 'R' || kl === 'R' ? ['R' as const] : [])]
+  // a group stacked down a column from `top`, or laid in a row; returns its bottom
+  const stack = (gr: FoldGroup, x: number, top: number): number => {
     let y = top + groupTitleH() + 6
     for (const n of gr.members) {
-      place(n, gx + GROUP_PAD, y + TH())
-      y += n.size[1] + TH() + (n instanceof LaneNode ? MEMBER_GAP / 2 : MEMBER_GAP)
+      place(n, x + GROUP_PAD, y + TH())
+      y += n.size[1] + TH() + gap(n)
     }
     fitGroup(gr)
-    top = gr.pos[1] + gr.size[1] + GROUP_GAP
+    return gr.pos[1] + gr.size[1]
   }
+  const row = (gr: FoldGroup, x: number, top: number): void => {
+    let rx = x + GROUP_PAD
+    for (const n of gr.members) {
+      place(n, rx, top + groupTitleH() + 6 + TH())
+      rx += n.size[0] + ROW_GAP
+    }
+    fitGroup(gr)
+  }
+  // the flow's first column at x 0; a column of the groups' own on the left stands before it
+  const width = (k: Slot) => {
+    const here = typeof k === 'number' ? sw : 0
+    return Math.max(here, ki === k && iso ? colBox(iso)[0] : 0, kl === k && lane ? colBox(lane)[0] : 0, 40)
+  }
+  let x = slots[0] === 'L' ? -(width('L') + GAP_X) : 0
+  let bottom = 0
+  for (const k of slots) {
+    const w = width(k)
+    let y = 0
+    if (typeof k === 'number')
+      for (const n of cols[k]) {
+        place(n, x + (w - sw) / 2, y + TH())
+        y += roomH(n) + GAP_Y
+      }
+    let b = typeof k === 'number' ? y - GAP_Y : 0
+    for (const [gr, at] of [[iso, ki], [lane, kl]] as const)
+      if (gr && at === k) {
+        const top = b > 0 ? b + GROUP_GAP : 0
+        b = stack(gr, x + (w - colBox(gr)[0]) / 2, top)
+      }
+    bottom = Math.max(bottom, b)
+    x += w + GAP_X
+  }
+  if (lane && kl === 'B') row(lane, slots[0] === 'L' ? -(width('L') + GAP_X) : 0, bottom + GROUP_GAP)
   // an automatic node the author's nodes now cover moves down, below them
   const fixed = [...g.userPos, ...g.userSize].filter((n) => !isHidden(n))
   if (fixed.length) {

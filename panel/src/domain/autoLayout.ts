@@ -1,49 +1,36 @@
-// The first layout of level 1: states in columns by how far they are from the first state.
-import type { PairEdge } from './edges'
+// The first layout of level 1: states in columns by how far they are from a root state.
 
 export const GAP_X = 80
 export const GAP_Y = 60
 
-/** Top-left corners for boxes of `size`, one per id. Breadth-first layers from the first state,
- * following the direction each event runs; a state the walk does not reach starts a new walk
- * from column 0. Columns by layer, rows inside a column in file order. Deterministic, and no
- * two boxes overlap. */
-export function layoutStates(
-  ids: readonly string[],
-  edges: readonly PairEdge[],
-  size: { w: number; h: number },
-): Record<string, [number, number]> {
-  const next = new Map<string, string[]>()
-  for (const e of edges)
-    for (const ev of e.events) {
-      const list = next.get(ev.from) ?? []
-      if (!list.includes(ev.to)) list.push(ev.to)
-      next.set(ev.from, list)
+/** Each state's column, the approved demo's way: every state no declared edge leads into is a
+ * root at 0 (the first state when there is none), and a breadth-first walk from all the roots at
+ * once numbers the rest, so a state two roots reach sits after the nearer one. A state the walk
+ * does not reach is 0. `skip` (the states that may appear at any time) take no part. */
+export function ranks(ids: readonly string[], edges: readonly { from: string; to: string }[], skip: ReadonlySet<string> = new Set()): Record<string, number> {
+  const E = edges.filter((e) => e.from !== e.to && !skip.has(e.from) && !skip.has(e.to))
+  const into = new Set(E.map((e) => e.to))
+  const rank: Record<string, number> = {}
+  const q: string[] = []
+  for (const s of ids)
+    if (!skip.has(s) && !into.has(s)) {
+      rank[s] = 0
+      q.push(s)
     }
-  const known = new Set(ids)
-  const layer = new Map<string, number>()
-  for (const start of ids) {
-    if (layer.has(start)) continue
-    layer.set(start, 0)
-    const queue = [start]
-    while (queue.length) {
-      const s = queue.shift()!
-      for (const t of next.get(s) ?? [])
-        if (known.has(t) && !layer.has(t)) {
-          layer.set(t, layer.get(s)! + 1)
-          queue.push(t)
-        }
+  const first = ids.find((s) => !skip.has(s))
+  if (!q.length && first !== undefined) {
+    rank[first] = 0
+    q.push(first)
+  }
+  while (q.length) {
+    const s = q.shift()!
+    for (const e of E) if (e.from === s && rank[e.to] === undefined) {
+      rank[e.to] = rank[s] + 1
+      q.push(e.to)
     }
   }
-  const rows = new Map<number, number>()
-  const out: Record<string, [number, number]> = {}
-  for (const id of ids) {
-    const col = layer.get(id)!
-    const row = rows.get(col) ?? 0
-    rows.set(col, row + 1)
-    out[id] = [col * (size.w + GAP_X), row * (size.h + GAP_Y)]
-  }
-  return out
+  for (const s of ids) if (!skip.has(s) && rank[s] === undefined) rank[s] = 0
+  return rank
 }
 
 /** Tops for boxes of the given heights stacked down from `top` with `gap` between them: a box

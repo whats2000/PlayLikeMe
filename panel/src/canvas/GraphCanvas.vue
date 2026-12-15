@@ -421,7 +421,7 @@ function rebuild(d: UiRun): void {
   if (!keep) dropLevel2()
   const id = d.scenario.id
   frames.want(id)
-  g = L1.build(d, frames.get(id), { positions: store.positions(d.scenario), fold: (k) => store.foldOf(id, k) })
+  g = L1.build(d, frames.get(id), { positions: store.positions(d.scenario), fold: (k) => store.foldOf(id, k) }, size.w >= 60 && size.h >= 60 ? size : undefined)
   structKey = keyOf(d.scenario)
   builtId = id
   // folds of groups the scenario no longer has are forgotten
@@ -2196,6 +2196,10 @@ function resetLayout(): void {
   const userPos = new Set(graph.userPos)
   const userSize = new Set(graph.userSize)
   const okOver = new Set(graph.okOver)
+  // the column order and where the groups went: a reset chooses them again, its undo puts them back
+  const cols = graph.cols.map((c) => [...c])
+  const place = graph.place
+  const placedAt = graph.placedAt
   for (const k of okOver) store.setFold(id, `o:${k}`, null)
   const old = store.resetLayout(id)
   L1.forgetPlaces(graph)
@@ -2212,6 +2216,9 @@ function resetLayout(): void {
     const cur = snapshot(ns)
     for (const n of userPos) graph.userPos.add(n)
     for (const n of userSize) graph.userSize.add(n)
+    graph.cols = cols
+    graph.place = place
+    graph.placedAt = placedAt
     for (const k of okOver) {
       graph.okOver.add(k)
       store.setFold(id, `o:${k}`, true)
@@ -2420,6 +2427,8 @@ function resize(): void {
   const resized = size.w !== w || size.h !== h
   const fitted = fittedNow()
   size = { w, h }
+  // level 1 takes the picture height and the group places the canvas' size asks for (the demo's)
+  if (g && resized && w >= 60 && h >= 60 && !busy && !sliding && L1.adapt(g, w, h) && !atL2()) L1.routeLinks(g)
   // the first fit waits for room; after that a resize (the window, a sash, the inspector opening or
   // docking) fits again a view the author has not moved, and keeps one they have; a canvas whose
   // left edge moved (an inspector docked left) keeps what it shows where it was on screen

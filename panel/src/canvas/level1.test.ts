@@ -404,3 +404,113 @@ describe('level 1: a node the author dropped onto another keeps the overlap (the
     expect([...g.okOver]).toEqual([k])
   })
 })
+
+describe('level 1 adapts its layout to the canvas (the demo\'s PH, ranks, orderL1, relayoutL1)', () => {
+  // a toy scenario: states by id, declared edges from -> to, and whether the any-time group is there
+  const scen = (states: string[], edges: [string, string][], lane = true): UiRun => {
+    const d = doc()
+    const base = d.scenario.states[0]
+    d.scenario.states = states.map((id) => ({ ...base, id, events: [] }))
+    d.scenario.edges = edges.map(([from, to], i) => ({ from, to, event: `e${i}` }))
+    if (!lane) d.scenario.global_events = []
+    d.run = null
+    return d
+  }
+  const st = (g: Level1Graph, sid: string) => statesOf(g).find((n) => n.sid === sid)!
+  const flowBox = (g: Level1Graph) => {
+    const rs = statesOf(g).filter((n) => !n.anyTime).map((n) => nodeRect(n))
+    return [Math.min(...rs.map((r) => r[0])), Math.min(...rs.map((r) => r[1])), Math.max(...rs.map((r) => r[0] + r[2])), Math.max(...rs.map((r) => r[1] + r[3]))]
+  }
+
+  it('the picture is 80 px on a small canvas, 100 on a short one, 120 otherwise; a resized state keeps its size', async () => {
+    const { adapt } = await import('./level1')
+    const { BAND, FOOT } = await import('./nodes/StateNode')
+    const g = build(doc(), {}, prefs)
+    st(g, 'result').size = [333, 222]
+    g.userSize.add(st(g, 'result'))
+    adapt(g, 500, 900)
+    expect(st(g, 'menu').size[1]).toBe(BAND + 80 + FOOT)
+    adapt(g, 1200, 440)
+    expect(st(g, 'menu').size[1]).toBe(BAND + 80 + FOOT)
+    adapt(g, 1200, 500)
+    expect(st(g, 'menu').size[1]).toBe(BAND + 100 + FOOT)
+    adapt(g, 1200, 800)
+    expect(st(g, 'list').size[1]).toBe(BAND + 120 + FOOT)
+    expect([...st(g, 'result').size]).toEqual([333, 222])
+    // a reset of the layout goes back to the size the canvas asks for, not a fixed one
+    const { forgetPlaces } = await import('./level1')
+    adapt(g, 500, 900)
+    forgetPlaces(g)
+    expect(st(g, 'result').size[1]).toBe(BAND + 80 + FOOT)
+  })
+
+  it('ranks columns from every root at once: a state two roots reach sits after the nearer one', () => {
+    // a -> x -> y and b -> y: y is one step from b, so it shares x's column
+    const g = build(scen(['a', 'x', 'y', 'b'], [['a', 'x'], ['x', 'y'], ['b', 'y']], false), {}, prefs)
+    expect(st(g, 'a').pos[0]).toBe(st(g, 'b').pos[0])
+    expect(st(g, 'y').pos[0]).toBe(st(g, 'x').pos[0])
+    expect(st(g, 'x').pos[0]).toBeGreaterThan(st(g, 'a').pos[0])
+  })
+
+  it('orders a column so its wires run straight: the order that cuts the wires\' rise wins over file order', () => {
+    // r -> b1, r -> b2; b1 -> c2 and b2 -> c1: in file order the two last wires cross
+    const g = build(scen(['r', 'b1', 'b2', 'c1', 'c2'], [['r', 'b1'], ['r', 'b2'], ['b1', 'c2'], ['b2', 'c1']], false), {}, prefs)
+    // each b and the c it leads to end up side by side, so neither wire rises or falls
+    expect(st(g, 'b1').pos[1]).toBe(st(g, 'c2').pos[1])
+    expect(st(g, 'b2').pos[1]).toBe(st(g, 'c1').pos[1])
+  })
+
+  it('the order does not depend on where the author put nodes, so a reload lays out the same', () => {
+    const d = scen(['r', 'b1', 'b2', 'c1', 'c2'], [['r', 'b1'], ['r', 'b2'], ['b1', 'c2'], ['b2', 'c1']], false)
+    const plain = build(d, {}, prefs)
+    const moved = build(d, {}, { positions: { 's:r': { pos: [0, 900] } }, fold: () => null })
+    for (const sid of ['b1', 'b2', 'c1', 'c2']) expect([...st(moved, sid).pos], sid).toEqual([...st(plain, sid).pos])
+  })
+
+  it('on a wide, short canvas the any-time group takes a column of its own on the left: height is what is short', async () => {
+    const { adapt } = await import('./level1')
+    const g = build(doc(), {}, prefs)
+    adapt(g, 2400, 460)
+    const any = groupsOf(g).find((gr) => gr.key === 'g:any')!
+    const f = flowBox(g)
+    expect(any.pos[0] + any.size[0]).toBeLessThan(f[0])
+    expect(any.pos[1] + any.size[1]).toBeLessThanOrEqual(f[3] + 1)
+  })
+
+  it('on a tall, narrow canvas it goes under a column of states and adds no width', async () => {
+    const { adapt } = await import('./level1')
+    const g = build(doc(), {}, prefs)
+    adapt(g, 520, 1600)
+    const any = groupsOf(g).find((gr) => gr.key === 'g:any')!
+    const f = flowBox(g)
+    expect(any.pos[0]).toBeGreaterThanOrEqual(f[0] - 1)
+    expect(any.pos[0] + any.size[0]).toBeLessThanOrEqual(f[2] + 1)
+    expect(any.pos[1]).toBeGreaterThan(f[1])
+  })
+
+  it('with many any-time events on a wide canvas they lie in a row along the bottom', async () => {
+    const { adapt } = await import('./level1')
+    const d = scen(['a', 'b'], [['a', 'b']])
+    d.scenario.global_events = Array.from({ length: 6 }, (_, i) => ({ ...doc().scenario.global_events[0], id: `g${i}` }))
+    const g = build(d, {}, prefs)
+    adapt(g, 2600, 900)
+    const lanes = lanesOf(g)
+    expect(new Set(lanes.map((n) => n.pos[1])).size).toBe(1)
+    expect(lanes[0].pos[1]).toBeGreaterThan(flowBox(g)[3])
+  })
+
+  it('states that may appear at any time stay out of the flow and never overlap it', async () => {
+    const { adapt } = await import('./level1')
+    const g = build(scen(['a', 'b', 'lonely'], [['a', 'b']]), {}, prefs)
+    for (const [w, h] of [[2400, 460], [520, 1600], [1200, 800]] as const) {
+      adapt(g, w, h)
+      const maybe = groupsOf(g).find((gr) => gr.key === 'g:maybe')!
+      const box: [number, number, number, number] = [maybe.pos[0], maybe.pos[1], maybe.size[0], maybe.size[1]]
+      for (const n of [st(g, 'a'), st(g, 'b'), ...lanesOf(g)]) {
+        const r = nodeRect(n)
+        const apart = r[0] >= box[0] + box[2] || r[0] + r[2] <= box[0] || r[1] >= box[1] + box[3] || r[1] + r[3] <= box[1]
+        expect(apart, `${w}x${h} ${nodeKey(n)}`).toBe(true)
+      }
+    }
+  })
+})
