@@ -480,6 +480,11 @@ healthy, are the failures this view exists to prevent.
 No status is ever shown without its reason. "Waiting" with no target and no
 limit is treated as a bug.
 
+A run's reason is sent as English (`reason`, for the CLI, MCP and logs) and, for
+a run that waits (yielded to the user, or paused), in all four UI languages
+(`reasons`). The panel shows the one of its own language and falls back to the
+English sentence.
+
 ### Views
 
 Player mode shows the Overview with each status as one plain sentence
