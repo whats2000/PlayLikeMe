@@ -180,21 +180,30 @@ describe('ReviewBar', () => {
     expect(goLive(w).text()).toBe('Go live')
   })
 
-  it('F7 yields while something floats over the canvas or marking is on', async () => {
+  it('F7 yields while a floating box has the focus or marking is on, not while one only floats open', async () => {
     const { review } = await make()
-    let open = true
-    const off = register('popover', () => open, () => (open = false))
+    const box = document.createElement('div')
+    box.className = 'p-popover'
+    const item = document.createElement('button')
+    box.append(item)
+    document.body.append(box)
+    item.focus()
     const e = new KeyboardEvent('keydown', { key: 'F7', cancelable: true })
     window.dispatchEvent(e)
     expect(review.at).toBe(-1)
     // the browser's caret prompt is still kept away
     expect(e.defaultPrevented).toBe(true)
+    box.remove()
+    // the agent's composer holding words stays open while the author works elsewhere
+    const off = register('popover', () => true, () => {})
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7' }))
+    expect(review.at).toBe(0)
     off()
     const offM = register('marking', () => true, () => {})
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7' }))
-    expect(review.at).toBe(-1)
+    expect(review.at).toBe(0)
     offM()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7' }))
-    expect(review.at).toBe(0)
+    expect(review.at).toBe(1)
   })
 })

@@ -7,7 +7,7 @@
 // flight they wait for its answer, the pressed one with its spinner and "…中". Going live or sending
 // back keeps the review until it is done; a failure leaves the author reviewing. A stale draft adds
 // a warning row under the bar (it grows to 66 px), and its 上線 asks first, under the button.
-// F7 yields to anything floating (a menu, the run-start box, the version list) and to marking.
+// F7 yields to a menu, dialog or popover that has the focus, and to marking.
 import Button from 'primevue/button'
 import { onKeyStroke } from '@vueuse/core'
 import { computed, nextTick, onMounted, watch } from 'vue'
@@ -66,6 +66,10 @@ async function reject(): Promise<void> {
   await review.decide('drop')
 }
 
+/** A menu, a dialog or a popover that has the focus keeps its keys to itself. Only the focus
+ * counts: a box that floats beside the work (the agent's composer holding words stays open while
+ * the author works elsewhere) does not take F7, as with F8 in the log button. */
+const BUSY = '[role="menu"], [role="menubar"], [role="dialog"], [role="alertdialog"], .p-popover'
 function textField(): boolean {
   const el = document.activeElement
   return el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
@@ -74,7 +78,7 @@ function onKey(e: KeyboardEvent): void {
   if (!review.active || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
   // F7 would open the browser's caret-browsing prompt: it is taken even when it does nothing
   e.preventDefault()
-  if (textField() || isOn('marking') || isOn('popover')) return
+  if (textField() || document.activeElement?.closest?.(BUSY) || isOn('marking')) return
   if (e.shiftKey) review.prev()
   else review.next()
 }
