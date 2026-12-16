@@ -698,6 +698,7 @@
     "previewTip": "The exact text the agent receives",
     "send": "Hand to agent",
     "sendTip": "Hand to the agent in VS Code · Ctrl+Enter",
+    "idTip": "The handoff's number goes here: it has none until it is sent, and the agent reads it with the real number",
     "emptyTip": "Write a sentence first, or add a judgement in the inspector",
     "offlineTip": "Offline: hand over once the daemon is back",
     "sent": "Handed to the agent",

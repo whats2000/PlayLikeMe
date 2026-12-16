@@ -16,7 +16,7 @@ import { useDraggable, useEventListener, useResizeObserver } from '@vueuse/core'
 import { autoUpdate, computePosition, flip, offset, platform, shift, size, type Padding, type Placement, type Platform, type VirtualElement } from '@floating-ui/dom'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
-import { numberRuns, TRANSITION, xmlRuns } from '../domain/handoff'
+import { HANDOFF_ID, numberRuns, TRANSITION, xmlRuns } from '../domain/handoff'
 import { register } from '../domain/escStack'
 import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
 import { revealShift } from '../domain/markReveal'
@@ -64,15 +64,28 @@ const markTip = computed(() => {
 })
 const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
 /** the preview's text in runs: the handoff's tags coloured (name, attribute, value), and in the
- * rest numbers kept whole and each @圖片N a link to its picture */
+ * rest numbers kept whole and each @圖片N a link to its picture. In <images>, the handoff's id in
+ * each picture call is still a placeholder (the daemon writes the number in when the agent reads
+ * it), so it gets a tip saying so. */
 const runs = computed(() => {
   // built only while 預覽 is open: a keystroke with it closed builds no handoff text
   if (!pv.value) return []
   const tok = new RegExp(`@${t('mk.word')}(\\d+)(?!\\d)`, 'g')
-  const out: { text: string; num?: boolean; mark?: number; xml?: 'tag' | 'attr' | 'val' }[] = []
+  const idCall = `get_handoff_image(${HANDOFF_ID}`
+  const out: { text: string; num?: boolean; mark?: number; id?: boolean; xml?: 'tag' | 'attr' | 'val' }[] = []
+  let images = false
   for (const x of xmlRuns(agent.preview)) {
     if (x.kind !== 'text') {
+      if (x.kind === 'tag' && /^<\/?images$/.test(x.text)) images = !x.text.startsWith('</')
       out.push({ text: x.text, xml: x.kind })
+      continue
+    }
+    if (images && x.text.includes(idCall)) {
+      const parts = x.text.split(idCall)
+      parts.forEach((p, i) => {
+        if (i) out.push({ text: 'get_handoff_image(' }, { text: HANDOFF_ID, id: true })
+        if (p) out.push(...numberRuns(p))
+      })
       continue
     }
     const text = x.text
@@ -911,7 +924,7 @@ function dropJudgement(seq: number): void {
               </div>
               <p class="pv-note">{{ t('mk.shotNote') }}</p>
             </template>
-            <pre data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.xml" :class="r.xml === 'tag' ? 'xt' : r.xml === 'attr' ? 'xa' : 'xv'">{{ r.text }}</span><a v-else-if="r.mark" class="pv-tok" tabindex="-1" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
+            <pre data-preview><template v-for="(r, i) in runs" :key="i"><span v-if="r.xml" :class="r.xml === 'tag' ? 'xt' : r.xml === 'attr' ? 'xa' : 'xv'">{{ r.text }}</span><a v-else-if="r.mark" class="pv-tok" tabindex="-1" :href="`#pv-mark-${r.mark}`" @click.prevent="toShot(r.mark)">{{ r.text }}</a><span v-else-if="r.id" v-tooltip.bottom="t('ag.idTip')" class="pv-id" :aria-description="t('ag.idTip')">{{ r.text }}</span><span v-else-if="r.num" class="nb">{{ r.text }}</span><template v-else>{{ r.text }}</template></template></pre>
             </div>
           </div>
         </div>
@@ -1319,6 +1332,11 @@ function dropJudgement(seq: number): void {
 }
 .ag-pv pre .xv {
   color: var(--ok);
+}
+.ag-pv pre .pv-id {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
 }
 .ag-pv pre .pv-tok {
   color: var(--review);

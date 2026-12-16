@@ -698,6 +698,7 @@
     "previewTip": "看 agent 实际收到的完整内容",
     "send": "交给 agent",
     "sendTip": "交给 VS Code 里的 agent · Ctrl+Enter",
+    "idTip": "这笔交接的编号：发送后才有，agent 读到时会换成实际编号",
     "emptyTip": "先写一句话，或在检视面板加一个判断",
     "offlineTip": "断线中：重新连线后才能交出",
     "sent": "已交给 Agent",

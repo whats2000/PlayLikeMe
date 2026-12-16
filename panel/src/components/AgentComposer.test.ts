@@ -678,6 +678,28 @@ describe('AgentComposer', () => {
     expect(box()!.querySelector('.ag-pv pre')!.textContent).toBe(useAgent().preview)
   })
 
+  it('預覽 marks the <id> of each picture call, with a tip that the handoff\'s number goes there once sent', async () => {
+    const { agent } = await make()
+    useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })
+    await flushPromises()
+    agent.text = `${agent.text} keep get_handoff_image(<id> mine`
+    await openIt()
+    box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
+    await flushPromises()
+    const pre = box()!.querySelector<HTMLElement>('.ag-pv pre')!
+    expect(pre.textContent).toBe(agent.preview)
+    const ids = [...pre.querySelectorAll<HTMLElement>('.pv-id')]
+    // the image section's call is marked; the author's words never are
+    expect(ids.length).toBe(1)
+    expect(ids[0].textContent).toBe('<id>')
+    expect(ids[0].closest('pre')).toBe(pre)
+    // (Vue's fragment anchors are empty text: skip them)
+    let before = ids[0].previousSibling
+    while (before && !before.textContent) before = before.previousSibling
+    expect(before?.textContent).toBe('get_handoff_image(')
+    expect(ids[0].getAttribute('aria-description')).toBe(i18n.global.t('ag.idTip'))
+  })
+
   it('預覽 colours the handoff\'s tags (name, attribute, value) and never the author\'s words; @mark links and numbers still work', async () => {
     const { agent } = await make()
     useMarks().pick({ kind: 'box', rect: { x: 40, y: 50, width: 30, height: 20 } })

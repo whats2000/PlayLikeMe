@@ -698,6 +698,7 @@
     "previewTip": "agent が実際に受け取る全文",
     "send": "agent に渡す",
     "sendTip": "VS Code の agent に渡す · Ctrl+Enter",
+    "idTip": "この引き継ぎの番号：送信後に付き、agent が読むときに実際の番号に置き換わります",
     "emptyTip": "先にひとこと書くか、インスペクターで判断を追加してください",
     "offlineTip": "オフライン：再接続後に渡せます",
     "sent": "Agent に渡しました",
