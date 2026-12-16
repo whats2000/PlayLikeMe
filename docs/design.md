@@ -485,6 +485,16 @@ a run that waits (yielded to the user, or paused), in all four UI languages
 (`reasons`). The panel shows the one of its own language and falls back to the
 English sentence.
 
+### Restarting on the version on disk
+
+After an upgrade the daemon keeps running the old code until it restarts; the health
+row says so ("Version mismatch: running v1, on disk v2") and offers 重新啟動. The panel's
+button calls `POST /api/restart`: the daemon stops its live run at the next step
+(stop reason `restart`), starts itself again on the same port, workspace and token, and
+starts that run again on the same tab and mode, so a restart costs the run one step, not
+the run. The new run's log names the one it continues. Details:
+[ui-data-contract.md](ui-data-contract.md#health).
+
 ### Views
 
 Player mode shows the Overview with each status as one plain sentence

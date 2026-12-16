@@ -332,6 +332,24 @@ read from the package source at request time, or null when that file cannot be r
 differ after an upgrade until the daemon restarts, which is when the panel shows its
 "restart needed" notice.
 
+`POST /api/restart` (token required, no body) restarts the daemon on the version on disk. It
+answers 202 `{restarting: true, version}` at once (`version` is `disk_version`), 409 while a
+restart is already under way, and 503 for a daemon that cannot restart itself. After the
+answer, each hosted run is stopped at its next step with the stop reason `restart`; the
+process ends and a new one starts with the same interpreter, arguments, folder and
+environment, so on the same port, workspace and token. The panel's socket drops and
+reconnects meanwhile.
+
+The live run that was going (running, or yielded to the user; a held or paused run, and a
+replay, are stopped but not continued) is written to `<workspace>/restart.json` before the
+process ends: `{scenario, mode, tab, chrome_port, run}`, `run` being the run that was
+stopped. The new process deletes the file first (a crash loop must not repeat it), then
+starts that scenario again on the same tab and mode on the live version now on disk, with
+the debug Chrome port the run had (for this start only; it is not saved). The new run's
+first log line carries `"continues": "<previous run id>"`; no other line has the key. A
+`restart.json` that cannot be read, or names a scenario or mode that does not exist, is
+deleted and starts nothing. With several live runs going only the first continues.
+
 ## Gaps
 
 These fields are `null` because the engine does not record the value. Plan 5
