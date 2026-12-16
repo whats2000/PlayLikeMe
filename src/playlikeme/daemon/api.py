@@ -12,9 +12,10 @@ import logging
 import re
 from pathlib import Path
 
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 import playlikeme
@@ -25,6 +26,7 @@ from playlikeme.backends.cdp.transport import CdpError
 from playlikeme.daemon import uidata
 from playlikeme.daemon.chrome_port import check_port
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
+from playlikeme.daemon.restart import AlreadyRestarting
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.runner import Mode
 from playlikeme.store.git import StoreBroken
@@ -75,7 +77,8 @@ async def http_error(request, exc: HTTPException) -> JSONResponse:
 def _route(path: str, fn, methods=("GET",)) -> Route:
     async def endpoint(request):
         try:
-            return JSONResponse(await fn(request))
+            answer = await fn(request)
+            return answer if isinstance(answer, Response) else JSONResponse(answer)
         except Exception as e:
             return _error(e)
     return Route(path, endpoint, methods=list(methods))
@@ -208,6 +211,22 @@ async def _draft(request, sid: str) -> str:
 async def health(request):
     """The running version beside the one on disk: they differ after an upgrade until a restart."""
     return {"version": playlikeme.__version__, "disk_version": await run_in_threadpool(disk_version)}
+
+
+async def restart(request):
+    """Restart the daemon on the version on disk. Answers 202 at once; the runs are stopped at
+    their next step and the new process takes over (daemon/restart.py)."""
+    restarter = request.app.state.restart
+    if restarter is None:
+        raise ApiError(503, "this daemon cannot restart itself")
+    try:
+        restarter.claim()
+    except AlreadyRestarting as e:
+        raise ApiError(409, str(e)) from None
+    version = await run_in_threadpool(disk_version)
+    return JSONResponse({"restarting": True, "version": version}, status_code=202,
+                        background=BackgroundTask(restarter.go, request.app.state.host_runner,
+                                                  request.app.state.chrome))
 
 
 async def status(request):
@@ -518,6 +537,7 @@ def routes() -> list[Route]:
     post = ("POST",)
     return [
         _route("/api/health", health),
+        _route("/api/restart", restart, post),
         _route("/api/status", status),
         _route("/api/scenarios/{id}", scenario),
         _route("/api/scenarios/{id}/versions", versions),

@@ -16,6 +16,7 @@ class RunLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         glue = False
         self.count = 0   # lines in the file: the number of the next one
+        self.continues: str | None = None   # the run this one carries on from; named on its first line
         if self.path.is_file() and self.path.stat().st_size:
             with self.path.open("rb") as f:
                 f.seek(-1, 2)
@@ -53,6 +54,8 @@ class RunLog:
             "values": values,
             "version": version,
         }
+        if self.continues is not None and self.count == 0:
+            line["continues"] = self.continues
         self._f.write(json.dumps(line, ensure_ascii=False) + "\n")
         self._f.flush()
         self.count += 1

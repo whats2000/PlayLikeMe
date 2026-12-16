@@ -67,6 +67,7 @@ class _Hosted:
     detach: Callable[[], None] | None = None
     abandoned: bool = False   # shutdown gave up waiting for it
     title: str | None = None  # the attached tab's title; None for a replay
+    target: str | None = None  # the tab the run was started on; None for a replay
 
 
 def _activity(backend):
@@ -131,9 +132,11 @@ class RunnerHost:
         with self._lock:
             self._active.pop(scenario, None)
 
-    def start(self, scenario: str, target: str, mode: str = "live") -> str:
+    def start(self, scenario: str, target: str, mode: str = "live", continues: str | None = None) -> str:
         """Run the live version of `scenario` on `target` until stopped. The
-        runner keeps time with `clock_factory()`; the backend has its own clock."""
+        runner keeps time with `clock_factory()`; the backend has its own clock.
+        `continues` is the run this one carries on from (after a restart): its first
+        log line names it."""
         try:
             mode = Mode(mode)
         except ValueError:
@@ -148,7 +151,8 @@ class RunnerHost:
             runner = Runner(loaded, backend, clock, mode=mode,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
                             frame_store=run.frames, activity=_activity(backend))
-            h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None)
+            run.log.continues = continues
+            h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None, target=target)
             return self._launch(h, target)
         except BaseException:
             self._release(scenario)
@@ -363,6 +367,29 @@ class RunnerHost:
                      "status": h.status, "reason": h.reason, "reasons": dict(h.reasons),
                      "title": h.title}
                     for h in self._runs.values()]
+
+    def stop_for_restart(self, timeout_s: float = 5) -> list[dict]:
+        """Stop every run, each at its next step, with the stop reason ``restart`` and wait up to
+        `timeout_s` in all for their threads; no new run starts after this. Answers the live runs
+        that were going (running, or yielded to the user) as the start API takes them, for the new
+        process to begin again. A held or paused run is stopped but not listed: someone stopped
+        it on purpose, and a restart does not start it."""
+        with self._lock:
+            self._closed = True
+            hosted = [(h, h.runner, h.status) for h in self._runs.values()]
+        going = []
+        for h, runner, status in hosted:
+            if runner is None:
+                continue
+            if h.kind == "live" and status in ("running", "yielded"):
+                going.append({"run": h.run, "scenario": h.scenario, "mode": h.mode, "tab": h.target})
+            runner.stop("restart")
+            h.wake.set()
+        deadline = time.monotonic() + timeout_s
+        for h, _, _ in hosted:
+            if h.thread is not None and h.thread.ident is not None:
+                h.thread.join(max(0.0, deadline - time.monotonic()))
+        return going
 
     def shutdown(self, timeout_s: float = 5) -> None:
         """Stop every run and wait up to `timeout_s` in all for their threads. A run

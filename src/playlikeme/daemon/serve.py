@@ -329,6 +329,7 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
     from playlikeme.daemon.bus import Bus
     from playlikeme.daemon.chrome_port import ChromePort
     from playlikeme.daemon.host import RunnerHost
+    from playlikeme.daemon.restart import Restart, resume
 
     workspace = Path(workspace)
     if shutil.which("git") is None:
@@ -346,6 +347,8 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
     sock = held.sock
     undo_log = None
     host = None
+    restart = Restart(workspace)
+    rc = 0
     try:
         undo_log = _log_to(workspace)
         auth = Authoring(workspace, SystemClock())
@@ -353,10 +356,13 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
         bus = Bus()
         host = RunnerHost(auth, bus, SystemClock, cdp_backend_factory(chrome), janitor=Janitor())
         # fresh per start: its lifespan runs once
-        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir, chrome_port=chrome)
+        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir, chrome_port=chrome,
+                         restart=restart)
         server = _server_class()(
             uvicorn.Config(app, log_level="warning", log_config=None,
                            timeout_graceful_shutdown=GRACE_S), host.shutdown)
+        restart.exit = lambda: setattr(server, "should_exit", True)
+        resume(workspace, host, chrome)   # a restart stopped a run: it carries on
         out(f"PlayLikeMe at http://127.0.0.1:{port}/?token={held.token}")
         out(f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {workspace / TOKEN_NAME})")
         if started is not None:
@@ -365,12 +371,19 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
             server.run(sockets=[sock])
         except KeyboardInterrupt:
             pass
-        return 0
     finally:
         try:
             if host is not None:
                 host.shutdown()
         finally:
             held.release()
+            try:
+                if restart.exiting.is_set():   # the port and the lock are free: the new process takes them
+                    restart.spawn()
+            except Exception as e:
+                logging.getLogger(__name__).exception("could not restart")
+                out(f"could not restart: {e}")
+                rc = 1
             if undo_log is not None:
                 undo_log()
+    return rc

@@ -20,6 +20,7 @@ from playlikeme.authoring.core import Authoring
 from playlikeme.backends.cdp.chrome import DEFAULT_PORT as CHROME_PORT
 from playlikeme.daemon.chrome_port import ChromePort
 from playlikeme.daemon import api, frames, ws
+from playlikeme.daemon.restart import Restart
 from playlikeme.daemon.security import LocalOnly
 from playlikeme.mcp.server import build_mcp
 
@@ -96,13 +97,16 @@ def create_app(auth: Authoring, token: str, port: int,
                host_runner: "RunnerHost | None" = None,
                bus: "Bus | None" = None, ws_ping_s: float = 20.0,
                ui_dir: Path | None = None, ui_poll_s: float = 0.5, ui_settle_s: float = 1.0,
-               chrome_port: "int | ChromePort" = CHROME_PORT) -> Starlette:
+               chrome_port: "int | ChromePort" = CHROME_PORT,
+               restart: Restart | None = None) -> Starlette:
     """`ui_dir` (a dev option) serves that folder at / in place of the placeholder,
     behind the same guard; its routes come last, so the daemon's own win. Its
     files are never cached, and a change to them is announced on the bus as
     {"type": "ui_changed"} once the folder settles, so the open panel reloads.
     `chrome_port` is the debug Chrome whose tabs /api/targets lists: a port, or the ChromePort
-    that the run backend reads too, so a change from the panel reaches the next run."""
+    that the run backend reads too, so a change from the panel reaches the next run.
+    `restart` lets POST /api/restart restart the process (`serve.run` gives one); without it
+    the route answers 503."""
     mcp = build_mcp(auth, bus)
     # The SDK's app serves its one route at /mcp; an ASGI endpoint sees the path unchanged.
     mcp_app = mcp.streamable_http_app()
@@ -130,5 +134,6 @@ def create_app(auth: Authoring, token: str, port: int,
     app.state.host_runner = host_runner
     app.state.bus = bus
     app.state.ws_ping_s = ws_ping_s
+    app.state.restart = restart
     app.state.chrome = chrome_port if isinstance(chrome_port, ChromePort) else ChromePort(chrome_port)
     return app
