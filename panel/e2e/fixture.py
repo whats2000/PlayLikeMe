@@ -51,6 +51,7 @@ from starlette.testclient import TestClient  # noqa: E402
 
 from fixtures.toy import toy_doc, write_toy_scenario  # noqa: E402
 from fixtures.toy_frames import frames  # noqa: E402
+import playlikeme  # noqa: E402
 from playlikeme.authoring.core import Authoring  # noqa: E402
 from playlikeme.clock import FakeClock  # noqa: E402
 from playlikeme.daemon.app import create_app  # noqa: E402
@@ -60,6 +61,7 @@ from playlikeme.daemon.host import RunnerHost  # noqa: E402
 BUILD_PORT = 47691  # only the build-time app's host header; nothing listens on it
 BUILD_TOKEN = "e2e-build-token"
 CHROME_PORT = 59997
+VERSION_FILE_ENV = "PLM_E2E_VERSION_FILE"
 WAIT_S = 20
 
 
@@ -190,9 +192,18 @@ def main() -> int:
     if args.port is None:
         ap.error("--port is required unless --dump is given")
     build_workspace(workspace)
+    # The version "on disk" is a file of the workspace the e2e can rewrite, and the daemon takes the
+    # version it runs from that file at launch, as a real restart takes it from the source: a test
+    # makes the two differ by writing the file, and a restart makes them agree again.
+    version_file = workspace / "disk_version.py"
+    version_file.write_text(f'__version__ = "{playlikeme.__version__}"\n', encoding="utf-8")
+    os.environ[VERSION_FILE_ENV] = str(version_file)   # a restarted daemon inherits it
     # This interpreter runs the daemon itself (no `uv run` wrapper), so the process
     # the fixture terminates is the one holding the port.
-    entry = "import sys; from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))"
+    entry = ("import os, sys, pathlib, playlikeme, playlikeme.daemon.api as api; "
+             f"api.VERSION_FILE = pathlib.Path(os.environ[{VERSION_FILE_ENV!r}]); "
+             "playlikeme.__version__ = api.disk_version(); "
+             "from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))")
     cmd = [sys.executable, "-c", entry, "serve", "--workspace", str(workspace),
            "--ui-dir", str(PANEL / "dist"), "--port", str(args.port),
            "--chrome-port", str(CHROME_PORT)]

@@ -26,11 +26,20 @@ export function allowFailedLoad(page: Page, url: RegExp): void {
   expectedFailures.set(page, [...(expectedFailures.get(page) ?? []), url])
 }
 
+/** Pages whose daemon is meant to go away for a while (a restart). */
+const daemonGoesAway = new WeakSet<Page>()
+/** The test stops the daemon on purpose: while it is down the browser logs every refused socket and
+ * request as a console error, and those (and only those) pass on `page`. */
+export function allowRefusedConnections(page: Page): void {
+  daemonGoesAway.add(page)
+}
+
 /** Record every console error and uncaught page error on `page`. */
 export function guards(page: Page): string[] {
   const errors: string[] = []
   page.on('console', (msg) => {
     if (msg.type() !== 'error') return
+    if (daemonGoesAway.has(page) && msg.text().includes('ERR_CONNECTION_REFUSED')) return
     const at = msg.location().url
     if (msg.text().startsWith('Failed to load resource') && (expectedFailures.get(page) ?? []).some((re) => re.test(at))) return
     errors.push(`console error: ${msg.text()}`)
