@@ -21,6 +21,7 @@ from playlikeme.backends.replay import ReplayBackend
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
+from playlikeme.i18n import LANGS, t
 from playlikeme.store.git import StoreError
 
 WAIT_S = 10  # generous: a timeout here is a failure, never a pacing device
@@ -230,6 +231,11 @@ def test_engine_pause_is_paused_and_resumable(tmp_path):
     assert paused["status"] == "paused" and "the tab went away" in paused["reason"]
     assert "\n" not in paused["reason"]
     assert next(r for r in host.runs() if r["run"] == rid)["status"] == "paused"
+    assert set(paused["reasons"]) == set(LANGS) and paused["reasons"]["en"] == paused["reason"]
+    assert next(r for r in host.runs() if r["run"] == rid)["reasons"] == paused["reasons"]
+    for lang in LANGS:
+        assert "the tab went away" in paused["reasons"][lang] and "\n" not in paused["reasons"][lang]
+    assert paused["reasons"]["zh-TW"] == t("pause.capture_failed", "zh-TW").format(error="the tab went away")
     with pytest.raises(StoreError, match=r"^toy is paused; resume or stop it$"):
         host.start("toy", "tab", mode="observe")
     with pytest.raises(StoreError, match=r"^toy is paused; resume or stop it$"):
@@ -378,6 +384,26 @@ class TabUserBackend(ReplayBackend):
         return FakeActivity(idle=0)
 
 
+def test_a_yield_in_the_game_tab_says_so_in_every_language():
+    from types import SimpleNamespace
+
+    from playlikeme.engine.activity import FakeActivity
+    from playlikeme.engine.runner import RunStatus, Runner
+
+    class InTab(FakeActivity):
+        reason_key = "pause.user_in_tab"
+
+    fake = SimpleNamespace(activity=InTab(idle=0),
+                           scenario=SimpleNamespace(settings=SimpleNamespace(resume_after_idle_ms=60_000)))
+    fake.yield_reason = lambda lang="en": Runner.yield_reason(fake, lang)
+    status, reason, reasons = RunnerHost._waiting(fake, SimpleNamespace(status=RunStatus.YIELDED))
+    assert status == "yielded" and reason == reasons["en"] == fake.yield_reason()
+    assert set(reasons) == set(LANGS)
+    for lang in LANGS:
+        assert reasons[lang] == t("pause.user_in_tab", lang).format(seconds="60")
+    assert RunnerHost._waiting(fake, SimpleNamespace(status=RunStatus.HELD)) == ("held", "", {})
+
+
 def test_live_run_yields_to_the_user_in_its_tab_not_the_computer(tmp_path, monkeypatch):
     import playlikeme.daemon.host as host_mod
     from playlikeme.engine.activity import FakeActivity
@@ -386,6 +412,12 @@ def test_live_run_yields_to_the_user_in_its_tab_not_the_computer(tmp_path, monke
     sub = bus.subscribe(maxsize=10_000)
     try:
         rid = host.start("toy", "toy", "live")
-        wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid and it["status"] == "yielded")
+        yielded, _ = wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid
+                              and it["status"] == "yielded")
+        assert set(yielded["reasons"]) == set(LANGS) and yielded["reasons"]["en"] == yielded["reason"]
+        assert yielded["reasons"]["zh-TW"] == t("pause.user_active", "zh-TW").format(seconds="60")
+        assert yielded["reasons"]["ja"] != yielded["reasons"]["en"]
+        assert "\n" not in "".join(yielded["reasons"].values())
+        assert next(r for r in host.runs() if r["run"] == rid)["reasons"] == yielded["reasons"]
     finally:
         host.shutdown()

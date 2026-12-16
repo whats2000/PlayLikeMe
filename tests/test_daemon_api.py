@@ -101,6 +101,23 @@ def test_status_and_run_items_name_the_hosted_runs_mode(tmp_path):
     api.host.shutdown()
 
 
+def test_status_and_run_serve_a_paused_runs_reason_in_every_language(tmp_path):
+    from test_daemon_host import StallingBackend
+    api = Api(tmp_path, lambda target: StallingBackend())
+    sub = api.bus.subscribe()
+    rid = api.post("/api/runs", {"scenario": "toy", "target": "tab", "mode": "observe"}).json()["run"]
+    item, _ = wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid and it["status"] == "paused")
+    assert set(item["reasons"]) == {"en", "zh-TW", "zh-CN", "ja"}
+    [s] = api.get("/api/status").json()
+    assert s["reason"] == item["reason"] and s["reasons"] == item["reasons"]
+    assert api.get(f"/api/ui/run?scenario=toy&run={rid}").json()["run"]["reasons"] == item["reasons"]
+    api.host.shutdown()
+
+
+def test_status_has_no_reasons_without_a_hosted_run(api):
+    assert api.get("/api/status").json()[0]["reasons"] is None
+
+
 def test_propose_verify_go_live_round_trip(api):
     sub = api.bus.subscribe()
     ref = api.propose()

@@ -221,6 +221,7 @@ async def status(request):
         # The host knows a run's status as it is (an error, a pause); the log only its last step.
         item["run_status"] = hosted["status"] if hosted else st.run_status
         item["reason"] = (hosted["reason"] or None) if hosted else None
+        item["reasons"] = hosted.get("reasons") or None if hosted else None   # `reason` per locale
         item["title"] = hosted.get("title") if hosted else None   # the tab a live run drives
         item["mode"] = hosted.get("mode") if hosted else None     # observe, safe or live
         out.append(item)

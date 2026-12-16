@@ -202,6 +202,7 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
         "status": hosted["status"] if hosted else status,
         "reason": (hosted["reason"] or None) if hosted else (
             (lines[-1].get("stop") or None) if status else NOT_HERE),
+        "reasons": (hosted.get("reasons") or None) if hosted else None,   # `reason` per locale
         "steps": steps, "frame_ranges": _frame_ranges(auth, rid, lines),
         "dwell_ms": dwell, "unknown_ms": unknown, "waiting_ms": waiting,
         "incidents": _incidents(auth, sid, rid, lines),

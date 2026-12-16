@@ -21,6 +21,7 @@ from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.activity import default_activity
 from playlikeme.engine.runner import Mode, RunStatus, Runner
+from playlikeme.i18n import LANGS
 from playlikeme.imageio import read_image
 from playlikeme.store.git import StoreError
 
@@ -60,6 +61,7 @@ class _Hosted:
     max_steps: int | None
     status: str = "running"
     reason: str = ""
+    reasons: dict[str, str] = field(default_factory=dict)   # `reason` in every locale, for the panel
     wake: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
     detach: Callable[[], None] | None = None
@@ -224,13 +226,16 @@ class RunnerHost:
 
     # -- the worker ---------------------------------------------------------
 
-    def _set(self, h: _Hosted, status: str, reason: str = "", force: bool = False) -> None:
+    def _set(self, h: _Hosted, status: str, reason: str = "", reasons: dict[str, str] | None = None,
+             force: bool = False) -> None:
+        reasons = reasons or {}
         with self._lock:
             if (h.status, h.reason) == (status, reason) and not force:
                 return
-            h.status, h.reason = status, reason
+            h.status, h.reason, h.reasons = status, reason, reasons
         self.bus.publish({"type": "run", "scenario": h.scenario, "run": h.run,
-                          "status": status, "reason": reason, "title": h.title, "mode": h.mode})
+                          "status": status, "reason": reason, "reasons": reasons,
+                          "title": h.title, "mode": h.mode})
 
     def _publish_live(self, scenario: str) -> None:
         """A go-live the run left waiting has settled: the panel's live and pending
@@ -243,18 +248,24 @@ class RunnerHost:
             log.exception("could not publish the live state of %s", scenario)
 
     @staticmethod
-    def _waiting(runner: Runner, r) -> tuple[str, str]:
+    def _waiting(runner: Runner, r) -> tuple[str, str, dict[str, str]]:
+        """The status a waiting run is in, why (English, for the CLI, MCP and logs) and the
+        same sentence in every locale (for the panel)."""
         if r.status is RunStatus.YIELDED:
-            return "yielded", runner.yield_reason()
+            reasons = {lang: _one_line(runner.yield_reason(lang)) for lang in LANGS}
+            return "yielded", reasons["en"], reasons
         if r.status is RunStatus.PAUSED:
             if r.pause is None:
-                return "paused", ""
-            try:
-                text = r.pause.text("en")
-            except (KeyError, IndexError, ValueError):  # as RunLog: a bad template keeps its key
-                text = r.pause.key
-            return "paused", _one_line(text, r.pause.key)
-        return "held", ""
+                return "paused", "", {}
+            reasons = {}
+            for lang in LANGS:
+                try:
+                    text = r.pause.text(lang)
+                except (KeyError, IndexError, ValueError):  # as RunLog: a bad template keeps its key
+                    text = r.pause.key
+                reasons[lang] = _one_line(text, r.pause.key)
+            return "paused", reasons["en"], reasons
+        return "held", "", {}
 
     def _work(self, h: _Hosted, target: str | None, unsubscribe: Callable[[], None]) -> None:
         """Mirrors cli._run: waiting steps do not count, a stop ends the run. Unlike
@@ -349,7 +360,8 @@ class RunnerHost:
     def runs(self) -> list[dict]:
         with self._lock:
             return [{"run": h.run, "scenario": h.scenario, "kind": h.kind, "mode": h.mode,
-                     "status": h.status, "reason": h.reason, "title": h.title}
+                     "status": h.status, "reason": h.reason, "reasons": dict(h.reasons),
+                     "title": h.title}
                     for h in self._runs.values()]
 
     def shutdown(self, timeout_s: float = 5) -> None:
