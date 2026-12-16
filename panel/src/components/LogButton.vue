@@ -17,12 +17,15 @@ const log = useLog()
 const warn = computed(() => log.count.warn + log.count.error)
 const tip = computed(() => (log.active ? t('log.tipFiltered') : warn.value ? t('log.tipWarn', { w: warn.value }) : t('log.tip')))
 
-/** a menu or a dialog keeps its keys to itself */
-const BUSY = '[role="menu"], [role="menubar"], [role="dialog"], [role="alertdialog"]'
+/** A menu, a dialog or a popover that has the focus keeps its keys to itself. Only the focus
+ * counts: a box that floats beside the work (the agent's composer holding words stays open while
+ * the author works on the canvas) does not take F8 from the rest of the panel, as in the approved
+ * design, where F8 is left alone only when the focus is inside the popover. */
+const BUSY = '[role="menu"], [role="menubar"], [role="dialog"], [role="alertdialog"], .p-popover'
 
 function onKey(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !log.active) return
-  if (document.activeElement?.closest?.(BUSY) || isOn('marking') || isOn('popover')) return
+  if (document.activeElement?.closest?.(BUSY) || isOn('marking')) return
   e.preventDefault()
   log.jump(e.shiftKey ? -1 : 1)
 }

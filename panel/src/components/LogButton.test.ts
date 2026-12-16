@@ -65,15 +65,34 @@ describe('LogButton', () => {
     }
   })
 
-  it('F8 yields while something floats (a menu, the run-start box, the version list) or marking is on', () => {
+  it('F8 yields to marking', () => {
     const { run } = make()
-    for (const layer of ['popover', 'marking'] as const) {
-      const off = register(layer, () => true, () => {})
-      f8()
-      expect(run.index).toBe(1)
-      off()
-    }
+    const off = register('marking', () => true, () => {})
+    f8()
+    expect(run.index).toBe(1)
+    off()
     f8()
     expect(run.index).toBe(3)
+  })
+
+  it('F8 still works while a box floats open but the focus is not in it (the agent composer holding words)', () => {
+    const { run } = make()
+    const off = register('popover', () => true, () => {})
+    f8()
+    expect(run.index).toBe(3)
+    off()
+  })
+
+  it('F8 is left alone while a popover has the focus', () => {
+    const { run } = make()
+    const box = document.createElement('div')
+    box.className = 'p-popover'
+    const item = document.createElement('button')
+    box.appendChild(item)
+    document.body.appendChild(box)
+    item.focus()
+    f8()
+    expect(run.index).toBe(1)
+    box.remove()
   })
 })
