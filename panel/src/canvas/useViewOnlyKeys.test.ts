@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { editLetter, litegraphKey } from './useViewOnlyKeys'
+import { afterEach, describe, expect, it } from 'vitest'
+import { editLetter, inKeyArea, litegraphKey } from './useViewOnlyKeys'
 
 const codeOf = (k: string) => (k.length === 1 && /[a-z]/i.test(k) ? `Key${k.toUpperCase()}` : k)
 const key = (key: string, mods: { ctrlKey?: boolean; metaKey?: boolean } = {}, type = 'keydown') => ({ type, key, code: codeOf(key), ctrlKey: false, metaKey: false, ...mods })
@@ -28,5 +28,30 @@ describe('keys by where they sit, not what they type', () => {
     expect(editLetter({ code: 'KeyZ', key: 'я' })).toBe('z')
     expect(editLetter({ code: 'KeyA', key: 'ф' })).toBe(null)
     expect(editLetter({ code: 'Digit1', key: '1' })).toBe(null)
+  })
+})
+
+describe('inKeyArea: where Enter and Backspace answer', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+  const put = (html: string): HTMLElement => {
+    document.body.innerHTML = html
+    return document.body.querySelector('#x') as HTMLElement
+  }
+  it('answers on the page itself and on anything in the canvas area or the inspector', () => {
+    expect(inKeyArea(null)).toBe(true)
+    expect(inKeyArea(document.body)).toBe(true)
+    expect(inKeyArea(put('<div data-region="inspector"><div id="x" tabindex="0"></div></div>'))).toBe(true)
+    expect(inKeyArea(put('<div data-region="canvas"><button id="x"></button></div>'))).toBe(true)
+  })
+  it('does not answer in a field, a menu, a dialog, a popover, the log or elsewhere', () => {
+    expect(inKeyArea(put('<div data-region="inspector"><input id="x"></div>'))).toBe(false)
+    expect(inKeyArea(put('<div data-region="inspector"><div contenteditable="true"><b id="x"></b></div></div>'))).toBe(false)
+    expect(inKeyArea(put('<div data-region="canvas"><div role="menu"><button id="x"></button></div></div>'))).toBe(false)
+    expect(inKeyArea(put('<div data-region="inspector"><div role="dialog"><button id="x"></button></div></div>'))).toBe(false)
+    expect(inKeyArea(put('<div class="p-popover"><button id="x"></button></div>'))).toBe(false)
+    expect(inKeyArea(put('<div data-region="canvas"><div data-region="log"><div id="x" tabindex="0"></div></div></div>'))).toBe(false)
+    expect(inKeyArea(put('<div data-region="timeline"><div id="x" tabindex="0"></div></div>'))).toBe(false)
   })
 })
