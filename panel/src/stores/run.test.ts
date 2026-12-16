@@ -233,6 +233,17 @@ describe('run store', () => {
     r.runItem({ type: 'run', scenario: 'toy', run: 'toy-0009', status: 'stopped', reason: '' })
     expect(r.doc!.run).toBe(now)
   })
+
+  it('runItem keeps the reasons in every language, and drops them with the next item that has none', async () => {
+    vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const reasons = { en: 'a', 'zh-TW': 'b', 'zh-CN': 'c', ja: 'd' }
+    r.runItem({ type: 'run', scenario: 'toy', run: 'toy-0001', status: 'yielded', reason: 'a', reasons })
+    expect(r.doc!.run).toMatchObject({ status: 'yielded', reason: 'a', reasons })
+    r.runItem({ type: 'run', scenario: 'toy', run: 'toy-0001', status: 'running', reason: '' })
+    expect(r.doc!.run!.reasons).toBeNull()
+  })
 })
 
 /** the toy run while it was still going: its first five steps, running */

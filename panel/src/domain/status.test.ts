@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun, UiRunInfo, UiStep } from '../api/contract'
-import { statusOf, waitBegan, type StatusInput } from './status'
+import { statusOf, statusOfEntry, waitBegan, type StatusInput } from './status'
 
 const doc = structuredClone(toy) as unknown as UiRun
 const scenario = doc.scenario
@@ -73,6 +73,19 @@ describe('statusOf', () => {
       lastStep: step({ status: 'paused', pause: { kind: 'unknown_state', reason: 'no state matched' } }),
     }))
     expect(p).toMatchObject({ kind: 'paused', reason: 'no state matched' })
+  })
+
+  it('a waiting run keeps the reasons the daemon sent in every language', () => {
+    const reasons = { en: 'a', 'zh-TW': 'b', 'zh-CN': 'c', ja: 'd' }
+    expect(statusOf(input({ run: run({ status: 'yielded', reason: 'a', reasons }) }))).toMatchObject({ kind: 'held', reason: 'a', reasons })
+    const p = statusOf(input({
+      run: run({ status: 'paused', reason: 'a', reasons }),
+      lastStep: step({ status: 'paused', pause: { kind: 'unknown_state', reason: 'a' } }),
+    }))
+    expect(p).toMatchObject({ kind: 'paused', reason: 'a', reasons })
+    expect(statusOf(input({ run: run({ status: 'held', reason: null }) }))).not.toHaveProperty('reasons')
+    const entry = { id: 'toy', run: 'r', run_status: 'yielded', reason: 'a', reasons } as never
+    expect(statusOfEntry(entry)).toMatchObject({ kind: 'held', yielded: true, reasons })
   })
 
   it('running names the state; a run with no step yet is starting', () => {

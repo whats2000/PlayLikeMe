@@ -8,7 +8,7 @@ import { limitText, secs, statusWords } from '../domain/statusWords'
 // Bold status, grey reason. At 600 px and below the grey reason gives way to an icon plus a short
 // form; the whole sentence is always in the tooltip, which opens on hover and on keyboard focus.
 const props = defineProps<{ status: Status }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const tipId = 'status-tip'
 const tipShown = ref(false)
@@ -42,7 +42,7 @@ const tr = t as unknown as (k: string, a?: Record<string, unknown>) => string
 
 const words = computed(() => {
   const s = props.status
-  const { tx, why, raw } = statusWords(s, tr)
+  const { tx, why, raw } = statusWords(s, tr, locale.value)
   const w = s.wait
   const reason = why
   const shortSecs = w && s.kind === 'waiting' ? t('status.waitShort', { e: Math.floor(w.elapsedMs / 1000), l: Math.round(w.limitMs / 1000) }) : ''

@@ -127,6 +127,9 @@ export interface UiRunInfo {
   duration_ms: number
   status: RunStatus | null
   reason: string | null
+  /** `reason` in every panel language while a hosted run waits (yielded, paused); null otherwise.
+   * An older daemon leaves it out. */
+  reasons?: Record<string, string> | null
   frame_ranges: FrameRange[]
   steps: UiStep[]
   dwell_ms: Record<string, number>
@@ -182,6 +185,8 @@ export interface ScenarioStatus {
   last_decisions: Record<string, unknown>[]
   summary: Record<string, unknown> | null
   reason: string | null
+  /** `reason` in every panel language, as `UiRunInfo.reasons` */
+  reasons?: Record<string, string> | null
   /** The attached tab's title for a live run, else null. */
   title: string | null
   /** The hosted run's mode, else null (an older daemon sends none). */

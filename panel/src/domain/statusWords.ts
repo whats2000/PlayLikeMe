@@ -31,8 +31,15 @@ function whyOf(reason: string, t: Tr): { t: string; raw: string } {
   return { t: reason, raw: '' }
 }
 
-/** the grey reason (without the wait's seconds), and the raw sentence it stands for */
-export function reasonOf(s: Status, t: Tr): { t: string; raw: string } {
+/** the grey reason (without the wait's seconds), and the raw sentence it stands for. `locale`: the
+ * panel's language; a waiting run's sentence the daemon sent in it is the raw one (the tip), the
+ * English `reason` otherwise */
+export function reasonOf(s: Status, t: Tr, locale?: string): { t: string; raw: string } {
+  const said = locale ? s.reasons?.[locale] : undefined
+  if (said && (s.kind === 'held' || s.kind === 'paused')) {
+    if (s.kind === 'paused' && s.pauseKind && PAUSE_KINDS[s.pauseKind]) return { t: t(PAUSE_KINDS[s.pauseKind]!), raw: said }
+    return { t: t('status.whyMore'), raw: said }
+  }
   if (s.pending) return { t: '', raw: '' }
   if (s.kind === 'failed' && s.wait) return { t: t('status.timeout'), raw: '' }
   if (s.kind === 'running') return { t: s.reason ? t('status.in', { s: s.reason }) + (s.event ? ` · ${s.event}` : '') : t('status.unknownScreen'), raw: '' }
@@ -46,11 +53,11 @@ export function reasonOf(s: Status, t: Tr): { t: string; raw: string } {
   if (s.kind === 'held') return { t: t(s.yielded ? 'status.yieldTip' : 'status.heldBy'), raw: '' }
   return { t: s.kind === 'paused' || s.kind === 'failed' ? t('status.noReason') : '', raw: '' }
 }
-export const reasonText = (s: Status, t: Tr): string => reasonOf(s, t).t
+export const reasonText = (s: Status, t: Tr, locale?: string): string => reasonOf(s, t, locale).t
 
 /** the bold kind, the reason as the sentence shows it (a wait: elapsed / limit), and the raw
  * sentence a worded reason stands for */
-export function statusWords(s: Status, t: Tr): { tx: string; why: string; raw: string } {
+export function statusWords(s: Status, t: Tr, locale?: string): { tx: string; why: string; raw: string } {
   // 暫停中… / 繼續中… / 停止中…: a pressed control, until the run's status answers
   if (s.pending) return { tx: t(`ctl.ing.${s.pending}`), why: '', raw: '' }
   // 開始中: a start of this panel, connecting to the tab it names
@@ -64,6 +71,6 @@ export function statusWords(s: Status, t: Tr): { tx: string; why: string; raw: s
           : t(`status.${s.kind}`)
   const w = s.kind === 'waiting' ? s.wait : undefined
   if (w) return { tx, why: t('status.waitFull', { e: secs(w.elapsedMs), l: limitText(w.limitMs) }), raw: '' }
-  const r = reasonOf(s, t)
+  const r = reasonOf(s, t, locale)
   return { tx, why: r.t, raw: r.raw }
 }

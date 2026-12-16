@@ -88,3 +88,29 @@ for (const mode of ['waiting', 'long reason'] as const) {
     if (mode === 'long reason') await expect(tip).toContainText('far longer')
   })
 }
+
+// A yielded run: the daemon sends its reason in every language, and the tooltip speaks the panel's.
+const REASONS = {
+  en: 'You are using the game tab; the scenario waits until you have left it alone for 60 s.',
+  'zh-TW': '你正在操作遊戲分頁；腳本會等你停止操作 60 秒後再繼續。',
+  'zh-CN': '你正在操作游戏标签页；脚本会等你停止操作 60 秒后再继续。',
+  ja: 'ゲームのタブを操作中です。60 秒操作が止まるまでスクリプトは待ちます。',
+}
+for (const lang of ['en', 'zh-TW', 'ja'] as const) {
+  test(`a yielded run's tooltip gives the daemon's reason in the panel's language (${lang})`, async ({ page }) => {
+    await page.addInitScript((l) => localStorage.setItem('plm.locale', JSON.stringify(l)), lang)
+    await page.route('**/api/ui/run*', async (route) => {
+      const j = JSON.parse(readFileSync(new URL('../src/api/__fixtures__/toy-run.json', import.meta.url), 'utf-8'))
+      Object.assign(j.run, { status: 'yielded', kind: 'live', reason: REASONS.en, reasons: REASONS })
+      await route.fulfill({ json: j })
+    })
+    await openPanel(page, { width: 750, theme: 'light', scenario: 'toy' })
+    const st = bar(page).locator('.st')
+    await expect(st.locator('.st-tx').last()).not.toHaveText('')
+    await st.focus()
+    const tip = page.locator('#status-tip')
+    await expect(tip).toBeVisible()
+    await expect(tip).toContainText(REASONS[lang])
+    for (const other of Object.values(REASONS)) if (other !== REASONS[lang]) await expect(tip).not.toContainText(other)
+  })
+}

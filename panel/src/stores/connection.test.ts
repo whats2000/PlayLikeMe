@@ -123,6 +123,17 @@ describe('connection store', () => {
     expect(c.status).toHaveLength(2)
   })
 
+  it('a run item brings its reasons in every language, and a later one without them takes them away', () => {
+    const c = useConnection()
+    c.start()
+    FakeWS.last().emit({ type: 'snapshot', status: [{ id: 'toy' }], pending: 0, live: {} })
+    const reasons = { en: 'a', 'zh-TW': 'b', 'zh-CN': 'c', ja: 'd' }
+    FakeWS.last().emit({ type: 'run', scenario: 'toy', run: 'toy-0003', status: 'yielded', reason: 'a', reasons })
+    expect(c.status[0]).toMatchObject({ reason: 'a', reasons })
+    FakeWS.last().emit({ type: 'run', scenario: 'toy', run: 'toy-0003', status: 'running', reason: '' })
+    expect(c.status[0]!.reasons).toBeNull()
+  })
+
   it('a step of the run an entry names moves its state', () => {
     const c = useConnection()
     c.start()

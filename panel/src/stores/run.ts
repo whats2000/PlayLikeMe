@@ -5,7 +5,7 @@ import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import { api } from '../api/client'
 import type { RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
 import { t } from '../i18n'
-import { useConnection, type WsItem } from './connection'
+import { isReasons, useConnection, type WsItem } from './connection'
 import { savedView } from './reload'
 import { useToasts } from './toasts'
 
@@ -158,7 +158,7 @@ export const useRun = defineStore('run', () => {
       if (tail && tail[1] === n - 1 && tail[2] === state) tail[1] = n
       else run.frame_ranges.push([n, n, state])
     })
-    if (moved) Object.assign(run, { status: shown.status, reason: shown.reason })
+    if (moved) Object.assign(run, { status: shown.status, reason: shown.reason, reasons: shown.reasons ?? null })
     return run
   }
 
@@ -314,7 +314,8 @@ export const useRun = defineStore('run', () => {
     const reason = typeof item.reason === 'string' && item.reason ? item.reason : null
     const ended = HOSTED.includes(d.run.status ?? '') && !HOSTED.includes(status ?? '')
     runItems++
-    doc.value = { ...d, run: { ...d.run, status, reason } }
+    const reasons = isReasons(item.reasons) ? item.reasons : null
+    doc.value = { ...d, run: { ...d.run, status, reason, reasons } }
     // the end-of-run sweep deletes frames the live steps marked kept: their ranges are read again
     if (ended) void reread(true)
   }

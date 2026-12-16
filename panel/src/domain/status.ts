@@ -9,6 +9,8 @@ export interface Status {
   kind: StatusKind
   /** raw data, not prose: the run's logged reason, a pause reason, or (running) the state id */
   reason: string
+  /** the reason of a waiting run (held, paused) in every panel language, when the daemon sent it */
+  reasons?: Record<string, string>
   wait?: { state: string; elapsedMs: number; limitMs: number }
   /** running: the event the newest step fired */
   event?: string
@@ -46,6 +48,7 @@ export function statusOf(i: StatusInput): Status {
     return i.entry?.run && i.entry.run_status === 'running' ? { kind: 'starting', reason: '' } : { kind: 'idle', reason: '' }
   }
   const reason = run.reason ?? ''
+  const reasons = run.reasons ? { reasons: run.reasons } : {}
   switch (run.status) {
     case 'running': {
       if (!step) return { kind: 'starting', reason: '' }
@@ -66,11 +69,11 @@ export function statusOf(i: StatusInput): Status {
       return { kind: 'running', reason: step.state ?? '', ...(step.fired[0] ? { event: step.fired[0] } : {}) }
     }
     case 'held':
-      return { kind: 'held', reason }
+      return { kind: 'held', reason, ...reasons }
     case 'yielded':
-      return { kind: 'held', reason, yielded: true }
+      return { kind: 'held', reason, yielded: true, ...reasons }
     case 'paused':
-      return { kind: 'paused', reason: step?.pause?.reason || reason, ...(step?.pause?.kind ? { pauseKind: step.pause.kind } : {}) }
+      return { kind: 'paused', reason: step?.pause?.reason || reason, ...reasons, ...(step?.pause?.kind ? { pauseKind: step.pause.kind } : {}) }
     case 'error':
       return { kind: 'failed', reason, run: { id: run.id, steps: run.steps.length } }
     default:
@@ -82,15 +85,16 @@ export function statusOf(i: StatusInput): Status {
  * whose steps are not loaded (so a wait is not timed, it reads running). */
 export function statusOfEntry(entry: StatusEntry): Status {
   const reason = entry.reason ?? ''
+  const reasons = entry.reasons ? { reasons: entry.reasons } : {}
   switch (entry.run_status) {
     case 'running':
       return { kind: 'running', reason: entry.state ?? '' }
     case 'held':
-      return { kind: 'held', reason }
+      return { kind: 'held', reason, ...reasons }
     case 'yielded':
-      return { kind: 'held', reason, yielded: true }
+      return { kind: 'held', reason, yielded: true, ...reasons }
     case 'paused':
-      return { kind: 'paused', reason }
+      return { kind: 'paused', reason, ...reasons }
     case 'error':
       return { kind: 'failed', reason }
     default:

@@ -8,6 +8,9 @@ export type ConnState = 'connecting' | 'online' | 'offline'
 export type WsType = 'snapshot' | 'step' | 'run' | 'live' | 'pending' | 'ui_changed' | 'gap'
 export type WsItem = { type: string; [k: string]: unknown }
 export const HEALTH_POLL_MS = 5000
+/** the `reasons` of a `run` item: a waiting run's reason per panel language */
+export const isReasons = (x: unknown): x is Record<string, string> =>
+  typeof x === 'object' && x !== null && !Array.isArray(x) && Object.values(x).every((v) => typeof v === 'string')
 type Handler = (item: WsItem) => void
 
 export const useConnection = defineStore('connection', () => {
@@ -73,6 +76,7 @@ export const useConnection = defineStore('connection', () => {
       run: item.run,
       run_status: typeof item.status === 'string' ? item.status : e.run_status,
       reason: typeof item.reason === 'string' && item.reason ? item.reason : null,
+      reasons: isReasons(item.reasons) ? item.reasons : null,
       title: typeof item.title === 'string' ? item.title : null,
       mode: (item.mode as ScenarioStatus['mode']) ?? null,
     }
