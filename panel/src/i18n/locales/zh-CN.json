@@ -21,7 +21,11 @@
     "never": "暂无",
     "bannerOld": "版本不符：运行中 v{a}，最新 v{b}",
     "old": "运行中 v{a}，最新 v{b}",
-    "noLive": "没有实时运行"
+    "noLive": "没有连着游戏",
+    "restart": "重新启动",
+    "restartTip": "用磁盘上的版本重新启动 daemon\n运行从下一步接着跑",
+    "restarting": "daemon 重新启动中 · v{version}",
+    "restartFailed": "无法重新启动 daemon：{e}"
   },
   "inspector": {
     "none": "未选择",
@@ -99,6 +103,7 @@
     "reasonEnd": "回放结束",
     "reasonUser": "你停止的",
     "reasonNotHere": "不在这个 daemon 运行",
+    "reasonRestart": "daemon 重新启动",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "等待 {s}：已过 {e}，上限 {l}",

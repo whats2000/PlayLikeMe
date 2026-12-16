@@ -35,6 +35,8 @@ const KNOWN: Record<string, string> = {
   'end of frames': 'status.reasonEnd',
   'stopped by the user': 'status.reasonUser',
   'stopped by the author': 'status.reasonUser',
+  // the stop reason of a daemon restart (daemon/restart.py): the run carries on in the new process
+  restart: 'status.reasonRestart',
   'not running in this daemon': 'status.reasonNotHere',
 }
 

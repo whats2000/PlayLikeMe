@@ -2,7 +2,7 @@
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
   ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, LiveState, Mark,
-  ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun, VersionEntry,
+  RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
 import { parseUiRun } from './parse'
@@ -83,4 +83,6 @@ export const api = {
   handoff: (body: HandoffBody) => post<{ id: number }>('/api/handoffs', body),
   withdrawHandoff: (id: number) => post<{ ok: true }>(`/api/handoffs/${id}/withdraw`),
   health: () => get<Health>('/api/health'),
+  /** restart the daemon on the version on disk; it answers at once and the socket then drops and returns */
+  restart: () => post<RestartAnswer>('/api/restart'),
 }

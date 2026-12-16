@@ -52,6 +52,16 @@ describe('StatusSentence', () => {
     expect(make({ kind: 'stopped', reason: '自訂的說明' }).find('.st-why').text()).toBe('· 自訂的說明')
   })
 
+  it('a run stopped for a daemon restart says so in the panel language', async () => {
+    const w = make({ kind: 'stopped', reason: 'restart' })
+    expect(w.find('.st-why').text()).toBe('· daemon restarted')
+    for (const [lang, said] of [['zh-TW', '· daemon 重新啟動'], ['zh-CN', '· daemon 重新启动'], ['ja', '· daemon の再起動']] as const) {
+      i18n.global.locale.value = lang
+      await nextTick()
+      expect(w.find('.st-why').text()).toBe(said)
+    }
+  })
+
   it('a raw English reason says the reason is in the tip, and the tip has it', async () => {
     const w = make({ kind: 'failed', reason: 'the tab closed' })
     expect(w.find('.st-why').text()).toBe('· reason in the tip')

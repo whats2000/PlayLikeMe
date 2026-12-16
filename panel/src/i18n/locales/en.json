@@ -21,7 +21,11 @@
     "never": "never",
     "bannerOld": "Version mismatch: running v{a}, newest v{b}",
     "old": "running v{a}, newest v{b}",
-    "noLive": "no live run"
+    "noLive": "no game connected",
+    "restart": "Restart",
+    "restartTip": "Restart the daemon on the version on disk\nthe run continues from the next step",
+    "restarting": "daemon restarting · v{version}",
+    "restartFailed": "Could not restart the daemon: {e}"
   },
   "inspector": {
     "none": "Nothing selected",
@@ -99,6 +103,7 @@
     "reasonEnd": "replay ended",
     "reasonUser": "stopped by you",
     "reasonNotHere": "not running in this daemon",
+    "reasonRestart": "daemon restarted",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "Waiting for {s}: {e} elapsed, limit {l}",

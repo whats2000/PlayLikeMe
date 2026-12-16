@@ -328,3 +328,9 @@ export interface Health {
   version: string
   disk_version: string | null
 }
+
+/** `POST /api/restart` (202): the daemon is restarting on the version now on disk. */
+export interface RestartAnswer {
+  restarting: true
+  version: string | null
+}

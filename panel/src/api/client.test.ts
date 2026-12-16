@@ -50,6 +50,17 @@ describe('api client', () => {
     expect(fn).toHaveBeenCalledWith('/api/health', expect.anything())
   })
 
+  it('restart posts to /api/restart and gets the version it restarts on', async () => {
+    const fn = stub(202, { restarting: true, version: '0.2.0' })
+    await expect(api.restart()).resolves.toEqual({ restarting: true, version: '0.2.0' })
+    expect(fn).toHaveBeenCalledWith('/api/restart', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('a restart already under way is an ApiError with the daemon\'s sentence', async () => {
+    stub(409, { error: 'the daemon is already restarting' })
+    await expect(api.restart()).rejects.toMatchObject({ status: 409, message: 'the daemon is already restarting' })
+  })
+
   it('posts a JSON body', async () => {
     const fn = stub(200, { run: 'toy-0003' })
     await api.startRun({ scenario: 'toy', target: 't1', mode: 'safe' })

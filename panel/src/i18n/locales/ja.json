@@ -21,7 +21,11 @@
     "never": "なし",
     "bannerOld": "バージョン不一致: 実行中 v{a}、最新 v{b}",
     "old": "実行中 v{a}、最新 v{b}",
-    "noLive": "ライブ実行なし"
+    "noLive": "ゲームに接続していません",
+    "restart": "再起動",
+    "restartTip": "ディスク上のバージョンで daemon を再起動\n実行は次のステップから続きます",
+    "restarting": "daemon を再起動中 · v{version}",
+    "restartFailed": "daemon を再起動できませんでした：{e}"
   },
   "inspector": {
     "none": "未選択",
@@ -99,6 +103,7 @@
     "reasonEnd": "再生終了",
     "reasonUser": "あなたが停止",
     "reasonNotHere": "このデーモンでは実行されていません",
+    "reasonRestart": "daemon の再起動",
     "waitFull": "{e} / {l}",
     "waitShort": "{e}/{l}s",
     "waitTip": "{s} を待機中：{e} 経過、上限 {l}",

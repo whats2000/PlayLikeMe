@@ -109,6 +109,8 @@ describe('buildLines', () => {
     d.run!.status = 'stopped'
     d.run!.reason = 'stopped by the user'
     expect(endLine(d.run)).toMatchObject({ key: 'log.end', args: { s: 'stopped', w: 'status.reasonUser' } })
+    d.run!.reason = 'restart'
+    expect(endLine(d.run)).toMatchObject({ key: 'log.end', args: { s: 'stopped', w: 'status.reasonRestart' } })
     d.run!.reason = 'the frame source closed'
     expect(endLine(d.run)).toMatchObject({ key: 'log.end', args: { s: 'stopped', w: 'status.whyMore' }, raw: 'the frame source closed' })
   })
