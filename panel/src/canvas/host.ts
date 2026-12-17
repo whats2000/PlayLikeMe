@@ -46,6 +46,8 @@ export interface CanvasHost {
   setView(v: View): void
   target(): View
   stopTween(): void
+  /** the author moved the view (or a thing on level 2): it no longer goes along with the run */
+  takeView(): void
   tweenP(to: View, ms: number): Promise<void>
   fitTarget(boxOf: () => readonly number[], margin?: number): View
   groupTarget(gr: FoldGroup): View

@@ -5,6 +5,7 @@
 // resize); on level 2 litegraph only zooms and draws: a drag on a node or a group's title moves
 // it (useLevel2Pointer), on empty space pans; a click selects and opens a preview. This host maps the selection into the stores, snaps a drag near grid lines while Shift is held, folds
 // groups, draws the wires, animates the view and moves between the levels.
+import Button from 'primevue/button'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
@@ -101,6 +102,16 @@ let l2k = -1
 const l2Hold = createStepHold<UiRule[]>()
 let l2Of: { g: L2.Level2Graph | null; run: string | undefined } = { g: null, run: undefined }
 let stepMoved = false
+/** Level 2 goes along with the run (each step's deciding group comes into view, groups and previews
+ * open and fold) until the author moves the view or something on it. Then the words go on changing
+ * and the picture stays put, until 繼續跟隨 or the state is entered again. */
+const free = ref(false)
+function takeView(): void {
+  if (atL2() && !busy) free.value = true
+}
+/** the level 2 the folds were last set for: a new one is laid out even while the view is free */
+let foldedFor: L2.Level2Graph | null = null
+const still = () => free.value && foldedFor === g2
 // the recorded frames of the scenario shown; a scenario switch starts from none
 const frames = createFramesLoader((id) => api.stateFrames(id), () => step())
 let structKey = ''
@@ -238,6 +249,11 @@ function fitBox(boxOf: () => readonly number[], animate: boolean, margin = 44): 
     setView(to)
   }
 }
+/** the author asked for the fit: the view is theirs from now on */
+function fitByHand(): void {
+  takeView()
+  fitAll(true)
+}
 function fitAll(animate: boolean): void {
   if (!g && !g2) return
   // level 2 frames the group picked from ☰; none picked, all of it
@@ -275,6 +291,7 @@ const itemRect = (x: LGraphNode | FoldGroup): readonly number[] =>
   x instanceof FoldGroup ? [x.pos[0], x.pos[1], x.size[0], x.size[1]] : L1.nodeRect(x)
 /** `.`: just the selection when there is one, else everything */
 function fitSelOrAll(): void {
+  takeView()
   const ns = selItems()
   if (!ns.length) return fitAll(true)
   fitBox(() => {
@@ -294,10 +311,12 @@ function fitSelOrAll(): void {
 }
 /** − / +: x1.25 about the middle, animated; a click during the animation goes on from its end */
 function zoomBy(f: number): void {
+  takeView()
   const b = target()
   tweenTo(zoomAbout(b, b.s * f, size.w / 2, size.h / 2))
 }
 function zoom100(): void {
+  takeView()
   tweenTo(zoomAbout(target(), 1, size.w / 2, size.h / 2))
 }
 
@@ -561,8 +580,8 @@ function step2(): void {
     const moved = stepMoved
     stepMoved = false
     l2k = k
-    if (moved) for (const n of L2.nodesOf(gg)) n.manual = false
-    L2.update(gg, rules, frame, { ...opts, pending })
+    if (moved && !still()) for (const n of L2.nodesOf(gg)) n.manual = false
+    L2.update(gg, rules, frame, { ...opts, pending, still: still() })
     afterL2(moved, !busy)
   }
   const same = env.online() && l2Of.g === gg && l2Of.run === d.run?.id
@@ -585,12 +604,13 @@ function afterL2(stepChanged: boolean, animate: boolean): void {
   const d = run.doc
   if (!gg || !d) return
   const id = scn()
-  for (const gr of [...(gg.section ? [gg.section] : []), ...gg.groups2]) {
+  for (const gr of still() ? [] : [...(gg.section ? [gg.section] : []), ...gg.groups2]) {
     const user = store.foldOf(id, gr.key)
     const r = gr instanceof L2.AnySection ? L2.sectionRule(gr, user, stepChanged) : L2.foldRule(gr, user, stepChanged)
     if (r.user !== user) store.setFold(id, gr.key, r.user)
     if (r.fold !== gr.fold) fold.set(gr, r.fold, animate)
   }
+  foldedFor = gg
   animateNodes(animate)
   const steps = d.run?.steps ?? []
   const i = Math.min(run.index, steps.length - 1)
@@ -610,11 +630,34 @@ function afterL2(stepChanged: boolean, animate: boolean): void {
     off.label = nx >= 0 ? t('canvas.offJump', { m: steps[nx].seq }) : ''
     off.on = true
   } else off.on = false
-  // a new step brings the group that decided into view (none decided: the view stays)
+  // a new step brings the group that decided into view (none decided, or the author is looking
+  // around or holds something: the view stays)
   const decided = focus && (focus.verdict?.kind === 'fired' || focus.verdict?.kind === 'blocked')
-  if (stepChanged && animate && decided && size.w >= 60) tweenTo(groupTarget(focus))
+  if (stepChanged && animate && decided && size.w >= 60 && !free.value && !l2p.active()) tweenTo(groupTarget(focus))
   syncReset()
   dirty()
+}
+/** 繼續跟隨: level 2 is laid out for the step it stands on and the view goes to the group that decided. */
+function followAgain(): void {
+  const gg = g2
+  if (!gg || !atL2() || busy) return
+  free.value = false
+  // the group picked from ☰ was the author's way of looking elsewhere
+  gg.focus = null
+  for (const n of L2.nodesOf(gg)) {
+    n.manual = false
+    n.auto = n.evaluated
+  }
+  afterL2(true, true)
+  const go = () => {
+    const gr = L2.focusGroup(gg)
+    if (gr && g2 === gg && atL2() && !busy && !free.value) tweenTo(groupTarget(gr))
+  }
+  // what opens or folds first changes where the group stands
+  if (fold.busy() || nodeAnim.size) setTimeout(go, Math.max(scaled(FOLD_MS), scaled(PREVIEW_MS)) + 30)
+  else go()
+  // the button goes: the keyboard stays on the canvas
+  cv.value?.focus({ preventScroll: true })
 }
 
 const boxOf = (gr: FoldGroup): Box => [gr.pos[0], gr.pos[1], gr.size[0], gr.size[1]]
@@ -714,6 +757,7 @@ const host: CanvasHost = {
   setView,
   target,
   stopTween,
+  takeView,
   tweenP,
   fitTarget,
   groupTarget,
@@ -734,6 +778,8 @@ const host: CanvasHost = {
   animateNodes,
   clearLevel2: () => {
     nodeAnim.clear()
+    free.value = false
+    foldedFor = null
     resetFor.value = 'l1'
     off.on = false
     crumb.groups = []
@@ -1829,7 +1875,7 @@ function onDblclick(e: MouseEvent): void {
   const [gx, gy] = graphPoint(e)
   if (gr.getNodeOnPos(gx, gy)) return
   if (curGroups().some((x) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + (atL2() ? TH() : x.size[1]))) return
-  fitAll(true)
+  fitByHand()
 }
 
 function onWheelCapture(e: WheelEvent): void {
@@ -1846,6 +1892,7 @@ function onWheelCapture(e: WheelEvent): void {
     return
   }
   // the view is the author's from now on
+  takeView()
   stopTween()
   hideTip()
   const v = getView()
@@ -2038,6 +2085,7 @@ function tabMove(dir: 1 | -1, keep: boolean): boolean {
     return false
   }
   focusNode = its[j]
+  takeView()
   reveal(focusNode)
   if (!keep) showTipFor(focusNode)
   dirty()
@@ -2328,6 +2376,7 @@ function miniPoint(e: PointerEvent): [number, number] {
 function miniDown(e: PointerEvent): void {
   if ((!g && !g2) || busy || e.button !== 0) return
   e.preventDefault()
+  takeView()
   stopTween()
   miniCalc = calcMini()
   const q = miniCalc
@@ -2387,7 +2436,7 @@ async function onContextMenu(e: MouseEvent): Promise<void> {
     minimap: store.minimap,
     folded: it instanceof FoldGroup ? it.fold : undefined,
     collapsed: it instanceof StateNode || it instanceof LaneNode ? it.folded : undefined,
-    evaluated: it instanceof PNode ? it.evaluated && it.hasPreview() : undefined,
+    evaluated: it instanceof PNode ? it.auto && it.hasPreview() : undefined,
     expanded: it instanceof PNode ? it.manual : undefined,
     moved: atL2() ? l2Moved() : undefined,
   })
@@ -2397,7 +2446,7 @@ async function onContextMenu(e: MouseEvent): Promise<void> {
 function onMenuPick(id: string): void {
   const it = menuFor.item
   if (id === 'enter' && it instanceof StateNode) store.enterState(it.sid)
-  else if (id === 'fit') fitAll(true)
+  else if (id === 'fit') fitByHand()
   else if (id === 'back') store.leave()
   else if (id === 'reset') resetLayout()
   else if (id === 'minimap') store.minimap = !store.minimap
@@ -2746,6 +2795,15 @@ function reveal2(it: LGraphNode | FoldGroup): boolean {
   }
   return closed.length > 0
 }
+/** a review takes the view where its changes are: afterwards level 2 follows, or not, as before it */
+let freeBefore = false
+watch(
+  () => review.active,
+  (on) => {
+    if (on) freeBefore = free.value
+    else free.value = freeBefore && atL2()
+  },
+)
 /** What the review asks of the view, once any level change it started has played. */
 watch(
   () => review.nav,
@@ -2758,9 +2816,10 @@ watch(
         return
       }
       if (review.nav !== nv || !lgc || size.w < 60) return
-      if (nv.kind === 'fit') return fitAll(true)
+      if (nv.kind === 'fit') return fitByHand()
       if (nv.kind === 'focus') {
         if (!nv.ref) return
+        takeView()
         sel.set([nv.ref], nv.ref)
         mirror(sel.items)
         const it = itemOf(nv.ref)
@@ -2898,6 +2957,7 @@ watch(
   () => store.pan,
   (p) => {
     if (!p || !lgc) return
+    takeView()
     const v = tween ? tween.to : getView()
     tweenTo({ s: v.s, tx: v.tx + p.dx, ty: v.ty + p.dy }, scaled(REVIEW_MS))
   },
@@ -2914,6 +2974,7 @@ watch(
         return
       }
       if (store.reveal !== rv || !lgc || size.w < 60) return
+      takeView()
       // leaving a level selects the state left: the mark's place is what is selected
       sel.set([...rv.items], rv.primary)
       sel.showStep = rv.showStep
@@ -2954,13 +3015,14 @@ function crumbFit(): void {
     g2.focus = null
     crumbGroups()
   }
-  fitAll(true)
+  fitByHand()
 }
 /** ☰: the group picked becomes the one level 2 is about; it opens if it is folded and comes into view */
 function jumpTo(key: string): void {
   const gr = g2?.groups2.find((x) => x.key === key)
   if (!gr) return
   g2!.focus = key
+  takeView()
   crumbGroups()
   const go = () => {
     tweenTo(groupTarget(gr))
@@ -3151,10 +3213,25 @@ function testHook() {
       @zoom-in="zoomBy(1.25)"
       @zoom-out="zoomBy(1 / 1.25)"
       @zoom100="zoom100"
-      @fit="fitAll(true)"
+      @fit="fitByHand"
       @reset="resetLayout"
       @minimap="store.minimap = !store.minimap"
     />
+    <Transition name="gc-follow">
+      <Button
+        v-if="free && run.steps.length"
+        v-tooltip.bottom="t('canvas.followTip')"
+        class="gc-follow"
+        data-testid="l2-follow"
+        variant="outlined"
+        severity="secondary"
+        size="small"
+        @click="followAgain"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 2.5 2.5 7l4.8 1.7L9 13.5z" /></svg>
+        <span>{{ t('canvas.follow') }}</span>
+      </Button>
+    </Transition>
     <canvas ref="cv" class="gc-cv" tabindex="0" :aria-label="keyless(t('canvas.canvasTip'))" />
     <canvas ref="shotEl" class="gc-shot" aria-hidden="true" />
     <Transition name="gc-toast">
@@ -3260,6 +3337,42 @@ function testHook() {
   z-index: 1;
   /* the level change moves it as a screen similarity: translate(x, y) scale(k) about the corner */
   transform-origin: 0 0;
+}
+/* under the corner tools, with their surface: nothing there moves when it comes or goes */
+.gc :deep(.p-button.gc-follow) {
+  position: absolute;
+  top: 46px;
+  right: 8px;
+  z-index: 3;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  color: var(--fg);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.08);
+  font-size: 12px;
+  font-weight: 400;
+}
+.gc :deep(.p-button.gc-follow:hover) {
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg));
+}
+.gc-follow svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.gc-follow-enter-active,
+.gc-follow-leave-active {
+  transition: opacity var(--motion) var(--ease);
+}
+.gc-follow-enter-from,
+.gc-follow-leave-to {
+  opacity: 0;
 }
 .gc-off {
   position: absolute;

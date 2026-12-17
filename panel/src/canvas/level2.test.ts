@@ -174,6 +174,19 @@ describe('level 2, fix round 1', () => {
     expect(nodesOf(g).map((n) => [n.ev, n.cat, n.index, n.target()])).toEqual(before)
   })
 
+  it('while the author looks around (still), a step changes the words and opens or folds no preview', () => {
+    const d = doc()
+    const g = build(stateOf(d, 'list'), d.scenario.global_events, [], null, 'run/x/f')
+    update(g, [], 'run/x/f')
+    const before = nodesOf(g).map((n) => n.target())
+    update(g, rulesAt(d, 1), 'run/x/g', { still: true })
+    expect(nodesOf(g).some((n) => n.evaluated)).toBe(true)
+    expect(nodesOf(g).map((n) => n.target())).toEqual(before)
+    // following again: the previews are the step's
+    update(g, rulesAt(d, 1), 'run/x/g')
+    expect(nodesOf(g).filter((n) => n.evaluated).every((n) => n.target() === 1)).toBe(true)
+  })
+
   it('a step in the state whose record could not be fetched keeps the pending wording', () => {
     const d = doc()
     const g = build(stateOf(d, 'list'), d.scenario.global_events, [], null, 'run/x/f')

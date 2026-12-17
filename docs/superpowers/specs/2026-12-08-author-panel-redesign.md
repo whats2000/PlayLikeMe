@@ -203,6 +203,9 @@ at 750 px. Every one fails on a console error or a sideways scroll.
 Canvas
 - wheel zoom at the pointer; pan by dragging empty space or Space + drag; `.` fits. Built; `.` fits
   the selection when there is one, everything otherwise.
+- level 2 goes along with the run: each step brings the group that decided into view. Moving the
+  view or something on it stops that (the words stay live, no group or preview opens or folds by
+  itself) until Keep following is pressed or the state is entered again. Selecting does not stop it.
 - zoom controls with the current percentage; fit; minimap toggle. Built; the minimap is under ⋯.
 - click selects; Ctrl/Shift + click adds; Ctrl + drag box-selects; Esc clears. Built.
 - drag a node by its title to move the selection; wires follow; positions are kept. Built, on both

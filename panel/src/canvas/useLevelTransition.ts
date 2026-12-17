@@ -298,6 +298,7 @@ export function useLevelTransition(h: CanvasHost) {
     if (h.wheelQ && h.lgc) {
       const w = h.wheelQ
       h.wheelQ = null
+      h.takeView()
       // n is the zoom the queued wheel asked for, as a power of e (see wheelZoomLog)
       h.setView(zoomAbout(h.getView(), h.getView().s * Math.exp(w.n), w.x, w.y))
     }

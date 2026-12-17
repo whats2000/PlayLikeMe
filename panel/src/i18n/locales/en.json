@@ -159,6 +159,8 @@
     "fit": "Fit all · .\nWith a selection, just that; double-clicking empty space does it too",
     "fitAll": "Fit everything",
     "fit2": "Fit the current event",
+    "follow": "Keep following",
+    "followTip": "Automatically follow the node group being handled",
     "fitMore": "With a selection, only the selection; or double-click empty space",
     "crumbTip": "Up a level",
     "canvasTip": "`Tab` to pick a node · `Enter` selects, `Enter` again enters · `←` `→` change step · `.` fits",

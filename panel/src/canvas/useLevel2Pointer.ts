@@ -96,6 +96,7 @@ export function useLevel2Pointer(h: CanvasHost) {
     if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return
     if (!p.moved) {
       p.moved = true
+      h.takeView()
       h.hideTip()
       if (p.session) h.liftL2(p.session, true)
     }

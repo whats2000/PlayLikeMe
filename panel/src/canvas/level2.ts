@@ -255,6 +255,8 @@ export interface UpdateOptions {
   frameSeq?: number | null
   /** the seq of the last step before this one where a node was evaluated, for its one line */
   lastSeen?: (event: string, list: List, index: number) => number | null
+  /** the author is looking around: the step's words and checks change, no preview opens or folds */
+  still?: boolean
 }
 
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
@@ -383,6 +385,7 @@ export function update(g: Level2Graph, rules: UiRule[] | null, frame: string | n
     sec.members = sec.groups.flatMap((x) => x.members)
   }
   relayout(g)
+  if (!o.still) for (const n of nodesOf(g)) n.auto = n.evaluated
 }
 
 /** The values read every step at this step: no verdict, its name for a title; the Frame as the

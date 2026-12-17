@@ -215,6 +215,8 @@ export class PNode extends LGraphNode implements NodeFoldable {
   check: Check | 'none' | 'error' = 'none'
   line = ''
   evaluated = false
+  /** its preview opened by itself: it was evaluated at the last step the layout followed */
+  auto = false
   /** the author opened its preview (a click); folds back on the next step */
   manual = false
   /** 0 one line .. 1 preview; between while it moves */
@@ -265,7 +267,7 @@ export class PNode extends LGraphNode implements NodeFoldable {
   }
   /** where m is going */
   target(): number {
-    return this.hasPreview() && (this.evaluated || this.manual) ? 1 : 0
+    return this.hasPreview() && (this.auto || this.manual) ? 1 : 0
   }
   /** the slot rows under the title (litegraph's slot height), above the preview */
   slotsH(): number {
