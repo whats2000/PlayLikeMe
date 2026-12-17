@@ -115,11 +115,14 @@ const still = () => free.value && foldedFor === g2
 /** what stays put on screen while level 2 follows: the group that decided last, until another one
  * does. Groups and previews open and fold round it. */
 let anchor: FoldGroup | null = null
+/** the author just opened, folded or picked something here: until the next step what they pressed
+ * stays under the pointer, rather than being pushed away from the anchor */
+let byHand = false
 /** Lay level 2 out again (`lay`) with the anchor's title where it is on screen, also while the view moves. */
 function anchored(lay: () => void): void {
   const gg = g2
   const it = anchor instanceof EventGroup && anchor.outer?.fold ? anchor.outer : anchor
-  if (!gg || !it || !atL2() || busy || free.value || l2p.active()) return lay()
+  if (!gg || !it || !atL2() || busy || free.value || byHand || l2p.active()) return lay()
   const [x, y] = it.pos
   lay()
   const dx = it.pos[0] - x
@@ -400,6 +403,7 @@ function toggleNode(n: StateNode | LaneNode | PNode): void {
   const folded = !n.folded
   store.setFold(scn(), collapseKey(n), folded ? true : null)
   hideTip()
+  byHand = true
   nodeFold.set(n, folded, true)
 }
 
@@ -604,6 +608,7 @@ function step2(): void {
     const moved = stepMoved
     stepMoved = false
     l2k = k
+    if (moved) byHand = false
     if (moved && !still()) for (const n of L2.nodesOf(gg)) n.manual = false
     anchored(() => L2.update(gg, rules, frame, { ...opts, pending, still: still() }))
     afterL2(moved, !busy)
@@ -684,6 +689,7 @@ function followAgain(): void {
 /** Following: the view goes to the group, which is what stays put from now on. */
 function goToGroup(gr: FoldGroup): void {
   anchor = gr
+  byHand = false
   tweenTo(groupTarget(gr))
 }
 
@@ -845,7 +851,10 @@ const host: CanvasHost = {
   showToast,
   toggleNodeFold: (n) => toggleNode(n),
   foldArrowHit: (gr, gx, gy) => fold.arrowHit(boxOf(gr), TH(), gx, gy, getView().s),
-  toggleFold: (gr) => fold.toggle(gr),
+  toggleFold: (gr) => {
+    byHand = true
+    fold.toggle(gr)
+  },
   setGuides: (gs) => {
     guides = gs
   },
@@ -1495,6 +1504,7 @@ let mirroring = false
 function fromCanvas(): void {
   // a level change clears the canvas' selection; the author's stays
   if (busy || mirroring || heldSel) return
+  byHand = true
   dropHidden()
   const ns = selItems()
   const refs = ns.map(refOf).filter((r): r is SelRef => !!r)
@@ -2496,7 +2506,10 @@ function onMenuPick(id: string): void {
   else if (id === 'back') store.leave()
   else if (id === 'reset') resetLayout()
   else if (id === 'minimap') store.minimap = !store.minimap
-  else if (id === 'fold' && it instanceof FoldGroup) fold.toggle(it)
+  else if (id === 'fold' && it instanceof FoldGroup) {
+    byHand = true
+    fold.toggle(it)
+  }
   else if (id === 'collapse' && (it instanceof StateNode || it instanceof LaneNode)) toggleNode(it)
   else if (id === 'foldAll' || id === 'unfoldAll') {
     const want = id === 'foldAll'

@@ -9,7 +9,7 @@ interface Hook {
   nodeRect(key: string): { x: number; y: number; width: number; height: number } | null
   busy(): boolean
   view(): { s: number; tx: number; ty: number }
-  groupTitle(key: string): { y: number; fullHeight: number } | null
+  groupTitle(key: string): { x: number; y: number; fullHeight: number } | null
   groups(): { key: string; eid: string | null; folded: boolean }[]
 }
 type W = { __plm: { canvas: Hook } }
@@ -198,6 +198,20 @@ test('the group that decided last stays where it is on screen when it is no long
   expect(after.fullHeight).toBeLessThan(g.fullHeight - 20)
   expect(Math.max(...stay) - Math.min(...stay)).toBeLessThanOrEqual(1)
   await expect(follow(page)).toHaveCount(0)
+})
+
+test('a group the author opens stays under the pointer, and the next step follows on', async ({ page }) => {
+  await enterList(page, ['pick_row_0', null, 'pick_row_2'])
+  const top = (key: string) => page.evaluate((k) => (window as unknown as W).__plm.canvas.groupTitle(k)!, key)
+  const was = await top('l2:list:@any')
+  const box = (await page.locator('canvas.gc-cv').boundingBox())!
+  expect(was.y).toBeGreaterThan(box.y)
+  await page.mouse.click(was.x + 8, was.y + 8)
+  await settle(page)
+  expect(Math.abs((await top('l2:list:@any')).y - was.y)).toBeLessThanOrEqual(1)
+  await expect(follow(page)).toHaveCount(0)
+  const stay = await stepWatching(page, 'pick_row_0')
+  expect(Math.max(...stay) - Math.min(...stay)).toBeLessThanOrEqual(1)
 })
 
 test('a drag while the view is on its way lets go at once', async ({ page }) => {
