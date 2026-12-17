@@ -67,7 +67,41 @@ describe('createStepHold', () => {
       vi.advanceTimersByTime(HOLD_MS / 3)
     }
     expect(drawn.filter(([, p]) => p)).toHaveLength(1)
-    await answer(0, 'old') // an overtaken answer is not drawn
+    await answer(0, 'b') // later than the newest step, and still better than nothing
+    expect(drawn.at(-1)).toEqual(['b', false])
+  })
+
+  it('records that each come after the next step has: every one is drawn, "…" never', async () => {
+    const { drawn, stand, answer } = make()
+    stand({ record: 'a' })
+    stand()
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(HOLD_MS * 0.6)
+      stand()
+      vi.advanceTimersByTime(HOLD_MS * 0.2)
+      await answer(i, `r${i}`)
+    }
+    expect(drawn.map(([r]) => r)).toEqual(['a', 'r0', 'r1', 'r2', 'r3', 'r4'])
+    vi.advanceTimersByTime(HOLD_MS) // the newest one's own record never came
+    expect(drawn.at(-1)).toEqual([null, true])
+  })
+
+  it('an overtaken record never replaces a newer one, a failed one or another state', async () => {
+    const { drawn, stand, answer } = make()
+    stand({ record: 'a' })
+    stand()
+    stand()
+    await answer(1, 'c')
+    await answer(0, 'b')
+    expect(drawn.at(-1)).toEqual(['c', false])
+    stand()
+    stand()
+    await answer(3, null)
+    await answer(2, 'd')
+    expect(drawn.at(-1)).toEqual([null, true])
+    stand()
+    stand({ same: false })
+    await answer(4, 'e')
     expect(drawn.at(-1)).toEqual([null, true])
   })
 
