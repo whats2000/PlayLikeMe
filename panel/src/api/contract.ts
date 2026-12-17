@@ -300,6 +300,22 @@ export interface ChromePortFound extends ChromePort {
   targets: Target[]
 }
 
+/** `GET /api/scenarios/{id}/launch`: what a launch opens, from the version a run would use, defaults
+ * filled in. `url` is null for a blank tab; `window` is the PAGE area in CSS px. */
+export interface LaunchPlan {
+  kind: 'chrome'
+  url: string | null
+  window: [number, number]
+}
+/** `POST /api/launch`: the debug Chrome is open on `port` (the one asked for, or the one the profile
+ * was already open on), and `tab` is the tab it opened */
+export interface Launched extends ChromePortFound {
+  tab: string
+}
+/** why a launch failed, which the panel words in its own language (`ApiError.code`); anything else
+ * is shown as the daemon's sentence */
+export type LaunchCode = 'bad_port' | 'no_chrome' | 'port_busy' | 'profile_open' | 'timeout' | 'launching'
+
 export type RunMode = 'observe' | 'safe' | 'live'
 
 export interface StartRunBody {

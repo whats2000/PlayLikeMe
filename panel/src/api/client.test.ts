@@ -107,3 +107,27 @@ describe('the debug Chrome port', () => {
     await expect(api.setChromePort(12345)).rejects.toMatchObject({ status: 503, message: 'no Chrome on debug port 12345' })
   })
 })
+
+describe('opening the game\'s page', () => {
+  it('asks what a launch would open, for one scenario', async () => {
+    const fn = stub(200, { kind: 'chrome', url: null, window: [640, 360] })
+    expect(await api.launchPlan('toy')).toEqual({ kind: 'chrome', url: null, window: [640, 360] })
+    expect(fn).toHaveBeenCalledWith('/api/scenarios/toy/launch', expect.objectContaining({ method: 'GET' }))
+  })
+
+  it('launches with a POST of the scenario and the port alone', async () => {
+    const fn = stub(200, { port: 9444, remembered: true, targets: [], tab: 'T1' })
+    expect(await api.launch('toy', 9444)).toMatchObject({ port: 9444, tab: 'T1' })
+    expect(fn).toHaveBeenCalledWith('/api/launch', expect.objectContaining({ method: 'POST', body: '{"scenario":"toy","port":9444}', credentials: 'same-origin' }))
+  })
+
+  it('an error keeps the code the daemon gave, which the panel words itself', async () => {
+    stub(409, { error: 'port 9444 is held by something that is not a debug Chrome', code: 'port_busy' })
+    await expect(api.launch('toy', 9444)).rejects.toMatchObject({ status: 409, code: 'port_busy', message: 'port 9444 is held by something that is not a debug Chrome' })
+  })
+
+  it('an error without a code has none', async () => {
+    stub(503, { error: 'x' })
+    await expect(api.launch('toy', 9444)).rejects.toMatchObject({ code: null })
+  })
+})

@@ -1,18 +1,21 @@
 // The panel's calls to the daemon's JSON API (src/playlikeme/daemon/api.py). The session cookie
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
-  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, LiveState, Mark,
-  RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun, VersionEntry,
+  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, Launched, LaunchPlan,
+  LiveState, Mark, RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
 import { parseUiRun } from './parse'
 
 export class ApiError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** what the daemon says went wrong, for the few errors a panel words itself; null for the rest */
+  readonly code: string | null
+  constructor(status: number, message: string, code: string | null = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -30,8 +33,8 @@ async function call<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: unkno
   let data: unknown
   try { data = text ? JSON.parse(text) : null } catch { data = undefined }
   if (!res.ok) {
-    const message = (data as { error?: unknown } | null | undefined)?.error
-    throw new ApiError(res.status, typeof message === 'string' ? message : `${res.status} ${res.statusText}`.trim())
+    const { error: message, code } = (data ?? {}) as { error?: unknown; code?: unknown }
+    throw new ApiError(res.status, typeof message === 'string' ? message : `${res.status} ${res.statusText}`.trim(), typeof code === 'string' ? code : null)
   }
   return data as T
 }
@@ -76,6 +79,11 @@ export const api = {
   chromePort: () => get<ChromePort>('/api/chrome-port'),
   /** use this port if a debug Chrome answers there, and remember it; 503 when none does */
   setChromePort: (port: number) => put<ChromePortFound>('/api/chrome-port', { port }),
+  /** what a launch would open for this scenario (its page, or a blank tab; the page area) */
+  launchPlan: (id: string) => get<LaunchPlan>(`${scn(id)}/launch`),
+  /** open the scenario's page in the debug Chrome on `port`, starting Chrome when none is there: the
+   * port it ended on is now in use and remembered. Starts no run. */
+  launch: (scenario: string, port: number) => post<Launched>('/api/launch', { scenario, port }),
   startRun: (body: StartRunBody) => post<{ run: string }>('/api/runs', body),
   stop: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/stop`),
   hold: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/hold`),
