@@ -112,6 +112,28 @@ function takeView(): void {
 /** the level 2 the folds were last set for: a new one is laid out even while the view is free */
 let foldedFor: L2.Level2Graph | null = null
 const still = () => free.value && foldedFor === g2
+/** what stays put on screen while level 2 follows: the group that decided last, until another one
+ * does. Groups and previews open and fold round it. */
+let anchor: FoldGroup | null = null
+/** Lay level 2 out again (`lay`) with the anchor's title where it is on screen, also while the view moves. */
+function anchored(lay: () => void): void {
+  const gg = g2
+  const it = anchor instanceof EventGroup && anchor.outer?.fold ? anchor.outer : anchor
+  if (!gg || !it || !atL2() || busy || free.value || l2p.active()) return lay()
+  const [x, y] = it.pos
+  lay()
+  const dx = it.pos[0] - x
+  const dy = it.pos[1] - y
+  if (!dx && !dy) return
+  const by = (v: View): View => ({ s: v.s, tx: v.tx - dx * v.s, ty: v.ty - dy * v.s })
+  if (tween) {
+    tween.from = by(tween.from)
+    tween.to = by(tween.to)
+  }
+  // still where the last fit put it: a resize fits again
+  if (lastFit?.key === levelKey(at)) lastFit.v = by(lastFit.v)
+  setView(by(getView()))
+}
 // the recorded frames of the scenario shown; a scenario switch starts from none
 const frames = createFramesLoader((id) => api.stateFrames(id), () => step())
 let structKey = ''
@@ -152,7 +174,7 @@ const curGroups = (): FoldGroup[] => (atL2() ? [...(g2!.section ? [g2!.section] 
 /** a group drawn and hit: not one a folded section hides */
 const groupShown = (x: FoldGroup) => !(x instanceof EventGroup) || L2.shown(x)
 function relayoutCur(): void {
-  if (atL2()) L2.relayout(g2!)
+  if (atL2()) anchored(() => L2.relayout(g2!))
   else if (g) {
     L1.relayout(g)
     L1.routeLinks(g)
@@ -163,8 +185,10 @@ function relayoutCur(): void {
 function applyK(k: number): boolean {
   if (!atL2()) return L1.setTitleK(g, k)
   if (!L1.setTitleK(null, k)) return false
-  for (const gr of curGroups()) gr.fitTitle()
-  L2.relayout(g2!)
+  anchored(() => {
+    for (const gr of curGroups()) gr.fitTitle()
+    L2.relayout(g2!)
+  })
   return true
 }
 
@@ -420,7 +444,7 @@ function stepNodes(now: number): void {
     n.m = a.from + (a.to - a.from) * easeOut(k)
     if (k >= 1) nodeAnim.delete(n)
   }
-  if (g2) L2.relayout(g2)
+  if (g2) anchored(() => L2.relayout(g2!))
 }
 
 function keyOf(s: UiScenario): string {
@@ -581,7 +605,7 @@ function step2(): void {
     stepMoved = false
     l2k = k
     if (moved && !still()) for (const n of L2.nodesOf(gg)) n.manual = false
-    L2.update(gg, rules, frame, { ...opts, pending, still: still() })
+    anchored(() => L2.update(gg, rules, frame, { ...opts, pending, still: still() }))
     afterL2(moved, !busy)
   }
   const same = env.online() && l2Of.g === gg && l2Of.run === d.run?.id
@@ -633,7 +657,9 @@ function afterL2(stepChanged: boolean, animate: boolean): void {
   // a new step brings the group that decided into view (none decided, or the author is looking
   // around or holds something: the view stays)
   const decided = focus && (focus.verdict?.kind === 'fired' || focus.verdict?.kind === 'blocked')
-  if (stepChanged && animate && decided && size.w >= 60 && !free.value && !l2p.active()) tweenTo(groupTarget(focus))
+  // (one of a level 2 built again since is not on this one)
+  if (!anchor || (anchor !== gg.section && !gg.groups2.some((x) => x === anchor))) anchor = focus
+  if (stepChanged && animate && decided && size.w >= 60 && !free.value && !l2p.active()) goToGroup(focus)
   syncReset()
   dirty()
 }
@@ -649,18 +675,37 @@ function followAgain(): void {
     n.auto = n.evaluated
   }
   afterL2(true, true)
-  const go = () => {
-    const gr = L2.focusGroup(gg)
-    if (gr && g2 === gg && atL2() && !busy && !free.value) tweenTo(groupTarget(gr))
-  }
-  // what opens or folds first changes where the group stands
-  if (fold.busy() || nodeAnim.size) setTimeout(go, Math.max(scaled(FOLD_MS), scaled(PREVIEW_MS)) + 30)
-  else go()
+  const gr = L2.focusGroup(gg)
+  if (gr) goToGroup(gr)
   // the button goes: the keyboard stays on the canvas
   cv.value?.focus({ preventScroll: true })
 }
 
+/** Following: the view goes to the group, which is what stays put from now on. */
+function goToGroup(gr: FoldGroup): void {
+  anchor = gr
+  tweenTo(groupTarget(gr))
+}
+
 const boxOf = (gr: FoldGroup): Box => [gr.pos[0], gr.pos[1], gr.size[0], gr.size[1]]
+/** A group's box where it stands now, at the size it has once every group and preview that is
+ * opening or folding is done: the view goes there once, not to a size that is about to change. */
+function settledBox(gr: FoldGroup): Box {
+  const gg = g2
+  if (!gg || (!fold.busy() && !nodeAnim.size)) return boxOf(gr)
+  const groups = [...(gg.section ? [gg.section] : []), ...gg.groups2]
+  const nodes = L2.nodesOf(gg)
+  const ks = groups.map((x) => x.k)
+  const ms = nodes.map((n) => n.m)
+  for (const x of groups) x.k = x.fold ? 1 : 0
+  for (const n of nodes) n.m = n.target()
+  L2.relayout(gg)
+  const [w, h] = gr.size
+  groups.forEach((x, i) => (x.k = ks[i]))
+  nodes.forEach((n, i) => (n.m = ms[i]))
+  L2.relayout(gg)
+  return [gr.pos[0], gr.pos[1], w, h]
+}
 /** The view that shows a group: its whole width when it fits (else from its left edge), at 80 to
  * 100 %, its title below the breadcrumb. */
 function groupView(b: Box): View {
@@ -672,8 +717,8 @@ function groupView(b: Box): View {
   return { s, tx, ty }
 }
 function groupTarget(gr: FoldGroup): View {
-  let v = groupView(boxOf(gr))
-  for (let i = 0; i < 4 && applyK(titleScale(v.s)); i++) v = groupView(boxOf(gr))
+  let v = groupView(settledBox(gr))
+  for (let i = 0; i < 4 && applyK(titleScale(v.s)); i++) v = groupView(settledBox(gr))
   return v
 }
 
@@ -780,6 +825,7 @@ const host: CanvasHost = {
     nodeAnim.clear()
     free.value = false
     foldedFor = null
+    anchor = null
     resetFor.value = 'l1'
     off.on = false
     crumb.groups = []

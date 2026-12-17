@@ -9,6 +9,7 @@ interface Hook {
   nodeRect(key: string): { x: number; y: number; width: number; height: number } | null
   busy(): boolean
   view(): { s: number; tx: number; ty: number }
+  groupTitle(key: string): { y: number; fullHeight: number } | null
   groups(): { key: string; eid: string | null; folded: boolean }[]
 }
 type W = { __plm: { canvas: Hook } }
@@ -24,22 +25,32 @@ const follow = (p: Page) => p.getByTestId('l2-follow')
 /** The toy run is in `list` once: four more steps there, a different rule deciding at each (the
  * any-time one at the third), so the view has somewhere to go. */
 const DECIDES = ['pick_row_1', 'pick_row_2', 'close_popup', 'pick_row_0']
-async function longerRun(page: Page): Promise<void> {
+async function longerRun(page: Page, decides: (string | null)[]): Promise<void> {
   await page.route('**/api/ui/run*', async (route) => {
     const res = await route.fetch()
     const d = await res.json()
     const steps = d.run?.steps
     const at = steps?.find((x: { state: string }) => x.state === 'list')
     if (at) {
+      const from = steps.length
+      // (the fixture cleared the list step's own frame)
+      const frame = steps[from - 1].frame
       const fired = at.rules.find((x: { event_id: string }) => x.event_id === 'pick_row_1')
-      DECIDES.forEach((id, i) => {
+      decides.forEach((id) => {
         const last = steps[steps.length - 1]
+        if (!id) {
+          // a step where no rule was checked
+          steps.push({ ...at, frame, seq: last.seq + 1, t_ms: last.t_ms + 500, rules: [], fired: [] })
+          return
+        }
         // the rule named takes the record of the one that fired, and that one takes its
         const rules = at.rules.map((x: { event_id: string }) =>
           x.event_id === id ? { ...fired, event_id: id } : x.event_id === 'pick_row_1' ? { ...at.rules.find((y: { event_id: string }) => y.event_id === id), event_id: 'pick_row_1' } : x,
         )
-        steps.push({ ...at, seq: last.seq + 1, t_ms: last.t_ms + 500, rules, fired: i === 0 ? at.fired : at.fired && typeof at.fired === 'string' ? id : at.fired })
+        steps.push({ ...at, frame, seq: last.seq + 1, t_ms: last.t_ms + 500, rules, fired: [id] })
       })
+      // a kept frame: the previews open
+      d.run.frame_ranges.push([from, steps.length - 1, true])
     }
     await route.fulfill({ response: res, json: d })
   })
@@ -47,8 +58,8 @@ async function longerRun(page: Page): Promise<void> {
 const folds = (p: Page) => p.evaluate(() => (window as unknown as W).__plm.canvas.groups().map((g) => [g.key, g.folded]))
 
 /** into `list`, standing on the first of its added steps */
-async function enterList(page: Page): Promise<void> {
-  await longerRun(page)
+async function enterList(page: Page, decides: (string | null)[] = DECIDES): Promise<void> {
+  await longerRun(page, decides)
   await openPanel(page, { width: 1200, theme: 'light', e2e: true })
   await expect(page.locator('.work.ready')).toBeVisible()
   await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:list'))
@@ -59,7 +70,7 @@ async function enterList(page: Page): Promise<void> {
   await settle(page)
   await page.locator('[data-region="timeline"] [role="slider"]').focus()
   await page.keyboard.press('Home')
-  await expect.poll(() => crumbStep(page)).not.toBe('7')
+  await expect.poll(() => crumbStep(page)).not.toBe(String(3 + decides.length))
   await walk(page, 4)
 }
 /** the view after each of the next `n` steps */
@@ -143,4 +154,60 @@ test('the wheel and the corner tools stop it too; entering the state again follo
   await expect.poll(() => page.evaluate(() => (window as unknown as W).__plm.canvas.level())).toBe('state:list')
   await settle(page)
   await expect(follow(page)).toHaveCount(0)
+})
+
+/** go one step on, and the top of `eid`'s group on screen at every frame of the next 700 ms */
+async function stepWatching(page: Page, eid: string): Promise<number[]> {
+  await page.locator('[data-region="timeline"] [role="slider"]').focus()
+  const seen = page.evaluate(async (id) => {
+    const c = (window as unknown as W).__plm.canvas
+    const key = c.groups().find((g) => g.eid === id)!.key
+    const out: number[] = []
+    const t0 = performance.now()
+    while (performance.now() - t0 < 700) {
+      await new Promise(requestAnimationFrame)
+      out.push(Math.round(c.groupTitle(key)!.y))
+    }
+    return out
+  }, eid)
+  await page.keyboard.press('ArrowRight')
+  return seen
+}
+
+test('the group that decided last stays where it is on screen when it is no longer the one', async ({ page }) => {
+  await enterList(page, ['pick_row_0', 'pick_row_2', null, 'pick_row_2'])
+  // the view arrives in one move: the last third of a second is still
+  const arrive = await stepWatching(page, 'pick_row_2')
+  expect(new Set(arrive).size).toBeGreaterThan(1)
+  const end = arrive.slice(-10)
+  expect(Math.max(...end) - Math.min(...end)).toBeLessThanOrEqual(1)
+  // all of it is below the breadcrumb, where a group goes to when nothing is moving any more
+  const box = (await page.locator('canvas.gc-cv').boundingBox())!
+  const g = await page.evaluate(() => {
+    const c = (window as unknown as W).__plm.canvas
+    return c.groupTitle(c.groups().find((x) => x.eid === 'pick_row_2')!.key)!
+  })
+  const want = box.y + 56 + Math.max(0, (box.height - 56 - 36 - g.fullHeight) / 2)
+  expect(Math.abs(g.y - want)).toBeLessThanOrEqual(2)
+  // no rule checked: every preview folds, and the group does not move
+  const stay = await stepWatching(page, 'pick_row_2')
+  const after = await page.evaluate(() => {
+    const c = (window as unknown as W).__plm.canvas
+    return c.groupTitle(c.groups().find((x) => x.eid === 'pick_row_2')!.key)!
+  })
+  expect(after.fullHeight).toBeLessThan(g.fullHeight - 20)
+  expect(Math.max(...stay) - Math.min(...stay)).toBeLessThanOrEqual(1)
+  await expect(follow(page)).toHaveCount(0)
+})
+
+test('a drag while the view is on its way lets go at once', async ({ page }) => {
+  await enterList(page, ['pick_row_0', 'pick_row_2', null, 'pick_row_1'])
+  await page.locator('[data-region="timeline"] [role="slider"]').focus()
+  await page.keyboard.press('ArrowRight')
+  await dragEmpty(page)
+  const here = await view(page)
+  await settle(page)
+  expect(await view(page)).toBe(here)
+  await expect(follow(page)).toBeVisible()
+  expect(new Set(await walk(page, 2))).toEqual(new Set([here]))
 })
