@@ -74,12 +74,111 @@ describe('useStepSelection', () => {
     expect(sel.showStep).toBe(false)
   })
 
-  it('a live step arriving does not move the selection', async () => {
-    const { run, sel } = await make()
-    sel.set([{ kind: 'state', id: 'menu' }])
-    run.end()
-    run.stepItem({ type: 'step', run: run.doc!.run!.id, seq: 7, state: 'list', status: 'running' } as never)
-    await flushPromises()
-    expect(keys(sel)).toEqual(['state:menu'])
+  describe('a live run', () => {
+    /** the run followed at its newest step, and `arrive` adds a step as the socket does */
+    async function live() {
+      const m = await make()
+      m.run.end()
+      await flushPromises()
+      const arrive = async (...states: (string | null)[]) => {
+        for (const state of states) m.run.stepItem({ type: 'step', run: m.run.doc!.run!.id, seq: m.run.steps.length, state, status: 'running' } as never)
+        await flushPromises()
+      }
+      await arrive('menu')
+      return { ...m, arrive }
+    }
+
+    it('the selection on the current state goes on with the run', async () => {
+      const { sel, arrive } = await live()
+      sel.set([{ kind: 'state', id: 'menu' }])
+      await arrive('list')
+      expect(keys(sel)).toEqual(['state:list'])
+      await arrive('list', 'result') // two in one go
+      expect(keys(sel)).toEqual(['state:result'])
+    })
+
+    it('another state the author picked stays; picking the current one goes on with the run again', async () => {
+      const { sel, arrive } = await live()
+      sel.set([{ kind: 'state', id: 'result' }])
+      await arrive('list')
+      expect(keys(sel)).toEqual(['state:result'])
+      sel.set([{ kind: 'state', id: 'list' }])
+      await arrive('menu')
+      expect(keys(sel)).toEqual(['state:menu'])
+    })
+
+    it('an unknown screen on the way does not end it', async () => {
+      const { sel, arrive } = await live()
+      sel.set([{ kind: 'state', id: 'menu' }])
+      await arrive(null)
+      expect(keys(sel)).toEqual([])
+      await arrive('list')
+      expect(keys(sel)).toEqual(['state:list'])
+    })
+
+    it('nothing selected stays so (the inspector shows the step already), cleared on the way too', async () => {
+      const { sel, arrive } = await live()
+      await arrive('list')
+      expect(keys(sel)).toEqual([])
+      sel.set([{ kind: 'state', id: 'list' }])
+      await arrive('menu')
+      sel.clear()
+      await arrive('list')
+      expect(keys(sel)).toEqual([])
+    })
+
+    it('several selected, an event, an incident and a selection inside a state stay', async () => {
+      const { sel, canvas, arrive } = await live()
+      sel.set([{ kind: 'state', id: 'list' }, { kind: 'state', id: 'menu' }])
+      await arrive('list')
+      expect(keys(sel)).toEqual(['state:list', 'state:menu'])
+      sel.set([{ kind: 'incident', id: 'x' }])
+      await arrive('menu')
+      expect(keys(sel)).toEqual(['incident:x'])
+      canvas.level = { kind: 'state', id: 'menu' }
+      sel.set([{ kind: 'event', state: 'menu', id: 'start' }])
+      await arrive('list')
+      expect(keys(sel)).toEqual(['event:menu:start'])
+      expect(sel.showStep).toBe(false)
+    })
+
+    it('opening a finished run leaves the selection where it was', async () => {
+      const { run, sel } = await live()
+      sel.set([{ kind: 'state', id: 'result' }])
+      const old = JSON.parse(JSON.stringify(toy)) as UiRun
+      old.run!.id = 'toy-0002'
+      old.run!.status = 'stopped'
+      run.doc = old
+      run.index = 0
+      await flushPromises()
+      expect(keys(sel)).toEqual(['state:result'])
+    })
+
+    it('a new run takes along the state selected before it, from its first step', async () => {
+      const { run, sel, arrive } = await live()
+      sel.set([{ kind: 'state', id: 'result' }])
+      const next = JSON.parse(JSON.stringify(toy)) as UiRun
+      next.run!.id = 'toy-0009'
+      next.run!.status = 'running'
+      next.run!.steps = []
+      next.run!.frame_ranges = []
+      run.doc = next
+      run.index = 0
+      await flushPromises()
+      expect(keys(sel)).toEqual(['state:result'])
+      await arrive('menu')
+      expect(keys(sel)).toEqual(['state:menu'])
+      await arrive('list')
+      expect(keys(sel)).toEqual(['state:list'])
+    })
+
+    it('looking back at an earlier step, the run goes on without the selection', async () => {
+      const { run, sel, arrive } = await live()
+      run.select(1)
+      await flushPromises()
+      expect(keys(sel)).toEqual(['state:list'])
+      await arrive('result')
+      expect(keys(sel)).toEqual(['state:list'])
+    })
   })
 })
