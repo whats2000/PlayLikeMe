@@ -109,6 +109,14 @@ class RunnerHost:
                 self.auth.ws.finish_runs(scenario, skip=skip)
             except Exception:
                 log.exception("could not clean the frames of earlier runs")
+            with self._lock:
+                in_use = [h.runner.loaded.root for h in self._runs.values()
+                          if h.runner is not None and getattr(h.runner, "loaded", None) is not None]
+            for sid in ([scenario] if scenario else self.auth.ws.scenario_ids()):
+                try:
+                    self.auth.tidy_cache(sid, in_use)   # only the versions still used stay exported
+                except Exception:
+                    log.exception("could not tidy the version cache of %s", sid)
             try:
                 self.auth.tidy_handoffs()   # handoffs keep their own files: only the newest stay
             except Exception:

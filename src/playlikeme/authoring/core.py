@@ -120,6 +120,37 @@ class Authoring:
     def _export(self, scenario: str, commit: str) -> Path:
         return self._repo(scenario).export(commit, self.ws.cache_dir(scenario) / commit)
 
+    def tidy_cache(self, scenario: str, in_use=()) -> list[str]:
+        """Delete the exported versions of `scenario` nothing uses any more. Kept: the live
+        version, the pinned one, each draft still pending or going live, a go-live waiting for
+        its safe point, the attached runner's version, and every root in `in_use` (the versions
+        runs in progress loaded). A deleted version is exported again from git when asked for.
+        Returns the commits deleted."""
+        with self._lock:
+            repo = self._repo(scenario)
+            keep = {repo.head()}
+            vs = repo.versions()
+            if (pin := self.pinned(scenario)) is not None and 1 <= pin <= len(vs):
+                keep.add(vs[pin - 1].commit)
+            for n in repo.draft_numbers():
+                if self.draft(scenario, f"draft/{n}").state in ("pending", "going_live"):
+                    keep.add(repo.draft_commit(n))
+            rt = self._runtime(scenario)
+            roots = {Path(r) for r in in_use}
+            if rt.pending is not None:
+                roots.add(Path(rt.pending.loaded.root))
+            loaded = getattr(rt.runner, "loaded", None)
+            if loaded is not None:
+                roots.add(Path(loaded.root))
+            keep |= {r.name for r in roots}
+            cache = self.ws.cache_dir(scenario)
+            gone = []
+            for d in (cache.iterdir() if cache.is_dir() else []):
+                if d.is_dir() and d.name not in keep and ".tmp-" not in d.name:
+                    shutil.rmtree(d, ignore_errors=True)
+                    gone.append(d.name)
+            return sorted(gone)
+
     @staticmethod
     def _scenario_file(root: Path) -> Path:
         found = sorted(p for p in root.glob("*.yaml") if p.is_file())
