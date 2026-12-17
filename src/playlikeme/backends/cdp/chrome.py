@@ -66,11 +66,14 @@ def default_profile() -> Path:
     return user_data_dir() / "PlayLikeMe" / "chrome-profile"
 
 
-def chrome_args(port: int, profile: Path, url: str | None, headless: bool = False) -> list[str]:
+def chrome_args(port: int, profile: Path, url: str | None, headless: bool = False,
+                window: tuple[int, int] | None = None) -> list[str]:
     args = [f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
             *BACKGROUND_FLAGS, "--no-first-run", "--no-default-browser-check"]
     if headless:
         args.append("--headless=new")
+    if window:   # the outer window, a first guess: the caller measures the page area and corrects
+        args.append(f"--window-size={window[0]},{window[1]}")
     if url:
         args.append(url)
     return args
@@ -88,12 +91,35 @@ def list_targets(port: int = DEFAULT_PORT) -> list[dict]:
                        f"({e})") from None
 
 
+_BREAKAWAY = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+_DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
+
+def spawn_chrome(url: str | None, port: int, profile: Path, headless: bool = False,
+                 window: tuple[int, int] | None = None, detached: bool = False) -> subprocess.Popen:
+    """Start the debug Chrome and return at once. `detached`: it does not belong to this process,
+    so ending this one (Ctrl+C, a restart) leaves it open: its own session, or on Windows its own
+    process group and, where the job object allows, outside the job."""
+    profile = Path(profile)
+    profile.mkdir(parents=True, exist_ok=True)
+    argv = [str(find_chrome()), *chrome_args(port, profile, url, headless, window)]
+    kw: dict = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not detached:
+        return subprocess.Popen(argv, **kw)
+    if sys.platform != "win32":
+        return subprocess.Popen(argv, start_new_session=True, close_fds=True, **kw)
+    if _BREAKAWAY:
+        try:
+            return subprocess.Popen(argv, creationflags=_DETACHED | _BREAKAWAY, close_fds=True, **kw)
+        except OSError:
+            pass   # the job does not allow breakaway: it starts inside, as it is
+    return subprocess.Popen(argv, creationflags=_DETACHED, close_fds=True, **kw)
+
+
 def launch_chrome(url: str | None = None, port: int = DEFAULT_PORT, profile: Path | None = None,
                   headless: bool = False, wait_s: float = 15) -> subprocess.Popen:
     profile = Path(profile or default_profile())
-    profile.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.Popen([str(find_chrome()), *chrome_args(port, profile, url, headless)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = spawn_chrome(url, port, profile, headless)
     deadline = time.monotonic() + wait_s
     while True:
         try:
