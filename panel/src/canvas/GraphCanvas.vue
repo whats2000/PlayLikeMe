@@ -8,11 +8,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api/client'
-import type { UiRun, UiScenario, UiStep } from '../api/contract'
+import type { UiRule, UiRun, UiScenario, UiStep } from '../api/contract'
 import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
 import CanvasMenu from '../components/CanvasMenu.vue'
 import { addSurface, moved as marksMoved, type MarkTarget, type Rect as ClientRect, type Seen } from '../domain/markTarget'
+import { createStepHold } from '../domain/stepHold'
 import { formatDuration } from '../domain/timelineBands'
 import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, wheelZoomLog, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
@@ -95,6 +96,11 @@ let wheelQ: { n: number; x: number; y: number } | null = null
 let leftAt = -1e9
 /** the step level 2 stands on */
 let l2k = -1
+/** level 2 keeps the step before until the new one's record is here; what it stands on, and whether
+ * the step changed since it was last drawn */
+const l2Hold = createStepHold<UiRule[]>()
+let l2Of: { g: L2.Level2Graph | null; run: string | undefined } = { g: null, run: undefined }
+let stepMoved = false
 // the recorded frames of the scenario shown; a scenario switch starts from none
 const frames = createFramesLoader((id) => api.stateFrames(id), () => step())
 let structKey = ''
@@ -548,23 +554,28 @@ function step2(): void {
     noDest: noDestOf(d.scenario, steps),
     lastSeen: (ev, list, idx) => (k > 0 ? L2.lastEvaluated(steps, k - 1, ev, list, idx) : null),
   }
-  l2k = k
-  if (stepChanged) for (const n of L2.nodesOf(gg)) n.manual = false
-  if (k < 0) L2.update(gg, null, frame, opts)
-  else if (steps[k].rules) L2.update(gg, steps[k].rules, frame, opts)
-  else {
-    // an uneventful step: its record comes on demand
-    L2.update(gg, null, frame, { ...opts, pending: true })
-    // (a failed fetch keeps the pending wording: the step was in this state, so "not reached"
-    // would be false; the next snapshot from the daemon asks again)
-    void run.rulesAt(k).then((r) => {
-      if (g2 !== gg || l2k !== k) return
-      L2.update(gg, r, frame, { ...opts, pending: r === null })
-      afterL2(false, true)
-    })
-  }
   lastIndex = i
-  afterL2(stepChanged, !busy)
+  stepMoved ||= stepChanged
+  const draw = (rules: UiRule[] | null, pending: boolean) => {
+    if (g2 !== gg) return
+    const moved = stepMoved
+    stepMoved = false
+    l2k = k
+    if (moved) for (const n of L2.nodesOf(gg)) n.manual = false
+    L2.update(gg, rules, frame, { ...opts, pending })
+    afterL2(moved, !busy)
+  }
+  const same = env.online() && l2Of.g === gg && l2Of.run === d.run?.id
+  l2Of = { g: gg, run: d.run?.id }
+  if (k < 0) {
+    l2Hold.drop()
+    draw(null, false)
+    return
+  }
+  // an uneventful step's record comes on demand: the step before stays until it is here, or a live
+  // run would blink at every step. (A failed fetch keeps the pending wording: the step was in this
+  // state, so "not reached" would be false; the next snapshot from the daemon asks again)
+  l2Hold.stand({ record: steps[k].rules, ask: () => run.rulesAt(k), same, draw })
 }
 
 /** After level 2 stood on a step: folds, previews, the breadcrumb, and (on a new step) the view
@@ -2618,6 +2629,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', winResized)
+  l2Hold.drop()
   clearTimeout(refitTimer)
   clearTimeout(winGuard)
   refitDue = false

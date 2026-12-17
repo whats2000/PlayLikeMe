@@ -26,8 +26,9 @@ const recorded = useRecordedFrames()
 
 const steps = computed(() => run.doc?.run?.steps ?? [])
 const st = computed(() => run.doc?.scenario.states.find((x) => x.id === props.sid) ?? null)
-const k = computed(() => lastIn(steps.value, props.sid, run.index))
-const { rules, pending } = useStepRules(k)
+const now = computed(() => lastIn(steps.value, props.sid, run.index))
+/** the step shown: the latest one once its record is here */
+const { at: k, rules, pending } = useStepRules(now, () => props.sid)
 
 const events = computed(() => [...(run.doc?.scenario.global_events ?? []), ...(st.value?.events ?? [])].map((e) => ({ id: e.id, def: e })))
 const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], k.value, recorded.value, props.sid))

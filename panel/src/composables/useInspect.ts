@@ -6,6 +6,7 @@ import { api } from '../api/client'
 import type { StateFrames, UiEvent, UiRule } from '../api/contract'
 import { createFramesLoader } from '../canvas/stateFrames'
 import { frameOf, lastIn } from '../domain/inspect'
+import { createStepHold } from '../domain/stepHold'
 import { verdictOf, type Verdict } from '../domain/verdict'
 import { useCanvas } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
@@ -13,43 +14,54 @@ import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import { refKey, useSelection } from '../stores/selection'
 
-/** The rules of step `k` (-1: none). `pending` while a record that should come has not: being
- * fetched, or the fetch failed (asked again on the next snapshot from the daemon). Never a false
- * "not reached" for a step whose record is missing. */
-export function useStepRules(k: Ref<number>) {
+/** The rules of step `k` (-1: none), and the step they are of (`at`): while the record of a new step
+ * is fetched the step before stays, so a live run does not make the view blink (stepHold), and a
+ * view shows `at` throughout. Nothing is kept from another run or another `key` (the state, the
+ * event). `pending` while a record that should come has not: late, or the fetch failed (asked
+ * again on the next snapshot from the daemon). Never a false "not reached" for a step whose
+ * record is missing. */
+export function useStepRules(k: Ref<number>, key: () => string = () => '') {
   const run = useRun()
   const conn = useConnection()
   const rules = shallowRef<UiRule[] | null>(null)
   const pending = ref(false)
-  let ask = 0
+  const drawn = ref(k.value)
+  const at = computed(() => Math.min(drawn.value, (run.doc?.run?.steps.length ?? 0) - 1))
+  const hold = createStepHold<UiRule[]>()
+  let of = ''
   function load(): void {
     const i = k.value
-    const n = ++ask
     const s = i >= 0 ? run.doc?.run?.steps[i] : undefined
     if (!s) {
+      hold.drop()
+      drawn.value = i
       rules.value = null
       pending.value = false
       return
     }
-    if (s.rules) {
-      rules.value = s.rules
-      pending.value = false
-      return
-    }
-    rules.value = null
-    pending.value = true
-    void run.rulesAt(i).then((r) => {
-      if (n !== ask) return
-      rules.value = r
-      pending.value = r === null
+    const now = `${run.doc?.run?.id}\n${key()}`
+    const same = now === of && !conn.offline
+    of = now
+    hold.stand({
+      record: s.rules,
+      ask: () => run.rulesAt(i),
+      same,
+      draw: (r, wait) => {
+        drawn.value = i
+        rules.value = r
+        pending.value = wait
+      },
     })
   }
-  watch([k, () => run.doc], load, { immediate: true })
+  watch([k, () => run.doc, key], load, { immediate: true })
   const off = conn.on('snapshot', () => {
     if (pending.value) load()
   })
-  onBeforeUnmount(() => off?.())
-  return { rules, pending }
+  onBeforeUnmount(() => {
+    off?.()
+    hold.drop()
+  })
+  return { at, rules, pending }
 }
 
 // one loader for the inspector: the recorded frame of each state of the scenario shown
@@ -99,8 +111,8 @@ export function useEventStep(state: () => string, id: () => string) {
     const own = sc.states.find((x) => x.id === state())?.events.find((e) => e.id === id())
     return own ?? [...sc.global_events, ...sc.on_unknown].find((e) => e.id === id()) ?? null
   })
-  const k = computed(() => (sid.value ? lastIn(steps.value, sid.value, run.index) : Math.min(run.index, steps.value.length - 1)))
-  const { rules, pending } = useStepRules(k)
+  const now = computed(() => (sid.value ? lastIn(steps.value, sid.value, run.index) : Math.min(run.index, steps.value.length - 1)))
+  const { at: k, rules, pending } = useStepRules(now, () => `${sid.value}\n${state()}\n${id()}`)
   const rule = computed<UiRule | null>(() => rules.value?.find((r) => r.event_id === id()) ?? null)
   const verdict = computed<Verdict | null>(() =>
     k.value < 0 ? { kind: 'not_reached' } : rules.value ? verdictOf(rule.value ?? undefined, def.value ?? ({ enabled: true } as UiEvent)) : null,

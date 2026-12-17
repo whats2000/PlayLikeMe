@@ -27,9 +27,10 @@ const sel = useSelection()
 const recorded = useRecordedFrames()
 
 const steps = computed(() => run.doc?.run?.steps ?? [])
-const i = computed(() => (steps.value.length ? Math.min(run.index, steps.value.length - 1) : -1))
+const now = computed(() => (steps.value.length ? Math.min(run.index, steps.value.length - 1) : -1))
+/** the step shown: the current one once its record is here */
+const { at: i, rules, pending } = useStepRules(now)
 const s = computed(() => (i.value >= 0 ? steps.value[i.value] : null))
-const { rules, pending } = useStepRules(i)
 
 const defs = computed(() => {
   const sc = run.doc?.scenario
