@@ -19,7 +19,7 @@ from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
 from playlikeme.imageio import read_image
 
-RUNS_KEEP = 5   # default: runs kept per scenario (workspace.json, "runs_keep")
+RUNS_KEEP = 3   # default: runs kept per scenario (workspace.json, "runs_keep")
 _RUN_IN_TEXT = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/")
 _RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
 _RUN_REF = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/(?P<fid>[0-9a-f]{16})")

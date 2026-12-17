@@ -24,20 +24,20 @@ def _left(ws, scenario="toy"):
     return ws.runs(scenario)
 
 
-def test_the_newest_five_runs_by_number_are_kept(tmp_path):
+def test_the_newest_three_runs_by_number_are_kept(tmp_path):
     ws = Workspace(tmp_path)
     _runs(ws, "toy", 12)                      # toy-0001 .. toy-0012
     ws.prune_runs("toy")
-    assert _left(ws) == [f"toy-{i:04d}" for i in range(8, 13)]
+    assert _left(ws) == [f"toy-{i:04d}" for i in range(10, 13)]
     assert not (ws.runs_dir / "toy-0001").exists()
 
 
 def test_other_scenarios_are_counted_apart(tmp_path):
     ws = Workspace(tmp_path)
     _runs(ws, "toy", 7)
-    _runs(ws, "other", 3)
+    _runs(ws, "other", 2)
     ws.prune_runs()
-    assert len(_left(ws, "toy")) == 5 and len(_left(ws, "other")) == 3
+    assert len(_left(ws, "toy")) == 3 and len(_left(ws, "other")) == 2
 
 
 def test_a_run_in_progress_is_never_deleted(tmp_path):
@@ -45,7 +45,7 @@ def test_a_run_in_progress_is_never_deleted(tmp_path):
     _runs(ws, "toy", 9)
     ws.prune_runs("toy", skip={"toy-0001"})
     assert "toy-0001" in _left(ws) and "toy-0002" not in _left(ws)
-    assert len(_left(ws)) == 6                 # the newest five, and the one in progress
+    assert len(_left(ws)) == 4                 # the newest three, and the one in progress
 
 
 def test_a_run_a_pending_handoff_names_is_never_deleted(tmp_path):
@@ -78,7 +78,7 @@ def test_an_answered_or_withdrawn_handoff_protects_nothing(tmp_path):
 
 def test_the_count_is_a_workspace_setting(tmp_path):
     ws = Workspace(tmp_path)
-    assert ws.runs_keep == 5
+    assert ws.runs_keep == 3
     (tmp_path / "workspace.json").write_text(json.dumps({"runs_keep": 2}), encoding="utf-8")
     assert ws.runs_keep == 2
     _runs(ws, "toy", 6)
@@ -93,9 +93,9 @@ def test_a_count_below_one_is_clamped_to_one(tmp_path):
         assert ws.runs_keep == 1
     for bad in ("x", None, 2.5, True):
         (tmp_path / "workspace.json").write_text(json.dumps({"runs_keep": bad}), encoding="utf-8")
-        assert ws.runs_keep == 5
+        assert ws.runs_keep == 3
     (tmp_path / "workspace.json").write_text("{broken", encoding="utf-8")
-    assert ws.runs_keep == 5
+    assert ws.runs_keep == 3
 
 
 def test_pruning_is_idempotent(tmp_path):
@@ -103,7 +103,7 @@ def test_pruning_is_idempotent(tmp_path):
     _runs(ws, "toy", 8)
     ws.prune_runs("toy")
     ws.prune_runs("toy")
-    assert len(_left(ws)) == 5
+    assert len(_left(ws)) == 3
 
 
 def test_daemon_start_prunes_older_runs(tmp_path):
@@ -111,7 +111,7 @@ def test_daemon_start_prunes_older_runs(tmp_path):
     ws = Workspace(root)
     _runs(ws, "toy", 8)
     RunnerHost(Authoring(root, FakeClock()), Bus(), FakeClock, endless_backend)
-    assert len(_left(ws)) == 5
+    assert len(_left(ws)) == 3
 
 
 def test_a_new_run_leaves_room_for_itself(tmp_path):
@@ -121,4 +121,4 @@ def test_a_new_run_leaves_room_for_itself(tmp_path):
     rid = host.replay("toy", frames(tmp_path, 3))
     wait_for(sub, ended(rid))
     host.shutdown()
-    assert len(_left(auth.ws)) == 5 and rid in _left(auth.ws)
+    assert len(_left(auth.ws)) == 3 and rid in _left(auth.ws)

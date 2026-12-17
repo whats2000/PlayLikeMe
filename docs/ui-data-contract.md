@@ -237,7 +237,7 @@ deleted reads as cleared in `run.frame_ranges`.
 ## State frames
 
 `GET /api/scenarios/{id}/state-frames` names, for each state, its latest
-frame still kept across the scenario's 20 newest runs, so a state the current
+frame still kept across the scenario's 20 newest runs (a workspace keeps the newest 3 runs of a scenario by default, `runs_keep` in workspace.json), so a state the current
 run has not reached still shows what it looks like. The response maps a state
 id to `frame` (a `/frames/` ref), `run` and `seq`. States never seen in a
 kept frame are absent; unknown screens are not states. A recording's frame
