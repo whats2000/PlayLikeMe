@@ -170,7 +170,7 @@ describe('FrameViewer', () => {
     expect(w.find('img').attributes('src')).toMatch(/^\/frames\/run\/old\/xyz\?max=\d+$/)
     expect(w.find('.fv').classes()).toContain('faint')
     expect(w.find('.fv-note').text()).toBe('Cleared')
-    expect(w.find('.fv-note').attributes('aria-description')).toBe('Only the frames around a stall and the one that warned are kept')
+    expect(w.find('.fv-note').attributes('aria-description')).toBe("Kept: each warning's frame, the frames around a stall, and the newest frames")
     expect(w.findAll('rect.bx')).toHaveLength(0)
     expect(w.find('.fv-zoom').exists()).toBe(false)
     const ins = useInspector()

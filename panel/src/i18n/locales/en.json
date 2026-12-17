@@ -271,7 +271,7 @@
     "noFrame": "No frame",
     "noneTip": "No frame was saved for this step\nRecording had not started; nothing was cleared",
     "cleared": "Cleared",
-    "clearedTip": "Only the frames around a stall and the one that warned are kept",
+    "clearedTip": "Kept: each warning's frame, the frames around a stall, and the newest frames",
     "notMet": "This run has not met this screen",
     "recorded": "Recorded",
     "recordedTip": "From {r}, step {n}; this run has not met it yet",
