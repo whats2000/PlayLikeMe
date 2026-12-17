@@ -251,6 +251,40 @@ id to `frame` (a `/frames/` ref), `run` and `seq`. States never seen in a
 kept frame are absent; unknown screens are not states. A recording's frame
 per state is a later source (recordings arrive with milestone 2).
 
+## Opening the game's page
+
+A scenario may declare which page its debug Chrome opens and how large the page area is
+(`launch` in the scenario file: `kind`, `url`, `window`; never a command, arguments or a
+profile path). The start box shows it and offers to open it where no debug Chrome is found.
+
+`GET /api/scenarios/{id}/launch` answers what a launch would open for this scenario, from
+the version a run would use (the live one; a waiting draft is not used), every default
+filled in. An unknown scenario is 404; one that does not load is 400.
+
+| field | type | source |
+|---|---|---|
+| `kind` | string | the backend that opens it: `chrome` |
+| `url` | string or null | `launch.url` (http or https); null when none is declared: a blank tab |
+| `window` | [int, int] | `launch.window`, the page area in CSS px; else the recorded `viewport` divided by `scale` (by 1 when the scenario has none) |
+
+`POST /api/launch` with `{"scenario": "<id>", "port": <1024-65535>}` opens it in the debug
+Chrome on `port`, starting Chrome (on PlayLikeMe's own profile, detached from the daemon)
+when none is there, and sizes the window until the page area measured over CDP is `window`.
+It starts no run and sends no input. It answers
+
+| field | type | source |
+|---|---|---|
+| `port` | int | the port the tab is on: `port`, or the one the profile was already open on |
+| `remembered` | bool | always true: the port is kept as `PUT /api/chrome-port` keeps one |
+| `targets[]` | list | the page tabs there, as `GET /api/targets` |
+| `tab` | string | the id of the tab it opened |
+
+An error is the usual `{"error": "<one sentence>"}` plus `code`, the part a panel words in
+its own language: `bad_port` (400), `no_chrome` (503), `port_busy` (409), `profile_open`
+(409), `timeout` (504), `launching` (409: another launch is running; the same launch asked
+again joins the running one instead). Anything else has no `code`. A refused launch keeps
+and changes nothing.
+
 ## Tools
 
 Deterministic tools the panel and the agent share; they run the run's own node

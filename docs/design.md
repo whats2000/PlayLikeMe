@@ -361,15 +361,27 @@ lets the author edit all of it by hand.
 
 A run attaches to a tab of a debug Chrome, found by its remote-debugging
 port. The port is not fixed at the daemon's start: the start box (▶) can
-change it where it is needed, when no tab is found.
+change it, and where no Chrome is there it opens one (see Opening the game's
+page).
 
-- **Where.** The not-found card carries a Port field (the port in use) and a
-  ⟳. Enter or ⟳ looks again on the port typed; the field waits while it
-  looks. When tabs are found the field folds into one line, "port N ·
-  remembered · change", and *change* opens the field again on that port. A
-  port the workspace does not remember yet reads "port N · change".
+One layout serves the whole box: one left and one right edge (12 px side
+padding), controls 28 px, text 12 px, 12 px between sections. A section is a
+label and rows of *label, value, a 28 px action*, so the tabs, the page, the
+window size and the port read as one thing. There is one main button, at the
+bottom right; every error is said in one place, above it.
+
+- **Where.** Where no tab is found the box says one plain line, "port N has no
+  debug Chrome", then the rows *Page* (what a launch opens), *Size* (the page
+  area) and *Port*, whose value is a field with a ⟳. The header's ⟳ is hidden
+  there; the one by Port stays. When tabs are found the Port row reads
+  "N · remembered" with *change* in the action column, which turns the value
+  into the field again. A port the workspace does not remember yet reads "N".
+  Enter or ⟳ in the field looks again on the port typed; the field waits
+  while it looks. A look that finds nothing where no tab is shown only changes
+  the line's port (nothing is said twice); beside the tabs it is an error.
 - **What is accepted.** A whole number from 1024 to 65535; anything else is
-  said under the field, never in a dialog. Esc puts the port in use back
+  said above the main button, never in a dialog, and the keyboard goes to the
+  field (so it does for a port that is busy). Esc puts the port in use back
   without closing the box.
 - **This machine only.** There is no host to give. The daemon connects to
   127.0.0.1 and nothing else: a debug port controls the whole browser, so the
@@ -382,6 +394,70 @@ change it where it is needed, when no tab is found.
   remembers it.
 - **At start-up.** `playlikeme serve --chrome-port N` wins for that start and
   is not saved; without it the workspace's saved port is used, else 9333.
+
+### Opening the game's page
+
+Where no debug Chrome is found, the start box's one main button reads
+*Open Chrome*; it opens what the scenario declares, then reads *Opening…*
+(the box's only spinner) and, once the tab is listed, turns into *Start*. The
+tab it opened is chosen and has the keyboard. A press in the 0.6 s after it
+turned into *Start* does not start a run: it was meant for the last label.
+Opening Chrome never starts a run and sends no input.
+
+A scenario declares what to open, never how:
+
+```yaml
+launch:
+  kind: chrome                      # the backend that opens it; only chrome exists
+  url: https://example.test/play    # optional, http or https only; none: a blank tab
+  window: [540, 830]                # optional, the PAGE area in CSS px
+```
+
+- **Nothing to run.** The block is strict (an unknown key is refused, as
+  everywhere in the file) and has no command, no arguments
+  and no profile path, and never will: a scenario is shared, and importing
+  one must not run a program on the player's machine. A `url` other than
+  http or https is refused when the scenario loads. `launch` is an optional
+  addition to schema 1 (it changes nothing a scenario does, so detection and
+  the reference corpus are untouched); a release that predates it refuses a
+  scenario that has it, as it refuses any key it does not know.
+- **The size.** `window` is the page area, not the outer window. Without it
+  the page area is the recorded `viewport` divided by `scale` (by 1 without
+  one). Before the first step the run still locks the view exactly (see A
+  fixed view of the game); the launch only makes the window close to it, so
+  the player sees the whole game. The launch measures the page area over CDP
+  and corrects the outer window by the difference (`Browser.setWindowBounds`),
+  so the frame of the window is never assumed. A window narrower than Chrome's
+  smallest (about 500 px) cannot be that narrow; the lock takes over.
+- **Which version.** The declaration comes from the version a run would use:
+  the live one. `GET /api/scenarios/{id}/launch` answers `{kind, url, window}`
+  with every default filled in (`url` null for a blank tab); see the UI data
+  contract.
+- **The daemon opens it.** `POST /api/launch {scenario, port}` answers
+  `{port, remembered, targets, tab}` and keeps the port as `PUT
+  /api/chrome-port` does. It starts Chrome on PlayLikeMe's own profile
+  (never the everyday one) with `--remote-debugging-port`, detached, so
+  Chrome outlives the daemon: a restart or Ctrl+C leaves it open. A debug
+  Chrome already on the port gets the page in a new window. The same profile
+  may already be open on another port; Chrome would hand the page to that
+  browser and the new process would exit, so the daemon reads the profile's
+  `DevToolsActivePort` (or, since an explicit port leaves no file, the
+  command lines of the running Chromes) and uses the port that answers,
+  answering that port. A second request for the same launch while one runs
+  joins it; a different one is refused (`launching`).
+- **Why it failed** is a `code` beside the sentence, which the panel words
+  itself: `bad_port` (400), `no_chrome` (503, none installed), `port_busy`
+  (409, something that is not a debug Chrome holds the port; the keyboard goes
+  to the field), `profile_open` (409, the profile is open in a Chrome with no
+  debug port: close it), `timeout` (504, Chrome did not open the port; the
+  Chrome started for it is stopped), `launching` (409).
+- **Esc or a click outside** closes the box; the launch goes on, and
+  reopening shows it. When the scenario declares no page the tab is blank and
+  the box says "open the page in Chrome; this list updates by itself": while
+  it is open and that tab is still blank the list reads itself about every
+  second.
+- **From a terminal.** `playlikeme chrome --scenario <file>` does the same
+  from a scenario file (a given url wins).
 
 ### Distribution
 
