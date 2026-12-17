@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import Popover from 'primevue/popover'
-import { vTooltip } from '../directives/tooltip'
+import { keyless, vTooltip } from '../directives/tooltip'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRunStatus } from '../composables/useRunStatus'
@@ -104,7 +104,7 @@ onBeforeUnmount(offEsc)
       variant="text"
       severity="secondary"
       size="small"
-      :aria-label="inspTip"
+      :aria-label="keyless(inspTip)"
       :aria-pressed="layout.inspectorOpen"
       @click="layout.toggle()"
     >

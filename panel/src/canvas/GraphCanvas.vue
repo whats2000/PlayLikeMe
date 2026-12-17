@@ -44,7 +44,7 @@ import { liftedNodes, type MoveSession } from './level2Move'
 import { useLevel2Pointer } from './useLevel2Pointer'
 import { useLevelTransition } from './useLevelTransition'
 import { litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
-import { useOneTip, vTooltip } from '../directives/tooltip'
+import { keyHtml, keyless, useOneTip, vTooltip } from '../directives/tooltip'
 import { beforeAfter, cornerIsSettings, ghostsIn } from '../domain/review'
 import { useReview } from '../stores/review'
 import { useToasts } from '../stores/toasts'
@@ -3143,7 +3143,7 @@ function testHook() {
       @reset="resetLayout"
       @minimap="store.minimap = !store.minimap"
     />
-    <canvas ref="cv" class="gc-cv" tabindex="0" :aria-label="t('canvas.canvasTip')" />
+    <canvas ref="cv" class="gc-cv" tabindex="0" :aria-label="keyless(t('canvas.canvasTip'))" />
     <canvas ref="shotEl" class="gc-shot" aria-hidden="true" />
     <Transition name="gc-toast">
       <div v-if="off.on" class="gc-off" role="status">
@@ -3156,7 +3156,7 @@ function testHook() {
     </Transition>
     <CanvasMenu ref="menuEl" :entries="menuEntries" @pick="onMenuPick" @locked="refuse" @why="(m: string) => showToast(m, null)" />
     <Transition name="plm-tip">
-      <div v-if="tip.on && !marks.picking && !marks.alt" class="gc-tip plm-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
+      <div v-if="tip.on && !marks.picking && !marks.alt" class="gc-tip plm-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }" v-html="keyHtml(tip.text)" />
     </Transition>
     <Transition name="gc-mini">
       <canvas

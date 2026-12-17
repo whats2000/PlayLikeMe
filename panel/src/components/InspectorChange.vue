@@ -8,7 +8,7 @@
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ChangeHit, DraftChange } from '../api/contract'
-import { vTooltip } from '../directives/tooltip'
+import { keyHtml, vTooltip } from '../directives/tooltip'
 import { useInspector } from '../stores/inspector'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
@@ -74,7 +74,7 @@ function verifyNow(): void {
         <p class="ic-note">{{ d.title }}</p>
         <p v-if="d.why" class="ic-note">{{ t('ver.why', { w: d.why }) }}</p>
         <p v-if="d.stale" class="ic-note warn">{{ t('rv.stale') }}</p>
-        <p class="ic-note">{{ t('rv.start') }}</p>
+        <p class="ic-note key-text" v-html="keyHtml(t('rv.start'))" />
         <div v-if="verifying" class="ic-vf" role="status" data-a="verifying"><i class="ic-spin" aria-hidden="true" />{{ t('rv.verifying') }}</div>
       </template>
       <div v-else class="ic-card" :data-n="c.n" :data-i="review.at + 1" :data-of="review.changes.length">

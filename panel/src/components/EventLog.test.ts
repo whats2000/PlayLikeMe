@@ -262,7 +262,7 @@ describe('EventLog', () => {
       return document.querySelector('[role="tooltip"]')?.textContent ?? ''
     }
     expect(await tipOf(w.get<HTMLElement>('button[aria-label="Close"]').element)).toContain('Esc')
-    expect(await tipOf(tree())).toContain('↑ ↓ one by one; Enter opens')
+    expect(await tipOf(tree())).toContain('↑ ↓ one by one · Enter opens')
     log.text = 'menu'
     await settle()
     expect(await tipOf(w.get<HTMLElement>('[data-testid="log-count"]').element)).toMatch(/^\d+ lines? match(es)? the filter, of \d+ lines$/)

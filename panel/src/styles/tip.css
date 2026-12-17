@@ -28,12 +28,14 @@
   pointer-events: none;
   animation: plm-tip-in var(--tip-ms) ease-out;
 }
-.plm-tip kbd {
+/* one look for a key's name wherever the panel writes one: tips, menus, notes */
+.plm-tip kbd,
+.key-text kbd,
+kbd.gm-key {
   font: 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
   border-radius: 3px;
   padding: 0 3px;
-  margin-left: 3px;
 }
 @keyframes plm-tip-in {
   from {

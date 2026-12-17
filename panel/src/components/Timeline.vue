@@ -3,7 +3,7 @@
 // thin where it was cleared, hollow where the step never had one; red ticks at open incidents, green once recovered; a
 // playhead on the current step. Dragging, clicking and the arrow keys scrub.
 import Button from 'primevue/button'
-import { onOtherTip, tipShown, vTooltip } from '../directives/tooltip'
+import { keyHtml, onOtherTip, tipShown, vTooltip } from '../directives/tooltip'
 import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -339,7 +339,7 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
     <Teleport to="body">
       <Transition name="plm-tip">
         <div v-if="tip" class="tl-tip-at" :style="{ left: `${tipLeft}px`, top: `${tip.y}px` }">
-          <div ref="tipEl" class="tl-tip plm-tip above" role="tooltip">{{ tip.text }}</div>
+          <div ref="tipEl" class="tl-tip plm-tip above" role="tooltip" v-html="keyHtml(tip.text)" />
         </div>
       </Transition>
     </Teleport>

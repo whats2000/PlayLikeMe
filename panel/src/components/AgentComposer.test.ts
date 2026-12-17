@@ -859,19 +859,40 @@ describe('AgentComposer, marking v2', () => {
     expect(box()).not.toBeNull()
   })
 
-  it('its tip says how, that Alt+click works without it, and counts the marks; on, that Esc ends it', async () => {
+  it('is on while Alt is held, off again once it is let go; pressed on before, it stays on', async () => {
     i18n.global.locale.value = 'zh-TW'
     await make()
     const marks = useMarks()
     await openIt()
-    expect(toggleBtn().getAttribute('aria-description')).toContain('Alt')
+    const look = () => [toggleBtn().classList.contains('on'), toggleBtn().getAttribute('aria-pressed'), toggleBtn().textContent?.trim()]
+    expect(look()).toEqual([false, 'false', '標記'])
+    marks.alt = true
+    await nextTick()
+    expect(look()).toEqual([true, 'true', '標記中'])
+    marks.alt = false
+    await nextTick()
+    expect(look()).toEqual([false, 'false', '標記'])
+    toggleBtn().click()
+    marks.alt = true
+    await nextTick()
+    marks.alt = false
+    await nextTick()
+    expect(look()).toEqual([true, 'true', '標記中'])
+  })
+
+  it('its tip says how, that holding Alt does it too, and counts the marks; on, that Esc ends it', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    await make()
+    const marks = useMarks()
+    await openIt()
+    expect(toggleBtn().getAttribute('aria-description')).toBe('在畫面上指出要 Agent 看的地方\n按下後，點一下東西，或拖曳框出一塊\n按住 Alt 也可以，放開就結束')
     marks.pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     marks.pick({ kind: 'dom', ref: 'log:1', name: 'row' })
     await nextTick()
     expect(toggleBtn().getAttribute('aria-description')).toContain('已標 2 個')
     toggleBtn().click()
     await nextTick()
-    expect(toggleBtn().getAttribute('aria-description')).toContain('Esc')
+    expect(toggleBtn().getAttribute('aria-description')).toBe('點一下就標記，再點一次取消\n拖曳可以框出一塊\n已標 2 個\n結束標記 · Esc')
   })
 
   it('Esc ends marking first and the composer stays; the next Esc closes it', async () => {
@@ -1143,7 +1164,7 @@ describe('AgentComposer, marking v2', () => {
     // the thumbnail's button: a real button (Enter and Space click it), named with what a click does
     const open = fig.querySelector<HTMLButtonElement>('button.p-image-preview-mask')!
     expect(open).not.toBeNull()
-    expect(open.getAttribute('aria-label')).toContain('點一下看原尺寸（Esc 關閉）')
+    expect(open.getAttribute('aria-label')).toContain('點一下看原尺寸 · Esc 關閉')
     const shown = async () => {
       await flushPromises()
       await new Promise((r) => setTimeout(r, 40))

@@ -118,8 +118,8 @@ defineExpose({ show, hide, isOpen: () => open.value })
   flex: 1;
   white-space: nowrap;
 }
+/* (its frame: tip.css) */
 .gc-menu .gm-key {
-  font: 10.5px ui-monospace, Consolas, monospace;
   color: var(--muted);
 }
 .gc-menu .gm-check {

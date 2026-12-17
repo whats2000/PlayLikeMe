@@ -15,7 +15,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useDraggable, useEventListener, useResizeObserver } from '@vueuse/core'
 import { autoUpdate, computePosition, flip, offset, platform, shift, size, type Padding, type Placement, type Platform, type VirtualElement } from '@floating-ui/dom'
 import { useI18n } from 'vue-i18n'
-import { vTooltip } from '../directives/tooltip'
+import { keyHtml, keyless, vTooltip } from '../directives/tooltip'
 import { HANDOFF_ID, numberRuns, TRANSITION, xmlRuns } from '../domain/handoff'
 import { register } from '../domain/escStack'
 import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
@@ -57,10 +57,12 @@ const pvScroll = ref<HTMLElement | null>(null)
 const n = computed(() => agent.judgements.length)
 const btnTip = computed(() => (n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
 /** 標記's tip: how marking works (on: how it ends), and how many marks there are */
+/** 標記 is on: pressed on, or for as long as Alt is held (which marks too) */
+const marking = computed(() => marks.picking || marks.alt)
 const markTip = computed(() => {
   const k = marks.marks.length
   const count = k ? `\n${t('mk.count', { n: k }, k)}` : ''
-  return marks.picking ? `${t('mk.tipOn')}${count} · Esc` : `${t('mk.tip')}${count}`
+  return marks.picking ? `${t('mk.tipOn')}${count}\n${t('mk.tipEnd')} · Esc` : `${t('mk.tip')}${count}`
 })
 const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
 /** the preview's text in runs: the handoff's tags coloured (name, attribute, value), and in the
@@ -870,7 +872,7 @@ function dropJudgement(seq: number): void {
           <img v-if="cardMark.thumb" :src="cardMark.thumb" alt="" />
           <span v-else class="ag-card-none">{{ t('mk.peekNone') }}</span>
           <b>{{ tokOf(cardMark.n) }} · {{ targetName(cardMark.target, t) }}</b>
-          <span>{{ t('mk.chipKeys') }}</span>
+          <span class="key-text" v-html="keyHtml(t('mk.chipKeys'))" />
         </div>
         <div v-if="agent.judgements.length" v-tooltip.bottom="{ value: t('ag.chipsTip'), showDelay: 400 }" class="ag-j" :aria-description="t('ag.chipsTip')">
           <div v-for="j in agent.judgements" :key="j.seq" class="ag-jr">
@@ -910,7 +912,7 @@ function dropJudgement(seq: number): void {
                     :src="s.src"
                     :alt="s.label"
                     preview
-                    :preview-button-props="{ 'aria-label': `${s.label}: ${t('mk.zoomTip')}`, 'aria-description': shotTip(s) }"
+                    :preview-button-props="{ 'aria-label': `${s.label}: ${keyless(t('mk.zoomTip'))}`, 'aria-description': keyless(shotTip(s)) }"
                     :pt="zoomPt"
                     @hide="zoomClosed(s.key)"
                   >
@@ -936,15 +938,15 @@ function dropJudgement(seq: number): void {
           <Button
             v-tooltip.bottom="markTip"
             class="ag-text ag-mark"
-            :class="{ on: marks.picking }"
+            :class="{ on: marking }"
             size="small"
             data-a="mark"
-            :aria-pressed="marks.picking"
-            :aria-description="markTip"
+            :aria-pressed="marking"
+            :aria-description="keyless(markTip)"
             @click="toggleMarking"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" /><circle cx="12" cy="10" r="3" /></svg>
-            <span>{{ marks.picking ? t('mk.toggleOn') : t('mk.toggle') }}</span>
+            <span>{{ marking ? t('mk.toggleOn') : t('mk.toggle') }}</span>
           </Button>
           <span class="ag-sp" />
           <span v-tooltip.bottom="agent.canSend ? undefined : sendTip" class="ag-w">

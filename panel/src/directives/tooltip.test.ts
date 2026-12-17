@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TIP_DELAY, placeTip, tipHtml, tipSpec } from './tooltip'
+import { TIP_DELAY, keyHtml, keyless, placeTip, tipHtml, tipSpec } from './tooltip'
 
 describe('tooltip', () => {
   it('draws a trailing key as a chip', () => {
@@ -7,6 +7,20 @@ describe('tooltip', () => {
     expect(tipHtml('Up a level · Backspace')).toBe('Up a level <kbd>Backspace</kbd>')
     expect(tipHtml('Back to live · follow the run · End')).toBe('Back to live · follow the run <kbd>End</kbd>')
     expect(tipHtml('閉じる · Esc')).toBe('閉じる <kbd>Esc</kbd>')
+  })
+  it('draws a key at the end of any line as a chip', () => {
+    expect(tipHtml('Fit all · .\nor double-click empty space')).toBe('Fit all <kbd>.</kbd>\nor double-click empty space')
+  })
+  it('draws each `key` inside the words as a chip, and nothing else in backticks', () => {
+    expect(tipHtml('Change 1 of 3\n`F7` next · `Shift+F7` previous')).toBe('Change 1 of 3\n<kbd>F7</kbd> next · <kbd>Shift+F7</kbd> previous')
+    expect(tipHtml('`←` `→` steps')).toBe('<kbd>←</kbd> <kbd>→</kbd> steps')
+    expect(tipHtml('run `uv <x>`')).toBe('run `uv &lt;x&gt;`')
+    // a name that happens to be a key's is only a name there
+    expect(keyHtml('#3 · Home\n`End` live')).toBe('#3 · Home\n<kbd>End</kbd> live')
+  })
+  it('keyless: the same words for a label, without the marks', () => {
+    expect(keyless('Show · `Esc` closes')).toBe('Show · Esc closes')
+    expect(keyless('run `uv sync`')).toBe('run `uv sync`')
   })
   it('leaves words that are not a key alone', () => {
     expect(tipHtml('Show the inspector · Esc closes')).toBe('Show the inspector · Esc closes')

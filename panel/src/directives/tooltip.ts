@@ -1,6 +1,7 @@
 // The panel's v-tooltip: one tip element for the whole page, the demo's behaviour.
 //
-//   v-tooltip.bottom="'Close · Esc'"            text; a trailing " · <key>" is drawn as a key chip
+//   v-tooltip.bottom="'Close · Esc'"            text; a line's trailing " · <key>" is drawn as a key chip,
+//                                                and so is a `key` in backticks anywhere in it
 //   v-tooltip.left="{ value: x, showDelay: 300 }" a call site may set its own hover wait
 //   v-tooltip="null"                             no tip
 //
@@ -18,15 +19,30 @@ export const TIP_DELAY = 380
 const GAP = 6
 const EDGE = 6
 
-const KEYS = /^(Esc|Enter|Backspace|Delete|Tab|Space|Home|End|\.|F\d{1,2}|(?:Ctrl|Shift|Alt)\+\S+|[←→↑↓])$/
+const KEYS = /^(Esc|Enter|Backspace|Delete|Tab|Space|Home|End|\.|F\d{1,2}|Alt|(?:Ctrl|Shift|Alt)\+\S+|[←→↑↓])$/
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-/** the tip's text as HTML: escaped, with a trailing key ("Close · Esc") as a chip */
+/** words as HTML: escaped, each `key` in backticks as a chip (anything else in backticks stays as
+ * written). Every key the panel names on screen is drawn this way, in tips and elsewhere. */
+export function keyHtml(text: string): string {
+  return text
+    .split(/`([^`\n]+)`/)
+    .map((x, i) => (i % 2 === 0 ? esc(x) : KEYS.test(x) ? `<kbd>${esc(x)}</kbd>` : `\`${esc(x)}\``))
+    .join('')
+}
+/** the same words as plain text, for a label */
+export const keyless = (text: string): string => text.replace(/`([^`\n]+)`/g, (m, k: string) => (KEYS.test(k) ? k : m))
+
+/** a tip's text as HTML: as keyHtml, and a key that ends a line ("Close · Esc") is a chip too */
 export function tipHtml(text: string): string {
-  const i = text.lastIndexOf(' · ')
-  const key = i >= 0 ? text.slice(i + 3) : ''
-  if (i >= 0 && KEYS.test(key)) return `${esc(text.slice(0, i))} <kbd>${esc(key)}</kbd>`
-  return esc(text)
+  return text
+    .split('\n')
+    .map((line) => {
+      const i = line.lastIndexOf(' · ')
+      const key = i >= 0 ? line.slice(i + 3) : ''
+      return i >= 0 && KEYS.test(key) ? `${keyHtml(line.slice(0, i))} <kbd>${esc(key)}</kbd>` : keyHtml(line)
+    })
+    .join('\n')
 }
 
 /** One tip on screen at a time (the demo's one Tip): every tip that shows says so on the document
