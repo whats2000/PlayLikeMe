@@ -189,6 +189,7 @@
   "setting.requires": "必要なアプリのバージョン",
   "setting.viewport": "記録時の表示サイズ",
   "setting.scale": "記録時のピクセル密度",
+  "setting.launch": "ゲームを開くページとウィンドウサイズ",
   "setting.templates": "テンプレートフォルダー",
   "setting.counters": "カウンター",
   "setting.collections": "コレクション",

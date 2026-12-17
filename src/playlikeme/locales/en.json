@@ -189,6 +189,7 @@
   "setting.requires": "Required app version",
   "setting.viewport": "Recorded view size",
   "setting.scale": "Recorded pixel density",
+  "setting.launch": "Page and window size opened for the game",
   "setting.templates": "Template folder",
   "setting.counters": "Counters",
   "setting.collections": "Collections",

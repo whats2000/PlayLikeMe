@@ -189,6 +189,7 @@
   "setting.requires": "需要的程式版本",
   "setting.viewport": "錄製時的視窗大小",
   "setting.scale": "錄製時的像素密度",
+  "setting.launch": "開啟遊戲的網頁與視窗大小",
   "setting.templates": "模板資料夾",
   "setting.counters": "計數器",
   "setting.collections": "集合",
