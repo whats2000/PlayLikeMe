@@ -135,7 +135,6 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
         data-a="refresh"
         :aria-label="t('start.refresh')"
         :disabled="starting"
-        :loading="rs.finding"
         :aria-busy="rs.listing === 'loading' || rs.finding || undefined"
         @click="refresh"
       >

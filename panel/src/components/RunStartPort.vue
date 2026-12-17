@@ -6,7 +6,6 @@
 // a field that holds it already leaves the field (or, in the not-found card, closes the box).
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import ProgressSpinner from 'primevue/progressspinner'
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
@@ -111,10 +110,8 @@ const msg = computed(() => (rs.portMsg ? t(rs.portMsg.key, rs.portMsg.args) : ''
       </Button>
     </div>
     <div :id="msgId" class="rsp-pmsg" :class="{ bad: !!rs.portMsg }" aria-live="polite" data-port-msg>
-      <template v-if="rs.finding">
-        <ProgressSpinner class="rsp-pspin" stroke-width="6" aria-hidden="true" />
-        <span>{{ t('start.port.searching') }}</span>
-      </template>
+      <!-- the ⟳ spins; only a screen reader needs the words -->
+      <span v-if="rs.finding" class="sr-only">{{ t('start.port.searching') }}</span>
       <span v-else>{{ msg }}</span>
     </div>
   </div>
@@ -177,14 +174,12 @@ const msg = computed(() => (rs.portMsg ? t(rs.portMsg.key, rs.portMsg.args) : ''
 .rsp-pmsg.bad {
   color: var(--danger);
 }
-.rsp-pmsg :deep(.rsp-pspin) {
-  width: 12px;
-  height: 12px;
-  flex: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .rsp-pmsg :deep(.rsp-pspin) {
-    display: none;
-  }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 </style>

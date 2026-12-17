@@ -139,7 +139,7 @@ describe('the port field where no tab is found', () => {
     expect(b.w.findAll('[data-tab]')).toHaveLength(2)
   })
 
-  it('while it looks the field cannot be edited, ⟳ spins, and the message says it is looking', async () => {
+  it('while it looks the field cannot be edited, only its ⟳ spins, and a screen reader is told it is looking', async () => {
     const { w, rs } = await make()
     let release!: () => void
     const held = new Promise<void>((r) => (release = r))
@@ -153,9 +153,11 @@ describe('the port field where no tab is found', () => {
     expect(rs.finding).toBe(true)
     expect(field(w).attributes('disabled')).toBeDefined()
     expect(w.find('[data-a="port-find"]').classes()).toContain('p-button-loading')
-    expect(w.find('[data-a="refresh"]').classes()).toContain('p-button-loading')
+    // one spinner says it: the one on the field's own ⟳
+    expect(w.find('[data-a="refresh"]').classes()).not.toContain('p-button-loading')
+    expect(w.find('.p-progressspinner').exists()).toBe(false)
+    expect(msg(w).find('span').classes()).toContain('sr-only')
     expect(msg(w).text()).toBe('Looking…')
-    expect(msg(w).find('[role="progressbar"]').exists()).toBe(true)
     release()
     await flushPromises()
     expect(field(w).attributes('disabled')).toBeUndefined()
