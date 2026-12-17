@@ -19,6 +19,7 @@ from starlette.websockets import WebSocketClose
 from playlikeme.authoring.core import Authoring
 from playlikeme.backends.cdp.chrome import DEFAULT_PORT as CHROME_PORT
 from playlikeme.daemon.chrome_port import ChromePort
+from playlikeme.daemon.launcher import Launcher
 from playlikeme.daemon import api, frames, ws
 from playlikeme.daemon.restart import Restart
 from playlikeme.daemon.security import LocalOnly
@@ -135,5 +136,6 @@ def create_app(auth: Authoring, token: str, port: int,
     app.state.bus = bus
     app.state.ws_ping_s = ws_ping_s
     app.state.restart = restart
+    app.state.launcher = Launcher()
     app.state.chrome = chrome_port if isinstance(chrome_port, ChromePort) else ChromePort(chrome_port)
     return app

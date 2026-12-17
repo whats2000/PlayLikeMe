@@ -21,14 +21,16 @@ from starlette.routing import Route
 import playlikeme
 from playlikeme.authoring import tools
 from playlikeme.authoring.drafts import Author
-from playlikeme.backends.cdp import chrome
+from playlikeme.backends.cdp import chrome, launch
 from playlikeme.backends.cdp.transport import CdpError
 from playlikeme.daemon import uidata
 from playlikeme.daemon.chrome_port import check_port
+from playlikeme.daemon.launcher import Busy
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.restart import AlreadyRestarting
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.runner import Mode
+from playlikeme.scenario.launch import resolve
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.samples import Mark
 
@@ -54,15 +56,17 @@ def disk_version() -> str | None:
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, code: str | None = None):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.code = code   # what a client may translate; the message stays one English sentence
 
 
 def _error(e: Exception) -> JSONResponse:
     if isinstance(e, ApiError):
-        return JSONResponse({"error": e.message}, status_code=e.status)
+        body = {"error": e.message, **({"code": e.code} if e.code else {})}
+        return JSONResponse(body, status_code=e.status)
     status, sentence = error_sentence(e, log)
     return JSONResponse({"error": sentence}, status_code=status)
 
@@ -473,14 +477,18 @@ async def start_run(request):
     return {"run": run}
 
 
-async def _tabs(port: int) -> list[dict]:
+def _page_tabs(port: int) -> list[dict]:
     """The page tabs of the debug Chrome on `port` (127.0.0.1 only): [{id, title, url}]."""
     try:
-        found = await run_in_threadpool(chrome.list_targets, port)
+        found = chrome.list_targets(port)
     except CdpError as e:
         raise ApiError(503, _one_line(e)) from None
     return [{"id": t.get("id", ""), "title": t.get("title", ""), "url": t.get("url", "")}
             for t in found if t.get("type") == "page"]
+
+
+async def _tabs(port: int) -> list[dict]:
+    return await run_in_threadpool(_page_tabs, port)
 
 
 async def targets(request):
@@ -513,6 +521,53 @@ async def set_chrome_port(request):
         raise ApiError(500, _one_line(e)) from None
     request.app.state.chrome.set(port)
     return {**_port_state(request, port), "targets": found}
+
+
+# -- opening the game's page in the debug Chrome -------------------------------------------------
+
+async def launch_plan(request):
+    """What a launch would open for this scenario: the page (null: a blank tab) and the page area
+    in CSS px, from the version a run would use (the live one), defaults filled in."""
+    sid = await _scenario(request)
+    loaded = await run_in_threadpool(_auth(request).load_live, sid)
+    plan = resolve(loaded.scenario)
+    return {"kind": plan.kind, "url": plan.url, "window": list(plan.window)}
+
+
+# status of each way a launch fails; the code is what the panel words in its own language
+_LAUNCH_FAILS = {launch.NO_CHROME: 503, launch.PORT_BUSY: 409, launch.PROFILE_OPEN: 409, launch.TIMEOUT: 504}
+
+
+async def launch_chrome(request):
+    """Open the scenario's page in the debug Chrome on `port`, starting Chrome when none is there,
+    and answer the port it ended on (the profile may be open on another), the tabs and the tab it
+    opened. The port is kept as PUT /api/chrome-port keeps it. Starts no run and sends no input."""
+    body = await _body(request)
+    sid = await _scenario(request, _field(body, "scenario", str))
+    try:
+        port = check_port(body.get("port"))
+    except ValueError as e:
+        raise ApiError(400, str(e), "bad_port") from None
+    loaded = await run_in_threadpool(_auth(request).load_live, sid)
+    plan = resolve(loaded.scenario)
+
+    def work() -> dict:
+        opened = launch.open_chrome(plan.url, plan.window, port)
+        found = _page_tabs(opened.port)
+        try:
+            request.app.state.auth.ws.save_chrome_port(opened.port)
+        except StoreBroken as e:   # nothing is kept: the file is the author's to fix
+            raise ApiError(500, _one_line(e)) from None
+        request.app.state.chrome.set(opened.port)
+        return {**_port_state(request, opened.port), "targets": found, "tab": opened.tab}
+    try:   # once for everyone asking for this launch: a second request gets this answer
+        return await run_in_threadpool(request.app.state.launcher.run, (sid, port), work)
+    except Busy:
+        raise ApiError(409, "another launch is running", "launching") from None
+    except launch.LaunchError as e:
+        raise ApiError(_LAUNCH_FAILS.get(e.code, 500), _one_line(e), e.code) from None
+    except CdpError as e:
+        raise ApiError(502, _one_line(e), "failed") from None
 
 
 async def replay_run(request):
@@ -566,6 +621,8 @@ def routes() -> list[Route]:
         _route("/api/targets", targets),
         _route("/api/chrome-port", chrome_port),
         _route("/api/chrome-port", set_chrome_port, ("PUT",)),
+        _route("/api/scenarios/{id}/launch", launch_plan),
+        _route("/api/launch", launch_chrome, post),
         _route("/api/runs", start_run, post),
         _route("/api/runs/replay", replay_run, post),
         _route("/api/runs/{run}/hold", _control("hold"), post),
