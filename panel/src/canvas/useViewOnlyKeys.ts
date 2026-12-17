@@ -3,6 +3,7 @@
 // canvas, the inspector or the page alike (not from a field, a menu, a dialog or a button that
 // takes Enter itself). Keys pressed on the canvas while the level changes wait for it to end.
 import { useI18n } from 'vue-i18n'
+import { takenHere } from '../domain/takenHere'
 import { useCanvas } from '../stores/canvas'
 import { useReview } from '../stores/review'
 import { useSelection } from '../stores/selection'
@@ -92,7 +93,7 @@ export function useViewOnlyKeys(h: CanvasHost) {
   /** Enter off the canvas (the canvas answers its own): the one selected state is entered, as the
    * header's 進入 does; with several selected it says to pick one. Not while a draft is reviewed. */
   function enterSelected(e: KeyboardEvent, el: HTMLElement | null): void {
-    if (e.defaultPrevented || e.repeat || el === h.cv.value || !inKeyArea(el) || el?.closest(TAKES_ENTER)) return
+    if (takenHere(e) || e.repeat || el === h.cv.value || !inKeyArea(el) || el?.closest(TAKES_ENTER)) return
     if (review.active || h.busy || store.level.kind !== 'states' || h.at.kind !== 'states') return
     const items = sel.items
     if (items.length > 1 && items.every((x) => x.kind === 'state')) {

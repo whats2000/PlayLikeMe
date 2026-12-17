@@ -14,6 +14,7 @@ import { computed, nextTick, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn } from '../domain/escStack'
+import { takenHere } from '../domain/takenHere'
 import { useConnection } from '../stores/connection'
 import { useReview } from '../stores/review'
 import { useVersions } from '../stores/versions'
@@ -75,7 +76,7 @@ function textField(): boolean {
   return el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
 }
 function onKey(e: KeyboardEvent): void {
-  if (!review.active || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+  if (!review.active || takenHere(e) || e.ctrlKey || e.metaKey || e.altKey) return
   // F7 would open the browser's caret-browsing prompt: it is taken even when it does nothing
   e.preventDefault()
   if (textField() || document.activeElement?.closest?.(BUSY) || isOn('marking')) return

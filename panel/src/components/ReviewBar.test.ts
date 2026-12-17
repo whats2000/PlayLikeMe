@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { outsideTaken } from '../testing/keys'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { DraftChange, DraftChanges, UiRun } from '../api/contract'
@@ -105,6 +106,12 @@ describe('ReviewBar', () => {
     // ← → stay the timeline's
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
     expect(review.at).toBe(1)
+  })
+
+  it('F7 still moves though something outside the page marked it handled', async () => {
+    const { review } = await make()
+    window.dispatchEvent(outsideTaken('F7'))
+    expect(review.at).toBe(0)
   })
 
   it('offline: review still reads, going live and sending back are disabled with the reason', async () => {

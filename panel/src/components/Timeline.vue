@@ -14,6 +14,7 @@ import { findEvent } from '../domain/status'
 import { bands, formatDuration, indexAt, positions, stateHue, stepKind } from '../domain/timelineBands'
 import { useLog } from '../stores/log'
 import { useMarks } from '../stores/marks'
+import { takenHere } from '../domain/takenHere'
 import { useRun } from '../stores/run'
 import TimelineBands from './TimelineBands.vue'
 
@@ -264,7 +265,7 @@ const OWN_KEYS = 'input, textarea, select, [contenteditable=""], [contenteditabl
 const OWN_ENDS = '.ib-sc, .evl-list'
 const marks = useMarks()
 function onWindowKey(e: KeyboardEvent): void {
-  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || marks.picking) return
+  if (takenHere(e) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || marks.picking) return
   if (document.querySelector('[role="menu"], .p-popover')) return
   const el = document.activeElement
   if (el?.closest?.(OWN_KEYS)) return

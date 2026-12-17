@@ -2,6 +2,7 @@ import { createTestingPinia } from '@pinia/testing'
 import { mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { outsideTaken } from '../testing/keys'
 import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { FrameRange, UiRun } from '../api/contract'
@@ -281,6 +282,16 @@ describe('Timeline', () => {
     r.select(7)
     await track.trigger('keydown', { key: 'PageUp' })
     expect(r.index).toBe(0)
+  })
+
+  it('← → still step though something outside the page marked the key handled', () => {
+    const { r } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
+    const b = document.createElement('button')
+    document.body.append(b)
+    b.focus()
+    b.dispatchEvent(outsideTaken('ArrowRight'))
+    expect(r.index).toBe(4)
+    b.remove()
   })
 
   it('← → Home End step from any button, not from fields, sliders, separators, menus or scrolling lists', async () => {

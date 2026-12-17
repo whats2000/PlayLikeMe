@@ -8,6 +8,7 @@ import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn } from '../domain/escStack'
+import { takenHere } from '../domain/takenHere'
 import { useLog } from '../stores/log'
 import { LOG_ICONS } from './logIcons'
 
@@ -24,7 +25,7 @@ const tip = computed(() => (log.active ? t('log.tipFiltered') : warn.value ? t('
 const BUSY = '[role="menu"], [role="menubar"], [role="dialog"], [role="alertdialog"], .p-popover'
 
 function onKey(e: KeyboardEvent): void {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !log.active) return
+  if (takenHere(e) || e.ctrlKey || e.metaKey || e.altKey || !log.active) return
   if (document.activeElement?.closest?.(BUSY) || isOn('marking')) return
   e.preventDefault()
   log.jump(e.shiftKey ? -1 : 1)

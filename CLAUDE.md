@@ -35,6 +35,24 @@ apply to every demo and every port. This project adds:
 Reference apps: ComfyUI for the canvas, VS Code for the chrome. The UI
 rules themselves are the plugin's UI principles.
 
+### The panel runs inside the IDE
+
+Authors open the panel in their IDE's built-in browser (VS Code's), not in a
+plain browser tab, and that host is the standard. It differs from a web page:
+
+- The host takes keys it binds itself. VS Code marks Esc and F8 handled
+  (`defaultPrevented`) from outside the page before the panel's window
+  handlers run, and nothing in the page called `preventDefault`. A handler
+  that yields to "someone already took this key" asks
+  `takenHere(e)` (`panel/src/domain/takenHere.ts`), never
+  `e.defaultPrevented`.
+- Expect the same of anything the host may own: other keybindings, focus,
+  the clipboard, new windows and pop-ups, storage, file downloads.
+- Headless Chromium or a plain browser passing is not evidence it works
+  in the IDE. When a key or browser feature "does nothing" there, suspect
+  the host first. e2e stands in for a host marker as in
+  `panel/e2e/vscode-keys.spec.ts`.
+
 ## Contracts and code
 
 - Scenarios, `.plm` packages, MCP tools, the backend interface and workspace

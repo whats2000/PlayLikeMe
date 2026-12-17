@@ -4,6 +4,8 @@ import PrimeVue from 'primevue/config'
 import ConfirmationService from 'primevue/confirmationservice'
 import ToastService from 'primevue/toastservice'
 import { createApp } from 'vue'
+// first: it records the keys this page takes, before any of its code can take one
+import './domain/takenHere'
 import App from './App.vue'
 import { initTheme } from './composables/useTheme'
 import { currentLocale, i18n, setLocale } from './i18n'

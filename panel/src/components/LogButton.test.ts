@@ -2,6 +2,7 @@ import { createTestingPinia } from '@pinia/testing'
 import { mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { outsideTaken } from '../testing/keys'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { register } from '../domain/escStack'
@@ -39,6 +40,13 @@ describe('LogButton', () => {
   it('F8 goes to the next matching step', () => {
     const { run } = make()
     f8()
+    expect(run.index).toBe(3)
+  })
+
+  // VS Code's built-in browser marks F8 handled from outside the page; the panel still answers
+  it('F8 still goes on though something outside the page marked it handled', () => {
+    const { run } = make()
+    window.dispatchEvent(outsideTaken('F8'))
     expect(run.index).toBe(3)
   })
 

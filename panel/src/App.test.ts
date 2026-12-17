@@ -2,6 +2,7 @@ import { createTestingPinia } from '@pinia/testing'
 import { mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { outsideTaken } from './testing/keys'
 import App from './App.vue'
 import { i18n } from './i18n'
 import { useLayout } from './stores/layout'
@@ -76,6 +77,14 @@ describe('App', () => {
     expect(frames?.[0]).toHaveProperty('transform')
     document.documentElement.style.removeProperty('--motion')
     HTMLElement.prototype.animate = was
+    w.unmount()
+  })
+
+  // VS Code's built-in browser marks Esc handled from outside the page; the panel still answers
+  it('Esc closes the inspector though something outside the page marked it handled', () => {
+    const { w, l } = make({ inspectorOpen: true })
+    window.dispatchEvent(outsideTaken('Escape'))
+    expect(l.close).toHaveBeenCalled()
     w.unmount()
   })
 

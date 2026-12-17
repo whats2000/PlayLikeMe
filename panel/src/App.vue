@@ -18,6 +18,7 @@ import ToastStack from './components/ToastStack.vue'
 import { useStepSelection } from './composables/useStepSelection'
 import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
+import { takenHere } from './domain/takenHere'
 import { useConnection } from './stores/connection'
 import { useLog } from './stores/log'
 import { useReview } from './stores/review'
@@ -191,7 +192,7 @@ const offEsc = register(
   },
 )
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && !e.defaultPrevented && handleEscape()) e.preventDefault()
+  if (e.key === 'Escape' && !takenHere(e) && handleEscape()) e.preventDefault()
 }
 
 onMounted(() => {
