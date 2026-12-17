@@ -57,14 +57,46 @@ describe('RunStartPopover', () => {
     expect(rows[1].attributes('aria-checked')).toBe('false')
   })
 
-  it('with no debug tab it explains how to open one, offers ⟳, and start stays disabled', async () => {
+  it('with no debug tab it says so in one plain line and offers to open Chrome, with no how-to', async () => {
     const { w, rs } = await make(null)
-    expect(w.find('[data-empty]').exists()).toBe(true)
-    expect(w.find('[data-empty]').text()).toContain('--remote-debugging-port')
-    expect(w.find('[data-a="refresh"]').exists()).toBe(true)
+    rs.port = 59997
+    await flushPromises()
+    expect(w.find('[data-empty]').text()).toBe('No debug Chrome on port 59997')
+    expect(w.text()).not.toMatch(/remote-debugging|playlikeme chrome|debug mode/i)
+    expect(go(w).text()).toBe('Open Chrome')
+    expect(go(w).attributes('data-kind')).toBe('launch')
     rs.mode = 'observe'
     await flushPromises()
-    expect(go(w).attributes('disabled')).toBeDefined()
+    expect(go(w).attributes('disabled')).toBeUndefined() // it opens Chrome: no tab or mode is needed
+  })
+
+  it('the header ⟳ is hidden where no tab is found: only the one beside Port stays', async () => {
+    const none = await make(null)
+    expect(none.w.find('[data-a="refresh"]').classes()).toContain('rsp-off')
+    expect(none.w.find('[data-a="port-find"]').exists()).toBe(true)
+    none.w.unmount()
+    const some = await make()
+    expect(some.w.find('[data-a="refresh"]').classes()).not.toContain('rsp-off')
+  })
+
+  it('the rows say what a launch opens (page, size) and the port, one shape each', async () => {
+    const { w, rs } = await make(null)
+    rs.plan = { kind: 'chrome', url: 'https://example.test/game', window: [540, 830] }
+    await flushPromises()
+    const rows = w.findAll('.rsp-row')
+    expect(rows.map((r) => r.find('.l').text())).toEqual(['Page', 'Size', 'Port'])
+    expect(rows[0].find('.v').text()).toBe('example.test/game')
+    expect(rows[1].find('.v').text()).toBe('540 × 830')
+    expect(rows[2].find('input').exists()).toBe(true)
+  })
+
+  it('a scenario that declares no page opens a blank tab, and the rows do not guess before they know', async () => {
+    const { w, rs } = await make(null)
+    expect(w.find('[data-plan="page"] .v').text()).toBe('—')
+    expect(w.find('[data-plan="window"] .v').text()).toBe('—')
+    rs.plan = { kind: 'chrome', url: null, window: [640, 360] }
+    await flushPromises()
+    expect(w.find('[data-plan="page"] .v').text()).toBe('Blank tab')
   })
 
   it('while the tabs are being listed it says so, not that there are none', async () => {

@@ -31,6 +31,16 @@ export function hostOf(url: string): string {
   }
 }
 
+/** A tab that shows no page yet: Chrome's own blank and new-tab pages. */
+export function isBlankUrl(url: string): boolean {
+  return url === '' || url === 'about:blank' || url.startsWith('chrome://newtab') || url.startsWith('chrome-search://')
+}
+
+/** A page as the start box shows it: no scheme, no trailing slash. */
+export function pageLabel(url: string): string {
+  return url.replace(/^https?:\/\//, '').replace(/\/$/, '')
+}
+
 export interface LastTarget {
   id: string
   url: string

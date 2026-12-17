@@ -1,21 +1,25 @@
 <script setup lang="ts">
-// The debug Chrome's port, inside the start box: shown where no tab is found, and from 改 beside the
-// tabs. Enter and ⟳ look again on the port typed; while it looks the field waits. Only a whole
-// number 1024-65535 is taken, said under the field (no dialog), and there is no host: the daemon
-// connects to this machine alone. Esc puts the port in use back and does not close the box; Esc on
-// a field that holds it already leaves the field (or, in the not-found card, closes the box).
+// The debug Chrome's port, one row of the start box (label, value, 28 px action) like the others:
+// shown where no tab is found, and from 改 beside the tabs. Enter and ⟳ look again on the port
+// typed; while it looks the field waits. Only a whole number 1024-65535 is taken, and what is
+// wrong with it is said in the box's one error place, not here. There is no host: the daemon
+// connects to this machine alone. Esc puts the port in use back and does not close the box; Esc
+// on a field that holds it already leaves the field (or, where no tab is found, closes the box).
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
+import { nextTick, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { useRunStart } from '../stores/runStart'
 
+defineProps<{
+  /** the id of the box's error, while it says something: what describes this field then */
+  describedby?: string
+}>()
 const emit = defineEmits<{ found: []; left: [] }>()
 const { t } = useI18n()
 const rs = useRunStart()
 const id = useId()
-const msgId = `${id}-msg`
 
 const shown = (p: number | null) => (p === null ? '' : String(p))
 const draft = ref(shown(rs.port))
@@ -41,7 +45,9 @@ async function find(): Promise<void> {
   await nextTick()
   focus()
 }
-defineExpose({ find })
+/** what the field holds now: the port a launch is asked to use */
+const text = () => draft.value
+defineExpose({ find, focus, text })
 onMounted(() => {
   if (rs.portEditing) focus()
 })
@@ -67,86 +73,70 @@ function onKey(e: KeyboardEvent): void {
     } else rs.close()
   }
 }
-
-const msg = computed(() => (rs.portMsg ? t(rs.portMsg.key, rs.portMsg.args) : ''))
 </script>
 
 <template>
-  <div class="rsp-port" data-port>
-    <div class="rsp-prow">
-      <label :for="id" class="rsp-plabel">{{ t('start.port.label') }}</label>
-      <InputText
-        :id="id"
-        ref="input"
-        v-model="draft"
-        class="rsp-pf"
-        size="small"
-        type="text"
-        inputmode="numeric"
-        autocomplete="off"
-        spellcheck="false"
-        data-port-input
-        :disabled="rs.finding"
-        :invalid="!!rs.portMsg"
-        :aria-invalid="rs.portMsg ? 'true' : undefined"
-        :aria-describedby="msgId"
-        @input="onInput"
-        @keydown="onKey"
-      />
-      <Button
-        v-tooltip.bottom="t('start.port.find')"
-        class="rsp-ib rsp-pgo"
-        variant="text"
-        severity="secondary"
-        size="small"
-        data-a="port-find"
-        :aria-label="t('start.port.find')"
-        :loading="rs.finding"
-        @click="find"
-      >
-        <template #icon>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" /></svg>
-        </template>
-      </Button>
-    </div>
-    <div :id="msgId" class="rsp-pmsg" :class="{ bad: !!rs.portMsg }" aria-live="polite" data-port-msg>
-      <!-- the ⟳ spins; only a screen reader needs the words -->
-      <span v-if="rs.finding" class="sr-only">{{ t('start.port.searching') }}</span>
-      <span v-else>{{ msg }}</span>
-    </div>
+  <div class="rsp-row rsp-prow" data-port>
+    <label :for="id" class="l">{{ t('start.port.label') }}</label>
+    <InputText
+      :id="id"
+      ref="input"
+      v-model="draft"
+      class="rsp-pf"
+      size="small"
+      type="text"
+      inputmode="numeric"
+      autocomplete="off"
+      spellcheck="false"
+      data-port-input
+      :disabled="rs.finding || rs.launching"
+      :invalid="!!rs.portMsg"
+      :aria-invalid="rs.portMsg ? 'true' : undefined"
+      :aria-describedby="describedby"
+      :aria-busy="rs.finding || undefined"
+      @input="onInput"
+      @keydown="onKey"
+    />
+    <Button
+      v-tooltip.bottom="t('start.port.find')"
+      class="rsp-ib rsp-pgo"
+      variant="text"
+      severity="secondary"
+      size="small"
+      data-a="port-find"
+      :aria-label="t('start.port.find')"
+      :loading="rs.finding"
+      :disabled="rs.launching"
+      @click="find"
+    >
+      <template #icon>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" /></svg>
+      </template>
+    </Button>
   </div>
 </template>
 
 <style scoped>
-.rsp-port {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 6px;
-}
 .rsp-prow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  min-width: 0;
 }
-.rsp-plabel {
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.rsp-port :deep(.p-inputtext.rsp-pf) {
-  width: 84px;
-  padding: 3px 8px;
+.rsp-prow :deep(.p-inputtext.rsp-pf) {
+  width: 100%;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.rsp-port :deep(.p-inputtext.rsp-pf[aria-invalid='true']) {
+.rsp-prow :deep(.p-inputtext.rsp-pf[aria-invalid='true']) {
   border-color: var(--danger);
 }
-.rsp-port :deep(.p-inputtext.rsp-pf:focus-visible) {
+.rsp-prow :deep(.p-inputtext.rsp-pf:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 0;
 }
 .rsp-pgo {
+  justify-self: end;
   width: 28px;
   height: 28px;
   padding: 0;
@@ -161,25 +151,5 @@ const msg = computed(() => (rs.portMsg ? t(rs.portMsg.key, rs.portMsg.args) : ''
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.rsp-pmsg {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 16px;
-  font-size: 11.5px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.rsp-pmsg.bad {
-  color: var(--danger);
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 </style>

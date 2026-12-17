@@ -117,14 +117,15 @@ describe('the port beside the tabs', () => {
     expect(rs.canStart).toBe(true)
   })
 
-  it('a port with no debug Chrome says so under the field, changes nothing, and stays quiet', async () => {
+  it('a port with no debug Chrome where none is shown only changes the not-found line: no error, nothing kept', async () => {
     const d = daemon([9333])
     const { rs, toasts } = setup()
     rs.open()
     await vi.waitFor(() => expect(rs.listing).toBe('none'))
     expect(await rs.findPort('12345')).toBe(false)
     expect(d.set).toHaveBeenCalledWith(12345)
-    expect(rs.portMsg).toEqual({ key: 'start.port.none', args: { port: 12345 } })
+    expect(rs.portMsg).toBeNull() // the line says it already: not twice
+    expect(rs.looked).toBe(12345)
     expect(rs.port).toBe(59997)
     expect(rs.listing).toBe('none')
     expect(rs.finding).toBe(false)

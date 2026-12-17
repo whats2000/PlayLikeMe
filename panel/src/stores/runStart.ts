@@ -18,12 +18,19 @@
 // The debug Chrome's port can be changed here, on this machine only: where no tab is found (and
 // from 改 beside the tabs) the field asks the daemon to look at another port. The daemon tries it
 // first and keeps it, for the next run and the next start, only when a debug Chrome answers.
+//
+// Where no tab is found the one button opens the Chrome the scenario declares (its page and window
+// size, from the version a run would use) on the port in the field. That launch is the daemon's
+// work and is not tied to the box: Esc or a click outside closes the box and the launch goes on,
+// and reopening shows it. A launch never starts a run and sends no input. It chooses the tab it
+// opened. When the scenario declares no page that tab is blank, and the list reads itself again
+// (about every second, by the box that is open) until the page is there.
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../api/client'
-import type { RunMode, Target } from '../api/contract'
+import type { LaunchPlan, RunMode, Target } from '../api/contract'
 import * as prefs from '../domain/prefs'
-import { isLastTarget, isRemembered, parsePort, preselect, runLabel, saveLaunch, type LastTarget, type Remembered } from '../domain/runStart'
+import { isBlankUrl, isLastTarget, isRemembered, parsePort, preselect, runLabel, saveLaunch, type LastTarget, type Remembered } from '../domain/runStart'
 import { t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
 import { HOSTED, useRun } from './run'
@@ -36,6 +43,8 @@ const TARGET_KEY = 'runStart.target'
 export const FOLLOW_MS = 1600
 /** a key within this long of opening is the key that opened the popover */
 export const OPEN_GUARD_MS = 400
+/** a press this soon after 啟動 Chrome turned into 開始 was meant for 啟動 Chrome: it does not start */
+export const READY_GUARD_MS = 600
 /** a cancelled run's stop was answered: how long its end item is awaited before the toast says
  * what is known without it */
 export const STOP_END_MS = 3000
@@ -60,8 +69,8 @@ export const useRunStart = defineStore('runStart', () => {
   const targets = ref<Target[]>([])
   /** the tab list: being read, read, or no debug Chrome answered */
   const listing = ref<'idle' | 'loading' | 'ok' | 'none'>('idle')
-  /** the daemon's sentence when no debug Chrome answered */
-  const listingWhy = ref('')
+  /** what a launch opens (null: not read, or the daemon could not say) */
+  const plan = ref<LaunchPlan | null>(null)
   const target = ref<string | null>(null)
   const mode = ref<RunMode | null>(null)
   const phase = ref<Phase>('idle')
@@ -75,37 +84,62 @@ export const useRunStart = defineStore('runStart', () => {
   /** the field is open beside the tabs (改) */
   const portEditing = ref(false)
   const portMsg = ref<PortMsg | null>(null)
+  /** the port last looked at where no tab was found: the not-found line names it */
+  const looked = ref<number | null>(null)
+  /** Chrome is being opened (the daemon's work: it goes on when the box closes) */
+  const launching = ref(false)
+  /** the tab the last launch opened; chosen, and blank until the page is there */
+  const launched = ref<string | null>(null)
+  /** counts launches that ended in a chosen tab, for the box to put the keyboard on it */
+  const landed = ref(0)
 
   const scenario = computed(() => run.doc?.scenario.id ?? null)
   const chosen = computed(() => targets.value.find((x) => x.id === target.value) ?? null)
   /** a start request is out (its answer not back yet) */
   const inFlight = ref(false)
   const canStart = computed(
-    () => !inFlight.value && !finding.value && phase.value !== 'starting' && conn.state === 'online' && !!scenario.value && !!chosen.value && !!mode.value,
+    () => !inFlight.value && !finding.value && !launching.value && phase.value !== 'starting' && conn.state === 'online' && !!scenario.value && !!chosen.value && !!mode.value,
   )
+  const canLaunch = computed(() => !launching.value && !finding.value && conn.state === 'online' && !!scenario.value)
+  /** the launched tab, while it shows no page yet: the list reads itself until it does */
+  const waitingForPage = computed(() => {
+    const tab = targets.value.find((x) => x.id === launched.value)
+    return !!tab && isBlankUrl(tab.url)
+  })
 
   const rememberedMode = (): Remembered | null => prefs.load<Remembered | null>(MODE_KEY, null, isRemembered)
   const lastTarget = (): LastTarget | null => prefs.load<LastTarget | null>(TARGET_KEY, null, isLastTarget)
 
   let listSeq = 0
   /** List the debug Chrome's tabs (⟳ too); the chosen tab stays chosen while it is listed. */
-  async function refreshTargets(): Promise<void> {
+  async function refreshTargets(quiet = false): Promise<void> {
     const seq = ++listSeq
-    listing.value = 'loading'
+    if (!quiet) listing.value = 'loading'
     try {
       const tabs = await api.targets()
       if (seq !== listSeq) return
       targets.value = tabs
       listing.value = tabs.length ? 'ok' : 'none'
-      listingWhy.value = ''
       if (!tabs.some((x) => x.id === target.value)) target.value = preselect(tabs, lastTarget())
       if (error.value?.key === 'start.err.tabGone' || error.value?.key === 'start.err.noChrome') clearError()
-    } catch (e) {
+    } catch {
       if (seq !== listSeq) return
       targets.value = []
       target.value = null
       listing.value = 'none'
-      listingWhy.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  /** what a launch would open, best effort: the box shows dashes where the daemon cannot say */
+  async function readPlan(): Promise<void> {
+    const id = scenario.value
+    plan.value = null
+    if (!id) return
+    try {
+      const p = await api.launchPlan(id)
+      if (scenario.value === id) plan.value = p
+    } catch {
+      /* the launch itself still works: the daemon reads the declaration again */
     }
   }
 
@@ -113,7 +147,7 @@ export const useRunStart = defineStore('runStart', () => {
   async function readPort(): Promise<void> {
     try {
       const p = await api.chromePort()
-      if (finding.value) return
+      if (finding.value || launching.value) return
       port.value = p.port
       portRemembered.value = p.remembered
     } catch {
@@ -122,11 +156,12 @@ export const useRunStart = defineStore('runStart', () => {
   }
 
   const say = (key: string, args: Record<string, string | number> = {}): void => void (portMsg.value = { key: `start.port.${key}`, args })
+  const sayLaunch = (key: string, args: Record<string, string | number> = {}): void => void (portMsg.value = { key: `start.launchErr.${key}`, args })
   function clearPortMsg(): void {
     portMsg.value = null
   }
   function editPort(): void {
-    if (finding.value) return
+    if (finding.value || launching.value) return
     portMsg.value = null
     portEditing.value = true
   }
@@ -139,7 +174,7 @@ export const useRunStart = defineStore('runStart', () => {
   /** Look for a debug Chrome on the port in the field. Only a whole number 1024-65535 is sent, and
    * the daemon connects to this machine alone; a port with none changes nothing. True when found. */
   async function findPort(text: string): Promise<boolean> {
-    if (finding.value) return false
+    if (finding.value || launching.value) return false
     const n = parsePort(text)
     if (n === null) {
       say('range')
@@ -152,10 +187,10 @@ export const useRunStart = defineStore('runStart', () => {
       const found = await api.setChromePort(n)
       const before = port.value
       port.value = found.port
+      looked.value = null
       portRemembered.value = found.remembered
       targets.value = found.targets
       listing.value = found.targets.length ? 'ok' : 'none'
-      listingWhy.value = ''
       if (!found.targets.some((x) => x.id === target.value)) target.value = preselect(found.targets, lastTarget())
       if (error.value?.key === 'start.err.tabGone' || error.value?.key === 'start.err.noChrome') clearError()
       portEditing.value = false
@@ -164,14 +199,60 @@ export const useRunStart = defineStore('runStart', () => {
     } catch (e) {
       if (seq === listSeq) {
         if (e instanceof ApiError && e.status === 503) {
-          say('none', { port: n })
-          if (listing.value === 'none') listingWhy.value = e.message
+          // where no tab is shown the not-found line says it; beside the tabs it is an error
+          if (listing.value === 'none') looked.value = n
+          else say('none', { port: n })
         } else if (e instanceof ApiError) say('failed', { e: e.message })
         else say('offline')
       }
       return false
     } finally {
       finding.value = false
+    }
+  }
+
+  /** Open the Chrome the scenario declares on the port in the field, and choose the tab it opened.
+   * Only a whole port 1024-65535 is sent. The answer is the port Chrome ended on (a profile open on
+   * another port is used where it is) and the tabs there. True when a tab was opened. */
+  async function launch(text: string): Promise<boolean> {
+    if (!canLaunch.value) return false
+    const id = scenario.value
+    const n = parsePort(text)
+    if (!id) return false
+    if (n === null) {
+      say('range')
+      return false
+    }
+    portMsg.value = null
+    launching.value = true
+    try {
+      const r = await api.launch(id, n)
+      ++listSeq // a listing that was out is older than this answer
+      const before = port.value
+      port.value = r.port
+      portRemembered.value = r.remembered
+      looked.value = null
+      targets.value = r.targets
+      listing.value = r.targets.length ? 'ok' : 'none'
+      launched.value = r.targets.some((x) => x.id === r.tab) ? r.tab : null
+      target.value = launched.value ?? preselect(r.targets, lastTarget())
+      if (error.value?.key === 'start.err.tabGone' || error.value?.key === 'start.err.noChrome') clearError()
+      portEditing.value = false
+      if (before !== null && r.port !== n) toasts.show(t('start.port.changed', { port: r.port }))
+      landed.value++
+      return true
+    } catch (e) {
+      if (!(e instanceof ApiError)) say('offline')
+      else if (e.code === 'bad_port') say('range')
+      else if (e.code === 'port_busy') say('busy', { port: n })
+      else if (e.code === 'no_chrome') sayLaunch('noChrome')
+      else if (e.code === 'timeout') sayLaunch('timeout', { port: n })
+      else if (e.code === 'profile_open') sayLaunch('profileOpen')
+      else if (e.code === 'launching') sayLaunch('launching')
+      else say('failed', { e: e.message })
+      return false
+    } finally {
+      launching.value = false
     }
   }
 
@@ -195,6 +276,7 @@ export const useRunStart = defineStore('runStart', () => {
     mode.value = rememberedMode() ?? 'observe'
     void refreshTargets()
     void readPort()
+    void readPlan()
   }
 
   /** a cancel asked while a start was in flight: its answer is undone */
@@ -219,6 +301,7 @@ export const useRunStart = defineStore('runStart', () => {
     error.value = null
     portMsg.value = null
     portEditing.value = false
+    looked.value = null
     clearTimeout(followTimer)
   }
 
@@ -336,7 +419,6 @@ export const useRunStart = defineStore('runStart', () => {
         targets.value = []
         target.value = null
         listing.value = 'none'
-        listingWhy.value = e.message
         return fail('noChrome')
       }
       targets.value = now
@@ -464,8 +546,9 @@ export const useRunStart = defineStore('runStart', () => {
   })
 
   return {
-    isOpen, openedAt, targets, listing, listingWhy, target, mode, phase, error, inFlight, canStart, chosen,
+    isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen,
     port, portRemembered, finding, portEditing, portMsg, findPort, editPort, restorePort, clearPortMsg,
+    plan, looked, launching, launched, landed, canLaunch, waitingForPage, launch,
     rememberedMode, refreshTargets, open, close, pickTarget, pickMode, start,
   }
 })
