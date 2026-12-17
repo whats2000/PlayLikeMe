@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StrictInt, model_validator
 
+from playlikeme.scenario.launch import Launch
+
 SCHEMA_VERSION = 1
 
 
@@ -125,6 +127,7 @@ class Scenario(_Strict):
     requires: str | None = None
     viewport: tuple[PositiveInt, PositiveInt]          # the recorded view, device pixels
     scale: float | None = Field(None, gt=0, le=8)      # the pixel density it was recorded at
+    launch: Launch | None = None                       # which page to open and how large (scenario/launch.py)
     templates: str = "templates"
     counters: list[Counter] = []
     collections: list[CollectionDecl] = []
