@@ -11,7 +11,7 @@ import { useToasts } from './toasts'
 
 const GAME: Target = { id: 'T1', title: 'Toy game', url: 'https://example.test/game' }
 const BLANK: Target = { id: 'B1', title: 'New tab', url: 'about:blank' }
-const PLAN: LaunchPlan = { kind: 'chrome', url: 'https://example.test/game', window: [540, 830] }
+const PLAN: LaunchPlan = { kind: 'chrome', url: 'https://example.test/game', window: [540, 830], default: { url: 'https://example.test/game', window: [540, 830] } }
 
 /** a daemon with no debug Chrome until a launch succeeds */
 function daemon(opts: { tab?: Target; port?: number } = {}) {

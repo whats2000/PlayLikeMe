@@ -20,7 +20,7 @@ interface Sim {
   tab: Tab
   port: number
   remembered: boolean
-  plan: { kind: 'chrome'; url: string | null; window: [number, number] }
+  plan: { kind: 'chrome'; url: string | null; window: [number, number]; default?: { url: string | null; window: [number, number] } }
   /** how the next launch answers: a status and body, or ok */
   next: { status: number; json: unknown } | 'ok'
   /** a launch waits for this before it answers */
@@ -62,7 +62,7 @@ async function simulate(page: Page, over: Partial<Sim> = {}): Promise<Sim> {
       : route.fulfill({ status: 503, json: { error: `no Chrome on debug port ${sim.port}` } })
   })
   await page.route('**/api/chrome-port', (route) => route.fulfill({ json: { port: sim.port, remembered: sim.remembered } }))
-  await page.route('**/api/scenarios/toy/launch', (route) => route.fulfill({ json: sim.plan }))
+  await page.route('**/api/scenarios/toy/launch', (route) => route.fulfill({ json: { default: { url: sim.plan.url, window: sim.plan.window }, ...sim.plan } }))
   await page.route('**/api/launch', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}')
     sim.launches.push(body)
@@ -152,6 +152,11 @@ function geometry() {
     for (const el of all(sel)) h28(name, el)
   }
   for (const el of all('.rsp-ib, .rsp-pgo')) if (Math.abs(rect(el).width - 28) > 0.6) out.heights.push(`⟳ width ${rect(el).width}`)
+  // an icon is a line drawing in its button's colour: one without its look is a black blob
+  for (const el of all('.rsp-ib svg, .rsp-go[data-kind="launch"] svg')) {
+    const s = getComputedStyle(el)
+    if (s.fill !== 'none' || s.stroke !== s.color) out.sizes.push(`icon fill ${s.fill} stroke ${s.stroke}`)
+  }
   for (const el of box.querySelectorAll('*')) {
     const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())
     if (own && shown(el) && getComputedStyle(el).fontSize !== '12px') out.sizes.push(`${(el as HTMLElement).className || el.tagName} ${getComputedStyle(el).fontSize}`)
@@ -278,8 +283,8 @@ test('Open Chrome, Opening…, Start: one button, the only spinner, nothing star
   await open(page, 750)
   await expect(pop(page).locator('[data-empty]')).toHaveText('No debug Chrome on port 59997')
   await expect(pop(page).locator('[data-a="refresh"]')).toBeHidden()
-  await expect(pop(page).locator('[data-plan="page"] .v')).toHaveText('example.test/game')
-  await expect(pop(page).locator('[data-plan="window"] .v')).toHaveText('540 × 830')
+  await expect(pop(page).locator('[data-plan="page"] input')).toHaveValue('https://example.test/game')
+  await expect(pop(page).locator('[data-plan="window"] input')).toHaveValue('540 × 830')
   await expect(go(page)).toHaveText('Open Chrome')
   await go(page).click()
   await expect(go(page)).toHaveText('Opening…')
@@ -370,8 +375,8 @@ test('every sentence is in the language of the panel', async ({ page }) => {
   await open(page, 750)
   await expect(pop(page).locator('[data-empty]')).toHaveText('port 59997 沒有 debug Chrome')
   await expect(pop(page).locator('.rsp-row .l')).toHaveText(['網頁', '視窗', 'Port'])
-  await expect(pop(page).locator('[data-plan="page"] .v')).toHaveText('空白分頁')
-  await expect(pop(page).locator('[data-plan="window"] .v')).toHaveText('640 × 360')
+  await expect(pop(page).locator('[data-plan="page"] input')).toHaveAttribute('placeholder', '空白分頁')
+  await expect(pop(page).locator('[data-plan="window"] input')).toHaveValue('640 × 360')
   await expect(go(page)).toHaveText('啟動 Chrome')
   sim.next = { status: 503, json: { error: 'x', code: 'no_chrome' } }
   await go(page).click()
@@ -385,7 +390,7 @@ test('every sentence is in the language of the panel', async ({ page }) => {
 test('a blank tab: the hint shows, the list reads itself about every second until the page is there, then stops', async ({ page }) => {
   const sim = await simulate(page, { tab: BLANK, plan: { kind: 'chrome', url: null, window: [640, 360] } })
   await open(page, 750)
-  await expect(pop(page).locator('[data-plan="page"] .v')).toHaveText('Blank tab')
+  await expect(pop(page).locator('[data-plan="page"] input')).toHaveAttribute('placeholder', 'Blank tab')
   await go(page).click()
   await expect(pop(page).locator('[data-waiting]')).toHaveText('Open the page in Chrome; this list updates by itself')
   await expect(tabRow(page, 'B1')).toHaveAttribute('aria-checked', 'true')
@@ -566,7 +571,40 @@ test('the page and size shown are the live scenario\'s: the daemon answers them 
   await page.route('**/api/targets', (route) => route.fulfill({ status: 503, json: { error: 'none' } }))
   allowFailedLoad(page, /\/api\/targets$/)
   await open(page, 750) // the real daemon: the toy scenario declares nothing, so a blank tab at its recorded view
-  await expect(pop(page).locator('[data-plan="page"] .v')).toHaveText('Blank tab')
-  await expect(pop(page).locator('[data-plan="window"] .v')).toHaveText('640 × 360')
+  await expect(pop(page).locator('[data-plan="page"] input')).toHaveAttribute('placeholder', 'Blank tab')
+  await expect(pop(page).locator('[data-plan="window"] input')).toHaveValue('640 × 360')
   expect(asked).toEqual(['/api/scenarios/toy/launch'])
+})
+
+test('a page and a size typed here are kept by the daemon, and the button beside each goes back to the default', async ({ page }) => {
+  // the real daemon keeps them: a scenario of its own, so no other test sees the change
+  await openPanel(page, { width: 1200, scenario: 'toy-versions' })
+  allowFailedLoad(page, /\/api\/(targets|launch)$/)
+  const row = (part: string) => pop(page).locator(`[data-plan="${part}"]`)
+  const show = async () => {
+    await expect(play(page)).toBeEnabled()
+    await play(page).click()
+    await expect(row('window').locator('input')).toBeEnabled()
+  }
+  await show()
+  await expect(row('window').locator('[data-a="plan-reset"]')).toBeDisabled()
+  await row('window').locator('input').fill('600x900')
+  await row('page').locator('input').fill('example.test/mirror') // leaving the size saves it
+  await page.keyboard.press('Enter')
+  await expect(row('page').locator('input')).toHaveValue('https://example.test/mirror')
+  await page.reload()
+  await show()
+  await expect(row('page').locator('input')).toHaveValue('https://example.test/mirror')
+  await expect(row('window').locator('input')).toHaveValue('600 × 900')
+  // the three actions are one column
+  const x = await pop(page).locator('.rsp-row .rsp-pgo').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
+  expect(x).toHaveLength(3)
+  expect(new Set(x).size).toBe(1)
+  await row('page').locator('[data-a="plan-reset"]').click()
+  await row('window').locator('[data-a="plan-reset"]').click()
+  await expect(row('window').locator('input')).toHaveValue('640 × 360')
+  await expect(row('page').locator('input')).toHaveValue('')
+  await page.reload()
+  await show()
+  await expect(row('window').locator('input')).toHaveValue('640 × 360')
 })

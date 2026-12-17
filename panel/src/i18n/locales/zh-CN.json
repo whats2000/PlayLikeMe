@@ -566,6 +566,13 @@
       "change": "改",
       "changeTip": "改用别的 port（只连本机）"
     },
+    "plan": {
+      "fieldTip": "只改这台电脑，脚本不会变\n保存 · Enter",
+      "reset": "回到默认：{d}",
+      "badPage": "请输入网址，例如 https://example.com",
+      "badWindow": "请输入 宽 × 高，例如 540 × 830",
+      "failed": "无法保存：{e}"
+    },
     "launchErr": {
       "noChrome": "这台电脑找不到 Chrome",
       "timeout": "Chrome 没有响应 port {port}",

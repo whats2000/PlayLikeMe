@@ -19,10 +19,11 @@ import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RunMode } from '../api/contract'
 import { vTooltip } from '../directives/tooltip'
-import { hostOf, MODES, pageLabel, stepMode } from '../domain/runStart'
+import { hostOf, MODES, stepMode } from '../domain/runStart'
 import { useConnection } from '../stores/connection'
 import { OPEN_GUARD_MS, READY_GUARD_MS, useRunStart } from '../stores/runStart'
 import { useVersions } from '../stores/versions'
+import RunStartPlan from './RunStartPlan.vue'
 import RunStartPort from './RunStartPort.vue'
 
 /** how often the list reads itself while the launched tab shows no page yet */
@@ -37,6 +38,8 @@ const errId = `${useId()}-err`
 const root = ref<HTMLElement | null>(null)
 const area = ref<HTMLElement | null>(null)
 const portField = ref<InstanceType<typeof RunStartPort> | null>(null)
+const pageRow = ref<InstanceType<typeof RunStartPlan> | null>(null)
+const windowRow = ref<InstanceType<typeof RunStartPlan> | null>(null)
 const errEl = ref<HTMLElement | null>(null)
 const goEl = ref<{ $el: HTMLElement } | null>(null)
 const starting = computed(() => rs.phase === 'starting')
@@ -50,9 +53,6 @@ const portValue = computed(() => {
   return t(rs.portRemembered ? 'start.port.value' : 'start.port.valueNew', { port: rs.port })
 })
 const notFound = computed(() => t('start.port.none', { port: rs.looked ?? rs.port ?? '' }))
-const dash = '—'
-const planPage = computed(() => (rs.plan ? (rs.plan.url ? pageLabel(rs.plan.url) : t('start.blank')) : dash))
-const planWindow = computed(() => (rs.plan ? `${rs.plan.window[0]} × ${rs.plan.window[1]}` : dash))
 
 /** ⟳: with the port field open it looks on the port typed, else the port in use */
 function refresh(): void {
@@ -89,6 +89,7 @@ defineExpose({ focusIn })
 // -- the one error place -----------------------------------------------------------------------
 type Said = { key: string; args: Record<string, string | number>; offline?: boolean }
 const said = computed<Said | null>(() => {
+  if (rs.planMsg) return rs.planMsg
   if (rs.portMsg) return rs.portMsg
   if (rs.error) return rs.error
   if (conn.offline) return { key: 'start.err.offlineOpen', args: {}, offline: true }
@@ -142,8 +143,14 @@ watch(kind, (now, was) => {
   if (now === 'go' && was !== 'go') armedUntil = Date.now() + READY_GUARD_MS
 })
 const tooSoon = () => Date.now() - rs.openedAt < OPEN_GUARD_MS
+/** what is typed in the rows and not saved yet is what the author wants opened: it is kept first */
+async function launch(): Promise<void> {
+  const port = portField.value?.text() ?? ''
+  for (const row of [pageRow.value, windowRow.value]) if (row?.pending() && !(await row.commit())) return
+  void rs.launch(port)
+}
 function act(): void {
-  if (kind.value === 'launch') void rs.launch(portField.value?.text() ?? '')
+  if (kind.value === 'launch') void launch()
   else if (kind.value === 'go' && rs.canStart && Date.now() >= armedUntil) void rs.start()
 }
 const canAct = computed(() => (kind.value === 'launch' ? rs.canLaunch : kind.value === 'go' ? rs.canStart : false))
@@ -269,14 +276,8 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
         </div>
         <template v-else>
           <div class="rsp-stat" role="status" data-empty>{{ notFound }}</div>
-          <div class="rsp-row" data-plan="page">
-            <span class="l">{{ t('start.page') }}</span>
-            <span class="v" :title="rs.plan?.url ?? undefined">{{ planPage }}</span>
-          </div>
-          <div class="rsp-row" data-plan="window">
-            <span class="l">{{ t('start.window') }}</span>
-            <span class="v">{{ planWindow }}</span>
-          </div>
+          <RunStartPlan ref="pageRow" part="page" :describedby="said ? errId : undefined" />
+          <RunStartPlan ref="windowRow" part="window" :describedby="said ? errId : undefined" />
           <RunStartPort ref="portField" :describedby="said ? errId : undefined" @found="fieldDone" />
         </template>
       </div>
@@ -543,6 +544,35 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
 .rsp-link:disabled {
   cursor: default;
   opacity: 0.6;
+}
+/* a row's field and its 28 px action (the port, the page, the size) */
+.rsp :deep(.p-inputtext.rsp-pf) {
+  width: 100%;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rsp :deep(.p-inputtext.rsp-pf[aria-invalid='true']) {
+  border-color: var(--danger);
+}
+.rsp :deep(.p-inputtext.rsp-pf:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.rsp :deep(.p-button.rsp-pgo) {
+  justify-self: end;
+}
+.rsp :deep(.rsp-pgo svg) {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .rsp-seg {
   position: relative;

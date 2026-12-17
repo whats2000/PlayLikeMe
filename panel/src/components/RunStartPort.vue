@@ -117,39 +117,8 @@ function onKey(e: KeyboardEvent): void {
 </template>
 
 <style scoped>
+/* the field and its action look like the other rows': RunStartPopover holds that look */
 .rsp-prow {
   min-width: 0;
-}
-.rsp-prow :deep(.p-inputtext.rsp-pf) {
-  width: 100%;
-  height: 28px;
-  box-sizing: border-box;
-  padding: 0 8px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.rsp-prow :deep(.p-inputtext.rsp-pf[aria-invalid='true']) {
-  border-color: var(--danger);
-}
-.rsp-prow :deep(.p-inputtext.rsp-pf:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 0;
-}
-.rsp-prow :deep(.p-button.rsp-pgo) {
-  justify-self: end;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  color: var(--fg);
-}
-.rsp-pgo svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 </style>

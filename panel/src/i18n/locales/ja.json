@@ -566,6 +566,13 @@
       "change": "変更",
       "changeTip": "別のポートを使う（このマシンのみ）"
     },
+    "plan": {
+      "fieldTip": "このコンピューターだけの変更です。シナリオは変わりません\n保存 · Enter",
+      "reset": "既定に戻す：{d}",
+      "badPage": "https://example.com のような URL を入力してください",
+      "badWindow": "540 × 830 のように 幅 × 高さ を入力してください",
+      "failed": "保存できません：{e}"
+    },
     "launchErr": {
       "noChrome": "このコンピューターに Chrome が見つかりません",
       "timeout": "Chrome がポート {port} に応答しません",

@@ -566,6 +566,13 @@
       "change": "change",
       "changeTip": "Use another port (this machine only)"
     },
+    "plan": {
+      "fieldTip": "Only on this computer: the scenario stays as it is\nSave · Enter",
+      "reset": "Back to the default: {d}",
+      "badPage": "Enter a web address, such as https://example.com",
+      "badWindow": "Enter width × height, such as 540 × 830",
+      "failed": "Could not save: {e}"
+    },
     "launchErr": {
       "noChrome": "Chrome is not installed on this computer",
       "timeout": "Chrome did not answer on port {port}",

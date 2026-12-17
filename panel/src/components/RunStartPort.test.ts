@@ -83,7 +83,7 @@ describe('the port field where no tab is found', () => {
     expect(field(w).element.value).toBe('59997')
     expect(field(w).attributes('inputmode')).toBe('numeric')
     expect(row.find('[data-a="port-find"]').exists()).toBe(true)
-    expect(w.findAll('input')).toHaveLength(1)
+    expect(row.findAll('input')).toHaveLength(1)
     expect(w.text().toLowerCase()).not.toContain('host')
     expect(w.find('[data-empty]').text()).toBe('No debug Chrome on port 59997')
     expect(w.find('[data-empty]').find('input').exists()).toBe(false)

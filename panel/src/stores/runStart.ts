@@ -23,14 +23,15 @@
 // size, from the version a run would use) on the port in the field. That launch is the daemon's
 // work and is not tied to the box: Esc or a click outside closes the box and the launch goes on,
 // and reopening shows it. A launch never starts a run and sends no input. It chooses the tab it
-// opened. When the scenario declares no page that tab is blank, and the list reads itself again
+// opened. The scenario's page and size are the default: the author can have this computer open others
+// (savePlan), which the daemon keeps in the workspace. When there is no page that tab is blank, and the list reads itself again
 // (about every second, by the box that is open) until the page is there.
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../api/client'
-import type { LaunchPlan, RunMode, Target } from '../api/contract'
+import type { LaunchChoice, LaunchPlan, RunMode, Target } from '../api/contract'
 import * as prefs from '../domain/prefs'
-import { isBlankUrl, isLastTarget, isRemembered, parsePort, preselect, runLabel, saveLaunch, type LastTarget, type Remembered } from '../domain/runStart'
+import { isBlankUrl, isLastTarget, isRemembered, parsePage, parsePort, parseWindow, preselect, runLabel, saveLaunch, type LastTarget, type Remembered } from '../domain/runStart'
 import { t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
 import { HOSTED, useRun } from './run'
@@ -56,6 +57,9 @@ export interface StartError {
 }
 /** what is said under the port field */
 export type PortMsg = StartError
+/** the two things a launch opens that can be changed on this computer */
+export type PlanPart = 'page' | 'window'
+export type PlanMsg = StartError & { part: PlanPart }
 
 export const useRunStart = defineStore('runStart', () => {
   const conn = useConnection()
@@ -71,6 +75,10 @@ export const useRunStart = defineStore('runStart', () => {
   const listing = ref<'idle' | 'loading' | 'ok' | 'none'>('idle')
   /** what a launch opens (null: not read, or the daemon could not say) */
   const plan = ref<LaunchPlan | null>(null)
+  /** what is wrong with the page or the size typed */
+  const planMsg = ref<PlanMsg | null>(null)
+  /** saves go one after another: each answer is the whole plan */
+  let planSaves: Promise<unknown> = Promise.resolve()
   const target = ref<string | null>(null)
   const mode = ref<RunMode | null>(null)
   const phase = ref<Phase>('idle')
@@ -134,6 +142,7 @@ export const useRunStart = defineStore('runStart', () => {
   async function readPlan(): Promise<void> {
     const id = scenario.value
     plan.value = null
+    planMsg.value = null
     if (!id) return
     try {
       const p = await api.launchPlan(id)
@@ -141,6 +150,43 @@ export const useRunStart = defineStore('runStart', () => {
     } catch {
       /* the launch itself still works: the daemon reads the declaration again */
     }
+  }
+
+  /** Have this computer open the page or size typed instead of the scenario's; empty goes back to the
+   * scenario's. False when it is not one or was not kept (planMsg says why). */
+  async function savePlan(part: PlanPart, text: string): Promise<boolean> {
+    const id = scenario.value
+    if (!id) return false
+    const say = (key: string, args: Record<string, string | number> = {}): false => {
+      if (scenario.value === id) planMsg.value = { part, key, args }
+      return false
+    }
+    const wrong = `start.plan.${part === 'page' ? 'badPage' : 'badWindow'}`
+    let body: LaunchChoice
+    if (part === 'page') {
+      const url = text.trim() ? parsePage(text) : null
+      if (text.trim() && !url) return say(wrong)
+      body = { url }
+    } else {
+      const window = text.trim() ? parseWindow(text) : null
+      if (text.trim() && !window) return say(wrong)
+      body = { window }
+    }
+    planMsg.value = null
+    const saved = planSaves.then(() => api.setLaunchPlan(id, body))
+    planSaves = saved.catch(() => {})
+    try {
+      const p = await saved
+      if (scenario.value === id) plan.value = p
+      return true
+    } catch (e) {
+      if (!(e instanceof ApiError)) return say('start.port.offline')
+      if (e.code === 'bad_url' || e.code === 'bad_window') return say(wrong)
+      return say('start.plan.failed', { e: e.message })
+    }
+  }
+  function clearPlanMsg(): void {
+    planMsg.value = null
   }
 
   // the scenario is known only once its document is read: a box opened before that reads it then
@@ -305,6 +351,7 @@ export const useRunStart = defineStore('runStart', () => {
     phase.value = 'idle'
     error.value = null
     portMsg.value = null
+    planMsg.value = null
     portEditing.value = false
     looked.value = null
     clearTimeout(followTimer)
@@ -553,7 +600,7 @@ export const useRunStart = defineStore('runStart', () => {
   return {
     isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen,
     port, portRemembered, finding, portEditing, portMsg, findPort, editPort, restorePort, clearPortMsg,
-    plan, looked, launching, launched, landed, canLaunch, waitingForPage, launch,
+    plan, planMsg, savePlan, clearPlanMsg, looked, launching, launched, landed, canLaunch, waitingForPage, launch,
     rememberedMode, refreshTargets, open, close, pickTarget, pickMode, start,
   }
 })

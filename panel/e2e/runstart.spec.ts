@@ -42,8 +42,8 @@ for (const theme of ['light', 'dark'] as const) {
       // the header ⟳ is hidden where no tab is found; the one by Port stays
       await expect(pop(page).locator('[data-a="refresh"]')).toBeHidden()
       await expect(pop(page).locator('[data-a="port-find"]')).toBeVisible()
-      await expect(pop(page).locator('[data-plan="page"] .v')).toHaveText('Blank tab')
-      await expect(pop(page).locator('[data-plan="window"] .v')).toHaveText('640 × 360')
+      await expect(pop(page).locator('[data-plan="page"] input')).toHaveAttribute('placeholder', 'Blank tab')
+      await expect(pop(page).locator('[data-plan="window"] input')).toHaveValue('640 × 360')
       await expect(go(page)).toHaveText('Open Chrome')
       await expect(go(page)).toBeEnabled()
       // the keyboard is inside: on the first mode, as no tab can take it

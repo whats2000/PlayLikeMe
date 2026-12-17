@@ -36,10 +36,29 @@ export function isBlankUrl(url: string): boolean {
   return url === '' || url === 'about:blank' || url.startsWith('chrome://newtab') || url.startsWith('chrome-search://')
 }
 
-/** A page as the start box shows it: no scheme, no trailing slash. */
-export function pageLabel(url: string): string {
-  return url.replace(/^https?:\/\//, '').replace(/\/$/, '')
+/** The page a field holds, or null: an http(s) address; one typed without a scheme gets https. */
+export function parsePage(text: string): string | null {
+  const s = text.trim()
+  const whole = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`
+  if (/\s/.test(whole)) return null
+  try {
+    const u = new URL(whole)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? whole : null
+  } catch {
+    return null
+  }
 }
+
+/** larger than any screen: a typo, not a window (the daemon's own limit) */
+const MAX_PAGE_PX = 16384
+/** The window size a field holds, or null: two whole numbers with ×, x, *, a comma or a space between. */
+export function parseWindow(text: string): [number, number] | null {
+  const m = /^([0-9]+)(?:\s*[×x*,]\s*|\s+)([0-9]+)$/i.exec(text.trim())
+  if (!m) return null
+  const size: [number, number] = [Number(m[1]), Number(m[2])]
+  return size.every((n) => n >= 1 && n <= MAX_PAGE_PX) ? size : null
+}
+export const windowLabel = (w: readonly [number, number]): string => `${w[0]} × ${w[1]}`
 
 export interface LastTarget {
   id: string

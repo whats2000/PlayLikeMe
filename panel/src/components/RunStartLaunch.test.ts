@@ -13,7 +13,7 @@ import RunStartPopover from './RunStartPopover.vue'
 
 const GAME: Target = { id: 'T1', title: 'Toy game', url: 'https://example.test/game' }
 const BLANK: Target = { id: 'B1', title: 'New tab', url: 'about:blank' }
-const PLAN: LaunchPlan = { kind: 'chrome', url: 'https://example.test/game', window: [540, 830] }
+const PLAN: LaunchPlan = { kind: 'chrome', url: 'https://example.test/game', window: [540, 830], default: { url: 'https://example.test/game', window: [540, 830] } }
 
 const mounted: { unmount(): void }[] = []
 /** a daemon with no debug Chrome until a launch succeeds, whose launch `fn` may be replaced */
@@ -231,8 +231,8 @@ describe('after a launch', () => {
 
   it('a page not declared leaves a blank tab, the hint, and a list that reads itself every second until a page is there', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const { w, state, rs } = await make({ tab: BLANK, plan: { kind: 'chrome', url: null, window: [640, 360] } })
-    expect(w.find('[data-plan="page"] .v').text()).toBe('Blank tab')
+    const { w, state, rs } = await make({ tab: BLANK, plan: { kind: 'chrome', url: null, window: [640, 360], default: { url: null, window: [640, 360] } } })
+    expect(w.find('[data-plan="page"] input').attributes('placeholder')).toBe('Blank tab')
     await go(w).trigger('click')
     await flushPromises()
     expect(w.find('[data-waiting]').text()).toBe('Open the page in Chrome; this list updates by itself')

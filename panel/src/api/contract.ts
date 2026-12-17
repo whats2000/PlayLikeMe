@@ -306,6 +306,14 @@ export interface LaunchPlan {
   kind: 'chrome'
   url: string | null
   window: [number, number]
+  /** what the scenario declares; `url` and `window` above differ where this computer opens another */
+  default: { url: string | null; window: [number, number] }
+}
+/** `PUT /api/scenarios/{id}/launch`: what this computer opens instead; a part left out stays, null goes
+ * back to the default */
+export interface LaunchChoice {
+  url?: string | null
+  window?: [number, number] | null
 }
 /** `POST /api/launch`: the debug Chrome is open on `port` (the one asked for, or the one the profile
  * was already open on), and `tab` is the tab it opened */

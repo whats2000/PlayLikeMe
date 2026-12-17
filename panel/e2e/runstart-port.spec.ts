@@ -88,7 +88,7 @@ for (const [width, theme] of [[400, 'light'], [750, 'dark']] as const) {
   test(`no debug tab (${width} px, ${theme}): the Port row holds the field; a bad port is said above the button, Esc puts it back, an unknown port changes the one line`, async ({ page }) => {
     await open(page, width, theme)
     await expect(pop(page).locator('[data-port] [data-port-input]')).toHaveValue('59997')
-    await expect(pop(page).locator('input')).toHaveCount(1) // the port alone: no host to give
+    await expect(pop(page).locator('[data-port] input')).toHaveCount(1) // the port alone: no host to give
     await expect(field(page)).not.toHaveAttribute('aria-describedby', /.+/) // nothing to describe yet
 
     await field(page).fill('80')

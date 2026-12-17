@@ -566,6 +566,13 @@
       "change": "改",
       "changeTip": "改用別的 port（只連本機）"
     },
+    "plan": {
+      "fieldTip": "只改這台電腦，腳本不會變\n儲存 · Enter",
+      "reset": "回到預設：{d}",
+      "badPage": "請輸入網址，例如 https://example.com",
+      "badWindow": "請輸入 寬 × 高，例如 540 × 830",
+      "failed": "無法儲存：{e}"
+    },
     "launchErr": {
       "noChrome": "這台電腦找不到 Chrome",
       "timeout": "Chrome 沒有回應 port {port}",

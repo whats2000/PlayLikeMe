@@ -81,22 +81,24 @@ describe('RunStartPopover', () => {
 
   it('the rows say what a launch opens (page, size) and the port, one shape each', async () => {
     const { w, rs } = await make(null)
-    rs.plan = { kind: 'chrome', url: 'https://example.test/game', window: [540, 830] }
+    rs.plan = { kind: 'chrome', url: 'https://example.test/game', window: [540, 830], default: { url: null, window: [640, 360] } }
     await flushPromises()
     const rows = w.findAll('.rsp-row')
     expect(rows.map((r) => r.find('.l').text())).toEqual(['Page', 'Size', 'Port'])
-    expect(rows[0].find('.v').text()).toBe('example.test/game')
-    expect(rows[1].find('.v').text()).toBe('540 × 830')
-    expect(rows[2].find('input').exists()).toBe(true)
+    expect(rows.slice(0, 2).map((r) => r.find('input').element.value)).toEqual(['https://example.test/game', '540 × 830'])
+    for (const r of rows) {
+      expect(r.findAll('input.rsp-pf')).toHaveLength(1)
+      expect(r.findAll('button.rsp-pgo')).toHaveLength(1)
+    }
   })
 
   it('a scenario that declares no page opens a blank tab, and the rows do not guess before they know', async () => {
     const { w, rs } = await make(null)
-    expect(w.find('[data-plan="page"] .v').text()).toBe('—')
-    expect(w.find('[data-plan="window"] .v').text()).toBe('—')
-    rs.plan = { kind: 'chrome', url: null, window: [640, 360] }
+    expect(w.find('[data-plan="page"] input').attributes('placeholder')).toBe('—')
+    expect(w.find('[data-plan="window"] input').attributes('placeholder')).toBe('—')
+    rs.plan = { kind: 'chrome', url: null, window: [640, 360], default: { url: null, window: [640, 360] } }
     await flushPromises()
-    expect(w.find('[data-plan="page"] .v').text()).toBe('Blank tab')
+    expect(w.find('[data-plan="page"] input').attributes('placeholder')).toBe('Blank tab')
   })
 
   it('while the tabs are being listed it says so, not that there are none', async () => {
