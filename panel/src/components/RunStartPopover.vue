@@ -402,7 +402,7 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
 .rsp-gap {
   flex: 1;
 }
-.rsp-ib {
+.rsp :deep(.p-button.rsp-ib) {
   width: 28px;
   height: 28px;
   padding: 0;

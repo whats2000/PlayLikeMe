@@ -143,6 +143,11 @@ export const useRunStart = defineStore('runStart', () => {
     }
   }
 
+  // the scenario is known only once its document is read: a box opened before that reads it then
+  watch(scenario, () => {
+    if (isOpen.value) void readPlan()
+  })
+
   /** the port in use, best effort: a daemon that cannot say leaves the tabs working */
   async function readPort(): Promise<void> {
     try {

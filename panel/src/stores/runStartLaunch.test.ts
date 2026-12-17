@@ -64,6 +64,17 @@ describe('what the box says a launch opens', () => {
     expect(d.launch).not.toHaveBeenCalled() // reading it opens nothing
   })
 
+  it('a box opened before the scenario is known reads it once it is', async () => {
+    daemon()
+    setActivePinia(createPinia())
+    useConnection().state = 'online'
+    const rs = useRunStart()
+    rs.open()
+    expect(api.launchPlan).not.toHaveBeenCalled()
+    useRun().doc = structuredClone(toy) as unknown as UiRun
+    await vi.waitFor(() => expect(rs.plan).toEqual(PLAN))
+  })
+
   it('a daemon that cannot say leaves it unknown and the launch possible', async () => {
     daemon()
     vi.spyOn(api, 'launchPlan').mockRejectedValue(new ApiError(400, 'x'))

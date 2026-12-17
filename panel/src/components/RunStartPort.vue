@@ -135,7 +135,7 @@ function onKey(e: KeyboardEvent): void {
   outline: 2px solid var(--accent);
   outline-offset: 0;
 }
-.rsp-pgo {
+.rsp-prow :deep(.p-button.rsp-pgo) {
   justify-self: end;
   width: 28px;
   height: 28px;
