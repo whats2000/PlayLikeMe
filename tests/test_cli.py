@@ -79,6 +79,26 @@ def test_chrome_command_when_already_running(capsys, monkeypatch):
     assert "already running on port 9999" in capsys.readouterr().out
 
 
+def test_chrome_command_opens_what_the_scenario_declares(toy_path, capsys, monkeypatch):
+    from playlikeme.backends.cdp import launch
+    asked = []
+    monkeypatch.setattr(launch, "open_chrome",
+                        lambda url, window, port, profile: asked.append((url, window, port)) or launch.Opened(port + 1, "T"))
+    assert main(["chrome", "--scenario", str(toy_path), "--port", "9999"]) == 0
+    assert asked == [(None, (640, 360), 9999)]   # the toy declares nothing: a blank tab at its recorded view
+    assert "port 10000" in capsys.readouterr().out   # the port it ended on, not the one asked for
+
+
+def test_chrome_command_says_why_a_launch_failed(toy_path, capsys, monkeypatch):
+    from playlikeme.backends.cdp import launch
+
+    def refuse(*a):
+        raise launch.LaunchError("profile_open", "Chrome is open on PlayLikeMe's profile without a debug port")
+    monkeypatch.setattr(launch, "open_chrome", refuse)
+    assert main(["chrome", "--scenario", str(toy_path)]) == 1
+    assert "without a debug port" in capsys.readouterr().out
+
+
 @pytest.mark.chrome
 def test_run_against_toy_page(toy_page, capsys):
     backend, loaded, _, port = toy_page

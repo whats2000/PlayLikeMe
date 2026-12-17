@@ -34,6 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
     chrome.add_argument("url", nargs="?", default=None)
     chrome.add_argument("--port", type=int, default=DEFAULT_PORT)
     chrome.add_argument("--profile", type=Path, default=None)
+    chrome.add_argument("--scenario", type=Path, default=None,
+                        help="open the page and window size this scenario declares (a given url wins)")
 
     cut = sub.add_parser("cut-glyphs", help="cut glyph exemplars from a frame the scenario reads")
     cut.add_argument("scenario", type=Path)
@@ -207,6 +209,8 @@ def _print_report(r) -> bool:
 def _chrome(args) -> int:
     from playlikeme.backends.cdp import chrome
     from playlikeme.backends.cdp.transport import CdpError
+    if args.scenario:   # what the panel's start box does: the scenario's page and window size
+        return _chrome_for(args)
     try:
         chrome.list_targets(args.port)
         print(f"the debug Chrome is already running on port {args.port}")
@@ -220,6 +224,21 @@ def _chrome(args) -> int:
         print(f"error: {e}")
         return 1
     print(f"debug Chrome started on port {args.port}, profile {profile}")
+    return 0
+
+
+def _chrome_for(args) -> int:
+    from playlikeme.backends.cdp import chrome, launch
+    from playlikeme.scenario.launch import resolve
+    from playlikeme.scenario.load import ScenarioError, load_scenario
+    try:
+        plan = resolve(load_scenario(args.scenario).scenario)
+        profile = args.profile or chrome.default_profile()
+        opened = launch.open_chrome(args.url or plan.url, plan.window, args.port, profile)
+    except (ScenarioError, OSError, launch.LaunchError, launch.CdpError) as e:
+        print(f"error: {e}")
+        return 1
+    print(f"debug Chrome open on port {opened.port}, profile {profile}")
     return 0
 
 
