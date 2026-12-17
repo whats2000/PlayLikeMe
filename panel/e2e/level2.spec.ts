@@ -160,6 +160,8 @@ test('a new state graph without the entered state goes back to the state graph, 
 
 /** click ⤵ on menu and wait until the enter is playing (level 2 is what the canvas is going to) */
 async function enteringMenu(page: Page) {
+  // the page reads the run again once its socket is up: done first, or it replaces what the test sets
+  await page.waitForLoadState('networkidle')
   const [x, y] = (await cv(page).enterPoint('menu'))!
   await page.mouse.click(x, y)
   await page.waitForFunction(() => (window as unknown as W).__plm.canvas.busy() && (window as unknown as W).__plm.canvas.level() === 'state:menu')
@@ -1008,12 +1010,8 @@ test('fit and crumb tooltips say what they do on each level', async ({ page }) =
     await expect(tip).toHaveCount(0)
     await page.locator(sel).hover()
     await expect(tip.first()).toBeVisible()
-    // the words, and a trailing key that the tip draws as a chip, read back as "words · key"
-    return tip.first().evaluate((e) => {
-      const kbd = e.querySelector('kbd')
-      const words = [...e.childNodes].filter((n) => n !== kbd).map((n) => n.textContent).join('').trim()
-      return kbd ? `${words} · ${kbd.textContent}` : (e.textContent ?? '')
-    })
+    // a key is drawn as a chip after its words: read back as "words · key"
+    return tip.first().evaluate((e) => [...e.childNodes].map((n) => (n.nodeName === 'KBD' ? `· ${n.textContent}` : n.textContent)).join('').trim())
   }
   let t = await hover('.cc-fit')
   expect(t).toContain('Fit everything · .')

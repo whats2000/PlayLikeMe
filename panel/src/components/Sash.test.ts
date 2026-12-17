@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '../i18n'
 import Sash from './Sash.vue'
 
@@ -33,20 +33,26 @@ describe('Sash', () => {
   })
 
   it('double-click and Home glide back to the default over 180 ms, not in one jump', async () => {
+    // its own clock: a busy machine would miss the middle of the glide
+    vi.useFakeTimers()
+    try {
     for (const how of ['dblclick', 'Home'] as const) {
       const { w, last } = make({ modelValue: 500 })
       const el = w.find('[role=separator]')
       if (how === 'dblclick') await el.trigger('dblclick')
       else await el.trigger('keydown', { key: 'Home' })
-      await new Promise((r) => setTimeout(r, 60))
+      await vi.advanceTimersByTimeAsync(60)
       const mid = last() as number
       expect(mid).toBeGreaterThan(380)
       expect(mid).toBeLessThan(500)
       expect(w.emitted('drag')?.at(-1)).toEqual([true])
-      await new Promise((r) => setTimeout(r, 250))
+      await vi.advanceTimersByTimeAsync(250)
       expect(last()).toBe(380)
       expect(w.emitted('drag')?.at(-1)).toEqual([false])
       w.unmount()
+    }
+    } finally {
+      vi.useRealTimers()
     }
   })
 

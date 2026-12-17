@@ -993,7 +993,7 @@ test('預覽 opens at once with the text and each mark\'s picture, the composer 
   const fig = ag.locator('.pv-imgs figure').first()
   // (PrimeVue Image: the thumbnail's button opens its preview)
   const thumb = fig.locator('button.p-image-preview-mask')
-  await expect(thumb).toHaveAttribute('aria-label', /點一下看原尺寸（Esc 關閉）/)
+  await expect(thumb).toHaveAttribute('aria-label', /點一下看原尺寸 · Esc 關閉/)
   await fig.click()
   const z = page.locator('.pv-zoom .pv-zoom-img')
   await expect(z).toBeVisible()
