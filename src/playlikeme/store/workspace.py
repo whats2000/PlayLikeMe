@@ -91,8 +91,34 @@ class Workspace:
         return v
 
     def save_chrome_port(self, port: int) -> None:
-        """Remember `port` in workspace.json, keeping its other settings. A file that is
-        not a JSON object is the author's to fix: it is refused, never overwritten."""
+        """Remember `port` in workspace.json."""
+        self._change_settings(lambda data: data.update(chrome_port=port))
+
+    def launch_choice(self, scenario: str) -> dict:
+        """The page and window this computer opens for `scenario` instead of the ones it declares
+        (`launch` in workspace.json): any of `url` and `window`, as kept."""
+        try:
+            kept = json.loads((self.root / "workspace.json").read_text(encoding="utf-8"))["launch"][scenario]
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+        return {k: kept[k] for k in ("url", "window") if kept.get(k) is not None} if isinstance(kept, dict) else {}
+
+    def save_launch_choice(self, scenario: str, choice: dict) -> None:
+        """Keep `choice` for `scenario`; an empty one is forgotten."""
+        def change(data: dict) -> None:
+            every = data.get("launch")
+            every = dict(every) if isinstance(every, dict) else {}
+            every.pop(scenario, None)
+            if choice:
+                every[scenario] = choice
+            data.pop("launch", None)
+            if every:
+                data["launch"] = every
+        self._change_settings(change)
+
+    def _change_settings(self, change) -> None:
+        """`change` workspace.json's settings in place, keeping the others. A file that is not a
+        JSON object is the author's to fix: it is refused, never overwritten."""
         path = self.root / "workspace.json"
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -102,7 +128,7 @@ class Workspace:
             data = None
         if not isinstance(data, dict):
             raise StoreBroken("workspace.json is not a JSON object")
-        data["chrome_port"] = port
+        change(data)
         self.root.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

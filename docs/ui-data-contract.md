@@ -255,17 +255,26 @@ per state is a later source (recordings arrive with milestone 2).
 
 A scenario may declare which page its debug Chrome opens and how large the page area is
 (`launch` in the scenario file: `kind`, `url`, `window`; never a command, arguments or a
-profile path). The start box shows it and offers to open it where no debug Chrome is found.
+profile path). It is the default: the author can have one computer open another page or size,
+which is kept in its workspace and never in the scenario. The start box shows both as fields
+and offers to open them where no debug Chrome is found.
 
 `GET /api/scenarios/{id}/launch` answers what a launch would open for this scenario, from
-the version a run would use (the live one; a waiting draft is not used), every default
-filled in. An unknown scenario is 404; one that does not load is 400.
+the version a run would use (the live one; a waiting draft is not used) and this computer's
+own choice, every default filled in. An unknown scenario is 404; one that does not load is 400.
 
 | field | type | source |
 |---|---|---|
 | `kind` | string | the backend that opens it: `chrome` |
-| `url` | string or null | `launch.url` (http or https); null when none is declared: a blank tab |
-| `window` | [int, int] | `launch.window`, the page area in CSS px; else the recorded `viewport` divided by `scale` (by 1 when the scenario has none) |
+| `url` | string or null | the page kept on this computer, else `launch.url` (http or https); null when there is none: a blank tab |
+| `window` | [int, int] | the size kept on this computer, else `launch.window`, the page area in CSS px; else the recorded `viewport` divided by `scale` (by 1 when the scenario has none) |
+| `default` | object | `url` and `window` without this computer's choice: what "back to the default" gives |
+
+`PUT /api/scenarios/{id}/launch` with `url`, `window` or both keeps them for this computer
+(`launch.<id>` in `workspace.json`) and answers what GET then answers. A part left out stays;
+null, or the default itself, goes back to the default. A page that is not http or https is
+`bad_url` (400), a size that is not two whole numbers from 1 to 16384 is `bad_window` (400);
+either way nothing is kept.
 
 `POST /api/launch` with `{"scenario": "<id>", "port": <1024-65535>}` opens it in the debug
 Chrome on `port`, starting Chrome (on PlayLikeMe's own profile, detached from the daemon)

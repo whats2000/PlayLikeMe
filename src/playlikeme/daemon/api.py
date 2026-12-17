@@ -30,7 +30,7 @@ from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.restart import AlreadyRestarting
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.runner import Mode
-from playlikeme.scenario.launch import resolve
+from playlikeme.scenario.launch import choice_error, resolve, with_choice
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.samples import Mark
 
@@ -527,11 +527,39 @@ async def set_chrome_port(request):
 
 async def launch_plan(request):
     """What a launch would open for this scenario: the page (null: a blank tab) and the page area
-    in CSS px, from the version a run would use (the live one), defaults filled in."""
+    in CSS px. `default` is what the version a run would use (the live one) declares, defaults
+    filled in; the author's own choice on this computer goes before it."""
     sid = await _scenario(request)
     loaded = await run_in_threadpool(_auth(request).load_live, sid)
-    plan = resolve(loaded.scenario)
-    return {"kind": plan.kind, "url": plan.url, "window": list(plan.window)}
+    return await run_in_threadpool(_launch_state, request, sid, resolve(loaded.scenario))
+
+
+def _launch_state(request, sid: str, default) -> dict:
+    plan = with_choice(default, _auth(request).ws.launch_choice(sid))
+    return {"kind": plan.kind, "url": plan.url, "window": list(plan.window),
+            "default": {"url": default.url, "window": list(default.window)}}
+
+
+async def set_launch(request):
+    """The page or the window this computer opens for the scenario (a mirror near the author, a
+    smaller screen): kept in this workspace, never in the scenario. A part left out stays; null,
+    or the default itself, goes back to the default."""
+    sid, body = await _scenario(request), await _body(request)
+    given = {k: body[k] for k in ("url", "window") if k in body}
+    if wrong := choice_error(given):
+        raise ApiError(400, "a page is an http or https address" if wrong == "url"
+                       else "a window is two whole numbers: [width, height]", f"bad_{wrong}")
+    loaded = await run_in_threadpool(_auth(request).load_live, sid)
+    default = resolve(loaded.scenario)
+    ws = _auth(request).ws
+    kept = {**ws.launch_choice(sid), **given}
+    same = {"url": default.url, "window": list(default.window)}
+    try:
+        await run_in_threadpool(ws.save_launch_choice, sid,
+                                {k: v for k, v in kept.items() if v is not None and v != same[k]})
+    except StoreBroken as e:   # nothing changed: the file is the author's to fix
+        raise ApiError(500, _one_line(e)) from None
+    return await run_in_threadpool(_launch_state, request, sid, default)
 
 
 # status of each way a launch fails; the code is what the panel words in its own language
@@ -549,7 +577,7 @@ async def launch_chrome(request):
     except ValueError as e:
         raise ApiError(400, str(e), "bad_port") from None
     loaded = await run_in_threadpool(_auth(request).load_live, sid)
-    plan = resolve(loaded.scenario)
+    plan = with_choice(resolve(loaded.scenario), _auth(request).ws.launch_choice(sid))
 
     def work() -> dict:
         opened = launch.open_chrome(plan.url, plan.window, port)
@@ -561,7 +589,7 @@ async def launch_chrome(request):
         request.app.state.chrome.set(opened.port)
         return {**_port_state(request, opened.port), "targets": found, "tab": opened.tab}
     try:   # once for everyone asking for this launch: a second request gets this answer
-        return await run_in_threadpool(request.app.state.launcher.run, (sid, port), work)
+        return await run_in_threadpool(request.app.state.launcher.run, (sid, port, plan), work)
     except Busy:
         raise ApiError(409, "another launch is running", "launching") from None
     except launch.LaunchError as e:
@@ -622,6 +650,7 @@ def routes() -> list[Route]:
         _route("/api/chrome-port", chrome_port),
         _route("/api/chrome-port", set_chrome_port, ("PUT",)),
         _route("/api/scenarios/{id}/launch", launch_plan),
+        _route("/api/scenarios/{id}/launch", set_launch, ("PUT",)),
         _route("/api/launch", launch_chrome, post),
         _route("/api/runs", start_run, post),
         _route("/api/runs/replay", replay_run, post),

@@ -73,13 +73,15 @@ def declaring(**launch_decl):
 def test_a_scenario_that_declares_nothing_opens_a_blank_tab_at_its_recorded_view(tmp_path):
     _, c = make(tmp_path)
     r = c.get("/api/scenarios/toy/launch", headers=AUTH)
-    assert r.status_code == 200 and r.json() == {"kind": "chrome", "url": None, "window": [640, 360]}
+    assert r.status_code == 200 and r.json() == {
+        "kind": "chrome", "url": None, "window": [640, 360], "default": {"url": None, "window": [640, 360]}}
 
 
 def test_the_declared_page_and_window_are_served(tmp_path):
     _, c = make(tmp_path, declaring(url="https://example.test/play", window=[540, 830]))
     assert c.get("/api/scenarios/toy/launch", headers=AUTH).json() == {
-        "kind": "chrome", "url": "https://example.test/play", "window": [540, 830]}
+        "kind": "chrome", "url": "https://example.test/play", "window": [540, 830],
+        "default": {"url": "https://example.test/play", "window": [540, 830]}}
 
 
 def test_the_live_version_decides_not_a_waiting_draft(tmp_path):

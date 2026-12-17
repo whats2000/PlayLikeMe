@@ -372,7 +372,8 @@ bottom right; every error is said in one place, above it.
 
 - **Where.** Where no tab is found the box says one plain line, "port N has no
   debug Chrome", then the rows *Page* (what a launch opens), *Size* (the page
-  area) and *Port*, whose value is a field with a ⟳. The header's ⟳ is hidden
+  area) and *Port*, each a field with one action beside it: back to the default
+  for the first two, ⟳ for the port. The header's ⟳ is hidden
   there; the one by Port stays. When tabs are found the Port row reads
   "N · remembered" with *change* in the action column, which turns the value
   into the field again. A port the workspace does not remember yet reads "N".
@@ -429,10 +430,18 @@ launch:
   and corrects the outer window by the difference (`Browser.setWindowBounds`),
   so the frame of the window is never assumed. A window narrower than Chrome's
   smallest (about 500 px) cannot be that narrow; the lock takes over.
+- **The declaration is a default.** Whoever records or writes the scenario
+  declares the page and the size; the author can type others in the start box
+  (a mirror near them, a smaller screen). Those are kept in `workspace.json`
+  for this computer, never in the scenario, and go before the declaration.
+  Enter, leaving the field and 啟動 Chrome save what is typed; an address
+  without a scheme gets https. The button beside a field, or emptying it, goes
+  back to the default, so a later change of the declaration is followed again.
+  Esc puts the value back. What is wrong is said in the box's one error place.
 - **Which version.** The declaration comes from the version a run would use:
-  the live one. `GET /api/scenarios/{id}/launch` answers `{kind, url, window}`
-  with every default filled in (`url` null for a blank tab); see the UI data
-  contract.
+  the live one. `GET /api/scenarios/{id}/launch` answers `{kind, url, window,
+  default}` with every default filled in (`url` null for a blank tab), and PUT
+  keeps this computer's choice; see the UI data contract.
 - **The daemon opens it.** `POST /api/launch {scenario, port}` answers
   `{port, remembered, targets, tab}` and keeps the port as `PUT
   /api/chrome-port` does. It starts Chrome on PlayLikeMe's own profile

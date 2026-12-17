@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, PositiveInt, field_validator
+from pydantic import BaseModel, ConfigDict, PositiveInt, ValidationError, field_validator
 
 MAX_PAGE_PX = 16384   # larger than any screen; a typo, not a window
 
@@ -35,7 +35,7 @@ class Launch(BaseModel):
     @field_validator("window", mode="before")
     @classmethod
     def whole_numbers(cls, window):
-        if isinstance(window, (list, tuple)) and any(isinstance(v, (bool, float)) for v in window):
+        if isinstance(window, (list, tuple)) and any(isinstance(v, bool) or not isinstance(v, int) for v in window):
             raise ValueError("window is two whole numbers: [width, height]")
         return window
 
@@ -53,6 +53,24 @@ class LaunchPlan:
     kind: str
     url: str | None          # None: a blank tab
     window: tuple[int, int]  # the page area in CSS px
+
+
+def choice_error(choice: dict) -> str | None:
+    """The part of a local choice (`url`, `window`) that is not one, or None."""
+    for part in ("url", "window"):
+        if choice.get(part) is not None:
+            try:
+                Launch.model_validate({"kind": "chrome", part: choice[part]})
+            except ValidationError:
+                return part
+    return None
+
+
+def with_choice(plan: LaunchPlan, choice: dict) -> LaunchPlan:
+    """`plan` with what this computer opens instead of it (Workspace.launch_choice). A part that
+    is not a page or a window (a file edited by hand) is ignored."""
+    kept = {k: choice[k] for k in ("url", "window") if choice.get(k) is not None and not choice_error({k: choice[k]})}
+    return LaunchPlan(plan.kind, kept.get("url", plan.url), tuple(kept.get("window", plan.window)))
 
 
 def resolve(scenario) -> LaunchPlan:
