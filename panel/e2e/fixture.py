@@ -62,6 +62,10 @@ BUILD_PORT = 47691  # only the build-time app's host header; nothing listens on 
 BUILD_TOKEN = "e2e-build-token"
 CHROME_PORT = 59997
 VERSION_FILE_ENV = "PLM_E2E_VERSION_FILE"
+# The e2e daemon finds no Chrome, so no test can open a window on the user's own profile: a launch that
+# reaches the daemon is answered 503 `no_chrome`. (`throw` raises from an expression.)
+NO_CHROME = ("from playlikeme.backends.cdp import chrome; "
+             "chrome.find_chrome = lambda: (_ for _ in ()).throw(chrome.CdpError('e2e: no Chrome is ever started here'))")
 WAIT_S = 20
 
 
@@ -203,6 +207,7 @@ def main() -> int:
     entry = ("import os, sys, pathlib, playlikeme, playlikeme.daemon.api as api; "
              f"api.VERSION_FILE = pathlib.Path(os.environ[{VERSION_FILE_ENV!r}]); "
              "playlikeme.__version__ = api.disk_version(); "
+             f"{NO_CHROME}; "
              "from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))")
     cmd = [sys.executable, "-c", entry, "serve", "--workspace", str(workspace),
            "--ui-dir", str(PANEL / "dist"), "--port", str(args.port),

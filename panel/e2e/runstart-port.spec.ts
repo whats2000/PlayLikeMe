@@ -70,7 +70,8 @@ test.afterAll(() => {
 const auth = () => ({ headers: { Authorization: `Bearer ${token}` } })
 const pop = (p: Page) => p.locator('.rsp')
 const field = (p: Page) => pop(p).locator('[data-port-input]')
-const msg = (p: Page) => pop(p).locator('[data-port-msg]')
+const msg = (p: Page) => pop(p).locator('.rsp-errw.on .rsp-err') // the box's one error place
+const line = (p: Page) => pop(p).locator('[data-port-line]')
 const play = (p: Page) => p.locator('[data-region="titlebar"] .rc [data-a="start"]')
 
 async function open(page: Page, width: number, theme: 'light' | 'dark') {
@@ -84,28 +85,32 @@ async function open(page: Page, width: number, theme: 'light' | 'dark') {
 }
 
 for (const [width, theme] of [[400, 'light'], [750, 'dark']] as const) {
-  test(`no debug tab (${width} px, ${theme}): the card holds the port field; a bad port is said under it, Esc puts it back, an unknown port is said`, async ({ page }) => {
+  test(`no debug tab (${width} px, ${theme}): the Port row holds the field; a bad port is said above the button, Esc puts it back, an unknown port changes the one line`, async ({ page }) => {
     await open(page, width, theme)
-    const card = pop(page).locator('[data-empty]')
-    await expect(card.locator('[data-port-input]')).toHaveValue('59997')
+    await expect(pop(page).locator('[data-port] [data-port-input]')).toHaveValue('59997')
     await expect(pop(page).locator('input')).toHaveCount(1) // the port alone: no host to give
-    await expect(field(page)).toHaveAttribute('aria-describedby', (await msg(page).getAttribute('id'))!)
+    await expect(field(page)).not.toHaveAttribute('aria-describedby', /.+/) // nothing to describe yet
 
     await field(page).fill('80')
     await field(page).press('Enter')
     await expect(field(page)).toHaveAttribute('aria-invalid', 'true')
     await expect(msg(page)).toHaveText('Enter a port from 1024 to 65535')
+    await expect(field(page)).toHaveAttribute('aria-describedby', (await msg(page).getAttribute('id'))!)
+    await expect(field(page)).toBeFocused()
     await expect(page.locator('.p-dialog, [role="alertdialog"]')).toHaveCount(0)
 
     await field(page).press('Escape')
     await expect(field(page)).toHaveValue('59997')
     await expect(field(page)).not.toHaveAttribute('aria-invalid', 'true')
+    await expect(msg(page)).toHaveCount(0)
     await expect(pop(page)).toBeVisible() // Esc did not close it
 
     const closed = await freePort()
     await field(page).fill(String(closed))
     await pop(page).locator('[data-a="port-find"]').click()
-    await expect(msg(page)).toHaveText(`No debug Chrome on port ${closed}`)
+    // not an error: the one line names the port looked at, and nothing is said twice
+    await expect(pop(page).locator('[data-empty]')).toHaveText(`No debug Chrome on port ${closed}`)
+    await expect(msg(page)).toHaveCount(0)
     await expect(field(page)).toBeFocused()
     await expect(field(page)).toHaveValue(String(closed))
 
@@ -126,7 +131,9 @@ test('a port with a debug Chrome lists its tabs, is remembered, and is still the
   await field(page).press('Enter')
   await expect(pop(page).locator('[data-tab]')).toHaveCount(2)
   await expect(pop(page).locator('[data-port-input]')).toHaveCount(0)
-  await expect(pop(page).locator('[data-port-line]')).toHaveText(`port ${live} · remembered · change`)
+  await expect(line(page).locator('.l')).toHaveText('Port')
+  await expect(line(page).locator('.v')).toHaveText(`${live} · remembered`)
+  await expect(line(page).locator('[data-a="port-edit"]')).toHaveText('change')
   await expect(page.locator('.p-toast-message')).toContainText(`Now using port ${live}`)
   expect(await (await page.request.get(`${base}/api/chrome-port`, auth())).json()).toEqual({ port: live, remembered: true })
   expect(JSON.parse(readFileSync(`${WS}/workspace.json`, 'utf-8')).chrome_port).toBe(live)
@@ -141,7 +148,7 @@ test('a port with a debug Chrome lists its tabs, is remembered, and is still the
   await expect(field(page)).toHaveValue(String(live))
   await expect(pop(page)).toBeVisible()
   await field(page).press('Escape')
-  await expect(pop(page).locator('[data-port-line]')).toBeVisible()
+  await expect(line(page)).toBeVisible()
   await expect(pop(page)).toBeVisible()
 
   // the tabs are real choices, and a mode makes 開始 ready; nothing is started
@@ -151,5 +158,5 @@ test('a port with a debug Chrome lists its tabs, is remembered, and is still the
   await page.reload()
   await play(page).click()
   await expect(pop(page).locator('[data-tab]')).toHaveCount(2)
-  await expect(pop(page).locator('[data-port-line]')).toHaveText(`port ${live} · remembered · change`)
+  await expect(line(page).locator('.v')).toHaveText(`${live} · remembered`)
 })

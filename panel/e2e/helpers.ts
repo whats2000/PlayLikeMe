@@ -50,7 +50,18 @@ export function guards(page: Page): string[] {
 
 /** `test` with the guard on every page: the test fails if any console error or
  * page error was recorded, checked after the page has settled. */
-export const test = base.extend<{ pageGuard: void }>({
+export const test = base.extend<{ pageGuard: void; noRealLaunch: void }>({
+  // No e2e ever starts a real Chrome: the daemon's /api/launch is answered here unless a test
+  // answers it itself (a route set later wins)
+  noRealLaunch: [
+    async ({ page }, use) => {
+      await page.route('**/api/launch', (route) =>
+        route.fulfill({ status: 503, json: { error: 'e2e: no Chrome is ever started here', code: 'no_chrome' } }),
+      )
+      await use()
+    },
+    { auto: true },
+  ],
   pageGuard: [
     async ({ page }, use) => {
       const errors = guards(page)

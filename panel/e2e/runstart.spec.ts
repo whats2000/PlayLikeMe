@@ -2,7 +2,8 @@ import type { Page } from '@playwright/test'
 import { allowFailedLoad, BASE, expect, expectNoSidewaysScroll, openPanel, test, token } from './helpers'
 
 // Run start against the fixture daemon, which has no debug Chrome (its --chrome-port 59997 has none):
-// /api/targets answers 503, so the popover explains how to open one and nothing can start. This
+// /api/targets answers 503, so the popover says so in one line and offers to open Chrome (which
+// helpers.ts answers for the daemon: no e2e starts a real Chrome), and nothing can start. This
 // spec never starts a run; it checks that none started.
 
 const bar = (p: Page) => p.locator('[data-region="titlebar"]')
@@ -18,35 +19,42 @@ async function toyRun(p: Page): Promise<{ run: string | null; run_status: string
 test.beforeEach(async ({ page, request }) => {
   const r = await request.get(`${BASE}/api/targets`, auth())
   expect(r.status()).toBe(503)
-  allowFailedLoad(page, /\/api\/targets$/)
+  allowFailedLoad(page, /\/api\/(targets|launch)$/)
 })
 
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [400, 1200]) {
-    test(`no debug tab: ▶ opens the popover with the how-to and ⟳, start stays disabled, nothing starts (${width} px, ${theme})`, async ({ page }) => {
+    test(`no debug tab: ▶ opens the box with one plain line, page / size / port and 啟動 Chrome; nothing starts (${width} px, ${theme})`, async ({ page }) => {
       const before = await toyRun(page)
       const posts: string[] = []
+      const launches: string[] = []
       page.on('request', (r) => {
-        if (r.method() === 'POST' && /\/api\/runs(\/|$)/.test(new URL(r.url()).pathname)) posts.push(r.url())
+        const path = new URL(r.url()).pathname
+        if (r.method() === 'POST' && /\/api\/runs(\/|$)/.test(path)) posts.push(r.url())
+        if (r.method() === 'POST' && path === '/api/launch') launches.push(r.postData() ?? '')
       })
       await openPanel(page, { width, theme, scenario: 'toy' })
       await expect(play(page)).toBeEnabled()
       await play(page).click()
       await expect(pop(page)).toBeVisible()
-      await expect(pop(page).locator('[data-empty]')).toContainText('--remote-debugging-port')
-      await expect(pop(page).locator('[data-a="refresh"]')).toBeVisible()
-      await expect(go(page)).toBeDisabled()
+      await expect(pop(page).locator('[data-empty]')).toHaveText('No debug Chrome on port 59997')
+      await expect(pop(page)).not.toContainText(/remote-debugging|playlikeme chrome/i)
+      // the header ⟳ is hidden where no tab is found; the one by Port stays
+      await expect(pop(page).locator('[data-a="refresh"]')).toBeHidden()
+      await expect(pop(page).locator('[data-a="port-find"]')).toBeVisible()
+      await expect(pop(page).locator('[data-plan="page"] .v')).toHaveText('Blank tab')
+      await expect(pop(page).locator('[data-plan="window"] .v')).toHaveText('640 × 360')
+      await expect(go(page)).toHaveText('Open Chrome')
+      await expect(go(page)).toBeEnabled()
       // the keyboard is inside: on the first mode, as no tab can take it
       await expect(pop(page).locator('[data-mode="observe"]')).toBeFocused()
-      // a mode alone cannot start without a tab
       await pop(page).locator('[data-mode="safe"]').click()
       await expect(pop(page).locator('[data-mode="safe"]')).toHaveAttribute('aria-checked', 'true')
-      await expect(go(page)).toBeDisabled()
+      // the box's start key opens Chrome (answered with "no Chrome" here), and says so above the button
       await page.keyboard.press('Control+Enter')
-      // ⟳ asks again and still finds none
-      await pop(page).locator('[data-a="refresh"]').click()
-      await expect(pop(page).locator('[data-empty]')).toBeVisible()
-      await expect(go(page)).toBeDisabled()
+      await expect(pop(page).locator('.rsp-errw.on .rsp-err')).toHaveText('Chrome is not installed on this computer')
+      await expect(go(page)).toBeFocused()
+      expect(launches).toEqual([JSON.stringify({ scenario: 'toy', port: 59997 })])
       await expectNoSidewaysScroll(page)
       const box = await pop(page).boundingBox()
       expect(box!.x).toBeGreaterThanOrEqual(0)
