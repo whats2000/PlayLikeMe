@@ -73,9 +73,20 @@ def _unknown_for(build, ms):
     return runner, store
 
 
-def test_a_brief_unknown_streak_is_not_an_anomaly(build):
+def test_a_brief_unknown_screen_keeps_the_frame_the_log_warns_on(build):
+    # the log writes 未知畫面 as a warning on the first step of the streak: that frame stays,
+    # as a warning (only its own frame), even when the run goes on before STREAK_MS
     runner, store = _unknown_for(build, 1900)
-    assert runner.status is RunStatus.RUNNING and store.flags == []
+    assert runner.status is RunStatus.RUNNING
+    assert len(store.flags) == 1 and store.flags[0] is not None
+    assert store.arounds == [0] and store.sinces == [None]
+
+
+def test_a_step_waiting_for_its_expected_screen_is_not_a_warning(build):
+    runner, store = build()
+    runner._this_frame = object()
+    runner._flag_anomaly(StepReport(1, None, status=RunStatus.EXPECTING))
+    assert store.flags == []
 
 
 def test_an_unknown_streak_over_the_threshold_is_an_anomaly(build):
@@ -85,7 +96,9 @@ def test_an_unknown_streak_over_the_threshold_is_an_anomaly(build):
 
 def test_the_unknown_streak_pins_from_its_first_step(build):
     runner, store = _unknown_for(build, STREAK_MS + 100)
-    assert store.sinces and store.sinces[0] == 0     # the streak began before any frame was kept
+    # the first step warns (its own frame); past STREAK_MS the streak is an error, pinned from
+    # its start (the streak began before any frame was kept)
+    assert store.sinces[0] is None and store.sinces[1] == 0
 
 
 def _settle_refusal(runner, why="did not settle"):

@@ -146,8 +146,8 @@ class Workspace:
 
     def finish_runs(self, scenario: str | None = None, skip=()) -> None:
         """End-of-run cleanup for every run of `scenario` (all runs when None) except
-        those in `skip` (runs in progress): only pinned frames and the latest frames
-        of each state stay. A run that never recorded its pins is read from its log."""
+        those in `skip` (runs in progress): only pinned frames (a warning's, the ones around
+        an error), the latest frames of each state and the newest 50 stay. A run that never recorded its pins is read from its log."""
         for rid in self.runs(scenario):
             if rid not in skip:
                 try:
@@ -163,6 +163,8 @@ class Workspace:
         lines = list(RunLog.read(d / "log.jsonl")) if (d / "log.jsonl").is_file() else []
         on_disk = {p.stem for p in (d / "frames").glob("*.png")}
         store.ranges = build_ranges(lines, on_disk)   # the index is rebuilt from the log and the files
+        # "the newest frames" is the log's order, not the files' mtimes (which can tie or lie)
+        store.adopt_order([ln["frame"] for ln in lines if ln.get("frame") in on_disk])
         if store.has_record and (store.version >= RULE_VERSION or not lines):
             store.finalize()
             return
@@ -203,6 +205,16 @@ class Workspace:
                 pin_from(k, k)
         streaks(lambda ln: not ln.get("state") and ln.get("status") in ("running", "expecting"))
         streaks(settle_only)
+        # a warning keeps its own frame: the first step of an unidentified spell (the log warns
+        # on it) unless that step only waits for the screen its event expects. A spell that
+        # lasted past STREAK_MS is an error and was pinned with its surroundings above.
+        in_spell = False
+        for i in with_frame:
+            ln = lines[i]
+            unknown = not ln.get("state")
+            if unknown and not in_spell and ln.get("status") == "running":
+                pinned.add(ln["frame"])
+            in_spell = unknown
         store.finalize(recent, pinned)
 
     def _runs_pending_handoffs_need(self) -> set[str]:

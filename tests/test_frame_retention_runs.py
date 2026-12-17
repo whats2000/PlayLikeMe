@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
+import os
 
 import numpy as np
 from starlette.testclient import TestClient
@@ -49,39 +50,40 @@ def _legacy_run(ws, rid, states, anomalies=()):
 
 def test_finish_runs_shrinks_an_older_run_to_recent_frames_per_state(tmp_path):
     ws = Workspace(tmp_path)
-    states = ["a"] * 30 + ["b"] * 30
+    states = ["a"] * 80 + ["b"] * 80
     _legacy_run(ws, "toy-0001", states)
     ws.finish_runs("toy")
-    assert _png_count(ws, "toy-0001") == 20       # latest ten of each state, no anomaly
+    # no anomaly: the newest 50 (all b) and the latest ten of a
+    assert _png_count(ws, "toy-0001") == 60
 
 
 def test_finish_runs_pins_around_a_logged_pause_of_an_older_run(tmp_path):
     ws = Workspace(tmp_path)
-    _legacy_run(ws, "toy-0001", ["a"] * 60, anomalies={30})
+    _legacy_run(ws, "toy-0001", ["a"] * 120, anomalies={60})
     ws.finish_runs("toy")
-    # ten before the pause, the pause, ten after, and the latest ten (all in range)
-    assert _png_count(ws, "toy-0001") == 31
+    # ten before the pause (50-59), the pause, ten after (61-70), and the newest 50 (70-119)
+    assert _png_count(ws, "toy-0001") == 70
 
 
 def test_finish_runs_leaves_a_run_in_progress_alone(tmp_path):
     ws = Workspace(tmp_path)
-    _legacy_run(ws, "toy-0001", ["a"] * 30)
-    _legacy_run(ws, "toy-0002", ["a"] * 30)
+    _legacy_run(ws, "toy-0001", ["a"] * 80)
+    _legacy_run(ws, "toy-0002", ["a"] * 80)
     ws.finish_runs("toy", skip={"toy-0002"})
-    assert _png_count(ws, "toy-0001") == 10 and _png_count(ws, "toy-0002") == 30
+    assert _png_count(ws, "toy-0001") == 50 and _png_count(ws, "toy-0002") == 80
 
 
 def test_finishing_twice_is_harmless(tmp_path):
     ws = Workspace(tmp_path)
-    _legacy_run(ws, "toy-0001", ["a"] * 30)
+    _legacy_run(ws, "toy-0001", ["a"] * 80)
     ws.finish_runs()
     ws.finish_runs()
-    assert _png_count(ws, "toy-0001") == 10
+    assert _png_count(ws, "toy-0001") == 50
 
 
 def test_a_gone_frame_reads_as_none(tmp_path):
     ws = Workspace(tmp_path)
-    _legacy_run(ws, "toy-0001", ["a"] * 30)
+    _legacy_run(ws, "toy-0001", ["a"] * 80)
     ws.finish_runs()
     log = [json.loads(ln) for ln in (ws.runs_dir / "toy-0001" / "log.jsonl").read_text().splitlines()]
     assert ws.frame(f"run/toy-0001/{log[0]['frame']}") is None
@@ -104,20 +106,20 @@ def test_a_finished_host_run_keeps_only_pins_and_recent_frames(tmp_path):
 
 def test_starting_a_run_cleans_earlier_runs_of_that_scenario(tmp_path):
     auth, bus, host = make(tmp_path)
-    _legacy_run(auth.ws, "toy-0001", ["menu"] * 40)
+    _legacy_run(auth.ws, "toy-0001", ["menu"] * 80)
     sub = bus.subscribe()
     rid = host.replay("toy", frames(tmp_path, 3))
     wait_for(sub, ended(rid))
     host.shutdown()
-    assert _png_count(auth.ws, "toy-0001") == 10
+    assert _png_count(auth.ws, "toy-0001") == 50
 
 
 def test_daemon_start_cleans_runs_of_earlier_sessions(tmp_path):
     root = toy_workspace(tmp_path)
     ws = Workspace(root)
-    _legacy_run(ws, "toy-0001", ["menu"] * 40)
+    _legacy_run(ws, "toy-0001", ["menu"] * 80)
     RunnerHost(Authoring(root, FakeClock()), Bus(), FakeClock, endless_backend)
-    assert _png_count(ws, "toy-0001") == 10
+    assert _png_count(ws, "toy-0001") == 50
 
 
 def test_a_run_in_progress_is_never_among_the_runs_cleaned(tmp_path, monkeypatch):
@@ -135,7 +137,7 @@ def test_a_run_in_progress_is_never_among_the_runs_cleaned(tmp_path, monkeypatch
 def test_verify_still_finds_recent_frames_of_every_state_after_cleanup(tmp_path):
     root = toy_workspace(tmp_path)
     ws = Workspace(root)
-    states = ["menu"] * 15 + ["list"] * 12 + ["result"] * 3
+    states = ["menu"] * 20 + ["list"] * 12 + ["result"] * 60    # the newest 50 are all result
     _legacy_run(ws, "toy-0001", states)
     ws.finish_runs("toy")
     auth = Authoring(root, FakeClock())
@@ -145,7 +147,7 @@ def test_verify_still_finds_recent_frames_of_every_state_after_cleanup(tmp_path)
         rec = json.loads(ln)
         if f"run/toy-0001/{rec['frame']}" in refs:
             by_state.setdefault(rec["state"], []).append(rec["frame"])
-    assert {s: len(v) for s, v in by_state.items()} == {"menu": 10, "list": 10, "result": 3}
+    assert {s: len(v) for s, v in by_state.items()} == {"menu": 10, "list": 10, "result": 50}
 
 
 def test_routes_degrade_to_no_frame_when_a_frame_was_cleaned(tmp_path):
@@ -153,7 +155,7 @@ def test_routes_degrade_to_no_frame_when_a_frame_was_cleaned(tmp_path):
     api = Api(tmp_path)
     try:
         ws = api.auth.ws
-        _legacy_run(ws, "toy-0001", ["menu"] * 30)
+        _legacy_run(ws, "toy-0001", ["menu"] * 80)
         gone = json.loads((ws.runs_dir / "toy-0001" / "log.jsonl").read_text().splitlines()[0])
         ws.finish_runs("toy")
         ref = f"run/toy-0001/{gone['frame']}"
@@ -179,51 +181,94 @@ def _log_run(ws, name, rows):
     return run
 
 
+def _is_kept(run, row):
+    """Whether the frame of log row `row` is still on disk."""
+    fid = json.loads((run.dir / "log.jsonl").read_text().splitlines()[row])["frame"]
+    return (run.dir / "frames" / f"{fid}.png").is_file()
+
+
 def _kept_after(ws, run):
     ws.finish_runs()
     return len(list((run.dir / "frames").glob("*.png")))
 
 
-def test_rebuild_ignores_a_brief_unknown_streak(tmp_path):
+def test_rebuild_pins_only_the_first_frame_of_a_brief_unknown_streak(tmp_path):
     ws = Workspace(tmp_path)
     rows = [(i * 100, "a", [], "running") for i in range(40)]
-    rows += [(4000 + i * 100, None, [], "running") for i in range(19)]
+    rows += [(4000 + i * 100, None, [], "running") for i in range(19)]    # 1.8 s: under STREAK_MS
     rows += [(6000 + i * 100, "a", [], "running") for i in range(40)]
     run = _log_run(ws, "toy", rows)
-    assert _kept_after(ws, run) == 10        # nothing pinned: the latest ten of "a"
+    # the log warns on the streak's first step (row 40): a warning keeps only its own frame;
+    # then the newest 50 (rows 49-98, which hold the latest ten of "a")
+    assert _kept_after(ws, run) == 1 + 50
+    assert _is_kept(run, 40) and not _is_kept(run, 41) and not _is_kept(run, 39)
 
 
 def test_rebuild_pins_a_long_unknown_streak(tmp_path):
     ws = Workspace(tmp_path)
     rows = [(i * 100, "a", [], "running") for i in range(40)]
     rows += [(4000 + i * 100, None, [], "running") for i in range(52)]
-    rows += [(9200 + i * 100, "a", [], "running") for i in range(40)]
+    rows += [(9200 + i * 100, "a", [], "running") for i in range(80)]
     run = _log_run(ws, "toy", rows)
-    # ten before, the 52-step streak, ten after, and the latest ten of "a"
-    assert _kept_after(ws, run) == 10 + 52 + 10 + 10
+    # ten before, the 52-step streak, ten after, and the newest 50 (rows 122-171)
+    assert _kept_after(ws, run) == 10 + 52 + 10 + 50
+
+
+def test_rebuild_does_not_warn_on_a_step_waiting_for_its_expected_screen(tmp_path):
+    ws = Workspace(tmp_path)
+    rows = [(i * 100, "a", [], "running") for i in range(60)]
+    rows += [(6000 + i * 100, None, [], "expecting") for i in range(5)]   # the wait began on the expecting step
+    rows += [(6500 + i * 100, None, [], "running") for i in range(5)]     # it is still the same unknown spell
+    rows += [(7000 + i * 100, "a", [], "running") for i in range(60)]
+    run = _log_run(ws, "toy", rows)
+    assert _kept_after(ws, run) == 50                    # the newest 50 only, nothing flagged
+
+
+def test_rebuild_keeps_the_newest_frames_of_every_state_unflagged(tmp_path):
+    ws = Workspace(tmp_path)
+    rows = [(i * 100, "a" if i % 2 else "b", [], "running") for i in range(200)]
+    run = _log_run(ws, "toy", rows)
+    assert _kept_after(ws, run) == 50
+    assert all(_is_kept(run, i) for i in range(150, 200))
 
 
 def test_rebuild_ignores_brief_settle_refusals_but_not_other_refusals(tmp_path):
     ws = Workspace(tmp_path)
     settle = [["e", "did not settle"]]
-    rows = [(i * 100, "a", settle if 10 <= i < 20 else [], "running") for i in range(60)]
+    rows = [(i * 100, "a", settle if 10 <= i < 20 else [], "running") for i in range(120)]
     run = _log_run(ws, "toy", rows)
-    assert _kept_after(ws, run) == 10
+    assert _kept_after(ws, run) == 50         # only the newest 50
     ws2 = Workspace(tmp_path / "two")
-    rows = [(i * 100, "a", [["e", "screen changed"]] if i == 30 else [], "running") for i in range(60)]
+    rows = [(i * 100, "a", [["e", "screen changed"]] if i == 30 else [], "running") for i in range(120)]
     run2 = _log_run(ws2, "toy", rows)
-    assert _kept_after(ws2, run2) == 31       # ten before, itself, ten after, and the latest ten (50-59)
+    assert _kept_after(ws2, run2) == 21 + 50   # ten before, itself, ten after, and the newest 50 (70-119)
 
 
 def test_a_run_finalized_under_the_old_rule_is_refinalized(tmp_path):
     ws = Workspace(tmp_path)
-    rows = [(i * 100, "a", [["e", "did not settle"]] if i % 2 else [], "running") for i in range(60)]
+    rows = [(i * 100, "a", [["e", "did not settle"]] if i % 2 else [], "running") for i in range(120)]
     run = _log_run(ws, "toy", rows)
     ids = [json.loads(ln)["frame"] for ln in (run.dir / "log.jsonl").read_text().splitlines()]
     (run.dir / "frames" / "pins.json").write_text(
         json.dumps({"pinned": ids, "state_recent": {"a": ids[-10:]}}), encoding="utf-8")   # old rule: no version
-    assert _kept_after(ws, run) == 10
+    assert _kept_after(ws, run) == 50
     assert json.loads((run.dir / "frames" / "pins.json").read_text())["version"] >= 2
+
+
+def test_a_run_finalized_under_the_current_rule_loses_nothing_the_rule_keeps(tmp_path):
+    # a record of this rule's version (a warning pinned live) is trusted as it is, and the newest
+    # frames named by the log stay, whatever order the files were written in
+    ws = Workspace(tmp_path)
+    rows = [(i * 100, "a", [], "running") for i in range(120)]
+    run = _log_run(ws, "toy", rows)
+    ids = [json.loads(ln)["frame"] for ln in (run.dir / "log.jsonl").read_text().splitlines()]
+    store = FrameStore(run.dir / "frames", keep_recent=0)
+    store.pinned = {ids[5]}
+    store._save()
+    for fid in reversed(ids):                           # mtimes in the opposite order to the log
+        os.utime(run.dir / "frames" / f"{fid}.png", (1_000_000 + ids.index(fid) * -1, 1_000_000 + ids.index(fid) * -1))
+    assert _kept_after(ws, run) == 1 + 50
+    assert _is_kept(run, 5) and all(_is_kept(run, i) for i in range(70, 120))
 
 
 def test_the_host_does_not_wait_for_old_run_cleanup(tmp_path):
@@ -250,17 +295,17 @@ def test_cleanup_asked_for_earlier_leaves_a_run_that_began_since_alone(tmp_path)
     from playlikeme.store.janitor import Janitor
     root = toy_workspace(tmp_path)
     auth = Authoring(root, FakeClock())
-    old = _legacy_run(auth.ws, "toy-0001", ["a"] * 30)
+    old = _legacy_run(auth.ws, "toy-0001", ["a"] * 80)
     jan = Janitor()
     gate = threading.Event()
     jan.submit(gate.wait)                         # the worker is busy: the cleanup waits its turn
     host = RunnerHost(auth, Bus(), FakeClock, lambda t: None, janitor=jan)
     host._finish_old("toy", leaving=1)
-    new = _legacy_run(auth.ws, "toy-0002", ["a"] * 30)    # a run starts meanwhile (and is not hosted yet)
+    new = _legacy_run(auth.ws, "toy-0002", ["a"] * 80)    # a run starts meanwhile (and is not hosted yet)
     gate.set()
     assert jan.drain(10)
-    assert _png_count(auth.ws, "toy-0001") == 10          # the old run was cleaned
-    assert _png_count(auth.ws, "toy-0002") == 30          # the new one was not
+    assert _png_count(auth.ws, "toy-0001") == 50          # the old run was cleaned
+    assert _png_count(auth.ws, "toy-0002") == 80          # the new one was not
     host.shutdown()
 
 

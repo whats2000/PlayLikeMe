@@ -215,6 +215,25 @@ to one and not the other fails the build.
 | `memory_names[].default` | number | starting value (a flag's is 0 or 1, a collection's is 0) |
 | `memory_names[].display` | null | **gap**: the file has no display name for memory |
 
+## Frame retention
+
+A run keeps its frames by one rule, applied while it runs and again when it ends
+(and to an older run by rebuilding from its log):
+
+- **Warning** (did not hold up the run: a refusal for any reason but not settling,
+  the first step on an unidentified screen, a near-miss sample, a warning in the
+  trace): that step's frame is always kept (`settings.frames.around_warning`
+  more before and after, default 0).
+- **Error** (a warning the run could not recover from: a pause, an incident, an
+  unknown or unsettled screen that outlasts 5 s): the frames `around_blocking`
+  (default 10) before and after are always kept, and every frame in between.
+- **Neither**: only the newest 50 frames stay, also when the run ends. The latest
+  ten frames of each state stay as well.
+
+Pinned frames (a warning's, those around an error) are never deleted, not even by
+the 200 MB byte budget, which only trims ordinary frames. A step whose frame was
+deleted reads as cleared in `run.frame_ranges`.
+
 ## State frames
 
 `GET /api/scenarios/{id}/state-frames` names, for each state, its latest

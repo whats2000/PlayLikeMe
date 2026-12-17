@@ -11,8 +11,10 @@ run (a pause, an incident, an unknown or unsettled screen that outlasts STREAK_M
 pins its step's frame plus `around_blocking` frames before and after (default 10).
 A warning that did not hold up the run pins its step's frame plus `around_warning`
 before and after (default 0: only that frame). Both counts are scenario settings.
-A byte budget remains as a final backstop. When a run ends, only the pinned frames
-and the latest ten of each state stay."""
+A byte budget remains as a final backstop. When a run ends, only the pinned frames,
+the latest ten of each state and the run's newest `keep_recent` frames stay.
+Pinned frames (a warning's frame, the frames around an error) are never deleted,
+not even by the byte budget."""
 import hashlib
 import json
 import os
@@ -235,6 +237,14 @@ class FrameStore:
             self.pinned |= new
             self._save()
 
+    def adopt_order(self, ids: Iterable[str]) -> None:
+        """Take the order a run log gives (oldest first, a repeated frame counts at its
+        latest use) as the frames' order, for the frames of an earlier session: their
+        file times are no record of it. Files the log does not name stay before them."""
+        last = {fid: n for n, fid in enumerate(ids)}
+        named = sorted(last, key=last.__getitem__)
+        self._order = [f for f in self._order if f not in last] + named
+
     def _recent_ids(self) -> set[str]:
         return {f for ids in self.state_recent.values() for f in ids}
 
@@ -245,7 +255,11 @@ class FrameStore:
         record of its own (an older one) is known by from elsewhere."""
         for s, ids in (state_recent or {}).items():
             self.state_recent.setdefault(s, list(ids)[-_PER_STATE:])
-        self.pinned |= set(pinned)
+        # the newest `keep_recent` frames (the screens right before the run ended) stay:
+        # pinned, so finalizing the run again later (a restart) keeps them too
+        tail = self._order[-self.keep_recent:] if self.keep_recent > 0 else []
+        self.pinned |= set(pinned) | set(tail)
+        self._save()
         keep = self.pinned | self._recent_ids()
         self.ranges.keep_only(keep)
         self._order = [f for f in self._order if f in keep]
@@ -283,13 +297,14 @@ class FrameStore:
         total = sum(sz for sz, _ in sizes.values())
         if total <= self.max_bytes:
             return
-        # The byte budget is a hard backstop: unpinned first, then pins, oldest
-        # first, never the recent window.
+        # The byte budget is a backstop for ordinary frames only, oldest first, never
+        # the recent window: a warning's or an error's pinned frames always stay.
         tracked = set(self._order)
-        untracked = sorted((f for f in sizes if f not in tracked), key=lambda f: sizes[f][1])
+        untracked = sorted((f for f in sizes if f not in tracked and f not in self.pinned),
+                           key=lambda f: sizes[f][1])
         keepers = self.pinned | self._recent_ids()
         order = untracked + [f for f in self._order if f not in keepers] \
-            + [f for f in self._order if f in keepers]
+            + [f for f in self._order if f in keepers and f not in self.pinned]
         for fid in order:
             if total <= self.max_bytes:
                 break

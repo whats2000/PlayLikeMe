@@ -273,7 +273,8 @@ class Runner:
         again, so the pins extend to the count after the streak's end).
 
         Warning (did not hold up the run): a refusal for any reason but not settling,
-        a saved near-miss sample, or a warning in the trace. Pins the step's frame plus
+        the first step on an unidentified screen (the log warns on it), a saved
+        near-miss sample, or a warning in the trace. Pins the step's frame plus
         `settings.frames.around_warning` before and after (default 0: only that frame).
 
         A step that is both is blocking. A step merely yielded to the user is none."""
@@ -283,14 +284,18 @@ class Runner:
             return
         seen = self._this_frame is not None   # steps that captured nothing leave streaks as they are
         marks = []
+        new_unknown = False
         if seen:
             unknown = report.state is None
+            # the first step on an unidentified screen is the one the log warns on (未知畫面);
+            # a step waiting for the screen its event expects is not unidentified
+            new_unknown = unknown and report.status is RunStatus.RUNNING and "unknown" not in self._streaks
             settle = bool(report.refused) and all(why == "did not settle" for _, why in report.refused)
             marks = [self._streak("unknown", unknown), self._streak("settle", settle)]
         marks = [m for m in marks if m is not None]
         other = any(why != "did not settle" for _, why in report.refused)
         blocking = report.pause is not None or report.incident is not None or bool(marks)
-        if not (blocking or other or self._near_miss or warned):
+        if not (blocking or other or new_unknown or self._near_miss or warned):
             return
         keep = self.scenario.settings.frames
         around = keep.around_blocking if blocking else keep.around_warning

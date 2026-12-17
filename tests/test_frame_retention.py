@@ -55,12 +55,14 @@ def test_latest_ten_frames_of_each_state_survive_the_window(tmp_path):
     assert set(menu[-10:]) <= kept and not set(menu[:4]) & kept and other in kept
 
 
-def test_finalize_keeps_pinned_and_latest_ten_per_state(tmp_path):
+def test_finalize_keeps_pinned_latest_ten_per_state_and_the_newest_keep_recent(tmp_path):
     store = FrameStore(tmp_path, keep_recent=50)
-    ids = [store.put(_frame(i), state="a" if i < 20 else "b") for i in range(40)]
-    store.flag(ids[5])
+    ids = [store.put(_frame(i), state="a") for i in range(6)]
+    store.flag(ids[5], around=2)
+    ids += [store.put(_frame(i), state="a" if i < 30 else "b") for i in range(6, 100)]
     store.finalize()
-    assert _kept(store) == set(ids[0:6]) | set(ids[10:20]) | set(ids[30:40])
+    # pinned (3-7: two before, itself, two after), latest ten of a (20-29), and the newest 50 (50-99, which hold b's latest ten)
+    assert _kept(store) == set(ids[3:8]) | set(ids[20:30]) | set(ids[50:100])
 
 
 def test_pins_survive_a_restart(tmp_path):
@@ -73,7 +75,7 @@ def test_pins_survive_a_restart(tmp_path):
     again = FrameStore(tmp_path, keep_recent=50)
     assert again.pinned == set(ids[2:13]) and again.state_recent == {"s": ids[5:15]}
     again.finalize()
-    assert _kept(again) == set(ids[2:15])
+    assert _kept(again) == set(ids[0:15])       # keep_recent 50 covers the whole run
 
 
 def test_a_damaged_pins_file_is_ignored(tmp_path):
@@ -87,20 +89,23 @@ def test_finalize_takes_extra_pins_and_states_for_runs_without_a_record(tmp_path
     store = FrameStore(tmp_path)
     ids = [store.put(_frame(i)) for i in range(6)]
     (tmp_path / "pins.json").unlink(missing_ok=True)
-    old = FrameStore(tmp_path)
-    old.finalize(state_recent={"menu": [ids[1]]}, pinned={ids[4]})
-    assert _kept(old) == {ids[1], ids[4]}
+    old = FrameStore(tmp_path, keep_recent=1)
+    old.finalize(state_recent={"menu": [ids[1]]}, pinned={ids[3]})
+    assert _kept(old) == {ids[1], ids[3], ids[5]}   # ids[5]: the newest keep_recent
 
 
-def test_byte_budget_remains_a_backstop_for_pins(tmp_path):
+def test_byte_budget_never_deletes_a_pinned_frame(tmp_path):
+    # a warning's frame and an error's frames always stay; the budget only trims ordinary ones
     probe = FrameStore(tmp_path / "probe")
     size = probe.path(probe.put(_frame(0))).stat().st_size
-    store = FrameStore(tmp_path / "s", max_bytes=4 * size, keep_recent=2)
+    store = FrameStore(tmp_path / "s", max_bytes=4 * size, keep_recent=50)
+    pinned = []
     for i in range(30):
         fid = store.put(_frame(i))
-        store.flag(fid)
-    total = sum(p.stat().st_size for p in (tmp_path / "s").glob("*.png"))
-    assert total <= 4 * size * 1.1 + 2 * size
+        if i % 3 == 0:
+            store.flag(fid, around=0)
+            pinned.append(fid)
+    assert set(pinned) <= _kept(store)
 
 
 def test_flag_since_a_mark_pins_the_streak_from_its_start(tmp_path):
@@ -159,3 +164,21 @@ def test_a_longer_later_flag_extends_pending_after_pins(tmp_path):
     store.flag(ids[-1], around=4)
     ids += [store.put(_frame(i)) for i in range(25, 50)]
     assert set(ids[25:29]) <= _kept(store) and ids[29] not in _kept(store)
+
+
+def test_finalize_keeps_the_newest_keep_recent_frames_of_the_run(tmp_path):
+    # the screens right before a run ended say why it ended: they stay, whatever their state
+    store = FrameStore(tmp_path, keep_recent=12)
+    ids = [store.put(_frame(i), state="a") for i in range(30)]
+    ids += [store.put(_frame(i)) for i in range(30, 45)]   # unidentified screens: no state
+    store.finalize()
+    assert _kept(store) == set(ids[20:30]) | set(ids[-12:])   # state a's latest ten, the newest 12
+
+
+def test_the_last_frames_stay_when_a_finished_run_is_finalized_again(tmp_path):
+    store = FrameStore(tmp_path, keep_recent=12)
+    ids = [store.put(_frame(i)) for i in range(30)]
+    store.finalize()
+    again = FrameStore(tmp_path, keep_recent=0)
+    again.finalize()
+    assert _kept(again) == set(ids[-12:])
