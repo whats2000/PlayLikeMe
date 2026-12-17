@@ -109,6 +109,10 @@ class RunnerHost:
                 self.auth.ws.finish_runs(scenario, skip=skip)
             except Exception:
                 log.exception("could not clean the frames of earlier runs")
+            try:
+                self.auth.tidy_handoffs()   # handoffs keep their own files: only the newest stay
+            except Exception:
+                log.exception("could not tidy the handoffs")
 
         if self.janitor is None:
             job()

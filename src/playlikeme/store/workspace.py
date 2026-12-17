@@ -20,9 +20,8 @@ from playlikeme.store.handoffs import HandoffQueue
 from playlikeme.imageio import read_image
 
 RUNS_KEEP = 3   # default: runs kept per scenario (workspace.json, "runs_keep")
-_RUN_IN_TEXT = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/")
 _RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
-_RUN_REF = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/(?P<fid>[0-9a-f]{16})")
+RUN_REF = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/(?P<fid>[0-9a-f]{16})")
 _INCIDENT_REF = re.compile(r"incident/(?P<bundle>[A-Za-z0-9][\w.-]*)/(?P<seq>\d{1,9})")
 
 
@@ -126,13 +125,20 @@ class Workspace:
     def frame(self, ref: str) -> np.ndarray | None:
         """The frame a ref names (`run/<run>/<frame id>` or `incident/<bundle>/<seq>`).
         A malformed ref is a ValueError; a frame that is gone is None."""
-        if m := _RUN_REF.fullmatch(ref):
+        if m := RUN_REF.fullmatch(ref):
             path = self.runs_dir / m["run"] / "frames" / f"{m['fid']}.png"
+            if not path.is_file():   # the run is deleted (or the frame cleared): a handoff's copy
+                path = HandoffQueue(self.queue_file).find_frame(ref) or path
         elif m := _INCIDENT_REF.fullmatch(ref):
             path = self.incidents_dir / m["bundle"] / "frames" / f"{int(m['seq']):06d}.png"
         else:
             raise ValueError(f"not a frame ref: {ref!r}")
         return read_image(path) if path.is_file() else None
+
+    def run_frame_path(self, ref: str) -> Path | None:
+        """The file of the run frame `ref` names (run/<run>/<frame id>); None for another ref."""
+        m = RUN_REF.fullmatch(ref)
+        return self.runs_dir / m["run"] / "frames" / f"{m['fid']}.png" if m else None
 
     def new_run(self, scenario: str, max_bytes: int = 200_000_000,
                 keep_recent: int = 50) -> Run:
@@ -217,37 +223,13 @@ class Workspace:
             in_spell = unknown
         store.finalize(recent, pinned)
 
-    def _runs_pending_handoffs_need(self) -> set[str]:
-        """Runs a handoff that is still pending points at: by a mark's frame ref, by a
-        ref in its note, context or prompt, or by the run its incident came from."""
-        need: set[str] = set()
-        try:
-            items = HandoffQueue(self.queue_file).items()
-        except (OSError, ValueError, KeyError):
-            return need
-        for h in items:
-            if h.state not in ("new", "seen"):
-                continue
-            text = " ".join([h.note or "", h.prompt or "", json.dumps(h.context, default=str),
-                             *(m.frame for m in h.marks)])
-            need |= {m["run"] for m in _RUN_IN_TEXT.finditer(text)}
-            if h.incident and _INCIDENT_REF.fullmatch(f"incident/{h.incident}/0"):
-                try:
-                    info = json.loads((self.incidents_dir / h.incident / "incident.json")
-                                      .read_text(encoding="utf-8"))
-                    if isinstance(info.get("run"), str):
-                        need.add(info["run"])
-                except (OSError, ValueError, AttributeError):
-                    pass
-        return need
-
     def prune_runs(self, scenario: str | None = None, skip=(), leaving: int = 0) -> None:
         """Delete the oldest runs (log and frames) beyond the newest `runs_keep` of each
         scenario (of `scenario` only, when given), by run number. Never a run in `skip`
-        (in progress) nor one a pending handoff names. `leaving` makes room for runs
-        about to start."""
+        (in progress). `leaving` makes room for runs about to start. A handoff protects no
+        run: it keeps its own copies of the frames it names."""
         keep = max(0, self.runs_keep - leaving)
-        protected = set(skip) | self._runs_pending_handoffs_need()
+        protected = set(skip)
         by_scenario: dict[str, list[tuple[int, str]]] = {}
         for rid in self.runs(scenario):
             if m := _RUN_NAME.fullmatch(rid):

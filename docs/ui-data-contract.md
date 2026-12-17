@@ -234,6 +234,14 @@ Pinned frames (a warning's, those around an error) are never deleted, not even b
 the 200 MB byte budget, which only trims ordinary frames. A step whose frame was
 deleted reads as cleared in `run.frame_ranges`.
 
+Runs go by count alone: the newest `runs_keep` (default 3) of a scenario, plus any run
+in progress. A handoff protects no run. When it is sent it copies every run frame it
+names (its marks' frames and any `run/<run>/<frame>` in its words or context) into its
+own storage beside the queue (`queue/frames/<id>/`), and a frame ref whose run is gone
+reads from that copy (tools, `get_handoff_image`, `get_frame`). Handoffs clean up after
+themselves: a withdrawn one loses its files at once, and only the newest 20 keep their
+files and their queue entries (the daemon tidies them when it cleans up runs).
+
 ## State frames
 
 `GET /api/scenarios/{id}/state-frames` names, for each state, its latest

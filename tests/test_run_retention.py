@@ -48,32 +48,16 @@ def test_a_run_in_progress_is_never_deleted(tmp_path):
     assert len(_left(ws)) == 4                 # the newest three, and the one in progress
 
 
-def test_a_run_a_pending_handoff_names_is_never_deleted(tmp_path):
+def test_a_handoff_protects_no_run(tmp_path):
+    # a handoff keeps its own copies of the frames it names, so runs go by count alone
     ws = Workspace(tmp_path)
     _runs(ws, "toy", 9)
     queue = HandoffQueue(ws.queue_file)
     queue.add(None, "see this", [Mark("run/toy-0002/0123456789abcdef", (0, 0, 4, 4), "should_match", "t")],
               "2026-01-01")
     queue.add(None, "see run/toy-0003/0123456789abcdef", [], "2026-01-01")
-    inc = ws.incidents_dir / "toy-000001-stuck"
-    inc.mkdir(parents=True)
-    (inc / "incident.json").write_text(json.dumps({"run": "toy-0004"}), encoding="utf-8")
-    queue.add("toy-000001-stuck", "x", [], "2026-01-01")
     ws.prune_runs("toy")
-    assert {"toy-0002", "toy-0003", "toy-0004"} <= set(_left(ws))
-    assert "toy-0001" not in _left(ws)
-
-
-def test_an_answered_or_withdrawn_handoff_protects_nothing(tmp_path):
-    ws = Workspace(tmp_path)
-    _runs(ws, "toy", 9)
-    queue = HandoffQueue(ws.queue_file)
-    a = queue.add(None, "run/toy-0001/0123456789abcdef", [], "2026-01-01")
-    b = queue.add(None, "run/toy-0002/0123456789abcdef", [], "2026-01-01")
-    queue.answer(a, "done", None)
-    queue.withdraw(b)
-    ws.prune_runs("toy")
-    assert "toy-0001" not in _left(ws) and "toy-0002" not in _left(ws)
+    assert _left(ws) == ["toy-0007", "toy-0008", "toy-0009"]
 
 
 def test_the_count_is_a_workspace_setting(tmp_path):

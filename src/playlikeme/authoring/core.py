@@ -28,9 +28,9 @@ from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenari
 from playlikeme.store.git import DirtyRepo, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.feedback import add_feedback, read_feedback, remove_feedback
-from playlikeme.store.handoffs import Handoff, HandoffQueue, UnknownIncident
+from playlikeme.store.handoffs import HANDOFFS_KEEP, Handoff, HandoffQueue, UnknownIncident
 from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
-from playlikeme.store.workspace import Workspace
+from playlikeme.store.workspace import RUN_REF, Workspace
 
 _DRAFT_REF = re.compile(r"draft/(\d+)")
 _SOURCES = ("auto", "author", "agent")
@@ -324,6 +324,7 @@ class Authoring:
             bundle = self.ws.incidents_dir / incident if incident is not None else None
             shot = queue.shot_path(hid) if screenshot is not None else None
             pics = queue.pic_dir(hid) if pictures else None
+            copies = queue.frames_dir(hid)
             noted = False
             try:
                 if bundle is not None:  # linked, so withdrawing the handoff takes the note back
@@ -336,6 +337,7 @@ class Authoring:
                     pics.mkdir(parents=True, exist_ok=True)
                     for n, png in pictures.items():
                         queue.pic_path(hid, n).write_bytes(png)
+                self._copy_frames(queue, hid, note, prompt, context, marks)
                 queue.add(incident, note, list(marks), added, context, prompt, scenario)
             except BaseException:
                 if noted:
@@ -344,8 +346,26 @@ class Authoring:
                     shot.unlink(missing_ok=True)
                 if pics is not None:
                     shutil.rmtree(pics, ignore_errors=True)
+                shutil.rmtree(copies, ignore_errors=True)
                 raise
             return hid
+
+    def _copy_frames(self, queue: HandoffQueue, hid: int, note, prompt, context, marks) -> None:
+        """Copy every run frame the handoff names into its own storage: runs are deleted by
+        count, and the agent may read the frame later. A frame already gone is skipped."""
+        text = " ".join([note or "", prompt or "", json.dumps(context, default=str) if context else "",
+                         *(m.frame for m in marks)])
+        for ref in sorted({m.group(0) for m in RUN_REF.finditer(text)}):
+            src = self.ws.run_frame_path(ref)
+            if src is not None and src.is_file():
+                dst = queue.frame_copy(hid, ref)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+
+    def tidy_handoffs(self, keep: int = HANDOFFS_KEEP) -> list[int]:
+        """Only the newest `keep` handoffs keep their files and entries."""
+        with self._lock:
+            return HandoffQueue(self.ws.queue_file).keep_newest(keep)
 
     def handoff_shot(self, id: int) -> bytes | None:
         """The panel screenshot handoff `id` came with, if any."""
@@ -396,6 +416,7 @@ class Authoring:
             if item.state == "answered":
                 raise StoreError(f"handoff {id} is already answered")
             queue.withdraw(id)
+            queue.drop_files(id)   # a withdrawn handoff is never read again
             if item.incident is not None:  # a withdrawn handoff leaves nothing on the incident
                 bundle = self.ws.incidents_dir / item.incident
                 if bundle.is_dir():

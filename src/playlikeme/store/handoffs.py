@@ -2,8 +2,14 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The queue of incidents handed to the coding agent."""
+"""The queue of incidents handed to the coding agent.
+
+A handoff keeps its own files beside the queue: the panel's pictures of its marks, an older
+handoff's screenshot, and a copy of every run frame it names (runs are deleted by count; the
+copy lets the agent read the frame afterwards). Only the newest HANDOFFS_KEEP handoffs keep their
+files and their entries; a withdrawn one loses its files at once."""
 import json
+import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
@@ -11,6 +17,9 @@ from typing import Literal
 from playlikeme.engine.runlog import RunLog
 from playlikeme.store.git import StoreError
 from playlikeme.store.samples import Mark
+
+
+HANDOFFS_KEEP = 20   # the newest handoffs that keep their files and entries
 
 
 class UnknownIncident(StoreError):
@@ -55,8 +64,10 @@ class HandoffQueue:
             f.write(("\n" if glue else "") + json.dumps(op, ensure_ascii=False) + "\n")
 
     def next_id(self) -> int:
-        """The id the next `add` gives."""
-        return 1 + sum(1 for o in self._ops() if o.get("op") == "add")
+        """The id the next `add` gives: one past the highest ever given (a "next" line keeps
+        the count once older entries are dropped)."""
+        seen = [o["id"] for o in self._ops() if o.get("op") in ("add", "next") and isinstance(o.get("id"), int)]
+        return 1 + max(seen, default=0)
 
     def add(self, incident: str | None, note: str, marks: list[Mark], added: str,
             context: dict | None = None, prompt: str | None = None,
@@ -113,6 +124,51 @@ class HandoffQueue:
             return ()
         ns = (f.stem.removeprefix("mark-") for f in d.glob("mark-*.png"))
         return tuple(sorted(int(n) for n in ns if n.isdigit()))
+
+    def frames_dir(self, id: int) -> Path:
+        return self.path.parent / "frames" / str(id)
+
+    def frame_copy(self, id: int, ref: str) -> Path:
+        """Where handoff `id` keeps its copy of the frame `ref` names (run/<run>/<frame id>)."""
+        return self.frames_dir(id) / (ref.replace("/", "__") + ".png")
+
+    def find_frame(self, ref: str) -> Path | None:
+        """Any handoff's copy of the frame `ref` names."""
+        name = ref.replace("/", "__") + ".png"
+        root = self.path.parent / "frames"
+        return next((p for p in root.glob(f"*/{name}") if p.is_file()), None) if root.is_dir() else None
+
+    def drop_files(self, id: int) -> None:
+        """Delete handoff `id`'s own files (pictures, screenshot, frame copies)."""
+        shutil.rmtree(self.frames_dir(id), ignore_errors=True)
+        shutil.rmtree(self.pic_dir(id), ignore_errors=True)
+        self.shot_path(id).unlink(missing_ok=True)
+
+    def keep_newest(self, keep: int = HANDOFFS_KEEP) -> list[int]:
+        """Drop every handoff but the newest `keep`: its files, and its lines in the queue
+        (rewritten whole, with a "next" line so ids keep counting up). Returns the ids dropped."""
+        ops = self._ops()
+        ids = sorted({o["id"] for o in ops if o.get("op") == "add"})
+        old = set(ids[:max(0, len(ids) - keep)])
+        if not old:
+            return []
+        top = self.next_id() - 1
+        kept = [{"op": "next", "id": top}]
+        for o in ops:
+            if o.get("op") == "next":
+                continue
+            if "ids" in o:
+                rest = [i for i in o["ids"] if i not in old]
+                if rest:
+                    kept.append({**o, "ids": rest})
+            elif o.get("id") not in old:
+                kept.append(o)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in kept), encoding="utf-8")
+        tmp.replace(self.path)
+        for i in old:
+            self.drop_files(i)
+        return sorted(old)
 
     def mark_seen(self, ids: list[int]) -> None:
         if ids:
