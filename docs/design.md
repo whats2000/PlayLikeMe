@@ -1031,9 +1031,32 @@ only writes in the handoff's id, which the panel cannot know yet.
   Its version chip: `scenario <id> live v<N>` and the pending drafts. The
   breadcrumb: `states.<id>` on level 2, else `scenario <id>`. A part with
   no subject keeps its name only.
-- **`<rules>` asks before guessing.** Its last line: if it is unclear
-  which thing the author means or what change they want, ask them in the
-  chat before proposing.
+- **`<rules>` asks before guessing.** If it is unclear which thing the
+  author means or what change they want, ask them in the chat before
+  proposing; look into details with get_step / get_frame / identify_frame /
+  get_samples, and ask first when that does not tell.
+- **除錯 on an incident hands over the whole span, and the author sees its
+  head and tail.** The mark (`事故 #a–#b`) stands for the steps from the last
+  recognised one to the incident's. Its chip's card and its 預覽 thumbnail
+  show only the start (最後認得, green edge) and the end (卡住, red edge) with
+  `…` and the steps between, not clickable. Its line says
+  `@圖片1（事故 #a–#b · get_handoff_image(<id>, "mark 1") ·
+  get_incident("<incident>")）`, and `<context>` gets `<incident id>`: one
+  range line (`範圍：#3 最後認得 menu → #4–#9 認不出、重試 → #10 放棄`), then
+  one line per step - what it was recognised as or came closest to with
+  score/bar, its action and click point (or 沒有動作), and 畫面變了/畫面沒變 -
+  identical steps in a row merged (`#8–#9 … 沒有動作 ×2 · 畫面沒變`). Taking
+  the chip out takes the block out. The agent gets the span as separate
+  pictures, each after its line: the start and end at 960 px, each middle
+  frame that changed at 640 px, the click drawn on the copy sent; past 16
+  frames the rest are listed by seq for get_step / get_frame. The runner
+  records what this needs as it runs (never later, as templates may be re-cut
+  since): each step's closest state with its score and bar, each fired
+  action's click point, and whether its frame changed (mean absolute pixel
+  difference below 1.0 is unchanged); the step that turns unknown keeps the
+  last recognised step's frame, a changed unknown frame is kept, and a pause
+  on an unknown screen pins the whole spell. A log written before this lacks
+  those fields, and the story then leaves them out rather than guess.
 - **Each mark has its own picture, and there is no picture of the whole
   panel.** The panel cuts it when the mark is made: a canvas item from
   the canvas, a frame mark from the frame, a part of the panel by drawing
