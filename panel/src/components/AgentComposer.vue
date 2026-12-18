@@ -731,10 +731,19 @@ async function caretAt(n: number | null): Promise<void> {
   field.value?.caretAtLine(n)
 }
 
+/** the box was opened but a placing was superseded by another before it showed: the field takes the
+ * focus once the box is shown (a hidden box cannot) */
+let focusWhenShown = false
+watch(ready, (on) => {
+  if (!on || !focusWhenShown) return
+  focusWhenShown = false
+  void nextTick(() => field.value?.focus())
+})
 watch(
   () => agent.open,
   async (on) => {
     ready.value = false
+    focusWhenShown = false
     if (!on) return
     // one floating box at a time: the run start box folds away (the versions list watches this too)
     if (rs.isOpen) rs.close()
@@ -743,7 +752,8 @@ watch(
     // 預覽 kept on from before: fitted and placed whole as it appears
     if (pv.value) await placeWhole()
     await nextTick()
-    field.value?.focus()
+    if (ready.value) field.value?.focus()
+    else focusWhenShown = true
   },
   { immediate: true },
 )
