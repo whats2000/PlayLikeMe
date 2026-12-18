@@ -89,7 +89,8 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
       'Run: toy-0001 (observe)',
       'Scenario and version: toy · live v3',
     ])
-    expect(build(ctx({ said: '@image1', marks: [{ n: 1, target: { kind: 'dom', ref: 'timeline', name: 'T' }, text: '', address: null }] })).prompt).toContain('<images note="read the ones you need">')
+    // a mark the words do not name is listed under <images>
+    expect(build(ctx({ said: 'see', marks: [{ n: 1, target: { kind: 'dom', ref: 'timeline', name: 'T' }, text: '', address: null }] })).prompt).toContain('<images note="read the ones you need">')
     expect(tag(prompt, 'rules')).toEqual([
       'Fix only through propose_change (a draft); the author decides go-live.',
       'Sample labels only as a proposal for the author to confirm.',
@@ -145,7 +146,7 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     ])
   })
 
-  it('marks: each @圖片N is said in place as its kind and name · its address; <images> has one line per mark and no screenshot; a box on a frame can be checked', () => {
+  it('marks: each @圖片N is said in place as its kind and name · its picture in the handoff · its address (a frame mark\'s picture stands for get_frame, which dies with the run); <images> lists only the marks the words do not name; a box on a frame can be checked', () => {
     const { prompt, context, note } = build(
       ctx({
         said: '整體卡住了\n@圖片1 這個標錯了\n@圖片2 畫面',
@@ -158,15 +159,11 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     )
     expect(tag(prompt, 'author_request')).toEqual([
       '整體卡住了',
-      '@圖片1（狀態「menu」 · states.menu） 這個標錯了',
-      '@圖片2（畫面 toy-0001/000012.png 上的框，畫面像素 [10, 20, 30, 40] · get_frame("toy-0001/000012.png", box=[10, 20, 30, 40])） 畫面',
+      '@圖片1（狀態「menu」 · get_handoff_image(<id>, "mark 1") · states.menu） 這個標錯了',
+      '@圖片2（畫面 toy-0001/000012.png 上的框，畫面像素 [10, 20, 30, 40] · get_handoff_image(<id>, "mark 2")） 畫面',
     ])
-    // one line per mark: how to read its picture and what the picture shows; no screenshot
-    expect(tag(prompt, 'images')).toEqual([
-      '@圖片1: get_handoff_image(<id>, "mark 1") - 作者看到的面板上被標記的那一塊',
-      '@圖片2: get_handoff_image(<id>, "mark 2") - 畫面 toy-0001/000012.png 的裁圖（外加 16 px）',
-      '@圖片3: get_handoff_image(<id>, "mark 3") - 作者看到的面板上被標記的那一塊',
-    ])
+    // only the mark the words do not name: how to read its picture and what it shows; no screenshot
+    expect(tag(prompt, 'images')).toEqual(['@圖片3: get_handoff_image(<id>, "mark 3") - 作者看到的面板上被標記的那一塊'])
     expect(prompt).not.toMatch(/screenshot|螢幕截圖/)
     expect(tag(prompt, 'verify')).toEqual(['get_frame("toy-0001/000012.png", box=[10, 20, 30, 40])'])
     // the note keeps the author's own words; the context carries the marks as data
@@ -178,18 +175,15 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     i18n.global.locale.value = 'en'
     const { prompt } = build(
       ctx({
-        said: '@image1 @image2',
+        said: '@image1',
         marks: [
           { n: 1, target: { kind: 'frame', frame: 'f9', box: [1, 2, 3, 4], at: [2, 3] }, text: '', address: 'f9 at [2, 3]' },
           { n: 2, target: { kind: 'area', level: 'states', box: [0, 0, 10, 10] }, text: '' },
         ],
       }),
     )
-    expect(tag(prompt, 'images')).toEqual([
-      '@image1: get_handoff_image(<id>, "mark 1") - crop of frame f9 (+16 px)',
-      '@image2: get_handoff_image(<id>, "mark 2") - the marked part of the panel as the author saw it',
-    ])
-    expect(tag(prompt, 'author_request')).toEqual(['@image1 (point on frame f9 at [2, 3] · f9 at [2, 3]) @image2 (area on the canvas (states), graph [0, 0, 10, 10])'])
+    expect(tag(prompt, 'images')).toEqual(['@image2: get_handoff_image(<id>, "mark 2") - the marked part of the panel as the author saw it'])
+    expect(tag(prompt, 'author_request')).toEqual(['@image1 (point on frame f9 at [2, 3] · get_handoff_image(<id>, "mark 1"))'])
   })
 
   it('the context is what was summarised, without the words', () => {
@@ -325,13 +319,13 @@ describe('markAddress: where the agent\'s tools find what a mark points at', () 
     const F = 'run/toy-0001/abc'
     const pt = { kind: 'frame' as const, frame: F, box: [92, 42, 16, 16] as [number, number, number, number], at: [100, 50] as [number, number] }
     expect(markAddress({ ...pt, step: 12 }, SC, RUN, { seq: 12 })).toBe('run/toy-0001/abc at [100, 50] · get_step("toy-0001", 12)')
-    expect(markAddress({ ...pt, step: 12 }, SC, RUN, { seq: 14 })).toBe('run/toy-0001/abc at [100, 50] · get_step("toy-0001", 12) · shown at #14, frame from #12')
-    expect(markAddress({ ...pt, step: null }, SC, RUN, { seq: 14 })).toBe('run/toy-0001/abc at [100, 50] · frame from another run')
+    expect(markAddress({ ...pt, step: 12 }, SC, RUN, { seq: 14 })).toBe('run/toy-0001/abc at [100, 50] · get_step("toy-0001", 12) · 顯示於 #14，畫面來自 #12')
+    expect(markAddress({ ...pt, step: null }, SC, RUN, { seq: 14 })).toBe('run/toy-0001/abc at [100, 50] · 畫面來自另一次執行')
     const bx = { kind: 'frame' as const, frame: F, box: [10, 20, 30, 40] as [number, number, number, number], step: 3 }
     expect(markAddress(bx, SC, RUN, { seq: 3 })).toBe('get_frame("run/toy-0001/abc", box=[10, 20, 30, 40]) · get_step("toy-0001", 3)')
     // zoomed in: the part of the frame the viewer showed, in frame pixels
     expect(markAddress({ ...pt, step: 12, view: [40.2, 10, 320, 180] }, SC, RUN, { seq: 12 })).toBe(
-      'run/toy-0001/abc at [100, 50] · get_step("toy-0001", 12) · zoomed in to [40, 10, 320, 180]',
+      'run/toy-0001/abc at [100, 50] · get_step("toy-0001", 12) · 放大到 [40, 10, 320, 180]',
     )
     // a mark made before the frame's step was kept: as before
     expect(markAddress(pt, SC, RUN, { seq: 12 })).toBe('run/toy-0001/abc at [100, 50]')
@@ -341,11 +335,12 @@ describe('markAddress: where the agent\'s tools find what a mark points at', () 
     const wh = { kind: 'frame' as const, frame: F, box: [0, 0, 640, 360] as [number, number, number, number], whole: true as const, step: 12 }
     expect(markAddress(wh, SC, RUN, { seq: 12 })).toBe('get_frame("run/toy-0001/abc") · get_step("toy-0001", 12)')
     expect(markAddress({ ...wh, view: [0, 0, 320, 180] }, SC, RUN, { seq: 15 })).toBe(
-      'get_frame("run/toy-0001/abc") · get_step("toy-0001", 12) · shown at #15, frame from #12 · zoomed in to [0, 0, 320, 180]',
+      'get_frame("run/toy-0001/abc") · get_step("toy-0001", 12) · 顯示於 #15，畫面來自 #12 · 放大到 [0, 0, 320, 180]',
     )
     const { prompt } = build(ctx({ said: '@圖片1 這張', marks: [{ n: 1, target: wh, text: '這張', address: markAddress(wh, SC, RUN, { seq: 12 }) }] }))
-    expect(tag(prompt, 'author_request')).toEqual(['@圖片1（整張畫面 #12 · get_frame("run/toy-0001/abc") · get_step("toy-0001", 12)） 這張'])
-    expect(tag(prompt, 'images')).toContain('@圖片1: get_handoff_image(<id>, "mark 1") - 整張畫面 run/toy-0001/abc')
+    expect(tag(prompt, 'author_request')).toEqual(['@圖片1（整張畫面 #12 · get_handoff_image(<id>, "mark 1") · get_step("toy-0001", 12)） 這張'])
+    // named in the words: its picture is there, not listed again
+    expect(tag(prompt, 'images')).toBeNull()
     // nothing to check on a whole frame: it is not a box
     expect(tag(prompt, 'verify')).toBeNull()
     i18n.global.locale.value = 'en'
@@ -399,7 +394,7 @@ describe('markAddress: where the agent\'s tools find what a mark points at', () 
       }),
     )
     expect(tag(prompt, 'author_request')).toEqual([
-      '@image1 (state “main” · states.main) @image2 (group “Any time” · global_events, on_unknown) @image3 (any-time event “close_popup” · global_events.close_popup)',
+      '@image1 (state “main” · get_handoff_image(<id>, "mark 1") · states.main) @image2 (group “Any time” · get_handoff_image(<id>, "mark 2") · global_events, on_unknown) @image3 (any-time event “close_popup” · get_handoff_image(<id>, "mark 3") · global_events.close_popup)',
     ])
   })
 })

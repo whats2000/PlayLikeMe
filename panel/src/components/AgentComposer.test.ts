@@ -668,7 +668,7 @@ describe('AgentComposer', () => {
     const pre = box()!.querySelector<HTMLElement>('.ag-pv pre')!
     expect(pre.textContent).toBe(agent.preview)
     const ids = [...pre.querySelectorAll<HTMLElement>('.pv-id')]
-    // the image section's call is marked; the author's words never are
+    // the call the panel wrote beside the mark is marked; the author's words never are
     expect(ids.length).toBe(1)
     expect(ids[0].textContent).toBe('<id>')
     expect(ids[0].closest('pre')).toBe(pre)
@@ -693,7 +693,7 @@ describe('AgentComposer', () => {
     expect(xt).toContain('<handoff')
     expect(xt).toContain('</author_request')
     expect(xt.filter((x) => x === '</author_request')).toHaveLength(1)
-    expect([...pre.querySelectorAll('.xa')].map((e) => e.textContent)).toEqual(expect.arrayContaining(['scenario', 'at', 'note']))
+    expect([...pre.querySelectorAll('.xa')].map((e) => e.textContent)).toEqual(expect.arrayContaining(['scenario', 'at']))
     expect([...pre.querySelectorAll('.xv')].every((e) => /^".*"$/.test(e.textContent!))).toBe(true)
     // the author's line: no tag colour anywhere in it
     const req = [...pre.childNodes]

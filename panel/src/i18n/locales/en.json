@@ -675,6 +675,9 @@
       "wire": "wire “{x}”"
     },
     "markIn": "{tok} ({x})",
+    "shownAt": "shown at #{a}, frame from #{b}",
+    "otherRun": "frame from another run",
+    "zoomedTo": "zoomed in to {v}",
     "mFrame": "box on frame {f}, frame px {b}",
     "mDom": "{x} ({r})",
     "mBox": "box on the panel, screen px {b}",

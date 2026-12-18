@@ -64,31 +64,18 @@ const markTip = computed(() => {
 })
 const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
 /** the preview's text in runs: the handoff's tags coloured (name, attribute, value), and in the
- * rest numbers kept whole and each @圖片N a link to its picture. In <images>, the handoff's id in
- * each picture call is still a placeholder (the daemon writes the number in when the agent reads
+ * rest numbers kept whole and each @圖片N a link to its picture. The handoff's id in each picture
+ * call the panel wrote is still a placeholder (the daemon writes the number in when the agent reads
  * it), so it gets a tip saying so. */
 const runs = computed(() => {
   // built only while 預覽 is open: a keystroke with it closed builds no handoff text
   if (!pv.value) return []
   const tok = new RegExp(`@${t('mk.word')}(\\d+)(?!\\d)`, 'g')
-  const idCall = `get_handoff_image(${HANDOFF_ID}`
+  // a picture call the panel wrote, wherever it is (in <images>, or beside a mark the words name):
+  // the whole call, so words the author typed that only start like one are left alone
+  const idCall = new RegExp(`get_handoff_image\\(${HANDOFF_ID.replace(/[<>]/g, '\\$&')}(?=, "mark \\d+"\\))`, 'g')
   const out: { text: string; num?: boolean; mark?: number; id?: boolean; xml?: 'tag' | 'attr' | 'val' }[] = []
-  let images = false
-  for (const x of xmlRuns(agent.preview)) {
-    if (x.kind !== 'text') {
-      if (x.kind === 'tag' && /^<\/?images$/.test(x.text)) images = !x.text.startsWith('</')
-      out.push({ text: x.text, xml: x.kind })
-      continue
-    }
-    if (images && x.text.includes(idCall)) {
-      const parts = x.text.split(idCall)
-      parts.forEach((p, i) => {
-        if (i) out.push({ text: 'get_handoff_image(' }, { text: HANDOFF_ID, id: true })
-        if (p) out.push(...numberRuns(p))
-      })
-      continue
-    }
-    const text = x.text
+  const plain = (text: string) => {
     let at = 0
     for (const m of text.matchAll(tok)) {
       if (m.index > at) out.push(...numberRuns(text.slice(at, m.index)))
@@ -96,6 +83,19 @@ const runs = computed(() => {
       at = m.index + m[0].length
     }
     if (at < text.length) out.push(...numberRuns(text.slice(at)))
+  }
+  for (const x of xmlRuns(agent.preview)) {
+    if (x.kind !== 'text') {
+      out.push({ text: x.text, xml: x.kind })
+      continue
+    }
+    let at = 0
+    for (const m of x.text.matchAll(idCall)) {
+      plain(x.text.slice(at, m.index))
+      out.push({ text: 'get_handoff_image(' }, { text: HANDOFF_ID, id: true })
+      at = m.index + m[0].length
+    }
+    plain(x.text.slice(at))
   }
   return out
 })

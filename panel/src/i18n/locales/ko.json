@@ -675,6 +675,9 @@
       "wire": "연결선 “{x}”"
     },
     "markIn": "{tok} ({x})",
+    "shownAt": "#{a}에서 표시, 화면은 #{b}의 것",
+    "otherRun": "다른 실행의 화면",
+    "zoomedTo": "{v}(으)로 확대",
     "mFrame": "프레임 {f}의 상자, 프레임 px {b}",
     "mDom": "{x} ({r})",
     "mBox": "패널의 상자, 화면 px {b}",

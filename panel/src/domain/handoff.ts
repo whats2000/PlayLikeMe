@@ -202,13 +202,15 @@ function domAddress(ref: string, sc: ScenarioShape | null | undefined, run: stri
 /** a frame mark's step and what the author saw that get_frame does not show by default: the step
  * its frame is of, the step shown when that was another, another run's frame, the zoom */
 function frameSays(tg: Extract<MarkTarget, { kind: 'frame' }>, run: string | null | undefined, cx: AddressCtx): string {
+  // what the author saw, in the panel's language (the calls stay as they are)
+  const tr = globalT as Tr
   const out: string[] = []
-  if (tg.step === null) out.push('frame from another run')
+  if (tg.step === null) out.push(tr('ho.otherRun'))
   else if (tg.step !== undefined) {
     if (run) out.push(`get_step("${run}", ${tg.step})`)
-    if (cx.seq != null && cx.seq !== tg.step) out.push(`shown at #${cx.seq}, frame from #${tg.step}`)
+    if (cx.seq != null && cx.seq !== tg.step) out.push(tr('ho.shownAt', { a: cx.seq, b: tg.step }))
   }
-  if (tg.view) out.push(`zoomed in to ${px(tg.view)}`)
+  if (tg.view) out.push(tr('ho.zoomedTo', { v: px(tg.view) }))
   return out.map((x) => ` · ${x}`).join('')
 }
 
@@ -252,9 +254,16 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
   // tools find it
   const byN = new Map(c.marks.map((m) => [m.n, m]))
   const tok = (n: number) => `@${tr('mk.word')}${n}`
+  const pic = (n: number) => `get_handoff_image(${HANDOFF_ID}, "mark ${n}")`
+  const named = new Set<number>()
   const spoken = expandTokens(said, (n) => {
     const m = byN.get(n)
-    return m ? tr('ho.markIn', { tok: tok(n), x: m.address ? `${markWhat(m.target, tr)} · ${m.address}` : markWhat(m.target, tr) }) : null
+    if (!m) return null
+    named.add(n)
+    // its picture first, read from the handoff's own copy; a frame mark's get_frame (the address's
+    // first part) is left out: it reads the run's frame, which goes when the run is deleted
+    const rest = m.address ? (m.target.kind === 'frame' ? m.address.split(' · ').slice(1) : [m.address]) : []
+    return tr('ho.markIn', { tok: tok(n), x: [markWhat(m.target, tr), pic(n), ...rest].join(' · ') })
   })
   const labelled = (k: string, v: string) => tr('ho.line', { k: tr(`ho.${k}`), v })
 
@@ -283,9 +292,9 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
   if (c.scenario.version !== null) sc.push(tr('ho.live', { v: c.scenario.version }))
   where.push(labelled('scenario', sc.join(' · ')))
 
-  // <images>: each mark's own picture: how the agent reads it (the daemon fills in the handoff's
-  // id) and what it shows
-  const images = c.marks.map((m) => `${tok(m.n)}: get_handoff_image(${HANDOFF_ID}, "mark ${m.n}") - ${picWhat(m.target, tr)}`)
+  // <images>: the pictures of the marks the words do not name (a named one has its picture where it
+  // is said): how the agent reads it (the daemon fills in the handoff's id) and what it shows
+  const images = c.marks.filter((m) => !named.has(m.n)).map((m) => `${tok(m.n)}: ${pic(m.n)} - ${picWhat(m.target, tr)}`)
 
   // <verify>: the calls that check it - each box on a frame read
   const verify: string[] = []

@@ -110,7 +110,8 @@ describe('useAgent', () => {
       expect(agent.preview).not.toContain('judg')
       expect(agent.context).not.toHaveProperty('judgements')
       expect(agent.preview).toContain('Step #1 is really: result')
-      expect(agent.preview).toContain('@image1: get_handoff_image(<id>, "mark 1") - the whole frame ')
+      // its picture where it is said, from the handoff's own copy
+      expect(agent.preview).toContain('@image1 (whole frame #1 · get_handoff_image(<id>, "mark 1") · ')
     })
 
     it('Backspace on the chip takes the line\'s mark away, as for any mark', () => {
@@ -297,7 +298,7 @@ describe('useAgent', () => {
       expect(agent.preview).not.toContain('卡住的原因')
       expect(agent.context).not.toHaveProperty('stop')
       expect(agent.preview).toContain('@圖片1（整張畫面 #6 · ')
-      expect(agent.preview).toContain(`@圖片1: get_handoff_image(<id>, "mark 1") - `)
+      expect(agent.preview).toContain('@圖片1（整張畫面 #6 · get_handoff_image(<id>, "mark 1") · ')
       // the incident still goes along: the daemon links the handoff to its record
       expect(agent.preview).toContain('事故：toy-000006-unknown_state')
     })
@@ -386,6 +387,14 @@ describe('useAgent', () => {
     expect(lines[i + 1]).toBe('Run: #0001 (Observe)')
   })
 
+  it('a stopped run the daemon does not host says only that it stopped: "not running in this daemon" is no help to the agent', () => {
+    const { agent } = setup()
+    agent.runStatus = { kind: 'stopped', reason: 'not running in this daemon' }
+    const line = agent.preview.split('\n').find((l) => l.startsWith('Run status: '))
+    expect(line).toBe('Run status: Stopped')
+    expect(agent.preview).not.toMatch(/daemon/)
+  })
+
   it('the step shown is one line in <where>; no section, decision or frame of its own', async () => {
     const { run, agent } = setup()
     run.select(1)
@@ -436,8 +445,8 @@ describe('useAgent', () => {
     await flushPromises()
     // marks alone are something to send
     expect(agent.hasSomething).toBe(true)
-    expect(agent.preview).toContain('@image1 (state “menu” · states.menu)')
-    expect(agent.preview).toContain('@image2 (box on frame toy-0001/000002.png, frame px [1, 2, 3, 4] · get_frame("toy-0001/000002.png", box=[1, 2, 3, 4])) this frame')
+    expect(agent.preview).toContain('@image1 (state “menu” · get_handoff_image(<id>, "mark 1") · states.menu)')
+    expect(agent.preview).toContain('@image2 (box on frame toy-0001/000002.png, frame px [1, 2, 3, 4] · get_handoff_image(<id>, "mark 2")) this frame')
     await agent.send()
     expect(sent).toHaveLength(1)
     const [b] = sent

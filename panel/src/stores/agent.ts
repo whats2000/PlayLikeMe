@@ -14,7 +14,7 @@ import { buildHandoff, markAddress, type HandoffContext } from '../domain/handof
 import type { MarkTarget } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
 import type { Status } from '../domain/status'
-import { statusWords } from '../domain/statusWords'
+import { NOT_HERE, statusWords } from '../domain/statusWords'
 import { loadSession, saveSession } from '../domain/session'
 import { t } from '../i18n'
 import { useCanvas } from './canvas'
@@ -106,7 +106,8 @@ export const useAgent = defineStore('agent', () => {
             id: r.id,
             mode: r.mode,
             status: r.status,
-            reason: words ? words.raw || words.why : r.reason,
+            // a run the daemon does not host has only stopped, as far as the agent can use it
+            reason: st?.reason === NOT_HERE || r.reason === NOT_HERE ? null : words ? words.raw || words.why : r.reason,
             ...(words ? { statusText: words.tx } : {}),
             label: runLabel(d!.scenario.id, r.id),
             ...(r.mode ? { modeText: t(`start.modes.${r.mode}`) } : {}),
