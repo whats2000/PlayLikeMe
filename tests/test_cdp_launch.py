@@ -109,7 +109,8 @@ def test_the_same_profile_open_on_another_port_is_used(world):
 def test_a_stale_active_port_file_is_not_believed(world):
     world.elsewhere = 9444   # the file names a port nothing answers on
     world.after_spawn = lambda port: world.live.setdefault(port, [page("P1", "https://example.test/play")])
-    assert open_chrome("https://example.test/play", (540, 830), 9333, PROFILE).port == 9333
+    free = free_port()   # a port of this machine's own: a real Chrome may hold 9333 here
+    assert open_chrome("https://example.test/play", (540, 830), free, PROFILE).port == free
     assert len(world.spawned) == 1
 
 
