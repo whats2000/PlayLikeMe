@@ -77,6 +77,12 @@ def _frame_says(t: dict, run: str | None, seq) -> str:
     return "".join(f" · {x}" for x in out)
 
 
+def span_of(t: dict) -> dict | None:
+    """The incident span a frame mark stands for (the panel's 除錯 on an incident), or None."""
+    sp = t.get("span") if t.get("kind") == "frame" else None
+    return sp if isinstance(sp, dict) and isinstance(sp.get("incident"), str) else None
+
+
 def _is_whole(t: dict) -> bool:
     return t.get("kind") == "frame" and isinstance(t.get("frame"), str) and t.get("whole") is True
 
@@ -221,7 +227,13 @@ def images(h) -> dict[str, tuple[str, tuple]]:
         _, box_target = _pin_line(p)
         t = p.get("target") if isinstance(p.get("target"), dict) else {}
         screen = t.get("screen_box", p.get("screen_box"))
-        if _is_whole(t):
+        sp = span_of(t)
+        if sp is not None:
+            # an incident's span: its start, the frames that changed, its end, each with its line
+            out[f"mark {n}"] = (f"incident {sp['incident']} #{sp.get('from', '?')}–#{sp.get('to', '?')}: the start, "
+                                "each frame that changed and the end, as separate images with a line each",
+                                ("span", sp["incident"], t.get("frame"), n))
+        elif _is_whole(t):
             # the whole frame: all of it, read from the frame (the panel's picture stands in)
             out[f"mark {n}"] = (f"the whole frame {t['frame']}", ("whole", t["frame"], n))
         elif box_target is not None:

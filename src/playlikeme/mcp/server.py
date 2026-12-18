@@ -80,7 +80,12 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
     async def get_incident(id: str):
         """Why a run paused: reason, mode, expected state, versions and node versions, scores
         against bars, the last trace steps, the author's feedback with marks as boxes, then up
-        to 3 images: crops around marks and evidence (at most 1280 px), else whole frames (960 px)."""
+        to 3 images: crops around marks and evidence (at most 1280 px), else whole frames (960 px).
+        Then the span from the last recognised step to the pause: one line per step (what it was
+        recognised as or came closest to, score/bar, the action and its click point, whether the
+        frame changed), and separate images of the start and end (960 px) and each middle frame
+        that changed (640 px), each after its line, the click drawn on. Past 16 frames the rest
+        are listed by seq: read them with get_step / get_frame."""
         return await call(tools.get_incident, id)
 
     @tool
@@ -102,9 +107,12 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
 
     @tool
     async def get_handoff_image(id: int | str, which: str):
-        """One image a handoff lists under <images>: "mark <n>" (a mark on a frame: that frame
-        cut around it; any other mark: the marked part of the panel as the author saw it), or
-        an older handoff's "screenshot". Read only the ones you need."""
+        """One image a handoff names: "mark <n>" (a mark on a frame: that frame cut around it;
+        any other mark: the marked part of the panel as the author saw it), or an older
+        handoff's "screenshot". A mark that stands for an incident's span is several images:
+        its start, each frame that changed and its end, each after a line saying the step,
+        what it was recognised as, its action and click, and whether the frame changed. Read
+        only the ones you need."""
         return await call(tools.get_handoff_image, id, which)
 
     @tool

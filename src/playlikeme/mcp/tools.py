@@ -17,7 +17,7 @@ import logging
 from mcp.server.fastmcp.exceptions import ToolError
 
 from playlikeme.authoring import tools as authoring_tools
-from playlikeme.mcp import handoff_text
+from playlikeme.mcp import handoff_text, span
 from playlikeme.authoring.core import Authoring
 from playlikeme.authoring.drafts import Author
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
@@ -224,7 +224,9 @@ def _evidence_line(row: dict, frame: str | None) -> str:
 def get_incident(auth: Authoring, id: str) -> list[dict]:
     """The text, then at most three images: each mark's region, then each evidence
     region on the pause frame, then whole frames, newest first. Crops are at most
-    1280 px on the long side, whole frames 960 px."""
+    1280 px on the long side, whole frames 960 px. Then the span from the last
+    recognised step to the pause (mcp/span.py): its start, each frame that changed and
+    its end, each after a line, the click drawn on the copy sent."""
     view = auth.incident(id)
     last = view.frames[-1] if view.frames else None
     lines = [f"incident {view.id}" + (f" ({view.kind})" if view.kind else "") + f": {view.reason}"]
@@ -272,7 +274,27 @@ def get_incident(auth: Authoring, id: str) -> list[dict]:
             shown.append((ref, box))
     if shown:
         lines.append("images: " + ", ".join(f"{r} box {list(b)}" if b else f"{r} whole" for r, b in shown))
-    return [_text("\n".join(lines)), *images]
+    story = _span(auth, view.story)
+    if view.story:
+        lines.append("span (from the last recognised step to the pause):")
+        lines += ["  " + x for x in span.story_lines(view.story)]
+        lines.append("span images follow, each after its line")
+    return [_text("\n".join(lines)), *images, *story]
+
+
+def _run_of(steps: list[dict]) -> str | None:
+    ref = next((s["frame"] for s in steps if (s.get("frame") or "").startswith("run/")), None)
+    return ref.split("/")[1] if ref else None
+
+
+def _span(auth: Authoring, steps: list[dict]) -> list[dict]:
+    """An incident span's pictures, each after its line (mcp/span.py)."""
+    def frame_of(ref):
+        try:
+            return auth.ws.frame(ref)
+        except ValueError:
+            return None
+    return span.span_items(steps, frame_of, _encode, _run_of(steps))
 
 
 @_errors
@@ -346,7 +368,8 @@ def _handoff_block(auth: Authoring, h) -> str:
 
 @_errors
 def get_handoff_image(auth: Authoring, id: int | str, which: str) -> list[dict]:
-    """One image a handoff lists: "mark <n>" (or an older handoff's "screenshot")."""
+    """One image a handoff lists: "mark <n>" (or an older handoff's "screenshot"). A mark that
+    stands for an incident's span is several images, each after a line saying what it is."""
     hid = _whole(id, "id")
     h = next((x for x in auth.handoffs(mark_seen=False) if x.id == hid), None)
     if h is None:
@@ -354,6 +377,22 @@ def get_handoff_image(auth: Authoring, id: int | str, which: str) -> list[dict]:
     found = handoff_text.images(h).get(str(which).strip())
     if found is None:
         raise ToolError(f'no image "{which}" in handoff {hid}')
+    if found[1][0] == "span":
+        _, incident, frame, n = found[1]
+        try:
+            steps = auth.incident(incident).story
+        except Exception:
+            steps = []
+        if steps:
+            head = f"incident {incident}: " + " / ".join(span.story_lines(steps)[:1])
+            return [_text(head), *_span(auth, steps)]
+        # the incident (or its run's log) is gone: the frame the mark was made on, as a whole mark
+        found = (found[0], ("whole", frame, n))
+        if not isinstance(frame, str):
+            raise ToolError(f"incident {incident} is no longer kept")
+        return [_text(f"incident {incident} is no longer kept; this is its last frame"),
+                _image(handoff_text.image_bytes(h, found[1], lambda r: _frame(auth, r), _encode,
+                                                auth.handoff_shot, auth.handoff_pic))]
     return [_image(handoff_text.image_bytes(h, found[1], lambda r: _frame(auth, r), _encode,
                                             auth.handoff_shot, auth.handoff_pic))]
 
