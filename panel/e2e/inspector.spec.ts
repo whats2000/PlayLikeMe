@@ -195,6 +195,50 @@ test('an incident from the run view shows its reason and frames', async ({ page 
   await expect(viewer(page).locator('img')).toHaveAttribute('src', /^\/frames\/incident\//)
 })
 
+// a paused step's alert: the sentence in the panel language, the room to read it, the button inside
+for (const width of [340, 600])
+  test(`${width} px zh-TW: a paused step's alert reads in Chinese in at most 3 lines, with its button under the text`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('plm.locale', JSON.stringify('zh-TW')))
+    await open(page, { width })
+    await stepTo(page, 6)
+    const alert = insp(page).locator('.alert')
+    const text = alert.locator('.alert-t')
+    const btn = alert.locator('[data-a="debug"]')
+    await expect(alert).toBeVisible()
+    // not the daemon's English sentence: the panel's words
+    const said = (await text.textContent())!
+    expect(said).toMatch(/[\u4e00-\u9fff]/)
+    expect(said).not.toMatch(/[A-Za-z]{3,}/)
+    // the served sentence, then the longest one the daemon has (a recovery that failed 8 times)
+    const long = '遊戲顯示了這個腳本不認得的畫面，嘗試復原 8 次後仍未回到認得的畫面。'
+    for (const sentence of [null, long]) {
+      if (sentence) await text.evaluate((e, x) => (e.textContent = x), sentence)
+      const m = await text.evaluate((e) => {
+        const r = document.createRange()
+        r.selectNodeContents(e)
+        const lines = new Set([...r.getClientRects()].map((x) => Math.round(x.top)))
+        return { lines: lines.size, width: e.getBoundingClientRect().width, em: parseFloat(getComputedStyle(e).fontSize) }
+      })
+      expect(m.lines).toBeLessThanOrEqual(3)
+      const a = await rectOf(alert)
+      const b = await rectOf(btn)
+      const t = await rectOf(text)
+      expect(inside(b, a)).toBe(true)
+      expect(inside(t, a)).toBe(true)
+      expect(b.height).toBeCloseTo(26, 0)
+      // the text has the row beside the icon (never squeezed under 16em); the button is always on its
+      // own line under it, its right edge on the alert's content edge
+      expect(m.width).toBeGreaterThanOrEqual(m.em * 16 - 1)
+      expect(b.y).toBeGreaterThanOrEqual(t.y + t.height - 0.5)
+      const padR = await alert.evaluate((e) => parseFloat(getComputedStyle(e).paddingRight) + parseFloat(getComputedStyle(e).borderRightWidth))
+      expect(Math.abs(b.x + b.width - (a.x + a.width - padR))).toBeLessThanOrEqual(1)
+      // nothing overflows: the alert holds its content, the page does not scroll sideways
+      expect(await alert.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+      await expectNoSidewaysScroll(page)
+      test.info().annotations.push({ type: 'measured', description: JSON.stringify({ width, sentence: sentence ? 'long' : 'served', lines: m.lines, textW: Math.round(m.width), alert: [Math.round(a.width), Math.round(a.height)], button: [Math.round(b.x - a.x), Math.round(b.y - a.y)] }) })
+    }
+  })
+
 for (const theme of ['light', 'dark'] as const)
   test(`400 px ${theme}: the inspector content fits with no sideways scroll`, async ({ page }) => {
     await open(page, { width: 400, theme })

@@ -32,7 +32,9 @@
 .ib .alert {
   flex: none;
   display: flex;
-  gap: 8px;
+  /* the text takes the row beside the icon; the button is always on its own line under it, right-aligned */
+  flex-wrap: wrap;
+  gap: 6px 8px;
   align-items: flex-start;
   padding: 6px 8px;
   border-radius: 6px;
@@ -42,9 +44,13 @@
   overflow-wrap: anywhere;
 }
 .ib .alert-t {
-  flex: 1;
+  /* the whole row less the icon and its gap: nothing fits beside it, so the button wraps */
+  flex: 1 1 calc(100% - 23px);
   min-width: 0;
   align-self: center;
+}
+.ib .alert > .inc-debug {
+  margin-left: auto;
 }
 .ib .alert > svg {
   flex: none;
