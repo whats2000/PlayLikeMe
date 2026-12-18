@@ -144,8 +144,10 @@ way a properties panel works in both reference apps.
 - Each state is a node. Title: state name and dwell time. Body: the last
   frame seen in that state (the preview). Footer: dwell share. Badge:
   incident (red), recovered (green). The badge (a ❗, at least 24 x 24 px,
-  lit under the pointer) is a button of its own that opens the state's
-  newest incident; the rest of the node stays a plain node.
+  lit under the pointer) is a button of its own that takes the timeline to the
+  step of the state's newest incident (its tip says so); the rest of the node
+  stays a plain node. There is no view of an incident of its own: the inspector
+  shows that step, and its alert opens the incident's details (see Inspector).
 - Each event that changes state is an output slot on its state node,
   wired to the target state; a wire's tooltip names the event and how often
   it fired. Events that keep the state are listed in the node, not wired.
@@ -189,7 +191,6 @@ The selection decides what it shows:
 | A state (level 1) | Latest frame in that state with the deciding boxes and scores (R13); next expected state and its timeout; rule verdicts as a compact list |
 | A group (level 2) | The event: its verdict sentence, conditions and actions, Test event |
 | A node | Its widgets, its large preview, Test node, Suggest threshold with the margin on samples (R10) |
-| An incident | The incident: reason, frames before and after, Debug with agent (R17, R19) |
 | Nothing | The run: status with reason, counters and flags (memory), recent incidents |
 
 The frame viewer inside the inspector zooms with the wheel and pans by
@@ -201,9 +202,50 @@ header names the state and the step it shows with its time since the start
 are listed under a label for each lane (Any time, then the state); a rule that
 fired says where it led (`fired → result`); a rule with several conditions says
 whether all must hold or any one does. A step with an incident shows an alert
-above the rules with a button into the incident's own view beside Debug with
-agent, and the alert's room is taken off what the frame may have, so the rules
-keep theirs.
+above the rules, and the alert's room is taken off what the frame may have, so
+the rules keep theirs. The header's line beside the step keeps its time whole at
+its end (`unknown screen · 0.6s`): the state word before it gives way first, to a
+short word in a narrow header (400 px or less) and then cut; the whole line is its
+tip.
+
+### Incident details (board ticket plm2-incident-flyout)
+
+An incident has no inspector view of its own. The ❗ on a state and a row of the
+inspector's incident list take the timeline to the incident's step (nothing is
+selected, so the inspector shows that step: its alert, frame and rules). The
+alert's left part (`‹ ⚠ <reason>`) is one toggle for the incident's details
+(hover lightens it, its tip is "Incident details" with the daemon's English
+sentence under it where the reason is in panel words, `aria-expanded`, Enter or
+Space; the chevron turns to `›` while they are out). Debug with agent (R17, R19)
+stays a button of its own at the alert's right end. Only a step with an incident has the
+toggle.
+
+The details slide out as a flyout, 280 px wide, to the inspector's open side:
+attached (same top and height) over the canvas while the canvas keeps 120 px next
+to it, and the inspector does not move. Where it does not (a narrow window, the
+bottom dock, a maximised inspector) it covers the inspector from the docked
+edge, below the frame viewer, which stays in view. Its content, top down:
+
+- the header `⚠ Incident #<seq> · <kind in panel words>` and ✕;
+- the key screens: the last step the run recognised before the incident, the
+  incident's own step (picked when it opens), and the first step after it (a
+  later step the run did not recognise reads "still stuck"; with none, a line says
+  nothing was recorded after it; the run's stop marker is no step). A row shows
+  its frame as a thumbnail; picking one shows that frame in the inspector's
+  viewer with the note "Viewing #<seq> (before / incident / after)", with no rule
+  boxes and the timeline where it was. ↑ and ↓ move between the rows;
+- the plain fields in panel words: kind, expected screen, status, time since the
+  start, scenario version (a dash where the daemon did not say);
+- the decisions before the pause: the last six steps and the rule each fired (a
+  run that clicks nothing names the rule the trace says it would have fired).
+
+The incident's own fields are asked from the daemon when it first opens (the word
+Loading while it waits, the reason when it cannot be read), the thumbnails only
+once it has been opened. It belongs to the step shown and shuts on: ✕, Esc (ahead
+of the selection and the inspector; the focus goes back to the toggle), the toggle
+again, any move of the timeline (drag, keys, a click), another selection, and a
+closed inspector. Closing gives the viewer the step's own frame back. It slides
+both ways in 180 ms (instant with reduced motion) and stays mounted.
 
 ## Expectations checklist (built, or stated why not)
 
@@ -250,13 +292,13 @@ Live and honest
 - the health strip is always visible; a disconnect greys the panel with the last update time.
   Built; the strip shows one last-frame age, for the run the daemon hosts (see below).
 - a stuck run turns the status red with its reason and offers Debug with agent. Built; Debug with
-  agent sits on the incident view.
+  agent sits in the step's alert, beside the incident's toggle.
 
 Motion (the approved demo's: 180 ms with the `--ease` curve `cubic-bezier(.2,.7,.3,1)`; a level
 enter or leave is one 300 ms camera move; tooltips fade in 120 ms ease-out; none with reduced motion)
-- inspector open, close, dock change; group and node collapse; level enter and leave (zoom into the
+- inspector open, close, dock change; the incident flyout slides out and back; group and node collapse; level enter and leave (zoom into the
   state node, then cross-fade); selection ring; the fired path lighting; status changes. Built at
-  the approved board's lengths: 180 ms for the inspector, node collapse and status; a group fold is
+  the approved board's lengths: 180 ms for the inspector, the incident flyout, node collapse and status; a group fold is
   the board's two-step fold, one 240 ms move; the fired path lights over 270 ms; the selection ring
   is instant, as on the board.
 

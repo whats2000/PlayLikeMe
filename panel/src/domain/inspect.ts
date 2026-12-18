@@ -170,10 +170,9 @@ export function dwellUpTo(steps: readonly UiStep[], sid: string, i: number): num
   return ms
 }
 
-/** The name the inspector heads a selection with: an incident by what it is (which one is the line
- * beside it), a node by its event, a node of the values read every step by that group's name. */
+/** The name the inspector heads a selection with: a node by its event, a node of the values read
+ * every step by that group's name. */
 export function selName(p: Ref, t: (key: string) => string): string {
-  if (p.kind === 'incident') return t('insp.incident')
   if (p.kind === 'state' || p.kind === 'event') return p.id
   if (p.kind === 'change') return String(p.n)
   if (p.kind === 'group') return t(p.id === '@perceive' ? 'canvas.perceive' : p.id === '@maybe' ? 'canvas.groupMaybe' : 'canvas.groupAny')

@@ -180,26 +180,26 @@ test('the pen beside parameters is locked and says why', async ({ page }) => {
   await expect(page.locator('.p-toast-message')).toContainText('Editing comes in the next stage')
 })
 
-test('an incident from the run view shows its reason and frames', async ({ page }) => {
+test('an incident row in the run view takes the timeline to its step: no view of its own opens, the step shows its reason, frame and rules', async ({ page }) => {
+  // the run opens on its last step (the stop marker), where the run view lists its incidents
   await open(page)
-  await stepTo(page, 6)
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '7')
+  await insp(page).locator('button.row', { hasText: '#6' }).click()
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
   // an unknown screen: nothing selected, the step itself with why the run stopped
   await expect(page.locator('.ih-t')).toHaveText('#6')
+  await expect(page.locator('.ih-sub')).toHaveText(/^unknown( screen)? · \S+$/)
   await expect(insp(page).locator('.alert')).toContainText('does not know')
-  await insp(page).locator('button.row', { hasText: '#6' }).click()
-  // as in the demo: the header says it is an incident, the line beside it which one (step and kind
-  // in panel words; the bundle id is an internal name, kept for the tip)
-  await expect(page.locator('.ih-t')).toHaveText('Incident')
-  await expect(page.locator('.ih-sub')).toHaveText('#6 · cannot tell the screen')
-  await expect(insp(page).locator('.thumb').first()).toBeVisible()
-  await expect(viewer(page).locator('img')).toHaveAttribute('src', /^\/frames\/incident\//)
+  await expect(viewer(page).locator('img')).toHaveAttribute('src', /^\/frames\/run\//)
+  await expect(insp(page).locator('.ru.open')).toHaveCount(1)
+  // the details are out only when the alert's toggle says so
+  await expect(page.locator('#incident-flyout')).not.toHaveClass(/\bon\b/)
 })
 
 test('340 px zh-TW: an incident\'s alert says the panel\'s words with its button under the text', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('plm.locale', JSON.stringify('zh-TW')))
   await open(page, { width: 340 })
   await stepTo(page, 6)
-  await insp(page).locator('button.row', { hasText: '#6' }).click()
   const alert = insp(page).locator('.alert')
   const text = alert.locator('.alert-t')
   const btn = alert.locator('[data-a="debug"]')
@@ -479,18 +479,20 @@ test('a rule with several conditions says whether all must hold or any one', asy
 })
 
 for (const width of [600, 750])
-  test(`${width} px: a step with an incident shows its alert, a way into the incident and the rules too`, async ({ page }) => {
+  test(`${width} px: a step with an incident shows its alert, a toggle for the incident and the rules too`, async ({ page }) => {
     await open(page, { width })
     await stepTo(page, 6)
     const alert = insp(page).locator('.alert')
     await expect(alert).toBeVisible()
-    const into = alert.locator('.inc-open')
+    const into = alert.locator('.inc-tg')
     await expect(into).toBeVisible()
+    await expect(into).toHaveAttribute('aria-expanded', 'false')
     // the alert does not squeeze the rules to a sliver: a row and its first condition show
     await expect.poll(async () => (await insp(page).locator('.ib-sc').boundingBox())!.height).toBeGreaterThanOrEqual(75)
     await expect(insp(page).locator('.ru.open .rh')).toBeInViewport()
-    // one click: the incident's own view
+    // one click: the incident's details slide out, and the step stays in view
     await into.click()
-    await expect(page.locator('.ih-t')).toHaveText('Incident')
-    await expect(insp(page).locator('.thumb').first()).toBeVisible()
+    await expect(into).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.locator('#incident-flyout.on .kf').first()).toBeVisible()
+    await expect(page.locator('.ih-t')).toHaveText('#6')
   })

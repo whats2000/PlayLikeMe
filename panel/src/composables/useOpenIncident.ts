@@ -1,14 +1,18 @@
-// Go to an incident: the timeline to its step and the inspector to its own view. The inspector's
-// list of incidents and the state graph's nodes lead here, so both land the same way.
+// Go to an incident: the timeline to its step, and the inspector shows that step (its alert, frame
+// and rules). The incident's own details stay shut until the alert's toggle opens them. The
+// inspector's list of incidents and the state graph's ❗ lead here, so both land the same way.
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
 
-export function useOpenIncident(): (id: string, seq: number) => void {
+export function useOpenIncident(): (seq: number) => void {
   const run = useRun()
   const sel = useSelection()
-  return (id, seq) => {
-    sel.set([{ kind: 'incident', id }], { kind: 'incident', id })
+  return (seq) => {
+    sel.clear()
     const j = run.steps.findIndex((x) => x.seq === seq)
-    if (j >= 0) run.select(j)
+    if (j < 0) return
+    // a move to the step it is on moves nothing, so there is no move for the flag to wait for
+    sel.bare = j !== run.index
+    run.select(j)
   }
 }

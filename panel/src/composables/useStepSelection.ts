@@ -1,7 +1,8 @@
 // Scrubbing the timeline moves the selection to the state of the step reached, so the canvas ring
 // moves with the green "current" frame and the inspector shows that step with no further click.
 // A step on an unknown screen clears it (the inspector then shows the step itself). It is left
-// alone when it is an incident or a change. Inside a state (level 2) the selection stays, keeping
+// alone when it is a change, and after an incident's jump (nothing is selected then: the inspector
+// shows the step with its alert). Inside a state (level 2) the selection stays, keeping
 // its ring, and the inspector shows the step until it is clicked again.
 //
 // A run followed live takes the selection along while it is on the current state. Another state the
@@ -36,6 +37,8 @@ export function useStepSelection(): void {
       const p = sel.primary
       const held = waiting
       waiting = null
+      const bare = sel.bare
+      sel.bare = false
       if (n !== pn || id !== pid) {
         // a run loaded, or a live step appended: not a scrub
         if (!run.follow || run.elsewhere || canvas.level.kind !== 'states') return
@@ -46,7 +49,7 @@ export function useStepSelection(): void {
         return
       }
       if (i === pi) return
-      if (p?.kind === 'incident' || p?.kind === 'change') return
+      if (p?.kind === 'change' || bare) return
       if (canvas.level.kind !== 'states') {
         if (p) sel.showStep = true
         return

@@ -9,7 +9,6 @@ export type Ref =
   /** `state` is '' for an event of the any-time lanes (global or unknown screen) */
   | { kind: 'event'; state: string; id: string }
   | { kind: 'node'; state: string; event: string; list: string; index: number }
-  | { kind: 'incident'; id: string }
   | { kind: 'change'; n: number }
   /** a group of level 2 that is no event: the values a state reads every step, or the Any time
    * section; the inspector lists its members. With `state` '' a fold group of level 1 (the Any
@@ -24,8 +23,6 @@ export function refKey(r: Ref): string {
       return `event:${r.state}:${r.id}`
     case 'node':
       return `node:${r.state}:${r.event}:${r.list}:${r.index}`
-    case 'incident':
-      return `incident:${r.id}`
     case 'change':
       return `change:${r.n}`
     case 'group':
@@ -43,6 +40,9 @@ export const useSelection = defineStore('selection', () => {
   const primaryKey = ref<string | null>(null)
   /** inside a state a scrub shows the step while the selection keeps its ring; touching the selection again ends it */
   const showStep = ref(false)
+  /** an incident's jump sets it: the step move that follows leaves nothing selected, so the inspector
+   * shows that step itself (its alert, with the way into the incident), whatever screen it is on */
+  const bare = ref(false)
 
   const primary = computed<Ref | null>(() => {
     const k = primaryKey.value
@@ -81,5 +81,5 @@ export const useSelection = defineStore('selection', () => {
   // Esc clears it only from inside the canvas region; elsewhere Esc goes on to the next layer
   register('selection', () => items.value.length > 0 && focusInCanvas(), clear)
 
-  return { items, primary, showStep, select, set, clear }
+  return { items, primary, showStep, bare, select, set, clear }
 })

@@ -233,12 +233,11 @@ test('交給 agent 除錯 on a paused step writes what the author would: @圖片
 test('Debug with agent from an incident: sent with the incident, and 復原 leaves nothing on it', async ({ page }) => {
   await open(page)
   await page.locator('[data-region="inspector"] button.row', { hasText: 'unknown_state' }).click()
-  // the incident's own button: exactly its name (the agent icon's name, 交給 agent 除錯（附完整情境）, starts the same)
+  // the row took the timeline to the incident's step: its alert's own button, exactly its name (the agent icon's name, 交給 agent 除錯（附完整情境）, starts the same)
   await page.getByRole('button', { name: '交給 agent 除錯', exact: true }).click()
   const ta = fieldIn(box(page))
   await expect(ta).toBeFocused()
-  // the viewer shows the incident's own frames, not the frame of the step the mark is of: the mark
-  // still gets its picture (loaded by its ref)
+  // the mark gets its picture (loaded by its ref)
   expect(await textOf(ta)).toMatch(/^@圖片1 第 #\d+ 步卡住：/)
   await expectPicture(page)
   await ta.focus()

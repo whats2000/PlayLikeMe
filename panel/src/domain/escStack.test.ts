@@ -26,6 +26,21 @@ describe('escStack', () => {
     expect(inspector).not.toHaveBeenCalled()
   })
 
+  it('the incident flyout closes before the selection or the inspector, after a popover', () => {
+    const calls: string[] = []
+    reg('inspector', () => true, () => calls.push('inspector'))
+    reg('selection', () => true, () => calls.push('selection'))
+    reg('flyout', () => true, () => calls.push('flyout'))
+    reg('popover', () => true, () => calls.push('popover'))
+    handleEscape()
+    expect(calls).toEqual(['popover'])
+    offs.splice(0).forEach((off) => off())
+    reg('inspector', () => true, () => calls.push('inspector'))
+    reg('flyout', () => true, () => calls.push('flyout'))
+    handleEscape()
+    expect(calls).toEqual(['popover', 'flyout'])
+  })
+
   it('nothing active: escape is not handled', () => {
     const run = vi.fn()
     reg('inspector', () => false, run)

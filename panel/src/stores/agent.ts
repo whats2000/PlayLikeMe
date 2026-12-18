@@ -47,8 +47,6 @@ function nameOf(r: Ref): string {
       return r.id
     case 'node':
       return `${r.event} · ${r.list} ${r.index + 1}`
-    case 'incident':
-      return r.id
     case 'change':
       return `#${r.n}`
     case 'group':

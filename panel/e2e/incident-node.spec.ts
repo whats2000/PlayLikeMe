@@ -3,8 +3,9 @@ import type { Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
 
 // A state node with an incident shows a ❗ (red while an incident on it is open, green once all are
-// recovered). The ❗ is a button of its own: it opens the state's newest incident. The node body is a
-// plain node; no red outline, nothing "stalled".
+// recovered). The ❗ is a button of its own: it takes the timeline to the step of the state's newest incident
+// (the inspector shows that step; the incident's details slide out only from its alert's toggle). The node
+// body is a plain node; no red outline, nothing "stalled".
 // The toy run's incident (#6, an unknown screen) follows `menu`.
 
 interface Rect {
@@ -32,7 +33,6 @@ const cv = (p: Page) => ({
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
 const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
 const head = (p: Page) => p.locator('.ih-t')
-const INCIDENT = 'toy-000006-unknown_state'
 
 /** the checked-in copy of the served toy run, its incident open or recovered */
 async function serve(page: Page, recovered: boolean) {
@@ -84,12 +84,14 @@ async function clickBody(page: Page, key: string) {
   const r = (await cv(page).nodeRect(key))!
   await page.mouse.click(r.x + r.width / 2, r.y + r.height * 0.6)
 }
-async function expectIncidentOpen(page: Page) {
-  await expect(head(page)).toHaveText('Incident')
-  await expect(page.locator('.ih-sub')).toHaveText(/^#6/)
-  // the timeline stands on the incident's step
+/** the timeline stands on the incident's step and the inspector shows that step: no view of its own, nothing selected, the details still shut */
+async function expectOnItsStep(page: Page) {
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
-  expect(await cv(page).selected()).toEqual([`incident:${INCIDENT}`])
+  await expect(head(page)).toHaveText('#6')
+  await expect(page.locator('.ih-sub')).toHaveText(/^unknown( screen)? · /)
+  await expect(page.locator('[data-region="inspector"] .alert .inc-tg')).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('#incident-flyout')).not.toHaveClass(/\bon\b/)
+  expect(await cv(page).selected()).toEqual([])
 }
 
 for (const theme of ['light', 'dark'] as const)
@@ -110,25 +112,25 @@ test('the node body is a plain node: a click selects the state and the inspector
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '7')
 })
 
-test('the ❗ opens the incident: the timeline on its step, the inspector on its view', async ({ page }) => {
+test('the ❗ goes to the incident: the timeline on its step, the inspector on that step', async ({ page }) => {
   await open(page)
   const [x, y] = center((await cv(page).badge('s:menu'))!)
   await page.mouse.click(x, y)
-  await expectIncidentOpen(page)
+  await expectOnItsStep(page)
 })
 
-test('a recovered incident is a green ❗ that opens the same way', async ({ page }) => {
+test('a recovered incident is a green ❗ that goes the same way', async ({ page }) => {
   await open(page, { recovered: true })
   expect((await cv(page).badge('s:menu'))!.kind).toBe('ok')
   expect(await badgeIs(page, 's:menu', green)).toBe(true)
   expect(await ring(page, 's:menu', red)).toBe(false)
   const [x, y] = center((await cv(page).badge('s:menu'))!)
   await page.mouse.click(x, y)
-  await expectIncidentOpen(page)
+  await expectOnItsStep(page)
 })
 
 for (const width of [600, 750])
-  test(`${width} px: the ❗ is the ⤵'s size, lights under the pointer and opens the incident from its corner`, async ({ page }) => {
+  test(`${width} px: the ❗ is the ⤵'s size, lights under the pointer and goes to the incident from its corner`, async ({ page }) => {
     await open(page, { width })
     const b = (await cv(page).badge('s:menu'))!
     const { s } = await cv(page).view()
@@ -141,7 +143,7 @@ for (const width of [600, 750])
     await page.mouse.move(b.x - 6, b.y + b.height / 2, { steps: 3 })
     await expect.poll(async () => (await cv(page).badge('s:menu'))!.hover).toBe(false)
     await page.mouse.click(b.x + 1.5, b.y + b.height - 1.5)
-    await expect(head(page)).toHaveText('Incident')
+    await expectOnItsStep(page)
   })
 
 test('zoomed out, the ❗ shrinks with its node, as the ⤵ does (a fixed screen size would tower over the title)', async ({ page }) => {
@@ -159,11 +161,11 @@ test('zoomed out, the ❗ shrinks with its node, as the ⤵ does (a fixed screen
   expect(b1.width / n1.width).toBeCloseTo(s0, 2)
 })
 
-test('the ❗ tip names the incident and what a click does', async ({ page }) => {
+test('the ❗ tip names the incident and where a click goes', async ({ page }) => {
   await open(page)
   const b = (await cv(page).badge('s:menu'))!
   await page.mouse.move(...center(b), { steps: 3 })
-  await expect.poll(() => cv(page).tip()).toBe('Incident #6 · cannot tell the screen · click to view')
+  await expect.poll(() => cv(page).tip()).toBe('Incident #6 · cannot tell the screen · click to go to its step')
 })
 
 test('the tip speaks the panel language', async ({ page }) => {
@@ -171,10 +173,10 @@ test('the tip speaks the panel language', async ({ page }) => {
   await open(page)
   const b = (await cv(page).badge('s:menu'))!
   await page.mouse.move(...center(b), { steps: 3 })
-  await expect.poll(() => cv(page).tip()).toBe('事故 #6 · 認不出畫面 · 點一下查看')
+  await expect.poll(() => cv(page).tip()).toBe('事故 #6 · 認不出畫面 · 點一下到那一步')
 })
 
-test('dragging a node by its ❗ moves it and opens nothing', async ({ page }) => {
+test('dragging a node by its ❗ moves it and goes nowhere', async ({ page }) => {
   await open(page)
   const before = (await cv(page).nodeRect('s:menu'))!
   const [x, y] = center((await cv(page).badge('s:menu'))!)
@@ -184,5 +186,5 @@ test('dragging a node by its ❗ moves it and opens nothing', async ({ page }) =
   await page.mouse.up()
   const after = (await cv(page).nodeRect('s:menu'))!
   expect(after.x).toBeGreaterThan(before.x + 40)
-  await expect(head(page)).not.toHaveText('Incident')
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '7')
 })

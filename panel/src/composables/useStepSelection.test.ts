@@ -45,17 +45,31 @@ describe('useStepSelection', () => {
     expect(keys(sel)).toEqual([])
   })
 
-  it('keeps an incident, and the selection inside a state (level 2)', async () => {
+  it('keeps a change, and the selection inside a state (level 2)', async () => {
     const { run, sel, canvas } = await make()
-    sel.set([{ kind: 'incident', id: 'x' }])
+    sel.set([{ kind: 'change', n: 1 }])
     run.select(1)
     await flushPromises()
-    expect(keys(sel)).toEqual(['incident:x'])
+    expect(keys(sel)).toEqual(['change:1'])
     canvas.level = { kind: 'state', id: 'menu' }
     sel.set([{ kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }])
     run.select(2)
     await flushPromises()
     expect(keys(sel)).toEqual(['node:menu:start:conditions:0'])
+  })
+
+  it("after an incident's jump nothing is selected though the step is on a screen the run knows; the next scrub selects again", async () => {
+    const { run, sel } = await make()
+    // what the jump does: it clears, then moves the timeline
+    sel.clear()
+    sel.bare = true
+    run.select(1)
+    await flushPromises()
+    expect(keys(sel)).toEqual([])
+    expect(sel.bare).toBe(false)
+    run.select(2)
+    await flushPromises()
+    expect(keys(sel)).toEqual(['state:result'])
   })
 
   it('level 2: a scrub keeps the selection (its ring) but the inspector shows the step', async () => {
@@ -67,8 +81,8 @@ describe('useStepSelection', () => {
     await flushPromises()
     expect(keys(sel)).toEqual(['node:menu:start:conditions:0'])
     expect(sel.showStep).toBe(true)
-    // an incident stays shown
-    sel.set([{ kind: 'incident', id: 'x' }])
+    // a change stays shown
+    sel.set([{ kind: 'change', n: 1 }])
     run.select(1)
     await flushPromises()
     expect(sel.showStep).toBe(false)
@@ -127,14 +141,14 @@ describe('useStepSelection', () => {
       expect(keys(sel)).toEqual([])
     })
 
-    it('several selected, an event, an incident and a selection inside a state stay', async () => {
+    it('several selected, an event, a change and a selection inside a state stay', async () => {
       const { sel, canvas, arrive } = await live()
       sel.set([{ kind: 'state', id: 'list' }, { kind: 'state', id: 'menu' }])
       await arrive('list')
       expect(keys(sel)).toEqual(['state:list', 'state:menu'])
-      sel.set([{ kind: 'incident', id: 'x' }])
+      sel.set([{ kind: 'change', n: 1 }])
       await arrive('menu')
-      expect(keys(sel)).toEqual(['incident:x'])
+      expect(keys(sel)).toEqual(['change:1'])
       canvas.level = { kind: 'state', id: 'menu' }
       sel.set([{ kind: 'event', state: 'menu', id: 'start' }])
       await arrive('list')

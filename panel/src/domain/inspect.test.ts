@@ -156,13 +156,12 @@ describe('inspect', () => {
 
 describe('the name the inspector heads a selection with', () => {
   const t = (k: string) => `<${k}>`
-  it('a state or event by its id, a node by its event, a change by its number, an incident by what it is', async () => {
+  it('a state or event by its id, a node by its event, a change by its number', async () => {
     const { selName } = await import('./inspect')
     expect(selName({ kind: 'state', id: 'menu' }, t)).toBe('menu')
     expect(selName({ kind: 'event', state: 'menu', id: 'start' }, t)).toBe('start')
     expect(selName({ kind: 'node', state: 'list', event: 'pick_row_1', list: 'conditions', index: 0 }, t)).toBe('pick_row_1')
     expect(selName({ kind: 'change', n: 3 }, t)).toBe('3')
-    expect(selName({ kind: 'incident', id: 'i1' }, t)).toBe('<insp.incident>')
   })
   it('a node of the values read every step (no event) by that group\'s name', async () => {
     const { selName } = await import('./inspect')

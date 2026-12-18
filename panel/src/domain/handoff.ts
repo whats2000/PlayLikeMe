@@ -155,7 +155,6 @@ function refAddress(r: Ref, sc: ScenarioShape | null | undefined): string | null
       if (r.id === '@any') return r.state ? 'global_events' : 'global_events, on_unknown'
       if (r.id === '@perceive') return `states.${r.state}.perceive`
       return sc ? anyTimeStates(sc).map((s) => `states.${s}`).join(', ') || null : null
-    case 'incident':
     case 'change':
       return null
   }

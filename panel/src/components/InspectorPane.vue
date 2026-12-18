@@ -2,7 +2,7 @@
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import { vTooltip } from '../directives/tooltip'
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '../domain/dock'
@@ -77,6 +77,15 @@ const judgeable = computed(() => {
   const p = sel.primary
   if (!p || sel.showStep) return true
   return sel.items.length === 1 && p.kind === 'state' && p.id === run.steps[run.index]?.state
+})
+
+// a header this narrow says the state word short (the time after it stays whole)
+const NARROW_HEADER = 400
+const headEl = ref<HTMLElement | null>(null)
+const narrow = ref(false)
+useResizeObserver(headEl, ([e]) => {
+  const w = e?.contentRect.width ?? 0
+  narrow.value = w > 0 && w <= NARROW_HEADER
 })
 
 const heading = computed(() => props.title ?? ins.head.title ?? t('inspector.none'))
@@ -263,6 +272,7 @@ const dropLabel = computed(() => {
 <template>
   <div class="ii" :class="{ lifted: drag.on }">
     <header
+      ref="headEl"
       class="ih"
       :class="{ flash: lit }"
       @animationend="lit = false"
@@ -278,7 +288,11 @@ const dropLabel = computed(() => {
       </span>
       <span v-tooltip.bottom="{ value: dockTip, showDelay: 400 }" class="ih-t" :aria-description="dockTip">{{ heading }}</span>
       <span v-if="props.more > 0" v-tooltip.bottom="t('insp.moreSel', { n: props.more })" class="ih-plus" :aria-label="t('insp.moreSel', { n: props.more })">+{{ props.more }}</span>
-      <span v-if="sub" v-tooltip.bottom="{ value: ins.head.tip ?? sub, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ sub }}</span>
+      <!-- a step's line keeps its time at the end: the state word before it gives way first (the short one in a narrow header, then cut); the whole line is the tip -->
+      <span v-if="sub && ins.head.time" v-tooltip.bottom="{ value: ins.head.tip ?? sub, showDelay: 400 }" class="ih-sub ih-split" :class="{ warn: ins.head.warn }">
+        <span class="ih-w">{{ narrow ? (ins.head.short ?? sub) : sub }}</span> <span class="ih-tm">· {{ ins.head.time }}</span>
+      </span>
+      <span v-else-if="sub" v-tooltip.bottom="{ value: ins.head.tip ?? sub, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ sub }}</span>
       <JudgeMenu v-if="judgeable" />
       <span class="ih-sp" />
       <button v-if="enterable" v-tooltip.bottom="t('inspector.enterTip')" type="button" class="ih-enter" :aria-description="t('inspector.enterTip')" @click="enter">
@@ -453,6 +467,20 @@ const dropLabel = computed(() => {
 }
 .ih-sub.warn {
   color: var(--warn);
+}
+/* the time keeps its place at the end; the word before it is cut, after the short one has replaced it */
+.ih-split {
+  display: flex;
+}
+.ih-w {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ih-tm {
+  flex: none;
+  margin-left: 0.3em;
 }
 
 .ih-sp {

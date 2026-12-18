@@ -12,7 +12,6 @@ import { refKey, useSelection } from '../stores/selection'
 import InspectorChange from './InspectorChange.vue'
 import InspectorEvent from './InspectorEvent.vue'
 import InspectorGroup from './InspectorGroup.vue'
-import InspectorIncident from './InspectorIncident.vue'
 import InspectorNode from './InspectorNode.vue'
 import InspectorRun from './InspectorRun.vue'
 import InspectorState from './InspectorState.vue'
@@ -52,7 +51,6 @@ watch(
     <InspectorState v-else-if="p?.kind === 'state'" :sid="p.id" />
     <InspectorEvent v-else-if="p?.kind === 'event'" :state="p.state" :id="p.id" />
     <InspectorNode v-else-if="p?.kind === 'node'" :state="p.state" :event="p.event" :list="p.list" :index="p.index" />
-    <InspectorIncident v-else-if="p?.kind === 'incident'" :id="p.id" />
     <InspectorGroup v-else-if="p?.kind === 'group' && p.id !== '@maybe'" :state="p.state" :id="p.id" />
     <div v-else-if="p?.kind === 'change'" class="iv"><p class="note">{{ t('insp.changeLater') }}</p></div>
     <InspectorRun v-else />

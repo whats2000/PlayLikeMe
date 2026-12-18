@@ -1583,7 +1583,7 @@ interface Press {
   quiet: boolean
   /** the node whose title dot was pressed: it collapses or expands on release, unless the press became a drag */
   dot: StateNode | LaneNode | null
-  /** the state whose ❗ was pressed: its newest incident opens on release, unless the press became a drag */
+  /** the state whose ❗ was pressed: the timeline goes to its newest incident's step on release, unless the press became a drag */
   badge: StateNode | null
 }
 interface Drag {
@@ -1914,9 +1914,9 @@ function afterUp(p: Press, d: Drag | null): void {
   // a click (not a drag) on a node opens the inspector; Ctrl/Shift+click only adds or removes
   if (!p.moved && p.btn === 0 && p.node && !p.mods && !space) {
     layout.open()
-    // the ❗ is its own button: it leads to the state's newest incident; the rest of the node stays a plain node
+    // the ❗ is its own button: it takes the timeline to the step of the state's newest incident; the rest of the node stays a plain node
     const inc = p.badge?.incidents[0]
-    if (inc) openIncident(inc.id, inc.seq)
+    if (inc) openIncident(inc.seq)
   }
   // a click on empty space (no node, group title or wire) closes it, as its x does; a drag, Space or a modifier never
   else if (!p.moved && p.btn === 0 && !p.node && !p.mods && !p.space && !onSomething(p)) closeInspector()
@@ -2070,7 +2070,7 @@ function hover(e: PointerEvent): void {
   hideTip()
 }
 
-/** a ❗'s tip: one line per incident that followed the state, and what a click does */
+/** a ❗'s tip: one line per incident that followed the state, and where a click goes */
 function badgeTip(n: StateNode): string {
   return n.incidents.map((x) => t('canvas.tipIncBadge', { n: x.seq, why: incidentWords(x, t, locale.value) })).join('\n')
 }

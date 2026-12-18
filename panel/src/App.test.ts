@@ -35,8 +35,9 @@ describe('App', () => {
     const work = w.find('.work')
     expect(work.classes()).toContain('region')
     expect(work.element.parentElement!.classList.contains('shell')).toBe(true)
+    // the incident flyout slides out from behind the inspector: it comes after it, and takes no room
     const kids = [...work.element.children].map((e) => e.getAttribute('data-region') ?? e.getAttribute('role'))
-    expect(kids).toEqual(['canvas', 'separator', 'inspector'])
+    expect(kids).toEqual(['canvas', 'separator', 'inspector', 'incident'])
     w.unmount()
   })
 

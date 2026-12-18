@@ -1,5 +1,5 @@
 // One Esc, one action: the first active layer in this order handles it.
-export const LAYERS = ['marking', 'popover', 'review', 'selection', 'inspector'] as const
+export const LAYERS = ['marking', 'popover', 'flyout', 'review', 'selection', 'inspector'] as const
 export type Layer = (typeof LAYERS)[number]
 
 interface Entry {

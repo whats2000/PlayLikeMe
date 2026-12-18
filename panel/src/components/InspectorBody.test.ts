@@ -303,7 +303,8 @@ describe('InspectorBody, as the approved design says it', () => {
       run.doc = d
       await flushPromises()
       expect(alertOf(w).text()).toBe('遊戲出現腳本不認得的畫面。')
-      expect(await tipOf(alertOf(w).element)).toBe('')
+      // the toggle's tip: what it does (the sentence is already in the panel's language)
+      expect(await tipOf(alertOf(w).element)).toBe('查看事故詳細')
       await w.find('.alert [data-a="debug"]').trigger('click')
       // the composer says it in the panel's language, as the author would type it; the agent reads
       // the reason itself, through the step the mark points at
@@ -325,7 +326,8 @@ describe('InspectorBody, as the approved design says it', () => {
       const { w } = await make(6)
       expect(alertOf(w).text()).toBe('認不出畫面')
       expect(alertOf(w).text()).not.toMatch(/[A-Za-z]{3,}/)
-      expect(await tipOf(alertOf(w).element)).toBe(english)
+      // the toggle's tip says what it does, and keeps the daemon's English sentence under it
+      expect(await tipOf(alertOf(w).element)).toBe(`查看事故詳細\n${english}`)
     })
 
     it('an English panel says the English sentence', async () => {
@@ -464,24 +466,39 @@ describe('InspectorBody, as the approved design says it', () => {
     expect(w.find('.ru.open .op').exists()).toBe(false)
   })
 
-  it('an incident\'s step: the alert has a button that opens the incident view', async () => {
-    const { w, run, sel } = await make(6)
-    const btn = w.find('.alert .inc-open')
-    expect(btn.exists()).toBe(true)
-    expect(btn.text()).toContain('Incident')
-    await btn.trigger('click')
-    expect(sel.primary).toEqual({ kind: 'incident', id: 'toy-000006-unknown_state' })
+  it("an incident's step: the alert's left part is a toggle for the incident's details, Debug with agent a button of its own", async () => {
+    const { w, run, sel, ins } = await make(6)
+    const tg = w.find('.alert button.inc-tg')
+    expect(tg.exists()).toBe(true)
+    expect(tg.find('.alert-t').text()).toBe('The game showed a screen this scenario does not know.')
+    expect(tg.attributes('aria-expanded')).toBe('false')
+    expect(tg.attributes('aria-controls')).toBe('incident-flyout')
+    expect(tg.attributes('aria-description')).toBe('Incident details')
+    const closed = tg.find('svg.chev path').attributes('d')
+    await tg.trigger('click')
+    expect(ins.flyOpen).toBe(true)
+    expect(tg.attributes('aria-expanded')).toBe('true')
+    // the chevron turns to the other side while it is out
+    expect(tg.find('svg.chev path').attributes('d')).not.toBe(closed)
+    await tg.trigger('click')
+    expect(ins.flyOpen).toBe(false)
+    expect(tg.attributes('aria-expanded')).toBe('false')
+    // a toggle opens no other view and moves nothing
+    expect(sel.primary).toBeNull()
     expect(run.index).toBe(6)
+    expect(w.find('.alert button.inc-tg [data-a="debug"]').exists()).toBe(false)
+    expect(w.find('.alert > [data-a="debug"]').exists()).toBe(true)
+    expect(w.find('.alert .inc-open').exists()).toBe(false)
   })
 
-  it('a pause with no incident has no such button', async () => {
+  it('a pause with no incident has no toggle', async () => {
     const { w, run } = await make(6)
     const d = doc()
     d.run!.incidents = []
     run.doc = d
     await flushPromises()
     expect(w.find('.alert').exists()).toBe(true)
-    expect(w.find('.alert .inc-open').exists()).toBe(false)
+    expect(w.find('.alert .inc-tg').exists()).toBe(false)
   })
 
   it('an action with an offset is drawn on the frame as a small dot at its point', async () => {

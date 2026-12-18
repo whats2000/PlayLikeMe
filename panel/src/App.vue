@@ -6,6 +6,7 @@ import GraphCanvas from './canvas/GraphCanvas.vue'
 import EventLog from './components/EventLog.vue'
 import HealthDot from './components/HealthDot.vue'
 import HealthStrip from './components/HealthStrip.vue'
+import IncidentFlyout from './components/IncidentFlyout.vue'
 import InspectorPane from './components/InspectorPane.vue'
 import { selName } from './domain/inspect'
 import LogButton from './components/LogButton.vue'
@@ -49,7 +50,6 @@ const selTitle = computed(() => {
   if (sel.showStep) return undefined
   // a node is named by its view (what the node is; its event is on the canvas around it)
   if (p.kind === 'node') return undefined
-  // an incident is named by what it is; which one is the line beside it (as in the demo)
   return selName(p, t)
 })
 const selMore = computed(() => (review.active || sel.showStep ? 0 : Math.max(0, sel.items.length - 1)))
@@ -255,6 +255,8 @@ useResizeObserver(work, measure)
       >
         <InspectorPane :area="work" :title="selTitle" :more="selMore" />
       </section>
+      <!-- an incident's details, out from behind the inspector (or over it where the canvas has no room) -->
+      <IncidentFlyout :basis="basis" :area-w="area.w" />
     </div>
     <Sash
       v-if="log.open"
@@ -334,8 +336,14 @@ useResizeObserver(work, measure)
   min-height: 110px;
 }
 
+/* the inspector is above the incident flyout that slides out from behind it, and its sash (half of it
+   over the inspector's edge) above both, so it stays whole to grab */
+.work > .sash {
+  z-index: 7;
+}
 .insp {
   position: relative;
+  z-index: 6;
   flex: 0 1 auto;
   min-width: 0;
   min-height: 0;

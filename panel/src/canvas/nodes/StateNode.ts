@@ -18,7 +18,7 @@ export { STATE_MIN }
 /** the ❗'s hit area and its lit square (graph units): the ⤵'s, so both zoom with the node */
 export const BADGE_HIT = 22
 
-/** an incident that followed a state: what a click on its ❗ opens and its tip names */
+/** an incident that followed a state: where a click on its ❗ goes (its step) and its tip names */
 export interface NodeIncident {
   id: string
   seq: number

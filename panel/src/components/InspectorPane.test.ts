@@ -56,6 +56,7 @@ function reset() {
 afterEach(() => {
   reset()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('InspectorPane', () => {
@@ -65,6 +66,64 @@ describe('InspectorPane', () => {
     expect(w.find('button.ih-close').attributes('aria-label')).toBe('Close · Esc')
     expect(w.find('button.ih-max').attributes('aria-label')).toBe('Maximise (or double-click the header)')
     expect(w.find('button.ih-more').attributes('aria-haspopup')).toBe('true')
+  })
+
+  describe('a step\'s line beside the name', () => {
+    const line = () => document.querySelector('.ih-sub')
+    /** a header of this width, as the resize observer reports it */
+    function observed(widths: number[]) {
+      const seen: ResizeObserverCallback[] = []
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(cb: ResizeObserverCallback) {
+            seen.push(cb)
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      )
+      return async () => {
+        for (const w of widths) for (const cb of seen) cb([{ contentRect: { width: w } } as ResizeObserverEntry], {} as ResizeObserver)
+        await nextTick()
+      }
+    }
+
+    it('keeps its time after the state word, and the whole line is the tip', async () => {
+      const { w } = make()
+      useInspector().head = { sub: 'unknown screen', short: 'unknown', time: '0.6s', tip: 'unknown screen · 0.6s' }
+      await nextTick()
+      expect(w.find('.ih-sub').text()).toBe('unknown screen · 0.6s')
+      expect(w.find('.ih-sub .ih-w').text()).toBe('unknown screen')
+      expect(w.find('.ih-sub .ih-tm').text()).toBe('· 0.6s')
+      line()!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 500))
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('unknown screen · 0.6s')
+    })
+
+    it('says the short word in a narrow header, the time still whole, and the long one again when it widens', async () => {
+      const resize = observed([380])
+      const { w } = make()
+      useInspector().head = { sub: 'unknown screen', short: 'unknown', time: '0.6s' }
+      await resize()
+      expect(w.find('.ih-sub .ih-w').text()).toBe('unknown')
+      expect(w.find('.ih-sub .ih-tm').text()).toBe('· 0.6s')
+      reset()
+      const wide = observed([401])
+      const m = make()
+      useInspector().head = { sub: 'unknown screen', short: 'unknown', time: '0.6s' }
+      await wide()
+      expect(m.w.find('.ih-sub .ih-w').text()).toBe('unknown screen')
+    })
+
+    it('a line with no time of its own stays one piece', async () => {
+      const { w } = make()
+      useInspector().head = { sub: 'Between screens · waiting for list 0.1s / 2.0s' }
+      await nextTick()
+      expect(w.find('.ih-sub').text()).toBe('Between screens · waiting for list 0.1s / 2.0s')
+      expect(w.find('.ih-sub .ih-tm').exists()).toBe(false)
+    })
   })
 
   it('the others selected ride along as their own +N, which says so on hover', async () => {

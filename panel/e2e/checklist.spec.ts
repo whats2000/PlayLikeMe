@@ -652,15 +652,18 @@ test.describe('Timeline and log', () => {
 
 test.describe('Live and honest', () => {
   /** a hosted run waiting for `list` (patched in: the e2e daemon holds only finished replays) */
-  async function waiting(page: Page, limitMs: number) {
+  /** `stuck`: the run's pause (the incident's step) follows the waiting step, as a live run logs it */
+  async function waiting(page: Page, limitMs: number, stuck = false) {
     await page.route('**/api/ui/run*', async (route) => {
       const res = await route.fetch()
       const j = await res.json()
       if (j.run) {
         Object.assign(j.run, { status: 'running', kind: 'live', reason: null })
+        const pause = j.run.steps.find((x: { pause: unknown }) => x.pause)
         j.run.steps = j.run.steps.slice(0, 4)
         Object.assign(j.run.steps[3], { status: 'expecting', fired: ['start'] })
-        j.run.frame_ranges = [[0, 3, true]]
+        if (stuck) j.run.steps.push(pause)
+        j.run.frame_ranges = [[0, j.run.steps.length - 1, true]]
         for (const st of j.scenario.states) for (const e of st.events) if (e.expect) Object.assign(e.expect, { timeout_ms: limitMs, on_timeout: 'pause' })
       }
       await route.fulfill({ response: res, json: j })
@@ -735,11 +738,10 @@ test.describe('Live and honest', () => {
   })
 
   test('a stuck run offers Debug with agent', async ({ page }) => {
-    await waiting(page, 1500)
+    await waiting(page, 1500, true)
     await open(page, 1200, 'light', { run: 'toy-0001' })
-    await expect(st(page)).toHaveAttribute('data-k', 'failed', { timeout: 8000 })
-    // the run's incident, listed in the inspector, opens the incident view (spec: Inspector table);
-    // Debug with agent sits there and opens the composer with the incident attached
+    // the run's incident, listed in the inspector, takes the timeline to its step; Debug with agent sits
+    // in that step's alert and opens the composer with the incident attached
     await page.locator('[data-region="inspector"] button.row', { hasText: 'unknown_state' }).click()
     const debug = page.getByRole('button', { name: /Debug with agent/i })
     await expect(debug).toBeVisible({ timeout: 4000 })
