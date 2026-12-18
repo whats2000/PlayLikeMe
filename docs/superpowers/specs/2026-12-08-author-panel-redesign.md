@@ -193,6 +193,16 @@ The selection decides what it shows:
 The frame viewer inside the inspector zooms with the wheel and pans by
 dragging, like the canvas, and draws new boxes in mark mode.
 
+The inspector follows the timeline (board ticket plm2-inspector-step). A state's
+header names the state and the step it shows with its time since the start
+(`#2 · 0.1s since start`); how long the run stayed there is its tip. The rules
+are listed under a label for each lane (Any time, then the state); a rule that
+fired says where it led (`fired → result`); a rule with several conditions says
+whether all must hold or any one does. A step with an incident shows an alert
+above the rules with a button into the incident's own view beside Debug with
+agent, and the alert's room is taken off what the frame may have, so the rules
+keep theirs.
+
 ## Expectations checklist (built, or stated why not)
 
 Each line is walked by a test titled with its words: `panel/e2e/checklist.spec.ts` (the lines),
