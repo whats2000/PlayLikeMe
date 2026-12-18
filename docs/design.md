@@ -573,7 +573,8 @@ English sentence.
 ### Restarting on the version on disk
 
 After an upgrade the daemon keeps running the old code until it restarts; the health
-row says so ("Version mismatch: running v1, on disk v2") and offers 重新啟動. The panel's
+row says so ("Program updated: the daemon is still running 0.1.0, the disk has 0.1.1")
+and offers 重新啟動. The panel's
 button calls `POST /api/restart`: the daemon stops its live run at the next step
 (stop reason `restart`), starts itself again on the same port, workspace and token, and
 starts that run again on the same tab and mode, so a restart costs the run one step, not
@@ -597,7 +598,19 @@ Author mode shows everything below.
   bar; the next expected state and its timeout; a live event log.
 - **Health strip** (always visible): connection to the daemon, age of the
   last frame per target, daemon code version and each scenario's graph
-  version.
+  version. At rest it is a dot at the end of the timeline row; a yellow row grows
+  out of the dot only when the author has something to do, and says what:
+  the daemon's program is older than the disk (重新啟動), or the viewed run is
+  hosted by another daemon and still on an older scenario version ("stop it, then
+  press ▶ to start again on v2"). A run that ended on an older version, or one
+  this daemon still runs and swaps at its next safe point, gets no row and no
+  yellow: the dot's tip says what ▶ will use, and the version chip says
+  "at a safe point". A lost connection has its own red row. The two yellow rows end
+  in a ×, which folds the row into the dot; the dot stays yellow, its tip holds the
+  sentence, and clicking it (or Enter, Space) opens the row again. A fold is
+  kept in memory only, so a reload shows a case that is still true again; the
+  program row grows again when the disk version changes, the other one is
+  per run. A lost connection cannot be folded. Esc only hides a tip.
 
 ### Staying honest
 
@@ -610,7 +623,7 @@ Author mode shows everything below.
   one that is idle.
 - Score drift shows as a small trend per detector, so a degrading match is
   visible before it fails.
-- A version mismatch between disk and the running daemon is shown as a
+- A daemon program older than the disk is shown as a
   banner (lesson 15). Graph edits are drafts: replayed against recordings,
   then promoted at a safe point. A running scenario never changes under its
   own feet.
