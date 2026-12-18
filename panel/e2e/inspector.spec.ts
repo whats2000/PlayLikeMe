@@ -34,8 +34,8 @@ test('scrubbing to the first fired step shows an expanded rule containing start'
   await expect(insp(page).locator('.ru.open')).toContainText('start')
   // the selection moved to the step's state: the header names it, the canvas ring is on it
   await expect(page.locator('.ih-t')).toHaveText('menu')
-  // the line beside it is how long it stayed, not the step (the timeline says which step)
-  await expect(page.locator('.ih-sub')).toHaveText(/^stayed \S+$/)
+  // the line beside it is the step it shows and when, as the demo's header says it
+  await expect(page.locator('.ih-sub')).toHaveText(/^#0 · \S+ since start$/)
   expect(await page.evaluate(() => (window as unknown as W).__plm.canvas.selected())).toEqual(['state:menu'])
   // the next step: header, frame and rules change with no click
   await page.keyboard.press('ArrowRight')
@@ -448,4 +448,49 @@ for (const theme of ['light', 'dark'] as const)
     await expect.poll(() => stageScale(page)).toBeGreaterThan(s0 * 1.2)
     await chip.click()
     await expect.poll(() => stageScale(page)).toBeCloseTo(s0, 2)
+  })
+
+// plm2-inspector-step: the demo's list and header, in the product
+test('a scrub: the header says which step, the rules are grouped by lane, the fired one says where it led', async ({ page }) => {
+  await open(page, { width: 750 })
+  await stepTo(page, 1)
+  await expect(page.locator('.ih-t')).toHaveText('list')
+  await expect(page.locator('.ih-sub')).toHaveText(/^#1 · \S+ since start$/)
+  // the dwell is its tip
+  await page.locator('.ih-sub').hover()
+  await expect(page.locator('.plm-tip')).toHaveText(/^stayed \S+$/)
+  await expect(insp(page).locator('.rg')).toHaveText(['Any time', 'list'])
+  await expect(insp(page).locator('.ru.open .ru-verdict')).toHaveText('fired → result')
+  // each label comes before its first rule: Any time, close_popup, list, pick_row_0 ...
+  const order = await insp(page).locator('.rules > *').evaluateAll((els) =>
+    els.map((e) => (e.classList.contains('rg') ? '## ' + e.textContent : (e.querySelector('.ru-name')?.textContent ?? ''))),
+  )
+  expect(order).toEqual(['## Any time', 'close_popup', '## list', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
+})
+
+test('a rule with several conditions says whether all must hold or any one', async ({ page }) => {
+  await open(page, { width: 750 })
+  await stepTo(page, 1)
+  await expect(insp(page).locator('.ru.open .rb .op')).toHaveText('all must hold')
+  // one condition: nothing to say
+  await stepTo(page, 0)
+  await expect(insp(page).locator('.ru.open .cd')).toHaveCount(1)
+  await expect(insp(page).locator('.ru.open .op')).toHaveCount(0)
+})
+
+for (const width of [600, 750])
+  test(`${width} px: a step with an incident shows its alert, a way into the incident and the rules too`, async ({ page }) => {
+    await open(page, { width })
+    await stepTo(page, 6)
+    const alert = insp(page).locator('.alert')
+    await expect(alert).toBeVisible()
+    const into = alert.locator('.inc-open')
+    await expect(into).toBeVisible()
+    // the alert does not squeeze the rules to a sliver: a row and its first condition show
+    await expect.poll(async () => (await insp(page).locator('.ib-sc').boundingBox())!.height).toBeGreaterThanOrEqual(75)
+    await expect(insp(page).locator('.ru.open .rh')).toBeInViewport()
+    // one click: the incident's own view
+    await into.click()
+    await expect(page.locator('.ih-t')).toHaveText('Incident')
+    await expect(insp(page).locator('.thumb').first()).toBeVisible()
   })

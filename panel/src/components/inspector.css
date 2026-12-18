@@ -49,8 +49,49 @@
   min-width: 0;
   align-self: center;
 }
-.ib .alert > .inc-debug {
+.ib .alert > .inc-debug,
+.ib .alert > .inc-open {
   margin-left: auto;
+}
+.ib .alert > .inc-open ~ .inc-debug {
+  margin-left: 0;
+}
+/* into the incident's own view: the outlined button of Debug with agent, with its chevron after the word */
+.ib .inc-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-sizing: border-box;
+  flex-direction: row-reverse;
+}
+.ib .inc-open:hover {
+  background: color-mix(in srgb, var(--fg) 7%, var(--card));
+}
+.ib .inc-open:active {
+  background: color-mix(in srgb, var(--fg) 12%, var(--card));
+}
+.ib .inc-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ib .inc-open svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .ib .alert > svg {
   flex: none;
@@ -178,6 +219,19 @@
 }
 .ib .ru {
   scroll-snap-align: start;
+}
+/* the lane a run of rules comes from, said once before it */
+.ib .rg {
+  scroll-snap-align: start;
+  padding: 6px 0 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+/* all must hold / any one holds, above the conditions */
+.ib .op {
+  padding: 0 6px 2px 24px;
+  font-size: 11px;
+  color: var(--muted);
 }
 .ib .rh {
   display: grid;

@@ -40,6 +40,8 @@ const props = withDefaults(
     frameRef: string | null
     frameState: FrameState
     boxes?: ViewerBox[]
+    /** where the open rule's actions land off the middle of their targets, in image pixels: a small dot each */
+    points?: { x: number; y: number }[]
     /** the image's pixel size (the scenario's viewport); the natural size when not given */
     viewport?: [number, number] | null
     /** a note at the lower left (where the frame is from) and its reason */
@@ -52,7 +54,7 @@ const props = withDefaults(
     /** the placeholder's tooltip when there is no frame for another reason than `none` */
     emptyTip?: string | null
   }>(),
-  { boxes: () => [], viewport: null, note: null, noteTip: null, faint: false, focus: null, emptyTip: null },
+  { boxes: () => [], points: () => [], viewport: null, note: null, noteTip: null, faint: false, focus: null, emptyTip: null },
 )
 
 const { t } = useI18n()
@@ -75,6 +77,7 @@ const broken = computed(() => !!url.value && failed.value === url.value)
 const zoomable = computed(() => !!url.value && !broken.value && props.frameState === 'kept')
 const dim = computed(() => props.faint || props.frameState === 'cleared')
 const shownBoxes = computed(() => (zoomable.value && !dim.value ? props.boxes : []))
+const shownPoints = computed(() => (zoomable.value && !dim.value ? props.points : []))
 const img = computed(() => {
   const v = props.viewport ?? natural.value ?? [640, 360]
   return { w: v[0], h: v[1] }
@@ -525,6 +528,7 @@ defineExpose({ view })
             :height="b.rect[3]"
             rx="2"
           />
+          <circle v-for="(q, i) in shownPoints" :key="`p${i}`" class="pt" :cx="q.x" :cy="q.y" :r="4 / view.scale" />
         </svg>
       </div>
       <div v-if="!url || broken" class="fv-ph" aria-hidden="true">
@@ -654,6 +658,13 @@ defineExpose({ view })
 }
 .bx.unk {
   stroke: var(--warn);
+}
+/* where an action lands off the middle: a small dot, 8 px across whatever the zoom */
+.pt {
+  fill: var(--accent);
+  stroke: var(--card);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
 }
 .fv-lbls {
   position: absolute;

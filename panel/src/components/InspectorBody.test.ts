@@ -115,8 +115,9 @@ describe('InspectorBody', () => {
     expect(openRule(w)).toEqual(['pick_row_1'])
     expect(w.find('.fv img').attributes('src')).toMatch(/^\/frames\/run\/toy-0001\/9576c1c359dac51b\?max=\d+$/)
     expect(w.findAll('.fv rect.bx')).toHaveLength(2)
-    // the dwell, not the step (the demo's header)
-    expect(ins.head.sub).toMatch(/^stayed \S+$/)
+    // the step it shows and when, as the demo's header says it; the dwell is its tip
+    expect(ins.head.sub).toMatch(/^#1 · \S+ since start$/)
+    expect(ins.head.tip).toMatch(/^stayed \S+$/)
     expect(ins.head.icon).toBe('state')
     // the global event first, then the state's own, in priority order
     expect(w.findAll('.ru-name').map((x) => x.text())).toEqual(['close_popup', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
@@ -406,4 +407,84 @@ describe('InspectorBody, as the approved design says it', () => {
     expect(w.find('.ib').classes()).toContain('swap')
     document.documentElement.style.removeProperty('--motion')
   })
+  it('a state\'s rules are grouped under the Any time lane and the state, as the demo\'s list is', async () => {
+    const { w, sel } = await make(1)
+    sel.set([{ kind: 'state', id: 'list' }])
+    await flushPromises()
+    expect(w.findAll('.rg').map((x) => x.text())).toEqual(['Any time', 'list'])
+    // a group label comes before its first rule and is no row of the list
+    const kids = w.findAll('.rules > *').map((x) => (x.classes().includes('rg') ? `## ${x.text()}` : x.find('.ru-name').text()))
+    expect(kids).toEqual(['## Any time', 'close_popup', '## list', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
+  })
+
+  it('a rule that fired says where it led', async () => {
+    const { w } = await make(1)
+    const fired = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_1')!
+    expect(fired.find('.ru-verdict').text()).toBe('fired → result')
+    // a rule that did not fire says nothing of a destination
+    const other = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
+    expect(other.find('.ru-verdict').text()).not.toContain('→')
+  })
+
+  it('a rule\'s body says whether all its conditions must hold or any one does', async () => {
+    const { w } = await make(1)
+    const open = w.find('.ru.open')
+    expect(open.find('.rb .op').text()).toBe('all must hold')
+    const d = doc()
+    d.scenario.states.find((x) => x.id === 'list')!.events.find((e) => e.id === 'pick_row_1')!.operator = 'or'
+    useRun().doc = d
+    await flushPromises()
+    expect(w.find('.ru.open .rb .op').text()).toBe('any one holds')
+  })
+
+  it('a rule with a single condition has no all/any line', async () => {
+    const { w } = await make(0)
+    expect(w.find('.ru.open').findAll('.cd')).toHaveLength(1)
+    expect(w.find('.ru.open .op').exists()).toBe(false)
+  })
+
+  it('an incident\'s step: the alert has a button that opens the incident view', async () => {
+    const { w, run, sel } = await make(6)
+    const btn = w.find('.alert .inc-open')
+    expect(btn.exists()).toBe(true)
+    expect(btn.text()).toContain('Incident')
+    await btn.trigger('click')
+    expect(sel.primary).toEqual({ kind: 'incident', id: 'toy-000006-unknown_state' })
+    expect(run.index).toBe(6)
+  })
+
+  it('a pause with no incident has no such button', async () => {
+    const { w, run } = await make(6)
+    const d = doc()
+    d.run!.incidents = []
+    run.doc = d
+    await flushPromises()
+    expect(w.find('.alert').exists()).toBe(true)
+    expect(w.find('.alert .inc-open').exists()).toBe(false)
+  })
+
+  it('an action with an offset is drawn on the frame as a small dot at its point', async () => {
+    const { w, run } = await make(1)
+    expect(w.findAll('.fv circle.pt')).toHaveLength(0)
+    const d = doc()
+    const ev = d.scenario.states.find((x) => x.id === 'list')!.events.find((e) => e.id === 'pick_row_1')!
+    ev.actions[0].params = { at: 'result.go', offset: { x: 12, y: -5 } }
+    run.doc = d
+    await flushPromises()
+    const dots = w.findAll('.fv circle.pt')
+    expect(dots).toHaveLength(1)
+    expect(dots[0].attributes('cx')).toBe('502')
+    expect(dots[0].attributes('cy')).toBe('170')
+  })
+
+  it('an observe-mode run says nothing is clicked', async () => {
+    const { w, run } = await make(6)
+    expect(w.text()).toContain('Observe mode: nothing is clicked')
+    const d = doc()
+    d.run!.mode = 'live'
+    run.doc = d
+    await flushPromises()
+    expect(w.text()).not.toContain('Observe mode')
+  })
+
 })

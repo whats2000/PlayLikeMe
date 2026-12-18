@@ -195,3 +195,36 @@ test.describe('log keys', () => {
     await expect(page.locator('.plm-tip')).toContainText('↑ ↓')
   })
 })
+
+// plm2-inspector-step: an action's offset is a dot on the frame; an observe-mode run says so
+test('an action with an offset is drawn on the frame as a dot, at the same size whatever the zoom', async ({ page }) => {
+  await reshape(page, (j) => {
+    const ev = j.scenario.states.find((x) => x.id === 'list')!.events.find((e) => e.id === 'pick_row_1') as unknown as { actions: { params: Record<string, unknown> }[] }
+    ev.actions[0].params = { at: 'result.go', offset: { x: 12, y: -5 } }
+  })
+  await open(page, 750)
+  await stepTo(page, 1)
+  const dot = insp(page).locator('.fv circle.pt')
+  await expect(dot).toHaveCount(1)
+  await expect(dot).toHaveAttribute('cx', '502')
+  await expect(dot).toHaveAttribute('cy', '170')
+  const size = async () => (await dot.boundingBox())!.width
+  const small = await size()
+  expect(small).toBeGreaterThan(6)
+  expect(small).toBeLessThan(11)
+  // zoomed in with +: still about 8 px across
+  await insp(page).locator('.fv').focus()
+  await page.keyboard.press('+')
+  await page.keyboard.press('+')
+  await page.waitForTimeout(500)
+  expect(Math.abs((await size()) - small)).toBeLessThan(2)
+})
+
+test('an observe-mode run says nothing is clicked, a live one does not', async ({ page }) => {
+  await reshape(page, (j) => {
+    ;(j.run as unknown as { mode: string }).mode = 'observe'
+  })
+  await open(page, 750)
+  await stepTo(page, 6)
+  await expect(insp(page).locator('p.note')).toHaveText('Observe mode: nothing is clicked')
+})

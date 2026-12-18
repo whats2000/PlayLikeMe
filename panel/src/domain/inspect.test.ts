@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { FrameRange, UiRule, UiRun, UiStep } from '../api/contract'
-import { boxesOf, condNeed, dwellUpTo, featured, frameOf, lastIn, ruleWords, waitingAt } from './inspect'
+import { boxesOf, condNeed, pointsOf, dwellUpTo, featured, frameOf, lastIn, ruleWords, waitingAt } from './inspect'
 
 const doc = toy as unknown as UiRun
 const steps = doc.run!.steps
@@ -14,6 +14,18 @@ const step = (seq: number, state: string | null, frame: string | null): UiStep =
 })
 
 describe('inspect', () => {
+  it('pointsOf: an action aimed at a result with an offset is a point from that result\'s middle', () => {
+    const rule = rulesAt(1).find((r) => r.event_id === 'pick_row_1')!
+    // the click's target `go` is the region [450, 155, 80, 40]: its middle is (490, 175)
+    expect(pointsOf(rule, [{ node: 'core.click', params: { at: 'result.go', offset: { x: 12, y: -5 } }, template: null, as: null, irreversible: false }])).toEqual([{ x: 502, y: 170 }])
+    // no offset (or a zero one): the click is at the middle, which the box already says
+    expect(pointsOf(rule, [{ node: 'core.click', params: { at: 'result.go' }, template: null, as: null, irreversible: false }])).toEqual([])
+    expect(pointsOf(rule, [{ node: 'core.click', params: { at: 'result.go', offset: { x: 0, y: 0 } }, template: null, as: null, irreversible: false }])).toEqual([])
+    // a result that was not seen, or no rule: no point
+    expect(pointsOf(rule, [{ node: 'core.click', params: { at: 'result.nope', offset: { x: 1, y: 1 } }, template: null, as: null, irreversible: false }])).toEqual([])
+    expect(pointsOf(null, [])).toEqual([])
+  })
+
   it('featured opens what fired', () => {
     expect(featured(rulesAt(0), undefined)?.event_id).toBe('start')
     expect(featured(rulesAt(1), undefined)?.event_id).toBe('pick_row_1')

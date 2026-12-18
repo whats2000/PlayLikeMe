@@ -6,7 +6,7 @@
 import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { boxesOf, dwellUpTo, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
+import { boxesOf, pointsOf, dwellUpTo, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
 import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
@@ -30,10 +30,16 @@ const now = computed(() => lastIn(steps.value, props.sid, run.index))
 /** the step shown: the latest one once its record is here */
 const { at: k, rules, pending } = useStepRules(now, () => props.sid)
 
-const events = computed(() => [...(run.doc?.scenario.global_events ?? []), ...(st.value?.events ?? [])].map((e) => ({ id: e.id, def: e })))
+/** the global events first (the Any time lane), then the state's own, each under its lane's label */
+const events = computed(() => [
+  ...(run.doc?.scenario.global_events ?? []).map((e) => ({ id: e.id, def: e, group: t('canvas.groupAny') })),
+  ...(st.value?.events ?? []).map((e) => ({ id: e.id, def: e, group: props.sid })),
+])
 const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], k.value, recorded.value, props.sid))
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
+/** where the open rule's actions land off the middle of what they aim at */
+const points = computed(() => pointsOf(open.value, (open.value ? events.value.find((e) => e.id === open.value!.event_id)?.def.actions : null) ?? []))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
@@ -62,10 +68,12 @@ const short = (n: string) => n.replace(/^[\w-]+\./, '')
 
 watchEffect(() => {
   const j = k.value
-  // as in the demo: how long it stayed, not the step (the timeline says which step)
+  // as in the demo: the step it shows and when it was; how long the run stayed is the tip
+  const x = j >= 0 ? steps.value[j] : null
   ins.head = {
     icon: 'state',
-    sub: j >= 0 ? t('insp.dwell', { d: formatDuration(dwellUpTo(steps.value, props.sid, run.index)) }) : t('insp.never'),
+    sub: x ? t('insp.stepSince', { n: x.seq, t: formatDuration(x.t_ms - (steps.value[0]?.t_ms ?? x.t_ms)) }) : t('insp.never'),
+    ...(x ? { tip: t('insp.dwell', { d: formatDuration(dwellUpTo(steps.value, props.sid, run.index)) }) } : {}),
   }
 })
 </script>
@@ -76,6 +84,7 @@ watchEffect(() => {
       :frame-ref="shown.ref"
       :frame-state="shown.state"
       :boxes="boxes"
+      :points="points"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
       :note="note?.text"

@@ -2,7 +2,9 @@
 // The rules of one step, in the order the engine checks them, one open at a time. The one that
 // decided opens by default (what fired, else the one nearest to firing) and comes into view; a
 // click on another folds the open one and unfolds the clicked one from under its own row, the row
-// staying where it was. A blocked rule is grey and says "blocked at N", not red. A rule that can
+// staying where it was. A blocked rule is grey and says "blocked at N", not red; a rule that fired says
+// where it led. A state's rules sit under a label for each lane they come from (Any time, then the
+// state). A rule with several conditions says whether all must hold or any one. A rule that can
 // leave the screen and declares no destination says 去向未宣告. Actions read as words; the full
 // parameters are on hover.
 import { vTooltip } from '../directives/tooltip'
@@ -22,8 +24,9 @@ import RuleConditions from './RuleConditions.vue'
 
 const props = withDefaults(
   defineProps<{
-    /** the events, in priority order (an id with no definition is shown from its record only) */
-    events: { id: string; def: UiEvent | null }[]
+    /** the events, in priority order (an id with no definition is shown from its record only);
+     * `group`: the lane's label, said once before its first rule */
+    events: { id: string; def: UiEvent | null; group?: string }[]
     rules: UiRule[] | null
     /** the step's record should be here but is not (being fetched, or offline) */
     pending?: boolean
@@ -48,6 +51,10 @@ const openId = computed(() => (props.never ? null : (featured(props.rules, ins.p
 
 interface Row {
   id: string
+  /** the lane label to say before this rule, when it starts one */
+  heading: string | null
+  /** whether all its conditions must hold or any one (with several conditions only) */
+  op: string | null
   def: UiEvent | null
   rule: UiRule | null
   kind: string
@@ -72,8 +79,16 @@ const noDest = computed(() => {
 const conn = useConnection()
 /** offline, a record still to come is read once the daemon is back: said once, above the rows */
 const offlineWait = computed(() => props.pending && !props.rules && !props.never && conn.offline && props.events.length > 0)
+/** where a fired rule led: what it declares, else the state the run went on in */
+function leadsTo(def: UiEvent | null): string | null {
+  if (def?.expect?.state) return def.expect.state
+  const steps = run.doc?.run?.steps ?? []
+  const at = props.seq === null ? -1 : steps.findIndex((x) => x.seq === props.seq)
+  const next = at >= 0 ? steps[at + 1]?.state : null
+  return next && next !== props.state ? next : null
+}
 const rows = computed<Row[]>(() =>
-  props.events.map(({ id, def }) => {
+  props.events.map(({ id, def, group }, i) => {
     const rule = props.never ? null : (props.rules?.find((r) => r.event_id === id) ?? null)
     const v: Verdict | null = props.never
       ? { kind: 'not_reached' }
@@ -83,12 +98,15 @@ const rows = computed<Row[]>(() =>
           ? null
           : { kind: 'not_reached' }
     const [k, a] = ruleWords(v)
+    const dest = v?.kind === 'fired' ? leadsTo(def) : null
     return {
       id,
+      heading: group && group !== props.events[i - 1]?.group ? group : null,
+      op: def && def.conditions.length > 1 ? t(def.operator === 'or' ? 'insp.opOr' : 'insp.opAnd') : null,
       def,
       rule,
       kind: v ? v.kind : 'pending',
-      words: t(k, a),
+      words: dest ? `${t(k, a)} → ${dest}` : t(k, a),
       open: !!rule && openId.value === id,
       canOpen: !!rule,
       actions: actionLine(def, (a) => paramWords(a.params, t)),
@@ -158,7 +176,9 @@ function onEvidence(i: number): void {
 <template>
   <div ref="list" class="rules" role="list">
     <p v-if="offlineWait" class="note" role="listitem">{{ t('insp.offlineWait') }}</p>
-    <div v-for="r in rows" :key="r.id" class="ru" :class="[`v-${r.kind}`, { open: r.open }]" role="listitem">
+    <template v-for="r in rows" :key="r.id">
+    <div v-if="r.heading" class="rg" role="presentation">{{ r.heading }}</div>
+    <div class="ru" :class="[`v-${r.kind}`, { open: r.open }]" role="listitem">
       <button
         v-if="r.canOpen"
         type="button"
@@ -183,6 +203,7 @@ function onEvidence(i: number): void {
       </div>
       <div v-if="r.canOpen" class="rbw">
         <div class="rb">
+          <div v-if="r.op" class="op">{{ r.op }}</div>
           <RuleConditions
             :defs="r.def?.conditions ?? null"
             :rule="r.rule"
@@ -200,5 +221,6 @@ function onEvidence(i: number): void {
         </div>
       </div>
     </div>
+    </template>
   </div>
 </template>
