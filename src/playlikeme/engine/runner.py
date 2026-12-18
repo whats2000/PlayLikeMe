@@ -19,7 +19,7 @@ from playlikeme.engine.frames import STREAK_MS
 from playlikeme.engine.humanize import delay
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.activity import NoActivity
-from playlikeme.engine.decisions import EventRecord
+from playlikeme.engine.decisions import Check, ConditionRecord, EventRecord
 from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
 from playlikeme.engine.samples import prune, save_near_misses
 from playlikeme.engine.trace import Trace
@@ -60,6 +60,12 @@ class StepReport:
     swapped: bool = False  # a new scenario version took over at the start of this step
     t_ms: int | None = None    # the time its run-log line records (None: not logged)
     frame: str | None = None   # the frame id its run-log line records
+    # What an incident's story is told from, recorded as the step ran (templates may be re-cut
+    # since, so none of it is worked out again later):
+    closest: dict | None = None    # the state the screen came closest to: {state, score, bar}
+    clicks: list = field(default_factory=list)   # per fired event, its click point [x, y] or None
+    changed: bool | None = None    # the frame is not the previous step's (None: no previous one)
+    before_frame: str | None = None   # turning unknown: the last recognised step's frame, kept now
 
 
 _FRAMES_KEPT = 5
@@ -67,6 +73,27 @@ _UNCHANGED = 1.0  # mean absolute pixel difference below which two frames are th
 
 
 _UNKNOWN = "<unknown>"   # the logged state of an unidentified screen
+
+
+def _differs(prev: Frame | None, frame: Frame) -> bool | None:
+    """Whether `frame` is not `prev` (mean absolute pixel difference, as _UNCHANGED);
+    None when there is no previous frame."""
+    if prev is None:
+        return None
+    a, b = prev.image, frame.image
+    if a.shape != b.shape:
+        return True
+    return float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean()) >= _UNCHANGED
+
+
+def _deciding(records: list[ConditionRecord]) -> ConditionRecord | None:
+    """The identify condition that decided a state: the first that did not hold, or, when all
+    held, the one nearest its bar. Only conditions with a score and a bar count."""
+    scored = [r for r in records if r.score is not None and r.bar is not None]
+    failed = [r for r in scored if r.check is not Check.TRUE]
+    if failed:
+        return failed[0]
+    return min(scored, key=lambda r: r.score - r.bar, default=None)
 
 
 class Runner:
@@ -122,6 +149,9 @@ class Runner:
         self._step_mark = 0                     # the frame store's mark before this step
         self._streaks: dict[str, tuple[int, int]] = {}  # name -> (start ms, store mark)
         self._listeners: list[Callable[[StepReport], None]] = []
+        self._closest: dict | None = None        # this step's, from _identify
+        self._prev_frame: Frame | None = None    # the previous new frame and what its step logged:
+        self._prev_kept: str | None = None       # its stored frame id (None: it stored none)
 
     # -- public -------------------------------------------------------------
 
@@ -293,6 +323,10 @@ class Runner:
             settle = bool(report.refused) and all(why == "did not settle" for _, why in report.refused)
             marks = [self._streak("unknown", unknown), self._streak("settle", settle)]
         marks = [m for m in marks if m is not None]
+        if report.pause is not None and "unknown" in self._streaks:
+            # a pause on an unknown screen pins the whole unknown spell (the span its incident's
+            # story tells), however short it was
+            marks.append(self._streaks["unknown"][1])
         other = any(why != "did not settle" for _, why in report.refused)
         blocking = report.pause is not None or report.incident is not None or bool(marks)
         if not (blocking or other or new_unknown or self._near_miss or warned):
@@ -388,15 +422,31 @@ class Runner:
         else:
             self._logged_wait = None
         frame_id = None
+        turning_unknown = (report.state is None and self._this_frame is not None
+                           and self._prev_state not in (None, _UNKNOWN))
+        if (turning_unknown and self.frame_store is not None and self._prev_frame is not None
+                and self._prev_kept is None):
+            # the last recognised step stored no frame of its own: keep it now, as the head of
+            # the span an incident's story starts from
+            try:
+                report.before_frame = self.frame_store.put(self._prev_frame, self._prev_state)
+            except Exception as e:
+                self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
+                               error=f"{type(e).__name__}: {e}")
+        elif turning_unknown:
+            report.before_frame = self._prev_kept
         if (self.frame_store is not None and self._this_frame is not None
                 and (report.fired or report.refused or report.pause
-                     or (report.state or _UNKNOWN) != self._prev_state)):
+                     or (report.state or _UNKNOWN) != self._prev_state
+                     or (report.state is None and report.changed))):
             try:
                 frame_id = self.frame_store.put(self._this_frame, report.state)
             except Exception as e:  # cv2.error and the like: the step already acted
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
                                error=f"{type(e).__name__}: {e}")
         self._step_fid = frame_id
+        if self._this_frame is not None:
+            self._prev_frame, self._prev_kept = self._this_frame, frame_id
         report.t_ms, report.frame = self.clock.now_ms(), frame_id   # what listeners publish
         try:
             idx = self.run_log.append(report, report.t_ms, frame_id,
@@ -485,6 +535,7 @@ class Runner:
         # Nodes compare against the previous step's frame (not re-verification frames).
         self.processor.previous_frame, self._step_frame = self._step_frame, frame
         self._this_frame = frame
+        report.changed = _differs(self.processor.previous_frame, frame)
         if not self._viewport_ok(frame):
             w, h = frame.size
             vw, vh = self.scenario.viewport
@@ -497,8 +548,8 @@ class Runner:
             report.status = self.status
             return report
 
-        state, key, args = self._identify(frame)
-        report.state = state
+        state, key, args = self._identify(frame, closest=True)
+        report.state, report.closest = state, self._closest
         if state is not None:
             self.state = state
             self._unknown_since = None
@@ -555,9 +606,20 @@ class Runner:
     def _viewport_ok(self, frame: Frame) -> bool:
         return frame.size == tuple(self.scenario.viewport)
 
-    def _identify(self, frame: Frame) -> tuple[str | None, str, dict]:
-        matched = [name for name, st in self.scenario.states.items()
-                   if self.processor.evaluate_refs(st.identify, frame)[0] is Verdict.TRUE]
+    def _identify(self, frame: Frame, closest: bool = False) -> tuple[str | None, str, dict]:
+        """With `closest`, also keeps in `_closest` the state the frame came closest to, by the
+        score of each state's deciding identify condition against its bar."""
+        matched, best = [], None
+        for name, st in self.scenario.states.items():
+            rec: list[ConditionRecord] | None = [] if closest else None
+            if self.processor.evaluate_refs(st.identify, frame, record=rec)[0] is Verdict.TRUE:
+                matched.append(name)
+            c = _deciding(rec) if rec else None
+            if c is not None and (best is None or c.score - c.bar > best[1].score - best[1].bar):
+                best = (name, c)
+        if closest:
+            self._closest = None if best is None else {
+                "state": best[0], "score": round(best[1].score, 4), "bar": round(best[1].bar, 4)}
         if len(matched) == 1:
             return matched[0], "", {}
         if not matched:
@@ -616,14 +678,17 @@ class Runner:
         if any(r.verdict is not Verdict.TRUE for r in results):
             return self._refuse(firing, frame, report, "action failed")
         stop = next((r.value for r in results if isinstance(r.value, StopRequest)), None)
+        at = next(([int(r.position.x), int(r.position.y)] for r in results if r.position is not None), None)
         if stop is not None:
             reason = t(stop.reason, "en") if stop.reason.startswith("stop.") else stop.reason
             report.fired.append(firing.event_id)
+            report.clicks.append(at)
             self.trace.add(now, frame.seq, self.state, "stop", event=firing.event_id, reason=reason)
             self.stop(reason)
             report.status, report.stop_reason = RunStatus.STOPPED, reason
             return True
         report.fired.append(firing.event_id)
+        report.clicks.append(at)
         self._safe_refused = None
         hold = delay(firing.event.delay_after_ms, self.scenario.settings.humanize, self.processor.rng)
         if hold:

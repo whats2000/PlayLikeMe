@@ -63,7 +63,13 @@ class RunLog:
             "swapped": report.swapped,
             "values": values,
             "version": version,
+            # an incident's story (older lines lack these: readers take a missing one as unknown)
+            "closest": getattr(report, "closest", None),
+            "clicks": list(getattr(report, "clicks", None) or []),
+            "changed": getattr(report, "changed", None),
         }
+        if getattr(report, "before_frame", None):
+            line["before_frame"] = report.before_frame
         if self.continues is not None and self.count == 0:
             line["continues"] = self.continues
         self._f.write(json.dumps(line, ensure_ascii=False) + "\n")

@@ -1,0 +1,127 @@
+# PlayLikeMe - what each step records for an incident's story, on the toy world
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
+from playlikeme.clock import FakeClock
+from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.incident import IncidentKind
+from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.runner import Mode, Runner, StepReport
+from playlikeme.scenario.load import load_scenario
+
+
+def _doc():
+    d = toy_doc()
+    d["states"]["menu"]["events"] = []          # the menu just sits: nothing moves it on
+    d["global_events"] = []
+    d["on_unknown"] = [{"id": "dismiss_unknown", "conditions": [{"node": "core.compare", "params": {"left": 1, "op": ">=", "right": 0}}],
+                        "actions": [{"node": "core.click", "params": {"point": {"x": 40, "y": 30},
+                                                                     "jitter_px": 0}}]}]
+    d["limits"] = {"unknown_grace_ms": 1000, "stuck_repeats": 50}
+    d["settings"] = {"max_recovery_attempts": 2}
+    return d
+
+
+def run_to_incident(tmp_path, popup_at=None):
+    """Two steps on the menu, then a screen nobody knows until the run gives up."""
+    clock = FakeClock()
+    loaded = load_scenario(write_toy_scenario(tmp_path, _doc()))
+    log = RunLog(tmp_path / "run" / "log.jsonl")
+    store = FrameStore(tmp_path / "frames")
+    backend = ToyBackend(clock, start="menu")
+    runner = Runner(loaded, backend, clock, mode=Mode.LIVE, seed=1, run_log=log, frame_store=store)
+    reports = [runner.step(), runner.step()]
+    backend.screen = "blank"
+    for i in range(40):
+        if popup_at is not None and i == popup_at:
+            backend.popup = True
+        reports.append(runner.step())
+        if reports[-1].pause:
+            break
+    log.close()
+    return list(RunLog.read(tmp_path / "run" / "log.jsonl")), reports, store
+
+
+def test_each_step_records_its_closest_state_with_score_and_bar(tmp_path):
+    lines, reports, _ = run_to_incident(tmp_path)
+    assert reports[-1].pause.kind is IncidentKind.UNKNOWN_STATE
+    menu = lines[0]["closest"]
+    assert menu["state"] == "menu" and menu["score"] >= menu["bar"]
+    lost = lines[2]["closest"]
+    assert lost["state"] in ("menu", "list", "result")
+    assert isinstance(lost["score"], float) and lost["score"] < lost["bar"]
+
+
+def test_a_fired_action_records_its_click_point_in_frame_pixels(tmp_path):
+    lines, _, _ = run_to_incident(tmp_path)
+    fired = [ln for ln in lines if ln["fired"]]
+    assert fired and all(ln["fired"] == ["dismiss_unknown"] for ln in fired)
+    assert all(ln["clicks"] == [[40, 30]] for ln in fired)
+    assert all(ln["clicks"] == [] for ln in lines if not ln["fired"])
+
+
+def test_each_step_says_whether_its_frame_changed_from_the_step_before(tmp_path):
+    lines, _, _ = run_to_incident(tmp_path, popup_at=3)
+    assert lines[0]["changed"] is None                # nothing before it
+    assert lines[1]["changed"] is False               # the menu again
+    assert lines[2]["changed"] is True                # the menu went blank
+    assert lines[3]["changed"] is False
+    assert lines[5]["changed"] is True                # the popup appeared
+    assert lines[5]["frame"]                          # and that changed unknown frame is kept
+
+
+def test_turning_unknown_keeps_the_last_recognised_frame(tmp_path):
+    lines, _, store = run_to_incident(tmp_path)
+    assert lines[1]["state"] == "menu" and lines[1]["frame"] is None   # same state, nothing done
+    assert lines[2]["state"] is None
+    head = lines[2]["before_frame"]
+    assert head
+    assert store.path(head) is not None
+    assert all(ln.get("before_frame") is None for ln in lines[3:])
+    store.finalize()
+    assert store.path(head) is not None                # a blocking incident pins it
+
+
+def test_an_old_line_without_the_new_fields_still_reads(tmp_path):
+    p = tmp_path / "old.jsonl"
+    p.write_text('{"t_ms": 1, "seq": 1, "state": "menu", "fired": [], "refused": [], '
+                 '"status": "running", "pause": null, "frame": null, "decisions": []}\n', encoding="utf-8")
+    (line,) = RunLog.read(p)
+    assert line.get("closest") is None and line.get("clicks") is None and line.get("changed") is None
+    log = RunLog(tmp_path / "new.jsonl")
+    log.append(StepReport(2, "menu"), 2, None)    # a report made without the new fields
+    log.close()
+    (new,) = RunLog.read(tmp_path / "new.jsonl")
+    assert new["closest"] is None and new["clicks"] == [] and new["changed"] is None
+
+
+def test_an_incident_keeps_every_frame_of_its_span(tmp_path):
+    """The pause comes before the unknown streak counts as blocking (grace < STREAK_MS), with
+    more changed frames than are pinned around it: the span's frames all stay."""
+    clock = FakeClock()
+    doc = _doc()
+    doc["limits"]["unknown_grace_ms"] = 2500     # 25 steps: more than the 10 pinned around a pause
+    loaded = load_scenario(write_toy_scenario(tmp_path, doc))
+    log = RunLog(tmp_path / "run" / "log.jsonl")
+    store = FrameStore(tmp_path / "frames")
+    backend = ToyBackend(clock, start="menu")
+    shoot = backend.capture
+
+    def capture():   # every unknown frame differs from the one before
+        f = shoot()
+        if backend.screen == "blank":
+            f.image[0:200, 0:300] = (f.seq * 37) % 256
+        return f
+    backend.capture = capture
+    runner = Runner(loaded, backend, clock, mode=Mode.LIVE, seed=1, run_log=log, frame_store=store)
+    runner.step(), runner.step()
+    backend.screen = "blank"
+    for _ in range(40):
+        if runner.step().pause:
+            break
+    log.close()
+    lines = list(RunLog.read(tmp_path / "run" / "log.jsonl"))
+    span = [ln["frame"] for ln in lines[2:] if ln["frame"]]
+    assert len(span) > 20
+    assert set(span) <= store.pinned           # pinned, so no later window or finalize drops them
