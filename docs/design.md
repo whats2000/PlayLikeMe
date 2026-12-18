@@ -158,9 +158,8 @@ A paused scenario's lane turns red in the panel, with the reason in one
 sentence and a **Debug with agent** button that hands the incident bundle to
 the author's agent. The button only saves typing: it fills the composer the
 way the author would have, with the stopped step's whole frame marked
-(`@image1`, a normal mark) and a sentence saying what it is; the daemon's
-English reason goes to the agent in the handoff's context whatever the panel's
-language.
+(`@image1`, a normal mark) and one sentence after it saying what it is.
+The agent reads the reason itself, through the step the mark points at.
 
 Fix loop: incident -> agent diagnoses from the bundle -> proposes a fix ->
 verifies on the recording corpus -> user approves -> hot reload. Every incident
@@ -968,12 +967,39 @@ it on the recordings and past incidents, and waits for approval
 ### Handing over from the panel
 
 The author writes to the agent in the panel's composer and may point at
-things with marks (@圖片N). The handoff is one fixed text in XML sections:
-`<where>`, `<review>`, `<step>`, `<images>` and `<verify>` inside
-`<context>`, then `<author_request>`, `<judgements>` and `<rules>`. The
+things with marks (@圖片N). The composer is plain for the author: the
+@圖片N chip, marks cut when they are made, 預覽 and the grey header line
+that says where they are. The build formats it for the agent, and the agent
+gets only three things: the header line's context, the author's words with
+each @圖片N said in place (what it points at, its address, how to read its
+picture), and the shared rules.
+
+The handoff is one fixed text in XML sections: `<where>`, `<images>` and
+`<verify>` inside `<context>`, then `<author_request>` and `<rules>`. The
 panel builds it, 預覽 shows it as it is, and the daemon stores it as the
 handoff's prompt; `get_handoffs` gives the agent that prompt. The daemon
 only writes in the handoff's id, which the panel cannot know yet.
+
+- **`<where>` is the header line, nothing more.** The place (level and
+  selection), the step shown and its state, the run (status sentence,
+  which run, past or live), the incident when the handoff is about one,
+  the draft being reviewed (`草稿 #9 · 2/5`), and the scenario with its
+  live version. There is no section for the current step, the review, why
+  a run stopped, the deciding rule or the step's frame: what the author
+  wants the agent to look at is marked, and what is marked is in the words.
+- **A shortcut button only chooses and types for the author.** It adds the
+  same mark the author could pick and the words the author could type, in
+  the panel's language, then opens the composer with the caret at the end.
+  The mark comes first and its words follow it, as an author types
+  (`@圖片1 第 #6 步卡住：…`). Nothing is sent, and nothing reaches the agent
+  that the composer (with 預覽) does not show: no section, field or side
+  list of its own. Today these are **Debug with agent** (the stopped
+  step's whole frame, then 「第 #n 步卡住：<reason>。請找出原因並提出修正。」)
+  and 「這張其實是…」 in the inspector (the step's whole frame, then 「第 #n
+  步這張其實是：<state>」, or 「…其實是過場（正常）」). A step whose frame
+  the composer already marks gets no second mark. The agent reads why a
+  step stopped, or what it decided, through the mark's address
+  (`get_step`), the way it reads anything else the author points at.
 
 - **Each mention says where the agent's tools find the thing.** In the
   author's words each @圖片N becomes its kind and its name as the panel

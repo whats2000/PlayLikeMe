@@ -388,8 +388,9 @@ that read the file), `glyph`, and `hits` (null = never verified; `[]` = none dif
 go-live is a rollback version plus this). It publishes the `pending` bus item.
 
 The panel also puts `review` in a handoff's `context` while a draft is reviewed (`draft`,
-`ref`, `live_version`, `title`, `why`, `verify{checked,changed}`, `progress{at,of,seen}`,
-`change`, `all[]`); the handoff text then has a "Reviewing draft" section.
+`at`, `total`); the handoff text then has one line in `<where>`, "Draft #9 · 2/5". The
+context carries nothing of the step beyond `step{seq,state}`: no stop reason, decision or
+frame (the panel sends no `stop`, `judgements` or `review` details any more).
 
 Gaps: a hit means the frame, replayed alone, decides differently; effects that need earlier
 steps (counters, cooldowns, expects) are not attributed, and only frames still kept are
