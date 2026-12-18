@@ -443,7 +443,7 @@ const dropLabel = computed(() => {
   cursor: default;
 }
 .ih-sub {
-  flex: 0 8 auto;
+  flex: 0 1000 auto; /* it gives way first: the name is cut only once the sub is gone */
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;

@@ -37,6 +37,16 @@ afterEach(() => {
 })
 
 describe('InspectorIncident', () => {
+  it('heads the inspector with the step and the kind in panel words; the bundle id only in the tip', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    await make()
+    const { useInspector } = await import('../stores/inspector')
+    const head = useInspector().head
+    expect(head.sub).toBe('#6 · 認不出畫面')
+    expect(head.sub).not.toContain(INC.id)
+    expect(head.tip).toBe(INC.id)
+  })
+
   it('offers Debug with agent: the composer opens with the incident attached and its reason', async () => {
     const w = await make()
     const b = w.find('button[data-a="debug"]')

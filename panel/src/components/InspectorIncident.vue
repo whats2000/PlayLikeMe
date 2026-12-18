@@ -9,7 +9,7 @@ import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, frameUrl } from '../api/client'
 import type { Incident } from '../api/contract'
-import { pauseWords } from '../domain/statusWords'
+import { incidentWords, pauseWords } from '../domain/statusWords'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
@@ -59,8 +59,17 @@ const info = computed(() =>
     .filter(([, v]) => v !== null && typeof v !== 'object')
     .map(([k, v]) => [k, String(v)]),
 )
+/** the header: the step and the kind in panel words; the bundle id (an internal name) only in the tip */
+const step = computed(() => {
+  const listed = run.doc?.run?.incidents?.find((i) => i.id === props.id)
+  if (listed) return listed.seq
+  const m = /-(\d{6})-/.exec(props.id)
+  return m ? Number(m[1]) : null
+})
 watchEffect(() => {
-  ins.head = { icon: 'alert', sub: props.id }
+  const kind = x.value ? incidentWords({ kind: x.value.kind, reason: x.value.reason }, t, locale.value) : ''
+  const sub = [step.value === null ? '' : `#${step.value}`, kind].filter(Boolean).join(' · ')
+  ins.head = { icon: 'alert', sub, tip: props.id }
 })
 </script>
 
