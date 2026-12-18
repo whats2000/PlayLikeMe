@@ -1247,3 +1247,71 @@ test('a wire is a mark on both levels: outlined and named a ↔ b, its address t
   expect(h.context!.marks!.map((m) => m.target.kind)).toEqual(['wire', 'wire'])
   expect(h.pics).toEqual([1, 2])
 })
+
+test('a box drawn around the open incident flyout\'s fields marks the flyout, and its picture is the fields, not the canvas under it', async ({ page }) => {
+  const words = `e2e flyout mark ${Date.now()}`
+  sent.push(words)
+  await open(page, 1200)
+  await stepTo(page, 6)
+  await insp(page).locator('.alert .inc-tg').click()
+  const fly = page.locator('#incident-flyout')
+  await expect(fly).toHaveClass(/\bon\b/)
+  // the slide has played: the flyout sits against the inspector
+  const ib = (await insp(page).boundingBox())!
+  await expect.poll(async () => Math.round((await fly.boundingBox())!.x + (await fly.boundingBox())!.width)).toBe(Math.round(ib.x))
+  const kv = fly.locator('.kv')
+  const k = (await kv.boundingBox())!
+  await icon(page).click()
+  await page.keyboard.type(words)
+  await markOn(page)
+  // the owner's case: a drag round the fields, over the canvas side of the window
+  await page.mouse.move(k.x - 4, k.y - 4)
+  await page.mouse.down()
+  await page.mouse.move(k.x + k.width + 4, k.y + k.height + 4, { steps: 5 })
+  await page.mouse.up()
+  await expect(badge(page, 1)).toBeVisible()
+  await page.keyboard.press('Escape')
+  // 預覽: its words and its picture
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  await expect(box(page).locator('pre')).toContainText('種類')
+  await expect(box(page).locator('pre')).not.toContainText('畫布')
+  const pic = box(page).locator('.pv-imgs img')
+  await expect(pic).toHaveCount(1)
+  // the picture has the fields' proportions (a strip of rows), not the canvas's or the whole flyout's
+  const ratio = await pic.evaluate(async (i) => {
+    const im = i as HTMLImageElement
+    await im.decode()
+    return im.naturalWidth / im.naturalHeight
+  })
+  const want = (k.width + 8) / (k.height + 8)
+  expect(Math.abs(ratio - want) / want).toBeLessThan(0.08)
+  await box(page).locator('[data-a="send"]').click()
+  await expect(box(page)).toHaveCount(0)
+  await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
+  const [h] = await mine(page, words)
+  const t = h.context!.marks![0].target as { kind: string; ref: string; name: string }
+  expect(t.kind).toBe('around')
+  expect(t.ref).toMatch(/^incident-kv:/)
+  expect(t.name).toContain('種類')
+  expect(h.pics).toEqual([1])
+})
+
+test('a click on the open incident flyout marks the part under it', async ({ page }) => {
+  await open(page, 1200)
+  await stepTo(page, 6)
+  await insp(page).locator('.alert .inc-tg').click()
+  const fly = page.locator('#incident-flyout')
+  await expect(fly).toHaveClass(/\bon\b/)
+  await icon(page).click()
+  await markOn(page)
+  const row = fly.locator('button.kf').first()
+  await expect.poll(async () => (await row.boundingBox())!.x).toBeGreaterThan(0)
+  const r = (await row.boundingBox())!
+  await page.mouse.move(r.x + 40, r.y + r.height / 2)
+  await expect(page.locator('.mk-hl .mk-name')).toContainText('#3 · menu')
+  await page.mouse.click(r.x + 40, r.y + r.height / 2)
+  await expect(badge(page, 1)).toBeVisible()
+  // marking picked nothing: the screen under it was not chosen, the flyout still out
+  await expect(fly).toHaveClass(/\bon\b/)
+  await expect(page.locator('#incident-flyout .kf[aria-pressed="true"]')).toContainText('#6')
+})

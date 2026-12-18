@@ -108,6 +108,7 @@ interface Part {
  * own. Blank pane space is none of them, so it is no target. */
 /** the title bar's two parts that can be marked: the status and the version chip */
 const TITLE_PARTS = '[data-region="titlebar"] .st, [data-region="titlebar"] .vc'
+const FLY = '[data-region="incident"]:not([inert])'
 const PARTS: Part[] = [
   { sel: '[data-region="titlebar"] .st', ref: 'status', name: (el) => clean(el.getAttribute('aria-label'), 60) || firstLine(el) },
   { sel: '[data-region="titlebar"] .vc', ref: 'versions', name: (el) => clean(el.getAttribute('aria-label'), 60) || firstLine(el) },
@@ -118,6 +119,11 @@ const PARTS: Part[] = [
   { sel: '[data-region="inspector"] .ib .sec', ref: 'section', many: true, name: words },
   { sel: '[data-region="inspector"] .ib .kv', ref: 'kv', many: true, name: words },
   { sel: '[data-region="inspector"] .ib .row', ref: 'row', many: true, name: words },
+  // the incident flyout slides out beside the inspector and is marked as the inspector is; shut (inert), it is behind the inspector and nothing
+  { sel: FLY + ' .fly-h', ref: 'incident-header', name: (el) => clean(`${words(el.querySelector('.fly-t'))} ${words(el.querySelector('.fly-s'))}`, 60) },
+  { sel: FLY + ' .ib .sec', ref: 'incident-section', many: true, name: words },
+  { sel: FLY + ' .ib .kv', ref: 'incident-kv', many: true, name: words },
+  { sel: FLY + ' .ib .row', ref: 'incident-row', many: true, name: words },
   { sel: '[data-region="log"] .evf', ref: 'log-header', name: (el) => el.closest('[aria-label]')?.getAttribute('aria-label') || 'log' },
   // the review's parts are named as the demo names them: the card by its place in the draft, a row
   // by its number and place, the scenario settings pill as such (the other changes' pill by its words)
@@ -259,7 +265,8 @@ function holders(): Holder[] {
   }
   for (const el of document.querySelectorAll<HTMLElement>('[data-region]')) {
     const k = el.dataset.region!
-    if (k === 'health') continue
+    // a pane that is shut (inert: the incident flyout, out of sight behind the inspector) holds nothing
+    if (k === 'health' || el.closest('[inert]')) continue
     out.push({ ref: `region:${k}`, name: el.getAttribute('aria-label') || k, r: plainOf(el.getBoundingClientRect()), hold: true })
   }
   return out
@@ -293,7 +300,10 @@ export function domOf(ref: string): HTMLElement | null {
   const esc = (s: string) => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&'))
   const el = document.querySelector<HTMLElement>(`[data-mark="${esc(ref)}"]`)
   if (el) return el
-  if (ref.startsWith('region:')) return document.querySelector<HTMLElement>(`[data-region="${esc(ref.slice('region:'.length))}"]`)
+  if (ref.startsWith('region:')) {
+    const pane = document.querySelector<HTMLElement>(`[data-region="${esc(ref.slice('region:'.length))}"]`)
+    return pane?.matches('[data-region="incident"][inert]') ? null : pane
+  }
   for (const p of PARTS) {
     if (p.many ? !ref.startsWith(`${p.ref}:`) : ref !== p.ref) continue
     for (const e of document.querySelectorAll<HTMLElement>(p.sel)) if (!e.closest(OFF) && partRef(p, e) === ref) return e
