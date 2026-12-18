@@ -397,3 +397,21 @@ def test_the_rules_ask_the_author_when_it_is_unclear(auth):
     assert rules[-1] == ("If it is unclear which thing the author means or what change they want, "
                          "ask them in this chat before proposing.")
     assert len(rules) == 4
+
+
+def test_a_stopped_steps_english_reason_reaches_the_agent_whatever_the_panels_language(auth):
+    # the panel's text is in the author's language (a Debug with agent says "認不出畫面" there), but
+    # the daemon's own English sentence rides in <where> and in the context data
+    english = "The game showed a screen this scenario does not know."
+    prompt = ('<handoff scenario="toy" at="2026-12-18T08:30:00">\n<context>\n<where>\n事故：toy-000006-unknown_state\n'
+              f'卡住的原因：#6 · {english}\n腳本與版本：toy\n</where>\n</context>\n\n<author_request>\n'
+              '這次執行卡住了：認不出畫面。\n@圖片1 是第 #6 步卡住時的畫面。\n請找出原因並提出修正。\n</author_request>\n</handoff>')
+    context = {"run": {"id": RID}, "step": {"seq": 6}, "stop": {"seq": 6, "reason": english},
+               "marks": [{"n": 1, "text": "是第 #6 步卡住時的畫面。",
+                          "target": {"kind": "frame", "frame": f"run/{RID}/{FID}", "box": [0, 0, 640, 360],
+                                     "whole": True, "step": 6}}]}
+    auth.handoff(None, "這次執行卡住了：認不出畫面。", [], context, prompt, "toy")
+    text = tools.get_handoffs(auth)[0]["text"]
+    assert f"卡住的原因：#6 · {english}" in text
+    assert english in text.split("context:")[1]   # the data keeps it for the agent's tools
+    assert '"stop": {"seq": 6' in text

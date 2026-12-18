@@ -48,6 +48,19 @@ describe('InspectorIncident', () => {
     expect(agent.text).toContain(INC.reason)
   })
 
+  it('says why in the panel\'s words, the English sentence in the tip, the button under it inside the alert', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    const w = await make()
+    const alert = w.find('.alert')
+    expect(alert.find('.alert-t').text()).toBe('認不出畫面')
+    expect(alert.find('.alert-t').text()).not.toMatch(/[A-Za-z]{3,}/)
+    expect(alert.find('button[data-a="debug"]').exists()).toBe(true)
+    // the composer says it in the panel's words too; the agent gets the English sentence
+    await alert.find('button[data-a="debug"]').trigger('click')
+    expect(useAgent().text.split('\n')[0]).toBe('這次執行卡住了：認不出畫面。')
+    expect(useAgent().preview).toContain(INC.reason)
+  })
+
   it('lists every plain field of the incident, and opens on its first frame', async () => {
     const w = await make({ ...INC, frames: ['run/r/a', 'run/r/b'], frames_after: ['run/r/c'], seq: 6, recovered: false } as unknown as Incident)
     const keys = w.findAll('.kv > span:nth-child(odd)').map((x) => x.text())

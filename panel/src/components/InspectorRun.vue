@@ -115,7 +115,7 @@ function openIncident(id: string, seq: number): void {
       <div v-if="alert" class="alert" role="status">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
         <span v-tooltip.bottom="alert.raw || null" class="alert-t">{{ alert.text }}</span>
-        <AgentDebugButton :incident="alert.incident" :reason="alert.reason" />
+        <AgentDebugButton :incident="alert.incident" :reason="alert.reason" :words="alert.text" />
       </div>
       <FrameViewer
         :frame-ref="shown.ref"

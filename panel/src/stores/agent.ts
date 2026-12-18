@@ -36,6 +36,7 @@ interface Saved {
   text: string
   kept?: Record<string, Kept>
   incident?: string | null
+  stop?: { seq: number; reason: string } | null
   marks?: unknown[]
 }
 
@@ -110,13 +111,19 @@ export const useAgent = defineStore('agent', () => {
   const text = ref(saved?.text ?? '')
   /** the incident a Debug with agent attached; null for a free message */
   const incident = ref<string | null>(typeof saved?.incident === 'string' ? saved.incident : null)
+  /** the step a Debug with agent was about and why it stopped, in the daemon's English: the agent
+   * gets it whatever language the panel's words (and the sentence in the composer) are in */
+  const stop = ref<{ seq: number; reason: string } | null>(
+    typeof saved?.stop?.seq === 'number' && typeof saved.stop.reason === 'string' ? saved.stop : null,
+  )
   const kept = ref<Record<string, Kept>>(saved?.kept && typeof saved.kept === 'object' ? saved.kept : {})
   const sending = ref(false)
   /** the mark the composer is open beside (a badge's goTo), null in its usual place */
   const beside = ref<number | null>(null)
-  /** where the caret goes next: the end of mark n's line; `k` tells repeats apart */
-  const caret = shallowRef<{ n: number; k: number } | null>(null)
-  function caretTo(n: number): void {
+  /** where the caret goes next: the end of mark n's line, or of the text when `n` is null; `k` tells
+   * repeats apart */
+  const caret = shallowRef<{ n: number | null; k: number } | null>(null)
+  function caretTo(n: number | null): void {
     caret.value = { n, k: (caret.value?.k ?? 0) + 1 }
   }
   /** the title bar's status (its composable runs where a component can host its clock) */
@@ -263,6 +270,7 @@ export const useAgent = defineStore('agent', () => {
       }
     }
     if (incident.value) ctx.incident = incident.value
+    if (stop.value) ctx.stop = { ...stop.value }
     return ctx
   })
   /** when 預覽's text was built: a send sends that same text, its time included */
@@ -295,23 +303,30 @@ export const useAgent = defineStore('agent', () => {
   const canSend = computed(() => hasSomething.value && !conn.offline && !sending.value && !!run.doc)
 
   watch(
-    [text, kept, incident, () => marks.kept],
+    [text, kept, incident, stop, () => marks.kept],
     () => {
-      const empty = !text.value && !Object.keys(kept.value).length && !incident.value && !marks.kept.length
-      saveSession('compose', empty ? null : { text: text.value, kept: kept.value, incident: incident.value, marks: marks.kept })
+      const empty = !text.value && !Object.keys(kept.value).length && !incident.value && !stop.value && !marks.kept.length
+      saveSession('compose', empty ? null : { text: text.value, kept: kept.value, incident: incident.value, stop: stop.value, marks: marks.kept })
     },
     { deep: true, flush: 'sync' },
   )
 
   /** the last handoff sent, and what to put back if it is taken back */
-  let last: { id: number; text: string; kept: Record<string, Kept>; incident: string | null; marks: ReturnType<typeof marks.clear> } | null = null
+  let last: {
+    id: number
+    text: string
+    kept: Record<string, Kept>
+    incident: string | null
+    stop: { seq: number; reason: string } | null
+    marks: ReturnType<typeof marks.clear>
+  } | null = null
 
   async function send(): Promise<void> {
     if (!canSend.value) return
     // exactly the text 預覽 shows (built now if it was not)
     void preview.value
     const h = buildHandoff(context.value, undefined, builtAt)
-    const was = { text: text.value, kept: { ...kept.value }, incident: incident.value }
+    const was = { text: text.value, kept: { ...kept.value }, incident: incident.value, stop: stop.value }
     const sentKeys = judgements.value.map((j) => keyOf(runId.value ?? '', j.seq))
     sending.value = true
     let id: number
@@ -348,6 +363,7 @@ export const useAgent = defineStore('agent', () => {
     last = { id, ...was, marks: marks.clear() }
     text.value = ''
     incident.value = null
+    stop.value = null
     const rest = { ...kept.value }
     for (const k of sentKeys) delete rest[k]
     kept.value = rest
@@ -377,18 +393,50 @@ export const useAgent = defineStore('agent', () => {
     const now = text.value.trim()
     text.value = now && now !== l.text.trim() ? `${oldText}\n${text.value}` : oldText
     incident.value = l.incident ?? incident.value
+    stop.value = l.stop ?? stop.value
     kept.value = { ...l.kept, ...kept.value }
     open.value = true
     toasts.show(t('ag.withdrawn'))
   }
 
-  /** Debug with agent, from an incident: the composer opens with it attached and a first sentence */
-  /** Debug with agent: the incident (or, for a step paused with none, nothing) attached, the reason
-   * in a first sentence the author still sends */
-  function debug(id: string | null, reason: string): void {
+  /** the sentence as the composer says it: no full stop of its own, the template adds one */
+  const bare = (x: string) => x.trim().replace(/[.。]+$/, '')
+
+  /** Debug with agent: the composer opens as the author would have made it by hand - the stopped
+   * step's whole frame marked (the same mark as an Alt+click on the frame viewer) and a sentence
+   * that says what it is. `id`: the incident, if there is one; `reason`: the daemon's English
+   * sentence (the agent gets it as it is); `words`: the same in the panel's language, which is
+   * what the composer says. The step is the incident's, or else the one shown. The words are
+   * written only into an empty composer; the mark is added unless the composer already holds it.
+   * A step with no kept frame has no mark, and the sentence no line about one. */
+  function debug(id: string | null, reason: string, words: string = reason): void {
+    const r = run.doc?.run
+    const inc = id && r ? r.incidents.find((x) => x.id === id) : undefined
+    const at = inc ? run.steps.findIndex((x) => x.seq === inc.seq) : run.index
+    const s = r ? run.steps[at] : undefined
     incident.value = id
-    if (!text.value.trim()) text.value = t('ag.debugAsk', { r: reason })
+    stop.value = s ? { seq: s.seq, reason } : null
     open.value = true
+    const frame = s ? frameRefFor(run.steps, r?.frame_ranges ?? [], at) : null
+    const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+    // the frame's step as the viewer says it: the stopped step when the frame is its own, else the
+    // nearest earlier one that has it
+    let owner = at
+    while (owner > 0 && run.steps[owner].frame !== frame) owner--
+    const target: MarkTarget | null = s && frame ? { kind: 'frame', frame, box: [0, 0, w, h], whole: true, step: run.steps[owner].seq } : null
+    // the mark says it was made at the stopped step, on the step itself (not on a selection)
+    const place = { seq: s?.seq ?? null, items: [], primary: null, showStep: false }
+    if (text.value.trim()) {
+      if (target && !marks.holds(target)) marks.pick(target, place)
+      else caretTo(null)
+      return
+    }
+    const stuck = t('ag.debugStuck', { r: bare(words) })
+    const fix = t('ag.debugFix')
+    if (target) marks.pickIn(target, (tok) => [stuck, t('ag.debugImage', { tok, n: s!.seq }), fix].join('\n'), place)
+    else text.value = [stuck, fix].join('\n')
+    // the author goes on from the end of what was written
+    caretTo(null)
   }
 
   return {

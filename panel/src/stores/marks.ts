@@ -52,7 +52,7 @@ interface Composer {
   text: string
   open: boolean
   beside: number | null
-  caretTo(n: number): void
+  caretTo(n: number | null): void
 }
 
 /** how long goTo waits for the thing to be drawn (a level change, a pane opening) */
@@ -217,14 +217,23 @@ export const useMarks = defineStore('marks', () => {
 
   /** Mark `target`: a new numbered mark, its line at the end of the composer (opened if it was
    * closed), the caret right after its chip. */
-  function pick(target: MarkTarget): Mark {
+  function pick(target: MarkTarget, at?: Partial<Place>): Mark {
+    const m = add(target, (n) => addLine(agent().text ?? '', n, word()), at)
+    agent().caretTo(m.n)
+    return m
+  }
+  /** Mark `target` with the composer's whole text written by `make` (given the mark's token, as
+   * "@圖片1"): a prefilled message with the chip in its sentence, as the author would have typed it.
+   * `at`: where the mark says it was made, over where the panel is now. */
+  function pickIn(target: MarkTarget, make: (token: string) => string, at?: Partial<Place>): Mark {
+    return add(target, (n) => make(`@${word()}${n}`), at)
+  }
+  function add(target: MarkTarget, textFor: (n: number) => string, at: Partial<Place> = {}): Mark {
     const n = kept.value.length + 1
-    const k: Kept = { n, target, place: placeNow(), thumb: null }
-    commit(addLine(agent().text ?? '', n, word()), [...kept.value, k])
+    const k: Kept = { n, target, place: { ...placeNow(), ...at }, thumb: null }
+    commit(textFor(n), [...kept.value, k])
     lost.value = null
-    const a = agent()
-    a.open = true
-    a.caretTo(n)
+    agent().open = true
     void revealer.value?.(target)
     void cut(target)
     return marks.value[n - 1]
@@ -265,6 +274,8 @@ export const useMarks = defineStore('marks', () => {
     else pick(target)
   }
   const find = (target: MarkTarget) => kept.value.find((m) => sameTarget(m.target, target)) ?? null
+  /** the composer already holds a mark of this very thing */
+  const holds = (target: MarkTarget) => find(target) !== null
   /** a click while picking: a new mark, or the one already on it taken back */
   function toggle(target: MarkTarget): void {
     const had = find(target)
@@ -483,7 +494,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, cutMissing, start, stop, pick, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, cutMissing, start, stop, pick, pickIn, holds, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

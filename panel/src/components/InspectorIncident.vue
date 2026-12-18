@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // An incident: why the run stopped, and the frames before and after it (a strip; the first one
 // opens in the viewer), then every plain field of it. Debug with agent hands it to the agent: the
-// composer opens with the incident attached and its reason in a first sentence; the author still
-// sends it.
+// composer opens with the incident attached, the stopped step's frame marked and its reason in a
+// first sentence; the author still sends it. The alert says the reason as the step's alert does: in
+// the panel's words, the daemon's English sentence in the tooltip.
 import { vTooltip } from '../directives/tooltip'
 import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, frameUrl } from '../api/client'
 import type { Incident } from '../api/contract'
+import { pauseWords } from '../domain/statusWords'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
@@ -16,7 +18,7 @@ import FrameViewer from './FrameViewer.vue'
 import InspectorScroll from './InspectorScroll.vue'
 
 const props = defineProps<{ id: string }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const run = useRun()
 const ins = useInspector()
 const conn = useConnection()
@@ -45,6 +47,8 @@ const off = conn.on('snapshot', () => {
 })
 onBeforeUnmount(() => off?.())
 
+/** why the run stopped, in the panel's words (the English sentence in the tip) */
+const alert = computed(() => (x.value?.reason ? pauseWords({ kind: x.value.kind, reason: x.value.reason }, t, locale.value) : null))
 const strip = computed(() => [
   ...(x.value?.frames ?? []).map((ref) => ({ ref, after: false })),
   ...(x.value?.frames_after ?? []).map((ref) => ({ ref, after: true })),
@@ -62,11 +66,12 @@ watchEffect(() => {
 
 <template>
   <div class="iv">
-    <div v-if="x?.reason" class="alert" role="status">
+    <div v-if="x && alert" class="alert" role="status">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
-      <span>{{ x.reason }}</span>
+      <span v-tooltip.bottom="alert.raw || null" class="alert-t">{{ alert.t }}</span>
+      <AgentDebugButton :incident="x.id" :reason="x.reason" :words="alert.t" />
     </div>
-    <div v-if="x" class="inc-acts">
+    <div v-else-if="x" class="inc-acts">
       <AgentDebugButton :incident="x.id" :reason="x.reason" />
     </div>
     <p v-else-if="error" class="note">{{ conn.offline ? t('insp.offline') : t('insp.loadErr', { e: error }) }}</p>

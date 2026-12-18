@@ -105,6 +105,9 @@ export interface HandoffContext {
   marks: MarkItem[]
   review?: ReviewContext
   incident?: string
+  /** why the run stopped at step `seq`, as the daemon wrote it (English, whatever the panel's
+   * language), when the author handed over a stopped step */
+  stop?: { seq: number; reason: string }
 }
 
 export interface Handoff {
@@ -339,6 +342,7 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
     where.push(which)
   } else where.push(labelled('run', tr('ho.noRun')))
   if (c.incident) where.push(tr('ho.incident', { i: c.incident }))
+  if (c.stop) where.push(labelled('stop', `#${c.stop.seq} · ${escapeTags(c.stop.reason)}`))
   const sc = [c.scenario.id]
   if (c.scenario.version !== null) sc.push(tr('ho.live', { v: c.scenario.version }))
   if (c.scenario.drafts) sc.push(tr('ho.drafts', { n: c.scenario.drafts }))

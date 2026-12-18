@@ -1,11 +1,13 @@
 <script setup lang="ts">
-// Debug with agent: the composer opens with the incident (if any) attached and its reason in a
-// first sentence; the author still sends it. In an incident's view and in a stopped step's alert.
+// Debug with agent: the composer opens with the incident (if any) attached, the stopped step's
+// frame marked and a few words saying what it is; the author still sends it. In an incident's
+// view and in a stopped step's alert. `reason` is the daemon's English sentence (the agent gets
+// it as it is); `words` is what the alert says in the panel's language.
 import { vTooltip } from '../directives/tooltip'
 import { useI18n } from 'vue-i18n'
 import { useAgent } from '../stores/agent'
 
-const props = defineProps<{ incident: string | null; reason: string }>()
+const props = defineProps<{ incident: string | null; reason: string; words?: string }>()
 const { t } = useI18n()
 const agent = useAgent()
 </script>
@@ -17,7 +19,7 @@ const agent = useAgent()
     class="inc-debug"
     data-a="debug"
     :aria-description="t('ag.debugTip')"
-    @click="agent.debug(props.incident, props.reason)"
+    @click="agent.debug(props.incident, props.reason, props.words)"
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
