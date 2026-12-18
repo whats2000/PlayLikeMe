@@ -59,6 +59,24 @@ export function reasonOf(s: Status, t: Tr, locale?: string): { t: string; raw: s
 }
 export const reasonText = (s: Status, t: Tr, locale?: string): string => reasonOf(s, t, locale).t
 
+/** why a step paused, for the inspector's alert: the sentence in the panel's language when the daemon
+ * sent it (`reasons`), the English one in an English panel; else the pause kind in panel words (or
+ * "reason in the tip") with the English sentence as the raw one, for the tooltip. Never a raw English
+ * sentence inline in another language. `reason` stays the English sentence, which the agent gets. */
+export function pauseWords(
+  p: { kind?: string | null; reason: string; reasons?: Record<string, string> | null },
+  t: Tr,
+  locale: string,
+): { t: string; raw: string } {
+  if (locale === 'en') return { t: p.reasons?.en || p.reason, raw: '' }
+  const said = p.reasons?.[locale]
+  if (said) return { t: said, raw: '' }
+  const kind = p.kind ? PAUSE_KINDS[p.kind] : undefined
+  if (kind) return { t: t(kind), raw: p.reason }
+  if (/[A-Za-z]{3,}/.test(p.reason)) return { t: t('status.whyMore'), raw: p.reason }
+  return { t: p.reason, raw: '' }
+}
+
 /** the bold kind, the reason as the sentence shows it (a wait: elapsed / limit), and the raw
  * sentence a worded reason stands for */
 export function statusWords(s: Status, t: Tr, locale?: string): { tx: string; why: string; raw: string } {

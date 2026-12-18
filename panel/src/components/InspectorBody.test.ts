@@ -268,6 +268,38 @@ describe('InspectorBody, as the approved design says it', () => {
     expect(useAgent().incident).toBe('toy-000006-unknown_state')
   })
 
+  describe('a paused step\'s alert speaks the panel language', () => {
+    const english = 'The game showed a screen this scenario does not know.'
+    const alertOf = (w: Awaited<ReturnType<typeof make>>['w']) => w.find('.alert .alert-t')
+
+    it('says the sentence the daemon sent in the language, and the agent still gets the English one', async () => {
+      const { useAgent } = await import('../stores/agent')
+      i18n.global.locale.value = 'zh-TW'
+      const d = doc()
+      d.run!.steps[6].pause!.reasons = { en: english, 'zh-TW': '遊戲出現腳本不認得的畫面。' }
+      const { w, run } = await make(6)
+      run.doc = d
+      await flushPromises()
+      expect(alertOf(w).text()).toBe('遊戲出現腳本不認得的畫面。')
+      expect(await tipOf(alertOf(w).element)).toBe('')
+      await w.find('.alert [data-a="debug"]').trigger('click')
+      expect(useAgent().text).toContain(english)
+    })
+
+    it('without the language, says the kind in panel words and keeps the English sentence in the tooltip', async () => {
+      i18n.global.locale.value = 'zh-TW'
+      const { w } = await make(6)
+      expect(alertOf(w).text()).toBe('認不出畫面')
+      expect(alertOf(w).text()).not.toMatch(/[A-Za-z]{3,}/)
+      expect(await tipOf(alertOf(w).element)).toBe(english)
+    })
+
+    it('an English panel says the English sentence', async () => {
+      const { w } = await make(6)
+      expect(alertOf(w).text()).toBe(english)
+    })
+  })
+
   it('identify and actions read as words; the full key=value is on hover', async () => {
     const { w, sel } = await make(1)
     sel.set([{ kind: 'state', id: 'list' }])

@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'
 import { boxesOf, featured, frameOf, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
+import { pauseWords } from '../domain/statusWords'
 import { formatDuration, stepKind } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
 import { useConnection } from '../stores/connection'
@@ -19,7 +20,7 @@ import FrameViewer from './FrameViewer.vue'
 import InspectorRules from './InspectorRules.vue'
 import InspectorScroll from './InspectorScroll.vue'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const run = useRun()
 const conn = useConnection()
 const ins = useInspector()
@@ -46,13 +47,17 @@ const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
-/** the pause or incident that stopped the run at this step (the incident goes to the agent with it) */
+/** the pause or incident that stopped the run at this step (the incident goes to the agent with it).
+ * `reason` is the daemon's English sentence, which the agent gets; `text` is what the panel says in
+ * its language, and `raw` the English sentence for the tooltip when the text is panel words */
 const alert = computed(() => {
   const x = s.value
   if (!x) return null
   const inc = run.doc?.run?.incidents.find((y) => y.seq === x.seq)
   const reason = x.pause?.reason || inc?.reason || null
-  return reason ? { reason, incident: inc?.id ?? null } : null
+  if (!reason) return null
+  const said = pauseWords({ kind: x.pause?.kind ?? inc?.kind, reason, reasons: x.pause?.reasons }, t, locale.value)
+  return { reason, text: said.t, raw: said.raw, incident: inc?.id ?? null }
 })
 const memory = computed(() => {
   const names = run.doc?.memory_names ?? []
@@ -109,7 +114,7 @@ function openIncident(id: string, seq: number): void {
     <template v-else>
       <div v-if="alert" class="alert" role="status">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
-        <span class="alert-t">{{ alert.reason }}</span>
+        <span v-tooltip.bottom="alert.raw || null" class="alert-t">{{ alert.text }}</span>
         <AgentDebugButton :incident="alert.incident" :reason="alert.reason" />
       </div>
       <FrameViewer
