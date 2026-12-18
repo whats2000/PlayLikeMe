@@ -7,7 +7,8 @@
 A handoff keeps its own files beside the queue: the panel's pictures of its marks, an older
 handoff's screenshot, and a copy of every run frame it names (runs are deleted by count; the
 copy lets the agent read the frame afterwards). Only the newest HANDOFFS_KEEP handoffs keep their
-files and their entries; a withdrawn one loses its files at once."""
+files and their entries, and never one the agent has not read yet; a withdrawn one loses its
+files at once."""
 import json
 import shutil
 from dataclasses import asdict, dataclass
@@ -146,10 +147,13 @@ class HandoffQueue:
 
     def keep_newest(self, keep: int = HANDOFFS_KEEP) -> list[int]:
         """Drop every handoff but the newest `keep`: its files, and its lines in the queue
-        (rewritten whole, with a "next" line so ids keep counting up). Returns the ids dropped."""
+        (rewritten whole, with a "next" line so ids keep counting up). One the agent has not
+        read yet (state "new") stays however old it is.
+        Returns the ids dropped."""
         ops = self._ops()
         ids = sorted({o["id"] for o in ops if o.get("op") == "add"})
-        old = set(ids[:max(0, len(ids) - keep)])
+        unread = {h.id for h in self.items() if h.state == "new"}
+        old = set(ids[:max(0, len(ids) - keep)]) - unread
         if not old:
             return []
         top = self.next_id() - 1

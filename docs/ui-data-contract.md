@@ -241,7 +241,8 @@ names (its marks' frames and any `run/<run>/<frame>` in its words or context) in
 own storage beside the queue (`queue/frames/<id>/`), and a frame ref whose run is gone
 reads from that copy (tools, `get_handoff_image`, `get_frame`). Handoffs clean up after
 themselves: a withdrawn one loses its files at once, and only the newest 20 keep their
-files and their queue entries (the daemon tidies them when it cleans up runs).
+files and their queue entries, plus any the agent has not read yet (the daemon tidies them when it
+cleans up runs).
 
 ## State frames
 
