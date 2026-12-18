@@ -2,10 +2,11 @@ import { createI18n } from 'vue-i18n'
 import { load, save } from '../domain/prefs'
 import en from './locales/en.json'
 import ja from './locales/ja.json'
+import ko from './locales/ko.json'
 import zhCN from './locales/zh-CN.json'
 import zhTW from './locales/zh-TW.json'
 
-export const LOCALES = ['en', 'zh-TW', 'zh-CN', 'ja'] as const
+export const LOCALES = ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as const
 export type Locale = (typeof LOCALES)[number]
 
 /** The languages the settings menu offers, each named in its own script (never translated);
@@ -15,6 +16,7 @@ export const LANGUAGES: readonly { id: Locale; name: string; lang: string }[] = 
   { id: 'zh-TW', name: '繁體中文', lang: 'zh-Hant' },
   { id: 'zh-CN', name: '简体中文', lang: 'zh-Hans' },
   { id: 'ja', name: '日本語', lang: 'ja' },
+  { id: 'ko', name: '한국어', lang: 'ko' },
 ]
 
 export const isLocale = (x: unknown): x is Locale => typeof x === 'string' && (LOCALES as readonly string[]).includes(x)
@@ -30,6 +32,7 @@ export function detectLocale(languages: readonly string[]): Locale {
       return parts.some((p) => p === 'hant' || p === 'tw' || p === 'hk' || p === 'mo') ? 'zh-TW' : 'zh-CN'
     }
     if (lang === 'ja') return 'ja'
+    if (lang === 'ko') return 'ko'
     if (lang === 'en') return 'en'
   }
   return 'en'
@@ -50,7 +53,7 @@ export const i18n = createI18n({
   legacy: false,
   locale: initialLocale(),
   fallbackLocale: 'en',
-  messages: { en, 'zh-TW': zhTW, 'zh-CN': zhCN, ja },
+  messages: { en, 'zh-TW': zhTW, 'zh-CN': zhCN, ja, ko },
 })
 
 export const t = i18n.global.t

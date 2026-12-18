@@ -65,7 +65,7 @@ test('the menu: header, each language in its own script, the current checked, fo
   await expect(gear(page)).toHaveAttribute('aria-expanded', 'true')
   await expect(menu(page).getByRole('menu')).toHaveAccessibleName('Settings')
   await expect(menu(page).locator('.sm-head')).toHaveText(['Theme', 'Language'])
-  await expect(menu(page).locator('.sm-label')).toHaveText(['English', '繁體中文', '简体中文', '日本語'])
+  await expect(menu(page).locator('.sm-label')).toHaveText(['English', '繁體中文', '简体中文', '日本語', '한국어'])
   await expect(option(page, 'English')).toHaveAttribute('aria-checked', 'true')
   await expect(option(page, '日本語')).toHaveAttribute('aria-checked', 'false')
   await expect(option(page, '日本語')).toHaveAttribute('lang', 'ja')
@@ -169,7 +169,7 @@ test('keyboard: ↓ on the gear opens on the current option; ↑ ↓ Home End mo
   const id = async (name: string) => (await option(page, name).getAttribute('id'))!
   await expect(list).toHaveAttribute('aria-activedescendant', await id('English'))
   await page.keyboard.press('End')
-  await expect(list).toHaveAttribute('aria-activedescendant', await id('日本語'))
+  await expect(list).toHaveAttribute('aria-activedescendant', await id('한국어'))
   await page.keyboard.press('Home')
   // the theme row comes first, then the languages
   await expect(list).toHaveAttribute('aria-activedescendant', (await menu(page).getByRole('group').getAttribute('id'))!)
@@ -225,6 +225,7 @@ test('level 2: the canvas words follow the language too', async ({ page }) => {
 
 for (const [browser, want] of [
   ['ja-JP', 'ja'],
+  ['ko-KR', 'ko'],
   ['zh-HK', 'zh-TW'],
   ['zh-SG', 'zh-CN'],
   ['fr-FR', 'en'],
@@ -240,7 +241,7 @@ for (const [browser, want] of [
 for (const theme of ['light', 'dark'] as const)
   test(`400 px ${theme}: the gear fits, the bar does not wrap or overflow, in every language`, async ({ page }) => {
     await open(page, 400, theme)
-    for (const name of ['English', '日本語', '繁體中文', '简体中文']) {
+    for (const name of ['English', '日本語', '繁體中文', '简体中文', '한국어']) {
       await pick(page, name)
       const tb = (await page.locator('.tb').boundingBox())!
       const g = (await gear(page).boundingBox())!

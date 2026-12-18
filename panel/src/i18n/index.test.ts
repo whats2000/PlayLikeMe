@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import en from './locales/en.json'
 import ja from './locales/ja.json'
+import ko from './locales/ko.json'
 import zhCN from './locales/zh-CN.json'
 import zhTW from './locales/zh-TW.json'
 import { detectLocale, i18n, initialLocale, LANGUAGES, LOCALES, setLocale } from '.'
@@ -19,6 +20,8 @@ describe('detectLocale', () => {
     [['zh-Hans-HK'], 'zh-CN'],
     [['ja-JP'], 'ja'],
     [['ja'], 'ja'],
+    [['ko-KR'], 'ko'],
+    [['ko'], 'ko'],
     [['en-GB'], 'en'],
     [['fr-FR'], 'en'],
     [['fr-FR', 'ja-JP'], 'ja'],
@@ -72,8 +75,8 @@ describe('the remembered locale', () => {
 describe('the language list', () => {
   it('lists every locale once, each named in its own script', () => {
     expect(LANGUAGES.map((l) => l.id)).toEqual([...LOCALES])
-    expect(LANGUAGES.map((l) => l.name)).toEqual(['English', '繁體中文', '简体中文', '日本語'])
-    expect(LANGUAGES.map((l) => l.lang)).toEqual(['en', 'zh-Hant', 'zh-Hans', 'ja'])
+    expect(LANGUAGES.map((l) => l.name)).toEqual(['English', '繁體中文', '简体中文', '日本語', '한국어'])
+    expect(LANGUAGES.map((l) => l.lang)).toEqual(['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'])
   })
 })
 
@@ -84,13 +87,14 @@ describe('locale files', () => {
     ['zh-TW', zhTW],
     ['zh-CN', zhCN],
     ['ja', ja],
+    ['ko', ko],
   ])('%s has exactly the keys of en', (_, m) => {
     expect(keys(m)).toEqual(keys(en))
   })
 
   it('the language heading always carries the English word; the settings tip is in its own language alone', () => {
-    for (const m of [en, zhTW, zhCN, ja]) expect(m.settings.language).toMatch(/Language/)
-    for (const m of [zhTW, zhCN, ja]) expect(m.settings.tip).not.toMatch(/[A-Za-z]/)
+    for (const m of [en, zhTW, zhCN, ja, ko]) expect(m.settings.language).toMatch(/Language/)
+    for (const m of [zhTW, zhCN, ja, ko]) expect(m.settings.tip).not.toMatch(/[A-Za-z]/)
     expect(zhTW.settings.tip).toBe('設定')
     expect(zhTW.settings.language).toBe('語言 · Language')
   })

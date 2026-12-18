@@ -208,10 +208,10 @@ def test_to_json_is_plain_data(tmp_path):
 
 # -- summaries and languages -----------------------------------------------------
 
-def test_summary_text_in_all_four_languages(tmp_path):
+def test_summary_text_in_all_five_languages(tmp_path):
     b, a = _pair(tmp_path, lambda d: _go(d, threshold=0.9), lambda d: _go(d, threshold=0.85))
     texts = {lang: diff_scenarios(b, a, lang)[0].summary["text"] for lang in LANGS}
-    assert len(set(texts.values())) == 4 and all("0.85" in x and "0.9" in x for x in texts.values())
+    assert len(set(texts.values())) == 5 and all("0.85" in x and "0.9" in x for x in texts.values())
     assert all("change." not in x for x in texts.values())
 
 

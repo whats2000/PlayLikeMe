@@ -566,7 +566,7 @@ No status is ever shown without its reason. "Waiting" with no target and no
 limit is treated as a bug.
 
 A run's reason is sent as English (`reason`, for the CLI, MCP and logs) and, for
-a run that waits (yielded to the user, or paused), in all four UI languages
+a run that waits (yielded to the user, or paused), in all five UI languages
 (`reasons`). The panel shows the one of its own language and falls back to the
 English sentence.
 
@@ -879,7 +879,7 @@ contract rather than trusting it.
 | Identity | Id (`local.<name>` until accepted, then a core id), version (semver), Klick'r attribution if adapted |
 | Kind | `condition` (returns a verdict), `perception` (returns a value), or `action` (acts) |
 | Inputs | Typed: frame, region, template reference, number, text, list, counter |
-| Parameters | A schema with defaults, ranges, and labels in all four UI languages |
+| Parameters | A schema with defaults, ranges, and labels in all five UI languages |
 | Outputs | Typed value **plus confidence** for condition and perception nodes |
 | Effects | Reads the screen, sends input, irreversible, needs the input lock |
 | Budget | Maximum time per call |
@@ -916,7 +916,7 @@ Rules every node follows:
    - unit tests on generic fixtures, with both matching and non-matching
      samples, and the margins they score;
    - a replay test on a fixture recording;
-   - parameter labels in all four UI languages and a plain-language
+   - parameter labels in all five UI languages and a plain-language
      description for the player's graph preview;
    - the Klick'r header if any of it is adapted.
 3. Review checks the contract, the effects, and that the node is general
@@ -1188,7 +1188,7 @@ above is a major version, says so in its notes, and ships the migration.
 
 The repository (code, docs, commits, agent-facing text) is in English.
 The App UI is localised: English, Traditional Chinese, Simplified Chinese,
-Japanese. All UI strings go through translation files from the start; none
+Japanese, Korean. All UI strings go through translation files from the start; none
 are hard-coded.
 
 ## Spikes (riskiest first)

@@ -67,7 +67,7 @@ plain browser tab, and that host is the standard. It differs from a web page:
   as Klick'r (draw a box to add a condition, see every node's output live).
 - Every node implements the node protocol (design, Nodes); built-ins get no
   shortcuts. A node PR needs fixture tests on matching and non-matching
-  samples, a replay test, labels in all four UI languages, a general purpose.
+  samples, a replay test, labels in all five UI languages, a general purpose.
 - Act only on confident detections; "not found" is unknown, not evidence.
   Probe in `spike/` rather than reason about timing, input or rendering;
   choose thresholds only after scoring both kinds of samples.
@@ -80,8 +80,8 @@ plain browser tab, and that host is the standard. It differs from a web page:
   from a specific game; fixtures are pages written for the purpose.
 - Code, docs, commits and agent-facing text are English. Every UI string goes
   through the translation files and is added in English, Traditional
-  Chinese, Simplified Chinese and Japanese at once. The README exists in the
-  same four languages; change all four in one commit.
+  Chinese, Simplified Chinese, Japanese and Korean at once. The README exists in the
+  same five languages; change all five in one commit.
 - Commits: Conventional Commits, `type(scope): summary`, lower-case
   imperative; types `init feat fix docs refactor test chore spike`.
 

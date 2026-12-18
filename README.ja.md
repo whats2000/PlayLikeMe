@@ -10,10 +10,10 @@
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
 ![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
-![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-informational)
+![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-informational)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-[English](README.md) · **日本語** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
+[English](README.md) · **日本語** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
 </div>
 
@@ -35,7 +35,7 @@ PlayLikeMe は、画面を通してゲームを操作する自動化ツールで
 - **複数のシナリオを同時に。** 1 つのゲームウィンドウで優先度付きの複数シナリオを動かせます。期間限定イベントを先に実行し、他のシナリオはその後に再開します。
 - **シナリオの共有。** エクスポートしたシナリオにはデータしか含まれません。インポート時は環境との照合を行い、最初は観察のみで実行します。
 - **バージョン履歴。** 変更ごとに誰がなぜ変えたかを記録し、元に戻すこともできます。
-- **4 つの UI 言語。** 英語、繁体字中国語、簡体字中国語、日本語。
+- **5 つの UI 言語。** 英語、繁体字中国語、簡体字中国語、日本語、韓国語。
 
 ---
 

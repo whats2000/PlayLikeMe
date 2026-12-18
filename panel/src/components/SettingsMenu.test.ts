@@ -57,11 +57,11 @@ describe('SettingsMenu', () => {
     await flushPromises()
     expect(gear().getAttribute('aria-expanded')).toBe('true')
     expect([...menuEl()!.querySelectorAll('.sm-head')].map((e) => e.textContent!.trim())).toEqual(['主題', '語言 · Language'])
-    expect(items().map((e) => e.textContent!.replace('✓', '').trim())).toEqual(['English', '繁體中文', '简体中文', '日本語'])
-    expect(items().map((e) => e.getAttribute('lang'))).toEqual(['en', 'zh-Hant', 'zh-Hans', 'ja'])
-    expect(items().map((e) => e.getAttribute('role'))).toEqual(Array(4).fill('menuitemradio'))
-    expect(items().map((e) => e.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false'])
-    expect(items().map((e) => !!e.querySelector('.sm-check'))).toEqual([false, true, false, false])
+    expect(items().map((e) => e.textContent!.replace('✓', '').trim())).toEqual(['English', '繁體中文', '简体中文', '日本語', '한국어'])
+    expect(items().map((e) => e.getAttribute('lang'))).toEqual(['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'])
+    expect(items().map((e) => e.getAttribute('role'))).toEqual(Array(5).fill('menuitemradio'))
+    expect(items().map((e) => e.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false', 'false'])
+    expect(items().map((e) => !!e.querySelector('.sm-check'))).toEqual([false, true, false, false, false])
   })
 
   it('focus opens on the current option', async () => {
@@ -105,7 +105,7 @@ describe('SettingsMenu', () => {
     expect(list.getAttribute('aria-activedescendant')).toBe(items()[2].id)
     key(list, 'End')
     await flushPromises()
-    expect(list.getAttribute('aria-activedescendant')).toBe(items()[3].id)
+    expect(list.getAttribute('aria-activedescendant')).toBe(items()[4].id)
     key(list, 'Home')
     await flushPromises()
     // the theme row comes first
@@ -162,7 +162,7 @@ describe('SettingsMenu', () => {
     it('sits above the languages: a labelled group of three real buttons, 系統 pressed by default', async () => {
       await open()
       expect(rows()[0]).toBe(seg().closest('li'))
-      expect(rows().length).toBe(5)
+      expect(rows().length).toBe(6)
       expect(seg().getAttribute('aria-label')).toBe('主題')
       expect(segBtns().map((b) => b.tagName + b.type)).toEqual(Array(3).fill('BUTTONbutton'))
       expect(segBtns().map((b) => b.textContent!.trim())).toEqual(['系統', '淺色', '深色'])

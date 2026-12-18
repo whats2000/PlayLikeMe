@@ -212,7 +212,7 @@ export interface DraftSummary {
   reject: Record<string, unknown> | null
 }
 
-export type ChangeLang = 'en' | 'zh-TW' | 'zh-CN' | 'ja'
+export type ChangeLang = 'en' | 'zh-TW' | 'zh-CN' | 'ja' | 'ko'
 
 export type ChangeHit =
   | { frame: string; run: string; seq: number }

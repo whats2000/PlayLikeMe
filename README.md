@@ -10,10 +10,10 @@
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
 ![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
-![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-informational)
+![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-informational)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-**English** · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
+**English** · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
 </div>
 
@@ -35,7 +35,7 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 - **Several scenarios at once.** Scenarios can share a game window with priorities, so a time-limited event runs first and the others resume afterwards.
 - **Share scenarios.** Exported scenarios contain data only. On import they are checked against your setup and run in observe-only mode first.
 - **Version history.** Each change records who made it and why, and you can roll back.
-- **Four UI languages.** English, Traditional Chinese, Simplified Chinese and Japanese.
+- **Five UI languages.** English, Traditional Chinese, Simplified Chinese, Japanese and Korean.
 
 ---
 

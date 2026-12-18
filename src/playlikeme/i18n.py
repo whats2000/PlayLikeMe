@@ -7,7 +7,7 @@ import json
 from functools import cache
 from pathlib import Path
 
-LANGS = ("en", "zh-TW", "zh-CN", "ja")
+LANGS = ("en", "zh-TW", "zh-CN", "ja", "ko")
 _DIR = Path(__file__).resolve().parent / "locales"
 
 

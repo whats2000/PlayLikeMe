@@ -107,7 +107,7 @@ def test_status_and_run_serve_a_paused_runs_reason_in_every_language(tmp_path):
     sub = api.bus.subscribe()
     rid = api.post("/api/runs", {"scenario": "toy", "target": "tab", "mode": "observe"}).json()["run"]
     item, _ = wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid and it["status"] == "paused")
-    assert set(item["reasons"]) == {"en", "zh-TW", "zh-CN", "ja"}
+    assert set(item["reasons"]) == {"en", "zh-TW", "zh-CN", "ja", "ko"}
     [s] = api.get("/api/status").json()
     assert s["reason"] == item["reason"] and s["reasons"] == item["reasons"]
     assert api.get(f"/api/ui/run?scenario=toy&run={rid}").json()["run"]["reasons"] == item["reasons"]

@@ -200,7 +200,7 @@ def test_pause_reason_is_localised(toy):
     assert pause.key == "pause.viewport_mismatch"
     texts = {lang: pause.text(lang) for lang in LANGS}
     assert texts["en"] == pause.reason
-    assert len(set(texts.values())) == 4 and all("800x450" in t for t in texts.values())
+    assert len(set(texts.values())) == 5 and all("800x450" in t for t in texts.values())
 
 
 def test_safe_mode_pauses_after_repeated_refusals(toy):
@@ -212,7 +212,7 @@ def test_safe_mode_pauses_after_repeated_refusals(toy):
     assert "pick_row_1" in last.pause.reason
     refusals = [x for r in reports for x in r.refused]
     assert refusals.count(("pick_row_1", "safe mode")) == runner.scenario.limits.stuck_repeats
-    assert len({last.pause.text(lang) for lang in LANGS}) == 4
+    assert len({last.pause.text(lang) for lang in LANGS}) == 5
     assert backend.chosen_row is None
 
 

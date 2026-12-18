@@ -10,10 +10,10 @@
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
 ![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
-![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-informational)
+![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-informational)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-[English](README.md) · [日本語](README.ja.md) · **繁體中文** · [简体中文](README.zh-CN.md)
+[English](README.md) · [日本語](README.ja.md) · **繁體中文** · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
 </div>
 
@@ -35,7 +35,7 @@ PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作
 - **多個腳本同時跑。** 同一個遊戲視窗可以掛多個腳本並設定優先序，限時活動先跑，其他腳本之後接著跑。
 - **分享腳本。** 匯出的腳本只含資料，匯入時會先比對你的環境，並先以只觀察模式執行。
 - **版本紀錄。** 每次修改都記下誰改的、為什麼改，也能回到舊版本。
-- **四種介面語言。** 英文、繁體中文、簡體中文、日文。
+- **五種介面語言。** 英文、繁體中文、簡體中文、日文、韓文。
 
 ---
 
