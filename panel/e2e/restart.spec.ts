@@ -72,7 +72,7 @@ test('a version mismatch offers 重新啟動; pressing it restarts the daemon an
   await page.setViewportSize({ width: 750, height: 800 })
   await page.goto(`${base}/?${new URLSearchParams({ token, scenario: 'toy' })}`)
   const ban = page.locator('[data-region="health"] .hs-ban')
-  const restart = ban.locator('button')
+  const restart = ban.locator('[data-a="restart"]')
   await expect(page.locator('[data-region="timeline"] .hs')).toBeVisible()
   await expect(ban).not.toHaveClass(/\bon\b/)
   await expect(restart).toHaveCount(0)
@@ -81,17 +81,35 @@ test('a version mismatch offers 重新啟動; pressing it restarts the daemon an
   writeFileSync(`${WS}/disk_version.py`, '__version__ = "9.9.9"\n')
   await page.evaluate(() => window.dispatchEvent(new Event('focus'))) // the panel reads the health again at once
   await expect(ban).toHaveClass(/\bon\b/)
-  await expect(ban).toContainText('on disk v9.9.9')
+  await expect(ban).toContainText(/Program updated: the daemon is still running \S+, the disk has 9\.9\.9/)
+  await expect(ban).not.toContainText(/mismatch/i)
   await expect(restart).toBeVisible()
   await expect(restart).toHaveText('Restart')
   expect((await (await page.request.get(`${base}/api/health`, auth)).json()).disk_version).toBe('9.9.9')
+
+  // folded into the yellow dot: Restart is behind it, and the dot opens the row again
+  const dot = page.locator('[data-region="timeline"] .hs')
+  await ban.locator('.hs-fold').click()
+  await expect(ban).not.toHaveClass(/\bon\b/)
+  await expect(dot).toHaveAttribute('data-tone', 'warn')
+  await expect(dot).toBeFocused()
+  await dot.press('Enter')
+  await expect(ban).toHaveClass(/\bon\b/)
+  // folded again, a newer upgrade on disk is a new thing: the row grows by itself
+  await ban.locator('.hs-fold').click()
+  await expect(ban).not.toHaveClass(/\bon\b/)
+  writeFileSync(`${WS}/disk_version.py`, '__version__ = "9.9.10"\n')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(ban).toHaveClass(/\bon\b/)
+  await expect(ban).toContainText('9.9.10')
 
   // by keyboard: it is a button in the tab order, Enter presses it
   await restart.focus()
   await expect(restart).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.getByText('daemon restarting · v9.9.9')).toBeVisible()
+  // busy from the press until the drop: looked at first, the daemon may end its socket within a frame
   await expect(restart).toBeDisabled()
+  await expect(page.getByText('daemon restarting · v9.9.10')).toBeVisible()
 
   // the connection drops (the offline row), then returns on the new version: the row goes away
   await expect(page.locator('html')).toHaveClass(/is-offline/, { timeout: 30_000 })
@@ -102,6 +120,6 @@ test('a version mismatch offers 重新啟動; pressing it restarts the daemon an
   await expect(restart).toHaveCount(0)
 
   const health = await (await page.request.get(`${base}/api/health`, auth)).json()
-  expect(health).toEqual({ version: '9.9.9', disk_version: '9.9.9' })
+  expect(health).toEqual({ version: '9.9.10', disk_version: '9.9.10' })
   expect(daemonPid()).not.toBe(before)
 })
