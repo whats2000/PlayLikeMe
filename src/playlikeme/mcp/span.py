@@ -120,11 +120,12 @@ def span_items(steps: list[dict], frame_of: Callable[[str], np.ndarray | None],
                 img = None
         line = f"{role}: {step_line(s)}"
         if img is None:
-            out.append({"type": "text", "text": f"{line} (frame no longer kept)"})
+            out.append({"type": "text", "text": f"{line} (no frame kept)"})
             continue
         if s.get("click"):
             img = _marked(img, s["click"])
-        out.append({"type": "text", "text": line + (f" · {s['frame']}" if s.get("frame") else "")})
+        shown_as = f" · {s['frame']}" + (f" (frame from #{s['frame_from']})" if s.get("frame_from") is not None else "")
+        out.append({"type": "text", "text": line + shown_as})
         out.append({"type": "image", "png": encode(img, None, END_SIDE if end else MID_SIDE, 0)})
     if dropped:
         seqs = ", ".join(f"#{steps[i]['seq']}" for i in dropped)

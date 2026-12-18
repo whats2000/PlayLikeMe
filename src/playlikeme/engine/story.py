@@ -42,7 +42,9 @@ def incident_story(lines: Sequence[dict], at: int, run: str, trace: Iterable[dic
 
     Each item: seq, state (None: not recognised), closest ({state, score, bar} or None), action
     (the first event fired, or the trace's word for it; None: nothing), click ([x, y] or None),
-    changed (True / False / None: not recorded) and frame (a frame ref, or None: none kept)."""
+    changed (True / False / None: not recorded), frame (a frame ref, or None: none kept) and
+    frame_from (the seq of the earlier step whose frame stands in for the start's, when it kept
+    none of its own)."""
     if not 0 <= at < len(lines):
         return []
     head = next((j for j in range(at - 1, -1, -1) if lines[j].get("state")), None)
@@ -57,8 +59,14 @@ def incident_story(lines: Sequence[dict], at: int, run: str, trace: Iterable[dic
         fired = [e for e in ln.get("fired") or [] if isinstance(e, str)]
         clicks = ln.get("clicks") if isinstance(ln.get("clicks"), list) else []
         frame = ln.get("frame")
+        frame_from = None
         if j == head and not frame and j + 1 < len(lines):
             frame = lines[j + 1].get("before_frame")   # kept when the next step turned unknown
+        if j == head and not frame:
+            # an older run kept none for it: the frame its step shows, an earlier one of its state
+            k = next((k for k in range(j - 1, -1, -1) if lines[k].get("frame")), None)
+            if k is not None and lines[k].get("state") == ln.get("state"):
+                frame, frame_from = lines[k]["frame"], lines[k].get("seq")
         changed = ln.get("changed")
         out.append({
             "seq": ln.get("seq"),
@@ -68,5 +76,7 @@ def incident_story(lines: Sequence[dict], at: int, run: str, trace: Iterable[dic
             "click": _point(clicks[0]) if fired and clicks else None,
             "changed": changed if isinstance(changed, bool) else None,
             "frame": f"run/{run}/{frame}" if isinstance(frame, str) and frame else None,
+            # the frame is an earlier step's (this one kept none): that step's seq; else None
+            "frame_from": frame_from,
         })
     return out

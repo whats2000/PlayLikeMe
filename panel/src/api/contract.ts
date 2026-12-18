@@ -285,6 +285,8 @@ export interface IncidentStep {
   changed: boolean | null
   /** the step's kept frame (a frame ref); null: none */
   frame: string | null
+  /** the start kept no frame of its own: the earlier step (same state) whose frame stands in */
+  frame_from?: number | null
 }
 
 export interface Incident {

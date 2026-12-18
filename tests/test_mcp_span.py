@@ -68,6 +68,12 @@ def test_the_span_is_separate_pictures_each_after_its_line():
     assert all(np.array_equal(frames[k], before[k]) for k in frames)  # never on the kept frame
 
 
+def test_a_start_shown_with_an_earlier_frame_says_whose():
+    steps = [dict(_step(1, "menu"), frame_from=0), _step(2)]
+    items = span.span_items(steps, _frames(2).get, encode)
+    assert items[0]["text"].endswith("· f1 (frame from #0)")
+
+
 def test_past_sixteen_frames_the_rest_are_listed_by_seq():
     steps = [_step(i, "menu" if i == 0 else None) for i in range(30)]
     items = span.span_items(steps, _frames(30).get, encode, "toy-0001")
@@ -79,7 +85,7 @@ def test_past_sixteen_frames_the_rest_are_listed_by_seq():
 def test_a_frame_no_longer_kept_is_said_not_an_error():
     steps = [_step(1, "menu"), _step(2)]
     items = span.span_items(steps, lambda ref: None, encode)
-    assert [i["type"] for i in items] == ["text", "text"] and "no longer kept" in items[0]["text"]
+    assert [i["type"] for i in items] == ["text", "text"] and "no frame kept" in items[0]["text"]
 
 
 def _doc():

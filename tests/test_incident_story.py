@@ -40,7 +40,15 @@ def test_an_old_log_tells_only_what_it_recorded():
     story = incident_story(lines, 2, "r", trace)
     assert [(s["closest"], s["click"], s["changed"]) for s in story] == [(None, None, None)] * 3
     assert story[1]["action"] == "dismiss_unknown" and story[2]["action"] == "dismiss_unknown"
-    assert story[0]["frame"] == "run/r/aa"
+    assert story[0]["frame"] == "run/r/aa" and story[0]["frame_from"] is None
+
+
+def test_an_old_log_start_shows_the_frame_its_step_shows_and_says_whose():
+    lines = [_ln(6, "menu", frame="aa"), _ln(7, "menu"), _ln(8, None), _ln(9, None, pause={"kind": "x"})]
+    head = incident_story(lines, 3, "r")[0]
+    assert head["seq"] == 7 and head["frame"] == "run/r/aa" and head["frame_from"] == 6
+    other = [_ln(6, "list", frame="aa"), _ln(7, "menu"), _ln(8, None)]
+    assert incident_story(other, 2, "r")[0]["frame"] is None    # another state's frame is not its own
 
 
 def test_nothing_recognised_before_the_incident_is_no_story():
