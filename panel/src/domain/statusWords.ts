@@ -7,14 +7,16 @@ type Tr = (key: string, args?: Record<string, unknown>) => string
 export const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`
 export const limitText = (ms: number) => (ms % 1000 === 0 ? `${ms / 1000}s` : `${(ms / 1000).toFixed(1)}s`)
 
+/** the daemon's reason for a run it does not host and whose log shows no stop: another daemon runs it, or none (uidata.NOT_HERE) */
+export const NOT_HERE = 'not running in this daemon'
+
 const KNOWN: Record<string, string> = {
   'end of frames': 'status.reasonEnd',
   'stopped by the user': 'status.reasonUser',
   'stopped by the author': 'status.reasonUser',
   // the stop reason of a daemon restart (daemon/restart.py): the run carries on in the new process
   restart: 'status.reasonRestart',
-  // the daemon's word for a run another daemon (or none) is running (uidata.NOT_HERE)
-  'not running in this daemon': 'status.reasonNotHere',
+  [NOT_HERE]: 'status.reasonNotHere',
 }
 
 /** pause kinds with their own words (the daemon's sentence goes to the tooltip) */

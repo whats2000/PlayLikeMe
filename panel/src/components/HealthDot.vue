@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // The connection at rest: a dot and how long ago the last frame came, at the far right of the
-// timeline row. The versions are in its tip (hover or keyboard focus).
+// timeline row. The versions are in its tip (hover or keyboard focus). While the author has folded
+// the yellow row away it is a button that opens the row again, and its tip holds the row's words.
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHealth } from '../composables/useHealth'
 import { useOneTip } from '../directives/tooltip'
 
 const { t } = useI18n()
-const { offline, age, tip, tone } = useHealth()
+const { offline, age, tip, tone, folded, unfold } = useHealth()
 const tipId = 'health-tip'
 const tipShown = ref(false)
 // one tip on screen at a time
@@ -16,12 +17,21 @@ const focusVisible = (el: EventTarget | null) => {
   try { return (el as Element).matches(':focus-visible') } catch { return true }
 }
 const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown.value = true }
+/** Enter and Space press the folded dot as any button */
+const onKey = (e: KeyboardEvent) => {
+  if (!folded.value || e.target !== e.currentTarget) return
+  e.preventDefault()
+  unfold()
+}
 </script>
 
 <template>
   <div
     class="hs"
+    data-a="health-dot"
     :data-tone="tone"
+    :role="folded ? 'button' : undefined"
+    :aria-expanded="folded ? 'false' : undefined"
     tabindex="0"
     :aria-label="t('region.health')"
     :aria-describedby="tipShown ? tipId : undefined"
@@ -30,6 +40,9 @@ const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown
     @focus="onFocus"
     @blur="tipShown = false"
     @keydown.esc="tipShown = false"
+    @click="folded && unfold()"
+    @keydown.enter="onKey"
+    @keydown.space="onKey"
   >
     <Transition name="plm-tip">
       <div v-if="tipShown" :id="tipId" class="hs-tip plm-tip above" role="tooltip">{{ tip }}</div>
@@ -60,6 +73,9 @@ const onFocus = (e: FocusEvent) => { if (focusVisible(e.currentTarget)) tipShown
 .hs:hover {
   color: var(--fg);
   background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+.hs[role='button'] {
+  cursor: pointer;
 }
 .hs:focus-visible {
   outline: 2px solid var(--accent);

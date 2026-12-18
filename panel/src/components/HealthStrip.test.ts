@@ -20,6 +20,13 @@ function liveDoc(status: RunStatus | null, kind: 'live' | 'replay' | null = 'liv
   return d
 }
 
+/** a run the viewed daemon does not host (its log shows no stop): the daemon's reason is `not running in this daemon` */
+function elsewhereDoc(ran = 1, live = 2, id = 'toy-0001'): UiRun {
+  const d = liveDoc(null, null, ran, live)
+  Object.assign(d.run!, { id, reason: 'not running in this daemon' })
+  return d
+}
+
 /** the dot (in the timeline row) and the bottom row, side by side as in the panel */
 const Both = defineComponent({ components: { HealthDot, HealthStrip }, template: '<div><HealthDot /><HealthStrip /></div>' })
 
@@ -143,13 +150,58 @@ describe('HealthStrip', () => {
     expect(w.find('[role=tooltip]').text()).toContain('frame 11s')
   })
 
-  it('a run on an older version than the live one grows the row and names both', async () => {
-    const { w } = make({ state: 'online', lastUpdateAt: Date.now(), lastStepAt: Date.now() }, { run: { doc: liveDoc('running', 'live', 1, 2) }, versions: { liveN: 2 } })
+  it('a finished run on an older version: no row, the dot stays calm, its tip says what ▶ will use', async () => {
+    for (const doc of [liveDoc('stopped', null, 1, 2), liveDoc(null, null, 1, 2)]) {
+      const { w } = make({ state: 'online', lastUpdateAt: Date.now(), lastStepAt: Date.now() }, { run: { doc }, versions: { liveN: 2 } })
+      expect(w.find('.hs-ban').classes()).not.toContain('on')
+      expect(w.find('.hs').attributes('data-tone')).toBe('ok')
+      expect(w.find('.hs').attributes('role')).toBeUndefined()
+      await w.find('.hs').trigger('mouseenter')
+      expect(w.find('[role=tooltip]').text()).toContain('This run used v1; ▶ starts the live v2')
+      expect(w.find('[role=status]').text()).toBe('')
+    }
+  })
+
+  it('a stopped run is history even when its log names the stop', () => {
+    const d = liveDoc('stopped', null, 1, 2)
+    d.run!.reason = 'stopped by the user'
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now() }, { run: { doc: d }, versions: { liveN: 2 } })
+    expect(w.find('.hs-ban').classes()).not.toContain('on')
+    expect(w.find('.hs').attributes('data-tone')).toBe('ok')
+  })
+
+  it('a run still going here on an older version: no row, no yellow, no line in the tip (the version chip says it)', async () => {
+    for (const status of ['running', 'held', 'paused', 'yielded'] as const) {
+      const { w } = make({ state: 'online', lastUpdateAt: Date.now(), lastStepAt: Date.now() }, { run: { doc: liveDoc(status, 'live', 1, 2) }, versions: { liveN: 2 } })
+      expect(w.find('.hs-ban').classes()).not.toContain('on')
+      expect(w.find('.hs').attributes('data-tone')).toBe('ok')
+      await w.find('.hs').trigger('mouseenter')
+      expect(w.find('[role=tooltip]').text()).not.toContain('This run used')
+      expect(w.find('[role=status]').text()).toBe('')
+    }
+  })
+
+  it('a run another daemon hosts, still on an older version: the row says what to do, the dot is yellow', async () => {
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now() }, { run: { doc: elsewhereDoc(1, 2) }, versions: { liveN: 2 } })
     expect(w.find('.hs-ban').classes()).toContain('on')
-    expect(w.find('.hs-more').text()).toBe('Version mismatch: running v1, newest v2')
+    expect(w.find('.hs-ban').attributes('inert')).toBeUndefined()
+    expect(w.find('.hs-l').text()).toBe('This run is on another daemon, still using v1; stop it, then press ▶ to start again on v2')
     expect(w.find('.hs').attributes('data-tone')).toBe('warn')
+    expect(w.find('.hs-ban button[data-a="restart"]').exists()).toBe(false)
+    expect(w.find('[role=status]').text()).toBe(w.find('.hs-l').text())
     await w.find('.hs').trigger('mouseenter')
-    expect(w.find('[role=tooltip]').text()).toContain('running v1, newest v2')
+    expect(w.find('[role=tooltip]').text()).not.toContain('This run used')
+  })
+
+  it('another daemon\'s run on the live version needs nothing', () => {
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now() }, { run: { doc: elsewhereDoc(2, 2) }, versions: { liveN: 2 } })
+    expect(w.find('.hs-ban').classes()).not.toContain('on')
+    expect(w.find('.hs').attributes('data-tone')).toBe('ok')
+  })
+
+  it('a rollback repeating the run version is not an older one, for another daemon\'s run too', () => {
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now() }, { run: { doc: elsewhereDoc(1, 3) }, versions: { liveN: 3, historyNow: [{ n: 3, same_as: 1, reason: 'rollback to v1', author: { kind: 'author', name: 'a' }, draft: null, at: null }] } })
+    expect(w.find('.hs-ban').classes()).not.toContain('on')
   })
 
   it('a run on a version that a rollback repeats is not on an old version', () => {
@@ -179,7 +231,7 @@ describe('HealthStrip', () => {
 
 describe('HealthStrip restart', () => {
   const differ = { state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.2.0' }
-  const button = (w: ReturnType<typeof make>['w']) => w.find('.hs-ban button')
+  const button = (w: ReturnType<typeof make>['w']) => w.find('.hs-ban button[data-a="restart"]')
   const settle = () => vi.advanceTimersByTimeAsync(0)
 
   beforeEach(() => {
@@ -195,7 +247,7 @@ describe('HealthStrip restart', () => {
   })
 
   it('a run on an older version alone does not offer a restart: the daemon is on the disk version', () => {
-    const { w } = make({ state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.0' }, { run: { doc: liveDoc('running', 'live', 1, 2) }, versions: { liveN: 2 } })
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.0' }, { run: { doc: elsewhereDoc(1, 2) }, versions: { liveN: 2 } })
     expect(w.find('.hs-ban').classes()).toContain('on')
     expect(button(w).exists()).toBe(false)
   })
@@ -298,5 +350,271 @@ describe('HealthStrip restart', () => {
     expect(button(w).attributes('disabled')).toBeDefined()
     await vi.advanceTimersByTimeAsync(30_000)
     expect(button(w).attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('HealthStrip program updated', () => {
+  const differ = { state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.1' }
+
+  it('says the program is newer on disk, with both versions, and offers Restart; the word mismatch is gone', () => {
+    const { w } = make(differ)
+    expect(w.find('.hs-ban').classes()).toContain('on')
+    expect(w.find('.hs-l').text()).toBe('Program updated: the daemon is still running 0.1.0, the disk has 0.1.1')
+    expect(w.find('.hs-ban button[data-a="restart"]').exists()).toBe(true)
+    expect(w.find('.hs').attributes('data-tone')).toBe('warn')
+    expect(w.find('.hs-ban').text()).not.toMatch(/mismatch/i)
+    expect(w.find('[role=status]').text()).toBe(w.find('.hs-l').text())
+  })
+
+  it('the short form is there for a narrow panel', () => {
+    const { w } = make(differ)
+    expect(w.find('.hs-s').text()).toBe('Program updated: still running 0.1.0, disk 0.1.1')
+    expect(w.find('.hs-ban').classes()).toContain('short')
+  })
+
+  it('offline has no short form and no ×', () => {
+    const { w } = make({ ...differ, state: 'offline' })
+    expect(w.find('.hs-s').exists()).toBe(false)
+    expect(w.find('.hs-ban').classes()).not.toContain('short')
+    expect(w.find('.hs-fold').exists()).toBe(false)
+  })
+})
+
+describe('HealthStrip fold', () => {
+  const prog = { state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.1' }
+  const oth = (id = 'toy-0001', ran = 1, live = 2) => ({ run: { doc: elsewhereDoc(ran, live, id) }, versions: { liveN: live } })
+  const row = (w: ReturnType<typeof make>['w']) => w.find('.hs-ban')
+  const fold = (w: ReturnType<typeof make>['w']) => w.find('.hs-fold')
+  const dot = (w: ReturnType<typeof make>['w']) => w.find('.hs')
+
+  it('a × ends the row for the two cases, never for offline', () => {
+    expect(fold(make(prog).w).exists()).toBe(true)
+    expect(fold(make({ state: 'online', lastUpdateAt: Date.now() }, oth()).w).exists()).toBe(true)
+    expect(fold(make({ ...prog, state: 'offline' }).w).exists()).toBe(false)
+    expect(fold(make({ state: 'offline', lastUpdateAt: Date.now() }, oth()).w).exists()).toBe(false)
+  })
+
+  it('the × is an icon-only button that says what it does and how to get back', async () => {
+    const { w } = make(prog)
+    const x = fold(w)
+    expect(x.element.tagName).toBe('BUTTON')
+    expect(x.attributes('type')).toBe('button')
+    expect(x.text()).toBe('')
+    expect(x.attributes('aria-label')).toBe('Fold')
+    x.element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await vi.advanceTimersByTimeAsync(600)
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Fold: the yellow dot opens it again')
+  })
+
+  it('it is the last control in the row, after Restart', () => {
+    const { w } = make(prog)
+    const names = w.findAll('.hs-ban button').map((b) => b.classes().includes('hs-fold') ? 'fold' : b.attributes('data-a'))
+    expect(names).toEqual(['restart', 'fold'])
+  })
+
+  it('folding retracts the row, keeps the dot yellow, moves focus to the dot and says the sentence in its tip', async () => {
+    const { w } = make(prog)
+    await fold(w).trigger('click')
+    expect(row(w).classes()).not.toContain('on')
+    expect(row(w).attributes('inert')).toBeDefined()
+    expect(dot(w).attributes('data-tone')).toBe('warn')
+    expect(document.activeElement).toBe(dot(w).element)
+    await vi.advanceTimersByTimeAsync(0)
+    const tip = w.find('[role=tooltip]').text()
+    expect(tip).toContain('Program updated: the daemon is still running 0.1.0, the disk has 0.1.1')
+    expect(tip).toContain('Click the yellow dot to open the row again (it has Restart)')
+    // a screen reader is not told twice
+    expect(w.find('[role=status]').text()).toBe('')
+  })
+
+  it('while it folds the row keeps its words', async () => {
+    const { w } = make(prog)
+    const said = w.find('.hs-l').text()
+    await fold(w).trigger('click')
+    expect(w.find('.hs-l').text()).toBe(said)
+    expect(fold(w).exists()).toBe(true)
+  })
+
+  it('the folded dot is a button; click, Enter and Space open the row again', async () => {
+    const { w } = make(prog)
+    expect(dot(w).attributes('role')).toBeUndefined()
+    expect(dot(w).attributes('aria-expanded')).toBeUndefined()
+    for (const open of [
+      () => dot(w).trigger('click'),
+      () => dot(w).trigger('keydown', { key: 'Enter' }),
+      () => dot(w).trigger('keydown', { key: ' ' }),
+    ]) {
+      await fold(w).trigger('click')
+      expect(dot(w).attributes('role')).toBe('button')
+      expect(dot(w).attributes('aria-expanded')).toBe('false')
+      await open()
+      expect(row(w).classes()).toContain('on')
+      expect(dot(w).attributes('role')).toBeUndefined()
+      expect(dot(w).attributes('aria-expanded')).toBeUndefined()
+    }
+  })
+
+  it('Esc never folds or opens: it only hides the tip', async () => {
+    const { w } = make(prog)
+    await dot(w).trigger('mouseenter')
+    expect(w.find('[role=tooltip]').exists()).toBe(true)
+    await dot(w).trigger('keydown', { key: 'Escape' })
+    expect(w.find('[role=tooltip]').exists()).toBe(false)
+    expect(row(w).classes()).toContain('on')
+    await fold(w).trigger('click')
+    await dot(w).trigger('keydown', { key: 'Escape' })
+    expect(row(w).classes()).not.toContain('on')
+  })
+
+  it('a program updated again on disk grows the row again by itself; the same version does not', async () => {
+    const { w, c } = make(prog)
+    await fold(w).trigger('click')
+    c.disk = '0.1.1'
+    await w.vm.$nextTick()
+    expect(row(w).classes()).not.toContain('on')
+    c.disk = '0.1.2'
+    await w.vm.$nextTick()
+    expect(row(w).classes()).toContain('on')
+    expect(w.find('.hs-l').text()).toContain('0.1.2')
+  })
+
+  it('Restart pressed clears the fold, so a restart onto a still different disk shows the row', async () => {
+    vi.spyOn(api, 'restart').mockResolvedValue({ restarting: true, version: '0.1.1' })
+    const { w, c } = make(prog)
+    await fold(w).trigger('click')
+    await dot(w).trigger('click')
+    await w.find('button[data-a="restart"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(c.foldedProg).toBeNull()
+    vi.restoreAllMocks()
+  })
+
+  it('another daemon\'s run folds for that run only', async () => {
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now() }, oth('toy-0001'))
+    const run = (await import('../stores/run')).useRun()
+    await fold(w).trigger('click')
+    expect(row(w).classes()).not.toContain('on')
+    expect(dot(w).attributes('data-tone')).toBe('warn')
+    expect(w.find('[role=tooltip]').exists() ? w.find('[role=tooltip]').text() : '').not.toContain('This run used')
+    run.doc = elsewhereDoc(1, 2, 'toy-0002')
+    await w.vm.$nextTick()
+    expect(row(w).classes()).toContain('on')
+    expect(dot(w).attributes('role')).toBeUndefined()
+    await fold(w).trigger('click')
+    run.doc = elsewhereDoc(1, 2, 'toy-0001')
+    await w.vm.$nextTick()
+    expect(row(w).classes()).not.toContain('on')
+    expect(dot(w).attributes('role')).toBe('button')
+    const tip = (await (async () => { await dot(w).trigger('mouseenter'); return w.find('[role=tooltip]').text() })())
+    expect(tip).toContain('This run is on another daemon, still using v1')
+    expect(tip).toContain('Click the yellow dot to open the row again')
+    expect(tip).not.toContain('(it has Restart)')
+  })
+
+  it('a finished run, or one going here, has nothing to fold and its dot is no button', () => {
+    for (const doc of [liveDoc('stopped', null, 1, 2), liveDoc('running', 'live', 1, 2)]) {
+      const { w } = make({ state: 'online', lastUpdateAt: Date.now() }, { run: { doc }, versions: { liveN: 2 } })
+      expect(fold(w).exists()).toBe(false)
+      expect(dot(w).attributes('role')).toBeUndefined()
+    }
+  })
+
+  it('offline shows its own row over a folded case, and the fold is still there when the connection returns', async () => {
+    const { w, c } = make(prog)
+    await fold(w).trigger('click')
+    c.state = 'offline'
+    await w.vm.$nextTick()
+    expect(row(w).classes()).toContain('on')
+    expect(w.find('.hs-l').text()).toMatch(/Disconnected/)
+    expect(fold(w).exists()).toBe(false)
+    expect(dot(w).attributes('data-tone')).toBe('off')
+    c.state = 'online'
+    await w.vm.$nextTick()
+    expect(row(w).classes()).not.toContain('on')
+    expect(dot(w).attributes('data-tone')).toBe('warn')
+    expect(dot(w).attributes('role')).toBe('button')
+  })
+
+  it('a fold lives in memory: a new page load shows a case that is still true again, nothing is written', async () => {
+    const { w } = make(prog)
+    await fold(w).trigger('click')
+    expect(sessionStorage.length + localStorage.length).toBe(0)
+    w.unmount()
+    const again = make(prog)
+    expect(row(again.w).classes()).toContain('on')
+  })
+})
+
+describe('HealthStrip narrow', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const narrow = (matches: boolean) =>
+    vi.stubGlobal('matchMedia', () => ({ matches, addEventListener() {}, removeEventListener() {} }))
+
+  it('on a narrow panel the row\'s tip holds the full sentence', async () => {
+    narrow(true)
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.1' })
+    await w.vm.$nextTick()
+    w.find('.hs-more').element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await vi.advanceTimersByTimeAsync(600)
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Program updated: the daemon is still running 0.1.0, the disk has 0.1.1')
+  })
+
+  it('on a wide one the sentence is already all there: no tip', async () => {
+    narrow(false)
+    const { w } = make({ state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.1' })
+    w.find('.hs-more').element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await vi.advanceTimersByTimeAsync(600)
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+  })
+})
+
+describe('health words in every language', () => {
+  const WORDS: Record<string, { prog: string; oth: string; old: string; fold: string }> = {
+    'zh-TW': {
+      prog: '程式已更新：daemon 還在跑 0.1.0，磁碟上是 0.1.1',
+      oth: '這次執行在別的 daemon 跑，還在用 v1；停止後按 ▶ 重新開始才會用 v2',
+      old: '這次執行用 v1；按 ▶ 開始會用上線中的 v2',
+      fold: '收起：點黃點可再打開',
+    },
+    'zh-CN': {
+      prog: '程序已更新：daemon 还在运行 0.1.0，磁盘上是 0.1.1',
+      oth: '这次运行在别的 daemon 上，还在用 v1；停止后按 ▶ 重新开始才会用 v2',
+      old: '这次运行用 v1；按 ▶ 开始会用上线中的 v2',
+      fold: '收起：点黄点可再打开',
+    },
+    ja: {
+      prog: 'プログラムが更新されました：daemon はまだ 0.1.0 で動作中、ディスク上は 0.1.1',
+      oth: 'この実行は別の daemon で動いていて、まだ v1 を使っています。止めてから ▶ で始め直すと v2 を使います',
+      old: 'この実行は v1 でした。▶ で始めると公開中の v2 を使います',
+      fold: '閉じる：黄色い点で開き直せます',
+    },
+    ko: {
+      prog: '프로그램이 업데이트됨: 데몬은 아직 0.1.0 실행 중, 디스크에는 0.1.1',
+      oth: '이 실행은 다른 데몬에서 돌고 있고 아직 v1 버전을 씁니다. 멈춘 뒤 ▶로 다시 시작하면 v2 버전을 씁니다',
+      old: '이 실행은 v1 버전을 썼습니다. ▶로 시작하면 라이브 v2 버전을 씁니다',
+      fold: '접기: 노란 점을 누르면 다시 열립니다',
+    },
+  }
+  it.each(Object.keys(WORDS))('%s', async (lang) => {
+    i18n.global.locale.value = lang as 'en'
+    const want = WORDS[lang]
+    expect(make({ state: 'online', lastUpdateAt: Date.now(), daemon: '0.1.0', disk: '0.1.1' }).w.find('.hs-l').text()).toBe(want.prog)
+    const other = make({ state: 'online', lastUpdateAt: Date.now() }, { run: { doc: elsewhereDoc(1, 2) }, versions: { liveN: 2 } })
+    expect(other.w.find('.hs-l').text()).toBe(want.oth)
+    expect(other.w.find('.hs-fold').attributes('aria-label')).toBeTruthy()
+    const done = make({ state: 'online', lastUpdateAt: Date.now() }, { run: { doc: liveDoc('stopped', null, 1, 2) }, versions: { liveN: 2 } })
+    await done.w.find('.hs').trigger('mouseenter')
+    expect(done.w.find('[role=tooltip]').text()).toContain(want.old)
+    other.w.find('.hs-fold').element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    await vi.advanceTimersByTimeAsync(600)
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(want.fold)
+  })
+
+  it('no language says "version mismatch" any more', async () => {
+    const files = import.meta.glob('../i18n/locales/*.json', { eager: true, import: 'default' }) as Record<string, { health: Record<string, string> }>
+    for (const [name, words] of Object.entries(files)) {
+      expect(Object.values(words.health).filter((v) => /mismatch|版本不符|バージョン不一致|버전 불일치/i.test(v)), name).toEqual([])
+      for (const gone of ['bannerMismatch', 'bannerOld', 'old']) expect(words.health, name).not.toHaveProperty(gone)
+    }
   })
 })

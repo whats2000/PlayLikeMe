@@ -99,6 +99,25 @@ describe('connection store', () => {
     expect(c.mismatch).toBe(false)
   })
 
+  it('a folded health row is remembered in memory only, and forgotten once the versions agree again', async () => {
+    stubHealth('0.1.0', '0.2.0')
+    const c = useConnection()
+    c.start()
+    await vi.advanceTimersByTimeAsync(0)
+    c.foldedProg = c.disk
+    c.foldedOth = ['toy-0003']
+    expect(c.foldedProg).toBe('0.2.0')
+    // nothing of it is written for the next page load
+    expect(sessionStorage.length + localStorage.length).toBe(0)
+    stubHealth('0.1.0', '0.1.0')
+    FakeWS.last().emit(snap(0))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(c.mismatch).toBe(false)
+    expect(c.foldedProg).toBeNull()
+    // a fold for one run stays with that run
+    expect(c.foldedOth).toEqual(['toy-0003'])
+  })
+
   it('routes items to handlers and stamps step and update times', () => {
     const c = useConnection()
     c.start()

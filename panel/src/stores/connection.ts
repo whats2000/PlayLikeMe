@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { LiveState, ScenarioStatus } from '../api/contract'
 import { connectSocket, type SocketHandle } from '../api/socket'
@@ -36,6 +36,15 @@ export const useConnection = defineStore('connection', () => {
   const versions = computed(() => ({ daemon: daemon.value, disk: disk.value, scenario: scenario.value }))
   const mismatch = computed(() => disk.value != null && daemon.value != null && disk.value !== daemon.value)
   const offline = computed(() => state.value === 'offline')
+
+  // The health rows the author folded into the dot. Memory only: a page load starts with nothing
+  // folded, so a case that is still true shows its row again.
+  /** the disk version the program-updated row was folded at: another disk version unfolds it */
+  const foldedProg = ref<string | null>(null)
+  /** the runs whose "another daemon runs this" row is folded */
+  const foldedOth = ref<string[]>([])
+  // once the versions agree the case is over, and a later one is a new case
+  watch(mismatch, (m) => { if (!m) foldedProg.value = null })
 
   function setState(next: ConnState): void {
     state.value = next
@@ -148,7 +157,7 @@ export const useConnection = defineStore('connection', () => {
   }
 
   return {
-    state, lastUpdateAt, lastStepAt, daemon, disk, versions, mismatch, offline, status, pending, live,
+    state, lastUpdateAt, lastStepAt, daemon, disk, versions, mismatch, offline, status, pending, live, foldedProg, foldedOth,
     on, start, stop, selectScenario, receive,
   }
 })
