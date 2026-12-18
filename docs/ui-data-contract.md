@@ -161,7 +161,8 @@ to one and not the other fails the build.
 | `run.steps[].status` | string | `running`, `expecting`, `paused`, `yielded`, `held` or `stopped` |
 | `run.steps[].pause` | object or null | why the run paused on this step |
 | `run.steps[].pause.kind` | string | the incident kind, e.g. `unknown_state` |
-| `run.steps[].pause.reason` | string | one sentence |
+| `run.steps[].pause.reason` | string | one sentence, in English |
+| `run.steps[].pause.reasons{}` | map of string to string, absent on a step logged by an older daemon | `pause.reason` in every panel language (`en`, `zh-TW`, `zh-CN`, `ja`, `ko`). `pause.reason` stays the English sentence; a panel shows `reasons[its language]`, else says the pause kind in its own words and keeps the English sentence for a tooltip |
 | `run.steps[].frame` | string or null | frame ref `run/<run>/<frame id>` for `/frames`; only steps that fired, refused, paused or changed state keep a frame, the rest are null |
 | `run.steps[].swapped` | bool | a new scenario version took over at the start of this step |
 | `run.steps[].version` | int or null | the scenario version the step ran; null when it is not a known version |

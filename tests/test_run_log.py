@@ -152,3 +152,29 @@ def test_stop_line_keeps_its_reason(tmp_path):
     log.close()
     first, last = list(RunLog.read(tmp_path / "log.jsonl"))
     assert first["stop"] is None and last["stop"] == "the daily count is used up"
+
+
+def test_a_pause_is_logged_with_its_key_and_arguments(tmp_path):
+    from playlikeme.engine.incident import IncidentKind, Pause
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "p.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, None, pause=Pause(IncidentKind.UNKNOWN_STATE, "pause.unknown_after_recovery",
+                                               {"count": 8})), 10, None)
+    log.close()
+    (line,) = RunLog.read(p)
+    assert line["pause"]["key"] == "pause.unknown_after_recovery" and line["pause"]["args"] == {"count": 8}
+    assert line["pause"]["kind"] == "unknown_state" and "8 recovery attempts" in line["pause"]["reason"]
+
+
+def test_a_pause_argument_that_is_not_json_is_written_as_text(tmp_path):
+    from pathlib import PurePath
+    from playlikeme.engine.incident import IncidentKind, Pause
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "q.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, None, pause=Pause(IncidentKind.STUCK, "pause.stuck",
+                                               {"event": PurePath("a/b"), "count": 3})), 10, None)
+    log.close()
+    (line,) = RunLog.read(p)
+    assert line["pause"]["args"] == {"event": str(PurePath("a/b")), "count": 3}

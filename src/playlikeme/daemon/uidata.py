@@ -13,6 +13,7 @@ from playlikeme.daemon.wire import to_json
 from playlikeme.engine.frames import RANGES_FILE, RANGES_VERSION
 from playlikeme.engine.ranges import build_ranges
 from playlikeme.engine.runlog import RunLog
+from playlikeme.i18n import LANGS, t
 from playlikeme.scenario.schema import Event, NodeRef, Scenario
 
 _RUN_ID = re.compile(r"[A-Za-z0-9][\w.-]*")
@@ -167,12 +168,30 @@ def _frame_ranges(auth: Authoring, rid: str, lines: list[dict]) -> list[list]:
     return out
 
 
+def _pause(logged) -> dict | None:
+    """A step's logged pause, with its sentence in every panel language when the log kept
+    the locale key (a line from an older daemon did not). As the host words a waiting run:
+    a template that does not fit its arguments keeps the key. The key and arguments
+    stay in the log; the panel gets the sentences."""
+    if not isinstance(logged, dict) or not isinstance(logged.get("key"), str):
+        return logged
+    key, args = logged["key"], logged.get("args")
+    reasons = {}
+    for lang in LANGS:
+        try:
+            text = t(key, lang).format(**(args if isinstance(args, dict) else {}))
+        except (KeyError, IndexError, ValueError):
+            text = key
+        reasons[lang] = (str(text).strip().splitlines() or [key])[0]
+    return {**{k: v for k, v in logged.items() if k not in ("key", "args")}, "reasons": reasons}
+
+
 def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | None,
          numbers: dict[str, int], scenario: dict) -> dict:
     steps = [{
         "seq": ln.get("seq"), "t_ms": ln.get("t_ms"), "state": ln.get("state"),
         "fired": list(ln.get("fired") or []), "refused": [list(r) for r in ln.get("refused") or []],
-        "status": ln.get("status"), "pause": ln.get("pause"),
+        "status": ln.get("status"), "pause": _pause(ln.get("pause")),
         "frame": f"run/{rid}/{ln['frame']}" if ln.get("frame") else None,
         "version": numbers.get(ln.get("version")),
         "swapped": bool(ln.get("swapped")),

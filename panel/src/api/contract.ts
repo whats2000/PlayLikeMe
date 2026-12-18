@@ -90,7 +90,9 @@ export interface UiStep {
   fired: string[]
   refused: [string, string][]
   status: StepStatus
-  pause: { kind: string; reason: string } | null
+  /** `reason` is English; `reasons` is it in every panel language (left out by a daemon that logged
+   * the step before it kept the sentence's key) */
+  pause: { kind: string; reason: string; reasons?: Record<string, string> | null } | null
   frame: string | null
   swapped: boolean
   version: number | null

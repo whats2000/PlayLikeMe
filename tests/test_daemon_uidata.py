@@ -447,3 +447,32 @@ def test_a_long_run_is_served_without_a_stat_per_step(api, monkeypatch):
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
     assert run["frame_ranges"] == [[0, 21386, False]]
     assert len([c for c in calls if "runs" in c.parts]) < 5
+
+
+def _paused_line(auth: Authoring, rid: str, pause: dict) -> None:
+    _run_with(auth, rid, [("menu", None, False)])
+    f = auth.ws.runs_dir / rid / "log.jsonl"
+    last = json.loads(f.read_text(encoding="utf-8").splitlines()[-1])
+    f.write_text(f.read_text(encoding="utf-8") + json.dumps(
+        {**last, "seq": 1, "status": "paused", "pause": pause}) + "\n", encoding="utf-8")
+
+
+def test_a_paused_step_says_why_in_every_language(api):
+    from playlikeme.i18n import LANGS, t
+    _paused_line(api.auth, "toy-0001", {"kind": "unknown_state", "reason": "english",
+                                         "key": "pause.unknown_after_recovery", "args": {"count": 8}})
+    step = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"][1]
+    reasons = step["pause"]["reasons"]
+    assert set(reasons) == set(LANGS)
+    assert reasons["en"] == t("pause.unknown_after_recovery", "en").format(count=8)
+    assert "8" in reasons["zh-TW"] and reasons["zh-TW"] != reasons["en"]
+    assert step["pause"]["reason"] == "english"
+
+
+def test_a_pause_with_a_bad_template_keeps_its_key_and_an_older_log_has_no_reasons(api):
+    _paused_line(api.auth, "toy-0001", {"kind": "stuck", "reason": "x", "key": "pause.stuck", "args": {}})
+    _paused_line(api.auth, "toy-0002", {"kind": "stuck", "reason": "x"})
+    bad = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"][1]["pause"]["reasons"]
+    assert set(bad.values()) == {"pause.stuck"}
+    old = api.get("/api/ui/run?scenario=toy&run=toy-0002").json()["run"]["steps"][1]["pause"]
+    assert "reasons" not in old and old["reason"] == "x"

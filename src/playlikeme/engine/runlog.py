@@ -10,6 +10,15 @@ from pathlib import Path
 from playlikeme.engine.decisions import to_json
 
 
+def _json_safe(value):
+    """A pause argument as the log can hold it: itself when JSON takes it, else its text."""
+    try:
+        json.dumps(value)
+        return value
+    except (TypeError, ValueError):
+        return str(value)
+
+
 class RunLog:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -38,7 +47,8 @@ class RunLog:
                 reason = report.pause.text("en")
             except (KeyError, IndexError, ValueError):
                 reason = report.pause.key
-            pause = {"kind": str(report.pause.kind), "reason": reason}
+            pause = {"kind": str(report.pause.kind), "reason": reason, "key": report.pause.key,
+                     "args": {str(k): _json_safe(v) for k, v in report.pause.args.items()}}
         line = {
             "t_ms": t_ms,
             "seq": report.seq,
