@@ -55,10 +55,9 @@ describe('InspectorIncident', () => {
     expect(alert.find('.alert-t').text()).toBe('認不出畫面')
     expect(alert.find('.alert-t').text()).not.toMatch(/[A-Za-z]{3,}/)
     expect(alert.find('button[data-a="debug"]').exists()).toBe(true)
-    // the composer says it in the panel's words too; the agent gets the English sentence
+    // the composer says it in the panel's words too, the mark first
     await alert.find('button[data-a="debug"]').trigger('click')
-    expect(useAgent().text.split('\n')[0]).toBe('這次執行卡住了：認不出畫面。')
-    expect(useAgent().preview).toContain(INC.reason)
+    expect(useAgent().text).toMatch(/^@圖片1 第 #\d+ 步卡住：認不出畫面。請找出原因並提出修正。$/)
   })
 
   it('lists every plain field of the incident, and opens on its first frame', async () => {

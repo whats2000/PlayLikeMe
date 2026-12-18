@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { HandoffBody, UiRun } from '../api/contract'
-import { TRANSITION } from '../domain/handoff'
 import { i18n } from '../i18n'
 import { useAgent } from './agent'
 import { useConnection } from './connection'
@@ -45,22 +44,84 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('useAgent', () => {
-  it('judgement shows only on its own step', () => {
-    const { run, agent } = setup()
-    run.select(1)
-    agent.judge('result')
-    expect(agent.here?.as).toBe('result')
-    run.select(2)
-    expect(agent.here).toBeNull()
-    run.select(1)
-    expect(agent.here?.as).toBe('result')
-    // what the panel recognised rides along; a second pick replaces the first
-    expect(agent.judgements).toMatchObject([{ seq: 1, as: 'result', was: 'list' }])
-    agent.judge(TRANSITION)
-    expect(agent.judgements).toMatchObject([{ seq: 1, as: TRANSITION, was: 'list' }])
-    agent.drop(1)
-    expect(agent.here).toBeNull()
-    expect(agent.judgements).toEqual([])
+  describe('「這張其實是…」 writes what the author would have typed: the step\'s whole frame as a mark and a line after it', () => {
+    it('a state: the mark first, then the words, the composer open with the caret at the end', () => {
+      const { run, agent } = setup()
+      run.select(1)
+      agent.judge('result')
+      expect(agent.text).toBe('@image1 Step #1 is really: result')
+      const m = useMarks()
+      expect(m.marks).toHaveLength(1)
+      expect(m.marks[0].target).toEqual({ kind: 'frame', frame: run.steps[1].frame, box: [0, 0, 640, 360], whole: true, step: 1 })
+      expect(m.marks[0].place.seq).toBe(1)
+      expect(agent.open).toBe(true)
+      expect(agent.caret).toMatchObject({ n: null })
+    })
+
+    it('過場 says so in its own words', () => {
+      const { run, agent } = setup()
+      run.select(1)
+      agent.judge(null)
+      expect(agent.text).toBe('@image1 Step #1 is really a transition (normal)')
+    })
+
+    it('in zh-TW and the other panel languages the line is the panel\'s', () => {
+      i18n.global.locale.value = 'zh-TW'
+      const { run, agent } = setup()
+      run.select(1)
+      agent.judge('主畫面')
+      expect(agent.text).toBe('@圖片1 第 #1 步這張其實是：主畫面')
+      agent.text = ''
+      useMarks().remove(1)
+      agent.judge(null)
+      expect(agent.text).toBe('@圖片1 第 #1 步這張其實是過場（正常）')
+    })
+
+    it('a second pick on the same step adds a line, never a second mark', () => {
+      const { run, agent } = setup()
+      run.select(1)
+      agent.judge('result')
+      agent.judge('menu')
+      expect(useMarks().marks).toHaveLength(1)
+      expect(agent.text).toBe('@image1 Step #1 is really: result\n@image1 Step #1 is really: menu')
+    })
+
+    it('words already typed stay, the line goes on its own line after them', () => {
+      const { run, agent } = setup()
+      run.select(1)
+      agent.text = 'it stops here'
+      agent.judge('result')
+      expect(agent.text).toBe('it stops here\n@image1 Step #1 is really: result')
+    })
+
+    it('a step with no kept frame: no mark, only the words', () => {
+      const { run, agent } = setup()
+      run.doc!.run!.frame_ranges = [[0, 4, true], [5, 7, false]]
+      run.select(5)
+      agent.judge('menu')
+      expect(useMarks().marks).toEqual([])
+      expect(agent.text).toBe('Step #5 is really: menu')
+    })
+
+    it('it is the author\'s own message: no section, no field, nothing but the mark and the words reach the agent', () => {
+      const { run, agent } = setup()
+      run.select(1)
+      agent.judge('result')
+      expect(agent.preview).not.toContain('judg')
+      expect(agent.context).not.toHaveProperty('judgements')
+      expect(agent.preview).toContain('Step #1 is really: result')
+      expect(agent.preview).toContain('@image1: get_handoff_image(<id>, "mark 1") - the whole frame ')
+    })
+
+    it('Backspace on the chip takes the line\'s mark away, as for any mark', () => {
+      const { run, agent } = setup()
+      run.select(1)
+      agent.judge('result')
+      const marks = useMarks()
+      marks.remove(1)
+      expect(marks.marks).toEqual([])
+      expect(agent.text).not.toContain('@image1')
+    })
   })
 
   it('undo withdraws and restores text', async () => {
@@ -68,19 +129,19 @@ describe('useAgent', () => {
     run.select(1)
     agent.judge('menu')
     agent.open = true
-    agent.text = 'look here'
+    agent.text = `${agent.text}\nlook here`
     await agent.send()
     expect(agent.text).toBe('')
     expect(agent.open).toBe(false)
-    expect(agent.judgements).toEqual([])
+    expect(useMarks().marks).toEqual([])
     expect(toasts.latest?.text).toBe('Handed to the agent')
     expect(toasts.latest?.label).toBe('Undo')
     toasts.latest!.undo!()
     await flushPromises()
     expect(withdrawn).toEqual([7])
-    expect(agent.text).toBe('look here')
+    expect(agent.text).toBe('@image1 Step #1 is really: menu\nlook here')
     expect(agent.open).toBe(true)
-    expect(agent.judgements).toMatchObject([{ seq: 1, as: 'menu', was: 'list' }])
+    expect(useMarks().marks).toHaveLength(1)
   })
 
   it('sends exactly the preview, for this scenario', async () => {
@@ -126,7 +187,7 @@ describe('useAgent', () => {
     expect(agent.where).toContain('#2')
   })
 
-  it('nothing to send without words or a judgement', async () => {
+  it('nothing to send without words or a mark', async () => {
     const { agent, sent } = setup()
     expect(agent.canSend).toBe(false)
     agent.text = '   '
@@ -184,28 +245,15 @@ describe('useAgent', () => {
     expect(run.index).toBe(0)
   })
 
-  it('Debug with agent opens the composer with the incident attached and the where-line says so', () => {
-    const { run, agent } = setup()
-    run.select(0)
-    agent.debug('toy-000006-unknown_state', 'The screen is unknown.')
-    expect(agent.open).toBe(true)
-    expect(agent.text).toContain('The screen is unknown.')
-    expect(agent.incident).toBe('toy-000006-unknown_state')
-    expect(agent.preview).toContain('toy-000006-unknown_state')
-    expect(agent.where).toContain('toy-000006-unknown_state')
-    // the step looked at stays where the author put it
-    expect(run.index).toBe(0)
-  })
-
-  describe('Debug with agent writes what the author would have: a whole-frame mark and a sentence about it', () => {
+  describe('Debug with agent writes what the author would have: a whole-frame mark, then one sentence after it', () => {
     const english = 'The game showed a screen this scenario does not know.'
 
-    it('a stopped step: three lines in the panel language, the step\'s whole frame marked as @image1', () => {
+    it('a stopped step: the mark first, then one sentence in the panel language', () => {
       const { run, agent } = setup()
       run.select(6)
       agent.debug('toy-000006-unknown_state', english)
       expect(agent.text).toBe(
-        `This run is stuck: ${english.replace(/\.$/, '')}.\n@image1 is the screen at step #6 when it stuck.\nFind out why and propose a fix.`,
+        `@image1 Stopped at step #6: ${english.replace(/\.$/, '')}. Find out why and propose a fix.`,
       )
       const m = useMarks()
       expect(m.marks).toHaveLength(1)
@@ -231,35 +279,37 @@ describe('useAgent', () => {
       const { run, agent } = setup()
       run.select(6)
       agent.debug('toy-000006-unknown_state', english, '認不出畫面')
-      expect(agent.text).toBe('這次執行卡住了：認不出畫面。\n@圖片1 是第 #6 步卡住時的畫面。\n請找出原因並提出修正。')
+      expect(agent.text).toBe('@圖片1 第 #6 步卡住：認不出畫面。請找出原因並提出修正。')
       expect(agent.text).not.toMatch(/[A-Za-z]{3,}/)
       // a sentence that already ends in a full stop gets no second one
       agent.text = ''
       useMarks().remove(1)
       agent.debug('toy-000006-unknown_state', english, '遊戲出現腳本不認得的畫面。')
-      expect(agent.text.split('\n')[0]).toBe('這次執行卡住了：遊戲出現腳本不認得的畫面。')
+      expect(agent.text).toBe('@圖片1 第 #6 步卡住：遊戲出現腳本不認得的畫面。請找出原因並提出修正。')
     })
 
-    it('the agent still gets the full English reason, in <where> and in the data, whatever the panel says', () => {
+    it('the agent gets nothing but the mark and the words: no stop line, no field of its own', () => {
       i18n.global.locale.value = 'zh-TW'
       const { run, agent } = setup()
       run.select(6)
       agent.debug('toy-000006-unknown_state', english, '認不出畫面')
-      expect(agent.preview).toContain(`卡住的原因：#6 · ${english}`)
-      expect((agent.context as { stop?: unknown }).stop).toEqual({ seq: 6, reason: english })
-      // and the mark's picture goes as a whole frame, with the frame line of the step
+      expect(agent.preview).not.toContain(english)
+      expect(agent.preview).not.toContain('卡住的原因')
+      expect(agent.context).not.toHaveProperty('stop')
+      expect(agent.preview).toContain('@圖片1（整張畫面 #6 · ')
       expect(agent.preview).toContain(`@圖片1: get_handoff_image(<id>, "mark 1") - `)
-      expect(agent.preview).toContain(run.steps[6].frame!)
+      // the incident still goes along: the daemon links the handoff to its record
+      expect(agent.preview).toContain('事故：toy-000006-unknown_state')
     })
 
-    it('a step with no kept frame: no mark, and no line about an image', () => {
+    it('a step with no kept frame: no mark, only the sentence', () => {
       const { run, agent } = setup()
       // the frames of the last steps were cleared
       run.doc!.run!.frame_ranges = [[0, 4, true], [5, 7, false]]
       run.select(5)
       agent.debug(null, english)
       expect(useMarks().marks).toEqual([])
-      expect(agent.text).toBe(`This run is stuck: ${english.replace(/\.$/, '')}.\nFind out why and propose a fix.`)
+      expect(agent.text).toBe(`Stopped at step #5: ${english.replace(/\.$/, '')}. Find out why and propose a fix.`)
     })
 
     it('from an incident, the incident\'s own step is marked, not the one shown', () => {
@@ -306,21 +356,24 @@ describe('useAgent', () => {
       expect(marks.marks).toHaveLength(1)
     })
 
-    it('sent, it carries the picture of the mark and the English reason; 復原 brings the reason back', async () => {
+    it('sent, it carries the picture of the mark and the words; 復原 brings them back', async () => {
       const { run, agent, sent, toasts } = setup()
       run.select(6)
       agent.debug('toy-000006-unknown_state', english)
+      const said = agent.text
       useMarks().kept[0].thumb = PNG
       await agent.send()
       expect(sent).toHaveLength(1)
       expect(sent[0].pictures).toEqual([{ n: 1, png: PNG.split(',')[1] }])
-      expect(sent[0].prompt).toContain(`Stopped because: #6 · ${english}`)
-      expect((sent[0].context as { stop?: unknown }).stop).toEqual({ seq: 6, reason: english })
+      expect(sent[0].incident).toBe('toy-000006-unknown_state')
+      expect(sent[0].note).toBe(said)
+      expect(sent[0].context).not.toHaveProperty('stop')
       // sent: nothing of it is left in the composer
-      expect((agent.context as { stop?: unknown }).stop).toBeUndefined()
+      expect(agent.text).toBe('')
       toasts.latest!.undo!()
       await flushPromises()
-      expect((agent.context as { stop?: unknown }).stop).toEqual({ seq: 6, reason: english })
+      expect(agent.text).toBe(said)
+      expect(useMarks().marks).toHaveLength(1)
     })
   })
 
@@ -333,25 +386,15 @@ describe('useAgent', () => {
     expect(lines[i + 1]).toBe('Run: #0001 (Observe)')
   })
 
-  it('This step carries the time since the start and the deciding rule against its bar', async () => {
+  it('the step shown is one line in <where>; no section, decision or frame of its own', async () => {
     const { run, agent } = setup()
     run.select(1)
     await flushPromises()
-    expect(agent.preview).toContain('<step seq="1">\n#1 · 0.1s since the start · list · fired “pick_row_1” 1.00 / 0.9 → result\n</step>')
+    expect(agent.preview).toContain('This step: #1 · list\n')
     run.select(4)
     await flushPromises()
-    expect(agent.preview).toContain('<step seq="4">\n#4 · 0.4s since the start · unknown screen · closest “close_popup” 0.03 / 0.9\n</step>')
-  })
-
-  it('the judged steps\' frames go with them', () => {
-    const { run, agent } = setup()
-    run.select(1)
-    agent.judge('menu')
-    run.select(2)
-    const j = (agent.context.judgements as { seq: number; frameRef?: string | null; frameState?: string }[])[0]
-    expect(j.frameState).toBe('kept')
-    expect(j.frameRef).toBe(run.steps[1].frame)
-    expect(agent.preview).toContain(`\nframe #1 ${run.steps[1].frame}\n`)
+    expect(agent.preview).toContain('This step: #4 · unknown screen\n')
+    for (const gone of ['<step', '<review>', '<images', '<verify>', 'identify_frame', 'fired', 'closest']) expect(agent.preview).not.toContain(gone)
   })
 
   it('the selection is named by kind', () => {

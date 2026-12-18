@@ -138,7 +138,7 @@ test('at 400 px the preview wraps without splitting a number and nothing scrolls
   await expectNoSidewaysScroll(page)
 })
 
-test('這張其實是…: a judgement on its own step, listed in the composer and the preview', async ({ page }) => {
+test('這張其實是…: a pick marks the step\'s frame as ① and types one line after it; the agent gets nothing else', async ({ page }) => {
   await open(page)
   await stepTo(page, 1)
   const pick = page.locator('.ih button.jm-pick')
@@ -146,28 +146,34 @@ test('這張其實是…: a judgement on its own step, listed in the composer an
   const items = page.locator('.jm [role="menuitem"]')
   await expect(items.filter({ hasText: '已認成' })).toHaveAttribute('aria-disabled', 'true')
   await items.filter({ hasText: '過場（正常）' }).click()
-  await expect(pick).toBeFocused()
-  const line = page.locator('.ih-judge')
-  await expect(line).toContainText('步這張是：過場（正常）')
-  // another step: not its line
+  // the composer opens as if the author had made the mark and typed the line: ① first, the words after,
+  // the keyboard in the field
+  const ta = fieldIn(box(page))
+  await expect(ta).toBeFocused()
+  expect(await textOf(ta)).toBe('@圖片1 第 #1 步這張其實是過場（正常）')
+  await expect(page.locator('[data-badge="1"]')).toBeVisible()
+  // nothing is left under the header, on the icon or in the composer apart from the mark and the words
+  await expect(page.locator('.ih-judge')).toHaveCount(0)
+  await expect(icon(page).locator('.ag-n')).toHaveCount(0)
+  await expect(box(page).locator('.ag-jr')).toHaveCount(0)
+  // the author goes on typing from the end of the line
+  await page.keyboard.type('，請查原因')
+  expect(await textOf(ta)).toBe('@圖片1 第 #1 步這張其實是過場（正常），請查原因')
+  // a second pick on the same step adds its line and no second mark
   await slider(page).focus()
-  await page.keyboard.press('ArrowRight')
-  await expect(line).toHaveCount(0)
-  await page.keyboard.press('ArrowLeft')
-  await expect(line).toBeVisible()
-  // the icon counts it; the composer lists it, sendable without words, and the preview carries it
-  await expect(icon(page).locator('.ag-n')).toHaveText('1')
-  await icon(page).click()
-  await expect(box(page).locator('.ag-jr')).toContainText('過場（正常）')
-  await expect(box(page).locator('[data-a="send"]')).toBeEnabled()
+  await pick.click()
+  await items.filter({ hasText: 'result' }).click()
+  await expect(page.locator('[data-badge]')).toHaveCount(1)
+  expect(await textOf(ta)).toBe('@圖片1 第 #1 步這張其實是過場（正常），請查原因\n@圖片1 第 #1 步這張其實是：result')
+  // 預覽: only the mark's own lines, no section of a judgement, a review or a decision
   await box(page).getByRole('button', { name: '預覽' }).click()
-  await expect(box(page).locator('pre')).toContainText('過場（正常）')
-  // removed in the composer: gone from the header too
-  await box(page).locator('.ag-jr button').click()
-  await expect(line).toHaveCount(0)
+  const pre = box(page).locator('pre')
+  await expect(pre).toContainText('@圖片1（整張畫面 #1')
+  await expect(pre).toContainText('這一步：#1 · ')
+  for (const gone of ['<judgements>', '<review>', '<step', '這張是：', '觸發', '最高「', 'identify_frame']) await expect(pre).not.toContainText(gone)
 })
 
-test('交給 agent 除錯 on a paused step writes what the author would: @圖片1 on the step\'s frame and three lines in zh-TW', async ({ page }) => {
+test('交給 agent 除錯 on a paused step writes what the author would: @圖片1 on the step\'s frame, then one sentence in zh-TW', async ({ page }) => {
   await open(page)
   await stepTo(page, 6)
   const alert = insp(page).locator('.alert')
@@ -175,13 +181,10 @@ test('交給 agent 除錯 on a paused step writes what the author would: @圖片
   await alert.locator('[data-a="debug"]').click()
   const ta = fieldIn(box(page))
   await expect(ta).toBeFocused()
-  // three lines, in the panel's language, the chip in the second
-  const lines = (await textOf(ta)).split('\n')
-  expect(lines).toHaveLength(3)
-  expect(lines[0]).toMatch(/^這次執行卡住了：.+。$/)
-  expect(lines[1]).toBe('@圖片1 是第 #6 步卡住時的畫面。')
-  expect(lines[2]).toBe('請找出原因並提出修正。')
-  expect(lines.join('\n')).not.toMatch(/[A-Za-z]{3,}/)
+  // one sentence in the panel's language, the chip first
+  const said = await textOf(ta)
+  expect(said).toMatch(/^@圖片1 第 #6 步卡住：.+。請找出原因並提出修正。$/)
+  expect(said.replace('@圖片1', '')).not.toMatch(/[A-Za-z]{3,}/)
   // badge ① is on the frame viewer: a mark of the whole frame, like an Alt+click on it
   const badge1 = page.locator('[data-badge="1"]')
   await expect(badge1).toBeVisible()
@@ -193,7 +196,7 @@ test('交給 agent 除錯 on a paused step writes what the author would: @圖片
   // a second press adds no second mark and leaves the words
   await alert.locator('[data-a="debug"]').click()
   await expect(page.locator('[data-badge]')).toHaveCount(1)
-  expect(await textOf(ta)).toBe(lines.join('\n'))
+  expect(await textOf(ta)).toBe(said)
   // a normal mark: from another step its badge says which, and a click goes back to that step
   await stepTo(page, 2)
   await expect(badge1).toHaveClass(/away/)
@@ -201,12 +204,12 @@ test('交給 agent 除錯 on a paused step writes what the author would: @圖片
   await badge1.click()
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
   await expect(badge1).not.toHaveClass(/away/)
-  // 預覽: the step's frame line, the whole-frame picture, and the daemon's English reason in the context
+  // 預覽: the whole-frame mark and its address; no stop line, step section or frame line of its own
   await box(page).getByRole('button', { name: '預覽' }).click()
   const pre = box(page).locator('pre')
-  await expect(pre).toContainText(/#6 的畫面 \S+/)
-  await expect(pre).toContainText(/卡住的原因：#6 · [A-Za-z][^\n]{10,}/)
   await expect(pre).toContainText('@圖片1（整張畫面 #')
+  await expect(pre).toContainText(/get_step\("toy-0001", 6\)/)
+  for (const gone of ['卡住的原因', '<step', '<review>', '<judgements>', 'identify_frame', '#6 的畫面']) await expect(pre).not.toContainText(gone)
   await expect(box(page).locator('.pv-imgs figcaption')).toHaveText(['@圖片1'])
   await expect(box(page).locator('.pv-imgs img')).toHaveCount(1)
 })

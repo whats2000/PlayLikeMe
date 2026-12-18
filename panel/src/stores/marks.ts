@@ -228,6 +228,22 @@ export const useMarks = defineStore('marks', () => {
   function pickIn(target: MarkTarget, make: (token: string) => string, at?: Partial<Place>): Mark {
     return add(target, (n) => make(`@${word()}${n}`), at)
   }
+  /** Say a line about `target` as the author would type it: its mark (the one the composer already
+   * holds, else a new one) and `make(token)` on a line of its own at the end of the words. The
+   * composer opens, the caret at the end. */
+  function say(target: MarkTarget, make: (token: string) => string, at?: Partial<Place>): Mark {
+    const had = find(target)
+    const text = agent().text ?? ''
+    const next = (tok: string) => (!text ? make(tok) : text.endsWith('\n') ? text + make(tok) : `${text}\n${make(tok)}`)
+    let m: Mark
+    if (had) {
+      commit(next(`@${word()}${had.n}`), kept.value)
+      agent().open = true
+      m = marks.value[had.n - 1]
+    } else m = add(target, (n) => next(`@${word()}${n}`), at)
+    agent().caretTo(null)
+    return m
+  }
   function add(target: MarkTarget, textFor: (n: number) => string, at: Partial<Place> = {}): Mark {
     const n = kept.value.length + 1
     const k: Kept = { n, target, place: { ...placeNow(), ...at }, thumb: null }
@@ -494,7 +510,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, cutMissing, start, stop, pick, pickIn, holds, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, cutMissing, start, stop, pick, pickIn, say, holds, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

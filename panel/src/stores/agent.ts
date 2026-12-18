@@ -1,21 +1,21 @@
-// The agent composer: what the author is writing, the judgements ("step #N is really …") that go
-// with it, and where they are, gathered live from the panel's stores. 預覽 is exactly what is sent.
+// The agent composer: what the author is writing (their words and marks), and where they are,
+// gathered live from the panel's stores. 預覽 is exactly what is sent. What a button adds for the
+// agent (Debug with agent, 「這張其實是…」) is exactly what the author could have typed: a normal
+// mark and words in the composer, never a section of its own.
 // A handoff is only recorded by the panel's own daemon (POST /api/handoffs), never sent anywhere
-// else; its toast's 復原 takes it back (withdraw) and puts the words and judgements back in the
+// else; its toast's 復原 takes it back (withdraw) and puts the words and marks back in the
 // composer. Nothing is sent offline, and nothing is sent twice.
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
 import { PIC_MAX, pngOf } from '../composables/markShot'
-import type { DraftChange, UiRule } from '../api/contract'
-import { frameRefFor, frameStateAt } from '../domain/frameRanges'
-import { buildHandoff, markAddress, type Decision, type HandoffContext, type Judgement } from '../domain/handoff'
+import { frameRefFor } from '../domain/frameRanges'
+import { buildHandoff, markAddress, type HandoffContext } from '../domain/handoff'
 import type { MarkTarget } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
 import type { Status } from '../domain/status'
 import { statusWords } from '../domain/statusWords'
 import { loadSession, saveSession } from '../domain/session'
-import { formatDuration } from '../domain/timelineBands'
 import { t } from '../i18n'
 import { useCanvas } from './canvas'
 import { useConnection } from './connection'
@@ -34,19 +34,9 @@ function plain(tg: MarkTarget): MarkTarget {
 /** what a tab keeps of the composer across a reload */
 interface Saved {
   text: string
-  kept?: Record<string, Kept>
   incident?: string | null
-  stop?: { seq: number; reason: string } | null
   marks?: unknown[]
 }
-
-/** a judgement as kept: the run it is about, so another run's step is never mistaken for it */
-interface Kept {
-  run: string
-  seq: number
-  as: string
-}
-const keyOf = (run: string, seq: number) => `${run}#${seq}`
 const tr = t as unknown as (k: string, a?: Record<string, unknown>) => string
 
 function nameOf(r: Ref): string {
@@ -71,30 +61,6 @@ function namedOf(r: Ref): string {
   return t(`ho.kind.${kind}`, { x: nameOf(r) })
 }
 
-/** what decided a step: the rule that fired, by its tightest condition against the bar; with none,
- * the candidate that scored highest */
-export function decisionOf(rules: readonly UiRule[] | null, next: (event: string) => string | null): Decision | null {
-  if (!rules) return null
-  const scored = (r: UiRule) => r.conditions.filter((c) => c.score !== null)
-  const fired = rules.find((r) => r.outcome === 'fired')
-  if (fired) {
-    const cs = scored(fired)
-    const c = cs.reduce<(typeof cs)[number] | null>((m, x) => (!m || (x.score! - (x.bar ?? 0)) < (m.score! - (m.bar ?? 0)) ? x : m), null)
-    return { kind: 'fired', event: fired.event_id, score: c?.score ?? null, bar: c?.bar ?? null, to: next(fired.event_id) }
-  }
-  let best: Decision | null = null
-  for (const r of rules)
-    for (const c of scored(r)) if (!best || c.score! > (best.score ?? -Infinity)) best = { kind: 'best', event: r.event_id, score: c.score, bar: c.bar, to: null }
-  return best
-}
-
-const shown = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v))
-/** a draft's change in one line: where · what · before → after */
-function changeLine(c: DraftChange): string {
-  const what = c.fields.length ? c.fields.map((f) => `${f.label} ${shown(f.before)} → ${shown(f.after)}`).join('; ') : c.summary.text
-  return [c.place, what].filter(Boolean).join(' · ')
-}
-
 export const useAgent = defineStore('agent', () => {
   const run = useRun()
   const sel = useSelection()
@@ -105,18 +71,12 @@ export const useAgent = defineStore('agent', () => {
   const toasts = useToasts()
   const marks = useMarks()
 
-  // what this tab had not sent yet comes back after a reload: words, judgements, incident, marks
+  // what this tab had not sent yet comes back after a reload: words, incident, marks
   const saved = loadSession('compose', (x): x is Saved => typeof x === 'object' && x !== null && typeof (x as Saved).text === 'string')
   const open = ref(false)
   const text = ref(saved?.text ?? '')
   /** the incident a Debug with agent attached; null for a free message */
   const incident = ref<string | null>(typeof saved?.incident === 'string' ? saved.incident : null)
-  /** the step a Debug with agent was about and why it stopped, in the daemon's English: the agent
-   * gets it whatever language the panel's words (and the sentence in the composer) are in */
-  const stop = ref<{ seq: number; reason: string } | null>(
-    typeof saved?.stop?.seq === 'number' && typeof saved.stop.reason === 'string' ? saved.stop : null,
-  )
-  const kept = ref<Record<string, Kept>>(saved?.kept && typeof saved.kept === 'object' ? saved.kept : {})
   const sending = ref(false)
   /** the mark the composer is open beside (a badge's goTo), null in its usual place */
   const beside = ref<number | null>(null)
@@ -129,83 +89,18 @@ export const useAgent = defineStore('agent', () => {
   /** the title bar's status (its composable runs where a component can host its clock) */
   const runStatus = shallowRef<Status | null>(null)
 
-  const runId = computed(() => run.doc?.run?.id ?? null)
   const step = computed(() => (run.doc?.run ? (run.steps[run.index] ?? null) : null))
-
-  // the shown step's decision record: in the document, else fetched once by the run store
-  const rules = shallowRef<UiRule[] | null>(null)
-  let ask = 0
-  watch(
-    [() => run.index, () => run.doc],
-    () => {
-      const n = ++ask
-      const s = step.value
-      rules.value = s?.rules ?? null
-      if (s && !s.rules) void run.rulesAt(run.index).then((r) => n === ask && (rules.value = r))
-    },
-    { immediate: true },
-  )
-
-  const nextOf = (event: string): string | null => {
-    const sc = run.doc?.scenario
-    if (!sc) return null
-    for (const e of [...sc.global_events, ...sc.on_unknown, ...sc.states.flatMap((x) => x.events)]) if (e.id === event) return e.expect?.state ?? null
-    return null
-  }
-
-  /** the viewed run's judgements, in step order, each with what the panel recognised and its frame */
-  const judgements = computed<Judgement[]>(() => {
-    const id = runId.value
-    if (!id) return []
-    const steps = run.steps
-    const ranges = run.doc?.run?.frame_ranges ?? []
-    return Object.values(kept.value)
-      .filter((k) => k.run === id)
-      .sort((a, b) => a.seq - b.seq)
-      .map((k) => {
-        const i = steps.findIndex((s) => s.seq === k.seq)
-        return {
-          seq: k.seq,
-          as: k.as,
-          was: i >= 0 ? steps[i].state : null,
-          frameRef: i >= 0 ? frameRefFor(steps, ranges, i) : null,
-          frameState: i >= 0 ? frameStateAt(ranges, i) : 'none',
-        }
-      })
-  })
-  /** the judgement on the step shown, if any: the inspector's line shows only on its own step */
-  const here = computed(() => {
-    const s = step.value
-    return s ? (judgements.value.find((j) => j.seq === s.seq) ?? null) : null
-  })
-
-  /** Judge the step shown: it is really state `as` (or TRANSITION); null takes it back. */
-  function judge(as: string | null): void {
-    const id = runId.value
-    const s = step.value
-    if (!id || !s) return
-    if (as === null) drop(s.seq)
-    else kept.value = { ...kept.value, [keyOf(id, s.seq)]: { run: id, seq: s.seq, as } }
-  }
-  function drop(seq: number): void {
-    const id = runId.value
-    if (!id) return
-    const { [keyOf(id, seq)]: _gone, ...rest } = kept.value
-    void _gone
-    kept.value = rest
-  }
 
   const context = computed<HandoffContext>(() => {
     const d = run.doc
     const r = d?.run ?? null
     const s = step.value
-    const ranges = r?.frame_ranges ?? []
     const st = runStatus.value
     const words = st ? statusWords(st, tr) : null
     const entry = d ? conn.status.find((e) => e.id === d.scenario.id) : undefined
     const ctx: HandoffContext = {
       said: text.value,
-      scenario: { id: d?.scenario.id ?? '', version: versions.live, drafts: versions.pending },
+      scenario: { id: d?.scenario.id ?? '', version: versions.live },
       run: r
         ? {
             id: r.id,
@@ -224,18 +119,7 @@ export const useAgent = defineStore('agent', () => {
         selection: sel.items.map(refKey),
         named: sel.items.map(namedOf),
       },
-      step: s
-        ? {
-            seq: s.seq,
-            state: s.state,
-            fired: s.fired,
-            frameRef: frameRefFor(run.steps, ranges, run.index),
-            frameState: frameStateAt(ranges, run.index),
-            at: formatDuration(s.t_ms - (run.steps[0]?.t_ms ?? s.t_ms)),
-            decision: decisionOf(rules.value, nextOf),
-          }
-        : null,
-      judgements: judgements.value,
+      step: s ? { seq: s.seq, state: s.state } : null,
       // each mark with where the agent's tools find it (the run it was made on, for a step)
       marks: marks.marks.map((m) => ({
         n: m.n,
@@ -250,27 +134,8 @@ export const useAgent = defineStore('agent', () => {
         }),
       })),
     }
-    const dr = review.draft
-    if (review.active && review.number !== null && dr) {
-      const c = review.at >= 0 ? review.changes[review.at] : undefined
-      ctx.review = {
-        draft: review.number,
-        at: review.at + 1,
-        total: review.changes.length,
-        seen: review.seen.size,
-        title: dr.title,
-        why: dr.why,
-        verify: dr.verify ? { checked: dr.verify.checked, identified: dr.verify.identified, changed: dr.verify.changed } : null,
-        change: c ? changeLine(c) : null,
-        live: dr.against.version,
-        liveNote: versions.history.find((v) => v.n === dr.against.version)?.reason || null,
-        path: c?.path || null,
-        raw: c ? c.raw.lines.map(([k, l]) => [k, l] as [string, string]) : [],
-        all: c ? [] : review.changes.map(changeLine),
-      }
-    }
+    if (review.active && review.number !== null) ctx.review = { draft: review.number, at: review.at + 1, total: review.changes.length }
     if (incident.value) ctx.incident = incident.value
-    if (stop.value) ctx.stop = { ...stop.value }
     return ctx
   })
   /** when 預覽's text was built: a send sends that same text, its time included */
@@ -299,14 +164,14 @@ export const useAgent = defineStore('agent', () => {
     return bits.join(' · ')
   })
 
-  const hasSomething = computed(() => !!text.value.trim() || judgements.value.length > 0 || marks.marks.length > 0)
+  const hasSomething = computed(() => !!text.value.trim() || marks.marks.length > 0)
   const canSend = computed(() => hasSomething.value && !conn.offline && !sending.value && !!run.doc)
 
   watch(
-    [text, kept, incident, stop, () => marks.kept],
+    [text, incident, () => marks.kept],
     () => {
-      const empty = !text.value && !Object.keys(kept.value).length && !incident.value && !stop.value && !marks.kept.length
-      saveSession('compose', empty ? null : { text: text.value, kept: kept.value, incident: incident.value, stop: stop.value, marks: marks.kept })
+      const empty = !text.value && !incident.value && !marks.kept.length
+      saveSession('compose', empty ? null : { text: text.value, incident: incident.value, marks: marks.kept })
     },
     { deep: true, flush: 'sync' },
   )
@@ -315,9 +180,7 @@ export const useAgent = defineStore('agent', () => {
   let last: {
     id: number
     text: string
-    kept: Record<string, Kept>
     incident: string | null
-    stop: { seq: number; reason: string } | null
     marks: ReturnType<typeof marks.clear>
   } | null = null
 
@@ -326,8 +189,7 @@ export const useAgent = defineStore('agent', () => {
     // exactly the text 預覽 shows (built now if it was not)
     void preview.value
     const h = buildHandoff(context.value, undefined, builtAt)
-    const was = { text: text.value, kept: { ...kept.value }, incident: incident.value, stop: stop.value }
-    const sentKeys = judgements.value.map((j) => keyOf(runId.value ?? '', j.seq))
+    const was = { text: text.value, incident: incident.value }
     sending.value = true
     let id: number
     // each mark's own picture goes with it (no picture of the whole panel); one the daemon would
@@ -363,10 +225,6 @@ export const useAgent = defineStore('agent', () => {
     last = { id, ...was, marks: marks.clear() }
     text.value = ''
     incident.value = null
-    stop.value = null
-    const rest = { ...kept.value }
-    for (const k of sentKeys) delete rest[k]
-    kept.value = rest
     open.value = false
     beside.value = null
     toasts.show(picNote ?? t('ag.sent'), { label: t('ag.undo'), undo: () => undo(), busy: t('ag.withdrawing') })
@@ -393,8 +251,6 @@ export const useAgent = defineStore('agent', () => {
     const now = text.value.trim()
     text.value = now && now !== l.text.trim() ? `${oldText}\n${text.value}` : oldText
     incident.value = l.incident ?? incident.value
-    stop.value = l.stop ?? stop.value
-    kept.value = { ...l.kept, ...kept.value }
     open.value = true
     toasts.show(t('ag.withdrawn'))
   }
@@ -402,28 +258,54 @@ export const useAgent = defineStore('agent', () => {
   /** the sentence as the composer says it: no full stop of its own, the template adds one */
   const bare = (x: string) => x.trim().replace(/[.。]+$/, '')
 
+  /** The whole frame of the step at `at` as a mark target, as an Alt+click on the frame viewer
+   * would make it; null for a step with no kept frame. */
+  function wholeFrame(at: number): MarkTarget | null {
+    const r = run.doc?.run
+    const s = r ? run.steps[at] : undefined
+    const frame = s ? frameRefFor(run.steps, r?.frame_ranges ?? [], at) : null
+    if (!s || !frame) return null
+    const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+    // the frame's step as the viewer says it: this step when the frame is its own, else the
+    // nearest earlier one that has it
+    let owner = at
+    while (owner > 0 && run.steps[owner].frame !== frame) owner--
+    return { kind: 'frame', frame, box: [0, 0, w, h], whole: true, step: run.steps[owner].seq }
+  }
+  /** a token and its words as one line: no token (no frame to mark) leaves the words alone */
+  const lineOf = (tok: string, words: string) => (tok ? `${tok} ${words}` : words)
+
+  /** 「這張其實是…」: the step shown is really state `as` (null: 過場（正常）). The composer gets
+   * what the author would have typed: the step's whole frame as a mark (none added when the
+   * composer holds it already) and one line after it, the caret at the end. */
+  function judge(as: string | null): void {
+    const s = step.value
+    if (!s) return
+    const words = as === null ? t('ag.judgeTransition', { n: s.seq }) : t('ag.judgeState', { n: s.seq, s: as })
+    const target = wholeFrame(run.index)
+    if (target) marks.say(target, (tok) => lineOf(tok, words))
+    else {
+      text.value = text.value && !text.value.endsWith('\n') ? `${text.value}\n${words}` : `${text.value}${words}`
+      caretTo(null)
+    }
+    open.value = true
+  }
+
   /** Debug with agent: the composer opens as the author would have made it by hand - the stopped
-   * step's whole frame marked (the same mark as an Alt+click on the frame viewer) and a sentence
-   * that says what it is. `id`: the incident, if there is one; `reason`: the daemon's English
-   * sentence (the agent gets it as it is); `words`: the same in the panel's language, which is
-   * what the composer says. The step is the incident's, or else the one shown. The words are
-   * written only into an empty composer; the mark is added unless the composer already holds it.
-   * A step with no kept frame has no mark, and the sentence no line about one. */
+   * step's whole frame marked (the same mark as an Alt+click on the frame viewer) and one
+   * sentence after it. `id`: the incident, if there is one (its step is the stopped one, else the
+   * one shown); `reason`: the daemon's English sentence; `words`: the same in the panel's
+   * language, which is what the composer says (the agent reads the reason itself, through the step
+   * the mark points at). The words are written only into an empty composer; the mark is added
+   * unless the composer already holds it. A step with no kept frame has no mark. */
   function debug(id: string | null, reason: string, words: string = reason): void {
     const r = run.doc?.run
     const inc = id && r ? r.incidents.find((x) => x.id === id) : undefined
     const at = inc ? run.steps.findIndex((x) => x.seq === inc.seq) : run.index
     const s = r ? run.steps[at] : undefined
     incident.value = id
-    stop.value = s ? { seq: s.seq, reason } : null
     open.value = true
-    const frame = s ? frameRefFor(run.steps, r?.frame_ranges ?? [], at) : null
-    const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
-    // the frame's step as the viewer says it: the stopped step when the frame is its own, else the
-    // nearest earlier one that has it
-    let owner = at
-    while (owner > 0 && run.steps[owner].frame !== frame) owner--
-    const target: MarkTarget | null = s && frame ? { kind: 'frame', frame, box: [0, 0, w, h], whole: true, step: run.steps[owner].seq } : null
+    const target = s ? wholeFrame(at) : null
     // the mark says it was made at the stopped step, on the step itself (not on a selection)
     const place = { seq: s?.seq ?? null, items: [], primary: null, showStep: false }
     if (text.value.trim()) {
@@ -431,15 +313,15 @@ export const useAgent = defineStore('agent', () => {
       else caretTo(null)
       return
     }
-    const stuck = t('ag.debugStuck', { r: bare(words) })
-    const fix = t('ag.debugFix')
-    if (target) marks.pickIn(target, (tok) => [stuck, t('ag.debugImage', { tok, n: s!.seq }), fix].join('\n'), place)
-    else text.value = [stuck, fix].join('\n')
+    const why = bare(words)
+    const said = s ? t('ag.debugStep', { n: s.seq, r: why }) : t('ag.debugRun', { r: why })
+    if (target) marks.pickIn(target, (tok) => lineOf(tok, said), place)
+    else text.value = said
     // the author goes on from the end of what was written
     caretTo(null)
   }
 
   return {
-    open, text, incident, beside, caret, caretTo, runStatus, judgements, here, judge, drop, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
+    open, text, incident, beside, caret, caretTo, runStatus, judge, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
   }
 })

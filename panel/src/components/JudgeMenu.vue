@@ -1,15 +1,14 @@
 <script setup lang="ts">
 // 「這張其實是…」 beside the state name in the inspector header: the author says what the step's
 // frame really is, one of the states or 過場（正常）. The state the panel recognised is marked and
-// cannot be picked; picking again replaces the step's judgement. A pick is only recorded on the
-// agent store: it travels with the next handoff, nothing is sent now. The focus comes back to the
-// button; a step change closes the menu.
+// cannot be picked. A pick writes into the composer what the author would have typed: the step's
+// whole frame as a mark and a line saying what it is (see agent.judge); nothing is sent now. The
+// composer takes the focus (Esc gives it back to the button); a step change closes the menu.
 import Menu from 'primevue/menu'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { register } from '../domain/escStack'
-import { TRANSITION } from '../domain/handoff'
 import { useAgent } from '../stores/agent'
 import { useRun } from '../stores/run'
 
@@ -23,22 +22,18 @@ const open = ref(false)
 
 const recognised = computed(() => run.steps[run.index]?.state ?? null)
 const items = computed(() => {
-  const cur = agent.here?.as ?? null
-  const pick = (as: string) => () => {
-    agent.judge(as)
-    void nextTick(() => btn.value?.focus({ preventScroll: true }))
-  }
+  // the composer opens with the caret at the end of the line: the keyboard goes there, not back here
+  const pick = (as: string | null) => () => agent.judge(as)
   const states = (run.doc?.scenario.states ?? []).map((s) => ({
     label: s.id,
     recognised: s.id === recognised.value,
-    current: s.id === cur,
     disabled: s.id === recognised.value,
     command: pick(s.id),
   }))
   return [
     ...states,
     { separator: true },
-    { label: t('judge.transition'), recognised: false, current: cur === TRANSITION, disabled: false, command: pick(TRANSITION) },
+    { label: t('judge.transition'), recognised: false, disabled: false, command: pick(null) },
   ]
 })
 
@@ -80,7 +75,6 @@ onBeforeUnmount(offEsc)
   <Menu ref="menu" class="jm" :model="items" popup @hide="onHide">
     <template #item="{ item, props: p }">
       <a v-bind="p.action" class="jm-item">
-        <span class="jm-ck" aria-hidden="true">{{ item.current ? '✓' : '' }}</span>
         <span class="jm-l">{{ item.label }}</span>
         <span v-if="item.recognised" v-tooltip.right="t('judge.recognisedTip')" class="jm-tag">{{ t('judge.recognised') }}</span>
       </a>
@@ -133,11 +127,6 @@ onBeforeUnmount(offEsc)
 }
 .jm .p-disabled .jm-item {
   cursor: default;
-}
-.jm .jm-ck {
-  width: 12px;
-  flex: none;
-  color: var(--accent);
 }
 .jm .jm-l {
   flex: 1;

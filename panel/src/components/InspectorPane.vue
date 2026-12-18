@@ -17,8 +17,6 @@ import { useReview } from '../stores/review'
 import { useSelection } from '../stores/selection'
 import InspectorBody from './InspectorBody.vue'
 import JudgeMenu from './JudgeMenu.vue'
-import { TRANSITION } from '../domain/handoff'
-import { useAgent } from '../stores/agent'
 import { useRun } from '../stores/run'
 import { stepKind } from '../domain/timelineBands'
 
@@ -69,10 +67,8 @@ function enter() {
   if (enterable.value) canvas.enterState(enterable.value)
 }
 
-// 「這張其實是…」: only while the header shows this step (nothing selected, or the step's own
-// state); its judgement shows under the header on its own step only
+// 「這張其實是…」: only while the header shows this step (nothing selected, or the step's own state)
 const run = useRun()
-const agent = useAgent()
 const judgeable = computed(() => {
   if (review.active || !run.doc?.run || !run.steps.length) return false
   // a step where the run waits (held, paused, handed over) shows no screen to judge
@@ -81,10 +77,6 @@ const judgeable = computed(() => {
   const p = sel.primary
   if (!p || sel.showStep) return true
   return sel.items.length === 1 && p.kind === 'state' && p.id === run.steps[run.index]?.state
-})
-const judged = computed(() => {
-  const j = judgeable.value ? agent.here : null
-  return j ? t('judge.line', { n: j.seq, s: j.as === TRANSITION ? t('judge.transition') : j.as }) : null
 })
 
 const heading = computed(() => props.title ?? ins.head.title ?? t('inspector.none'))
@@ -354,19 +346,6 @@ const dropLabel = computed(() => {
         </template>
       </Menu>
     </header>
-    <div v-if="judged" class="ih-judge">
-      <span>{{ judged }}</span>
-      <Button
-        v-tooltip.bottom="t('judge.remove')"
-        variant="text"
-        severity="secondary"
-        size="small"
-        :aria-label="t('judge.remove')"
-        @click="agent.here && agent.drop(agent.here.seq)"
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-      </Button>
-    </div>
     <InspectorBody v-if="bodyOn" />
     <Teleport to="body">
       <div
@@ -476,40 +455,6 @@ const dropLabel = computed(() => {
   color: var(--warn);
 }
 
-/* the step's judgement, under the header (the board's line: accent words on a faint accent band) */
-.ih-judge {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 4px 2px 10px;
-  font-size: 12px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-  border-bottom: 1px solid var(--border);
-}
-.ih-judge span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ih-judge :deep(.p-button) {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  flex: none;
-  color: var(--muted);
-}
-.ih-judge svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
 .ih-sp {
   flex: 1 1 0;
   min-width: 0;

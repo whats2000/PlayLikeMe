@@ -280,27 +280,13 @@ describe('AgentComposer', () => {
     expect(box()!.querySelector<HTMLButtonElement>('[data-a="send"]')!.disabled).toBe(true)
   })
 
-  it('the judgements are listed, each removable', async () => {
-    const { agent } = await make()
-    agent.judge('menu')
-    await openIt()
-    const rows = box()!.querySelectorAll('.ag-jr')
-    expect(rows).toHaveLength(1)
-    expect(rows[0].textContent).toContain('Step #2 is really: menu')
-    rows[0].querySelector<HTMLButtonElement>('button')!.click()
-    await nextTick()
-    expect(agent.judgements).toEqual([])
-  })
-
-  it('the judgements block says they go with the handoff; a chip whose mark has no picture says so', async () => {
-    const { agent } = await make()
-    agent.judge('menu')
+  it('a chip whose mark has no picture says so', async () => {
+    await make()
     const { thumbOf } = await import('../composables/markShot')
     vi.mocked(thumbOf).mockResolvedValueOnce(null)
     useMarks().pick({ kind: 'dom', ref: 'timeline', name: 'Timeline' })
     await flushPromises()
     await openIt()
-    expect(box()!.querySelector('.ag-j')!.getAttribute('aria-description')).toBe(i18n.global.t('ag.chipsTip'))
     useMarks().kept[0].thumb = null
     box()!.querySelector<HTMLElement>('.ag-chip[data-n="1"]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     await nextTick()
@@ -314,13 +300,6 @@ describe('AgentComposer', () => {
     expect(btn().getAttribute('aria-label')).not.toBe('Agent')
     expect(btn().getAttribute('aria-label')).toBe(i18n.global.t('ag.aria'))
     i18n.global.locale.value = 'en'
-  })
-
-  it('the icon counts the judgements that go with the next handoff', async () => {
-    const { agent } = await make()
-    agent.judge('menu')
-    await nextTick()
-    expect(btn().querySelector('.ag-n')!.textContent).toBe('1')
   })
 
   it('hands the store the title bar\'s status, so the handoff says what the bar says', async () => {
@@ -714,7 +693,7 @@ describe('AgentComposer', () => {
     expect(xt).toContain('<handoff')
     expect(xt).toContain('</author_request')
     expect(xt.filter((x) => x === '</author_request')).toHaveLength(1)
-    expect([...pre.querySelectorAll('.xa')].map((e) => e.textContent)).toEqual(expect.arrayContaining(['scenario', 'at', 'seq', 'note']))
+    expect([...pre.querySelectorAll('.xa')].map((e) => e.textContent)).toEqual(expect.arrayContaining(['scenario', 'at', 'note']))
     expect([...pre.querySelectorAll('.xv')].every((e) => /^".*"$/.test(e.textContent!))).toBe(true)
     // the author's line: no tag colour anywhere in it
     const req = [...pre.childNodes]

@@ -2,11 +2,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { UiRun } from '../api/contract'
-import { TRANSITION } from '../domain/handoff'
+import { useMarks } from '../stores/marks'
 import { i18n } from '../i18n'
 import { useAgent } from '../stores/agent'
 import { useRun } from '../stores/run'
@@ -48,15 +47,15 @@ describe('JudgeMenu', () => {
     expect(items()[1].getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('a pick is recorded on the agent store only, and the focus returns to the button', async () => {
+  it('a pick marks the step\'s frame and types a line in the composer, and sends nothing', async () => {
     const { w, agent, handoff } = await make()
     await openMenu(w)
     items()[3].querySelector<HTMLElement>('a, .p-menu-item-content')!.click()
     await flushPromises()
-    expect(agent.here).toMatchObject({ seq: 1, as: TRANSITION, was: 'list' })
+    expect(agent.text).toBe('@image1 Step #1 is really a transition (normal)')
+    expect(agent.open).toBe(true)
+    expect(useMarks().marks).toHaveLength(1)
     expect(handoff).not.toHaveBeenCalled()
-    await nextTick()
-    expect(document.activeElement).toBe(w.find('button.jm-pick').element)
   })
 
   it('a step change closes the menu', async () => {

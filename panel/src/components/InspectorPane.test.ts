@@ -295,19 +295,12 @@ describe('「這張其實是…」 in the header', () => {
     expect(w.find('.ih button.jm-pick').exists()).toBe(true)
   })
 
-  it('the judgement line shows only on its own step, and × removes it', async () => {
+  it('a pick adds no line under the header: it goes to the composer as a mark and words', async () => {
     const { w } = withRun()
     const agent = useAgent()
     agent.judge('result')
     await nextTick()
-    expect(w.find('.ih-judge').text()).toContain('Step #1 is really: result')
-    useRun().select(2)
-    await nextTick()
     expect(w.find('.ih-judge').exists()).toBe(false)
-    useRun().select(1)
-    await nextTick()
-    await w.find('.ih-judge button').trigger('click')
-    expect(agent.judgements).toEqual([])
-    expect(w.find('.ih-judge').exists()).toBe(false)
+    expect(agent.text).toBe('@image1 Step #1 is really: result')
   })
 })

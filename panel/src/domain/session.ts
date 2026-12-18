@@ -1,4 +1,4 @@
-// What this tab keeps across a reload (F5, a hot reload): the composer's words, judgements and
+// What this tab keeps across a reload (F5, a hot reload): the composer's words and
 // marks until they are sent. sessionStorage under the `plm.` prefix, per tab; a corrupt or
 // unexpected entry is ignored.
 const PREFIX = 'plm.'

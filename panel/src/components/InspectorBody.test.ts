@@ -273,7 +273,7 @@ describe('InspectorBody, as the approved design says it', () => {
     const english = 'The game showed a screen this scenario does not know.'
     const alertOf = (w: Awaited<ReturnType<typeof make>>['w']) => w.find('.alert .alert-t')
 
-    it('says the sentence the daemon sent in the language, and the agent still gets the English one', async () => {
+    it('says the sentence the daemon sent in the language, and the composer says it in that language too', async () => {
       const { useAgent } = await import('../stores/agent')
       i18n.global.locale.value = 'zh-TW'
       const d = doc()
@@ -284,9 +284,10 @@ describe('InspectorBody, as the approved design says it', () => {
       expect(alertOf(w).text()).toBe('遊戲出現腳本不認得的畫面。')
       expect(await tipOf(alertOf(w).element)).toBe('')
       await w.find('.alert [data-a="debug"]').trigger('click')
-      // the composer says it in the panel's language, the agent's text has the English one
-      expect(useAgent().text).toBe('這次執行卡住了：遊戲出現腳本不認得的畫面。\n@圖片1 是第 #6 步卡住時的畫面。\n請找出原因並提出修正。')
-      expect(useAgent().preview).toContain(`卡住的原因：#6 · ${english}`)
+      // the composer says it in the panel's language, as the author would type it; the agent reads
+      // the reason itself, through the step the mark points at
+      expect(useAgent().text).toBe('@圖片1 第 #6 步卡住：遊戲出現腳本不認得的畫面。請找出原因並提出修正。')
+      expect(useAgent().preview).not.toContain(english)
     })
 
     it('without the language the composer says the kind in panel words, never the English sentence', async () => {
@@ -294,9 +295,8 @@ describe('InspectorBody, as the approved design says it', () => {
       i18n.global.locale.value = 'zh-TW'
       const { w } = await make(6)
       await w.find('.alert [data-a="debug"]').trigger('click')
-      expect(useAgent().text.split('\n')[0]).toBe('這次執行卡住了：認不出畫面。')
+      expect(useAgent().text).toBe('@圖片1 第 #6 步卡住：認不出畫面。請找出原因並提出修正。')
       expect(useAgent().text).not.toMatch(/[A-Za-z]{3,}/)
-      expect(useAgent().preview).toContain(english)
     })
 
     it('without the language, says the kind in panel words and keeps the English sentence in the tooltip', async () => {

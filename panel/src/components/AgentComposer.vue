@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The title bar's agent icon and the composer it opens. The composer grows out of the icon with the
 // focus in its text field; ×, Esc or a click outside fold it back into the icon and keep the words
-// and judgements. Its header says where the author is (attached for them) and is its handle: a drag
+// and marks. Its header says where the author is (attached for them) and is its handle: a drag
 // there moves it (kept for the session), a double-click gives it back to its own placing. 預覽 shows
 // the exact text the agent receives at once, and the pictures as they are drawn; 標記 turns marking
 // on and off (標記中 while on; the composer stays open, and fades out of the way while a box is
@@ -16,7 +16,7 @@ import { useDraggable, useEventListener, useResizeObserver } from '@vueuse/core'
 import { autoUpdate, computePosition, flip, offset, platform, shift, size, type Padding, type Placement, type Platform, type VirtualElement } from '@floating-ui/dom'
 import { useI18n } from 'vue-i18n'
 import { keyHtml, keyless, vTooltip } from '../directives/tooltip'
-import { HANDOFF_ID, numberRuns, TRANSITION, xmlRuns } from '../domain/handoff'
+import { HANDOFF_ID, numberRuns, xmlRuns } from '../domain/handoff'
 import { register } from '../domain/escStack'
 import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
 import { revealShift } from '../domain/markReveal'
@@ -54,8 +54,6 @@ const pvPart = ref<HTMLElement | null>(null)
 /** the preview's one scroller (pictures, note and text) */
 const pvScroll = ref<HTMLElement | null>(null)
 
-const n = computed(() => agent.judgements.length)
-const btnTip = computed(() => (n.value ? t('ag.badgeTip', { n: n.value }, n.value) : t('ag.open')))
 /** 標記's tip: how marking works (on: how it ends), and how many marks there are */
 /** 標記 is on: pressed on, or for as long as Alt is held (which marks too) */
 const marking = computed(() => marks.picking || marks.alt)
@@ -160,7 +158,6 @@ const shotTip = (s: Shot) => `${t('mk.pvMarkTip', { tok: s.label })}${s.src ? `\
 function toShot(n: number): void {
   box.value?.querySelector(`#pv-mark-${n}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
 }
-const asName = (as: string) => (as === TRANSITION ? t('judge.transition') : as)
 
 // -- 預覽: its text and picture slots fill at once; with no room below, the box first moves up (to
 // just under the title bar at most), and only once it is there does the preview unfold. Nothing
@@ -810,7 +807,7 @@ onMounted(() => {
 })
 // the parts of the box are watched again when one comes or goes
 watch(
-  () => [box.value, field.value, agent.judgements.length, !!lostMark.value] as const,
+  () => [box.value, field.value, !!lostMark.value] as const,
   () => void nextTick(watchParts),
 )
 onBeforeUnmount(() => {
@@ -820,16 +817,12 @@ onBeforeUnmount(() => {
   stopFollow?.()
 })
 
-function dropJudgement(seq: number): void {
-  agent.drop(seq)
-  field.value?.focus()
-}
 </script>
 
 <template>
   <button
     ref="btn"
-    v-tooltip.bottom="btnTip"
+    v-tooltip.bottom="t('ag.open')"
     type="button"
     class="ag-btn"
     data-agent
@@ -841,7 +834,6 @@ function dropJudgement(seq: number): void {
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
     </svg>
-    <span v-if="n" class="ag-n">{{ n }}</span>
   </button>
   <Teleport to="body">
     <Transition name="ag">
@@ -883,22 +875,6 @@ function dropJudgement(seq: number): void {
           <span v-else class="ag-card-none">{{ t('mk.peekNone') }}</span>
           <b>{{ tokOf(cardMark.n) }} · {{ targetName(cardMark.target, t) }}</b>
           <span class="key-text" v-html="keyHtml(t('mk.chipKeys'))" />
-        </div>
-        <div v-if="agent.judgements.length" v-tooltip.bottom="{ value: t('ag.chipsTip'), showDelay: 400 }" class="ag-j" :aria-description="t('ag.chipsTip')">
-          <div v-for="j in agent.judgements" :key="j.seq" class="ag-jr">
-            <span>{{ t('judge.line', { n: j.seq, s: asName(j.as) }) }}</span>
-            <Button
-              v-tooltip.bottom="t('judge.remove')"
-              class="ag-jx"
-              variant="text"
-              severity="secondary"
-              size="small"
-              :aria-label="t('judge.remove')"
-              @click="dropJudgement(j.seq)"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-            </Button>
-          </div>
         </div>
         <div ref="pvPart" class="ag-pv" :class="{ on: unfolded }">
           <div>
@@ -1020,25 +996,6 @@ function dropJudgement(seq: number): void {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.ag-n {
-  position: absolute;
-  right: -1px;
-  top: 0;
-  min-width: 15px;
-  height: 15px;
-  box-sizing: border-box;
-  padding: 0 3px;
-  border-radius: 8px;
-  background: var(--review);
-  color: #fff;
-  font-size: 10px;
-  line-height: 15px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-:root.dark .ag-n {
-  color: #10131a;
-}
 </style>
 
 <style>
@@ -1134,16 +1091,14 @@ function dropJudgement(seq: number): void {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ag .p-button.ag-x,
-.ag .p-button.ag-jx {
+.ag .p-button.ag-x {
   width: 28px;
   height: 28px;
   flex: none;
   padding: 0;
   color: var(--muted);
 }
-.ag .p-button.ag-x svg,
-.ag .p-button.ag-jx svg {
+.ag .p-button.ag-x svg {
   width: 16px;
   height: 16px;
   stroke-width: 1.5;
@@ -1353,33 +1308,6 @@ function dropJudgement(seq: number): void {
 .ag-pv pre .pv-tok {
   color: var(--review);
   text-decoration: none;
-}
-.ag-j {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ag-jr {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--accent);
-}
-.ag-jr span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ag .p-button.ag-jx {
-  width: 22px;
-  height: 22px;
-}
-.ag .p-button.ag-jx svg {
-  width: 13px;
-  height: 13px;
 }
 /* the preview unfolds in place */
 .ag-pv {
