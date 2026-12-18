@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
-import { open as openKit, slider, stepTo, title } from './checklist-kit'
+import { insp, open as openKit, slider, stepTo, title } from './checklist-kit'
 import { BASE, expect, expectNoSidewaysScroll, test, token } from './helpers'
-import { expectText, fieldIn } from './field'
+import { expectText, fieldIn, textOf } from './field'
 
 // The agent composer and 「這張其實是…」 (plm2-agent, plm2-judge), in the ticket's wording (zh-TW).
 // A handoff is only recorded by the e2e daemon. Each test that sends one finds it by its own
@@ -165,6 +165,50 @@ test('這張其實是…: a judgement on its own step, listed in the composer an
   // removed in the composer: gone from the header too
   await box(page).locator('.ag-jr button').click()
   await expect(line).toHaveCount(0)
+})
+
+test('交給 agent 除錯 on a paused step writes what the author would: @圖片1 on the step\'s frame and three lines in zh-TW', async ({ page }) => {
+  await open(page)
+  await stepTo(page, 6)
+  const alert = insp(page).locator('.alert')
+  await expect(alert).toBeVisible()
+  await alert.locator('[data-a="debug"]').click()
+  const ta = fieldIn(box(page))
+  await expect(ta).toBeFocused()
+  // three lines, in the panel's language, the chip in the second
+  const lines = (await textOf(ta)).split('\n')
+  expect(lines).toHaveLength(3)
+  expect(lines[0]).toMatch(/^這次執行卡住了：.+。$/)
+  expect(lines[1]).toBe('@圖片1 是第 #6 步卡住時的畫面。')
+  expect(lines[2]).toBe('請找出原因並提出修正。')
+  expect(lines.join('\n')).not.toMatch(/[A-Za-z]{3,}/)
+  // badge ① is on the frame viewer: a mark of the whole frame, like an Alt+click on it
+  const badge1 = page.locator('[data-badge="1"]')
+  await expect(badge1).toBeVisible()
+  const bb = (await badge1.boundingBox())!
+  const vb = (await insp(page).locator('.fv').boundingBox())!
+  // (a badge sits on its thing's top-left corner, half outside it)
+  expect(Math.abs(bb.x + bb.width / 2 - vb.x)).toBeLessThanOrEqual(bb.width)
+  expect(Math.abs(bb.y + bb.height / 2 - vb.y)).toBeLessThanOrEqual(bb.height)
+  // a second press adds no second mark and leaves the words
+  await alert.locator('[data-a="debug"]').click()
+  await expect(page.locator('[data-badge]')).toHaveCount(1)
+  expect(await textOf(ta)).toBe(lines.join('\n'))
+  // a normal mark: from another step its badge says which, and a click goes back to that step
+  await stepTo(page, 2)
+  await expect(badge1).toHaveClass(/away/)
+  await expect(badge1).toContainText('#6')
+  await badge1.click()
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
+  await expect(badge1).not.toHaveClass(/away/)
+  // 預覽: the step's frame line, the whole-frame picture, and the daemon's English reason in the context
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  const pre = box(page).locator('pre')
+  await expect(pre).toContainText(/#6 的畫面 \S+/)
+  await expect(pre).toContainText(/卡住的原因：#6 · [A-Za-z][^\n]{10,}/)
+  await expect(pre).toContainText('@圖片1（整張畫面 #')
+  await expect(box(page).locator('.pv-imgs figcaption')).toHaveText(['@圖片1'])
+  await expect(box(page).locator('.pv-imgs img')).toHaveCount(1)
 })
 
 test('Debug with agent from an incident: sent with the incident, and 復原 leaves nothing on it', async ({ page }) => {

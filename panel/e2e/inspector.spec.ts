@@ -195,6 +195,28 @@ test('an incident from the run view shows its reason and frames', async ({ page 
   await expect(viewer(page).locator('img')).toHaveAttribute('src', /^\/frames\/incident\//)
 })
 
+test('340 px zh-TW: an incident\'s alert says the panel\'s words with its button under the text', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('plm.locale', JSON.stringify('zh-TW')))
+  await open(page, { width: 340 })
+  await stepTo(page, 6)
+  await insp(page).locator('button.row', { hasText: '#6' }).click()
+  const alert = insp(page).locator('.alert')
+  const text = alert.locator('.alert-t')
+  const btn = alert.locator('[data-a="debug"]')
+  await expect(alert).toBeVisible()
+  const said = (await text.textContent())!
+  expect(said).toMatch(/[\u4e00-\u9fff]/)
+  expect(said).not.toMatch(/[A-Za-z]{3,}/)
+  const a = await rectOf(alert)
+  const b = await rectOf(btn)
+  const t = await rectOf(text)
+  expect(inside(b, a)).toBe(true)
+  expect(b.y).toBeGreaterThanOrEqual(t.y + t.height - 0.5)
+  expect(b.height).toBeCloseTo(26, 0)
+  expect(await alert.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await expectNoSidewaysScroll(page)
+})
+
 // a paused step's alert: the sentence in the panel language, the room to read it, the button inside
 for (const width of [340, 600])
   test(`${width} px zh-TW: a paused step's alert reads in Chinese in at most 3 lines, with its button under the text`, async ({ page }) => {

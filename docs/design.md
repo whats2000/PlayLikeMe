@@ -156,7 +156,11 @@ command, so authoring rules ship with the platform version.
 
 A paused scenario's lane turns red in the panel, with the reason in one
 sentence and a **Debug with agent** button that hands the incident bundle to
-the author's agent.
+the author's agent. The button only saves typing: it fills the composer the
+way the author would have, with the stopped step's whole frame marked
+(`@image1`, a normal mark) and a sentence saying what it is; the daemon's
+English reason goes to the agent in the handoff's context whatever the panel's
+language.
 
 Fix loop: incident -> agent diagnoses from the bundle -> proposes a fix ->
 verifies on the recording corpus -> user approves -> hot reload. Every incident
