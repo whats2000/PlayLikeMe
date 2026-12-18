@@ -192,6 +192,7 @@
     "tipSrcNone": "沒有畫面：這次還沒遇到，之前的執行也沒留下",
     "tipIncOpen": "事故處理中",
     "tipIncOk": "事故已恢復",
+    "tipIncBadge": "事故 #{n} · {why} · 點一下查看",
     "tipAnyTime": "沒有規則會走到這裡，由畫面直接認出（可能隨時出現）",
     "tipLane": "{e} · {lane}",
     "tipLaneCount": "到這一步觸發 {n} 次",

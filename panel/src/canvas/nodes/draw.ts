@@ -71,26 +71,36 @@ export function tagChip(ctx: CanvasRenderingContext2D, x: number, y: number, tex
   ctx.restore()
 }
 
-/** The incident badge: a red ! while open, a green ✓ once recovered. */
-export function badgeGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, kind: 'bad' | 'ok'): void {
+/** The incident badge, a ! in a disc of radius `r`: red while open, a green ✓ once recovered. It is a
+ * button: `hover` lights its (larger) hit area. */
+export function badgeGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, kind: 'bad' | 'ok', hover = false, r = 6.5): void {
+  const P = env.pal
+  const u = r / 6.5
   ctx.save()
-  ctx.fillStyle = kind === 'bad' ? env.pal.bad : env.pal.ok
+  if (hover) {
+    // the hit area lit, as the ⤵'s: 24 screen px square
+    const h = Math.max(2 * r + 6, 24 / env.scale)
+    ctx.fillStyle = P.dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.07)'
+    rr(ctx, x - h / 2, y - h / 2, h, h, 5)
+    ctx.fill()
+  }
+  ctx.fillStyle = kind === 'bad' ? P.bad : P.ok
   ctx.beginPath()
-  ctx.arc(x, y, 6.5, 0, Math.PI * 2)
+  ctx.arc(x, y, r, 0, Math.PI * 2)
   ctx.fill()
   ctx.strokeStyle = '#fff'
-  ctx.lineWidth = 1.8
+  ctx.lineWidth = 1.8 * u
   ctx.lineCap = 'round'
   ctx.beginPath()
   if (kind === 'bad') {
-    ctx.moveTo(x, y - 3.2)
-    ctx.lineTo(x, y + 0.6)
-    ctx.moveTo(x, y + 3.2)
-    ctx.lineTo(x, y + 3.3)
+    ctx.moveTo(x, y - 3.2 * u)
+    ctx.lineTo(x, y + 0.6 * u)
+    ctx.moveTo(x, y + 3.2 * u)
+    ctx.lineTo(x, y + 3.3 * u)
   } else {
-    ctx.moveTo(x - 3, y + 0.2)
-    ctx.lineTo(x - 0.8, y + 2.5)
-    ctx.lineTo(x + 3.2, y - 2.4)
+    ctx.moveTo(x - 3 * u, y + 0.2 * u)
+    ctx.lineTo(x - 0.8 * u, y + 2.5 * u)
+    ctx.lineTo(x + 3.2 * u, y - 2.4 * u)
   }
   ctx.stroke()
   ctx.restore()

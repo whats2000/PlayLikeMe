@@ -192,6 +192,7 @@
     "tipSrcNone": "No frame: not reached in this run, and no earlier run kept one",
     "tipIncOpen": "Incident open",
     "tipIncOk": "Incident recovered",
+    "tipIncBadge": "Incident #{n} · {why} · click to view",
     "tipAnyTime": "No rule leads here: recognised by its screen alone (may appear any time)",
     "tipLane": "{e} · {lane}",
     "tipLaneCount": "fired ×{n} so far",

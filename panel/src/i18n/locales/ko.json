@@ -192,6 +192,7 @@
     "tipSrcNone": "프레임 없음: 이번 실행에서 도달하지 않았고, 이전 실행에도 남은 것이 없습니다",
     "tipIncOpen": "인시던트 진행 중",
     "tipIncOk": "인시던트 복구됨",
+    "tipIncBadge": "인시던트 #{n} · {why} · 클릭하여 보기",
     "tipAnyTime": "여기로 이어지는 규칙 없음: 화면만으로 인식됨 (언제든 나타날 수 있음)",
     "tipLane": "{e} · {lane}",
     "tipLaneCount": "지금까지 ×{n} 발동",

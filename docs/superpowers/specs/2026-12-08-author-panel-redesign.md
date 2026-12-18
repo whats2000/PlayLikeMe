@@ -143,7 +143,9 @@ way a properties panel works in both reference apps.
 
 - Each state is a node. Title: state name and dwell time. Body: the last
   frame seen in that state (the preview). Footer: dwell share. Badge:
-  incident (red), recovered (green).
+  incident (red), recovered (green). The badge (a ❗, at least 24 x 24 px,
+  lit under the pointer) is a button of its own that opens the state's
+  newest incident; the rest of the node stays a plain node.
 - Each event that changes state is an output slot on its state node,
   wired to the target state; a wire's tooltip names the event and how often
   it fired. Events that keep the state are listed in the node, not wired.

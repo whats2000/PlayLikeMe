@@ -14,6 +14,14 @@ import { membersGone } from '../groupFold'
 export type FrameSource = 'now' | 'prev' | 'never'
 
 export { STATE_MIN }
+
+/** an incident that followed a state: what a click on its ❗ opens and its tip names */
+export interface NodeIncident {
+  id: string
+  seq: number
+  kind: string
+  reason: string
+}
 /** the body, as on the approved demo: a 24 px band on top that the wires' ports sit in (so a port
  * ring is never over the picture), the picture inset 8 px, and a 30 px footer whose bar sits 14 px
  * under the picture */
@@ -68,6 +76,12 @@ export class StateNode extends LGraphNode implements NodeFoldable {
   dwell: number | null = null
   share = 0
   badge: 'bad' | 'ok' | null = null
+  /** the incidents that followed this state, newest first (set by the level from the run) */
+  incidents: NodeIncident[] = []
+  /** where the ❗ was last drawn: its centre from the node's left edge (graph units), null when none */
+  badgeX: number | null = null
+  /** the pointer is over the ❗ (its hit area) */
+  hoverBadge = false
   /** its events that keep it (no expect, or expecting itself), and the one that fired at the step */
   keep: string[] = []
   keepFired: string | null = null
@@ -87,6 +101,26 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     super(title, 'plm/state')
     this.serialize_widgets = false
     this.resizable = true
+  }
+
+  /** the badge's slot in the title (graph units): it grows with the bar when zoomed out */
+  badgeW(): number {
+    return Math.round(18 * env.k)
+  }
+  /** whether graph point (x, y) is on the ❗: its slot, at least 24 screen px wide, the title's height;
+   * never over the ⤵ */
+  badgeHit(x: number, y: number): boolean {
+    const b = this.badgeSpan()
+    return !!b && x >= b[0] && x <= b[1] && y >= this.pos[1] - LiteGraph.NODE_TITLE_HEIGHT && y <= this.pos[1]
+  }
+  /** the ❗'s hit area from left to right (graph x), or null when none is drawn */
+  badgeSpan(): [number, number] | null {
+    if (this.hidden || this.badgeX === null) return null
+    const half = Math.max(this.badgeW() / 2, 12 / env.scale)
+    const cx = this.pos[0] + this.badgeX
+    // against the ⤵ it slides left rather than shrinks: it stays 24 screen px wide
+    const over = Math.max(0, cx + half - (this.pos[0] + this.size[0] - this.enterW() - 2))
+    return [cx - half - over, cx + half - over]
   }
 
   /** hidden inside a folded group: not drawn, not hit */
@@ -189,7 +223,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     const pill = this.ck > 0
     let dw = this.dwell != null && !pill ? formatDuration(this.dwell) : ''
     const dwW = dw ? ctx.measureText(dw).width : 0
-    const badgeW = this.badge || (pill && this.lit) ? 18 : 0
+    const badgeW = this.badge ? this.badgeW() : pill && this.lit ? 18 : 0
     const ew = this.enterW()
     const base = TITLE_BASE
     ctx.font = `${base}px ${FONT}`
@@ -235,9 +269,11 @@ export class StateNode extends LGraphNode implements NodeFoldable {
       ctx.fillText(dw, x, y + 0.5)
       x -= dwW + 10
     }
+    this.badgeX = null
     if (this.badge) {
-      ctx.translate(x - 6, y)
-      badgeGlyph(ctx, 0, 0, this.badge)
+      // in its slot, which ends where the dwell (or the ⤵) begins
+      this.badgeX = x - 6 * env.k
+      badgeGlyph(ctx, this.badgeX, y, this.badge, this.hoverBadge, 6.5 * env.k)
     } else if (pill && this.lit) {
       // the state the run stands in, collapsed: a green dot where its ring cannot show
       ctx.fillStyle = env.pal.ok

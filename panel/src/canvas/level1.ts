@@ -553,7 +553,8 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     }
     n.dwell = visited.has(sid) ? (dw.by[sid] ?? 0) : null
     n.share = dw.total > 0 ? (dw.by[sid] ?? 0) / dw.total : 0
-    const mine = incidents.filter((x) => incidentState(x.seq) === sid)
+    const mine = incidents.filter((x) => incidentState(x.seq) === sid).sort((a, b) => b.seq - a.seq)
+    n.incidents = mine.map((x) => ({ id: x.id, seq: x.seq, kind: x.kind, reason: x.reason }))
     n.badge = mine.length ? (mine.every((x) => x.recovered) ? 'ok' : 'bad') : null
     // the events that keep the state (no expect, or expecting the state itself): listed in the node,
     // not wired; the one that fired at the step is named while the run stands here

@@ -83,6 +83,17 @@ describe('level 1', () => {
     expect(statesOf(g).find((n) => n.sid === 'result')!.badge).toBe('ok')
   })
 
+  it('a state lists the incidents that followed it, newest first, for its ❗ to open', () => {
+    const d = doc()
+    d.run!.steps[5].state = d.run!.steps[6].state = 'result'
+    d.run!.incidents.unshift({ ...d.run!.incidents[0], id: 'earlier', seq: 5 })
+    const g = build(d, {}, prefs)
+    update(g, d, 7, {})
+    const n = statesOf(g).find((x) => x.sid === 'result')!
+    expect(n.incidents.map((x) => x.id)).toEqual(['toy-000006-unknown_state', 'earlier'])
+    expect(statesOf(g).find((x) => x.sid === 'menu')!.incidents).toEqual([])
+  })
+
   it('the any time group holds the global and unknown-screen events', () => {
     const d = doc()
     const g = build(d, {}, prefs)

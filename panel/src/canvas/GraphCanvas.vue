@@ -48,6 +48,8 @@ import { useLevelTransition } from './useLevelTransition'
 import { litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
 import { keyHtml, keyless, useOneTip, vTooltip } from '../directives/tooltip'
 import { beforeAfter, cornerIsSettings, ghostsIn } from '../domain/review'
+import { useOpenIncident } from '../composables/useOpenIncident'
+import { incidentWords } from '../domain/statusWords'
 import { useReview } from '../stores/review'
 import { useToasts } from '../stores/toasts'
 import { useMarks } from '../stores/marks'
@@ -61,6 +63,7 @@ const layout = useLayout()
 const conn = useConnection()
 const review = useReview()
 const toasts = useToasts()
+const openIncident = useOpenIncident()
 
 const root = ref<HTMLDivElement | null>(null)
 const cv = ref<HTMLCanvasElement | null>(null)
@@ -1580,6 +1583,8 @@ interface Press {
   quiet: boolean
   /** the node whose title dot was pressed: it collapses or expands on release, unless the press became a drag */
   dot: StateNode | LaneNode | null
+  /** the state whose ❗ was pressed: its newest incident opens on release, unless the press became a drag */
+  badge: StateNode | null
 }
 interface Drag {
   start: Map<LGraphNode, [number, number]>
@@ -1693,7 +1698,7 @@ function onDownCapture(e: PointerEvent): void {
   if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
-  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet, dot: e.button === 0 && !space && !quiet && !enter ? ([...L1.statesOf(g), ...L1.lanesOf(g)].find((n) => n.dotHit(gx, gy)) ?? null) : null }
+  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet, dot: e.button === 0 && !space && !quiet && !enter ? ([...L1.statesOf(g), ...L1.lanesOf(g)].find((n) => n.dotHit(gx, gy)) ?? null) : null, badge: e.button === 0 && !space && !quiet && !enter && node instanceof StateNode && node.badgeHit(gx, gy) ? node : null }
   // what litegraph selects on a click that only closes the menu is put back on release
   heldSel = quiet ? [...lgc.selectedItems] : null
   drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
@@ -1907,7 +1912,12 @@ function afterUp(p: Press, d: Drag | null): void {
     return
   }
   // a click (not a drag) on a node opens the inspector; Ctrl/Shift+click only adds or removes
-  if (!p.moved && p.btn === 0 && p.node && !p.mods && !space) layout.open()
+  if (!p.moved && p.btn === 0 && p.node && !p.mods && !space) {
+    layout.open()
+    // the ❗ is its own button: it leads to the state's newest incident; the rest of the node stays a plain node
+    const inc = p.badge?.incidents[0]
+    if (inc) openIncident(inc.id, inc.seq)
+  }
   // a click on empty space (no node, group title or wire) closes it, as its x does; a drag, Space or a modifier never
   else if (!p.moved && p.btn === 0 && !p.node && !p.mods && !p.space && !onSomething(p)) closeInspector()
   dirty()
@@ -2001,6 +2011,15 @@ function hideTip(): void {
 }
 // one tip on screen at a time: the canvas' gives way to any other, and any other to it
 useOneTip('canvas', () => tip.on, hideTip)
+/** the state whose ❗ the pointer is over: it lights, and its tip is the ❗'s own */
+let hoverBadge: StateNode | null = null
+function setHoverBadge(n: StateNode | null): void {
+  if (n === hoverBadge) return
+  if (hoverBadge) hoverBadge.hoverBadge = false
+  hoverBadge = n
+  if (n) n.hoverBadge = true
+  dirty()
+}
 let hoverEnter: StateNode | null = null
 function setHoverEnter(n: StateNode | null): void {
   if (n === hoverEnter) return
@@ -2013,6 +2032,7 @@ function hover(e: PointerEvent): void {
   if (atL2()) return hover2(e)
   if (!g || !lgc || tween || busy || fold.busy() || nodeFold.busy() || sliding) {
     setHoverEnter(null)
+    setHoverBadge(null)
     return hideTip()
   }
   const [gx, gy] = graphPoint(e)
@@ -2020,8 +2040,10 @@ function hover(e: PointerEvent): void {
   const n = g.getNodeOnPos(gx, gy)
   const ent = n instanceof StateNode && n.enterHit(gx, gy) ? n : null
   setHoverEnter(ent)
-  if (ent) {
-    tip.text = t('canvas.enterTip')
+  const bd = n instanceof StateNode && !ent && n.badge && n.badgeHit(gx, gy) ? n : null
+  setHoverBadge(bd)
+  if (ent || bd) {
+    tip.text = ent ? t('canvas.enterTip') : badgeTip(bd!)
     tip.x = Math.max(4, Math.min(size.w - 220, e.clientX - r.left + 12))
     tip.y = e.clientY - r.top + 16
     tip.on = true
@@ -2046,6 +2068,11 @@ function hover(e: PointerEvent): void {
     return
   }
   hideTip()
+}
+
+/** a ❗'s tip: one line per incident that followed the state, and what a click does */
+function badgeTip(n: StateNode): string {
+  return n.incidents.map((x) => t('canvas.tipIncBadge', { n: x.seq, why: incidentWords(x, t, locale.value) })).join('\n')
 }
 
 function nodeTip(n: LGraphNode): string {
@@ -2692,7 +2719,10 @@ onMounted(() => {
   el.addEventListener('keydown', onAreaKey)
   el.addEventListener('contextmenu', onContextMenu, true)
   c.addEventListener('pointermove', onMove)
-  c.addEventListener('pointerleave', hideTip)
+  c.addEventListener('pointerleave', () => {
+    hideTip()
+    setHoverBadge(null)
+  })
   c.addEventListener('dblclick', onDblclick)
   c.addEventListener('keydown', onKey)
   c.addEventListener('blur', onBlur)
@@ -3164,6 +3194,17 @@ function testHook() {
       run.doc = d
     },
     groups: () => curGroups().map((x) => ({ key: x.key, eid: x instanceof EventGroup ? x.eid : null, title: x.title, folded: x.fold })),
+    /** a state's ❗: its kind, whether it is lit, and its hit area on screen (null without one) */
+    badge: (key: string) => {
+      const n = find(key)
+      const span = n instanceof StateNode && n.badge ? n.badgeSpan() : null
+      if (!(n instanceof StateNode) || !span) return null
+      const s = getView().s
+      const [x, y] = client(span[0], n.pos[1] - TH())
+      return { kind: n.badge, hover: n.hoverBadge, x, y, width: (span[1] - span[0]) * s, height: TH() * s }
+    },
+    /** the tip on screen: its text, or null */
+    tipText: () => (tip.on ? tip.text : null),
     /** where to click to enter a state: its ⤵ */
     enterPoint: (sid: string) => {
       const n = g && !atL2() ? L1.statesOf(g).find((x) => x.sid === sid) : null

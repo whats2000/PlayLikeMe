@@ -192,6 +192,7 @@
     "tipSrcNone": "画面なし：この実行ではまだで、以前の実行にも残っていない",
     "tipIncOpen": "インシデント対応中",
     "tipIncOk": "インシデント回復済み",
+    "tipIncBadge": "インシデント #{n} · {why} · クリックで表示",
     "tipAnyTime": "ここへ進むルールはなく、画面だけで認識される（いつでも出る可能性）",
     "tipLane": "{e} · {lane}",
     "tipLaneCount": "このステップまでに {n} 回",
