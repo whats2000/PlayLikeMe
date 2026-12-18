@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What the panel and the agent read. Plain values; no view writes."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from playlikeme.authoring.drafts import Draft
 from playlikeme.authoring.live import LiveState
@@ -56,6 +56,8 @@ class IncidentView:
     nodes: dict[str, str]
     feedback: list[dict]
     mode: str | None = None
+    # the steps from the last recognised screen to the pause (engine/story.py); [] when unknown
+    story: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

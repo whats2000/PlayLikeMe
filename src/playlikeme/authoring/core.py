@@ -21,6 +21,7 @@ from playlikeme.authoring.verify import verify as run_verify
 from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, SampleView, ScenarioStatus,
                                         ScenarioView, StepView)
 from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.story import incident_story
 from playlikeme.imageio import read_image
 from playlikeme.nodes.core.match import best_match
 from playlikeme.nodes.templates import TemplateStore
@@ -658,28 +659,26 @@ class Authoring:
                             list(line.get("fired") or []), line.get("values"),
                             f"run/{run}/{frame}" if frame else None)
 
-    def _frames_after(self, scenario: str, seq: int | None, kind: str, at_ms: int | None,
-                      run: str | None = None) -> list[str]:
-        """Frames the bundle's run logged after this incident's pause. A bundle that
-        records its run belongs to that run only, attached or not. An older bundle records no run id,
-        so the pause line is matched on seq, kind and time; a run that
-        merely shares a seq does not match. The window is one-sided, 0 to 10 s after the
-        bundle's own pause entry: both are stamped from the runner's one monotonic clock in
-        the same step, and the log line is written after the bundle (the gap is the incident
-        write and its prune I/O), so it is never earlier."""
+    def _pause_at(self, scenario: str, seq: int | None, kind: str, at_ms: int | None,
+                  run: str | None = None) -> tuple[str, list[dict], int] | None:
+        """The log line of this incident's pause: (run, its lines, the line's index). A bundle
+        that records its run belongs to that run only, attached or not. An older bundle records
+        no run id, so the pause line is matched on seq, kind and time; a run that merely shares
+        a seq does not match. The window is one-sided, 0 to 10 s after the bundle's own pause
+        entry: both are stamped from the runner's one monotonic clock in the same step, and the
+        log line is written after the bundle (the gap is the incident write and its prune I/O),
+        so it is never earlier."""
         if run is None:   # an older bundle: only the attached run can be matched by time
             rt = self._runtimes.get(scenario)
             run = rt.run_id if rt is not None else None
         if (seq is None or at_ms is None or not isinstance(run, str)
                 or not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run)):
-            return []
+            return None
         lines = self._log_lines(run)
         at = next((i for i, ln in enumerate(lines)
                    if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind
                    and 0 <= ln.get("t_ms", -10**9) - at_ms <= 10_000), None)
-        if at is None:
-            return []
-        return [f"run/{run}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
+        return None if at is None else (run, lines, at)
 
     def incident(self, id: str) -> IncidentView:
         with self._lock:
@@ -693,14 +692,22 @@ class Authoring:
                 if (d / "frames").is_dir() else []
             kind = info.get("kind", "")
             pause_ms = next((e["t_ms"] for e in reversed(info.get("trace") or []) if e.get("kind") == "pause"), None)
+            found = self._pause_at(info.get("scenario_id", ""), seqs[-1] if seqs else None, kind, pause_ms,
+                                   info.get("run"))
+            after, story = [], []
+            if found is not None:
+                run, lines, at = found
+                after = [f"run/{run}/{ln['frame']}" for ln in lines[at + 1:] if ln.get("frame")][:5]
+                story = incident_story(lines, at, run, info.get("trace") or [])
+                for st in story:   # a step the run kept no frame of may be in the bundle
+                    if st["frame"] is None and st["seq"] in seqs:
+                        st["frame"] = f"incident/{id}/{st['seq']}"
             return IncidentView(
                 id, kind, info.get("reason", ""), info.get("state"), info.get("expected"),
-                [f"incident/{id}/{s}" for s in seqs],
-                self._frames_after(info.get("scenario_id", ""), seqs[-1] if seqs else None, kind, pause_ms,
-                                   info.get("run")),
+                [f"incident/{id}/{s}" for s in seqs], after,
                 evidence, list(info.get("trace") or []), info.get("scenario_version", ""),
                 self._version_number(info.get("scenario_id", ""), info.get("scenario_version")),
-                dict(info.get("nodes") or {}), read_feedback(d), info.get("mode"))
+                dict(info.get("nodes") or {}), read_feedback(d), info.get("mode"), story)
 
     def scenario(self, id: str, ref: str = "live") -> ScenarioView:
         with self._lock:
