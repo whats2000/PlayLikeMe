@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { i18n } from '../i18n'
-import { pauseWords, reasonOf, statusWords } from './statusWords'
+import { incidentWords, pauseWords, reasonOf, statusWords } from './statusWords'
 
 const t = i18n.global.t as unknown as (k: string, a?: Record<string, unknown>) => string
 
@@ -53,6 +53,21 @@ describe('statusWords', () => {
     it('statusWords carries the locale through', () => {
       expect(statusWords(held, t, 'ja').raw).toBe(reasons.ja)
     })
+  })
+})
+
+describe('incidentWords: what an incident was, short, for a tip', () => {
+  const english = 'The game showed a screen this scenario does not know, and 8 recovery attempts did not bring back a known one.'
+  it('says the kind in panel words, in an English panel too', () => {
+    expect(incidentWords({ kind: 'unknown_state', reason: english }, t, 'en')).toBe('cannot tell the screen')
+    i18n.global.locale.value = 'zh-TW'
+    expect(incidentWords({ kind: 'unknown_state', reason: english }, t, 'zh-TW')).toBe('認不出畫面')
+    expect(incidentWords({ kind: 'transition_timeout', reason: 'x' }, t, 'zh-TW')).toBe('等太久')
+    i18n.global.locale.value = 'en'
+  })
+  it('a kind with no words of its own is said as the pause is', () => {
+    expect(incidentWords({ kind: 'stuck', reason: english }, t, 'en')).toBe(english)
+    expect(incidentWords({ reason: '分頁關了' }, t, 'zh-TW')).toBe('分頁關了')
   })
 })
 

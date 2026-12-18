@@ -77,6 +77,13 @@ export function pauseWords(
   return { t: p.reason, raw: '' }
 }
 
+/** what an incident was, short, for a tip: its kind in panel words (also in an English panel); a kind
+ * with no words of its own is said as `pauseWords` says it */
+export function incidentWords(p: { kind?: string | null; reason: string }, t: Tr, locale: string): string {
+  const kind = p.kind ? PAUSE_KINDS[p.kind] : undefined
+  return kind ? t(kind) : pauseWords(p, t, locale).t
+}
+
 /** the bold kind, the reason as the sentence shows it (a wait: elapsed / limit), and the raw
  * sentence a worded reason stands for */
 export function statusWords(s: Status, t: Tr, locale?: string): { tx: string; why: string; raw: string } {

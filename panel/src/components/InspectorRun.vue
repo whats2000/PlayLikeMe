@@ -14,10 +14,10 @@ import { expectsIn } from '../domain/logLines'
 import { pauseWords } from '../domain/statusWords'
 import { formatDuration, stepKind } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
+import { useOpenIncident } from '../composables/useOpenIncident'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
-import { useSelection } from '../stores/selection'
 import AgentDebugButton from './AgentDebugButton.vue'
 import FrameViewer from './FrameViewer.vue'
 import InspectorRules from './InspectorRules.vue'
@@ -27,7 +27,6 @@ const { t, locale } = useI18n()
 const run = useRun()
 const conn = useConnection()
 const ins = useInspector()
-const sel = useSelection()
 const recorded = useRecordedFrames()
 
 // the body's height less the alert's: the frame takes its share of what is left
@@ -109,11 +108,7 @@ watchEffect(() => {
   }
 })
 
-function openIncident(id: string, seq: number): void {
-  sel.set([{ kind: 'incident', id }], { kind: 'incident', id })
-  const j = steps.value.findIndex((x) => x.seq === seq)
-  if (j >= 0) run.select(j)
-}
+const openIncident = useOpenIncident()
 </script>
 
 <template>
