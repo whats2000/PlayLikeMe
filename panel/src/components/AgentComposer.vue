@@ -111,6 +111,8 @@ interface Shot {
   src: string | null
   /** its picture is being cut (a spinner) */
   wait: boolean
+  /** no picture because its frame is gone (cleared) */
+  gone: boolean
   label: string
   mark: number
 }
@@ -120,6 +122,7 @@ const pvPics = computed<Shot[]>(() => {
     key: `m${m.n}`,
     src: m.thumb,
     wait: !m.thumb && marks.cutting.has(targetKey(m.target)),
+    gone: !m.thumb && marks.frameGone.has(targetKey(m.target)),
     label: tokOf(m.n),
     mark: m.n,
   }))
@@ -872,7 +875,7 @@ onBeforeUnmount(() => {
         <PromptField ref="field" class="ag-ed" @chip-in="chipIn" @chip-out="chipOut" />
         <div v-if="card && cardMark" class="ag-card" :style="card.style" role="tooltip">
           <img v-if="cardMark.thumb" :src="cardMark.thumb" alt="" />
-          <span v-else class="ag-card-none">{{ t('mk.peekNone') }}</span>
+          <span v-else class="ag-card-none">{{ marks.frameGone.has(targetKey(cardMark.target)) ? t('mk.peekFrameGone') : t('mk.peekNone') }}</span>
           <b>{{ tokOf(cardMark.n) }} · {{ targetName(cardMark.target, t) }}</b>
           <span class="key-text" v-html="keyHtml(t('mk.chipKeys'))" />
         </div>
@@ -906,7 +909,7 @@ onBeforeUnmount(() => {
                     <template #original><img class="pv-zoom-img" :src="s.src" alt="" @load="atSize($event.target as HTMLImageElement)" /></template>
                   </Image>
                   <span v-else-if="s.wait" class="pv-wait"><i class="ag-spin" aria-hidden="true" /></span>
-                  <span v-else class="pv-none">{{ t('mk.peekNone') }}</span>
+                  <span v-else class="pv-none">{{ s.gone ? t('mk.peekFrameGone') : t('mk.peekNone') }}</span>
                   <figcaption>{{ s.label }}</figcaption>
                 </figure>
               </div>

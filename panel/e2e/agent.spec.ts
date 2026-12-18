@@ -33,6 +33,21 @@ const grown = (p: Page) =>
     .poll(() => box(p).evaluate((e) => getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).transform === 'none' && e.getAnimations().length === 0))
     .toBe(true)
 
+/** after a shortcut: hovering @圖片1 shows its picture (not 「沒有預覽」), and 預覽 shows its thumbnail */
+async function expectPicture(page: Page): Promise<void> {
+  await box(page).locator('.ag-chip[data-n="1"]').first().hover()
+  const peek = page.locator('.ag-card img')
+  await expect(peek).toBeVisible()
+  await expect.poll(() => peek.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(0)
+  await expect(page.locator('.ag-card-none')).toHaveCount(0)
+  await page.mouse.move(0, 0)
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  const thumb = box(page).locator('.pv-imgs img')
+  await expect(thumb).toHaveCount(1)
+  await expect.poll(() => thumb.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(0)
+  await expect(box(page).locator('.pv-none')).toHaveCount(0)
+}
+
 /** the words of the handoffs this test sent: only those are ever taken back by the clean-up */
 let sent: string[] = []
 test.beforeEach(() => {
@@ -165,8 +180,8 @@ test('這張其實是…: a pick marks the step\'s frame as ① and types one li
   await items.filter({ hasText: 'result' }).click()
   await expect(page.locator('[data-badge]')).toHaveCount(1)
   expect(await textOf(ta)).toBe('@圖片1 第 #1 步這張其實是過場（正常），請查原因\n@圖片1 第 #1 步這張其實是：result')
-  // 預覽: only the mark's own lines, no section of a judgement, a review or a decision
-  await box(page).getByRole('button', { name: '預覽' }).click()
+  // the mark has its picture, and 預覽 only the mark's own lines, no section of a judgement, a review or a decision
+  await expectPicture(page)
   const pre = box(page).locator('pre')
   await expect(pre).toContainText('@圖片1（整張畫面 #1')
   await expect(pre).toContainText('這一步：#1 · ')
@@ -204,8 +219,9 @@ test('交給 agent 除錯 on a paused step writes what the author would: @圖片
   await badge1.click()
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
   await expect(badge1).not.toHaveClass(/away/)
-  // 預覽: the whole-frame mark and its address; no stop line, step section or frame line of its own
-  await box(page).getByRole('button', { name: '預覽' }).click()
+  // the mark has its picture; 預覽: the whole-frame mark and its address; no stop line, step section or frame line of its own
+  await page.mouse.move(0, 0)
+  await expectPicture(page)
   const pre = box(page).locator('pre')
   await expect(pre).toContainText('@圖片1（整張畫面 #')
   await expect(pre).toContainText(/get_step\("toy-0001", 6\)/)
@@ -221,6 +237,11 @@ test('Debug with agent from an incident: sent with the incident, and 復原 leav
   await page.getByRole('button', { name: '交給 agent 除錯', exact: true }).click()
   const ta = fieldIn(box(page))
   await expect(ta).toBeFocused()
+  // the viewer shows the incident's own frames, not the frame of the step the mark is of: the mark
+  // still gets its picture (loaded by its ref)
+  expect(await textOf(ta)).toMatch(/^@圖片1 第 #\d+ 步卡住：/)
+  await expectPicture(page)
+  await ta.focus()
   const words = `e2e agent debug ${Date.now()}`
   sent.push(words)
   await ta.fill(words)

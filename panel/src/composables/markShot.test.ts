@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { imageThumb, markScrolled, pngOf, SHOWN, shotScale, thumbOf, unscroll, within } from './markShot'
+import { frameThumb, imageThumb, markScrolled, pngOf, SHOWN, shotScale, thumbOf, unscroll, within } from './markShot'
 
 const { toSvg } = vi.hoisted(() => ({ toSvg: vi.fn(async (_el: Element, _o?: unknown) => 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E') }))
 vi.mock('html-to-image', () => ({ toSvg }))
@@ -100,6 +100,41 @@ describe('mark pictures are as sharp as the screen shows them', () => {
     // not loaded yet: none
     expect(imageThumb(document.createElement('img'))).toBeNull()
     expect(imageThumb(null)).toBeNull()
+  })
+
+  it('frameThumb loads the frame by its ref from the daemon, as the viewer does, and cuts the whole of it', async () => {
+    const srcs: string[] = []
+    class Loads {
+      complete = true
+      naturalWidth = 640
+      naturalHeight = 360
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      set src(v: string) {
+        srcs.push(v)
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    vi.stubGlobal('Image', Loads)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    expect(await frameThumb('run/toy-0001/abc')).toBe('data:image/png;base64,640x360')
+    expect(srcs).toEqual(['/frames/run/toy-0001/abc'])
+  })
+
+  it('frameThumb is null for a frame that is gone (the daemon cannot serve it)', async () => {
+    class Fails {
+      complete = false
+      naturalWidth = 0
+      naturalHeight = 0
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      set src(_v: string) {
+        queueMicrotask(() => this.onerror?.())
+      }
+    }
+    vi.stubGlobal('Image', Fails)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    expect(await frameThumb('run/toy-0001/gone')).toBeNull()
   })
 
   it('shotScale is the pixel ratio, at least 1 and at most 2', () => {

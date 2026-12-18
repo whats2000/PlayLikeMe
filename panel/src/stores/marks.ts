@@ -7,7 +7,7 @@
 // takes its mark with it, and taking a mark out renumbers the others in both.
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
-import { imageThumb, thumbOf } from '../composables/markShot'
+import { frameThumb, imageThumb, thumbOf } from '../composables/markShot'
 import { History } from '../domain/history'
 import { addLine, moveToken, noteOf, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
 import { loadSession } from '../domain/session'
@@ -259,6 +259,9 @@ export const useMarks = defineStore('marks', () => {
   // the frame, a part of the panel by that element), never the whole panel ---------------------
   /** the marks whose picture is being cut (by targetKey): 預覽 shows a spinner for them */
   const cutting = ref<Set<string>>(new Set())
+  /** the whole-frame marks (by targetKey) whose frame could not be loaded: it is gone, so they have
+   * no picture, and their peek and 預覽 say why */
+  const frameGone = ref<Set<string>>(new Set())
   const hostOf = (tg: MarkTarget) => (tg.kind === 'dom' || tg.kind === 'around' ? domOf(tg.ref) : null)
   /** Cut `target`'s picture now, if it is on screen, and keep it on its mark. */
   async function cut(target: MarkTarget): Promise<void> {
@@ -267,9 +270,16 @@ export const useMarks = defineStore('marks', () => {
     cutting.value = new Set([...cutting.value, key])
     let url: string | null = null
     try {
-      // the whole frame: the frame itself, not the part of it on screen
-      if (target.kind === 'frame' && target.whole) url = imageThumb(imageOf(target))
-      else url = await thumbOf(pictureRect(target, rectOf(target)), hostOf(target))
+      // the whole frame: the frame itself, not the part of it on screen. A surface that shows
+      // that very frame gives its picture; with none (the viewer is on another frame, or none), the
+      // frame is loaded by its ref, as the viewer loads it. Only a frame that is gone has none.
+      if (target.kind === 'frame' && target.whole) {
+        url = imageThumb(imageOf(target)) ?? (await frameThumb(target.frame))
+        const gone = new Set(frameGone.value)
+        if (url) gone.delete(key)
+        else gone.add(key)
+        frameGone.value = gone
+      } else url = await thumbOf(pictureRect(target, rectOf(target)), hostOf(target))
     } finally {
       const left = new Set(cutting.value)
       left.delete(key)
@@ -510,7 +520,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, cutMissing, start, stop, pick, pickIn, say, holds, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

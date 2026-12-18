@@ -775,6 +775,7 @@
     "tagNode": "node gone",
     "otherStep": "marked on step #{n}",
     "peekNone": "No preview",
+    "peekFrameGone": "The frame was cleared, so there is no picture",
     "toggle": "Mark",
     "toggleOn": "Marking",
     "tip": "Show the agent what you mean, on the panel itself\nPress this, then click a thing or drag a box\nHolding `Alt` does it too, until you let go",

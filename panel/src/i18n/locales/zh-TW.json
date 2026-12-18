@@ -775,6 +775,7 @@
     "tagNode": "節點不見了",
     "otherStep": "標在第 #{n} 步",
     "peekNone": "沒有預覽",
+    "peekFrameGone": "這張畫面已清除，沒有預覽",
     "toggle": "標記",
     "toggleOn": "標記中",
     "tip": "在畫面上指出要 Agent 看的地方\n按下後，點一下東西，或拖曳框出一塊\n按住 `Alt` 也可以，放開就結束",

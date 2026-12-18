@@ -3,6 +3,7 @@
 // element only (never the whole panel). It is the mark's peek, its 預覽 thumbnail, the picture
 // shown when the thing is gone, and the picture the handoff sends for it.
 import { toSvg } from 'html-to-image'
+import { frameUrl } from '../api/client'
 import type { Rect } from '../domain/markTarget'
 
 /** the composer, the marks' own layer and floating tips are not part of what the author points at */
@@ -198,6 +199,23 @@ export function imageThumb(img: HTMLImageElement | null | undefined): string | n
   if (!ctx) return null
   ctx.drawImage(img, 0, 0, c.width, c.height)
   return c.toDataURL('image/png')
+}
+
+/** how long a frame may take to load for a whole-frame mark's picture */
+const FRAME_MS = 8000
+/** A picture of the whole frame `ref`, loaded from the daemon as the frame viewer loads it, for a
+ * whole-frame mark no screen shows now (the viewer is on another frame, or none). Null when the
+ * frame cannot be loaded: it is gone (cleared) or the daemon does not answer. */
+export async function frameThumb(ref: string): Promise<string | null> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return null
+  const img = new Image()
+  const loaded = new Promise<boolean>((done) => {
+    img.onload = () => done(true)
+    img.onerror = () => done(false)
+  })
+  img.src = frameUrl(ref)
+  const ok = await within(loaded, FRAME_MS)
+  return ok ? imageThumb(img) : null
 }
 
 /** a data: URL's PNG bytes as base64 (what the daemon takes), and how many bytes they are */

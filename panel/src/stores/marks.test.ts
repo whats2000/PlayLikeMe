@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
-import { addSurface, type MarkTarget } from '../domain/markTarget'
+import { addSurface, targetKey, type MarkTarget } from '../domain/markTarget'
 import { i18n } from '../i18n'
 import { useAgent } from './agent'
 import { useCanvas } from './canvas'
@@ -17,6 +17,7 @@ import { useToasts } from './toasts'
 
 vi.mock('../composables/markShot', () => ({
   thumbOf: vi.fn(async () => 'data:image/png;base64,THUMB'),
+  frameThumb: vi.fn(async (ref: string) => (ref === 'gone' ? null : `data:image/png;base64,LOADED-${ref}`)),
   imageThumb: vi.fn((img: HTMLImageElement | null) => (img ? 'data:image/png;base64,WHOLE' : null)),
   panelShot: vi.fn(async () => 'iVBORw0KGgo='),
   SHOT_MAX: 8 * 1024 * 1024,
@@ -170,6 +171,33 @@ describe('a whole-frame mark', () => {
     )
     marks.pick(wh)
     await vi.waitFor(() => expect(marks.marks[0].thumb).toBe('data:image/png;base64,WHOLE'))
+  })
+})
+
+describe('a whole-frame mark no screen shows', () => {
+  it('loads its frame by its ref and cuts the picture from that (the viewer is on another frame, or none)', async () => {
+    const { marks } = setup()
+    marks.pick({ kind: 'frame', frame: 'run/toy-0001/abc', box: [0, 0, 640, 360], whole: true, step: 2 })
+    await vi.waitFor(() => expect(marks.marks[0].thumb).toBe('data:image/png;base64,LOADED-run/toy-0001/abc'))
+    expect(marks.frameGone.size).toBe(0)
+  })
+
+  it('a frame that is gone leaves it without a picture, and says so', async () => {
+    const { marks } = setup()
+    const wh: MarkTarget = { kind: 'frame', frame: 'gone', box: [0, 0, 640, 360], whole: true, step: 2 }
+    marks.pick(wh)
+    await vi.waitFor(() => expect(marks.frameGone.size).toBe(1))
+    expect(marks.marks[0].thumb).toBeNull()
+    expect(marks.frameGone.has(targetKey(wh))).toBe(true)
+  })
+
+  it('a mark left without a picture gets it when it is sent (cutMissing)', async () => {
+    const { marks } = setup()
+    marks.pick({ kind: 'frame', frame: 'f2', box: [0, 0, 640, 360], whole: true, step: 2 })
+    await vi.waitFor(() => expect(marks.marks[0].thumb).not.toBeNull())
+    marks.kept[0].thumb = null
+    await marks.cutMissing()
+    expect(marks.marks[0].thumb).toBe('data:image/png;base64,LOADED-f2')
   })
 })
 
