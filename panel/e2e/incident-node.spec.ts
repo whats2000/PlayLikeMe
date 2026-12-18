@@ -19,6 +19,7 @@ interface Hook {
   badge(key: string): (Rect & { kind: 'bad' | 'ok'; hover: boolean }) | null
   tipText(): string | null
   selected(): string[]
+  view(): { s: number; tx: number; ty: number }
 }
 type W = { __plm: { canvas: Hook } }
 const cv = (p: Page) => ({
@@ -26,6 +27,7 @@ const cv = (p: Page) => ({
   badge: (k: string) => p.evaluate((key) => (window as unknown as W).__plm.canvas.badge(key), k),
   tip: () => p.evaluate(() => (window as unknown as W).__plm.canvas.tipText()),
   selected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.selected()),
+  view: () => p.evaluate(() => (window as unknown as W).__plm.canvas.view()),
 })
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
 const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
@@ -126,11 +128,12 @@ test('a recovered incident is a green ❗ that opens the same way', async ({ pag
 })
 
 for (const width of [600, 750])
-  test(`${width} px: the ❗ is at least 24 x 24 px, lights under the pointer and opens the incident from its corner`, async ({ page }) => {
+  test(`${width} px: the ❗ is the ⤵'s size, lights under the pointer and opens the incident from its corner`, async ({ page }) => {
     await open(page, { width })
     const b = (await cv(page).badge('s:menu'))!
-    expect(b.width).toBeGreaterThanOrEqual(24 - 0.5)
-    expect(b.height).toBeGreaterThanOrEqual(24 - 0.5)
+    const { s } = await cv(page).view()
+    // the ⤵'s 22-unit square, at the canvas's zoom
+    expect(b.width).toBeCloseTo(22 * s, 0)
     expect(b.hover).toBe(false)
     // the corners of the area count, not only its middle
     await page.mouse.move(b.x + 1.5, b.y + 1.5, { steps: 3 })
@@ -140,6 +143,21 @@ for (const width of [600, 750])
     await page.mouse.click(b.x + 1.5, b.y + b.height - 1.5)
     await expect(head(page)).toHaveText('Incident')
   })
+
+test('zoomed out, the ❗ shrinks with its node, as the ⤵ does (a fixed screen size would tower over the title)', async ({ page }) => {
+  await open(page)
+  const n0 = (await cv(page).nodeRect('s:menu'))!
+  const b0 = (await cv(page).badge('s:menu'))!
+  await page.mouse.move(n0.x + n0.width / 2, n0.y + n0.height / 2)
+  await page.mouse.wheel(0, 300)
+  const s0 = b0.width / n0.width
+  await expect.poll(async () => (await cv(page).nodeRect('s:menu'))!.width).toBeLessThan(n0.width * 0.9)
+  await settle(page)
+  const n1 = (await cv(page).nodeRect('s:menu'))!
+  const b1 = (await cv(page).badge('s:menu'))!
+  expect(b1.width).toBeLessThan(b0.width)
+  expect(b1.width / n1.width).toBeCloseTo(s0, 2)
+})
 
 test('the ❗ tip names the incident and what a click does', async ({ page }) => {
   await open(page)

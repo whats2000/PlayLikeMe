@@ -15,6 +15,9 @@ export type FrameSource = 'now' | 'prev' | 'never'
 
 export { STATE_MIN }
 
+/** the ❗'s hit area and its lit square (graph units): the ⤵'s, so both zoom with the node */
+export const BADGE_HIT = 22
+
 /** an incident that followed a state: what a click on its ❗ opens and its tip names */
 export interface NodeIncident {
   id: string
@@ -103,12 +106,13 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     this.resizable = true
   }
 
-  /** the badge's slot in the title (graph units): it grows with the bar when zoomed out */
+  /** the badge's slot in the title (graph units). Like the ⤵ it keeps its size when the bar grows, so
+   * it zooms with the node */
   badgeW(): number {
-    return Math.round(18 * env.k)
+    return 18
   }
-  /** whether graph point (x, y) is on the ❗: its slot, at least 24 screen px wide, the title's height;
-   * never over the ⤵ */
+  /** whether graph point (x, y) is on the ❗: the ⤵'s 22-unit square, the title's height; never over
+   * the ⤵ */
   badgeHit(x: number, y: number): boolean {
     const b = this.badgeSpan()
     return !!b && x >= b[0] && x <= b[1] && y >= this.pos[1] - LiteGraph.NODE_TITLE_HEIGHT && y <= this.pos[1]
@@ -116,9 +120,9 @@ export class StateNode extends LGraphNode implements NodeFoldable {
   /** the ❗'s hit area from left to right (graph x), or null when none is drawn */
   badgeSpan(): [number, number] | null {
     if (this.hidden || this.badgeX === null) return null
-    const half = Math.max(this.badgeW() / 2, 12 / env.scale)
+    const half = BADGE_HIT / 2
     const cx = this.pos[0] + this.badgeX
-    // against the ⤵ it slides left rather than shrinks: it stays 24 screen px wide
+    // against the ⤵ it slides left rather than shrinks
     const over = Math.max(0, cx + half - (this.pos[0] + this.size[0] - this.enterW() - 2))
     return [cx - half - over, cx + half - over]
   }
@@ -272,8 +276,8 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     this.badgeX = null
     if (this.badge) {
       // in its slot, which ends where the dwell (or the ⤵) begins
-      this.badgeX = x - 6 * env.k
-      badgeGlyph(ctx, this.badgeX, y, this.badge, this.hoverBadge, 6.5 * env.k)
+      this.badgeX = x - 6
+      badgeGlyph(ctx, this.badgeX, y, this.badge, this.hoverBadge)
     } else if (pill && this.lit) {
       // the state the run stands in, collapsed: a green dot where its ring cannot show
       ctx.fillStyle = env.pal.ok
