@@ -4,10 +4,11 @@
 // show: no step, decision or review section of its own. The panel only records the handoff with
 // its own daemon; nothing here talks to anything else.
 import { t as globalT } from '../i18n'
+import type { IncidentStep } from '../api/contract'
 import type { Ref } from '../stores/selection'
 import { anyTimeStates } from './edges'
 import { expandTokens } from './markText'
-import type { MarkTarget } from './markTarget'
+import { spanOf, type MarkTarget } from './markTarget'
 
 /** a feedback mark as the agent gets it: its number, what it points at, the author's note on it;
  * `address`: where the agent's tools find it (markAddress), null when it has none */
@@ -59,6 +60,8 @@ export interface HandoffContext {
   marks: MarkItem[]
   review?: ReviewContext
   incident?: string
+  /** the incident's story, when a mark stands for its span: one line per step in <incident> */
+  story?: { id: string; steps: IncidentStep[] }
 }
 
 export interface Handoff {
@@ -77,7 +80,7 @@ export const HANDOFF_ID = '<id>'
 
 /** the handoff's sections, as XML tags (Anthropic's prompt format): the context first, the author's
  * request after it, the rules last */
-export const TAGS = ['handoff', 'context', 'where', 'images', 'verify', 'author_request', 'rules'] as const
+export const TAGS = ['handoff', 'context', 'where', 'incident', 'images', 'verify', 'author_request', 'rules'] as const
 const OPEN_TAG = new RegExp(`<(/?)(${TAGS.join('|')})\\b`, 'gi')
 /** words that are not ours (the author's) cannot open or close a section */
 export const escapeTags = (text: string) => text.replace(OPEN_TAG, '&lt;$1$2')
@@ -97,6 +100,7 @@ export function markWhat(tg: MarkTarget, tr: Tr = globalT as Tr): string {
       return tr(`ho.kind.${kind}`, { x: tg.name })
     }
     case 'frame':
+      if (tg.span) return tr('ho.mSpan', { a: tg.span.from, b: tg.span.to })
       if (tg.whole) return tr('ho.mWhole', { n: tg.step ?? '?' })
       if (tg.at) return tr('ho.mPoint', { f: tg.frame, p: px(tg.at) })
       if (tg.label) return tr('ho.mFrameLabel', { l: tg.label, f: tg.frame, b: px(tg.box) })
@@ -222,6 +226,8 @@ export function markAddress(tg: MarkTarget, sc: ScenarioShape | null | undefined
     case 'node':
       return refAddress(tg.ref, sc)
     case 'frame': {
+      // an incident's span: the agent reads it from the incident (its picture is the handoff's)
+      if (tg.span) return `get_incident("${tg.span.incident}")`
       const base = tg.whole ? `get_frame("${tg.frame}")` : tg.at ? `${tg.frame} at ${px(tg.at)}` : `get_frame("${tg.frame}", box=${px(tg.box)})`
       return base + frameSays(tg, run, cx)
     }
@@ -241,8 +247,49 @@ export function markAddress(tg: MarkTarget, sc: ScenarioShape | null | undefined
 
 /** what a mark's own picture shows (the panel cuts it; the agent reads it by its number) */
 function picWhat(tg: MarkTarget, tr: Tr): string {
+  const sp = spanOf(tg)
+  if (sp) return tr('ho.picSpan', { a: sp.from, b: sp.to })
   if (tg.kind === 'frame') return tr(tg.whole ? 'ho.picWhole' : 'ho.picFrame', { f: tg.frame })
   return tr('ho.picPanel')
+}
+
+const range = (a: number, b: number) => (a === b ? `#${a}` : `#${a}–#${b}`)
+
+/** The incident's story as lines: the range, then each step from the last recognised one to the
+ * incident, steps in a row that read the same merged (`×n`): what it was recognised as or came
+ * closest to with its score and bar, the action and where it clicked, whether its frame changed
+ * from the step before. What the run did not record (an older run) is left out, never guessed. */
+export function storyLines(steps: readonly IncidentStep[], tr: Tr = globalT as Tr): string[] {
+  if (!steps.length) return []
+  const first = steps[0]
+  const last = steps[steps.length - 1]
+  const mid = steps.slice(1, -1)
+  const v2 = (v: number) => v.toFixed(2)
+  const what = (x: IncidentStep) => {
+    const c = x.closest
+    if (x.state) return c && c.state === x.state ? tr('ho.stRecog', { s: x.state, v: v2(c.score), b: v2(c.bar) }) : tr('ho.stRecogBare', { s: x.state })
+    return c ? tr('ho.stLost', { s: c.state, v: v2(c.score), b: v2(c.bar) }) : tr('ho.stLostBare')
+  }
+  const act = (x: IncidentStep) => (!x.action ? tr('ho.stNone') : x.click ? tr('ho.stAct', { a: x.action, p: px(x.click) }) : x.action)
+  const change = (x: IncidentStep) => (x.changed === null || x.changed === undefined ? null : tr(x.changed ? 'ho.stChanged' : 'ho.stSame'))
+  const key = (x: IncidentStep) => [what(x), act(x), String(x.changed)].join('|')
+  const s = first.state ?? '?'
+  const lines = [
+    mid.length
+      ? tr('ho.range', { a: first.seq, s, m: range(mid[0].seq, mid[mid.length - 1].seq), z: last.seq })
+      : tr('ho.rangeShort', { a: first.seq, s, z: last.seq }),
+  ]
+  for (let i = 0; i < steps.length; ) {
+    let j = i
+    while (j + 1 < steps.length && key(steps[j + 1]) === key(steps[i])) j++
+    const x = steps[i]
+    const n = j - i + 1
+    const parts = [what(x), act(x) + (n > 1 ? ` ×${n}` : ''), change(x)].filter((p): p is string => !!p)
+    // a full-width bracket already ends its part with room: the dot follows it closely
+    lines.push(`${range(x.seq, steps[j].seq)} ${parts.reduce((acc, p) => `${acc}${acc.endsWith('）') ? '· ' : ' · '}${p}`)}`)
+    i = j + 1
+  }
+  return lines
 }
 
 /** The handoff the composer sends for `c`: the prompt the agent reads (XML sections, as the demo
@@ -261,7 +308,7 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
     named.add(n)
     // its picture first, read from the handoff's own copy; a frame mark's get_frame (the address's
     // first part) is left out: it reads the run's frame, which goes when the run is deleted
-    const rest = m.address ? (m.target.kind === 'frame' ? m.address.split(' · ').slice(1) : [m.address]) : []
+    const rest = m.address ? (m.target.kind === 'frame' && !spanOf(m.target) ? m.address.split(' · ').slice(1) : [m.address]) : []
     return tr('ho.markIn', { tok: tok(n), x: [markWhat(m.target, tr), pic(n), ...rest].join(' · ') })
   })
   const labelled = (k: string, v: string) => tr('ho.line', { k: tr(`ho.${k}`), v })
@@ -306,13 +353,14 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
     ]),
     '<context>',
     ...section('where', where),
+    ...(c.story?.steps.length ? section('incident', storyLines(c.story.steps, tr), [['id', c.story.id]]) : []),
     ...(images.length ? section('images', images, [['note', tr('ho.imagesNote')]]) : []),
     ...(verify.length ? section('verify', verify) : []),
     '</context>',
     '',
     ...section('author_request', [escapeTags(spoken || tr('ho.blank'))]),
     '',
-    ...section('rules', [tr('ho.rule1'), tr('ho.rule2'), tr('ho.rule3'), tr('ho.rule4')]),
+    ...section('rules', [tr('ho.rule1'), tr('ho.rule2'), tr('ho.rule3'), tr('ho.rule4'), tr('ho.rule5')]),
     '</handoff>',
   ]
 

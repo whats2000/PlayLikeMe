@@ -269,6 +269,24 @@ export interface DraftChanges {
   changes: DraftChange[]
 }
 
+/** one step of an incident's story, as the run recorded it: from the last recognised step to the
+ * incident's. A run logged before these were recorded has null for each it lacks. */
+export interface IncidentStep {
+  seq: number
+  /** what the run recognised the screen as; null: nothing */
+  state: string | null
+  /** the state the screen came closest to, its score and the bar it had to pass */
+  closest: { state: string; score: number; bar: number } | null
+  /** the first event fired there; null: none */
+  action: string | null
+  /** where it clicked, frame pixels */
+  click: [number, number] | null
+  /** the frame is not the previous step's; null: not recorded */
+  changed: boolean | null
+  /** the step's kept frame (a frame ref); null: none */
+  frame: string | null
+}
+
 export interface Incident {
   id: string
   kind: string
@@ -284,6 +302,8 @@ export interface Incident {
   nodes: Record<string, string>
   feedback: Record<string, unknown>[]
   mode: string | null
+  /** the steps from the last recognised screen to the incident (left out by an older daemon) */
+  story?: IncidentStep[]
 }
 
 export interface Target {

@@ -8,10 +8,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
+import type { IncidentStep } from '../api/contract'
 import { PIC_MAX, pngOf } from '../composables/markShot'
 import { frameRefFor } from '../domain/frameRanges'
 import { buildHandoff, markAddress, type HandoffContext } from '../domain/handoff'
-import type { MarkTarget } from '../domain/markTarget'
+import { keyFrames } from '../domain/keyFrames'
+import { spanOf, type MarkTarget } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
 import type { Status } from '../domain/status'
 import { NOT_HERE, statusWords } from '../domain/statusWords'
@@ -84,6 +86,20 @@ export const useAgent = defineStore('agent', () => {
   function caretTo(n: number | null): void {
     caret.value = { n, k: (caret.value?.k ?? 0) + 1 }
   }
+  /** the attached incident's story (its steps, for the handoff's <incident> lines and the span's
+   * head picture), asked for when an incident is attached */
+  const story = shallowRef<{ id: string; steps: IncidentStep[] } | null>(null)
+  let storyAsk: Promise<void> = Promise.resolve()
+  function loadStory(id: string | null): void {
+    if (!id || story.value?.id === id) return
+    storyAsk = api
+      .incident(id)
+      .then((x) => {
+        if (incident.value === id) story.value = { id, steps: x.story ?? [] }
+      })
+      .catch(() => {})
+  }
+  watch(incident, loadStory, { immediate: true })
   /** the title bar's status (its composable runs where a component can host its clock) */
   const runStatus = shallowRef<Status | null>(null)
 
@@ -135,6 +151,9 @@ export const useAgent = defineStore('agent', () => {
     }
     if (review.active && review.number !== null) ctx.review = { draft: review.number, at: review.at + 1, total: review.changes.length }
     if (incident.value) ctx.incident = incident.value
+    // the story goes with a mark that stands for the incident's span (deleting it drops <incident>)
+    const sp = story.value
+    if (sp && sp.id === incident.value && marks.marks.some((m) => spanOf(m.target)?.incident === sp.id)) ctx.story = sp
     return ctx
   })
   /** when 預覽's text was built: a send sends that same text, its time included */
@@ -185,6 +204,8 @@ export const useAgent = defineStore('agent', () => {
 
   async function send(): Promise<void> {
     if (!canSend.value) return
+    // the incident's story, if it is still on its way
+    await storyAsk
     // exactly the text 預覽 shows (built now if it was not)
     void preview.value
     const h = buildHandoff(context.value, undefined, builtAt)
@@ -271,6 +292,20 @@ export const useAgent = defineStore('agent', () => {
     while (owner > 0 && run.steps[owner].frame !== frame) owner--
     return { kind: 'frame', frame, box: [0, 0, w, h], whole: true, step: run.steps[owner].seq }
   }
+  /** The incident `id` at step `at` as one mark: the whole frame of its step, standing for the span
+   * from the last recognised step to it. Null when the run recognised nothing before it (or the
+   * step has no kept frame): the caller then marks the step's frame alone. */
+  function spanFrame(at: number, id: string): MarkTarget | null {
+    const r = run.doc?.run
+    const k = keyFrames(run.steps, at)
+    const end = wholeFrame(at)
+    if (!k?.before || end?.kind !== 'frame') return null
+    const b = k.before.idx
+    const head = frameRefFor(run.steps, r?.frame_ranges ?? [], b)
+    // the steps between, as the story counts them: a poll that saw no new frame is not one
+    const gap = new Set(run.steps.slice(b + 1, at).map((x) => x.seq)).size
+    return { ...end, span: { incident: id, from: k.before.seq, to: k.incident.seq, state: k.before.state, head, gap } }
+  }
   /** a token and its words as one line: no token (no frame to mark) leaves the words alone */
   const lineOf = (tok: string, words: string) => (tok ? `${tok} ${words}` : words)
 
@@ -304,7 +339,8 @@ export const useAgent = defineStore('agent', () => {
     const s = r ? run.steps[at] : undefined
     incident.value = id
     open.value = true
-    const target = s ? wholeFrame(at) : null
+    // an incident's mark stands for its whole span; any other step is its own frame
+    const target = s ? ((inc && id ? spanFrame(at, id) : null) ?? wholeFrame(at)) : null
     // the mark says it was made at the stopped step, on the step itself (not on a selection)
     const place = { seq: s?.seq ?? null, items: [], primary: null, showStep: false }
     if (text.value.trim()) {
@@ -321,6 +357,6 @@ export const useAgent = defineStore('agent', () => {
   }
 
   return {
-    open, text, incident, beside, caret, caretTo, runStatus, judge, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
+    open, text, incident, story, beside, caret, caretTo, runStatus, judge, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
   }
 })

@@ -34,6 +34,24 @@ const grown = (p: Page) =>
     .toBe(true)
 
 /** after a shortcut: hovering @圖片1 shows its picture (not 「沒有預覽」), and 預覽 shows its thumbnail */
+/** an incident's mark: its card and its 預覽 thumbnail show the head and the tail of its span (both
+ * pictures loaded), an ellipsis between them with the steps it stands for */
+async function expectSpan(page: Page, gap: string): Promise<void> {
+  await box(page).locator('.ag-chip[data-n="1"]').first().hover()
+  const card = page.locator('.ag-card [data-span]')
+  await expect(card).toBeVisible()
+  const pics = card.locator('[data-end] img')
+  await expect(pics).toHaveCount(2)
+  for (const i of [0, 1]) await expect.poll(() => pics.nth(i).evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(0)
+  await expect(card.locator('[data-mid]')).toHaveText(`…${gap}`)
+  await expect(card.locator('[data-end="head"] figcaption')).toHaveText('最後認得')
+  await expect(card.locator('[data-end="tail"] figcaption')).toHaveText('卡住')
+  await page.mouse.move(0, 0)
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  await expect(box(page).locator('.pv-imgs [data-span] [data-end] img')).toHaveCount(2)
+  await expect(box(page).locator('.pv-none')).toHaveCount(0)
+}
+
 async function expectPicture(page: Page): Promise<void> {
   await box(page).locator('.ag-chip[data-n="1"]').first().hover()
   const peek = page.locator('.ag-card img')
@@ -219,15 +237,16 @@ test('交給 agent 除錯 on a paused step writes what the author would: @圖片
   await badge1.click()
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
   await expect(badge1).not.toHaveClass(/away/)
-  // the mark has its picture; 預覽: the whole-frame mark and its address; no stop line, step section or frame line of its own
+  // the mark stands for the incident's span: its card and 預覽 show its head and tail only; 預覽's
+  // text says the span with its picture call and get_incident, and <incident> tells its steps
   await page.mouse.move(0, 0)
-  await expectPicture(page)
+  await expectSpan(page, '2 步')
   const pre = box(page).locator('pre')
-  await expect(pre).toContainText('@圖片1（整張畫面 #')
-  await expect(pre).toContainText(/get_step\("toy-0001", 6\)/)
-  for (const gone of ['卡住的原因', '<step', '<review>', '<judgements>', 'identify_frame', '#6 的畫面']) await expect(pre).not.toContainText(gone)
-  await expect(box(page).locator('.pv-imgs figcaption')).toHaveText(['@圖片1'])
-  await expect(box(page).locator('.pv-imgs img')).toHaveCount(1)
+  await expect(pre).toContainText('@圖片1（事故 #3–#6 · get_handoff_image(<id>, "mark 1") · get_incident("toy-000006-unknown_state")）')
+  await expect(pre).toContainText('<incident id="toy-000006-unknown_state">\n範圍：#3 最後認得 menu → #4–#5 認不出、重試 → #6 放棄\n#3 認成 menu（')
+  await expect(pre).toContainText('細節用 get_step／get_frame／identify_frame／get_samples 自己查；判斷不出來先問作者。')
+  for (const gone of ['卡住的原因', '<step', '<review>', '<judgements>', '<images', '#6 的畫面']) await expect(pre).not.toContainText(gone)
+  await expect(box(page).locator('.pv-imgs figcaption').last()).toHaveText('@圖片1')
 })
 
 test('Debug with agent from an incident: sent with the incident, and 復原 leaves nothing on it', async ({ page }) => {
@@ -239,7 +258,7 @@ test('Debug with agent from an incident: sent with the incident, and 復原 leav
   await expect(ta).toBeFocused()
   // the mark gets its picture (loaded by its ref)
   expect(await textOf(ta)).toMatch(/^@圖片1 第 #\d+ 步卡住：/)
-  await expectPicture(page)
+  await expectSpan(page, '2 步')
   await ta.focus()
   const words = `e2e agent debug ${Date.now()}`
   sent.push(words)

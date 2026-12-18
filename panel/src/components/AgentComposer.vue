@@ -18,7 +18,7 @@ import { useI18n } from 'vue-i18n'
 import { keyHtml, keyless, vTooltip } from '../directives/tooltip'
 import { HANDOFF_ID, numberRuns, xmlRuns } from '../domain/handoff'
 import { register } from '../domain/escStack'
-import { domOf, rectOf, seenOf, targetKey, targetName, type MarkTarget, type Rect } from '../domain/markTarget'
+import { domOf, rectOf, seenOf, spanOf, targetKey, targetName, type MarkTarget, type Rect, type Span } from '../domain/markTarget'
 import { revealShift } from '../domain/markReveal'
 import { loadSession, saveSession } from '../domain/session'
 import { motionMs } from '../canvas/motion'
@@ -31,6 +31,7 @@ import { useMarks } from '../stores/marks'
 import { useRunStart } from '../stores/runStart'
 import { useRunStatus } from '../composables/useRunStatus'
 import PromptField from './PromptField.vue'
+import SpanThumbs from './SpanThumbs.vue'
 
 const { t } = useI18n()
 const agent = useAgent()
@@ -115,6 +116,13 @@ interface Shot {
   gone: boolean
   label: string
   mark: number
+  /** an incident's mark: its head and tail, not one picture */
+  span?: { span: Span; tail: string }
+}
+/** a mark's span and its tail (the incident's frame), if it stands for an incident's */
+function spanPic(tg: MarkTarget): { span: Span; tail: string } | null {
+  const sp = spanOf(tg)
+  return sp && tg.kind === 'frame' ? { span: sp, tail: tg.frame } : null
 }
 const pvPics = computed<Shot[]>(() => {
   if (!pv.value) return []
@@ -125,6 +133,7 @@ const pvPics = computed<Shot[]>(() => {
     gone: !m.thumb && marks.frameGone.has(targetKey(m.target)),
     label: tokOf(m.n),
     mark: m.n,
+    ...(spanPic(m.target) ? { span: spanPic(m.target)! } : {}),
   }))
 })
 // opened: a mark made off screen (or restored without a picture) gets one where it is now
@@ -156,7 +165,7 @@ function zoomClosed(key: string): void {
   box.value?.querySelector<HTMLElement>(`[data-shot="${key}"] .p-image-preview-mask`)?.focus({ preventScroll: true })
 }
 /** a picture's tip: what it is, and that a click shows it at its own size */
-const shotTip = (s: Shot) => `${t('mk.pvMarkTip', { tok: s.label })}${s.src ? `\n${t('mk.zoomTip')}` : ''}`
+const shotTip = (s: Shot) => `${t('mk.pvMarkTip', { tok: s.label })}${s.span ? `\n${t('mk.spanTip')}` : s.src ? `\n${t('mk.zoomTip')}` : ''}`
 /** a token in the preview: its picture comes into view */
 function toShot(n: number): void {
   box.value?.querySelector(`#pv-mark-${n}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -704,12 +713,14 @@ const fieldEl = () => field.value?.dom() ?? null
 /** the mark the pointer is on in the field: its thing lights on the page, its card shows */
 const card = ref<{ n: number; style: Record<string, string> } | null>(null)
 const cardMark = computed(() => (card.value ? (marks.marks.find((m) => m.n === card.value!.n) ?? null) : null))
+const cardSpan = computed(() => (cardMark.value ? spanPic(cardMark.value.target) : null))
 const tokOf = (n: number) => `@${t('mk.word')}${n}`
 function chipIn(el: HTMLElement, n: number): void {
   marks.hovered = n
   const c = el.getBoundingClientRect()
   const b = box.value?.getBoundingClientRect()
-  const W = 180
+  // an incident's card holds two pictures and what lies between them: wider
+  const W = marks.marks.some((m) => m.n === n && spanOf(m.target)) ? 280 : 180
   const left = b && b.left - W - 8 >= 6 ? b.left - W - 8 : (b?.right ?? c.right) + 8
   card.value = { n, style: { left: `${Math.min(window.innerWidth - W - 6, left)}px`, top: `${Math.max(6, c.top - 8)}px`, width: `${W}px` } }
 }
@@ -874,7 +885,8 @@ onBeforeUnmount(() => {
         </div>
         <PromptField ref="field" class="ag-ed" @chip-in="chipIn" @chip-out="chipOut" />
         <div v-if="card && cardMark" class="ag-card" :style="card.style" role="tooltip">
-          <img v-if="cardMark.thumb" :src="cardMark.thumb" alt="" />
+          <SpanThumbs v-if="cardSpan" :span="cardSpan.span" :tail="cardSpan.tail" size="card" />
+          <img v-else-if="cardMark.thumb" :src="cardMark.thumb" alt="" />
           <span v-else class="ag-card-none">{{ marks.frameGone.has(targetKey(cardMark.target)) ? t('mk.peekFrameGone') : t('mk.peekNone') }}</span>
           <b>{{ tokOf(cardMark.n) }} · {{ targetName(cardMark.target, t) }}</b>
           <span class="key-text" v-html="keyHtml(t('mk.chipKeys'))" />
@@ -896,8 +908,9 @@ onBeforeUnmount(() => {
                   :data-shot="s.key"
                   :aria-busy="s.wait ? 'true' : undefined"
                 >
+                  <SpanThumbs v-if="s.span" :span="s.span.span" :tail="s.span.tail" size="pv" />
                   <Image
-                    v-if="s.src"
+                    v-else-if="s.src"
                     :src="s.src"
                     :alt="s.label"
                     preview

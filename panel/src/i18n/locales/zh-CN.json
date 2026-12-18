@@ -712,7 +712,20 @@
     "rule3": "绝不操作游戏；只根据画面与重放判断。",
     "mWhole": "整张画面 #{n}",
     "picWhole": "整张画面 {f}",
-    "rule4": "不清楚作者指的是哪一个、或想怎么改时，先在这个对话里问作者，再提出草稿。"
+    "rule4": "不清楚作者指的是哪一个、或想怎么改时，先在这个对话里问作者，再提出草稿。",
+    "mSpan": "事故 #{a}–#{b}",
+    "picSpan": "事故 #{a}–#{b}：起点、画面有变的几张、终点，分开发送，每张前一行说明",
+    "range": "范围：#{a} 最后认得 {s} → {m} 认不出、重试 → #{z} 放弃",
+    "rangeShort": "范围：#{a} 最后认得 {s} → #{z} 放弃",
+    "stRecog": "认成 {s}（{v}/{b}）",
+    "stRecogBare": "认成 {s}",
+    "stLost": "认不出（最接近 {s} {v}/{b}）",
+    "stLostBare": "认不出",
+    "stNone": "没有动作",
+    "stAct": "{a} 点 {p}",
+    "stChanged": "画面变了",
+    "stSame": "画面没变",
+    "rule5": "细节用 get_step／get_frame／identify_frame／get_samples 自己查；判断不出来先问作者。"
   },
   "ag": {
     "open": "交给 Agent：自动附上当前位置",
@@ -805,7 +818,12 @@
     "count": "已标 {n} 个",
     "zoomTip": "点一下看原尺寸 · `Esc` 关闭",
     "zoomAria": "原尺寸预览",
-    "whole": "整张画面 #{n}"
+    "whole": "整张画面 #{n}",
+    "span": "事故 #{a}–#{b}",
+    "spanHead": "最后认得",
+    "spanTail": "卡住",
+    "spanGap": "{n} 步",
+    "spanTip": "整段事故：从最后认得的画面到卡住"
   },
   "reload": {
     "now": "界面已更新",

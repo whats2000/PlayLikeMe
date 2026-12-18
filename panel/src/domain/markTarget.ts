@@ -36,6 +36,9 @@ export type MarkTarget =
       whole?: true
       step?: number | null
       view?: [number, number, number, number]
+      /** with `whole`: the frame stands for an incident's whole span (除錯 on an incident) - `frame`
+       * is its end (the incident's step), `span.head` the last recognised step's frame */
+      span?: Span
     }
   /** a free box on the panel, in client px (nothing holds it) */
   | { kind: 'box'; rect: Rect }
@@ -54,6 +57,18 @@ export type MarkTarget =
    * the events of its edges, level 2 its event or the values read every step); `at`: the point
    * pressed, graph units */
   | { kind: 'wire'; level: string; a: string; b: string; name: string; about: Ref[]; at: [number, number] }
+/** an incident's span, from the last recognised step (`from`, its state, its frame `head`) to the
+ * incident's step (`to`); `gap`: the steps between them */
+export interface Span {
+  incident: string
+  from: number
+  to: number
+  state: string | null
+  head: string | null
+  gap: number
+}
+/** the span a mark stands for, if it is an incident's */
+export const spanOf = (t: MarkTarget): Span | null => (t.kind === 'frame' ? (t.span ?? null) : null)
 export type Fit = 'edges' | 'corner'
 
 export interface Surface {
@@ -103,6 +118,8 @@ interface Part {
   /** several on the page: told apart (and found again) by their words */
   many?: boolean
   name(el: Element): string
+  /** what tells one of `many` apart, where its words do not (a picture's are only its step number); its words by default */
+  key?(el: Element): string
 }
 /** Small, named parts of the panel that can be marked as they are, without a `data-mark` of their
  * own. Blank pane space is none of them, so it is no target. */
@@ -121,9 +138,11 @@ const PARTS: Part[] = [
   { sel: '[data-region="inspector"] .ib .row', ref: 'row', many: true, name: words },
   // the incident flyout slides out beside the inspector and is marked as the inspector is; shut (inert), it is behind the inspector and nothing
   { sel: FLY + ' .fly-h', ref: 'incident-header', name: (el) => clean(`${words(el.querySelector('.fly-t'))} ${words(el.querySelector('.fly-s'))}`, 60) },
-  { sel: FLY + ' .ib .sec', ref: 'incident-section', many: true, name: words },
+  // the report's album: its big picture by its caption, a picture of the strip by its caption, a group by its head
+  { sel: FLY + ' .rep-big', ref: 'incident-picture', name: (el) => clean(el.getAttribute('aria-label'), 60) || 'picture' },
+  { sel: FLY + ' .rep-t', ref: 'incident-frame', many: true, name: (el) => clean(el.getAttribute('aria-label'), 60), key: (el) => clean(el.getAttribute('aria-label'), 60) },
+  { sel: FLY + ' .ib .rep-gh', ref: 'incident-section', many: true, name: words },
   { sel: FLY + ' .ib .kv', ref: 'incident-kv', many: true, name: words },
-  { sel: FLY + ' .ib .row', ref: 'incident-row', many: true, name: words },
   { sel: '[data-region="log"] .evf', ref: 'log-header', name: (el) => el.closest('[aria-label]')?.getAttribute('aria-label') || 'log' },
   // the review's parts are named as the demo names them: the card by its place in the draft, a row
   // by its number and place, the scenario settings pill as such (the other changes' pill by its words)
@@ -170,7 +189,7 @@ export function markable(el: Element | null | undefined): boolean {
 /** one of the title bar's parts that can be marked (the rest of the title bar is not marking's) */
 export const titlePart = (el: Element | null | undefined): boolean => !!el?.closest?.(TITLE_PARTS)
 
-const partRef = (p: Part, el: Element) => (p.many ? `${p.ref}:${words(el)}` : p.ref)
+const partRef = (p: Part, el: Element) => (p.many ? `${p.ref}:${(p.key ?? words)(el)}` : p.ref)
 function partOfEl(el: Element): Part | null {
   return PARTS.find((p) => el.matches(p.sel)) ?? null
 }
@@ -354,7 +373,7 @@ export function targetKey(t: MarkTarget): string {
     case 'node':
       return `node:${refKey(t.ref)}`
     case 'frame':
-      return t.whole ? `frame:${t.frame}:whole` : t.at ? `frame:${t.frame}:@${t.at.join(',')}` : `frame:${t.frame}:${t.box.join(',')}`
+      return t.span ? `frame:${t.frame}:span:${t.span.incident}` : t.whole ? `frame:${t.frame}:whole` : t.at ? `frame:${t.frame}:@${t.at.join(',')}` : `frame:${t.frame}:${t.box.join(',')}`
     case 'box':
       return `box:${[t.rect.x, t.rect.y, t.rect.width, t.rect.height].map(Math.round).join(',')}`
     case 'area':
@@ -382,6 +401,7 @@ export function targetName(tg: MarkTarget, tr: Tr): string {
     case 'wire':
       return tg.name
     case 'frame':
+      if (tg.span) return tr('mk.span', { a: tg.span.from, b: tg.span.to })
       if (tg.whole) return tr('mk.whole', { n: tg.step ?? '?' })
       if (tg.label) return `${tr('mk.box')} ${tg.label}`
       if (tg.at) return tr('mk.point', { p: `(${tg.at.join(', ')})` })

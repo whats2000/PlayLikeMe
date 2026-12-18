@@ -258,8 +258,10 @@ describe('useAgent', () => {
       )
       const m = useMarks()
       expect(m.marks).toHaveLength(1)
+      // an incident's mark stands for its span: from the last recognised step (#3 menu) to it
       expect(m.marks[0].target).toEqual({
         kind: 'frame', frame: run.steps[6].frame, box: [0, 0, 640, 360], whole: true, step: 6,
+        span: { incident: 'toy-000006-unknown_state', from: 3, to: 6, state: 'menu', head: run.steps[3].frame, gap: 2 },
       })
       expect(m.marks[0].place.seq).toBe(6)
       expect(agent.open).toBe(true)
@@ -297,10 +299,42 @@ describe('useAgent', () => {
       expect(agent.preview).not.toContain(english)
       expect(agent.preview).not.toContain('卡住的原因')
       expect(agent.context).not.toHaveProperty('stop')
-      expect(agent.preview).toContain('@圖片1（整張畫面 #6 · ')
-      expect(agent.preview).toContain('@圖片1（整張畫面 #6 · get_handoff_image(<id>, "mark 1") · ')
+      expect(agent.preview).toContain('@圖片1（事故 #3–#6 · get_handoff_image(<id>, "mark 1") · get_incident("toy-000006-unknown_state")）')
       // the incident still goes along: the daemon links the handoff to its record
       expect(agent.preview).toContain('事故：toy-000006-unknown_state')
+    })
+
+    it('an incident with no recognised step before it: the step\'s own frame alone, as before', () => {
+      const { run, agent } = setup()
+      for (const s of run.doc!.run!.steps.slice(0, 6)) s.state = null
+      run.select(6)
+      agent.debug('toy-000006-unknown_state', english)
+      const [m] = useMarks().marks
+      expect(m.target).toEqual({ kind: 'frame', frame: run.steps[6].frame, box: [0, 0, 640, 360], whole: true, step: 6 })
+    })
+
+    it('the incident\'s story goes in <incident> while its mark is in; taking the mark out takes it out; a later mark is a normal one', async () => {
+      i18n.global.locale.value = 'zh-TW'
+      const { run, agent } = setup()
+      const steps = [
+        { seq: 3, state: 'menu', closest: { state: 'menu', score: 0.95, bar: 0.8 }, action: null, click: null, changed: true, frame: run.steps[3].frame },
+        { seq: 4, state: null, closest: { state: 'menu', score: 0.4, bar: 0.8 }, action: null, click: null, changed: true, frame: run.steps[4].frame },
+        { seq: 5, state: null, closest: { state: 'menu', score: 0.4, bar: 0.8 }, action: null, click: null, changed: false, frame: null },
+        { seq: 6, state: null, closest: { state: 'menu', score: 0.4, bar: 0.8 }, action: null, click: null, changed: false, frame: null },
+      ]
+      vi.spyOn(api, 'incident').mockImplementation(async () => ({ story: steps }) as never)
+      run.select(6)
+      agent.debug('toy-000006-unknown_state', english, '認不出畫面')
+      await flushPromises()
+      expect(agent.text.startsWith('@圖片1 ')).toBe(true)
+      expect(agent.caret).toMatchObject({ n: null })
+      expect(agent.preview).toContain('<incident id="toy-000006-unknown_state">\n範圍：#3 最後認得 menu → #4–#5 認不出、重試 → #6 放棄\n')
+      expect(agent.preview).toContain('#5–#6 認不出（最接近 menu 0.40/0.80）· 沒有動作 ×2 · 畫面沒變')
+      run.select(1)
+      agent.judge('result')
+      expect(useMarks().marks[1].target).toEqual({ kind: 'frame', frame: run.steps[1].frame, box: [0, 0, 640, 360], whole: true, step: 1 })
+      useMarks().remove(1)
+      expect(agent.preview).not.toContain('<incident')
     })
 
     it('a step with no kept frame: no mark, only the sentence', () => {
@@ -403,7 +437,8 @@ describe('useAgent', () => {
     run.select(4)
     await flushPromises()
     expect(agent.preview).toContain('This step: #4 · unknown screen\n')
-    for (const gone of ['<step', '<review>', '<images', '<verify>', 'identify_frame', 'fired', 'closest']) expect(agent.preview).not.toContain(gone)
+    // (the rules name the tools the agent may use; nothing else calls one)
+    for (const gone of ['<step', '<review>', '<images', '<verify>', 'identify_frame', 'fired', 'closest']) expect(agent.preview.split('<rules>')[0]).not.toContain(gone)
   })
 
   it('the selection is named by kind', () => {

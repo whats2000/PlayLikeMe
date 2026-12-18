@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { i18n } from '../i18n'
 import type { Ref } from '../stores/selection'
-import { buildHandoff, markAddress, markWhat, numberRuns, xmlRuns, type HandoffContext } from './handoff'
+import type { IncidentStep } from '../api/contract'
+import { buildHandoff, markAddress, markWhat, numberRuns, storyLines, xmlRuns, type HandoffContext } from './handoff'
 
 function ctx(p: Partial<HandoffContext> = {}): HandoffContext {
   return {
@@ -53,8 +54,9 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     // nothing of the step beyond what the header line shows: no section of its own, no frame, no decision
     expect(tag(prompt, 'where')).toContain('這一步：#12 · menu')
     for (const gone of ['step', 'review', 'images', 'verify', 'judgements']) expect(tag(prompt, gone)).toBeNull()
-    expect(prompt).not.toMatch(/identify_frame|觸發|\.png/)
-    expect(tag(prompt, 'rules')).toHaveLength(4)
+    // (the rules name the tools the agent may use; nothing else calls one)
+    expect(prompt.split('<rules>')[0]).not.toMatch(/identify_frame|觸發|\.png/)
+    expect(tag(prompt, 'rules')).toHaveLength(5)
     // every line is inside the handoff, and every tag that opens closes
     expect(prompt.split('\n')[0].startsWith('<handoff ')).toBe(true)
     expect(prompt.endsWith('</handoff>')).toBe(true)
@@ -96,15 +98,16 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
       'Sample labels only as a proposal for the author to confirm.',
       'Never drive the game; work from frames and replays.',
       'If it is unclear which thing the author means or what change they want, ask them in this chat before proposing.',
+      'Look into details yourself with get_step / get_frame / identify_frame / get_samples; ask the author first when you cannot tell.',
     ])
   })
 
-  it('<rules> has the fourth line in every locale', () => {
-    for (const l of ['en', 'zh-TW', 'zh-CN', 'ja']) {
+  it('<rules> has the fourth and fifth lines in every locale', () => {
+    for (const l of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko']) {
       i18n.global.locale.value = l as 'en'
       const rules = tag(build(ctx()).prompt, 'rules')!
-      expect([l, rules.length]).toEqual([l, 4])
-      expect([l, rules[3].length > 10, rules[3] !== rules[2]]).toEqual([l, true, true])
+      expect([l, rules.length]).toEqual([l, 5])
+      expect([l, rules[3].length > 10, rules[3] !== rules[2], rules[4].includes('get_step'), rules[4] !== rules[3]]).toEqual([l, true, true, true, true])
     }
   })
 
@@ -396,5 +399,68 @@ describe('markAddress: where the agent\'s tools find what a mark points at', () 
     expect(tag(prompt, 'author_request')).toEqual([
       '@image1 (state “main” · get_handoff_image(<id>, "mark 1") · states.main) @image2 (group “Any time” · get_handoff_image(<id>, "mark 2") · global_events, on_unknown) @image3 (any-time event “close_popup” · get_handoff_image(<id>, "mark 3") · global_events.close_popup)',
     ])
+  })
+})
+
+describe('an incident span mark (除錯 on an incident)', () => {
+  const C = (state: string, score: number) => ({ state, score, bar: 0.8 })
+  const st = (seq: number, p: Partial<IncidentStep> = {}): IncidentStep => ({
+    seq, state: null, closest: C('menu', 0.41), action: null, click: null, changed: false, frame: null, ...p,
+  })
+  const STEPS: IncidentStep[] = [
+    st(3, { state: 'menu', closest: C('menu', 0.95), changed: true }),
+    st(4, { action: 'dismiss_unknown', click: [40, 30], changed: true }),
+    st(5, { action: 'dismiss_unknown', click: [40, 30] }),
+    st(6, { action: 'dismiss_unknown', click: [40, 30] }),
+    st(7, { changed: true }),
+    st(8),
+    st(9),
+    st(10, { changed: true }),
+  ]
+  const span = { incident: 'toy-000010-unknown_state', from: 3, to: 10, state: 'menu', head: 'run/toy-0001/aa', gap: 6 }
+  const mark = { n: 1, text: '', target: { kind: 'frame' as const, frame: 'run/toy-0001/bb', box: [0, 0, 640, 360] as [number, number, number, number], whole: true as const, step: 10, span } }
+
+  it('storyLines: one range line, one line per step, identical steps in a row merged', () => {
+    expect(storyLines(STEPS)).toEqual([
+      '範圍：#3 最後認得 menu → #4–#9 認不出、重試 → #10 放棄',
+      '#3 認成 menu（0.95/0.80）· 沒有動作 · 畫面變了',
+      '#4 認不出（最接近 menu 0.41/0.80）· dismiss_unknown 點 [40, 30] · 畫面變了',
+      '#5–#6 認不出（最接近 menu 0.41/0.80）· dismiss_unknown 點 [40, 30] ×2 · 畫面沒變',
+      '#7 認不出（最接近 menu 0.41/0.80）· 沒有動作 · 畫面變了',
+      '#8–#9 認不出（最接近 menu 0.41/0.80）· 沒有動作 ×2 · 畫面沒變',
+      '#10 認不出（最接近 menu 0.41/0.80）· 沒有動作 · 畫面變了',
+    ])
+  })
+
+  it('storyLines: an old run that did not record them says no closest state, no click and nothing on change', () => {
+    const old = [st(1, { state: 'menu', closest: null, changed: null }), st(2, { closest: null, action: 'dismiss_unknown', changed: null })]
+    expect(storyLines(old)).toEqual(['範圍：#1 最後認得 menu → #2 放棄', '#1 認成 menu · 沒有動作', '#2 認不出 · dismiss_unknown'])
+  })
+
+  it('the mark says the span with its picture call and get_incident; <incident> holds the story; <images> stays out', () => {
+    const { prompt } = build(ctx({
+      said: '@圖片1 卡住了',
+      incident: span.incident,
+      marks: [{ ...mark, address: markAddress(mark.target, null, 'toy-0001') }],
+      story: { id: span.incident, steps: STEPS },
+    }))
+    expect(tag(prompt, 'author_request')).toEqual([
+      `@圖片1（事故 #3–#10 · get_handoff_image(<id>, "mark 1") · get_incident("${span.incident}")） 卡住了`,
+    ])
+    const lines = prompt.split('\n')
+    const i = lines.indexOf(`<incident id="${span.incident}">`)
+    expect(i).toBeGreaterThan(lines.indexOf('</where>'))
+    expect(lines.slice(i + 1, i + 3)).toEqual(['範圍：#3 最後認得 menu → #4–#9 認不出、重試 → #10 放棄', '#3 認成 menu（0.95/0.80）· 沒有動作 · 畫面變了'])
+    expect(tag(prompt, 'images')).toBeNull()
+    expect(tag(prompt, 'rules')).toContain('細節用 get_step／get_frame／identify_frame／get_samples 自己查；判斷不出來先問作者。')
+  })
+
+  it('a span mark the words do not name is listed in <images> as the span', () => {
+    const { prompt } = build(ctx({ said: 'look', marks: [{ ...mark, address: null }] }))
+    expect(tag(prompt, 'images')).toEqual(['@圖片1: get_handoff_image(<id>, "mark 1") - 事故 #3–#10：起點、畫面有變的幾張、終點，分開送，每張前一行說明'])
+  })
+
+  it('no story: no <incident> section', () => {
+    expect(tag(build(ctx({ incident: span.incident })).prompt, 'incident')).toBeNull()
   })
 })

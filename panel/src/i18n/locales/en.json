@@ -712,7 +712,20 @@
     "rule3": "Never drive the game; work from frames and replays.",
     "mWhole": "whole frame #{n}",
     "picWhole": "the whole frame {f}",
-    "rule4": "If it is unclear which thing the author means or what change they want, ask them in this chat before proposing."
+    "rule4": "If it is unclear which thing the author means or what change they want, ask them in this chat before proposing.",
+    "mSpan": "incident #{a}–#{b}",
+    "picSpan": "incident #{a}–#{b}: the start, each frame that changed, the end, sent separately with a line each",
+    "range": "Range: #{a} last recognised {s} → {m} unrecognised, retried → #{z} gave up",
+    "rangeShort": "Range: #{a} last recognised {s} → #{z} gave up",
+    "stRecog": "recognised as {s} ({v}/{b})",
+    "stRecogBare": "recognised as {s}",
+    "stLost": "unrecognised (closest {s} {v}/{b})",
+    "stLostBare": "unrecognised",
+    "stNone": "no action",
+    "stAct": "{a} at {p}",
+    "stChanged": "frame changed",
+    "stSame": "frame unchanged",
+    "rule5": "Look into details yourself with get_step / get_frame / identify_frame / get_samples; ask the author first when you cannot tell."
   },
   "ag": {
     "open": "Hand to the agent: where you are is attached",
@@ -805,7 +818,12 @@
     "count": "{n} marked",
     "zoomTip": "Click to see it at full size · `Esc` closes",
     "zoomAria": "Full-size picture",
-    "whole": "Whole frame #{n}"
+    "whole": "Whole frame #{n}",
+    "span": "incident #{a}–#{b}",
+    "spanHead": "last known",
+    "spanTail": "stuck",
+    "spanGap": "{n} step | {n} steps",
+    "spanTip": "The whole incident: from the last recognised screen to where it got stuck"
   },
   "reload": {
     "now": "The panel was updated",
