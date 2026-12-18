@@ -14,6 +14,7 @@ import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
 import { useVersions } from '../stores/versions'
 import InspectorScroll from './InspectorScroll.vue'
+import LoadingSpin from './LoadingSpin.vue'
 
 const { t } = useI18n()
 const review = useReview()
@@ -75,7 +76,7 @@ function verifyNow(): void {
         <p v-if="d.why" class="ic-note">{{ t('ver.why', { w: d.why }) }}</p>
         <p v-if="d.stale" class="ic-note warn">{{ t('rv.stale') }}</p>
         <p class="ic-note key-text" v-html="keyHtml(t('rv.start'))" />
-        <div v-if="verifying" class="ic-vf" role="status" data-a="verifying"><i class="ic-spin" aria-hidden="true" />{{ t('rv.verifying') }}</div>
+        <LoadingSpin v-if="verifying" class="ic-vf" data-a="verifying" :delay="0" :size="11" :word="t('rv.verifying')" />
       </template>
       <div v-else class="ic-card" :data-n="c.n" :data-i="review.at + 1" :data-of="review.changes.length">
         <div class="ic-k">
@@ -98,7 +99,7 @@ function verifyNow(): void {
             {{ l[0] === ' ' ? l[1].trim() : `${l[0]} ${l[1].trim()}` }}
           </div>
         </div>
-        <div v-if="verifying" class="ic-vf" role="status" data-a="verifying"><i class="ic-spin" aria-hidden="true" />{{ t('rv.verifying') }}</div>
+        <LoadingSpin v-if="verifying" class="ic-vf" data-a="verifying" :delay="0" :size="11" :word="t('rv.verifying')" />
         <div v-else-if="c.hits === null" class="ic-vf">
           <span>{{ t('rv.unverifiedHits') }}</span>
           <button v-tooltip.top="t('ver.verifyBtnTip')" type="button" class="ic-step" data-a="verify" @click="verifyNow">{{ t('ver.verifyBtn') }}</button>
@@ -279,26 +280,6 @@ function verifyNow(): void {
 .ic-fl {
   font-size: 11.5px;
   margin-right: 2px;
-}
-.ic-spin {
-  width: 11px;
-  height: 11px;
-  flex: none;
-  box-sizing: border-box;
-  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  animation: ic-spin 0.8s linear infinite;
-}
-@keyframes ic-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ic-spin {
-    animation: none;
-  }
 }
 .ic-row {
   display: flex;

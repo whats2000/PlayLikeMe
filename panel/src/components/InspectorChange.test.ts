@@ -146,6 +146,8 @@ describe('the inspector while reviewing', () => {
     await flushPromises()
     expect(api.verify).toHaveBeenCalledWith('toy', 1)
     expect(w.find('.ic-card [data-a="verifying"]').text()).toBe('Verifying… (only recorded frames are replayed)')
+    expect(w.find('.ic-card [data-a="verifying"]').attributes('role')).toBe('status')
+    expect(w.find('.ic-card [data-a="verifying"] .ls-ring').exists()).toBe(true)
     done()
     await flushPromises()
     expect(w.find('[data-a="verifying"]').exists()).toBe(false)

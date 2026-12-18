@@ -179,6 +179,7 @@ describe('ReviewBar', () => {
     await flushPromises()
     expect(goLive(w).text()).toBe('Going live…')
     expect(goLive(w).attributes('aria-busy')).toBe('true')
+    expect(goLive(w).find('.ls-ring').exists()).toBe(true)
     expect(w.find('[data-a="reject"]').attributes('disabled')).toBeDefined()
     fail(new Error('refused'))
     await flushPromises()

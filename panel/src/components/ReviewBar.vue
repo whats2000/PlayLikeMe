@@ -19,6 +19,7 @@ import { useConnection } from '../stores/connection'
 import { useReview } from '../stores/review'
 import { useVersions } from '../stores/versions'
 import StaleConfirm from './StaleConfirm.vue'
+import LoadingSpin from './LoadingSpin.vue'
 
 const { t } = useI18n()
 const review = useReview()
@@ -134,14 +135,14 @@ watch(
           :aria-busy="doing('golive') || undefined"
           @click="goLive"
         >
-          <i v-if="doing('golive')" class="rvb-spin" aria-hidden="true" />
+          <LoadingSpin v-if="doing('golive')" :delay="0" />
           <svg v-else viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
           <span>{{ doing('golive') ? t('ver.liveIng') : t('ver.goLive') }}</span>
         </Button>
       </span>
       <span v-tooltip.bottom="held && !doing('drop') ? t(held === 'offline' ? 'ver.offlineReject' : 'ver.busy') : undefined" :tabindex="held && !doing('drop') ? 0 : undefined" class="rvb-ibw">
         <Button v-if="doing('drop')" class="rvb-live rvb-text" size="small" data-a="reject" disabled aria-busy="true">
-          <i class="rvb-spin" aria-hidden="true" /><span>{{ t('ver.rejectIng') }}</span>
+          <LoadingSpin :delay="0" /><span>{{ t('ver.rejectIng') }}</span>
         </Button>
         <Button
           v-else
@@ -213,21 +214,6 @@ watch(
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.rvb-spin {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  box-sizing: border-box;
-  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  animation: rvb-spin 0.8s linear infinite;
-}
-@keyframes rvb-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 .rvb :deep(.p-button.rvb-live[aria-busy='true']:disabled) {
   opacity: 1;
@@ -385,9 +371,6 @@ watch(
   .rvb-w,
   .rvb {
     transition: none;
-  }
-  .rvb-spin {
-    animation: none;
   }
 }
 </style>

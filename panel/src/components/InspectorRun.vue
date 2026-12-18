@@ -22,6 +22,7 @@ import AgentDebugButton from './AgentDebugButton.vue'
 import FrameViewer from './FrameViewer.vue'
 import InspectorRules from './InspectorRules.vue'
 import InspectorScroll from './InspectorScroll.vue'
+import LoadingSpin from './LoadingSpin.vue'
 
 const { t, locale } = useI18n()
 const run = useRun()
@@ -149,7 +150,10 @@ const openIncident = useOpenIncident()
       <InspectorScroll>
         <template v-if="events.length || pending">
           <div class="sec">{{ t('insp.rules') }} <span class="n">{{ events.length || '' }}</span></div>
-          <p v-if="pending && !events.length" class="note">{{ conn.offline ? t('insp.offlineWait') : t('insp.loading') }}</p>
+          <p v-if="pending && !events.length" class="note">
+            <template v-if="conn.offline">{{ t('insp.offlineWait') }}</template>
+            <LoadingSpin v-else :word="t('status.loading')" />
+          </p>
           <InspectorRules
             :events="events"
             :rules="rules"

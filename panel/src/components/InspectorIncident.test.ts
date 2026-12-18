@@ -37,6 +37,30 @@ afterEach(() => {
 })
 
 describe('InspectorIncident', () => {
+  it('while the incident loads it shows the spinner and the word Loading after 300 ms, not a bare …', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useRun().doc = structuredClone(toy) as unknown as UiRun
+    let answer: (i: Incident) => void = () => {}
+    vi.spyOn(api, 'incident').mockImplementation(() => new Promise<Incident>((r) => (answer = r)))
+    const w = mount(InspectorIncident, { props: { id: INC.id }, attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
+    mounted.push(w)
+    await flushPromises()
+    expect(w.find('.note [role="status"]').exists()).toBe(false) // a quick load flashes nothing
+    await new Promise((r) => setTimeout(r, 350))
+    const s = w.find('.note [role="status"]')
+    expect(s.exists()).toBe(true)
+    expect(s.text()).toBe('Loading')
+    expect(s.find('.ls-ring').exists()).toBe(true)
+    expect(w.find('.note').text()).toBe('Loading')
+    i18n.global.locale.value = 'zh-TW'
+    await flushPromises()
+    expect(w.find('.note').text()).toBe('載入中')
+    answer(INC)
+    await flushPromises()
+    expect(w.find('.note').exists()).toBe(false)
+  })
+
   it('heads the inspector with the step and the kind in panel words; the bundle id only in the tip', async () => {
     i18n.global.locale.value = 'zh-TW'
     await make()

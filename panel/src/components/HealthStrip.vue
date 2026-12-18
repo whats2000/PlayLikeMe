@@ -13,6 +13,7 @@ import { useHealth } from '../composables/useHealth'
 import { vTooltip } from '../directives/tooltip'
 import { useConnection } from '../stores/connection'
 import { useToasts } from '../stores/toasts'
+import LoadingSpin from './LoadingSpin.vue'
 
 /** how long 重新啟動 waits for the connection to drop and come back before it is free again */
 const RESTART_WAIT_MS = 30_000
@@ -91,7 +92,7 @@ onBeforeUnmount(() => clearTimeout(wait))
           :aria-busy="restarting || undefined"
           @click="restart"
         >
-          <i v-if="restarting" class="hs-spin" aria-hidden="true" />
+          <LoadingSpin v-if="restarting" :delay="0" />
           <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
           <span>{{ t('health.restart') }}</span>
         </button>
@@ -209,25 +210,6 @@ onBeforeUnmount(() => clearTimeout(wait))
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.hs-spin {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  animation: hs-spin 0.8s linear infinite;
-}
-@keyframes hs-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hs-spin {
-    animation: none;
-  }
 }
 @media (max-width: 480px) {
   .hs-r {

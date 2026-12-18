@@ -282,7 +282,7 @@ describe('HealthStrip restart', () => {
     const b = button(w)
     expect(b.attributes('disabled')).toBeDefined()
     expect(b.attributes('aria-busy')).toBe('true')
-    expect(b.find('.hs-spin').exists()).toBe(true)
+    expect(b.find('.ls-ring').exists()).toBe(true)
     await b.trigger('click')
     expect(api.restart).toHaveBeenCalledTimes(1)
   })
@@ -307,7 +307,7 @@ describe('HealthStrip restart', () => {
     const b = button(w)
     expect(b.exists()).toBe(true)
     expect(b.attributes('disabled')).toBeUndefined()
-    expect(b.find('.hs-spin').exists()).toBe(false)
+    expect(b.find('.ls-ring').exists()).toBe(false)
   })
 
   it('the row retracts when the versions match after the restart', async () => {
@@ -331,7 +331,7 @@ describe('HealthStrip restart', () => {
     expect(useToasts().show).toHaveBeenCalledWith('Could not restart the daemon: the daemon is already restarting')
     const b = button(w)
     expect(b.attributes('disabled')).toBeUndefined()
-    expect(b.find('.hs-spin').exists()).toBe(false)
+    expect(b.find('.ls-ring').exists()).toBe(false)
   })
 
   it('no answer at all is said too', async () => {

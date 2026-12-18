@@ -185,6 +185,27 @@ describe('InspectorBody', () => {
     expect(w.text()).not.toContain(wait)
   })
 
+  it('online, a step whose record has not come shows the spinner and the word Loading after 300 ms, not a bare …', async () => {
+    const d = doc()
+    d.run!.steps[1].rules = null
+    const { useConnection } = await import('../stores/connection')
+    const { w, run } = await make(0)
+    run.rulesAt = vi.fn(() => new Promise<null>(() => {}))
+    // the step before is not kept in its place (that is for a live run's next step): the record is awaited
+    useConnection().state = 'offline'
+    run.doc = d
+    run.index = 1
+    await flushPromises()
+    useConnection().state = 'online'
+    await flushPromises()
+    expect(w.find('.note [role="status"]').exists()).toBe(false) // a quick load flashes nothing
+    await new Promise((r) => setTimeout(r, 350))
+    const s = w.find('.note [role="status"]')
+    expect(s.exists()).toBe(true)
+    expect(s.text()).toBe('Loading')
+    expect(w.find('.note').text()).toBe('Loading')
+  })
+
   it('a recorded frame is named as the last run, as on the canvas (the demo\'s src_rec)', async () => {
     const { frameNote } = await import('../domain/inspect')
     const n = frameNote({ ref: 'f', state: 'kept', own: false, seq: null, recorded: { frame: 'f', run: 'r1', seq: 4 } }, i18n.global.t)

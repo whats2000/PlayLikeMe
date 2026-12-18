@@ -7,6 +7,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MemoryName, UiCondition, UiNode, UiRule } from '../api/contract'
 import { condNeed, type Word } from '../domain/inspect'
+import LoadingSpin from './LoadingSpin.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -40,6 +41,8 @@ interface Row {
   meter: { score: number; bar: number | null; ok: boolean } | null
   text: string
   region: boolean
+  /** the record has not come: the spinner stands where the verdict will be */
+  loading: boolean
 }
 const rows = computed<Row[]>(() => {
   const list = props.defs ?? props.rule?.conditions.map((c) => ({ node: c.node, params: {}, template: null, as: c.as, irreversible: false }) as UiNode) ?? []
@@ -47,7 +50,7 @@ const rows = computed<Row[]>(() => {
     const c: UiCondition | undefined = props.rule?.conditions.find((x) => x.index === i)
     const check = c ? c.check : props.pending ? 'pending' : 'not_reached'
     let text = ''
-    if (!c) text = props.pending ? t('insp.loading') : t('check.not_reached')
+    if (!c) text = props.pending ? '' : t('check.not_reached')
     else if (c.score === null) {
       const need = condNeed(c, d, props.rule, props.memory, props.names)
       text = need
@@ -61,6 +64,7 @@ const rows = computed<Row[]>(() => {
       meter: c && c.score !== null ? { score: c.score, bar: c.bar, ok: c.check === 'true' } : null,
       text,
       region: !!c?.region,
+      loading: !c && props.pending,
     }
   })
 })
@@ -95,7 +99,7 @@ function pick(r: Row): void {
         </span>
         <span>{{ r.meter.score.toFixed(3) }}{{ r.meter.bar !== null ? ` / ${r.meter.bar}` : '' }}</span>
       </span>
-      <span v-else class="cd-v" :class="`c-${r.check}`">{{ r.text }}</span>
+      <span v-else class="cd-v" :class="`c-${r.check}`"><LoadingSpin v-if="r.loading" :word="t('status.loading')" :size="10" /><template v-else>{{ r.text }}</template></span>
     </div>
   </div>
 </template>

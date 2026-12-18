@@ -7,6 +7,7 @@ import { api, ApiError } from '../api/client'
 import { useConnection } from '../stores/connection'
 import { HOSTED, useRun } from '../stores/run'
 import { useToasts } from '../stores/toasts'
+import LoadingSpin from './LoadingSpin.vue'
 
 // ■ on the left, ⏸ / ▶ on the right while a run is hosted; a lone ▶ when there is none. The
 // right-hand button is one element throughout, so a pause that becomes a resume (or a stop that
@@ -96,7 +97,7 @@ watch(hosted, async (now) => {
         :aria-label="tip('stop')"
         @click="act('stop')"
       >
-        <i v-if="pending === 'stop'" class="rc-spin" aria-hidden="true" />
+        <LoadingSpin v-if="pending === 'stop'" :delay="0" />
         <svg v-else viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1" /></svg>
       </Button>
     </span>
@@ -117,7 +118,7 @@ watch(hosted, async (now) => {
         :aria-label="tip(main)"
         @click="onMain"
       >
-        <i v-if="pending === main" class="rc-spin" aria-hidden="true" />
+        <LoadingSpin v-if="pending === main" :delay="0" />
         <svg v-else-if="main === 'hold'" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9M11 3.5v9" /></svg>
         <svg v-else viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6l8-4.8z" /></svg>
       </Button>
@@ -160,23 +161,5 @@ watch(hosted, async (now) => {
 }
 .rc-b:disabled {
   opacity: 0.4;
-}
-.rc-spin {
-  width: 12px;
-  height: 12px;
-  border: 2px solid color-mix(in srgb, var(--fg) 25%, transparent);
-  border-top-color: var(--fg);
-  border-radius: 50%;
-  animation: rc-spin 0.8s linear infinite;
-}
-@keyframes rc-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rc-spin {
-    animation: none;
-  }
 }
 </style>

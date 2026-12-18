@@ -116,6 +116,7 @@ describe('RunControls', () => {
     await hold.trigger('click')
     expect(w.find('[data-a="stop"]').attributes('aria-disabled')).toBe('true')
     expect(hold.attributes('aria-busy')).toBe('true')
+    expect(hold.find('[role="status"] .ls-ring').exists()).toBe(true) // the spinner stands in the icon's place at once
     await w.find('[data-a="stop"]').trigger('click')
     expect(api.stop).not.toHaveBeenCalled()
     fail(new Error('x'))

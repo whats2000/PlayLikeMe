@@ -16,6 +16,7 @@ import { useRun } from '../stores/run'
 import AgentDebugButton from './AgentDebugButton.vue'
 import FrameViewer from './FrameViewer.vue'
 import InspectorScroll from './InspectorScroll.vue'
+import LoadingSpin from './LoadingSpin.vue'
 
 const props = defineProps<{ id: string }>()
 const { t, locale } = useI18n()
@@ -84,7 +85,7 @@ watchEffect(() => {
       <AgentDebugButton :incident="x.id" :reason="x.reason" />
     </div>
     <p v-else-if="error" class="note">{{ conn.offline ? t('insp.offline') : t('insp.loadErr', { e: error }) }}</p>
-    <p v-else-if="!x" class="note">{{ t('insp.loading') }}</p>
+    <p v-else-if="!x" class="note"><LoadingSpin :word="t('status.loading')" /></p>
     <FrameViewer v-if="x" :frame-ref="picked" frame-state="kept" :viewport="run.doc?.scenario.viewport" :empty-tip="t('fv.noFrame')" />
     <InspectorScroll>
       <template v-if="strip.length">
