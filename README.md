@@ -6,7 +6,7 @@
 
 **Record yourself playing a game, and PlayLikeMe learns to play like you.**
 
-![Status](https://img.shields.io/badge/status-design%20stage-orange)
+![Status](https://img.shields.io/badge/status-in%20development-orange)
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
 ![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
@@ -22,12 +22,12 @@
 PlayLikeMe is a tool for automating games through the screen. You record a run, an agent turns it into a scenario, and you check and adjust it in a panel. Scenarios are built from nodes rather than custom code, and a scenario only acts on what it has clearly recognised on screen. When it sees something it doesn't know, it stops and tells you why.
 
 > [!NOTE]
-> PlayLikeMe is in the design stage. There is no code or release yet; this page describes what is planned. See [docs/vision.md](docs/vision.md) for the milestones.
+> PlayLikeMe is in development and has no release yet. This page also describes features that are still planned. See [docs/vision.md](docs/vision.md) for the milestones.
 
 ## ✨ Features
 
 - **Start from a recording.** The agent drafts the screens, the steps and its guesses about your choices. You confirm or correct them.
-- **Edit by hand, too.** Anything the agent builds you can build or change yourself in a node editor like ComfyUI's: draw a box on the game to add a condition, add preprocessing such as a colour mask and see its result, and watch every node's output live as the scenario runs.
+- **Adjust by hand.** The agent builds the scenario; you fine-tune it in place: redraw a box on the game, change a value, turn a rule on or off, and test a single node before you save. Planned for milestone 1.
 - **Nodes instead of code.** A scenario is a graph of game states. Each state uses nodes such as reading a number, scanning a list or picking the best option, and you set their parameters.
 - **Acts only on clear matches.** Every click is based on a confident detection. If something isn't found, the scenario treats it as unknown and does not guess.
 - **Stops with a reason.** An unknown screen pauses the scenario, marks it red in the panel and saves the frames. From there you can hand the case to your agent to debug.
@@ -119,11 +119,11 @@ flowchart LR
 
 | Milestone | Scope | State |
 | :--- | :--- | :---: |
-| 1. Engine | Node protocol, core nodes, CDP backend, runner, incidents, author panel with a node editor, MCP | 🟡 next |
+| 1. Engine | Node protocol, core nodes, CDP backend, runner, incidents, author panel to run, inspect and adjust scenarios, MCP | 🟡 in progress |
 | 2. Recording-assisted authoring | Recorder, states from frames, agent drafts | ⚪ |
 | 3. Multiple scenarios | Priorities, preemption, resume | ⚪ |
 | 4. Players | Desktop app, player mode, sharing | ⚪ |
-| Later | Runtime correction, native windows, Android emulator | ⚪ |
+| Later | Full node editor (if people need it once recording is mature), runtime correction, native windows, Android emulator | ⚪ |
 
 ---
 

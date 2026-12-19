@@ -1,6 +1,10 @@
 # Author panel redesign
 
 Status: phase 1 (View) built, 2026-12-15; phase 2 (Edit) not started.
+Scope change, 2026-12-19: milestone 1 gets in-place adjustments only. The full
+editor (R1 to R6 and R8 as far as they cover building and wiring by hand) waits
+until recording is mature, and is built only if people need it. See "Editing by
+hand" in [design.md](../../design.md).
 Drafted 2026-12-08. Replaces the panel section of
 [2026-12-07-author-panel-mcp.md](2026-12-07-author-panel-mcp.md) §6 as the
 design to build. The daemon, store and MCP parts of that spec stand.

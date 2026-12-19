@@ -55,9 +55,9 @@ another program or an agent can run it like a function.
   the scenario stops safely and says so in plain words.
 - **Scenario authors get leverage.** A recording and an agent do the
   tedious and expert parts (states, anchors, thresholds, evidence); the
-  author decides the logic of the game or the business process. Anything the agent does, the author can
-  also do or change by hand in a node editor that is as easy to pick up as
-  Klick'r.
+  author decides the logic of the game or the business process. The agent
+  builds; the author adjusts the result in place (a box, a value, a rule), as
+  directly as in Klick'r.
 - **The platform gets accumulation.** Every good node becomes everyone's
   capability, and every incident becomes a regression test. Knowledge
   compounds instead of every bot starting from zero.
@@ -118,12 +118,12 @@ stays with the user.
 
 | Milestone | Delivers | For |
 |---|---|---|
-| **1. Trustworthy engine** | Node protocol, core and pattern nodes, CDP backend, state-machine runner, incident bundles, author web panel with live status, evidence and a node editor (add nodes by drawing boxes on the frame, preprocessing with previews, live per-node output), MCP for the author's agent, one scenario per window. The reference scenario runs. | Authors |
+| **1. Trustworthy engine** | Node protocol, core and pattern nodes, CDP backend, state-machine runner, incident bundles, author web panel with live status, evidence and in-place adjustments (redraw a box on the frame, change a value, turn a rule on or off, test one node), MCP for the author's agent, one scenario per window. The reference scenario runs. | Authors |
 | **2. Recording-assisted authoring** | Recorder, segmentation into states, action alignment, the agent's draft scenario and hypotheses, confirmation in the panel. | Authors |
 | **2b. Inputs, outputs and agent runs** | Typed inputs and data tables with per-row state and resume, a type-text action, secret inputs kept out of logs and frames, declared outputs and a run result, an Ask AI node with a checked output schema and a per-run budget, `run_scenario` and `get_run_output` for the agent under per-scenario permissions, the data-entry reference scenario. | Authors, teams automating business software |
 | **3. Many scenarios** | Scheduler with priorities, preemption and resume across scenarios and windows. | Authors, players |
 | **4. Players** | Packaged desktop app, player mode, `.plm` sharing with import checks, version history UI. | Players |
-| **Later** | Live correction through an AI API, native window backend, Android emulator backend, a shared gallery. | |
+| **Later** | A full node editor (adding and wiring nodes by hand, preprocessing with previews, live per-node output), only after recording is mature and only if people turn out to need it. Live correction through an AI API, native window backend, Android emulator backend, a shared gallery. | |
 
 Kept from day one, so later milestones do not break earlier work: schema and
 protocol versions, translation files for UI strings, Klick'r attribution

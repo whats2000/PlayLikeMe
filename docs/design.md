@@ -8,9 +8,8 @@ Goals, non-goals, success criteria and milestones are in
 An author records themselves playing a game. PlayLikeMe infers a **state
 graph** that imitates their play, and a deterministic Runner executes it. An
 agent (for example Claude Code) **guesses the author's decision logic**; the
-author confirms or corrects those guesses in a visual panel, and can build
-or change any part of the scenario by hand there, as directly as in Klick'r
-(see Editing by hand). The finished
+author confirms or corrects those guesses in a visual panel, and can adjust the
+scenario in place there, as directly as in Klick'r (see Editing by hand). The finished
 scenario can be shared, and a player who never touches any of this imports
 it and runs it. When the Runner meets a screen it does not expect, it stops
 and reports, and the agent helps fix the graph.
@@ -370,7 +369,7 @@ recorded size and never clicks on coordinates computed for another size.
 Graphics cards, drivers and browser versions draw a few pixels differently.
 Thresholds keep a margin for this, and a newly imported scenario first runs
 in Observe mode. When a screen is still not recognised, the scenario stops
-on that frame and the player fixes it in the editor: draw the box again on
+on that frame and the player fixes it in the panel: draw the box again on
 this machine's frame, test it, and save it as a new variant beside the old
 one. This is why hand editing has to be as easy as in Klick'r.
 
@@ -420,7 +419,7 @@ three clients from the same state:
 status as one plain sentence, its parameters as a form, and alerts with what
 to do next. **Author mode** adds the graph, detectors and scores, the
 recording timeline, the hypothesis queue, incidents and version history, and
-lets the author edit all of it by hand.
+lets the author adjust the scenario in place (see Editing by hand).
 
 ### The debug Chrome's port
 
@@ -543,15 +542,29 @@ launch:
 
 ## Editing by hand
 
-The agent is the fast way to build a scenario, not the only way. Anything
-the agent can do to a scenario, a person can do in the panel, and it should
-feel as direct as Klick'r: look at the game, draw a box, test it, save.
-Being agent-first never excuses a clumsy editor.
+The baseline is that **the agent builds and a person adjusts**. Building a
+scenario from nothing by hand is not a goal of milestone 1. Adjusting one
+should feel as direct as Klick'r: look at the game, draw a box, test it, save.
+
+### In-place adjustments (milestone 1, not built yet)
+
+A person changes what is already there, where it is shown:
+
+- **Redraw a box on the frame** to move a detection region or cut a template
+  again.
+- **Change a value, or turn a rule on or off**, in the inspector.
+- **Test one node** on a frame before saving.
+- **Save as a draft**, which takes the same verify and go-live path as the
+  agent's drafts.
+
+Adding nodes, wiring them and changing the state graph go through the agent
+until the full editor exists.
 
 ### One write path
 
 The panel and the agent change scenarios through the same edit API in the
-daemon. There is no agent-only operation and no panel-only file format.
+daemon, and there is no panel-only file format. The panel offers a part of
+that API; the rest is reached through the agent.
 Every edit, from either side, becomes a draft version marked User or Agent
 (see Version history), so a person can adjust what the agent built and the
 agent can continue from what a person changed. Each side sees the other's
@@ -576,7 +589,12 @@ Test before it is saved; Suggest threshold is the default, and a hand-set
 threshold is allowed but the panel shows its margin on the samples and warns
 when it is thin.
 
-### The editor
+### The full editor (later, only if needed)
+
+Not part of milestone 1. It is considered only after recording is mature
+(milestone 2), and built only if people turn out to need it: with a recording
+and an agent, building by hand may never be wanted. The design is kept here so
+that nothing built earlier rules it out.
 
 The editor works the way ComfyUI does: nodes on a canvas, wired by typed
 connections, parameters as widgets on each node, and every node showing its
@@ -1272,7 +1290,7 @@ its risks.
   way ComfyUI draws a workflow: typed, coloured connections, and parameters
   as widgets on each node. The state graph is the level above it. So the
   editor has two levels: scenario flow between states, and node wiring
-  within a state (see Editing by hand).
+  within a state (see The full editor, which comes later if at all).
 - **A preview on every node**, so the author sees what each step did to the
   frame, live.
 - **Subgraphs as composite nodes**, collapsing wiring into one reusable

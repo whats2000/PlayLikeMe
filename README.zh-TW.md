@@ -6,7 +6,7 @@
 
 **錄下你玩遊戲的過程，PlayLikeMe 就學會像你一樣玩。**
 
-![Status](https://img.shields.io/badge/status-design%20stage-orange)
+![Status](https://img.shields.io/badge/status-in%20development-orange)
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
 ![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
@@ -22,12 +22,12 @@
 PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作，agent 把它整理成腳本，你再到面板上檢查和調整。腳本用節點組成，不必寫專屬程式；而且只會根據畫面上明確認出的東西行動，遇到不認識的畫面就停下來，告訴你原因。
 
 > [!NOTE]
-> 目前還在設計階段，沒有程式碼也沒有發布版本，這裡寫的是規劃內容。里程碑請見 [docs/vision.md](docs/vision.md)。
+> 目前開發中，還沒有發布版本。這裡也包含仍在規劃的功能。里程碑請見 [docs/vision.md](docs/vision.md)。
 
 ## ✨ 功能
 
 - **從錄影開始。** agent 依錄影整理出畫面、步驟，以及它對你如何做選擇的推測，由你確認或修正。
-- **也能手動編輯。** agent 做得到的，你都能在類似 ComfyUI 的節點編輯器裡自己做或修改：在遊戲畫面上拉框就新增一個條件，加上色彩遮罩等預處理並直接看到結果，執行時每個節點的輸出都即時顯示。
+- **可以手動微調。** 腳本由 agent 搭建，你在原處微調：在遊戲畫面上重新拉框、改數值、開關規則，存檔前先單獨測試一個節點。預計在里程碑 1 完成。
 - **用節點，不用寫程式。** 腳本是一張遊戲狀態圖，每個狀態由節點組成，例如讀數字、掃清單、挑最好的選項，你只要設定參數。
 - **只在明確辨識時動作。** 每次點擊都根據有把握的辨識結果。找不到的東西一律當作未知，不會用猜的。
 - **停下來會說原因。** 遇到不認識的畫面時，腳本會暫停、在面板上標成紅色並存下畫面，你可以直接交給自己的 agent 除錯。
@@ -115,11 +115,11 @@ flowchart LR
 
 | 里程碑 | 範圍 | 狀態 |
 | :--- | :--- | :---: |
-| 1. 引擎 | 節點協定、核心節點、CDP 後端、runner、事故紀錄、附節點編輯器的作者面板、MCP | 🟡 下一步 |
+| 1. 引擎 | 節點協定、核心節點、CDP 後端、runner、事故紀錄、可執行、檢視與微調腳本的作者面板、MCP | 🟡 進行中 |
 | 2. 錄影輔助搭建 | 錄製器、從畫面切出狀態、agent 草稿 | ⚪ |
 | 3. 多腳本 | 優先序、搶占、恢復 | ⚪ |
 | 4. 玩家 | 桌面 App、玩家模式、分享 | ⚪ |
-| 之後 | 執行中修正、視窗類遊戲、Android 模擬器 | ⚪ |
+| 之後 | 完整節點編輯器（錄製功能成熟後，確有需求才做）、執行中修正、視窗類遊戲、Android 模擬器 | ⚪ |
 
 ---
 
