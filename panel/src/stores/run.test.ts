@@ -305,6 +305,65 @@ describe('run store re-sync (reconnect, gap)', () => {
     expect(uiRun).toHaveBeenCalledTimes(2)
   })
 
+  /** a snapshot that says of the toy scenario's versions what `d` does */
+  const sameVersions = (d: UiRun, over = {}) => {
+    const { live, going_live, pinned } = d.versions
+    return { ...snapshot, live: { toy: { live, going_live, pinned, ...over } } }
+  }
+
+  it('the first snapshot does not read a stopped run again: it can have no more steps', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    const conn = useConnection()
+    await r.load('toy', 'toy-0001')
+    conn.receive(sameVersions(doc()))
+    await new Promise((res) => setTimeout(res, 0))
+    expect(uiRun).toHaveBeenCalledTimes(1)
+    // a later one follows a lost connection: anything may have changed
+    conn.receive(sameVersions(doc()))
+    await vi.waitFor(() => expect(uiRun).toHaveBeenCalledTimes(2))
+  })
+
+  it('nor when it comes while the load is out', async () => {
+    let answer!: (d: UiRun) => void
+    const uiRun = vi.spyOn(api, 'uiRun').mockImplementationOnce(() => new Promise<UiRun>((res) => (answer = res)))
+    const r = useRun()
+    const conn = useConnection()
+    const p = r.load('toy', 'toy-0001')
+    conn.receive(sameVersions(doc()))
+    answer(doc())
+    await p
+    await new Promise((res) => setTimeout(res, 0))
+    expect(uiRun).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a running run', () => running(), {}],
+    ['a run that is not known to have stopped', () => ((d) => ((d.run!.status = null), d))(doc()), {}],
+    ['a version that went live since the read', () => doc(), { live: 99 }],
+  ])('the first snapshot still reads again: %s', async (_name, make, over) => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockImplementation(async () => make())
+    const r = useRun()
+    const conn = useConnection()
+    await r.load('toy', 'toy-0001')
+    conn.receive(sameVersions(make(), over))
+    await vi.waitFor(() => expect(uiRun).toHaveBeenCalledTimes(2))
+  })
+
+  it('a gap while the load is out is read again, whatever the first snapshot said', async () => {
+    let answer!: (d: UiRun) => void
+    const uiRun = vi.spyOn(api, 'uiRun').mockImplementationOnce(() => new Promise<UiRun>((res) => (answer = res)))
+    const r = useRun()
+    const conn = useConnection()
+    const p = r.load('toy', 'toy-0001')
+    conn.receive(sameVersions(doc()))
+    conn.receive({ type: 'gap' })
+    uiRun.mockResolvedValue(doc())
+    answer(doc())
+    await p
+    await vi.waitFor(() => expect(uiRun).toHaveBeenCalledTimes(2))
+  })
+
   it('a gap re-reads the viewed run; following stays on the tail', async () => {
     const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
     const r = useRun()

@@ -3,7 +3,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import { api } from '../api/client'
-import type { RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
+import type { LiveState, RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
 import { t } from '../i18n'
 import { isReasons, useConnection, type WsItem } from './connection'
 import { savedView } from './reload'
@@ -11,6 +11,8 @@ import { useToasts } from './toasts'
 
 /** the run statuses of a run its daemon still hosts */
 export const HOSTED: readonly string[] = ['running', 'held', 'paused', 'yielded']
+
+type LiveStates = Record<string, LiveState>
 
 const SCN_KEY = 'plm.scenario'
 function safeGet(k: string): string | null {
@@ -72,6 +74,8 @@ export const useRun = defineStore('run', () => {
   /** a load is out: a re-sync asked meanwhile waits for it (its read may predate the socket) */
   let loading = false
   let resyncAfter = false
+  /** the versions the page's first snapshot told of while that load was out; null: something else asked too */
+  let opening: LiveStates | null = null
   async function load(scenario: string, run?: string): Promise<void> {
     const seq = ++loadSeq
     wanted.value = scenario
@@ -94,8 +98,10 @@ export const useRun = defineStore('run', () => {
       }
     }
     if (seq === loadSeq && resyncAfter) {
+      const live = opening
       resyncAfter = false
-      if (doc.value) void reread(true)
+      opening = null
+      if (doc.value && !upToDate(live)) void reread(true)
     }
   }
 
@@ -177,10 +183,12 @@ export const useRun = defineStore('run', () => {
   /** The socket came back, or dropped items (`gap`): what the viewed run did meanwhile (its
    * end, its steps) is read again. The first snapshot too: the load and the socket start
    * together, and steps taken between the load's read and the socket listening would otherwise
-   * never be shown (one more read at start-up). With no run shown because the first load
-   * failed, that load is tried again. */
-  function resync(): void {
+   * never be shown (one more read at start-up, unless it can have missed nothing: `upToDate`;
+   * `first` is what that snapshot says of the versions). With no run shown because the first
+   * load failed, that load is tried again. */
+  function resync(first: LiveStates | null = null): void {
     if (loading) {
+      opening = resyncAfter ? null : first
       resyncAfter = true
       return
     }
@@ -190,10 +198,20 @@ export const useRun = defineStore('run', () => {
       if (again) void again()
       return
     }
-    void reread(true)
+    if (!upToDate(first)) void reread(true)
   }
-  conn.on('snapshot', resync)
-  conn.on('gap', resync)
+  /** Nothing can have happened between the load's read and the page's first snapshot: the run had
+   * stopped, so it takes no more steps, and the scenario's versions are still as read. A long run's
+   * document is tens of MB, and reading it twice made every opening of the panel slower. */
+  function upToDate(first: LiveStates | null): boolean {
+    const d = doc.value
+    const v = d && first?.[d.scenario.id]
+    if (!d || !v || d.run?.status !== 'stopped') return false
+    return v.live === d.versions.live && v.going_live === d.versions.going_live && v.pinned === d.versions.pinned
+  }
+  let snapshots = 0
+  conn.on('snapshot', (item) => resync(snapshots++ ? null : ((item.live as LiveStates | undefined) ?? null)))
+  conn.on('gap', () => resync())
 
   /** The run named by `?scenario=&run=`, else the first scenario's latest run. */
   async function start(search: string = typeof location === 'undefined' ? '' : location.search): Promise<void> {
