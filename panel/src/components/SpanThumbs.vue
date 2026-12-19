@@ -65,6 +65,9 @@ const head = computed(() => {
   display: block;
   height: var(--sp-h);
   aspect-ratio: var(--sp-aspect);
+  /* a portrait game's frame is narrower than its step number (#123456): the frame then sits whole
+     in the middle, and the number stays readable */
+  min-width: 52px;
   overflow: hidden;
   border-radius: 4px;
   background: var(--track);
@@ -78,7 +81,7 @@ const head = computed(() => {
   max-width: none;
   border: 0;
   border-radius: 0;
-  object-fit: cover;
+  object-fit: contain;
 }
 /* the state bar: green where the run last knew the screen, red where it gave up */
 .sp-pic::after {
