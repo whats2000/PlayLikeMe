@@ -151,12 +151,15 @@ def test_a_yielded_step_is_not_an_anomaly(build):
     assert report.status is RunStatus.YIELDED and store.flags == []
 
 
-def test_a_saved_near_miss_is_an_anomaly(tmp_path):
+def test_a_saved_near_miss_keeps_its_crop_but_not_the_step_frame(tmp_path):
+    # a screen that looks like another one misses narrowly on every step of a normal run: that is
+    # no warning (the log shows none), and must not keep every step's frame
     runner = make_sampling(tmp_path, sample_doc(tmp_path / "samples"))
     runner.run_log = RunLog(tmp_path / "run.jsonl")
     runner.frame_store = store = Spy(tmp_path / "frames")
     runner.step()
-    assert list((tmp_path / "samples").glob("*.png")) and store.flags
+    assert list((tmp_path / "samples").glob("*.png"))
+    assert store.flags == [] and store.pinned == set()
 
 
 def test_a_trace_warning_is_an_anomaly(build):
@@ -259,15 +262,12 @@ def test_a_step_both_blocking_and_a_warning_is_blocking(build):
     assert _kept(store) == set(ids[14:35]) | set(ids[-3:])
 
 
-def test_a_near_miss_and_a_trace_warning_are_warnings(build):
+def test_a_trace_warning_is_a_warning(build):
     runner, store = build(mode=Mode.OBSERVE)
-    runner._near_miss = True
     runner._this_frame = object()
-    runner._flag_anomaly(StepReport(1, "menu"))
-    runner._near_miss = False
     runner.trace.add(0, 1, "menu", "samples_failed", error="disk full")
     runner._flag_anomaly(StepReport(2, "menu"))
-    assert store.arounds == [0, 0]
+    assert store.arounds == [0]
 
 
 def test_frame_keep_defaults_and_validation():

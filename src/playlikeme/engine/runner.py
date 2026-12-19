@@ -144,7 +144,6 @@ class Runner:
         self._swap_note: str | None = None
         self._stepping = False
         self._step_fid: str | None = None   # the frame id this step's log line carries
-        self._near_miss = False             # a near-miss sample was saved this step
         self._warnings_seen = 0
         self._step_mark = 0                     # the frame store's mark before this step
         self._streaks: dict[str, tuple[int, int]] = {}  # name -> (start ms, store mark)
@@ -246,7 +245,7 @@ class Runner:
 
     def step(self) -> StepReport:
         self._this_frame = None
-        self._step_fid, self._near_miss = None, False
+        self._step_fid = None
         if self.frame_store is not None and hasattr(self.frame_store, "mark"):
             self._step_mark = self.frame_store.mark()
         with self._control:
@@ -303,9 +302,11 @@ class Runner:
         again, so the pins extend to the count after the streak's end).
 
         Warning (did not hold up the run): a refusal for any reason but not settling,
-        the first step on an unidentified screen (the log warns on it), a saved
-        near-miss sample, or a warning in the trace. Pins the step's frame plus
-        `settings.frames.around_warning` before and after (default 0: only that frame).
+        the first step on an unidentified screen (the log warns on it), or
+        a warning in the trace. Pins the step's frame plus `settings.frames.around_warning`
+        before and after (default 0: only that frame). A near-miss sample is none: a screen
+        that resembles another's misses narrowly on every step of a normal run, and its
+        crop is kept on its own.
 
         A step that is both is blocking. A step merely yielded to the user is none."""
         warned = self.trace.warnings != self._warnings_seen
@@ -329,7 +330,7 @@ class Runner:
             marks.append(self._streaks["unknown"][1])
         other = any(why != "did not settle" for _, why in report.refused)
         blocking = report.pause is not None or report.incident is not None or bool(marks)
-        if not (blocking or other or new_unknown or self._near_miss or warned):
+        if not (blocking or other or new_unknown or warned):
             return
         keep = self.scenario.settings.frames
         around = keep.around_blocking if blocking else keep.around_warning
@@ -492,7 +493,6 @@ class Runner:
                                      self.clock.now_ms(), self._samples_saved,
                                      last=self._sample_times, per_node_ms=s.per_node_ms)
             if saved:
-                self._near_miss = True
                 self._samples_saved += saved
                 prune(folder, s.keep)
         except OSError as e:
