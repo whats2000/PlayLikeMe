@@ -203,7 +203,9 @@ test('這張其實是…: a pick marks the step\'s frame as ① and types one li
   const pre = box(page).locator('pre')
   await expect(pre).toContainText('@圖片1（整張畫面 #1')
   await expect(pre).toContainText('這一步：#1 · ')
-  for (const gone of ['<judgements>', '<review>', '<step', '這張是：', '觸發', '最高「', 'identify_frame']) await expect(pre).not.toContainText(gone)
+  // (the rules at the end name the tools an agent may call, identify_frame among them, so they are left out here)
+  const said = (await pre.textContent())!.split('<rules>')[0]!
+  for (const gone of ['<judgements>', '<review>', '<step', '這張是：', '觸發', '最高「', 'identify_frame']) expect(said).not.toContain(gone)
 })
 
 test('交給 agent 除錯 on a paused step writes what the author would: @圖片1 on the step\'s frame, then one sentence in zh-TW', async ({ page }) => {
