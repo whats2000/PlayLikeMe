@@ -199,14 +199,31 @@ sends nothing. Two uses build on that:
 Missing today:
 
 - Actions do not run in Observe mode, so the counters and flags they set never
-  change, and a suggestion that depends on them drifts. Memory must advance
-  without input being sent.
+  change, and a suggestion that depends on them drifts. Updating them when the
+  rule holds would be wrong: until the player acts it holds on every step, and
+  a counter would climb each time. So a suggested event's counters and flags
+  are applied **only once the run reaches the state the event expects**; if the
+  player goes elsewhere they are not. An event that declares no expected state
+  needs its own rule (leaving the current screen is one candidate).
 - The player's input is not recorded; only how long they have been idle is
   known. Compare needs its kind and place, recorded only with the player's
   consent and only inside the game.
 - The panel is beside the game, so the eyes go back and forth and a
   suggestion may come late. Drawing over the game page itself is a separate
   decision, as it puts something of ours into that page.
+
+A difference between the player and the scenario says one of three things, and
+each changes something else:
+
+| Difference | Means | What it would change |
+|---|---|---|
+| Acted on another thing | A different decision | The event's conditions |
+| Same thing, another place, path or speed | A different way of operating | How the action node carries it out |
+| Acted sooner or later | A different pace | The delays |
+
+One pass proves nothing. Over many, the player's way must do measurably better
+(success, time to the next screen) before a change is proposed, and the author
+approves it.
 
 Compare comes with recording (step 1 above). The panel's marks are shared: a
 solid mark is what was done, a dashed one what would be done.
