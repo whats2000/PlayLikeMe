@@ -289,7 +289,7 @@ const fields = computed(() => {
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
       </button>
     </header>
-    <div class="ib rep">
+    <div class="ib rep" :style="{ '--frame-aspect': aspect }">
       <div class="rep-view">
         <div class="rep-big" :style="{ aspectRatio: aspect }" :aria-label="cur?.cap">
           <img v-if="warm && cur?.ref" :src="frameUrl(cur.ref, 720)" alt="" />
@@ -633,20 +633,37 @@ const fields = computed(() => {
     height: 34px;
   }
 }
-/* wide and short (in a bottom inspector's place): the picture on the left, the rest beside it */
-@container rep (min-width: 520px) and (max-height: 420px) {
-  .rep {
-    flex-direction: row;
+/* Docked at the bottom, in the inspector's place, it is laid out as the inspector is there
+   (inspector.css), from the same width: the picture on the left at the full height, as wide as it is
+   at that height (160 px at least), and beside it, 280 px at least, the caption over the scrolled
+   strip and fields. 560 is the inspector's 540 with its side padding, 44 the header and the top padding. */
+@container rep (min-width: 560px) {
+  .fly[data-fit='swap'] .rep {
+    display: grid;
+    grid-template-columns: clamp(160px, calc((100cqh - 44px) * var(--frame-aspect)), calc(100cqw - 308px)) minmax(280px, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0 8px;
+    padding: 8px 10px 0;
   }
-  .rep-view {
-    display: flex;
-    flex-direction: column;
-    max-width: 45%;
-    padding: 8px 0 8px 10px;
+  .fly[data-fit='swap'] .rep-view {
+    display: contents;
   }
-  .rep-big {
+  .fly[data-fit='swap'] .rep-big {
+    grid-area: 1 / 1 / span 2;
+    /* the column shapes it, not the picture's own ratio (set inline) */
+    aspect-ratio: auto !important;
+    width: 100%;
     height: 100%;
-    max-height: calc(100cqh - 36px - 40px);
+    min-height: 0;
+    max-height: none;
+  }
+  .fly[data-fit='swap'] .rep-cap {
+    grid-area: 1 / 2;
+    margin-top: 0;
+  }
+  .fly[data-fit='swap'] .rep-side {
+    grid-area: 2 / 2;
+    padding: 0;
   }
 }
 </style>

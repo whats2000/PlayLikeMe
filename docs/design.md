@@ -210,8 +210,9 @@ Docked at a side, the report pulls out beside the inspector at its height,
 over the canvas, with its own width (a sash on its outer edge, kept with the
 layout) while the canvas keeps 120 px beside it, and covers the inspector
 otherwise. Docked at the bottom, it takes the inspector's place: the
-inspector slides down as the report rises, at the height the two share. It
-closes on ✕, Esc, Report again, any timeline action, another selection or a
+inspector slides down as the report rises, at the height the two share, and it
+is laid out as the inspector is there (below): the picture on the left, the
+caption over the scrolled strip and fields beside it. It closes on ✕, Esc, Report again, any timeline action, another selection or a
 closed inspector, and never reopens by itself.
 
 Docked at the bottom the inspector is wide and short, so from a body 540 px

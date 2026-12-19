@@ -311,6 +311,44 @@ test.describe('no room beside it', () => {
 })
 
 test.describe('docked at the bottom, it takes the inspector\'s place', () => {
+  // at the default height, and tall: a taller report stays two columns, as the inspector does
+  for (const [width, tall] of [
+    [750, 0],
+    [1000, 0],
+    [1000, 160],
+  ] as const)
+    test(`${width} px${tall ? ', dragged taller' : ''}: laid out as the inspector: the picture on the left where its frame is, the rest beside it`, async ({ page }) => {
+      await toIncident(page, { width, dock: 'bottom' })
+      if (tall) {
+        const s = await box(page.locator('.work > .sash'))
+        await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2 - tall, { steps: 4 })
+        await page.mouse.up()
+      }
+      const frame = await box(viewer(page))
+      await rep(page).click()
+      await out(page)
+      await settled(page)
+      if (tall) expect((await box(fly(page))).height).toBeGreaterThan(430)
+      const pic = await box(fly(page).locator('.rep-big'))
+      const c = await box(cap(page))
+      const side = await box(fly(page).locator('.rep-side'))
+      const f = await box(fly(page))
+      // the same column as the inspector's frame: left edge, width, and down to the bottom
+      expect(Math.abs(pic.x - frame.x)).toBeLessThanOrEqual(2)
+      expect(Math.abs(pic.y + pic.height - (f.y + f.height))).toBeLessThanOrEqual(2)
+      expect(pic.height).toBeGreaterThan(f.height - 50)
+      // (its width follows its own height, which its header makes a little different from the inspector's)
+      expect(Math.abs(pic.width - Math.max(160, Math.min((pic.height * 16) / 9, f.width - 308)))).toBeLessThanOrEqual(3)
+      // beside it: the caption over the strip and the fields
+      expect(c.x).toBeGreaterThan(pic.x + pic.width)
+      expect(side.x).toBeCloseTo(c.x, 0)
+      expect(side.y).toBeGreaterThanOrEqual(c.y + c.height - 1)
+      expect(side.width).toBeGreaterThanOrEqual(280)
+      expect(side.y + side.height).toBeLessThanOrEqual(f.y + f.height + 1)
+    })
+
   for (const width of [750, 400])
     test(`${width} px: the inspector goes down as the report comes up, at the same height; closing swaps them back`, async ({ page }) => {
       await toIncident(page, { width })
