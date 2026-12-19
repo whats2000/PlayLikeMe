@@ -55,8 +55,17 @@ const inc = computed(() => incidentAt(run.doc?.run?.incidents, step.value?.seq))
 const at = computed(() => (inc.value ? incidentIndex(run.steps, inc.value.seq) : -1))
 
 // ---- where it goes, and its own width beside the inspector
-const fit = computed(() => reportFit(layout.dock, props.areaW, props.basis, layout.sizes.report))
-const bounds = computed(() => reportBounds(props.areaW, props.basis))
+/** the inspector's size while it is open: closing takes the report along, in the place and at the size it has */
+const inspSize = ref(props.basis)
+watch(
+  () => props.basis,
+  (v) => {
+    if (v > 0) inspSize.value = v
+  },
+  { flush: 'sync' },
+)
+const fit = computed(() => reportFit(layout.dock, props.areaW, inspSize.value, layout.sizes.report))
+const bounds = computed(() => reportBounds(props.areaW, inspSize.value))
 const width = computed({
   get: () => clampTo(bounds.value, layout.sizes.report),
   set: (v: number) => {
@@ -252,7 +261,7 @@ const fields = computed(() => {
     :class="{ on: ins.flyOpen, past: run.past, resizing }"
     :data-dock="layout.dock"
     :data-fit="fit"
-    :style="{ '--fly-basis': `${basis}px`, '--fly-w': `${width}px` }"
+    :style="{ '--fly-at': `${basis}px`, '--insp-size': `${inspSize}px`, '--fly-w': `${width}px` }"
     :aria-label="t('insp.viewIncident')"
     :inert="!ins.flyOpen || undefined"
   >
@@ -343,14 +352,14 @@ const fields = computed(() => {
   visibility: hidden;
   /* the album's layout follows the report's own size, not the window's */
   container: rep / size;
-  /* away: slide first, then hide; out: show at once, then slide */
+  /* away: slide first (with the inspector, when it closes too), then hide; out: show at once, then slide,
+     and stay against the inspector as its sash is dragged */
   transition:
     transform var(--motion) var(--ease),
+    left var(--motion) var(--ease),
+    right var(--motion) var(--ease),
     background-color var(--motion) var(--ease),
     visibility 0s linear var(--motion);
-}
-.fly.resizing {
-  transition: none;
 }
 /* looking back at an earlier step tints the inspector a little blue, and what slides out of it with it */
 .fly.past {
@@ -359,13 +368,18 @@ const fields = computed(() => {
 .fly.on {
   visibility: visible;
   transform: none !important;
-  transition-delay: 0s;
+  transition:
+    transform var(--motion) var(--ease),
+    background-color var(--motion) var(--ease);
+}
+.fly.resizing {
+  transition: none;
 }
 /* beside the inspector: out from behind it, over the canvas (the inspector sits above it) */
 .fly[data-fit='beside'][data-dock='right'] {
   top: 0;
   bottom: 0;
-  right: var(--fly-basis);
+  right: var(--fly-at);
   width: var(--fly-w);
   border-left: 1px solid var(--border);
   transform: translateX(100%);
@@ -373,7 +387,7 @@ const fields = computed(() => {
 .fly[data-fit='beside'][data-dock='left'] {
   top: 0;
   bottom: 0;
-  left: var(--fly-basis);
+  left: var(--fly-at);
   width: var(--fly-w);
   border-right: 1px solid var(--border);
   transform: translateX(-100%);
@@ -401,7 +415,7 @@ const fields = computed(() => {
   top: 0;
   bottom: 0;
   right: 0;
-  width: var(--fly-basis);
+  width: var(--insp-size);
   border-left: 1px solid var(--border);
   transform: translateX(100%);
 }
@@ -409,7 +423,7 @@ const fields = computed(() => {
   top: 0;
   bottom: 0;
   left: 0;
-  width: var(--fly-basis);
+  width: var(--insp-size);
   border-right: 1px solid var(--border);
   transform: translateX(-100%);
 }
@@ -418,7 +432,7 @@ const fields = computed(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  height: var(--fly-basis);
+  height: var(--insp-size);
   border-top: 1px solid var(--border);
   transform: translateY(100%);
 }

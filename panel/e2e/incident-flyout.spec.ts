@@ -508,6 +508,51 @@ test.describe('motion', () => {
     await shut(page)
   })
 
+  // closing the inspector takes the report with it: from where each is, to the docked edge, in step
+  for (const [dock, width] of [
+    ['right', 1200],
+    ['left', 1200],
+    ['right', 600],
+    ['bottom', 1200],
+  ] as const)
+    test(`the inspector closed while it is out, ${dock} at ${width} px: the report leaves with it, no jump`, async ({ page }) => {
+      await toIncident(page, { width, dock })
+      await rep(page).click()
+      await out(page)
+      await settled(page)
+      const i0 = await box(insp(page))
+      const f0 = await box(fly(page))
+      const run = page.evaluate(
+        () =>
+          new Promise<{ f: number[]; i: number[] }[]>((done) => {
+            const r = (s: string) => {
+              const b = document.querySelector(s)!.getBoundingClientRect()
+              return [b.left, b.top, b.right, b.bottom]
+            }
+            const xs: { f: number[]; i: number[] }[] = []
+            const t0 = performance.now()
+            const tick = () => {
+              xs.push({ f: r('#incident-flyout'), i: r('[data-region="inspector"]') })
+              if (performance.now() - t0 < 450) requestAnimationFrame(tick)
+              else done(xs)
+            }
+            tick()
+          }),
+      )
+      await page.locator('.tb-insp').click()
+      const xs = await run
+      await shut(page)
+      // the report's leading edge against the inspector's: the same share of its own way, every frame
+      const side = dock === 'bottom' ? 1 : dock === 'right' ? 0 : 2
+      const size = dock === 'bottom' ? i0.height : i0.width
+      const way = width === 1200 && dock !== 'bottom' ? f0.width + i0.width : size
+      for (const x of xs) {
+        const done = Math.abs(x.i[side] - xs[0].i[side]) / size
+        expect(Math.abs(Math.abs(x.f[side] - xs[0].f[side]) / way - done)).toBeLessThan(0.03)
+      }
+      expect(Math.abs(xs.at(-1)!.f[side] - xs[0].f[side])).toBeCloseTo(way, -1)
+    })
+
   test('with reduced motion it is there and gone at once, also in the inspector\'s place', async ({ page }) => {
     await toIncident(page, { reduced: true })
     await rep(page).click()
