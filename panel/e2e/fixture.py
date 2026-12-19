@@ -210,7 +210,7 @@ def main() -> int:
              f"{NO_CHROME}; "
              "from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))")
     cmd = [sys.executable, "-c", entry, "serve", "--workspace", str(workspace),
-           "--ui-dir", str(PANEL / "dist"), "--port", str(args.port),
+           "--ui-dir", str(PANEL / os.environ.get("PLM_E2E_DIST", "dist")), "--port", str(args.port),
            "--chrome-port", str(CHROME_PORT)]
     child = subprocess.Popen(cmd, cwd=REPO)
     try:

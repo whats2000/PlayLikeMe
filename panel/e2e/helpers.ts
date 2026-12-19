@@ -1,6 +1,7 @@
 import { expect, test as base, type Page } from '@playwright/test'
 
-export const PORT = 47690
+/** PLM_E2E_PORT: a second run beside another in one checkout (see playwright.config.ts) */
+export const PORT = Number(process.env.PLM_E2E_PORT ?? 47690)
 export const BASE = `http://127.0.0.1:${PORT}`
 
 export interface OpenOptions {
