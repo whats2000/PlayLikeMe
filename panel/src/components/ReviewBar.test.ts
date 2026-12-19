@@ -97,6 +97,16 @@ describe('ReviewBar', () => {
     expect(review.at).toBe(1)
   })
 
+  it('a click on a cell goes to its change and lights it, the ones skipped stay unseen', async () => {
+    const { w, review } = await make()
+    const cells = w.findAll('.rvb-cell')
+    expect(cells.map((c) => c.attributes('aria-label'))).toEqual(['Change 1/2 · menu', 'Change 2/2 · list'])
+    await cells[1].trigger('click')
+    expect(review.at).toBe(1)
+    expect(w.findAll('.rvb-cell').map((c) => [c.classes('on'), c.classes('cur')])).toEqual([[false, false], [true, true]])
+    expect(w.find('[data-a="pos"]').text()).toBe('2/2')
+  })
+
   it('F7 and Shift+F7 move through the changes from anywhere', async () => {
     const { review } = await make()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7' }))

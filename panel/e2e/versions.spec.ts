@@ -135,6 +135,28 @@ test('the chip shows the drafts; review marks the change, F7 selects it, Esc put
   await expect(page.locator('.gc-rvm')).toHaveCount(0)
 })
 
+test('a click on the progress goes to that change, between two cells too', async ({ page }) => {
+  await open(page)
+  await startReview(page, TWO)
+  const cells = page.locator('.rvb-cell')
+  const n = await cells.count()
+  expect(n).toBeGreaterThan(2)
+  await cells.nth(n - 1).click()
+  await expect(pos(page)).toHaveText(`${n}/${n}`)
+  await expect(page.locator('.rvb-cell.on')).toHaveCount(1)
+  // just past the drawn cell, above its middle: still the second change's button
+  const b = (await cells.nth(1).boundingBox())!
+  expect(b.height).toBeGreaterThanOrEqual(24)
+  await page.mouse.click(b.x + b.width - 1, b.y + 3)
+  await expect(pos(page)).toHaveText(`2/${n}`)
+  await expect(page.locator('.ih')).toBeVisible()
+  // the keyboard goes on from there
+  await page.keyboard.press('F7')
+  await expect(pos(page)).toHaveText(`3/${n}`)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.rvb-w.on')).toHaveCount(0)
+})
+
 test('from inside a state, the change takes the canvas out to it and Esc brings the canvas back in', async ({ page }) => {
   await open(page)
   const [x, y] = (await cv(page).enterPoint('list'))!

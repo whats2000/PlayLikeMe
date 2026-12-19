@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The review bar: 36 px under the title bar while a draft is reviewed (it slides down out of the
 // title bar). Left, the draft; then ▴ n/N ▾ (F7 / Shift+F7 from anywhere; ← → stay the timeline's),
-// a cell per change that lights once seen, 上線 (a text button until every change was seen, then the
+// a cell per change that lights once seen and goes to it on a click, 上線 (a text button until every change was seen, then the
 // accent: always clickable, reviewing never holds going live back), 退回草稿 and ×. Offline the
 // review still reads, but going live and sending back wait for the reconnect; while an action is in
 // flight they wait for its answer, the pressed one with its spinner and "…中". Going live or sending
@@ -120,9 +120,21 @@ watch(
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
         </Button>
       </span>
-      <span v-tooltip.bottom="seenTip" class="rvb-prog" role="img" :aria-label="t('rv.seen', { s: review.seen.size, n: total })">
-        <i v-for="(_c, i) in review.changes" :key="i" class="rvb-cell" :class="{ on: review.seen.has(i), cur: i === review.at }" />
-        <span class="rvb-seen">{{ t('rv.seen', { s: review.seen.size, n: total }) }}</span>
+      <span class="rvb-prog" role="group" :aria-label="t('rv.seen', { s: review.seen.size, n: total })">
+        <!-- not tab stops: from the keyboard ▴ ▾ and F7 go through them -->
+        <button
+          v-for="(c, i) in review.changes"
+          :key="i"
+          v-tooltip.bottom="t('rv.sub', { i: i + 1, n: total, p: c.place })"
+          type="button"
+          tabindex="-1"
+          class="rvb-cell"
+          :class="{ on: review.seen.has(i), cur: i === review.at }"
+          :aria-label="t('rv.sub', { i: i + 1, n: total, p: c.place })"
+          :aria-current="i === review.at || undefined"
+          @click="review.go(i)"
+        />
+        <span v-tooltip.bottom="seenTip" class="rvb-seen">{{ t('rv.seen', { s: review.seen.size, n: total }) }}</span>
       </span>
       <span v-tooltip.bottom="held ? t(held === 'offline' ? 'ver.offlineLive' : 'ver.busy') : undefined" :tabindex="held ? 0 : undefined" class="rvb-ibw">
         <Button
@@ -278,26 +290,48 @@ watch(
 .rvb-prog {
   display: flex;
   align-items: center;
-  gap: 4px;
   flex: none;
   font-size: 11.5px;
   color: var(--muted);
 }
+/* the button is the bar's height and meets the next one, so no click falls between two; the cell is
+   drawn inside it */
 .rvb-cell {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  outline: none;
+}
+.rvb-cell::before {
+  content: '';
   width: 14px;
   height: 6px;
   border-radius: 3px;
   background: var(--border-strong);
+  transition:
+    height var(--motion) var(--ease),
+    background var(--motion) var(--ease);
 }
-.rvb-cell.on {
+.rvb-cell.on::before {
   background: var(--ok);
 }
-.rvb-cell.cur {
+.rvb-cell:hover::before {
+  height: 10px;
+}
+.rvb-cell:not(.on):hover::before {
+  background: var(--muted);
+}
+.rvb-cell.cur::before {
   outline: 2px solid var(--review);
   outline-offset: 1px;
 }
 .rvb-seen {
-  margin-left: 4px;
+  margin-left: 6px;
 }
 .rvb-ibw {
   display: inline-flex;
@@ -360,7 +394,7 @@ watch(
 .rvb :deep(.p-button.rvb-live:disabled) {
   opacity: 0.4;
 }
-/* narrow: ▴ n/N ▾, the cells, 上線, 退回 and × stay; the author and the seen count go to the tips */
+/* narrow: ▴ n/N ▾, the cells, 上線, 退回 and × stay; the author and the seen count are left out (上線's tip says what is left) */
 @container (max-width: 560px) {
   .rvb-by,
   .rvb-seen {
@@ -369,7 +403,8 @@ watch(
 }
 @media (prefers-reduced-motion: reduce) {
   .rvb-w,
-  .rvb {
+  .rvb,
+  .rvb-cell::before {
     transition: none;
   }
 }
