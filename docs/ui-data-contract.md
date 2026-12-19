@@ -142,7 +142,7 @@ to one and not the other fails the build.
 | `run.id` | string | the run id, `<scenario>-<number>` |
 | `run.scenario` | string | the scenario id |
 | `run.kind` | string or null | `replay` or `live` while this daemon hosts the run; null for a run from an earlier daemon (**gap**: the log does not record it) |
-| `run.mode` | string or null | `observe`, `safe` or `live` while hosted; null otherwise (**gap**, as `kind`) |
+| `run.mode` | string or null | `observe`, `safe` or `live`; null for a run logged by an older daemon |
 | `run.clock` | string or null | `synthetic` for a replay, `engine` for a live run, null when `kind` is null. See [Times](#times) |
 | `run.wall_start` | null | **gap**: the run log records no wall-clock time |
 | `run.start_ms` | int or null | the first step's `t_ms`; null when the run has no steps yet |
@@ -158,6 +158,7 @@ to one and not the other fails the build.
 | `run.steps[].state` | string or null | the identified state; null when no state matched |
 | `run.steps[].fired[]` | list of strings | ids of the events that acted on this step. An observe run acts on nothing, so this is empty there; what would have fired is in `rules` |
 | `run.steps[].refused[]` | list of [string, string] | `[event id, reason]` for events whose actions were refused (safe mode) |
+| `run.steps[].acts[]` | list or null | every input the step sent, in order, also one sent by an event that then failed or was interrupted: `{event, index, kind, at, to, notches, key}`. `index` is the action's place in the event; `kind` is `click`, `drag`, `wheel` or `key`; `at` and a drag's `to` are `[x, y]` in frame pixels; `notches` (wheel) is positive scrolling down; `key` is the key pressed; a field the kind has no use for is absent. An empty list: it sent nothing (always so in an observe run). Null: logged by an older daemon |
 | `run.steps[].status` | string | `running`, `expecting`, `paused`, `yielded`, `held` or `stopped` |
 | `run.steps[].pause` | object or null | why the run paused on this step |
 | `run.steps[].pause.kind` | string | the incident kind, e.g. `unknown_state` |
@@ -432,7 +433,7 @@ treats each as a deviation from the demo, not as data to fake.
   the scenario file has no display names.
 - `scenario.states[].sketch`: the scenario file has no picture of a state.
 - `run.wall_start`: the run log records engine time only.
-- `run.kind`, `run.mode`, `run.clock`: known only while this daemon hosts the
+- `run.kind`, `run.clock`: known only while this daemon hosts the
   run; the log does not record them.
 - `run.steps[].reads`: per-row and per-item reads are not logged.
 - `run.steps[].identify`: identify scores per state are not logged.

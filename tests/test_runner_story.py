@@ -125,3 +125,46 @@ def test_an_incident_keeps_every_frame_of_its_span(tmp_path):
     span = [ln["frame"] for ln in lines[2:] if ln["frame"]]
     assert len(span) > 20
     assert set(span) <= store.pinned           # pinned, so no later window or finalize drops them
+
+
+def _acts_run(tmp_path, actions, mode=Mode.LIVE, conditions=None):
+    """One step on the toy menu whose only event has these actions; its log line."""
+    d = toy_doc()
+    d["global_events"] = []
+    d["states"]["menu"]["events"] = [{
+        "id": "go", "actions": actions,
+        "conditions": conditions or [{"node": "core.compare", "params": {"left": 1, "op": ">=", "right": 0}}]}]
+    clock = FakeClock()
+    log = RunLog(tmp_path / "run" / "log.jsonl")
+    runner = Runner(load_scenario(write_toy_scenario(tmp_path, d)), ToyBackend(clock, start="menu"), clock,
+                    mode=mode, seed=1, run_log=log, frame_store=FrameStore(tmp_path / "frames"))
+    runner.step()
+    log.close()
+    return next(iter(RunLog.read(tmp_path / "run" / "log.jsonl")))
+
+
+CLICK = {"node": "core.click", "params": {"point": {"x": 40, "y": 30}, "jitter_px": 0}}
+
+
+def test_a_step_records_every_input_it_sent_in_order(tmp_path):
+    line = _acts_run(tmp_path, [
+        CLICK,
+        {"node": "core.key", "params": {"key": "Enter"}},
+        {"node": "core.wheel", "params": {"point": {"x": 50, "y": 60}, "notches": -3}},
+        {"node": "core.drag", "params": {"from": {"point": {"x": 10, "y": 20}}, "to": {"point": {"x": 110, "y": 25}}}}])
+    assert line["acts"] == [
+        {"event": "go", "index": 0, "kind": "click", "at": [40, 30]},
+        {"event": "go", "index": 1, "kind": "key", "key": "Enter"},
+        {"event": "go", "index": 2, "kind": "wheel", "at": [50, 60], "notches": -3},
+        {"event": "go", "index": 3, "kind": "drag", "at": [10, 20], "to": [110, 25]}]
+
+
+def test_an_input_sent_before_the_event_failed_is_recorded_though_the_event_did_not_fire(tmp_path):
+    line = _acts_run(tmp_path, [CLICK, {"node": "core.click", "params": {"point": {"x": 9999, "y": 5}}}])
+    assert line["fired"] == [] and line["refused"]
+    assert line["acts"] == [{"event": "go", "index": 0, "kind": "click", "at": [40, 30]}]
+
+
+def test_observing_sends_nothing_and_records_that(tmp_path):
+    line = _acts_run(tmp_path, [CLICK], mode=Mode.OBSERVE)
+    assert line["acts"] == [] and line["mode"] == "observe"

@@ -494,3 +494,24 @@ def test_the_run_document_reads_the_store_a_fixed_number_of_times(api, monkeypat
     for i in range(3):
         api.propose(0.8 + i / 100)
     assert opened() == before
+
+
+def test_a_step_serves_the_inputs_it_sent_and_null_when_the_log_is_older(api):
+    _run_with(api.auth, "toy-0001", [("menu", None, False)] * 3)
+    f = api.auth.ws.runs_dir / "toy-0001" / "log.jsonl"
+    lines = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()]
+    act = {"event": "go", "index": 0, "kind": "drag", "at": [10, 20], "to": [110, 25]}
+    lines[1]["acts"], lines[2]["acts"] = [act], []
+    f.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    steps = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"]
+    assert [x["acts"] for x in steps] == [None, [act], []]
+
+
+def test_a_run_no_longer_hosted_keeps_the_mode_its_log_recorded(api):
+    _run_with(api.auth, "toy-0001", [("menu", None, False)] * 2)
+    get = lambda: api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["mode"]   # noqa: E731
+    assert get() is None          # an older log
+    f = api.auth.ws.runs_dir / "toy-0001" / "log.jsonl"
+    lines = [{**json.loads(x), "mode": "observe"} for x in f.read_text(encoding="utf-8").splitlines()]
+    f.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    assert get() == "observe"

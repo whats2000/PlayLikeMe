@@ -39,7 +39,7 @@ class RunLog:
             self._f.flush()
 
     def append(self, report, t_ms: int, frame_id: str | None, values: dict | None = None,
-               version: str | None = None) -> int:
+               version: str | None = None, mode: str | None = None) -> int:
         """Write the step's line; returns its number in the log (0 for the first)."""
         pause = None
         if report.pause is not None:
@@ -63,9 +63,12 @@ class RunLog:
             "swapped": report.swapped,
             "values": values,
             "version": version,
+            "mode": mode,
             # an incident's story (older lines lack these: readers take a missing one as unknown)
             "closest": getattr(report, "closest", None),
             "clicks": list(getattr(report, "clicks", None) or []),
+            # every input the step sent, also by an event that then failed; [] : it sent nothing
+            "acts": list(getattr(report, "acts", None) or []),
             "changed": getattr(report, "changed", None),
         }
         if getattr(report, "before_frame", None):

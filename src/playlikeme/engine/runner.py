@@ -64,6 +64,7 @@ class StepReport:
     # since, so none of it is worked out again later):
     closest: dict | None = None    # the state the screen came closest to: {state, score, bar}
     clicks: list = field(default_factory=list)   # per fired event, its click point [x, y] or None
+    acts: list[dict] = field(default_factory=list)   # every input sent: {event, index, kind, at, to, notches, key}
     changed: bool | None = None    # the frame is not the previous step's (None: no previous one)
     before_frame: str | None = None   # turning unknown: the last recognised step's frame, kept now
 
@@ -451,7 +452,7 @@ class Runner:
         report.t_ms, report.frame = self.clock.now_ms(), frame_id   # what listeners publish
         try:
             idx = self.run_log.append(report, report.t_ms, frame_id,
-                                      self.values.snapshot(), self.loaded.version)
+                                      self.values.snapshot(), self.loaded.version, str(self.mode))
             if self.frame_store is not None and isinstance(idx, int):
                 self.frame_store.step(idx, frame_id)   # which steps still show a frame
         except Exception as e:  # logging must never stop a run
@@ -669,7 +670,7 @@ class Runner:
         try:
             results = self.processor.execute(
                 firing, frame, self.backend,
-                may_act=lambda: not self.halted() and not self._user_active())
+                may_act=lambda: not self.halted() and not self._user_active(), sent=report.acts)
         except Interrupted:
             self.values.restore(checkpoint)       # an interrupted event leaves no trace
             if self.halted():

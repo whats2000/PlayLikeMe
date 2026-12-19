@@ -86,7 +86,7 @@ class EventProcessor:
         return local() if local is not None else None
 
     def run_node(self, ref: NodeRef, frame: Frame | None, results: dict[str, Result],
-                 backend=None, item=None) -> Result:
+                 backend=None, item=None, sent: list[dict] | None = None) -> Result:
         cls = resolve(ref.node, ref.major)
 
         def run_child(child_ref: NodeRef, child_item, scope=None) -> Result:
@@ -102,7 +102,7 @@ class EventProcessor:
                           item=item, run_child=run_child, previous_frame=self.previous_frame,
                           humanize=self.loaded.scenario.settings.humanize,
                           timer=TimerSlot(self.timers, id(ref), self.clock.now_ms()),
-                          local_now=self._local_now())
+                          local_now=self._local_now(), sent=sent)
         start = perf_counter()
         try:
             result = cls().run(ctx, self.loaded.params_for(ref))
@@ -251,16 +251,23 @@ class EventProcessor:
 
     # -- execution ----------------------------------------------------------
 
-    def execute(self, firing: Firing, frame: Frame, backend, may_act=None) -> list[Result]:
+    def execute(self, firing: Firing, frame: Frame, backend, may_act=None,
+                sent: list[dict] | None = None) -> list[Result]:
         """Run the event's actions in order; stop at the first that is not TRUE.
         may_act is asked before every action; when it says no, Interrupted is raised
-        and the remaining actions do not run."""
+        and the remaining actions do not run. Every input sent is added to `sent` with its
+        event and action index, also when a later action fails or is interrupted."""
         results = dict(firing.results)
         out: list[Result] = []
         for i, ref in enumerate(firing.event.actions):
             if may_act is not None and not may_act():
                 raise Interrupted(firing.event_id)
-            r = self.run_node(ref, frame, results, backend=backend)
+            mine: list[dict] = []
+            try:
+                r = self.run_node(ref, frame, results, backend=backend, sent=mine)
+            finally:
+                if sent is not None:
+                    sent.extend({"event": firing.event_id, "index": i, **a} for a in mine)
             results[ref.as_ or f"_a{i}"] = r
             out.append(r)
             if r.verdict is not Verdict.TRUE or getattr(r.value, "ends_run", False):

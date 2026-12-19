@@ -193,6 +193,8 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
         "fired": list(ln.get("fired") or []), "refused": [list(r) for r in ln.get("refused") or []],
         "status": ln.get("status"), "pause": _pause(ln.get("pause")),
         "frame": f"run/{rid}/{ln['frame']}" if ln.get("frame") else None,
+        # null: a run from before the inputs were recorded
+        "acts": ln["acts"] if isinstance(ln.get("acts"), list) else None,
         "version": numbers.get(ln.get("version")),
         "swapped": bool(ln.get("swapped")),
         "rules": list(ln.get("decisions") or []) if _eventful(ln, prev) else None,
@@ -214,7 +216,7 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
     # Not hosted here: only a logged stop is known; anything else is not running now.
     status = "stopped" if lines and lines[-1].get("status") == "stopped" else None
     return {
-        "id": rid, "scenario": sid, "kind": kind, "mode": hosted["mode"] if hosted else None,
+        "id": rid, "scenario": sid, "kind": kind, "mode": hosted["mode"] if hosted else lines[-1].get("mode") if lines else None,
         "clock": {"replay": "synthetic", "live": "engine"}.get(kind),
         "wall_start": None, "start_ms": start, "end_ms": end,
         "duration_ms": (end - start) if lines else 0,
