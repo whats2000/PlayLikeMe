@@ -215,6 +215,14 @@ inspector slides down as the report rises, at the height the two share. It
 closes on ✕, Esc, Report again, any timeline action, another selection or a
 closed inspector, and never reopens by itself.
 
+Docked at the bottom the inspector is wide and short, so from a body 540 px
+across every view with a frame (a run's step, a state, an event, a node) is
+two columns: the frame at the body's full height, as wide as the picture
+there (160 px at least), and beside it, 280 px at least, the alert over the
+scrolled fields. The frame's own height sash is gone there, as the
+inspector's height sets it. Narrower, or docked at a side, the frame stays on
+top with its sash.
+
 Fix loop: incident -> agent diagnoses from the bundle -> proposes a fix ->
 verifies on the recording corpus -> user approves -> hot reload. Every incident
 becomes a regression test.
