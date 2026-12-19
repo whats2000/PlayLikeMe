@@ -174,6 +174,24 @@ describe('Timeline', () => {
     await track.trigger('pointerup', { clientX: b.left + b.width / 2, clientY: y, pointerId: 1 })
   })
 
+  it('with a log filter the tip says by icon whether it keeps the step; the slider still says it in words', async () => {
+    const { w } = make({ doc: withRanges([[0, 7, true]]), index: 2, follow: false })
+    const track = w.get('[role=slider]')
+    sized(track.element)
+    const hover = (j: number) => track.trigger('pointermove', { clientX: ((j + 0.5) / 8) * 800, clientY: 102, pointerId: 1 })
+    await hover(2)
+    expect(document.querySelector('.tl-match')).toBeNull()
+    await w.setProps({ match: (i: number) => i === 2 })
+    for (const [j, kept] of [[2, 'true'], [4, 'false']] as const) {
+      await hover(j)
+      await nextTick()
+      expect(document.querySelector('.tl-match')!.getAttribute('data-match')).toBe(kept)
+      expect(document.querySelector('.tl-tip')!.textContent).not.toContain('filter')
+    }
+    expect(document.querySelector('.tl-match')!.getAttribute('aria-label')).toBe('does not match the filter')
+    expect(track.attributes('aria-valuetext')).toContain('matches the filter')
+  })
+
   it('waiting, transit and unknown steps look and read apart; a recovered incident is green and says where', async () => {
     const d = withRanges([[0, 7, true]])
     d.run!.steps[3]!.fired = ['start']

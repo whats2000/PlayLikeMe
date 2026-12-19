@@ -48,6 +48,21 @@ test.describe('timeline on run 1', () => {
     await expect.poll(async () => Math.abs((await middle('.tl-cur')).x - tick.x)).toBeLessThan(1)
   })
 
+  test('with a log filter the tip has its funnel on the same line as the words', async ({ page }) => {
+    await page.locator('[data-log-button]').first().click()
+    await page.locator('.evf input').first().fill('menu')
+    const b = (await slider(page).boundingBox())!
+    for (const [f, kept] of [[0.05, 'true'], [0.4, 'false']] as const) {
+      await page.mouse.move(b.x + b.width * f, b.y + b.height / 2)
+      const icon = page.locator('.tl-tip .tl-match')
+      await expect(icon).toHaveAttribute('data-match', kept)
+      const i = (await icon.boundingBox())!
+      const w = (await page.locator('.tl-tip span').boundingBox())!
+      expect(i.x + i.width).toBeLessThanOrEqual(w.x)
+      expect(Math.abs(i.y + i.height / 2 - (w.y + w.height / 2))).toBeLessThan(3)
+    }
+  })
+
   test('hovering shows the step', async ({ page }) => {
     const box = (await slider(page).boundingBox())!
     await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2)

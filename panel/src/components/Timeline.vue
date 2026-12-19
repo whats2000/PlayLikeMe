@@ -92,7 +92,8 @@ function noState(j: number): string {
   return tr ? t('timeline.transit', tr) : t('timeline.unknown')
 }
 
-function stepText(j: number): string {
+/** a step in words; `bare`: without the filter's answer, which the tip says with an icon */
+function stepText(j: number, bare = false): string {
   const s = steps.value[j]
   if (!s) return ''
   const parts = [`#${s.seq}`, formatDuration(s.t_ms - t0.value), s.state != null && stepKind(s) === 'state' ? s.state : noState(j)]
@@ -106,7 +107,7 @@ function stepText(j: number): string {
   else if (lv === 'warn') parts.push(t('timeline.warning'))
   const f = frameStateAt(ranges.value, j)
   if (f !== 'kept') parts.push(t(f === 'cleared' ? 'timeline.cleared' : 'timeline.none'))
-  if (props.match) parts.push(t(props.match(j) ? 'timeline.match' : 'timeline.noMatch'))
+  if (props.match && !bare) parts.push(t(props.match(j) ? 'timeline.match' : 'timeline.noMatch'))
   return parts.join(' · ')
 }
 
@@ -135,7 +136,8 @@ const tipEl = ref<HTMLElement | null>(null)
 const dragging = ref(false)
 /** the hover line, in px from the track's left edge */
 const hoverX = ref<number | null>(null)
-const tip = ref<{ text: string; x: number; y: number } | null>(null)
+/** `match`: whether the log filter keeps the step (null: no filter) */
+const tip = ref<{ text: string; x: number; y: number; match: boolean | null } | null>(null)
 const tipLeft = ref(0)
 
 /** the incident whose line is at or beside client (x, y), as its step's index: in a long run a step is far less
@@ -163,10 +165,10 @@ function at(clientX: number): { j: number; live: boolean; x: number } | null {
   return { j: live ? n.value - 1 : indexAt(pos.value, f), live, x }
 }
 
-async function showTip(text: string, clientX: number): Promise<void> {
+async function showTip(j: number, more: string, clientX: number): Promise<void> {
   const r = track.value?.getBoundingClientRect()
   if (!r) return
-  tip.value = { text, x: clientX, y: r.top }
+  tip.value = { text: stepText(j, true) + (more && `\n${more}`), x: clientX, y: r.top, match: props.match ? props.match(j) : null }
   // one tip at a time: any other gives way to this one
   tipShown('timeline')
   tipLeft.value = clientX
@@ -185,7 +187,7 @@ function hoverAt(e: PointerEvent): void {
   const a = (dragging.value ? null : tickAt(e.clientX)) ?? at(e.clientX)
   if (!a) return
   hoverX.value = a.x
-  void showTip(stepText(a.j) + (a.live ? `\n${t('timeline.releaseLive')}` : ''), e.clientX)
+  void showTip(a.j, a.live ? t('timeline.releaseLive') : '', e.clientX)
 }
 
 /** where a press took an incident's line: until the pointer really moves, it stays on that step */
@@ -201,7 +203,7 @@ function go(e: PointerEvent, press = false): void {
   if (a.live) run.end()
   else run.select(a.j)
   hoverX.value = a.x
-  void showTip(stepText(a.j) + (a.live ? `\n${t('timeline.releaseLive')}` : ''), e.clientX)
+  void showTip(a.j, a.live ? t('timeline.releaseLive') : '', e.clientX)
 }
 
 function onDown(e: PointerEvent): void {
@@ -254,7 +256,7 @@ onBeforeUnmount(offMark)
 function keyTip(): void {
   const r = track.value?.getBoundingClientRect()
   if (!r || !n.value) return
-  void showTip(`${current.value}\n${t('timeline.keys')}${props.match ? ` · ${t('timeline.f8')}` : ''}`, r.left + mid(run.index) * r.width)
+  void showTip(run.index, `${t('timeline.keys')}${props.match ? ` · ${t('timeline.f8')}` : ''}`, r.left + mid(run.index) * r.width)
 }
 
 /** ← → step one at a time (never skipping cleared or no-frame steps); PageUp / PageDown by 10 (on
@@ -368,7 +370,12 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
     <Teleport to="body">
       <Transition name="plm-tip">
         <div v-if="tip" class="tl-tip-at" :style="{ left: `${tipLeft}px`, top: `${tip.y}px` }">
-          <div ref="tipEl" class="tl-tip plm-tip above" role="tooltip" v-html="keyHtml(tip.text)" />
+          <div ref="tipEl" class="tl-tip plm-tip above" role="tooltip">
+            <!-- the log filter: a solid funnel for a step it keeps, a hollow dashed one for a step it drops -->
+            <svg v-if="tip.match !== null" class="tl-match" :data-match="tip.match" viewBox="0 0 16 16" role="img" :aria-label="t(tip.match ? 'timeline.match' : 'timeline.noMatch')">
+              <path d="M1.8 2.5h12.4L9.6 8.2v5.6l-3.2-1.9V8.2z" />
+            </svg><span v-html="keyHtml(tip.text)" />
+          </div>
         </div>
       </Transition>
     </Teleport>
@@ -413,6 +420,22 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
 }
 .tl-track:focus-visible {
   outline: 2px solid var(--accent);
+}
+.tl-match {
+  /* on the words' own line (the page's base style makes every svg a block) */
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.tl-match[data-match='false'] {
+  fill: none;
+  stroke-dasharray: 2.2 1.7;
 }
 .tl-hov {
   position: absolute;
