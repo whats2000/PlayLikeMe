@@ -291,18 +291,28 @@ ring for a click, an arrow from start to end for a drag, a mark with the
 direction and notches for the wheel, a keycap in the upper left corner for a
 key. A solid mark was sent. A dashed one is what an Observe run suggests. For a
 run logged before inputs were recorded the place is worked out from the rule
-that fired, and its tooltip says so. Coming to a step, each mark moves once, in
-order, the others faint meanwhile; then all show together. Nothing moves while
-scrubbing or while a run that acts is followed. With reduced motion nothing
-moves by itself, and a replay lights the marks in turn.
+that fired, and its tooltip says so; where that rule does not hold the place
+(it was read when the screen opened), the frame says that it acted and that no
+place was recorded. Coming to a step, each mark moves once, in order, the
+others faint meanwhile; then all show together. Nothing moves while scrubbing
+or while a run that acts is followed. With reduced motion nothing moves by
+itself, and a replay lights the marks in turn.
 
 Pointing at the frame, or reaching it with the keyboard, shows its tools in the
 upper right: ↻ plays the step again, the finger hides or shows the marks, and
 the zoom fits the frame. The finger is one switch for every step, run and
 report, and a reload shows the marks again; it leaves the boxes of what was
-recognised alone. With the marks hidden the frame says so, and a step that did
-nothing says that, so a bare frame is never misread. The incident report's
-picture has the same marks and tools.
+recognised alone.
+
+A step without a frame of its own shows an earlier one, faint. On the page of a
+state, an event or a node that frame keeps the marks of the step it is from,
+when that step was in the same visit: the click that led to the wait. The page
+of the step itself leaves them off, as that step did not do it.
+
+With the marks hidden the frame says so in its upper left, and a step that did
+nothing, or whose places were not recorded, says that. The words have the same
+box as the tools and come and go with them. The incident report's picture has
+the same marks and tools.
 
 A pane never zooms the canvas nor lays its nodes out again; only the window's
 size does. The view pans only when the selected node (with none selected, the
@@ -335,6 +345,12 @@ The App and the agent share one graph state and one edit API: the agent
 edits through MCP, the author edits in the panel, and each sees the other's
 changes live. The author answers questions in the panel and the agent reads
 the answers through MCP.
+
+The run loop is a real-time target: the time from a screen to the input that
+answers it is kept as low as possible. Looking, deciding and acting are all it
+does. Nothing else may hold it up: not saving frames or the run log, not the
+panel, an agent or a test reading a run, however long. A change to the engine
+or the daemon is measured against this.
 
 ## Running many scenarios
 
