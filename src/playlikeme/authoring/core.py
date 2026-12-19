@@ -649,7 +649,8 @@ class Authoring:
         with self._lock:
             if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
                 return None
-            line = next((ln for ln in self._log_lines(run) if ln.get("seq") == seq), None)
+            f = self.ws.runs_dir / run / "log.jsonl"
+            line = RunLog.find(f, seq) if f.is_file() else None
             if line is None:
                 return None
             m = re.fullmatch(r"(.+)-\d+", run)

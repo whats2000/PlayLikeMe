@@ -90,3 +90,20 @@ class RunLog:
                     continue  # a partial line left by a crash
                 if isinstance(rec, dict):
                     yield rec
+
+    @staticmethod
+    def find(path: Path, seq: int) -> dict | None:
+        """The first line of step `seq`. Only lines that hold that number are parsed: parsing all
+        of a long run's log, tens of MB, takes seconds."""
+        spaced, compact = b'"seq": %d' % seq, b'"seq":%d' % seq
+        with Path(path).open("rb") as f:
+            for raw in f:
+                if spaced not in raw and compact not in raw:
+                    continue
+                try:
+                    rec = json.loads(raw.decode("utf-8"))
+                except ValueError:
+                    continue  # a partial line left by a crash
+                if isinstance(rec, dict) and rec.get("seq") == seq:
+                    return rec
+        return None

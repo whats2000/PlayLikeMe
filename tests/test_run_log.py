@@ -2,6 +2,8 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+import json
+
 from fixtures.toy import ToyBackend, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.frames import FrameStore
@@ -178,3 +180,30 @@ def test_a_pause_argument_that_is_not_json_is_written_as_text(tmp_path):
     log.close()
     (line,) = RunLog.read(p)
     assert line["pause"]["args"] == {"event": str(PurePath("a/b")), "count": 3}
+
+
+def _write(path, lines):
+    path.write_text("".join((x if isinstance(x, str) else json.dumps(x)) + "\n" for x in lines), encoding="utf-8")
+
+
+def test_find_gives_the_line_of_that_step_only(tmp_path):
+    p = tmp_path / "log.jsonl"
+    _write(p, [{"seq": 1, "state": "a"},
+               {"seq": 2, "values": {"seq": 12}, "decisions": [{"seq": 3}]},   # another thing named seq
+               '{"seq": 3, "partial"',                                         # a line cut by a crash
+               {"seq": 3, "state": "first"}, {"seq": 3, "state": "second"}, {"seq": 12, "state": "\u5217"}])
+    assert RunLog.find(p, 1)["state"] == "a"
+    assert RunLog.find(p, 3)["state"] == "first"
+    assert RunLog.find(p, 12)["state"] == "\u5217"
+    assert RunLog.find(p, 4) is None
+
+
+def test_find_does_not_parse_the_other_steps(tmp_path, monkeypatch):
+    # a long run's log is tens of MB: parsing all of it took 1.7 s for every step opened
+    p = tmp_path / "log.jsonl"
+    _write(p, [{"seq": n, "state": "a"} for n in range(500)])
+    parsed = []
+    real = json.loads
+    monkeypatch.setattr(json, "loads", lambda raw, *a, **k: parsed.append(raw) or real(raw, *a, **k))
+    assert RunLog.find(p, 499)["seq"] == 499
+    assert len(parsed) == 1
