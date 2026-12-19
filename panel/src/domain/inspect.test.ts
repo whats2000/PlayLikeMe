@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { FrameRange, UiRule, UiRun, UiStep } from '../api/contract'
-import { boxesOf, condNeed, dwellUpTo, featured, frameOf, lastIn, ruleWords, waitingAt } from './inspect'
+import { boxesOf, condNeed, dwellUpTo, featured, frameOf, lastIn, pictureStep, ruleWords, waitingAt } from './inspect'
 
 const doc = toy as unknown as UiRun
 const steps = doc.run!.steps
@@ -117,6 +117,14 @@ describe('inspect', () => {
     // no step in this state yet: the recorded frame, if any
     expect(frameOf(ss, ranges, -1, rec, 'b')).toEqual({ ref: 'run/old/b', state: 'kept', own: false, seq: null, recorded: rec.b })
     expect(frameOf(ss, ranges, -1, rec, 'z')).toEqual({ ref: null, state: 'none', own: false, seq: null, recorded: null })
+  })
+  it('pictureStep: the step a picture is from, within the same visit only', () => {
+    const ss = [step(0, 'a', 'run/r/0'), step(1, 'b', 'run/r/1'), step(2, 'a', null), step(3, 'a', 'run/r/3'), step(4, 'a', null)]
+    const ranges: FrameRange[] = [[0, 4, true]]
+    const at = (k: number, sid: string | null) => pictureStep(ss, frameOf(ss, ranges, k, {}), k, sid)
+    expect([at(3, 'a'), at(4, 'a'), at(2, 'a'), at(4, null)]).toEqual([3, 3, -1, -1])
+    const rec = { a: { frame: 'run/old/a', run: 'old', seq: 9 } }
+    expect(pictureStep(ss, frameOf(ss, ranges, -1, rec, 'a'), -1, 'a')).toBe(-1)
   })
   it('waitingAt: while steps expect, the screen the last fired event expects, its limit and the time so far', () => {
     const ss = [step(0, 'a', null), step(1, 'a', null), step(2, null, null), step(3, null, null), step(4, 'b', null)]

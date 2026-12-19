@@ -12,7 +12,7 @@ import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'
 import { boxesOf, featured, frameOf, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
-import { idleOf, opsOf } from '../domain/ops'
+import { idleOf, lostOf, opsOf } from '../domain/ops'
 import { incidentAt, recoveredIndex } from '../domain/keyFrames'
 import { pauseWords } from '../domain/statusWords'
 import { formatDuration, stepKind } from '../domain/timelineBands'
@@ -60,6 +60,7 @@ const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b
 /** what the step did, drawn on its frame and listed under the rule that did it */
 const ops = computed(() => opsOf(run.doc, s.value, rules.value))
 const idle = computed(() => idleOf(run.doc, s.value, rules.value))
+const lost = computed(() => lostOf(run.doc, s.value, rules.value))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
@@ -150,6 +151,7 @@ const openIncident = useOpenIncident()
         :boxes="boxes"
         :ops="ops"
         :idle="idle"
+        :lost="lost"
         :viewport="run.doc.scenario.viewport"
         :faint="!shown.own"
         :note="note?.text"

@@ -16,7 +16,7 @@ import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { api, frameUrl } from '../api/client'
 import type { Incident } from '../api/contract'
-import { idleOf, opsOf } from '../domain/ops'
+import { idleOf, lostOf, opsOf } from '../domain/ops'
 import { useOpPlay } from '../composables/useOpPlay'
 import { motionMs } from '../canvas/motion'
 import { register } from '../domain/escStack'
@@ -258,6 +258,7 @@ const stripEl = ref<HTMLElement | null>(null)
 const curStep = computed(() => (cur.value?.ref ? run.steps[cur.value.k.idx] : null))
 const ops = computed(() => opsOf(run.doc, curStep.value, curStep.value?.rules))
 const idle = computed(() => idleOf(run.doc, curStep.value, curStep.value?.rules))
+const lost = computed(() => lostOf(run.doc, curStep.value, curStep.value?.rules))
 const opPlay = useOpPlay(() => (ins.flyOpen ? ops.value : []), () => cur.value?.ref ?? null)
 const bigEl = ref<HTMLElement | null>(null)
 const big = useElementSize(bigEl)
@@ -413,7 +414,7 @@ const fields = computed(() => {
           <span v-else-if="cur && !cur.ref" class="rep-none">{{ t('insp.fly.noFrame') }}</span>
           <template v-if="warm && cur?.ref">
             <svg class="rep-ops" :viewBox="`0 0 ${frameSize[0]} ${frameSize[1]}`"><OpMarks :ops="ops" :play="opPlay" :k="opK" :width="frameSize[0]" /></svg>
-            <OpOverlay :ops="ops" :play="opPlay" :idle="idle" />
+            <OpOverlay :ops="ops" :play="opPlay" :idle="idle" :lost="lost" />
           </template>
         </div>
         <div class="rep-cap" :class="cur?.tone">{{ cur?.cap }}</div>

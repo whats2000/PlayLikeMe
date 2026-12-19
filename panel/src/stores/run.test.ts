@@ -167,6 +167,17 @@ describe('run store', () => {
     expect(r.doc.run!.frame_ranges.at(-1)).toEqual([0, 8, true])
   })
 
+  it('stepItem keeps what the step did; an older daemon does not tell', () => {
+    const r = useRun()
+    r.doc = doc()
+    const acts = [{ event: 'start', index: 0, kind: 'click', at: [10, 20] }]
+    const item = { type: 'step', scenario: 'toy', run: 'toy-0001', state: 'menu', status: 'running', fired: ['start'], swapped: false }
+    r.stepItem({ ...item, seq: 7, acts, would: null })
+    r.stepItem({ ...item, seq: 8, acts: [], would: acts })
+    r.stepItem({ ...item, seq: 9 })
+    expect(r.doc.run!.steps.slice(-3).map((s) => [s.acts, s.would])).toEqual([[acts, null], [[], acts], [null, null]])
+  })
+
   it('stepItem takes the time and frame the daemon logged; a framed step starts a kept range', () => {
     const r = useRun()
     const d = doc()

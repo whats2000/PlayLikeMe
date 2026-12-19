@@ -8,7 +8,7 @@ import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { boxesOf, dwellUpTo, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
-import { idleOf, opsOf } from '../domain/ops'
+import { marksOn, opsOf } from '../domain/ops'
 import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
@@ -39,9 +39,10 @@ const events = computed(() => [
 const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], k.value, recorded.value, props.sid))
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
-/** what the step did, drawn on its frame and listed under the rule that did it */
+/** what the step did, listed under the rule that did it */
 const ops = computed(() => opsOf(run.doc, steps.value[k.value], rules.value))
-const idle = computed(() => idleOf(run.doc, steps.value[k.value], rules.value))
+/** drawn on the picture: what the step it is from did */
+const marks = computed(() => marksOn(run.doc, shown.value, k.value, props.sid, rules.value))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
@@ -87,8 +88,7 @@ watchEffect(() => {
       :frame-ref="shown.ref"
       :frame-state="shown.state"
       :boxes="boxes"
-      :ops="ops"
-      :idle="idle"
+      v-bind="marks"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
       :note="note?.text"

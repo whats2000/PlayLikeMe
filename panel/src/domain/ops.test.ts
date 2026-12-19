@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiAct, UiRun } from '../api/contract'
-import { idleOf, opRects, opsOf, opTip, opWords } from './ops'
+import { frameOf } from './inspect'
+import { idleOf, lostOf, marksOn, opRects, opsOf, opTip, opWords } from './ops'
 
 const doc = (mode = 'live') => {
   const d = JSON.parse(JSON.stringify(toy)) as UiRun
@@ -73,6 +74,50 @@ describe('what a step did', () => {
     d.run!.steps[2].fired = ['ok']
     d.run!.steps[1].acts = null
     expect(at(d, 1)[0].how).toBe('guess')
+  })
+
+  it('Observe: the suggestions it recorded, placed or not by the rule', () => {
+    const d = doc('observe')
+    const s = d.run!.steps[1]
+    s.acts = []
+    s.would = ALL.slice(0, 2)
+    expect(at(d, 1).map((o) => [o.kind, o.at, o.how])).toEqual([['click', [497, 171], 'would'], ['key', null, 'would']])
+    expect(opsOf(d, s, null)).toHaveLength(2)               // no rules needed
+    expect(idleOf(d, s, null)).toBe(false)
+    s.would = []
+    expect(idleOf(d, s, null)).toBe(true)
+  })
+
+  it('it acted, where is not known: said, only when an event that sends input really fired', () => {
+    const lost = (d: UiRun, event?: string, index?: number) => lostOf(d, d.run!.steps[1], d.run!.steps[1].rules, event, index)
+    const d = doc()
+    d.run!.steps[1].fired = ['pick_row_1']
+    expect(lost(d)).toBe(false)                              // its place can be worked out
+    const ev = d.scenario.states.find((s) => s.id === 'list')!.events.find((e) => e.id === 'pick_row_1')!
+    ev.actions[0].params = { at: 'result.hero' }             // read when the screen opened: not in the log
+    ev.actions.push({ ...ev.actions[0], node: 'core.counter', params: {} })
+    expect(lost(d)).toBe(true)
+    expect([lost(d, 'pick_row_1'), lost(d, 'other')]).toEqual([true, false])
+    expect([lost(d, 'pick_row_1', 0), lost(d, 'pick_row_1', 1)]).toEqual([true, false])
+    expect(lostOf(d, d.run!.steps[1], null)).toBe(false)     // no rules yet: not known
+    d.run!.steps[1].acts = []
+    expect(lost(d)).toBe(false)                              // recorded
+    d.run!.steps[1].acts = null
+    d.run!.steps[1].fired = []
+    d.run!.steps[1].refused = [['pick_row_1', 'safe mode']]
+    expect(lost(d)).toBe(false)
+  })
+
+  it("a step waiting on the picture of the one that acted: that one's marks", () => {
+    const d = withActs(ALL.slice(0, 2))
+    const s = d.run!.steps[1]
+    d.run!.steps.splice(2, 0, { ...s, seq: s.seq + 0.5, frame: null, rules: null, fired: [], acts: [] })
+    const f = frameOf(d.run!.steps, [[0, d.run!.steps.length - 1, true]], 2, {})
+    expect(marksOn(d, f, 2, 'list', null)).toMatchObject({ ops: [{ kind: 'click' }, { kind: 'key' }], idle: false, step: 1, pictured: true })
+    expect(marksOn(d, f, 2, 'list', null, 'pick_row_1', 1).ops.map((o) => [o.kind, o.n])).toEqual([['key', 0]])
+    expect(marksOn(d, f, 2, 'list', null, 'other').ops).toEqual([])
+    s.state = 'menu'
+    expect(marksOn(d, f, 2, 'list', null)).toMatchObject({ ops: [], pictured: false })
   })
 
   it('a target that was not found, or an action that sends nothing, has no mark', () => {

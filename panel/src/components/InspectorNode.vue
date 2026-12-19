@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import type { UiNode } from '../api/contract'
 import { boxesOf, type FrameBox, frameNote } from '../domain/inspect'
 import { formatDuration } from '../domain/timelineBands'
-import { opRects, opsOf } from '../domain/ops'
+import { marksOn, opRects, opsOf } from '../domain/ops'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
 import { useInspector } from '../stores/inspector'
@@ -21,7 +21,7 @@ const props = defineProps<{ state: string; event: string; list: string; index: n
 const { t } = useI18n()
 const run = useRun()
 const ins = useInspector()
-const { steps, def, k, pending, rule, verdict, shown } = useEventStep(
+const { steps, sid, def, k, pending, rule, verdict, shown } = useEventStep(
   () => props.state,
   () => props.event,
 )
@@ -47,6 +47,11 @@ const ops = computed(() => {
   const all = opsOf(run.doc, steps.value[k.value], rule.value ? [rule.value] : null, props.event)
   return props.list === 'frame' ? all : all.filter((o) => o.index === props.index).map((o) => ({ ...o, n: 0 }))
 })
+const marks = computed(() =>
+  props.list === 'actions' || props.list === 'frame'
+    ? marksOn(run.doc, shown.value, k.value, sid.value, rule.value ? [rule.value] : null, props.event, props.list === 'actions' ? props.index : undefined)
+    : {},
+)
 const boxes = computed<FrameBox[]>(() => {
   if (!shown.value.own) return []
   const all = boxesOf(rule.value, t, 3)
@@ -105,7 +110,7 @@ watchEffect(() => {
       :frame-ref="shown.ref"
       :frame-state="shown.state"
       :boxes="boxes"
-      :ops="ops"
+      v-bind="marks"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
       :note="note?.text"

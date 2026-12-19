@@ -13,7 +13,8 @@ const ACTS = [
 ]
 
 /** the toy run as a live one that recorded its inputs */
-async function acted(page: Page): Promise<void> {
+type Doc = { run: { steps: Record<string, unknown>[] }; scenario: { states: { id: string; events: { id: string; actions: { params: object }[] }[] }[] } }
+async function acted(page: Page, more?: (run: Doc['run'], doc: Doc) => void): Promise<void> {
   await page.route('**/api/ui/run*', async (route) => {
     const res = await route.fetch()
     const j = await res.json()
@@ -22,12 +23,13 @@ async function acted(page: Page): Promise<void> {
       j.run.steps.forEach((s: Record<string, unknown>, i: number) => {
         s.acts = i === 0 ? [{ event: 'start', index: 0, kind: 'click', at: [308, 279] }] : i === 1 ? ACTS : i === 2 ? [{ event: 'ok', index: 0, kind: 'drag', at: [317, 288], to: [509, 284] }] : []
       })
+      more?.(j.run, j)
     }
     await route.fulfill({ response: res, json: j })
   })
 }
-async function open(page: Page, width: number, theme: 'light' | 'dark' = 'light'): Promise<void> {
-  await acted(page)
+async function open(page: Page, width: number, theme: 'light' | 'dark' = 'light', route = true): Promise<void> {
+  if (route) await acted(page)
   await openPanel(page, { width, theme, scenario: 'toy', run: 'toy-0001', e2e: true })
   await expect(slider(page)).toHaveAttribute('aria-valuemax', /^[1-9]\d*$/, { timeout: 30_000 })
   await expect(page.locator('.work.ready')).toBeVisible()
@@ -192,4 +194,49 @@ test('reduced motion: all shown at once, and a replay lights them in turn', asyn
   const again = look(page, 2600)
   await viewer(page).locator('[data-a=op-replay]').click()
   expect(await again).toMatch(/Bdd dBd ddB BBB$/)
+})
+
+test("a state waiting on an earlier step's picture keeps the marks of that step; its step page does not", async ({ page }) => {
+  await acted(page, (run) => Object.assign(run.steps[2], { state: 'list', frame: null, rules: null, fired: [], acts: [] }))
+  await open(page, 1000, 'light', false)
+  await stepTo(page, 2)
+  await expect(page.locator('.ih-t')).toHaveText('list')      // scrubbing selects the step's state
+  await expect(viewer(page)).toHaveClass(/faint/)
+  await expect(viewer(page).locator('[data-op="pick_row_1:0"]')).toHaveCount(1)
+  await viewer(page).hover()
+  await expect(viewer(page).locator('.op-pair')).toHaveCSS('opacity', '1')
+  await page.locator('canvas.gc-cv').first().focus()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.ih-t')).toHaveText(/#2/)
+  await expect(viewer(page)).toHaveClass(/faint/)
+  await expect(viewer(page).locator('.op')).toHaveCount(0)
+})
+
+test('an older run whose rule does not hold the place says so', async ({ page }) => {
+  await acted(page, (run, doc) => {
+    Object.assign(run.steps[1], { acts: null, fired: ['pick_row_1'] })
+    const ev = doc.scenario.states.find((s) => s.id === 'list')!.events.find((e) => e.id === 'pick_row_1')!
+    ev.actions[0].params = { at: 'result.hero' }
+  })
+  await open(page, 400, 'light', false)
+  await stepTo(page, 1)
+  const line = says(viewer(page))
+  await expect(line).toHaveAttribute('data-says', 'lost')
+  expect(await line.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)      // not cut
+  await expect(viewer(page).locator('.op-pair')).toHaveCount(0)
+  // the words are one set with the tools: the same box, and there only when they are
+  const zoom = viewer(page).locator('.fv-zoom')
+  await page.mouse.move(2, 2)
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await expect.poll(async () => [await opacity(line), await opacity(zoom)]).toEqual([0, 0])
+  await viewer(page).hover()
+  await expect.poll(async () => [await opacity(line), await opacity(zoom)]).toEqual([1, 1])
+  const look = (l: Locator) =>
+    l.evaluate((e) => {
+      const s = getComputedStyle(e)
+      const r = e.getBoundingClientRect()
+      return [r.top, r.height, s.fontSize, s.borderRadius, s.backgroundColor, s.color]
+    })
+  await page.mouse.move(...(await viewer(page).boundingBox().then((b) => [b!.x + b!.width / 2, b!.y + b!.height / 2] as const)))
+  await expect.poll(() => look(line)).toEqual(await look(zoom))
 })

@@ -850,6 +850,7 @@
     "show": "Show action marks",
     "marks": "Action marks",
     "none": "This step did nothing",
+    "lost": "Acted, but no place was recorded",
     "hidden": "Actions hidden"
   }
 }

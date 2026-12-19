@@ -27,7 +27,8 @@ export interface OpPlay {
   replay(): void
 }
 
-export function useOpPlay(ops: () => readonly Op[], frame: () => string | null): OpPlay {
+/** `step`: the step the ops are of, when that is not the current one */
+export function useOpPlay(ops: () => readonly Op[], frame: () => string | null, step?: () => number | null): OpPlay {
   const ins = useInspector()
   const run = useRun()
   const turn = ref<string | null>(null)
@@ -61,7 +62,7 @@ export function useOpPlay(ops: () => readonly Op[], frame: () => string | null):
   watch(
     () => {
       const now = ops().map((o) => `${o.key}${o.how}${o.at}${o.to}`).join()
-      return live.value ? now : `${run.index}|${frame()}|${now}`
+      return live.value ? now : `${step?.() ?? run.index}|${frame()}|${now}`
     },
     () => {
       halt()

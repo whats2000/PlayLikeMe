@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // The corners of a step's frame. Upper left: the keys it pressed (they have no place on the frame),
-// or, when no mark shows and the bare frame could be misread, one quiet line: it did nothing, or its
-// marks are hidden. Upper right: play it again and the marks' switch (not there when it did
-// nothing), then the parent's own tools (slot). The tools show while the pointer or the keyboard is
-// on the frame: the parent sets --tools.
+// or, when no mark shows, why: it did nothing, its marks are hidden, or where it acted was not
+// recorded. Upper right: play it again and the marks' switch (not there without marks), then the
+// parent's own tools (slot). The words and the tools look alike and show together, while the
+// pointer or the keyboard is on the frame: the parent sets --tools.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { OpPlay } from '../composables/useOpPlay'
@@ -16,13 +16,15 @@ const props = defineProps<{
   play: OpPlay
   /** the step is known to have done nothing */
   idle?: boolean
+  /** it acted, and where is not known */
+  lost?: boolean
   /** the tools go to the lower right: something is drawn under their usual place */
   low?: boolean
 }>()
 const { t } = useI18n()
 const ins = useInspector()
 const keys = computed(() => props.ops.filter((o) => o.kind === 'key'))
-const says = computed(() => (props.idle ? 'none' : props.ops.length && !props.play.shown ? 'hidden' : null))
+const says = computed(() => (props.idle ? 'none' : props.ops.length ? (props.play.shown ? null : 'hidden') : props.lost ? 'lost' : null))
 </script>
 
 <template>
@@ -114,27 +116,26 @@ const says = computed(() => (props.idle ? 'none' : props.ops.length && !props.pl
   0%, 100% { transform: none; }
   40% { transform: translateY(3px) scale(0.94); box-shadow: 0 0 0 4px color-mix(in srgb, var(--op) 30%, transparent); }
 }
-/* the same look as the frame's note at the lower left */
+/* a box like the tools' beside it, and there when they are */
 .op-says {
   position: absolute;
-  left: 6px;
-  top: 6px;
-  z-index: 1;
-  max-width: calc(100% - 160px);
+  left: 4px;
+  top: 4px;
+  z-index: 2;
+  height: 28px;
+  max-width: calc(100% - 146px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 20px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 28px;
   color: var(--muted);
-  background: color-mix(in srgb, var(--side) 88%, transparent);
-  pointer-events: none;
-}
-.op-says-enter-active,
-.op-says-leave-active {
+  background: color-mix(in srgb, var(--side) 85%, transparent);
+  opacity: var(--tools, 0);
   transition: opacity var(--motion) var(--ease);
+  pointer-events: none;
 }
 .op-says-enter-from,
 .op-says-leave-to {

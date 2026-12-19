@@ -139,6 +139,26 @@ describe('what a step did, on its frame', () => {
     expect(says(w)).toBe(null)
   })
 
+  it('an action whose place is not known says so', async () => {
+    const { w } = await make([])
+    await w.setProps({ lost: true })
+    expect(says(w)).toBe('lost')
+    expect(w.find('[data-a=op-replay]').exists()).toBe(false)
+  })
+
+  it("a stand-in picture shows its own step's marks when they are given as such, and they play once", async () => {
+    const { w, run } = await make([])
+    await w.setProps({ ops: THREE, faint: true, step: 4 })
+    expect(w.find('.op').exists()).toBe(false)
+    await w.setProps({ pictured: true })
+    await pass(320)
+    expect(look(w)).toBe('B* d d')
+    await pass(5000)
+    run.index = run.index + 1                        // the run moves on elsewhere: the same picture and step
+    await pass(320)
+    expect(look(w)).toBe('B B B')
+  })
+
   it('reduced motion: nothing by itself; a replay lights each in turn instead of moving it', async () => {
     motion = '0ms'
     const { w } = await make(THREE)

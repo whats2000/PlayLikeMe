@@ -48,19 +48,25 @@ const props = withDefaults(
     ops?: readonly Op[]
     /** the step is known to have done nothing */
     idle?: boolean
+    /** it acted, and where is not known */
+    lost?: boolean
+    /** the step `ops` are of, when not the current one */
+    step?: number | null
+    /** the stand-in frame is of the step `ops` are of: they are drawn on it */
+    pictured?: boolean
     /** the image's pixel size (the scenario's viewport); the natural size when not given */
     viewport?: [number, number] | null
     /** a note at the lower left (where the frame is from) and its reason */
     note?: string | null
     noteTip?: string | null
-    /** a stand-in frame (an earlier step's, a recorded run's): faint, no boxes */
+    /** a stand-in frame (an earlier step's, a recorded run's): faint, no boxes, and no ops unless `pictured` */
     faint?: boolean
     /** fit around this region instead of the whole frame */
     focus?: Rect | null
     /** the placeholder's tooltip when there is no frame for another reason than `none` */
     emptyTip?: string | null
   }>(),
-  { boxes: () => [], ops: () => [], idle: false, viewport: null, note: null, noteTip: null, faint: false, focus: null, emptyTip: null },
+  { boxes: () => [], ops: () => [], idle: false, lost: false, step: null, pictured: false, viewport: null, note: null, noteTip: null, faint: false, focus: null, emptyTip: null },
 )
 
 const { t } = useI18n()
@@ -83,8 +89,9 @@ const broken = computed(() => !!url.value && failed.value === url.value)
 const zoomable = computed(() => !!url.value && !broken.value && props.frameState === 'kept')
 const dim = computed(() => props.faint || props.frameState === 'cleared')
 const shownBoxes = computed(() => (zoomable.value && !dim.value ? props.boxes : []))
-const shownOps = computed(() => (zoomable.value && !dim.value ? props.ops : []))
-const opPlay = useOpPlay(() => shownOps.value, () => url.value)
+const told = computed(() => !dim.value || props.pictured)   // the ops are this picture's
+const shownOps = computed(() => (zoomable.value && told.value ? props.ops : []))
+const opPlay = useOpPlay(() => shownOps.value, () => url.value, () => props.step)
 const img = computed(() => {
   const v = props.viewport ?? natural.value ?? [640, 360]
   return { w: v[0], h: v[1] }
@@ -557,7 +564,7 @@ defineExpose({ view })
           :style="l.style"
         >{{ l.dot ? '' : l.text }}</span>
       </div>
-      <OpOverlay v-if="zoomable" :ops="shownOps" :play="opPlay" :idle="idle && !dim && !opPlay.live" :low="zoomLow">
+      <OpOverlay v-if="zoomable" :ops="shownOps" :play="opPlay" :idle="idle && told && !opPlay.live" :lost="lost && told" :low="zoomLow">
         <button v-tooltip.left="t('fv.zoomTip')" type="button" class="fv-zoom" :aria-label="t('fv.zoom', { p: pct })" @click.stop="fitNow(true)">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />

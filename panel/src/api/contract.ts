@@ -108,6 +108,8 @@ export interface UiStep {
   frame: string | null
   /** every input it sent, in order; null (or left out): a run from before they were recorded */
   acts?: UiAct[] | null
+  /** Observe: every input it would have sent; null (or left out): a run that acts, or an older one */
+  would?: UiAct[] | null
   swapped: boolean
   version: number | null
   /** null on uneventful steps: `api.step(run, seq)` serves the record on demand. */

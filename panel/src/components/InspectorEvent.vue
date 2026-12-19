@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { boxesOf, frameNote } from '../domain/inspect'
 import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
-import { opsOf } from '../domain/ops'
+import { marksOn, opsOf } from '../domain/ops'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
 import { useInspector } from '../stores/inspector'
@@ -25,10 +25,11 @@ const ev = useEventStep(
   () => props.state,
   () => props.id,
 )
-const { steps, def, k, pending, rule, verdict, shown } = ev
+const { steps, sid, def, k, pending, rule, verdict, shown } = ev
 
 const boxes = computed(() => (shown.value.own ? boxesOf(rule.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 const ops = computed(() => opsOf(run.doc, steps.value[k.value], rule.value ? [rule.value] : null, props.id))
+const marks = computed(() => marksOn(run.doc, shown.value, k.value, sid.value, rule.value ? [rule.value] : null, props.id))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 const unmarked = computed(() => (def.value?.actions ?? []).filter((_, j) => !ops.value.some((o) => o.index === j)))
@@ -51,7 +52,7 @@ function onEvidence(i: number): void {
       :frame-ref="shown.ref"
       :frame-state="shown.state"
       :boxes="boxes"
-      :ops="ops"
+      v-bind="marks"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
       :note="note?.text"

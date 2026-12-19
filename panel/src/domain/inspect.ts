@@ -145,6 +145,15 @@ export function frameOf(
   return { ref, state, own: !!steps[k].frame && ref === steps[k].frame, seq: ref ? steps[from].seq : null, recorded: null }
 }
 
+/** The step whose picture `f` is, when it is step `k`'s own or an earlier one of the same visit to
+ * `sid`; -1 for a picture from another visit, another run, or none. */
+export function pictureStep(steps: readonly UiStep[], f: ShownFrame, k: number, sid: string | null): number {
+  if (f.own) return k
+  if (f.state !== 'kept' || f.seq === null || !sid) return -1
+  for (let j = k; j >= 0 && steps[j].state === sid; j--) if (steps[j].frame) return steps[j].seq === f.seq ? j : -1
+  return -1
+}
+
 /** The time spent in state `sid` up to step `i` (each step lasts until the next one starts; step
  * `i` itself has not ended). */
 export function dwellUpTo(steps: readonly UiStep[], sid: string, i: number): number {

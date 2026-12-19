@@ -3,7 +3,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import { api } from '../api/client'
-import type { LiveState, RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
+import type { UiAct, LiveState, RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
 import { t } from '../i18n'
 import { isReasons, useConnection, type WsItem } from './connection'
 import { savedView } from './reload'
@@ -314,6 +314,8 @@ export const useRun = defineStore('run', () => {
       status: (item.status as StepStatus) ?? 'running',
       pause: null,
       frame: typeof item.frame === 'string' ? item.frame : null,
+      acts: Array.isArray(item.acts) ? (item.acts as UiAct[]) : null,
+      would: Array.isArray(item.would) ? (item.would as UiAct[]) : null,
       swapped: Boolean(item.swapped),
       version: null,
       rules: null,
