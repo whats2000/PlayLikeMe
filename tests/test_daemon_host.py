@@ -81,7 +81,8 @@ def test_bus_receives_steps_in_order(tmp_path):
     assert len(seqs) == 12
     assert all(a < b for a, b in zip(seqs, seqs[1:]))
     step = next(it for it in seen if it["type"] == "step")
-    assert set(step) == {"type", "scenario", "run", "seq", "t_ms", "state", "status", "fired", "swapped", "frame"}
+    assert set(step) == {"type", "scenario", "run", "seq", "t_ms", "state", "status", "fired", "swapped",
+                         "acts", "would", "frame"}
     assert step["scenario"] == "toy" and step["state"] == "menu" and step["swapped"] is False
     host.shutdown()
 
