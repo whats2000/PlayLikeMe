@@ -180,6 +180,37 @@ Until step 3 is built, no MCP tool sends input to a game. The current work is
 the operating panel (runs, incidents, handing over to the agent); none of this
 belongs to it.
 
+### The author plays, the scenario suggests (planned, not approved for building)
+
+In Observe mode the Runner already works out which event it would fire and
+sends nothing. Two uses build on that:
+
+- **Guide**: for someone who wants to play by hand. The scenario only
+  suggests the next action (where to click, which way to drag); the player
+  acts or does something else. It moves on because it recognises the next
+  screen, not because it saw the click, so ignoring a suggestion is never an
+  error: it suggests again from wherever the player is.
+- **Compare**: the player's input is recorded and set beside what the
+  scenario would have done. Agreement over many steps is the evidence for
+  switching to Safe or Live; a step where they differ is a correction, kept as
+  a demonstration. The suggestion is shown only after the player has acted: a
+  player who sees it first tends to follow it, and the agreement means nothing.
+
+Missing today:
+
+- Actions do not run in Observe mode, so the counters and flags they set never
+  change, and a suggestion that depends on them drifts. Memory must advance
+  without input being sent.
+- The player's input is not recorded; only how long they have been idle is
+  known. Compare needs its kind and place, recorded only with the player's
+  consent and only inside the game.
+- The panel is beside the game, so the eyes go back and forth and a
+  suggestion may come late. Drawing over the game page itself is a separate
+  decision, as it puts something of ours into that page.
+
+Compare comes with recording (step 1 above). The panel's marks are shared: a
+solid mark is what was done, a dashed one what would be done.
+
 ## Alerts
 
 | Signal | Meaning |
