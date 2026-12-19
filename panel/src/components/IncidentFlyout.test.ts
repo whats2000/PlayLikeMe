@@ -50,10 +50,12 @@ async function make(opts: { index?: number; areaW?: number; basis?: number; dock
   await flushPromises()
   return { w, run, ins, layout, sel: useSelection(), review: useReview(), ask }
 }
-const rows = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('button.kf')
+const thumbs = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('button.rep-t')
+const picked = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('button.rep-t').filter((b) => b.attributes('aria-selected') === 'true')
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
+  localStorage.clear()
 })
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount())
@@ -62,107 +64,147 @@ afterEach(() => {
 })
 
 describe('IncidentFlyout', () => {
-  it('stays mounted and shut: nothing to reach, nothing asked, no thumbnail loaded', async () => {
-    const { w, ins, ask } = await make()
+  it('stays mounted and shut: nothing to reach, nothing asked, no picture loaded', async () => {
+    const { w, ask } = await make()
     const el = w.find('#incident-flyout')
     expect(el.exists()).toBe(true)
     expect(el.classes()).not.toContain('on')
     expect(el.attributes('inert')).toBeDefined()
-    expect(ins.peek).toBeNull()
     expect(ask).not.toHaveBeenCalled()
-    expect(w.findAll('.kf-img img')).toHaveLength(0)
+    expect(w.findAll('img')).toHaveLength(0)
   })
 
-  it('opens on the incident: a header of its step and kind, the three screens with its own picked, its fields and the decisions before it', async () => {
-    const { w, ins } = await make({ open: true })
+  it('opens as an album: the incident\'s own picture big with its caption, the whole story in the strip, then the fields', async () => {
+    const { w } = await make({ open: true })
     const el = w.find('#incident-flyout')
     expect(el.classes()).toContain('on')
     expect(el.attributes('inert')).toBeUndefined()
     expect(w.find('.fly-t').text()).toBe('Incident #6')
     expect(w.find('.fly-s').text()).toBe('· cannot tell the screen')
-    // the last screen the run knew before it, the incident's own, and (the run ended on the pause) none after
-    expect(rows(w).map((r) => r.find('.row-nm').text())).toEqual(['#3 · menu', '#6 · cannot tell the screen'])
-    expect(rows(w).map((r) => r.attributes('aria-pressed'))).toEqual(['false', 'true'])
+    // the big picture is the incident's, its caption red
+    expect(w.find('.rep-big img').attributes('src')).toMatch(/^\/frames\/run\/toy-0001\//)
+    expect(w.find('.rep-cap').text()).toBe('#6 · gave up · cannot tell the screen')
+    expect(w.find('.rep-cap').classes()).toContain('bad')
+    // the strip: start (the last screen it knew), the unknown steps grouped by what was tried, the end
+    expect(w.findAll('.rep-gh').map((g) => g.text())).toEqual(['Start', 'No action ×2', 'End'])
+    expect(thumbs(w).map((b) => b.find('.rep-n').text())).toEqual(['3', '4', '5', '6'])
+    expect(thumbs(w).map((b) => b.classes().filter((c) => ['ok', 'lost', 'bad'].includes(c))[0])).toEqual(['ok', 'lost', 'lost', 'bad'])
+    expect(thumbs(w).map((b) => b.attributes('aria-label'))).toEqual([
+      '#3 · menu · last recognised',
+      '#4 · not recognised · No action',
+      '#5 · not recognised · No action',
+      '#6 · gave up · cannot tell the screen',
+    ])
+    expect(picked(w).map((b) => b.find('.rep-n').text())).toEqual(['6'])
+    // one Tab stop: the picked picture
+    expect(thumbs(w).map((b) => b.attributes('tabindex'))).toEqual(['-1', '-1', '-1', '0'])
+    expect(w.find('[role="listbox"]').attributes('aria-label')).toBe('Screens of the incident: Left and Right keys move between them')
     expect(w.find('p.note').text()).toBe('Nothing recorded after it')
-    expect(ins.peek).toEqual({ idx: 6, role: 'incident' })
-    // the plain fields in the panel's words
     const kv = w.findAll('.kv > span').map((s) => s.text())
     expect(kv).toEqual(['Kind', 'cannot tell the screen', 'Expected screen', 'menu', 'Status', 'stuck', 'Time', '0.6s since start', 'Scenario version', 'v1'])
-    // the decisions: the last six steps before it; the trace says what a run that fires nothing would have fired
-    const dec = w.findAll('.row.static').map((r) => [r.find('.row-nm').text(), r.find('.row-v').text()])
-    expect(dec).toEqual([
-      ['#0 · menu', 'start'],
-      ['#1 · list', 'No rule fired'],
-      ['#2 · result', 'No rule fired'],
-      ['#3 · menu', 'No rule fired'],
-      ['#4 · unknown screen', 'No rule fired'],
-      ['#5 · unknown screen', 'No rule fired'],
-    ])
+    // the old list of decisions is the strip now
+    expect(w.findAll('.row').length).toBe(0)
+  })
+
+  it('a lost stretch is grouped by what each step tried in a row, counted; the trace names what an observing run would have tried', async () => {
+    const d = structuredClone(toy) as unknown as UiRun
+    d.run!.steps[4].fired = ['dismiss_unknown']
+    const bundle = { ...BUNDLE, trace: [...(BUNDLE.trace as object[]), { seq: 5, kind: 'would_fire', detail: { event: 'dismiss_unknown' } }] } as unknown as Incident
+    const { w, run } = await make({ open: true, bundle })
+    run.doc = d
+    await flushPromises()
+    expect(w.findAll('.rep-gh').map((g) => g.text())).toEqual(['Start', 'dismiss_unknown ×2', 'End'])
+    expect(thumbs(w).map((b) => b.attributes('aria-label')).slice(1, 3)).toEqual(['#4 · not recognised · dismiss_unknown 1/2', '#5 · not recognised · dismiss_unknown 2/2'])
+  })
+
+  it('the step after the incident ends the strip: green where the run knew it again, else still stuck', async () => {
+    const { w, run } = await make({ open: true })
+    const d = structuredClone(toy) as unknown as UiRun
+    d.run!.steps.splice(7, 0, { ...d.run!.steps[1], seq: 7, status: 'running' })
+    run.doc = d
+    await flushPromises()
+    const last = thumbs(w).at(-1)!
+    expect(last.attributes('aria-label')).toBe('#7 · list')
+    expect(last.classes()).toContain('ok')
+    expect(w.find('p.note').exists()).toBe(false)
+    d.run!.steps[7] = { ...d.run!.steps[5], seq: 7, status: 'held' }
+    run.doc = structuredClone(d)
+    await flushPromises()
+    expect(thumbs(w).at(-1)!.attributes('aria-label')).toBe('#7 · still stuck')
+    expect(thumbs(w).at(-1)!.classes()).toContain('lost')
   })
 
   it('every word is the panel language\'s', async () => {
     i18n.global.locale.value = 'zh-TW'
     const { w } = await make({ open: true })
     expect(w.find('.fly-t').text()).toBe('事故 #6')
-    expect(w.find('.sec').text()).toBe('前後關鍵畫面')
+    expect(w.findAll('.rep-gh').map((g) => g.text())).toEqual(['起點', '沒有動作 ×2', '終點'])
+    expect(w.find('.rep-cap').text()).toBe('#6 · 放棄 · 認不出畫面')
+    expect(thumbs(w)[0].attributes('aria-label')).toBe('#3 · menu · 最後一次認得')
     expect(w.findAll('.kv > span').map((s) => s.text()).slice(0, 4)).toEqual(['種類', '認不出畫面', '預期的畫面', 'menu'])
     expect(w.find('p.note').text()).toBe('之後沒有紀錄')
-    expect(w.find('[role="group"]').attributes('aria-label')).toBe('2 張關鍵畫面，上下鍵切換')
+    expect(w.find('#incident-flyout').attributes('aria-label')).toBe('事故報告')
   })
 
-  it('a screen after the incident the run did not know is still stuck; one it knew is a ✓ row', async () => {
-    const { w, run } = await make({ open: true })
-    const d = structuredClone(toy) as unknown as UiRun
-    const stuck = { ...d.run!.steps[5], seq: 7, status: 'held' as const }
-    d.run!.steps.splice(7, 0, stuck)
-    run.doc = d
-    await flushPromises()
-    const after = rows(w).at(-1)!
-    expect(after.find('.row-nm').text()).toBe('#7 · still stuck')
-    expect(after.find('svg.kf-bad').exists()).toBe(true)
-    expect(rows(w)[0].find('svg.kf-ok').exists()).toBe(true)
-    expect(w.find('p.note').exists()).toBe(false)
-  })
-
-  it('picking a screen shows its frame in the inspector\'s viewer and moves nothing; ↑ ↓ move between the rows', async () => {
-    const { w, ins, run } = await make({ open: true })
-    await rows(w)[0].trigger('click')
-    expect(ins.peek).toEqual({ idx: 3, role: 'before' })
-    expect(rows(w).map((r) => r.attributes('aria-pressed'))).toEqual(['true', 'false'])
+  it('a click on a picture makes it the big one and moves nothing else; ← → Home End walk the strip', async () => {
+    const { w, run, ins } = await make({ open: true })
+    await thumbs(w)[0].trigger('click')
+    expect(w.find('.rep-cap').text()).toBe('#3 · menu · last recognised')
+    expect(w.find('.rep-cap').classes()).toContain('ok')
+    expect(picked(w).map((b) => b.find('.rep-n').text())).toEqual(['3'])
     expect(run.index).toBe(6)
-    expect(w.find('#incident-flyout').classes()).toContain('on')
-    // the arrows move the focus, as the picked row stays picked
-    ;(rows(w)[0].element as HTMLElement).focus()
-    await w.find('[role="group"]').trigger('keydown', { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(rows(w)[1].element)
-    await w.find('[role="group"]').trigger('keydown', { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(rows(w)[1].element)
-    await w.find('[role="group"]').trigger('keydown', { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(rows(w)[0].element)
-    expect(ins.peek?.role).toBe('before')
+    expect(ins.flyOpen).toBe(true)
+    const strip = w.find('[role="listbox"]')
+    ;(thumbs(w)[0].element as HTMLElement).focus()
+    await strip.trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(w.find('.rep-cap').text()).toBe('#4 · not recognised · No action')
+    expect(document.activeElement).toBe(thumbs(w)[1].element)
+    await strip.trigger('keydown', { key: 'End' })
+    await flushPromises()
+    expect(picked(w)[0].find('.rep-n').text()).toBe('6')
+    expect(document.activeElement).toBe(thumbs(w)[3].element)
+    // at the end it stays at the end
+    await strip.trigger('keydown', { key: 'ArrowRight' })
+    expect(picked(w)[0].find('.rep-n').text()).toBe('6')
+    await strip.trigger('keydown', { key: 'Home' })
+    await flushPromises()
+    expect(picked(w)[0].find('.rep-n').text()).toBe('3')
+    await strip.trigger('keydown', { key: 'ArrowLeft' })
+    expect(picked(w)[0].find('.rep-n').text()).toBe('3')
+    // the strip's keys never reach the timeline
+    expect(run.index).toBe(6)
+  })
+
+  it('opening again starts on the incident\'s own picture', async () => {
+    const { w, ins } = await make({ open: true })
+    await thumbs(w)[0].trigger('click')
+    ins.flyOpen = false
+    await flushPromises()
+    ins.flyOpen = true
+    await flushPromises()
+    expect(picked(w)[0].find('.rep-n').text()).toBe('6')
   })
 
   describe('it shuts on', () => {
-    it('✕, and the viewer is the step\'s own again', async () => {
+    it('✕', async () => {
       const { w, ins } = await make({ open: true })
-      await rows(w)[0].trigger('click')
-      expect(ins.peek?.role).toBe('before')
       await w.find('.fly-x').trigger('click')
       expect(ins.flyOpen).toBe(false)
-      expect(ins.peek).toBeNull()
       expect(w.find('#incident-flyout').classes()).not.toContain('on')
     })
 
-    it('Esc, ahead of the selection and the inspector, and the focus goes back to the toggle', async () => {
+    it('Esc, ahead of the selection and the inspector, and the focus goes back to 報告', async () => {
       const { ins, layout, sel } = await make({ open: true })
       const tg = document.createElement('button')
-      tg.className = 'inc-tg'
+      tg.className = 'inc-rep'
       const host = document.createElement('div')
       host.dataset.region = 'inspector'
       host.append(tg)
       document.body.append(host)
       expect(handleEscape()).toBe(true)
       expect(ins.flyOpen).toBe(false)
+      await flushPromises()
       expect(document.activeElement).toBe(tg)
       // the inspector and the selection were not touched by that Esc
       expect(layout.inspectorOpen).toBe(true)
@@ -176,7 +218,10 @@ describe('IncidentFlyout', () => {
       run.select(5)
       await flushPromises()
       expect(ins.flyOpen).toBe(false)
-      expect(ins.peek).toBeNull()
+      // and coming back to the incident's step does not open it again
+      run.select(6)
+      await flushPromises()
+      expect(ins.flyOpen).toBe(false)
     })
 
     it('a press on the timeline and its keys, though they move nothing', async () => {
@@ -235,7 +280,7 @@ describe('IncidentFlyout', () => {
     run.doc = structuredClone(toy) as unknown as UiRun
     await flushPromises()
     expect(ins.flyOpen).toBe(true)
-    await rows(w)[0].trigger('click')
+    await thumbs(w)[0].trigger('click')
     await w.find('.kv').trigger('pointerdown')
     expect(ins.flyOpen).toBe(true)
   })
@@ -247,17 +292,66 @@ describe('IncidentFlyout', () => {
       expect(w.find('#incident-flyout').attributes('data-dock')).toBe('right')
     })
 
-    it('over the inspector where it does not (a narrow window, a maximised inspector), and in the bottom dock', async () => {
+    it('over the inspector where it does not (a narrow window, a maximised inspector); in its place in the bottom dock', async () => {
       expect((await make({ areaW: 750, basis: 380 })).w.find('#incident-flyout').attributes('data-fit')).toBe('cover')
       expect((await make({ areaW: 1000, basis: 1000 })).w.find('#incident-flyout').attributes('data-fit')).toBe('cover')
       const bottom = (await make({ dock: 'bottom' })).w.find('#incident-flyout')
       expect(bottom.attributes('data-dock')).toBe('bottom')
-      expect(bottom.attributes('data-fit')).toBe('cover')
+      expect(bottom.attributes('data-fit')).toBe('swap')
     })
 
-    it('the room it needs is its own width and the canvas\'s least: 280 + 120 beside the inspector', async () => {
+    it("the room it needs is its own width and the canvas's least: 280 + 120 beside the inspector", async () => {
       expect((await make({ areaW: 780, basis: 380 })).w.find('#incident-flyout').attributes('data-fit')).toBe('beside')
       expect((await make({ areaW: 779, basis: 380 })).w.find('#incident-flyout').attributes('data-fit')).toBe('cover')
+    })
+  })
+
+  describe('its own width beside the inspector', () => {
+    const sash = (w: Awaited<ReturnType<typeof make>>['w']) => w.find('#incident-flyout [role="separator"]')
+
+    it('beside the inspector its outer edge is a sash, labelled, between 240 and what leaves the canvas 200', async () => {
+      const { w } = await make({ areaW: 1200, basis: 380, open: true })
+      const s = sash(w)
+      expect(s.exists()).toBe(true)
+      expect(s.attributes('aria-label')).toBe('Incident report width')
+      expect(s.attributes('aria-orientation')).toBe('vertical')
+      expect(s.attributes('aria-valuenow')).toBe('280')
+      expect(s.attributes('aria-valuemin')).toBe('240')
+      expect(s.attributes('aria-valuemax')).toBe(String(1200 - 380 - 200))
+      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-w')).toBe('280px')
+    })
+
+    it('its keys set the width the layout keeps; on the right it grows as the edge goes left, on the left as it goes right', async () => {
+      const { w, layout } = await make({ areaW: 1200, basis: 380, open: true })
+      await sash(w).trigger('keydown', { key: 'ArrowLeft' })
+      expect(layout.sizes.report).toBe(290)
+      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-w')).toBe('290px')
+      layout.preferredDock = 'left'
+      await flushPromises()
+      await sash(w).trigger('keydown', { key: 'ArrowLeft', shiftKey: true })
+      expect(layout.sizes.report).toBe(240)
+      // Home glides back to the default
+      await sash(w).trigger('keydown', { key: 'Home' })
+      await new Promise((r) => setTimeout(r, 400))
+      expect(layout.sizes.report).toBe(280)
+    })
+
+    it('a width too large for the room is shown clamped; the kept width is not lost', async () => {
+      const { w, layout } = await make({ areaW: 1000, basis: 380, open: true })
+      layout.sizes.report = 1000
+      await flushPromises()
+      // with that width there is no room beside the inspector: it covers it, the width stays kept
+      expect(w.find('#incident-flyout').attributes('data-fit')).toBe('cover')
+      expect(layout.sizes.report).toBe(1000)
+      layout.sizes.report = 400
+      await flushPromises()
+      expect(w.find('#incident-flyout').attributes('data-fit')).toBe('beside')
+      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-w')).toBe('400px')
+    })
+
+    it('no sash of its own where it covers the inspector or takes its place: it follows the inspector', async () => {
+      expect(sash((await make({ areaW: 750, basis: 380, open: true })).w).exists()).toBe(false)
+      expect(sash((await make({ dock: 'bottom', open: true })).w).exists()).toBe(false)
     })
   })
 
@@ -281,8 +375,8 @@ describe('IncidentFlyout', () => {
       expect(w.find('.kv').exists()).toBe(false)
       expect(w.find('p.note').text()).toContain('Nothing recorded after it')
       expect(w.findAll('p.note')[1].text()).toBe('Could not load: boom')
-      // the screens do not wait for it
-      expect(rows(w)).toHaveLength(2)
+      // the pictures do not wait for it
+      expect(thumbs(w)).toHaveLength(4)
     })
 
     it('a version the daemon did not say is a dash, not a bare v', async () => {
@@ -292,13 +386,13 @@ describe('IncidentFlyout', () => {
       expect(kv.at(-1)).toBe('—')
     })
 
-    it('thumbnails are asked only once it has been opened', async () => {
+    it('pictures are asked only once it has been opened', async () => {
       const { w, ins } = await make()
-      expect(w.findAll('.kf-img img')).toHaveLength(0)
+      expect(w.findAll('img')).toHaveLength(0)
       ins.flyOpen = true
       await flushPromises()
-      expect(w.findAll('.kf-img img').length).toBeGreaterThan(0)
-      expect(w.find('.kf-img img').attributes('src')).toMatch(/^\/frames\/run\//)
+      expect(w.findAll('.rep-t img').length).toBe(4)
+      expect(w.find('.rep-t img').attributes('src')).toMatch(/^\/frames\/run\//)
     })
   })
 })

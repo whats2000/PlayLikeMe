@@ -12,9 +12,13 @@ export interface Sizes {
   frame: number
   /** event log height */
   log: number
+  /** the incident report's width, pulled out beside a side-docked inspector */
+  report: number
 }
 
-export const DEFAULT_SIZES: Readonly<Sizes> = { inspectorSide: 380, inspectorBottom: 290, frame: 240, log: 156 }
+export const DEFAULT_SIZES: Readonly<Sizes> = { inspectorSide: 380, inspectorBottom: 290, frame: 240, log: 156, report: 280 }
+/** sizes a layout saved before them may lack: they take their default */
+const LATER_SIZES: readonly (keyof Sizes)[] = ['report']
 
 /** Until the author sets it, the frame viewer takes this share of the inspector body, at most
  * FRAME_AUTO.max px. */
@@ -48,7 +52,7 @@ function isSaved(x: unknown): x is Saved {
     (o.frameSet === undefined || typeof o.frameSet === 'boolean') &&
     typeof s === 'object' &&
     s !== null &&
-    (Object.keys(DEFAULT_SIZES) as (keyof Sizes)[]).every((k) => posNum(s[k]))
+    (Object.keys(DEFAULT_SIZES) as (keyof Sizes)[]).every((k) => posNum(s[k]) || (LATER_SIZES.includes(k) && s[k] === undefined))
   )
 }
 
@@ -118,6 +122,25 @@ export function inspectorBounds(dock: Dock, w: number, h: number): { min: number
   const min = side ? INSPECTOR_MIN.side : INSPECTOR_MIN.bottom
   const room = side ? w - CANVAS_MIN.side : h - CANVAS_MIN.bottom
   return { min, max: Math.max(min, room) }
+}
+
+/** The incident report keeps this much width beside the inspector. */
+export const REPORT_MIN = 240
+/** The report pulls out beside the inspector only while the canvas keeps this much next to it. */
+export const REPORT_CANVAS_MIN = 120
+
+/** The report's width range beside an inspector `basis` wide in an area `w` wide: its own minimum,
+ * and the canvas keeps its side minimum, as the inspector's sash leaves it. */
+export function reportBounds(w: number, basis: number): { min: number; max: number } {
+  return { min: REPORT_MIN, max: Math.max(REPORT_MIN, w - basis - CANVAS_MIN.side) }
+}
+
+/** Where the incident report goes: docked at a side, beside the inspector (over the canvas) while the
+ * canvas keeps REPORT_CANVAS_MIN next to a report `width` wide, else over the inspector; docked at the
+ * bottom, in the inspector's place. */
+export function reportFit(dock: Dock, w: number, basis: number, width: number): 'beside' | 'cover' | 'swap' {
+  if (dock === 'bottom') return 'swap'
+  return w - basis - Math.max(REPORT_MIN, width) >= REPORT_CANVAS_MIN ? 'beside' : 'cover'
 }
 
 export const clampTo = (b: { min: number; max: number }, v: number) => Math.max(b.min, Math.min(b.max, v))

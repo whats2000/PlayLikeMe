@@ -52,52 +52,58 @@
 .ib .alert > .inc-debug {
   margin-left: auto;
 }
-/* the alert's left part of an incident's step: one toggle for the incident's details. It takes the
-   row, so Debug with agent sits right-aligned on its own line under it */
-.ib .inc-tg {
-  flex: 1 1 100%;
-  min-width: 0;
-  display: flex;
+/* an incident's step: 報告 and 除錯 side by side on their own line, right-aligned, in the same outlined
+   style (除錯's own is AgentDebugButton's); 報告 stays pressed, tinted red, while the report is out */
+.ib .alert > .inc-rep {
+  margin-left: auto;
+}
+.ib .alert > .inc-rep ~ .inc-debug {
+  margin-left: 0;
+}
+.ib .inc-rep {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: -3px -5px;
-  padding: 3px 5px;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: inherit;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--fg);
   font: inherit;
-  text-align: left;
+  font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
+  box-sizing: border-box;
+  transition:
+    background-color var(--motion) var(--ease),
+    border-color var(--motion) var(--ease);
 }
-.ib .inc-tg:hover {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+.ib .inc-rep:hover {
+  background: color-mix(in srgb, var(--fg) 7%, var(--card));
 }
-.ib .inc-tg[aria-expanded='true'] {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
+.ib .inc-rep:active {
+  background: color-mix(in srgb, var(--fg) 12%, var(--card));
 }
-.ib .inc-tg:focus-visible {
+.ib .inc-rep[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--danger) 14%, var(--card));
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+.ib .inc-rep[aria-pressed='true']:hover {
+  background: color-mix(in srgb, var(--danger) 20%, var(--card));
+}
+.ib .inc-rep:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.ib .inc-tg svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
+.ib .inc-rep svg {
+  width: 14px;
+  height: 14px;
   fill: none;
-  stroke: var(--danger);
+  stroke: currentColor;
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.ib .inc-tg svg.chev {
-  width: 14px;
-  height: 14px;
-  stroke: var(--muted);
-  stroke-width: 2;
-}
-.ib .inc-tg .alert-t {
-  flex: 1 1 auto;
 }
 .ib .alert > svg {
   flex: none;

@@ -249,11 +249,11 @@ test('交給 agent 除錯 on a paused step writes what the author would: @圖片
   await expect(box(page).locator('.pv-imgs figcaption').last()).toHaveText('@圖片1')
 })
 
-test('Debug with agent from an incident: sent with the incident, and 復原 leaves nothing on it', async ({ page }) => {
+test('除錯 from an incident: sent with the incident, and 復原 leaves nothing on it', async ({ page }) => {
   await open(page)
   await page.locator('[data-region="inspector"] button.row', { hasText: 'unknown_state' }).click()
-  // the row took the timeline to the incident's step: its alert's own button, exactly its name (the agent icon's name, 交給 agent 除錯（附完整情境）, starts the same)
-  await page.getByRole('button', { name: '交給 agent 除錯', exact: true }).click()
+  // the row took the timeline to the incident's step: its alert's own 除錯, exactly its name (the agent icon's name, 交給 agent 除錯（附完整情境）, has it too)
+  await page.getByRole('button', { name: '除錯', exact: true }).click()
   const ta = fieldIn(box(page))
   await expect(ta).toBeFocused()
   // the mark gets its picture (loaded by its ref)

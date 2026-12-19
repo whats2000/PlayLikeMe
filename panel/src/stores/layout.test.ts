@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
-import { useLayout, withLog, withoutLog } from './layout'
+import { CANVAS_MIN, reportBounds, reportFit, useLayout, withLog, withoutLog } from './layout'
 
 beforeEach(() => {
   localStorage.clear()
@@ -120,5 +120,54 @@ describe('the bottom inspector beside the event log', () => {
   it('a size set while the log is open is kept as the size without it', () => {
     expect(withoutLog(203, 364, 156)).toBe(290)
     expect(withoutLog(203, 364, 0)).toBe(203)
+  })
+})
+
+describe('the incident report beside the inspector', () => {
+  it('has its own width, 280 by default, kept with the other sizes across a reload', async () => {
+    const l = useLayout()
+    expect(l.sizes.report).toBe(280)
+    l.sizes.report = 333
+    await nextTick()
+    setActivePinia(createPinia())
+    expect(useLayout().sizes.report).toBe(333)
+  })
+
+  it('a layout saved before the report had a width keeps its sizes and takes the default', () => {
+    localStorage['plm.layout'] = JSON.stringify({
+      inspectorOpen: true,
+      preferredDock: 'left',
+      sizes: { inspectorSide: 444, inspectorBottom: 300, frame: 200, log: 120 },
+    })
+    const l = useLayout()
+    expect(l.preferredDock).toBe('left')
+    expect(l.sizes.inspectorSide).toBe(444)
+    expect(l.sizes.report).toBe(280)
+  })
+
+  it('a report width of the wrong shape is ignored like any other size', () => {
+    localStorage['plm.layout'] = JSON.stringify({
+      inspectorOpen: true,
+      preferredDock: 'left',
+      sizes: { inspectorSide: 444, inspectorBottom: 300, frame: 200, log: 120, report: 'wide' },
+    })
+    const l = useLayout()
+    expect(l.sizes.inspectorSide).toBe(380)
+    expect(l.sizes.report).toBe(280)
+  })
+
+  it('bounds: 240 at least; at most what leaves the canvas its side minimum', () => {
+    expect(reportBounds(1200, 380)).toEqual({ min: 240, max: 1200 - 380 - CANVAS_MIN.side })
+    expect(reportBounds(700, 380)).toEqual({ min: 240, max: 240 })
+  })
+
+  it('beside the inspector while the canvas keeps 120 px next to the report, else over it', () => {
+    expect(reportFit('right', 1200, 380, 280)).toBe('beside')
+    expect(reportFit('left', 1000, 380, 280)).toBe('beside')
+    // 750 px: 370 px of room, 280 of it the report's, 90 left
+    expect(reportFit('right', 750, 380, 280)).toBe('cover')
+    expect(reportFit('right', 800, 380, 280)).toBe('beside')
+    expect(reportFit('right', 800, 380, 400)).toBe('cover')
+    expect(reportFit('bottom', 1200, 290, 280)).toBe('swap')
   })
 })

@@ -89,7 +89,7 @@ async function expectOnItsStep(page: Page) {
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
   await expect(head(page)).toHaveText('#6')
   await expect(page.locator('.ih-sub')).toHaveText(/^unknown( screen)? · /)
-  await expect(page.locator('[data-region="inspector"] .alert .inc-tg')).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('[data-region="inspector"] .alert .inc-rep')).toHaveAttribute('aria-pressed', 'false')
   await expect(page.locator('#incident-flyout')).not.toHaveClass(/\bon\b/)
   expect(await cv(page).selected()).toEqual([])
 }

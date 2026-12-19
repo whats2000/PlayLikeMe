@@ -4,7 +4,6 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import type { FView } from '../domain/frameView'
-import type { KeyRole } from '../domain/keyFrames'
 
 /** the kind of thing the inspector shows, drawn as an icon before its name */
 export type HeadIcon = 'state' | 'event' | 'node' | 'alert' | 'clock' | 'step' | 'review'
@@ -30,10 +29,8 @@ export const useInspector = defineStore('inspector', () => {
   const pick = ref<string | null | undefined>(undefined)
   /** the condition whose evidence is open (its index in the open rule), else null */
   const evidence = ref<number | null>(null)
-  /** the incident flyout beside the inspector is out; it belongs to the step shown, so any move away shuts it */
+  /** the incident report is out (beside the inspector, over it, or in its place); it belongs to the step shown, so any move away shuts it */
   const flyOpen = ref(false)
-  /** the flyout shows another step's frame in the viewer (one of its key frames) while the timeline stays put; null = the step's own */
-  const peek = ref<{ idx: number; role: KeyRole } | null>(null)
   /** the frame viewer's view; null = fitted (it fits again when the frame or its size changes) */
   const view = ref<FView | null>(null)
   const head = ref<Head>({})
@@ -50,5 +47,5 @@ export const useInspector = defineStore('inspector', () => {
     evidence.value = null
   }
 
-  return { pick, evidence, view, head, reset, shift, shiftBy, flyOpen, peek }
+  return { pick, evidence, view, head, reset, shift, shiftBy, flyOpen }
 })

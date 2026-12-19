@@ -1247,7 +1247,7 @@ test('a box drawn around the open incident flyout\'s fields marks the flyout, an
   sent.push(words)
   await open(page, 1200)
   await stepTo(page, 6)
-  await insp(page).locator('.alert .inc-tg').click()
+  await insp(page).locator('.alert .inc-rep').click()
   const fly = page.locator('#incident-flyout')
   await expect(fly).toHaveClass(/\bon\b/)
   // the slide has played: the flyout sits against the inspector
@@ -1293,19 +1293,19 @@ test('a box drawn around the open incident flyout\'s fields marks the flyout, an
 test('a click on the open incident flyout marks the part under it', async ({ page }) => {
   await open(page, 1200)
   await stepTo(page, 6)
-  await insp(page).locator('.alert .inc-tg').click()
+  await insp(page).locator('.alert .inc-rep').click()
   const fly = page.locator('#incident-flyout')
   await expect(fly).toHaveClass(/\bon\b/)
   await icon(page).click()
   await markOn(page)
-  const row = fly.locator('button.kf').first()
+  const row = fly.locator('button.rep-t').first()
   await expect.poll(async () => (await row.boundingBox())!.x).toBeGreaterThan(0)
   const r = (await row.boundingBox())!
-  await page.mouse.move(r.x + 40, r.y + r.height / 2)
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
   await expect(page.locator('.mk-hl .mk-name')).toContainText('#3 · menu')
-  await page.mouse.click(r.x + 40, r.y + r.height / 2)
+  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
   await expect(badge(page, 1)).toBeVisible()
   // marking picked nothing: the screen under it was not chosen, the flyout still out
   await expect(fly).toHaveClass(/\bon\b/)
-  await expect(page.locator('#incident-flyout .kf[aria-pressed="true"]')).toContainText('#6')
+  await expect(page.locator('#incident-flyout .rep-t[aria-selected="true"]')).toContainText('6')
 })

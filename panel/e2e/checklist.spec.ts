@@ -737,13 +737,13 @@ test.describe('Live and honest', () => {
     await expect.poll(colours).toBe(true)
   })
 
-  test('a stuck run offers Debug with agent', async ({ page }) => {
+  test('a stuck run offers Debug (the agent)', async ({ page }) => {
     await waiting(page, 1500, true)
     await open(page, 1200, 'light', { run: 'toy-0001' })
-    // the run's incident, listed in the inspector, takes the timeline to its step; Debug with agent sits
+    // the run's incident, listed in the inspector, takes the timeline to its step; Debug sits
     // in that step's alert and opens the composer with the incident attached
     await page.locator('[data-region="inspector"] button.row', { hasText: 'unknown_state' }).click()
-    const debug = page.getByRole('button', { name: /Debug with agent/i })
+    const debug = page.getByRole('button', { name: 'Debug', exact: true })
     await expect(debug).toBeVisible({ timeout: 4000 })
     await debug.click()
     await expect(page.locator('.ag [data-field]')).toBeFocused()

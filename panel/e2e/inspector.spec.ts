@@ -479,20 +479,20 @@ test('a rule with several conditions says whether all must hold or any one', asy
 })
 
 for (const width of [600, 750])
-  test(`${width} px: a step with an incident shows its alert, a toggle for the incident and the rules too`, async ({ page }) => {
+  test(`${width} px: a step with an incident shows its alert, 報告 and 除錯 under it, and the rules too`, async ({ page }) => {
     await open(page, { width })
     await stepTo(page, 6)
     const alert = insp(page).locator('.alert')
     await expect(alert).toBeVisible()
-    const into = alert.locator('.inc-tg')
+    const into = alert.locator('.inc-rep')
     await expect(into).toBeVisible()
-    await expect(into).toHaveAttribute('aria-expanded', 'false')
+    await expect(into).toHaveAttribute('aria-pressed', 'false')
     // the alert does not squeeze the rules to a sliver: a row and its first condition show
     await expect.poll(async () => (await insp(page).locator('.ib-sc').boundingBox())!.height).toBeGreaterThanOrEqual(75)
     await expect(insp(page).locator('.ru.open .rh')).toBeInViewport()
-    // one click: the incident's details slide out, and the step stays in view
+    // one click: the incident's report comes out (here in the inspector's place), and the step stays put
     await into.click()
-    await expect(into).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.locator('#incident-flyout.on .kf').first()).toBeVisible()
+    await expect(into).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#incident-flyout.on .rep-t').first()).toBeVisible()
     await expect(page.locator('.ih-t')).toHaveText('#6')
   })

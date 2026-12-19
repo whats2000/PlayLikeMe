@@ -1,35 +1,37 @@
 <script setup lang="ts">
-// An incident's details, slid out beside the inspector: the three screens that tell its story, then
-// the plain fields in panel words and the decisions the run took before the pause. The step detail
-// already has the reason, the frame and the rules, so none of that is here. It belongs to the step
-// shown: the alert's toggle opens it; ✕, Esc, the toggle again, any move of the timeline, another
-// selection or a closed inspector shut it.
-// Where it goes: attached to the inspector's open side, over the canvas, while the canvas keeps
-// room beside it; where it does not (a narrow window, the bottom dock, a maximised inspector) it
-// covers the inspector below its frame viewer, which stays in view: a key frame picked here is
-// looked at there, in the inspector's own viewer, with the timeline where it was. The inspector
-// itself never moves. It is a pane of its own for feedback marks (data-region), marked as the inspector is. The element stays mounted; it slides in and out (instant with reduced motion).
-import { useEventListener, useResizeObserver } from '@vueuse/core'
+// An incident's report, as an album: one big picture (the incident's own when it opens) with its
+// caption, under it a strip of the incident's whole story - the start (the last screen the run
+// recognised), every unrecognised step grouped by what the run tried in a row, the end (the incident
+// and the step after it) - then the plain fields. Picking a picture changes the big one only: the
+// timeline and the inspector stay. It belongs to the step shown: 報告 opens it; ✕, Esc, 報告 again,
+// any move of the timeline, another selection or a closed inspector shut it.
+// Where it goes: docked left or right, pulled out beside the inspector (over the canvas, its outer
+// edge a sash for its own width) while the canvas keeps room, else over the inspector from its docked
+// side; docked at the bottom, it takes the inspector's place (App slides the inspector down as this
+// rises) at the inspector's own height, which the sash above both sets. It is a pane of its own for
+// feedback marks (data-region). The element stays mounted; it slides in and out (at once with
+// reduced motion).
+import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { api, frameUrl } from '../api/client'
 import type { Incident } from '../api/contract'
 import { motionMs } from '../canvas/motion'
-import { isSide } from '../domain/dock'
 import { register } from '../domain/escStack'
 import { frameRefFor } from '../domain/frameRanges'
-import { decisionsBefore, incidentAt, incidentIndex, keyFrames, type KeyFrame } from '../domain/keyFrames'
+import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames, type KeyFrame } from '../domain/keyFrames'
 import { incidentWords } from '../domain/statusWords'
 import { formatDuration } from '../domain/timelineBands'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
-import { useLayout } from '../stores/layout'
+import { clampTo, DEFAULT_SIZES, reportBounds, reportFit, useLayout } from '../stores/layout'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
 import { refKey, useSelection } from '../stores/selection'
 import InspectorScroll from './InspectorScroll.vue'
 import LoadingSpin from './LoadingSpin.vue'
+import Sash from './Sash.vue'
 import './inspector.css'
 
 const props = defineProps<{
@@ -38,9 +40,6 @@ const props = defineProps<{
   /** the canvas + inspector area's width, px */
   areaW: number
 }>()
-/** the flyout's width beside the inspector, and the least the canvas keeps next to it */
-const FLY_W = 280
-const CANVAS_MIN = 120
 
 const { t, locale } = useI18n()
 const ins = useInspector()
@@ -54,87 +53,55 @@ const step = computed(() => run.steps[run.index] ?? null)
 const inc = computed(() => incidentAt(run.doc?.run?.incidents, step.value?.seq))
 /** the step the incident is on: the key frames are read around it, wherever the stop marker's repeat of its seq stands */
 const at = computed(() => (inc.value ? incidentIndex(run.steps, inc.value.seq) : -1))
-const beside = computed(() => isSide(layout.dock) && props.areaW - props.basis - FLY_W >= CANVAS_MIN)
-const fit = computed(() => (beside.value ? 'beside' : 'cover'))
+
+// ---- where it goes, and its own width beside the inspector
+const fit = computed(() => reportFit(layout.dock, props.areaW, props.basis, layout.sizes.report))
+const bounds = computed(() => reportBounds(props.areaW, props.basis))
+const width = computed({
+  get: () => clampTo(bounds.value, layout.sizes.report),
+  set: (v: number) => {
+    layout.sizes.report = v
+  },
+})
+/** a drag or the sash's glide: no slide transition meanwhile */
+const resizing = ref(false)
 
 // ---- shutting it: it belongs to this step's incident, so any other step, selection or a closed
 // inspector (or a review taking the inspector over) shuts it; the timeline's own presses and keys
 // do too, also where they move nothing (the first step, a click in place)
-function close(back = false): void {
+const root = ref<HTMLElement | null>(null)
+async function close(back = false): Promise<void> {
   if (!ins.flyOpen) return
   ins.flyOpen = false
-  if (back) document.querySelector<HTMLElement>('[data-region="inspector"] .inc-tg')?.focus({ preventScroll: true })
+  if (!back) return
+  // in the inspector's place it gives the inspector back first (it is inert while away)
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-region="inspector"] .inc-rep')?.focus({ preventScroll: true })
 }
 const selKey = computed(() => sel.items.map(refKey).join('|'))
 // (a list of sources, so only a value that changed counts: a run read again, the same, shuts nothing)
-watch([() => run.index, () => run.doc?.run?.id, () => inc.value?.id, selKey, () => layout.inspectorOpen, () => review.active], () => close())
+watch([() => run.index, () => run.doc?.run?.id, () => inc.value?.id, selKey, () => layout.inspectorOpen, () => review.active], () => void close())
 const inTimeline = (e: Event) => !!(e.target as Element | null)?.closest?.('[data-region="timeline"]')
 useEventListener(document, 'pointerdown', (e) => {
-  if (ins.flyOpen && inTimeline(e)) close()
+  if (ins.flyOpen && inTimeline(e)) void close()
 })
 const STEP_KEYS = ['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']
 useEventListener(document, 'keydown', (e) => {
-  if (ins.flyOpen && STEP_KEYS.includes(e.key) && inTimeline(e)) close()
+  if (ins.flyOpen && STEP_KEYS.includes(e.key) && inTimeline(e)) void close()
 })
-const offEsc = register('flyout', () => ins.flyOpen, () => close(true))
-
-// ---- the key frames: picking one shows its frame in the inspector's viewer (the timeline stays);
-// opening picks the incident's own; shutting gives the step's own frame back
-const keys = computed(() => keyFrames(run.steps, at.value))
-const words = computed(() => (inc.value ? incidentWords({ kind: inc.value.kind, reason: inc.value.reason }, t, locale.value) : ''))
-interface KeyRow {
-  k: KeyFrame
-  line: string
-  /** the run knew the screen (✓), or did not (⚠) */
-  ok: boolean
-  ref: string | null
-}
-const keyRows = computed<KeyRow[]>(() => {
-  const k = keys.value
-  if (!k) return []
-  const ranges = run.doc?.run?.frame_ranges ?? []
-  const refOf = (f: KeyFrame) => frameRefFor(run.steps, ranges, f.idx)
-  const out: KeyRow[] = []
-  if (k.before) out.push({ k: k.before, line: `#${k.before.seq} · ${k.before.state ?? t('insp.unknown')}`, ok: true, ref: refOf(k.before) })
-  out.push({ k: k.incident, line: `#${k.incident.seq} · ${words.value}`, ok: false, ref: refOf(k.incident) })
-  if (k.after) out.push({ k: k.after, line: `#${k.after.seq} · ${k.after.state ?? t('insp.fly.still')}`, ok: !!k.after.state, ref: refOf(k.after) })
-  return out
-})
-const picked = computed(() => ins.peek?.role ?? null)
-function pick(f: KeyFrame): void {
-  ins.peek = { idx: f.idx, role: f.role }
-}
+const offEsc = register('flyout', () => ins.flyOpen, () => void close(true))
+// opened from 報告 where the report covers it (over the inspector, or in its place): the focus goes
+// into the report rather than staying on a button out of sight
 watch(
-  [() => ins.flyOpen, () => keys.value?.incident.idx],
-  ([open, idx]) => {
-    ins.peek = open && idx !== undefined ? { idx, role: 'incident' } : null
+  () => ins.flyOpen,
+  async (on) => {
+    if (!on || fit.value === 'beside') return
+    if (!document.activeElement?.closest('[data-region="inspector"]')) return
+    await nextTick()
+    root.value?.querySelector<HTMLElement>('.fly-x')?.focus({ preventScroll: true })
   },
-  { immediate: true },
+  { flush: 'post' },
 )
-// ↑ ↓ move between the rows
-const listEl = ref<HTMLElement | null>(null)
-function onListKey(e: KeyboardEvent): void {
-  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-  const rows = [...(listEl.value?.querySelectorAll<HTMLElement>('button.kf') ?? [])]
-  const from = rows.indexOf(document.activeElement as HTMLElement)
-  if (from < 0) return
-  e.preventDefault()
-  rows[Math.max(0, Math.min(rows.length - 1, from + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
-}
-
-// ---- covering the inspector: it starts where the frame viewer ends
-const root = ref<HTMLElement | null>(null)
-const viewer = ref<HTMLElement | null>(null)
-const coverTop = ref(0)
-function measure(): void {
-  const host = root.value?.parentElement
-  viewer.value = host?.querySelector<HTMLElement>('[data-region="inspector"] .fvw') ?? null
-  if (!host || !viewer.value) return
-  coverTop.value = Math.max(0, Math.round(viewer.value.getBoundingClientRect().bottom - host.getBoundingClientRect().top + 2))
-}
-useResizeObserver(viewer, measure)
-useResizeObserver(() => root.value?.parentElement, measure)
-watch([() => ins.flyOpen, fit, () => layout.dock, () => props.basis], () => void nextTick(measure), { flush: 'post' })
 
 // ---- what is read from the daemon: the incident's own fields, once it is opened (and again after
 // a reconnect, if it could not be read)
@@ -157,8 +124,9 @@ watch([() => ins.flyOpen, () => inc.value?.id], load, { immediate: true })
 const offSnapshot = conn.on('snapshot', () => {
   if (error.value) void load()
 })
+const mine = computed(() => (x.value && x.value.id === inc.value?.id ? x.value : null))
 
-// the thumbnails and the fields are asked for only once it is opened, and kept while it slides away
+// the pictures are asked for only once it is opened, and kept while it slides away
 const warm = ref(ins.flyOpen)
 let warmTimer: ReturnType<typeof setTimeout> | undefined
 watch(
@@ -174,10 +142,88 @@ onBeforeUnmount(() => {
   offEsc()
   offSnapshot?.()
   clearTimeout(warmTimer)
-  ins.peek = null
 })
 
-const mine = computed(() => (x.value && x.value.id === inc.value?.id ? x.value : null))
+// ---- the album
+const said = computed(() => firedIn(mine.value?.trace ?? []))
+const keys = computed(() => keyFrames(run.steps, at.value, said.value))
+const words = computed(() => (inc.value ? incidentWords({ kind: inc.value.kind, reason: inc.value.reason }, t, locale.value) : ''))
+type Tone = 'ok' | 'bad' | 'lost'
+interface Pic {
+  k: KeyFrame
+  ref: string | null
+  tone: Tone
+  cap: string
+}
+interface Group {
+  id: string
+  head: string
+  pics: Pic[]
+}
+const groups = computed<Group[]>(() => {
+  const k = keys.value
+  if (!k) return []
+  const ranges = run.doc?.run?.frame_ranges ?? []
+  const refOf = (f: KeyFrame) => frameRefFor(run.steps, ranges, f.idx)
+  const noAction = t('insp.fly.noAction')
+  return albumGroups(k).map((g) => {
+    if (g.part === 'start') {
+      const f = g.frames[0]
+      return { id: g.id, head: t('insp.fly.start'), pics: [{ k: f, ref: refOf(f), tone: 'ok', cap: `#${f.seq} · ${f.state} · ${t('insp.fly.lastKnown')}` }] }
+    }
+    if (g.part === 'lost') {
+      const act = g.act ?? noAction
+      const n = g.frames.length
+      const pics = g.frames.map<Pic>((f, i) => ({
+        k: f,
+        ref: refOf(f),
+        tone: 'lost',
+        cap: `#${f.seq} · ${t('insp.fly.lost')} · ${act}${g.act === null ? '' : ` ${i + 1}/${n}`}`,
+      }))
+      return { id: g.id, head: `${act} ×${n}`, pics }
+    }
+    const pics = g.frames.map<Pic>((f) =>
+      f.role === 'incident'
+        ? { k: f, ref: refOf(f), tone: 'bad', cap: `#${f.seq} · ${t('insp.fly.gaveUp')} · ${words.value}` }
+        : { k: f, ref: refOf(f), tone: f.state ? 'ok' : 'lost', cap: `#${f.seq} · ${f.state ?? t('insp.fly.still')}` },
+    )
+    return { id: g.id, head: t('insp.fly.end'), pics }
+  })
+})
+const pics = computed(() => groups.value.flatMap((g) => g.pics))
+/** the step whose picture is big: the incident's own each time it opens */
+const picked = ref<number | null>(null)
+watch(
+  [() => ins.flyOpen, () => keys.value?.incident.idx],
+  ([open, idx]) => {
+    if (open) picked.value = idx ?? null
+  },
+  { immediate: true },
+)
+const cur = computed(() => pics.value.find((p) => p.k.idx === picked.value) ?? pics.value.find((p) => p.k.role === 'incident') ?? null)
+const stripEl = ref<HTMLElement | null>(null)
+function show(p: Pic, focus = false): void {
+  picked.value = p.k.idx
+  void nextTick(() => {
+    const b = stripEl.value?.querySelector<HTMLElement>(`[data-idx="${p.k.idx}"]`)
+    b?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    if (focus) b?.focus({ preventScroll: true })
+  })
+}
+// ← → move through the strip, Home / End to its ends (one stop in the Tab order: the picked one)
+function onStripKey(e: KeyboardEvent): void {
+  const all = pics.value
+  const i = all.findIndex((p) => p.k.idx === cur.value?.k.idx)
+  const j = e.key === 'ArrowLeft' ? i - 1 : e.key === 'ArrowRight' ? i + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null
+  if (j === null) return
+  e.preventDefault()
+  e.stopPropagation()
+  const p = all[Math.max(0, Math.min(all.length - 1, j))]
+  if (p) show(p, true)
+}
+const aspect = computed(() => `${run.doc?.scenario.viewport?.[0] ?? 16} / ${run.doc?.scenario.viewport?.[1] ?? 9}`)
+
+// ---- the fields
 const since = computed(() => {
   const s = step.value
   const first = run.steps[0]
@@ -195,7 +241,6 @@ const fields = computed(() => {
     { k: t('insp.fly.version'), v: i.version === null ? '—' : `v${i.version}`, tip: '' },
   ]
 })
-const trace = computed(() => (mine.value ? decisionsBefore(run.steps, at.value, mine.value.trace) : []))
 </script>
 
 <template>
@@ -204,13 +249,26 @@ const trace = computed(() => (mine.value ? decisionsBefore(run.steps, at.value, 
     ref="root"
     data-region="incident"
     class="fly"
-    :class="{ on: ins.flyOpen, past: run.past }"
+    :class="{ on: ins.flyOpen, past: run.past, resizing }"
     :data-dock="layout.dock"
     :data-fit="fit"
-    :style="{ '--fly-basis': `${basis}px`, '--fly-w': `${FLY_W}px`, '--fly-top': `${fit === 'cover' ? coverTop : 0}px` }"
+    :style="{ '--fly-basis': `${basis}px`, '--fly-w': `${width}px` }"
     :aria-label="t('insp.viewIncident')"
     :inert="!ins.flyOpen || undefined"
   >
+    <!-- only while it is out: shut, it is no separator on the page -->
+    <Sash
+      v-if="fit === 'beside' && ins.flyOpen"
+      v-model="width"
+      class="fly-sash"
+      orientation="vertical"
+      :min="bounds.min"
+      :max="bounds.max"
+      :default-value="DEFAULT_SIZES.report"
+      :invert="layout.dock === 'right'"
+      :label="t('sash.report')"
+      @drag="resizing = $event"
+    />
     <header class="fly-h">
       <svg class="fly-ic" viewBox="0 0 24 24" aria-hidden="true">
         <path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" />
@@ -222,44 +280,53 @@ const trace = computed(() => (mine.value ? decisionsBefore(run.steps, at.value, 
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
       </button>
     </header>
-    <div class="ib">
-      <InspectorScroll>
-        <div class="sec">{{ t('insp.fly.keys') }}</div>
-        <div v-if="keyRows.length" ref="listEl" role="group" :aria-label="t('insp.fly.keysAria', { n: keyRows.length })" @keydown="onListKey">
-          <button
-            v-for="r in keyRows"
-            :key="r.k.role"
-            type="button"
-            class="row kf"
-            :class="{ on: picked === r.k.role }"
-            :aria-pressed="picked === r.k.role"
-            :aria-label="`${t(`insp.fly.${r.k.role}`)}: ${r.line}`"
-            @click="pick(r.k)"
-          >
-            <span class="kf-img" :style="{ aspectRatio: `${run.doc?.scenario.viewport?.[0] ?? 16} / ${run.doc?.scenario.viewport?.[1] ?? 9}` }">
-              <img v-if="warm && r.ref" :src="frameUrl(r.ref, 160)" alt="" loading="lazy" />
-            </span>
-            <span class="row-nm">{{ r.line }}</span>
-            <svg v-if="r.ok" class="kf-ok" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg>
-            <svg v-else class="kf-bad" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
-          </button>
+    <div class="ib rep">
+      <div class="rep-view">
+        <div class="rep-big" :style="{ aspectRatio: aspect }" :aria-label="cur?.cap">
+          <img v-if="warm && cur?.ref" :src="frameUrl(cur.ref, 720)" alt="" />
+          <span v-else-if="cur && !cur.ref" class="rep-none">{{ t('insp.fly.noFrame') }}</span>
         </div>
-        <p v-if="keys && !keys.after" class="note">{{ t('insp.fly.noAfter') }}</p>
-        <p v-if="error" class="note">{{ conn.offline ? t('insp.offline') : t('insp.loadErr', { e: error }) }}</p>
-        <p v-else-if="ins.flyOpen && !mine" class="note"><LoadingSpin :word="t('status.loading')" /></p>
-        <div v-if="fields.length" class="kv">
-          <template v-for="f in fields" :key="f.k">
-            <span>{{ f.k }}</span>
-            <span v-tooltip.left="f.tip ? { value: f.tip, showDelay: 300 } : null">{{ f.v }}</span>
-          </template>
-        </div>
-        <div v-if="trace.length" class="sec">{{ t('insp.fly.trace') }} <span class="n">{{ trace.length }}</span></div>
-        <div v-for="r in trace" :key="r.seq" class="row static">
-          <span class="dot" :class="r.fired ? 'v-fired' : 'c-unknown'" aria-hidden="true" />
-          <span class="row-nm">#{{ r.seq }} · {{ r.state ?? t('insp.unknown') }}</span>
-          <span class="row-v">{{ r.fired ?? t('insp.fly.none') }}</span>
-        </div>
-      </InspectorScroll>
+        <div class="rep-cap" :class="cur?.tone">{{ cur?.cap }}</div>
+      </div>
+      <div class="rep-side">
+        <!-- one scroll for the strip and the fields: neither squeezes the other -->
+        <InspectorScroll>
+          <div ref="stripEl" class="rep-strip" role="listbox" :aria-label="t('insp.fly.strip')" aria-orientation="horizontal" @keydown="onStripKey">
+            <div v-for="g in groups" :key="g.id" class="rep-g" role="group" :aria-label="g.head">
+              <div class="rep-gh" aria-hidden="true">{{ g.head }}</div>
+              <div class="rep-row">
+                <button
+                  v-for="p in g.pics"
+                  :key="p.k.idx"
+                  v-tooltip.top="{ value: p.cap, showDelay: 300 }"
+                  type="button"
+                  role="option"
+                  class="rep-t"
+                  :class="[p.tone, { on: cur?.k.idx === p.k.idx }]"
+                  :style="{ aspectRatio: aspect }"
+                  :data-idx="p.k.idx"
+                  :aria-label="p.cap"
+                  :aria-selected="cur?.k.idx === p.k.idx"
+                  :tabindex="cur?.k.idx === p.k.idx ? 0 : -1"
+                  @click="show(p)"
+                >
+                  <img v-if="warm && p.ref" :src="frameUrl(p.ref, 160)" alt="" loading="lazy" />
+                  <span class="rep-n" aria-hidden="true">{{ p.k.seq }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <p v-if="keys && !keys.after" class="note">{{ t('insp.fly.noAfter') }}</p>
+          <p v-if="error" class="note">{{ conn.offline ? t('insp.offline') : t('insp.loadErr', { e: error }) }}</p>
+          <p v-else-if="ins.flyOpen && !mine" class="note"><LoadingSpin :word="t('status.loading')" /></p>
+          <div v-if="fields.length" class="kv">
+            <template v-for="f in fields" :key="f.k">
+              <span>{{ f.k }}</span>
+              <span v-tooltip.left="f.tip ? { value: f.tip, showDelay: 300 } : null">{{ f.v }}</span>
+            </template>
+          </div>
+        </InspectorScroll>
+      </div>
     </div>
   </aside>
 </template>
@@ -274,11 +341,16 @@ const trace = computed(() => (mine.value ? decisionsBefore(run.steps, at.value, 
   min-height: 0;
   background: var(--side);
   visibility: hidden;
+  /* the album's layout follows the report's own size, not the window's */
+  container: rep / size;
   /* away: slide first, then hide; out: show at once, then slide */
   transition:
     transform var(--motion) var(--ease),
     background-color var(--motion) var(--ease),
     visibility 0s linear var(--motion);
+}
+.fly.resizing {
+  transition: none;
 }
 /* looking back at an earlier step tints the inspector a little blue, and what slides out of it with it */
 .fly.past {
@@ -306,12 +378,27 @@ const trace = computed(() => (mine.value ? decisionsBefore(run.steps, at.value, 
   border-right: 1px solid var(--border);
   transform: translateX(-100%);
 }
-/* no room beside it: over the inspector, from its docked edge, below the frame viewer */
-.fly[data-fit='cover'] {
+/* its outer edge sizes it; the sash rides that edge, half outside it as the inspector's does */
+.fly > .fly-sash {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  margin: 0;
+  z-index: 2;
+}
+.fly[data-dock='right'] > .fly-sash {
+  left: -3px;
+}
+.fly[data-dock='left'] > .fly-sash {
+  right: -3px;
+}
+/* no room beside it: over the whole inspector, from its docked edge */
+.fly[data-fit='cover'],
+.fly[data-fit='swap'] {
   z-index: 8;
 }
 .fly[data-fit='cover'][data-dock='right'] {
-  top: var(--fly-top);
+  top: 0;
   bottom: 0;
   right: 0;
   width: var(--fly-basis);
@@ -319,18 +406,19 @@ const trace = computed(() => (mine.value ? decisionsBefore(run.steps, at.value, 
   transform: translateX(100%);
 }
 .fly[data-fit='cover'][data-dock='left'] {
-  top: var(--fly-top);
+  top: 0;
   bottom: 0;
   left: 0;
   width: var(--fly-basis);
   border-right: 1px solid var(--border);
   transform: translateX(-100%);
 }
-.fly[data-dock='bottom'] {
+/* docked at the bottom: in the inspector's place, rising from the bottom edge as it goes down */
+.fly[data-fit='swap'] {
   left: 0;
   right: 0;
   bottom: 0;
-  top: var(--fly-top);
+  height: var(--fly-basis);
   border-top: 1px solid var(--border);
   transform: translateY(100%);
 }
@@ -398,55 +486,153 @@ const trace = computed(() => (mine.value ? decisionsBefore(run.steps, at.value, 
   stroke-width: 1.5;
   stroke-linecap: round;
 }
-/* the key frames: the inspector's rows with a small thumbnail first; the one in the viewer is marked as a picked condition is */
-.ib .kf {
-  gap: 8px;
-  min-height: 40px;
+/* the album: the big picture and its caption, then the strip and the fields in one scroll */
+.rep {
+  padding: 0;
 }
-.ib .kf.on {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.ib .kf:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
-  outline-offset: -2px;
-}
-.ib .kf-img {
+.rep-view {
   flex: none;
-  display: block;
-  height: 32px;
-  box-sizing: border-box;
-  border: 1.5px solid transparent;
-  border-radius: 4px;
+  padding: 8px 10px 0;
+}
+.rep-big {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: 38cqh;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--track);
   outline: 1px solid var(--border);
   outline-offset: -1px;
 }
-.ib .kf.on .kf-img {
-  border-color: var(--accent);
+.rep-big img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
-.ib .kf-img img {
+.rep-none {
+  font-size: 12px;
+  color: var(--muted);
+}
+.rep-cap {
+  margin-top: 6px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rep-cap.bad {
+  color: var(--danger);
+}
+.rep-side {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+}
+/* the whole story at once: the strip wraps, start to end, instead of scrolling sideways */
+.rep-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 0 6px;
+}
+.rep-g {
+  min-width: 0;
+}
+.rep-gh {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rep-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rep-t {
+  position: relative;
+  flex: none;
+  height: 48px;
+  min-width: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--track);
+  cursor: pointer;
+  /* the state edge: green recognised, red the incident, none while unrecognised */
+  box-shadow: inset 0 -3px 0 var(--bar, transparent);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  transition: outline-color var(--motion) var(--ease);
+}
+.rep-t.ok {
+  --bar: var(--ok);
+}
+.rep-t.bad {
+  --bar: var(--danger);
+}
+.rep-t img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.ib .kf svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.rep-t:hover {
+  outline-color: var(--border-strong, var(--muted));
 }
-.ib .kf-ok {
-  stroke: var(--ok);
+.rep-t.on {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
-.ib .kf-bad {
-  stroke: var(--danger);
+.rep-t:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
 }
-.ib .kv {
-  margin-top: 10px;
+.rep-n {
+  position: absolute;
+  left: 2px;
+  bottom: 4px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  line-height: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgb(0 0 0 / 0.55);
+}
+.rep .kv {
+  margin-top: 4px;
+}
+/* a short report keeps the whole story in view with smaller pictures */
+@container rep (max-height: 700px) {
+  .rep-t {
+    height: 34px;
+  }
+}
+/* wide and short (in a bottom inspector's place): the picture on the left, the rest beside it */
+@container rep (min-width: 520px) and (max-height: 420px) {
+  .rep {
+    flex-direction: row;
+  }
+  .rep-view {
+    display: flex;
+    flex-direction: column;
+    max-width: 45%;
+    padding: 8px 0 8px 10px;
+  }
+  .rep-big {
+    height: 100%;
+    max-height: calc(100cqh - 36px - 40px);
+  }
 }
 </style>

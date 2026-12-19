@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Nothing selected: the run at its current step. Where it is and when, why it stopped there (a
 // pause or an incident), the step's frame with the deciding rule's boxes, the rules, the memory
-// (counters and flags) and the run's incidents. A step with an incident says so above the rules, the
-// alert's left part a toggle for the incident's details (IncidentFlyout, beside the inspector); the
-// alert's room is taken off what the frame may have, so the rules keep theirs. While the flyout shows
-// one of its key frames, the viewer shows that step's frame (no rule boxes) and says whose it is.
+// (counters and flags) and the run's incidents. A step with an incident says so above the rules: the
+// reason is the alert's heading, and under it 報告 toggles the incident's report (IncidentFlyout,
+// which has its own pictures: this viewer keeps the step's frame) beside 除錯; the alert's room is
+// taken off what the frame may have, so the rules keep theirs.
 import { useResizeObserver } from '@vueuse/core'
 import { vTooltip } from '../directives/tooltip'
 import { computed, inject, provide, ref, watchEffect, type Ref } from 'vue'
@@ -53,24 +53,13 @@ const defs = computed(() => {
 })
 const events = computed(() => (rules.value ?? []).map((r) => ({ id: r.event_id, def: defs.value.get(r.event_id) ?? null })))
 
-/** the key frame the incident flyout has under view: that step's frame, the timeline staying where it is */
-const peek = computed(() => (ins.peek && ins.peek.idx >= 0 && ins.peek.idx < steps.value.length ? ins.peek : null))
-const shown = computed(() => {
-  const k = peek.value ? peek.value.idx : i.value
-  return frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], k, recorded.value, peek.value ? steps.value[k].state : s.value?.state)
-})
+const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], i.value, recorded.value, s.value?.state))
 const open = computed(() => featured(rules.value, ins.pick))
-// the rules decided at the step shown, not at the one a key frame is of
-const boxes = computed(() => (shown.value.own && !peek.value ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
+const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 /** where the open rule's actions land off the middle of what they aim at */
-const points = computed(() => (peek.value ? [] : pointsOf(open.value, (open.value ? defs.value.get(open.value.event_id)?.actions : null) ?? [])))
-const focus = computed(() => (!peek.value && ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
-const note = computed(() => {
-  const p = peek.value
-  // a frame no longer kept says what it is as any frame does; a kept one says whose it is
-  if (!p || shown.value.state !== 'kept') return frameNote(shown.value, t)
-  return { text: t('insp.fly.peek', { n: steps.value[p.idx].seq, w: t(`insp.fly.${p.role}`) }), tip: '' }
-})
+const points = computed(() => pointsOf(open.value, (open.value ? defs.value.get(open.value.event_id)?.actions : null) ?? []))
+const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
+const note = computed(() => frameNote(shown.value, t))
 
 /** the pause or incident that stopped the run at this step (the incident goes to the agent with it).
  * `reason` is the daemon's English sentence, which the agent gets; `text` is what the panel says in
@@ -133,25 +122,22 @@ const openIncident = useOpenIncident()
     </template>
     <template v-else>
       <div v-if="alert" ref="alertEl" class="alert" role="status">
-        <!-- an incident's alert: its left part is one toggle for the details that slide out beside the inspector -->
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
+        <span v-tooltip.bottom="alert.raw || null" class="alert-t">{{ alert.text }}</span>
+        <!-- the incident's report: pressed while it is out -->
         <button
           v-if="alert.incident"
-          v-tooltip.bottom="alert.raw ? `${t('insp.viewIncident')}\n${alert.raw}` : t('insp.viewIncident')"
+          v-tooltip.bottom="t('insp.viewIncident')"
           type="button"
-          class="inc-tg"
-          :aria-expanded="ins.flyOpen"
+          class="inc-rep"
+          :aria-pressed="ins.flyOpen"
           aria-controls="incident-flyout"
           :aria-description="t('insp.viewIncident')"
           @click="ins.flyOpen = !ins.flyOpen"
         >
-          <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path :d="ins.flyOpen ? 'm6 3 5 5-5 5' : 'm10 3-5 5 5 5'" /></svg>
-          <svg class="warn" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
-          <span class="alert-t">{{ alert.text }}</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.75h5.25l2.75 2.75v9.75H4z M9.25 1.75v2.75H12 M6 7.5h4 M6 9.75h4 M6 12h2.5" /></svg>
+          <span>{{ t('insp.report') }}</span>
         </button>
-        <template v-else>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
-          <span v-tooltip.bottom="alert.raw || null" class="alert-t">{{ alert.text }}</span>
-        </template>
         <AgentDebugButton :incident="alert.incident" :reason="alert.reason" :words="alert.text" />
       </div>
       <FrameViewer
@@ -160,7 +146,7 @@ const openIncident = useOpenIncident()
         :boxes="boxes"
       :points="points"
         :viewport="run.doc.scenario.viewport"
-        :faint="!shown.own && !peek"
+        :faint="!shown.own"
         :note="note?.text"
         :note-tip="note?.tip"
         :focus="focus"

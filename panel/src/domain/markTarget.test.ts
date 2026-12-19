@@ -263,18 +263,19 @@ describe('every named part of the panel can be marked, found again by what it is
 
 describe('the incident flyout is marked as the inspector is', () => {
   const at = (el: Element | null) => (document.elementFromPoint = () => el)
-  /** the canvas with its zoom controls, the inspector, and the flyout out beside it over the canvas */
+  /** the canvas with its zoom controls, the inspector, and the report out beside it over the canvas */
   function page(shut = false) {
     document.body.innerHTML = `
       <div class="work">
         <div data-region="canvas" aria-label="Canvas"><div class="cc" aria-label="controls"><button>+</button></div></div>
         <section data-region="inspector" aria-label="Inspector"><header class="ih"><span class="ih-t">#6</span></header><div class="ib"><div class="sec">Rules</div></div></section>
-        <aside id="incident-flyout" data-region="incident" aria-label="Incident details" ${shut ? 'inert' : ''}>
+        <aside id="incident-flyout" data-region="incident" aria-label="Incident report" ${shut ? 'inert' : ''}>
           <header class="fly-h"><span class="fly-t">Incident #6</span><span class="fly-s">· cannot tell the screen</span><button id="x">x</button></header>
-          <div class="ib"><div class="sec">Screens around it</div>
-            <div role="group"><button class="row kf" id="kf"><span class="row-nm">#3 · menu</span></button></div>
+          <div class="ib rep">
+            <div class="rep-big" id="big" aria-label="#6 · gave up · cannot tell the screen"><img alt=""></div>
+            <div role="listbox"><div class="rep-g" role="group"><div class="rep-gh" id="gh">Start</div>
+              <button class="rep-t" id="kf" role="option" aria-label="#3 · menu · last recognised"><span class="rep-n">3</span></button></div></div>
             <div class="kv"><span>Kind</span><span>cannot tell the screen</span></div>
-            <div class="row static" id="tr"><span class="row-nm">#4 · unknown screen</span><span class="row-v">No rule fired</span></div>
             <div id="blank"></div></div>
         </aside>
       </div>`
@@ -284,25 +285,25 @@ describe('the incident flyout is marked as the inspector is', () => {
     place(q('[data-region="inspector"]'), 620, 40, 380, 700)
     place(q('#incident-flyout'), 340, 40, 280, 700)
     place(q('.fly-h'), 340, 40, 280, 36)
-    place(q('#incident-flyout .sec'), 350, 90, 260, 18)
-    place(q('#kf'), 345, 110, 270, 40)
-    place(q('.kv'), 350, 160, 260, 36)
-    place(q('#tr'), 345, 200, 270, 26)
+    place(q('#big'), 350, 84, 260, 146)
+    place(q('#gh'), 350, 250, 60, 14)
+    place(q('#kf'), 350, 268, 85, 48)
+    place(q('.kv'), 350, 330, 260, 36)
     return q
   }
 
-  it('a press on a part of it marks that part: the header, a section, a screen, the fields, a decision', () => {
+  it('a press on a part of it marks that part: the header, the big picture, a picture of the strip, a group, the fields', () => {
     const q = page()
     at(q('.fly-s'))
     expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'incident-header', name: 'Incident #6 · cannot tell the screen' })
-    at(q('#incident-flyout .sec'))
-    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'incident-section:Screens around it', name: 'Screens around it' })
-    at(q('#kf .row-nm'))
-    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'incident-row:#3 · menu', name: '#3 · menu' })
+    at(q('#big img'))
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'incident-picture', name: '#6 · gave up · cannot tell the screen' })
+    at(q('#kf .rep-n'))
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'incident-frame:#3 · menu · last recognised', name: '#3 · menu · last recognised' })
+    at(q('#gh'))
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'incident-section:Start', name: 'Start' })
     at(q('.kv span'))
     expect(hitTest(1, 1)).toMatchObject({ kind: 'dom', ref: 'incident-kv:Kindcannot tell the screen' })
-    at(q('#tr .row-v'))
-    expect(hitTest(1, 1)).toMatchObject({ kind: 'dom', ref: 'incident-row:#4 · unknown screenNo rule fired' })
     // markable: it is inside the work area; blank space is no target
     expect(markable(q('#kf'))).toBe(true)
     at(q('#blank'))
@@ -311,20 +312,20 @@ describe('the incident flyout is marked as the inspector is', () => {
 
   it('a box drawn around part of it anchors to that part, not to the canvas under it', () => {
     page()
-    expect(boxTarget({ x: 348, y: 158, width: 264, height: 40 })).toMatchObject({ kind: 'around', ref: 'incident-kv:Kindcannot tell the screen', fit: 'edges' })
+    expect(boxTarget({ x: 348, y: 328, width: 264, height: 40 })).toMatchObject({ kind: 'around', ref: 'incident-kv:Kindcannot tell the screen', fit: 'edges' })
     expect(boxTarget({ x: 340, y: 40, width: 280, height: 36 })).toMatchObject({ kind: 'around', ref: 'incident-header', fit: 'edges' })
     // a box over the whole flyout holds only its parts: never the canvas's controls beside it
     const whole = boxTarget({ x: 340, y: 40, width: 280, height: 700 })
     expect(whole).toMatchObject({ kind: 'around', fit: 'edges' })
     expect((whole as { ref: string }).ref).toMatch(/^incident-/)
     // a box inside it holding no part anchors to the flyout itself
-    expect(boxTarget({ x: 400, y: 400, width: 60, height: 30 })).toMatchObject({ kind: 'around', ref: 'region:incident', name: 'Incident details', fit: 'corner' })
+    expect(boxTarget({ x: 400, y: 400, width: 60, height: 30 })).toMatchObject({ kind: 'around', ref: 'region:incident', name: 'Incident report', fit: 'corner' })
   })
 
   it('found again by what it is, and gone from the screen while it is shut', () => {
     const q = page()
-    const kf: MarkTarget = { kind: 'dom', ref: 'incident-row:#3 · menu', name: '#3 · menu' }
-    expect(rectOf(kf)).toEqual({ x: 345, y: 110, width: 270, height: 40 })
+    const kf: MarkTarget = { kind: 'dom', ref: 'incident-frame:#3 · menu · last recognised', name: '#3 · menu · last recognised' }
+    expect(rectOf(kf)).toEqual({ x: 350, y: 268, width: 85, height: 48 })
     const pane = { kind: 'around', ref: 'region:incident', name: 'x', fit: 'corner', d: [10, 10, 20, 20] } satisfies MarkTarget
     expect(rectOf(pane)).toEqual({ x: 350, y: 50, width: 20, height: 20 })
     q('#incident-flyout').setAttribute('inert', '')

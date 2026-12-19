@@ -1,9 +1,9 @@
-// What an incident's details are read from, all of it the run's own steps: the incident's step, the
-// three screens that tell its story (the last one the run recognised before it, its own, the first
-// one after it) and the decisions the run took on the way up to it.
+// What an incident's report is read from, all of it the run's own steps: the incident's step and the
+// screens that tell its story - the last one the run recognised before it, every step of the stretch
+// it could not recognise (each with what it tried there), the incident's own, the first one after it.
 import type { UiIncident, UiStep } from '../api/contract'
 
-export type KeyRole = 'before' | 'incident' | 'after'
+export type KeyRole = 'before' | 'lost' | 'incident' | 'after'
 
 export interface KeyFrame {
   role: KeyRole
@@ -12,10 +12,14 @@ export interface KeyFrame {
   seq: number
   /** the state the run recognised there; null = it did not */
   state: string | null
+  /** the rule the run tried there (or, in a run that clicks nothing, would have); null = none */
+  fired: string | null
 }
 
 export interface KeyFrames {
   before: KeyFrame | null
+  /** the unrecognised steps between `before` and the incident, oldest first */
+  lost: KeyFrame[]
   incident: KeyFrame
   /** null: the run has no later step */
   after: KeyFrame | null
@@ -32,38 +36,61 @@ export function incidentIndex(steps: readonly UiStep[], seq: number): number {
   return steps.findIndex((s) => s.seq === seq)
 }
 
-const at = (role: KeyRole, steps: readonly UiStep[], idx: number): KeyFrame => ({ role, idx, seq: steps[idx].seq, state: steps[idx].state })
+/** What an incident's trace says each step tried: its `fire` and `would_fire` entries carry the
+ * rule in `detail.event` (a run that observes fires nothing, so its steps' own records are empty). */
+export function firedIn(trace: readonly Record<string, unknown>[]): Map<number, string> {
+  const said = new Map<number, string>()
+  for (const e of trace) {
+    const d = e.detail as { event?: unknown } | null | undefined
+    if ((e.kind === 'fire' || e.kind === 'would_fire') && typeof e.seq === 'number' && typeof d?.event === 'string' && !said.has(e.seq)) said.set(e.seq, d.event)
+  }
+  return said
+}
 
-/** The key frames around the incident at step `idx`; null when there is no such step. */
-export function keyFrames(steps: readonly UiStep[], idx: number): KeyFrames | null {
+/** The key frames around the incident at step `idx`; null when there is no such step. `said` is
+ * what the incident's trace says a step tried, where the step's own record says nothing. */
+export function keyFrames(steps: readonly UiStep[], idx: number, said: ReadonlyMap<number, string> = new Map()): KeyFrames | null {
   if (idx < 0 || idx >= steps.length) return null
+  const at = (role: KeyRole, j: number): KeyFrame => ({
+    role,
+    idx: j,
+    seq: steps[j].seq,
+    state: steps[j].state,
+    fired: role === 'lost' ? (steps[j].fired[0] ?? said.get(steps[j].seq) ?? null) : null,
+  })
   let b = -1
   for (let j = idx - 1; j >= 0; j--)
     if (steps[j].state) {
       b = j
       break
     }
+  const lost: KeyFrame[] = []
+  for (let j = b + 1; j < idx; j++) lost.push(at('lost', j))
   // the run's stop marker is no screen, and a repeat of the incident's seq is not a later step
   const a = steps.findIndex((s, j) => j > idx && s.seq > steps[idx].seq && s.status !== 'stopped')
-  return { before: b >= 0 ? at('before', steps, b) : null, incident: at('incident', steps, idx), after: a >= 0 ? at('after', steps, a) : null }
+  return { before: b >= 0 ? at('before', b) : null, lost, incident: at('incident', idx), after: a >= 0 ? at('after', a) : null }
 }
 
-export interface Decision {
-  seq: number
-  state: string | null
-  /** the rule that fired (or, in a run that clicks nothing, would have); null: none did */
-  fired: string | null
+export interface AlbumGroup {
+  id: string
+  /** start: the last recognised screen; lost: a run of unrecognised steps that tried the same; end:
+   * the incident and the step after it */
+  part: 'start' | 'lost' | 'end'
+  /** what a lost run tried (null: nothing); null for start and end */
+  act: string | null
+  frames: KeyFrame[]
 }
 
-/** The decisions of the last `n` steps before step `idx`, oldest first. A step's own record names the
- * rule that fired; where it does not (a run that observes fires nothing), the incident's trace does:
- * its `fire` and `would_fire` entries carry the rule in `detail.event`. */
-export function decisionsBefore(steps: readonly UiStep[], idx: number, trace: readonly Record<string, unknown>[], n = 6): Decision[] {
-  if (idx <= 0) return []
-  const said = new Map<number, string>()
-  for (const e of trace) {
-    const d = e.detail as { event?: unknown } | null | undefined
-    if ((e.kind === 'fire' || e.kind === 'would_fire') && typeof e.seq === 'number' && typeof d?.event === 'string' && !said.has(e.seq)) said.set(e.seq, d.event)
+/** The report's strip, in story order: the start, the lost steps grouped by what they tried in a
+ * row, the end. */
+export function albumGroups(k: KeyFrames): AlbumGroup[] {
+  const out: AlbumGroup[] = []
+  if (k.before) out.push({ id: 'start', part: 'start', act: null, frames: [k.before] })
+  let g: AlbumGroup | null = null
+  for (const f of k.lost) {
+    if (!g || g.act !== f.fired) out.push((g = { id: `lost-${f.idx}`, part: 'lost', act: f.fired, frames: [] }))
+    g.frames.push(f)
   }
-  return steps.slice(Math.max(0, idx - n), idx).map((s) => ({ seq: s.seq, state: s.state, fired: s.fired[0] ?? said.get(s.seq) ?? null }))
+  out.push({ id: 'end', part: 'end', act: null, frames: k.after ? [k.incident, k.after] : [k.incident] })
+  return out
 }
