@@ -26,7 +26,7 @@ import { useConnection } from './stores/connection'
 import { useInspector } from './stores/inspector'
 import { useLog } from './stores/log'
 import { useReview } from './stores/review'
-import { clampTo, DEFAULT_SIZES, inspectorBounds, reportFit, useLayout, withLog, withoutLog } from './stores/layout'
+import { clampTo, DEFAULT_SIZES, inspectorBounds, reportFit, reportKey, useLayout, withLog, withoutLog } from './stores/layout'
 import { useReload } from './stores/reload'
 import { useRun } from './stores/run'
 import { useSelection } from './stores/selection'
@@ -117,12 +117,10 @@ const size = computed({
 // and restore are all one flex-basis transition toward or away from the canvas.
 const basis = computed(() => (!layout.inspectorOpen ? 0 : maxed.value ? (side.value ? area.w : area.h) : size.value))
 const inspStyle = computed(() => ({ flexBasis: `${basis.value}px`, '--isz': `${size.value}px` }))
-// The incident report: docked at the bottom it takes the inspector's place, the inspector going down
-// as it comes up (the inspector is out of reach meanwhile); wherever it covers the inspector, the
-// inspector's sash stays above it to grab - at the bottom it sizes the report, the two sharing a height.
+// The incident report: wherever it covers the inspector, the inspector's sash stays above it to grab
+// (the report has the inspector's size there).
 const ins = useInspector()
-const reportOver = computed(() => ins.flyOpen && layout.inspectorOpen && reportFit(layout.dock, area.w, basis.value, layout.sizes.report) !== 'beside')
-const swapped = computed(() => ins.flyOpen && layout.inspectorOpen && layout.dock === 'bottom')
+const reportOver = computed(() => ins.flyOpen && layout.inspectorOpen && reportFit(layout.dock, area.w, area.h, basis.value, layout.sizes[reportKey(layout.dock)]) === 'cover')
 
 const measure = () => {
   const r = work.value?.getBoundingClientRect()
@@ -251,7 +249,7 @@ useResizeObserver(work, measure)
         <GraphCanvas />
       </div>
       <Sash
-        v-show="layout.inspectorOpen && !layout.maximised"
+        v-show="layout.inspectorOpen && !layout.maximised && !(ins.flyOpen && ins.flyMax)"
         v-model="size"
         :orientation="side ? 'vertical' : 'horizontal'"
         :min="bounds.min"
@@ -264,16 +262,15 @@ useResizeObserver(work, measure)
       <section
         ref="insp"
         class="insp"
-        :class="{ swapped }"
         data-region="inspector"
         :aria-label="t('region.inspector')"
         :style="inspStyle"
-        :inert="!layout.inspectorOpen || swapped || undefined"
+        :inert="!layout.inspectorOpen || undefined"
       >
         <InspectorPane :area="work" :title="selTitle" :more="selMore" />
       </section>
-      <!-- an incident's report, out from behind the inspector (over it where the canvas has no room; in its place at the bottom) -->
-      <IncidentFlyout :basis="basis" :area-w="area.w" />
+      <!-- an incident's report, out from behind the inspector (over it where the canvas has no room) -->
+      <IncidentFlyout :basis="basis" :area-w="area.w" :area-h="area.h" :area="work" />
     </div>
     <Sash
       v-if="log.open"
@@ -430,14 +427,8 @@ useResizeObserver(work, measure)
 .cv {
   transition: background-color var(--motion) var(--ease);
 }
-/* (and docked at the bottom, the inspector goes down while the incident report takes its place) */
 .insp > .ii {
-  transition:
-    background-color var(--motion) var(--ease),
-    transform var(--motion) var(--ease);
-}
-.insp.swapped > .ii {
-  transform: translateY(100%);
+  transition: background-color var(--motion) var(--ease);
 }
 .shell.past .cv {
   background-color: color-mix(in srgb, var(--past) 6%, var(--bg));

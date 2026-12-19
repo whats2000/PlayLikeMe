@@ -8,17 +8,21 @@ test('changing dock morphs the inspector: its size changes on the way', async ({
   await expect(page.locator('.work')).toHaveAttribute('data-dock', 'right')
   const insp = page.locator('[data-region="inspector"]')
   const a = (await insp.boundingBox())!
-  await page.getByRole('button', { name: 'Dock position (or drag the header)' }).click()
+  await page.locator('[data-region="inspector"]').getByRole('button', { name: 'Dock position (or drag the header)' }).click()
   const sizes = page.evaluate(
     () =>
       new Promise<{ w: number; h: number }[]>((done) => {
         const el = document.querySelector('[data-region="inspector"]')!
         const out: { w: number; h: number }[] = []
-        const t0 = performance.now()
+        // 600 ms from its first change: the click may come late
+        let t0: number | null = null
+        const from = el.getBoundingClientRect().width
+        const began = performance.now()
         const tick = () => {
           const r = el.getBoundingClientRect()
           out.push({ w: r.width, h: r.height })
-          if (performance.now() - t0 < 600) requestAnimationFrame(tick)
+          if (t0 === null && r.width !== from) t0 = performance.now()
+          if (t0 === null ? performance.now() - began < 5000 : performance.now() - t0 < 600) requestAnimationFrame(tick)
           else done(out)
         }
         requestAnimationFrame(tick)

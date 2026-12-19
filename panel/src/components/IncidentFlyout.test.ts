@@ -28,7 +28,7 @@ const BUNDLE = {
 } as unknown as Incident
 
 const mounted: { unmount(): void }[] = []
-async function make(opts: { index?: number; areaW?: number; basis?: number; dock?: 'left' | 'right' | 'bottom'; open?: boolean; bundle?: Incident | Error } = {}) {
+async function make(opts: { index?: number; areaW?: number; areaH?: number; basis?: number; dock?: 'left' | 'right' | 'bottom'; open?: boolean; bundle?: Incident | Error } = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const run = useRun()
@@ -41,7 +41,7 @@ async function make(opts: { index?: number; areaW?: number; basis?: number; dock
   const b = opts.bundle ?? BUNDLE
   const ask = vi.spyOn(api, 'incident').mockImplementation(() => (b instanceof Error ? Promise.reject(b) : Promise.resolve(b)))
   const w = mount(IncidentFlyout, {
-    props: { basis: opts.basis ?? 380, areaW: opts.areaW ?? 1000 },
+    props: { basis: opts.basis ?? 380, areaW: opts.areaW ?? 1000, areaH: opts.areaH ?? 700 },
     attachTo: document.body,
     global: { plugins: [pinia, i18n, PrimeVue] },
   })
@@ -293,12 +293,15 @@ describe('IncidentFlyout', () => {
       expect(w.find('#incident-flyout').attributes('data-dock')).toBe('right')
     })
 
-    it('over the inspector where it does not (a narrow window, a maximised inspector); in its place in the bottom dock', async () => {
+    it('over the inspector where it does not (a narrow window, a maximised inspector)', async () => {
       expect((await make({ areaW: 750, basis: 380 })).w.find('#incident-flyout').attributes('data-fit')).toBe('cover')
       expect((await make({ areaW: 1000, basis: 1000 })).w.find('#incident-flyout').attributes('data-fit')).toBe('cover')
-      const bottom = (await make({ dock: 'bottom' })).w.find('#incident-flyout')
-      expect(bottom.attributes('data-dock')).toBe('bottom')
-      expect(bottom.attributes('data-fit')).toBe('swap')
+    })
+
+    it('docked at the bottom: above the inspector while the height allows it, else over it', async () => {
+      const at = async (areaH: number) => (await make({ dock: 'bottom', basis: 290, areaH })).w.find('#incident-flyout').attributes()
+      expect(await at(670)).toMatchObject({ 'data-dock': 'bottom', 'data-fit': 'beside' })
+      expect(await at(669)).toMatchObject({ 'data-dock': 'bottom', 'data-fit': 'cover' })
     })
 
     it("the room it needs is its own width and the canvas's least: 280 + 120 beside the inspector", async () => {
@@ -307,26 +310,26 @@ describe('IncidentFlyout', () => {
     })
   })
 
-  describe('its own width beside the inspector', () => {
+  describe('its own size next to the inspector', () => {
     const sash = (w: Awaited<ReturnType<typeof make>>['w']) => w.find('#incident-flyout [role="separator"]')
 
     it('beside the inspector its outer edge is a sash, labelled, between 240 and what leaves the canvas 200', async () => {
       const { w } = await make({ areaW: 1200, basis: 380, open: true })
       const s = sash(w)
       expect(s.exists()).toBe(true)
-      expect(s.attributes('aria-label')).toBe('Incident report width')
+      expect(s.attributes('aria-label')).toBe('Incident report size')
       expect(s.attributes('aria-orientation')).toBe('vertical')
       expect(s.attributes('aria-valuenow')).toBe('280')
       expect(s.attributes('aria-valuemin')).toBe('240')
       expect(s.attributes('aria-valuemax')).toBe(String(1200 - 380 - 200))
-      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-w')).toBe('280px')
+      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-size')).toBe('280px')
     })
 
     it('its keys set the width the layout keeps; on the right it grows as the edge goes left, on the left as it goes right', async () => {
       const { w, layout } = await make({ areaW: 1200, basis: 380, open: true })
       await sash(w).trigger('keydown', { key: 'ArrowLeft' })
       expect(layout.sizes.report).toBe(290)
-      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-w')).toBe('290px')
+      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-size')).toBe('290px')
       layout.preferredDock = 'left'
       await flushPromises()
       await sash(w).trigger('keydown', { key: 'ArrowLeft', shiftKey: true })
@@ -347,12 +350,21 @@ describe('IncidentFlyout', () => {
       layout.sizes.report = 400
       await flushPromises()
       expect(w.find('#incident-flyout').attributes('data-fit')).toBe('beside')
-      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-w')).toBe('400px')
+      expect((w.find('#incident-flyout').element as HTMLElement).style.getPropertyValue('--fly-size')).toBe('400px')
     })
 
-    it('no sash of its own where it covers the inspector or takes its place: it follows the inspector', async () => {
+    it('above a bottom inspector its top edge is the sash: it sets the height, the width stays', async () => {
+      const { w, layout } = await make({ dock: 'bottom', basis: 290, areaH: 800, open: true })
+      const s = sash(w)
+      expect(s.attributes()).toMatchObject({ 'aria-orientation': 'horizontal', 'aria-valuenow': '260', 'aria-valuemin': '200', 'aria-valuemax': String(800 - 290 - 120) })
+      await s.trigger('keydown', { key: 'ArrowUp' })
+      expect(layout.sizes.reportBottom).toBe(270)
+      expect(layout.sizes.report).toBe(280)
+    })
+
+    it('no sash of its own where it covers the inspector: it follows the inspector', async () => {
       expect(sash((await make({ areaW: 750, basis: 380, open: true })).w).exists()).toBe(false)
-      expect(sash((await make({ dock: 'bottom', open: true })).w).exists()).toBe(false)
+      expect(sash((await make({ dock: 'bottom', basis: 290, areaH: 600, open: true })).w).exists()).toBe(false)
     })
   })
 
@@ -412,6 +424,43 @@ describe('IncidentFlyout', () => {
       await flushPromises()
       expect(rectOf(a)).toEqual({ x: 500, y: 500, width: 9, height: 9 })
       off()
+    })
+
+    it('⤢ or a double-click on the header maximises it; Esc restores it, then closes it; it opens again at its own size', async () => {
+      const { w, ins } = await make({ open: true })
+      const max = () => w.find('button.fly-max')
+      expect(max().attributes('aria-pressed')).toBe('false')
+      await max().trigger('click')
+      expect(w.find('#incident-flyout').classes()).toContain('max')
+      expect(max().attributes('aria-pressed')).toBe('true')
+      // its own sash is for its own width only
+      expect(w.find('.fly-sash').exists()).toBe(false)
+      handleEscape()
+      await flushPromises()
+      expect([ins.flyOpen, ins.flyMax]).toEqual([true, false])
+      await w.find('.fly-h').trigger('dblclick')
+      expect(ins.flyMax).toBe(true)
+      // two quick clicks on a button are that button's
+      await max().trigger('dblclick')
+      expect(ins.flyMax).toBe(true)
+      await w.find('.fly-x').trigger('click')
+      await flushPromises()
+      ins.flyOpen = true
+      await flushPromises()
+      expect(ins.flyMax).toBe(false)
+      handleEscape()
+      await flushPromises()
+      expect(ins.flyOpen).toBe(false)
+    })
+
+    it('over a maximised inspector it is already maximised; restoring restores both', async () => {
+      const { w, layout } = await make({ open: true, basis: 1000 })
+      layout.maximised = true
+      await flushPromises()
+      expect(w.find('button.fly-max').attributes('aria-pressed')).toBe('true')
+      await w.find('button.fly-max').trigger('click')
+      expect(layout.maximised).toBe(false)
+      expect(w.find('#incident-flyout').classes()).not.toContain('max')
     })
 
     it('pictures are asked only once it has been opened', async () => {

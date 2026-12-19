@@ -497,7 +497,7 @@ test.describe('Inspector and split', () => {
       const t = await title(page, 's:list')
       await page.mouse.click(t.x, t.y)
       await expect(page.locator('button.ih-enter')).toBeVisible()
-      const icons = page.locator('.ih-btns button')
+      const icons = page.locator('[data-region="inspector"] .ih-btns button')
       await expect(icons).toHaveCount(3)
       const boxes = await icons.evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().toJSON() as DOMRect))
       const glyphs = await icons.evaluateAll((bs) => bs.map((b) => b.querySelector('svg')!.getBoundingClientRect().toJSON() as DOMRect))

@@ -5,10 +5,9 @@
 // and the step after it) - then the plain fields. Picking a picture changes the big one only: the
 // timeline and the inspector stay. It belongs to the step shown: 報告 opens it; ✕, Esc, 報告 again,
 // any move of the timeline, another selection or a closed inspector shut it.
-// Where it goes: docked left or right, pulled out beside the inspector (over the canvas, its outer
-// edge a sash for its own width) while the canvas keeps room, else over the inspector from its docked
-// side; docked at the bottom, it takes the inspector's place (App slides the inspector down as this
-// rises) at the inspector's own height, which the sash above both sets. It is a pane of its own for
+// Where it goes: pulled out next to the inspector - beside it, or above one docked at the bottom -
+// over the canvas, its outer edge a sash for its own size, while the canvas keeps room; else over the
+// inspector, at the inspector's size, from its docked edge. It is a pane of its own for
 // feedback marks (data-region). The element stays mounted; it slides in and out (at once with
 // reduced motion).
 import { useEventListener } from '@vueuse/core'
@@ -26,10 +25,13 @@ import { incidentWords } from '../domain/statusWords'
 import { formatDuration } from '../domain/timelineBands'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
-import { clampTo, DEFAULT_SIZES, reportBounds, reportFit, useLayout } from '../stores/layout'
+import { clampTo, DEFAULT_SIZES, reportBounds, reportFit, reportKey, useLayout } from '../stores/layout'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
 import { refKey, useSelection } from '../stores/selection'
+import Button from 'primevue/button'
+import DockButtons from './DockButtons.vue'
+import DockDrag from './DockDrag.vue'
 import InspectorScroll from './InspectorScroll.vue'
 import LoadingSpin from './LoadingSpin.vue'
 import Sash from './Sash.vue'
@@ -40,6 +42,10 @@ const props = defineProps<{
   basis: number
   /** the canvas + inspector area's width, px */
   areaW: number
+  /** that area's height, px */
+  areaH: number
+  /** that area: the header can be dropped on its sides */
+  area?: HTMLElement | null
 }>()
 
 const { t, locale } = useI18n()
@@ -55,7 +61,7 @@ const inc = computed(() => incidentAt(run.doc?.run?.incidents, step.value?.seq))
 /** the step the incident is on: the key frames are read around it, wherever the stop marker's repeat of its seq stands */
 const at = computed(() => (inc.value ? incidentIndex(run.steps, inc.value.seq) : -1))
 
-// ---- where it goes, and its own width beside the inspector
+// ---- where it goes, and its own size next to the inspector: a width at a side, a height at the bottom
 /** the inspector's size while it is open: closing takes the report along, in the place and at the size it has */
 const inspSize = ref(props.basis)
 watch(
@@ -65,16 +71,36 @@ watch(
   },
   { flush: 'sync' },
 )
-const fit = computed(() => reportFit(layout.dock, props.areaW, inspSize.value, layout.sizes.report))
-const bounds = computed(() => reportBounds(props.areaW, inspSize.value))
-const width = computed({
-  get: () => clampTo(bounds.value, layout.sizes.report),
+const sizeKey = computed(() => reportKey(layout.dock))
+const fit = computed(() => reportFit(layout.dock, props.areaW, props.areaH, inspSize.value, layout.sizes[sizeKey.value]))
+const bounds = computed(() => reportBounds(layout.dock, props.areaW, props.areaH, inspSize.value))
+const size = computed({
+  get: () => clampTo(bounds.value, layout.sizes[sizeKey.value]),
   set: (v: number) => {
-    layout.sizes.report = v
+    layout.sizes[sizeKey.value] = v
   },
 })
 /** a drag or the sash's glide: no slide transition meanwhile */
 const resizing = ref(false)
+/** the header's drag to another side, as the inspector's: the two move together */
+const drag = ref<InstanceType<typeof DockDrag> | null>(null)
+// ⤢ (or a double-click on the header): over the whole work area. It already is when the inspector it
+// covers is maximised; restoring then restores both.
+const maxed = computed(() => ins.flyMax || layout.maximised)
+/** growing or going back: its edges move, not only its slide */
+const sizing = ref(false)
+let sizingTimer: ReturnType<typeof setTimeout> | undefined
+function toggleMax(): void {
+  sizing.value = true
+  clearTimeout(sizingTimer)
+  sizingTimer = setTimeout(() => (sizing.value = false), motionMs() + 50)
+  if (maxed.value) ins.flyMax = layout.maximised = false
+  else ins.flyMax = true
+}
+function onDblclick(e: MouseEvent): void {
+  if (!(e.target as Element).closest('button')) toggleMax()
+}
+watch(() => layout.dock, () => (ins.flyMax = false))
 
 // ---- shutting it: it belongs to this step's incident, so any other step, selection or a closed
 // inspector (or a review taking the inspector over) shuts it; the timeline's own presses and keys
@@ -84,7 +110,6 @@ async function close(back = false): Promise<void> {
   if (!ins.flyOpen) return
   ins.flyOpen = false
   if (!back) return
-  // in the inspector's place it gives the inspector back first (it is inert while away)
   await nextTick()
   document.querySelector<HTMLElement>('[data-region="inspector"] .inc-rep')?.focus({ preventScroll: true })
 }
@@ -99,8 +124,8 @@ const STEP_KEYS = ['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End
 useEventListener(document, 'keydown', (e) => {
   if (ins.flyOpen && STEP_KEYS.includes(e.key) && inTimeline(e)) void close()
 })
-const offEsc = register('flyout', () => ins.flyOpen, () => void close(true))
-// opened from 報告 where the report covers it (over the inspector, or in its place): the focus goes
+const offEsc = register('flyout', () => ins.flyOpen, () => (ins.flyMax ? toggleMax() : void close(true)))
+// opened from 報告 where the report covers it (over the inspector): the focus goes
 // into the report rather than staying on a button out of sight
 watch(
   () => ins.flyOpen,
@@ -143,8 +168,14 @@ watch(
   () => ins.flyOpen,
   (on) => {
     clearTimeout(warmTimer)
-    if (on) warm.value = true
-    else warmTimer = setTimeout(() => (warm.value = false), motionMs() + 20)
+    if (on) {
+      warm.value = true
+      ins.flyMax = false
+    } else
+      warmTimer = setTimeout(() => {
+        warm.value = false
+        ins.flyMax = false
+      }, motionMs() + 20)
   },
 )
 
@@ -152,6 +183,7 @@ onBeforeUnmount(() => {
   offEsc()
   offSnapshot?.()
   clearTimeout(warmTimer)
+  clearTimeout(sizingTimer)
 })
 
 // ---- the album
@@ -312,41 +344,52 @@ const fields = computed(() => {
     ref="root"
     data-region="incident"
     class="fly"
-    :class="{ on: ins.flyOpen, past: run.past, resizing }"
+    :class="{ on: ins.flyOpen, past: run.past, resizing, sizing, max: maxed, lifted: drag?.on }"
     :data-dock="layout.dock"
     :data-fit="fit"
-    :style="{ '--fly-at': `${basis}px`, '--insp-size': `${inspSize}px`, '--fly-w': `${width}px` }"
+    :style="{ '--fly-at': `${basis}px`, '--insp-size': `${inspSize}px`, '--fly-size': `${size}px` }"
     :aria-label="t('insp.viewIncident')"
     :inert="!ins.flyOpen || undefined"
   >
     <!-- only while it is out: shut, it is no separator on the page -->
     <Sash
-      v-if="fit === 'beside' && ins.flyOpen"
-      v-model="width"
+      v-if="fit === 'beside' && ins.flyOpen && !maxed"
+      v-model="size"
       class="fly-sash"
-      orientation="vertical"
+      :orientation="layout.dock === 'bottom' ? 'horizontal' : 'vertical'"
       :min="bounds.min"
       :max="bounds.max"
-      :default-value="DEFAULT_SIZES.report"
-      :invert="layout.dock === 'right'"
+      :default-value="DEFAULT_SIZES[sizeKey]"
+      :invert="layout.dock !== 'left'"
       :label="t('sash.report')"
       @drag="resizing = $event"
     />
-    <header class="fly-h">
+    <header
+      class="fly-h"
+      @pointerdown="drag?.down($event)"
+      @pointermove="drag?.move($event)"
+      @pointerup="drag?.end(false)"
+      @pointercancel="drag?.end(true)"
+      @lostpointercapture="drag?.end(true)"
+      @dblclick="onDblclick"
+    >
       <svg class="fly-ic" viewBox="0 0 24 24" aria-hidden="true">
         <path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" />
       </svg>
       <span class="fly-t">{{ t('insp.fly.title', { n: inc?.seq ?? '' }) }}</span>
       <span class="fly-s">· {{ words }}</span>
       <span class="fly-sp" />
-      <button v-tooltip.bottom="t('insp.fly.close')" type="button" class="fly-x" :aria-label="t('insp.fly.close')" @click="close(true)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-      </button>
+      <DockButtons k="fly" :max="maxed" @max="toggleMax">
+        <Button v-tooltip.bottom="t('insp.fly.close')" class="fly-x" variant="text" severity="secondary" size="small" :aria-label="t('insp.fly.close')" @click="close(true)">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+        </Button>
+      </DockButtons>
     </header>
+    <DockDrag ref="drag" :area="props.area ?? null" :heading="t('insp.fly.title', { n: inc?.seq ?? '' })" />
     <div class="ib rep" :style="{ '--frame-aspect': aspect }">
       <div class="rep-view">
         <div class="rep-big" :style="{ aspectRatio: aspect }" :aria-label="cur?.cap">
-          <img v-if="warm && cur?.ref" :src="frameUrl(cur.ref, 720)" alt="" />
+          <img v-if="warm && cur?.ref" :src="frameUrl(cur.ref, maxed ? undefined : 720)" alt="" />
           <span v-else-if="cur && !cur.ref" class="rep-none">{{ t('insp.fly.noFrame') }}</span>
         </div>
         <div class="rep-cap" :class="cur?.tone">{{ cur?.cap }}</div>
@@ -412,6 +455,7 @@ const fields = computed(() => {
     transform var(--motion) var(--ease),
     left var(--motion) var(--ease),
     right var(--motion) var(--ease),
+    bottom var(--motion) var(--ease),
     background-color var(--motion) var(--ease),
     visibility 0s linear var(--motion);
 }
@@ -434,7 +478,7 @@ const fields = computed(() => {
   top: 0;
   bottom: 0;
   right: var(--fly-at);
-  width: var(--fly-w);
+  width: var(--fly-size);
   border-left: 1px solid var(--border);
   transform: translateX(100%);
 }
@@ -442,27 +486,41 @@ const fields = computed(() => {
   top: 0;
   bottom: 0;
   left: var(--fly-at);
-  width: var(--fly-w);
+  width: var(--fly-size);
   border-right: 1px solid var(--border);
   transform: translateX(-100%);
+}
+.fly[data-fit='beside'][data-dock='bottom'] {
+  left: 0;
+  right: 0;
+  bottom: var(--fly-at);
+  height: var(--fly-size);
+  border-top: 1px solid var(--border);
+  transform: translateY(100%);
 }
 /* its outer edge sizes it; the sash rides that edge, half outside it as the inspector's does */
 .fly > .fly-sash {
   position: absolute;
-  top: 0;
-  bottom: 0;
   margin: 0;
   z-index: 2;
 }
 .fly[data-dock='right'] > .fly-sash {
+  top: 0;
+  bottom: 0;
   left: -3px;
 }
 .fly[data-dock='left'] > .fly-sash {
+  top: 0;
+  bottom: 0;
   right: -3px;
 }
-/* no room beside it: over the whole inspector, from its docked edge */
-.fly[data-fit='cover'],
-.fly[data-fit='swap'] {
+.fly[data-dock='bottom'] > .fly-sash {
+  left: 0;
+  right: 0;
+  top: -3px;
+}
+/* no room next to it: over the whole inspector, from its docked edge */
+.fly[data-fit='cover'] {
   z-index: 8;
 }
 .fly[data-fit='cover'][data-dock='right'] {
@@ -481,8 +539,7 @@ const fields = computed(() => {
   border-right: 1px solid var(--border);
   transform: translateX(-100%);
 }
-/* docked at the bottom: in the inspector's place, rising from the bottom edge as it goes down */
-.fly[data-fit='swap'] {
+.fly[data-fit='cover'][data-dock='bottom'] {
   left: 0;
   right: 0;
   bottom: 0;
@@ -490,7 +547,41 @@ const fields = computed(() => {
   border-top: 1px solid var(--border);
   transform: translateY(100%);
 }
+/* maximised: over the whole work area, the inspector with it, from the edge it is docked to */
+.fly.max {
+  z-index: 8;
+}
+.fly.max[data-dock='right'] {
+  right: 0;
+  width: 100%;
+}
+.fly.max[data-dock='left'] {
+  left: 0;
+  width: 100%;
+}
+.fly.max[data-dock='bottom'] {
+  bottom: 0;
+  height: 100%;
+}
+.fly.on.sizing {
+  transition:
+    left var(--motion) var(--ease),
+    right var(--motion) var(--ease),
+    bottom var(--motion) var(--ease),
+    width var(--motion) var(--ease),
+    height var(--motion) var(--ease),
+    background-color var(--motion) var(--ease);
+}
+.fly.lifted {
+  opacity: 0.92;
+}
+.fly.lifted .fly-h {
+  cursor: grabbing;
+}
 .fly-h {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   height: 36px;
   flex: none;
   display: flex;
@@ -526,33 +617,6 @@ const fields = computed(() => {
 }
 .fly-sp {
   flex: 1 1 0;
-}
-.fly-x {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-.fly-x:hover {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-}
-.fly-x:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.fly-x svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
 }
 /* the album: the big picture and its caption, then the strip and the fields in one scroll */
 .rep {
@@ -693,22 +757,22 @@ const fields = computed(() => {
     height: 84px;
   }
 }
-/* Docked at the bottom, in the inspector's place, it is laid out as the inspector is there
+/* Docked at the bottom (or maximised), it is laid out as the inspector is there
    (inspector.css), from the same width: the picture on the left at the full height, as wide as it is
    at that height (160 px at least), and beside it, 280 px at least, the caption over the scrolled
    strip and fields. 560 is the inspector's 540 with its side padding, 44 the header and the top padding. */
 @container rep (min-width: 560px) {
-  .fly[data-fit='swap'] .rep {
+  .fly:is([data-dock='bottom'], .max) .rep {
     display: grid;
     grid-template-columns: clamp(160px, calc((100cqh - 44px) * var(--frame-aspect)), calc(100cqw - 308px)) minmax(280px, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     gap: 0 8px;
     padding: 8px 10px 0;
   }
-  .fly[data-fit='swap'] .rep-view {
+  .fly:is([data-dock='bottom'], .max) .rep-view {
     display: contents;
   }
-  .fly[data-fit='swap'] .rep-big {
+  .fly:is([data-dock='bottom'], .max) .rep-big {
     grid-area: 1 / 1 / span 2;
     /* the column shapes it, not the picture's own ratio (set inline) */
     aspect-ratio: auto !important;
@@ -717,11 +781,11 @@ const fields = computed(() => {
     min-height: 0;
     max-height: none;
   }
-  .fly[data-fit='swap'] .rep-cap {
+  .fly:is([data-dock='bottom'], .max) .rep-cap {
     grid-area: 1 / 2;
     margin-top: 0;
   }
-  .fly[data-fit='swap'] .rep-side {
+  .fly:is([data-dock='bottom'], .max) .rep-side {
     grid-area: 2 / 2;
     padding: 0;
   }

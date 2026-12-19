@@ -4,7 +4,7 @@ import { expect, openPanel, test } from './helpers'
 // A step with an incident has its report one press away: the alert's reason is a plain heading, and
 // under it 報告 (a toggle) and 除錯 sit side by side. The report is an album - one big picture, the
 // incident's story as a wrapping strip, then the fields - pulled out beside a side-docked inspector
-// (over it where the canvas has no room), and in a bottom-docked inspector's place, the two swapping.
+// or above it when it is docked at the bottom, and over it where the canvas has no room.
 // The toy run's incident (#6, an unknown screen) follows `menu` (#3) and two unknown steps (#4, #5);
 // step 6 is its pause, step 7 the run's stop marker.
 
@@ -310,7 +310,7 @@ test.describe('no room beside it', () => {
     })
 })
 
-test.describe('docked at the bottom, it takes the inspector\'s place', () => {
+test.describe('docked at the bottom: above the inspector, or over it where the height is short', () => {
   // at the default height, and tall: a taller report stays two columns, as the inspector does
   for (const [width, tall] of [
     [750, 0],
@@ -350,7 +350,7 @@ test.describe('docked at the bottom, it takes the inspector\'s place', () => {
     })
 
   for (const width of [750, 400])
-    test(`${width} px: the inspector goes down as the report comes up, at the same height; closing swaps them back`, async ({ page }) => {
+    test(`${width} px wide, 800 high: it rises above the inspector, both in view; its top edge is its own sash`, async ({ page }) => {
       await toIncident(page, { width })
       await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
       const before = await box(insp(page))
@@ -358,34 +358,67 @@ test.describe('docked at the bottom, it takes the inspector\'s place', () => {
       await rep(page).click()
       const opening = await run
       await out(page)
-      await expect(fly(page)).toHaveAttribute('data-fit', 'swap')
+      await expect(fly(page)).toHaveAttribute('data-fit', 'beside')
       await settled(page)
       const f = await box(fly(page))
       expect(f.x).toBeCloseTo(before.x, 0)
-      expect(f.y).toBeCloseTo(before.y, 0)
       expect(f.width).toBeCloseTo(before.width, 0)
-      expect(f.height).toBeCloseTo(before.height, 0)
-      // the inspector is below, out of sight and out of reach
-      expect((await box(ii(page))).y).toBeGreaterThanOrEqual(before.y + before.height - 1)
-      await expect(insp(page)).toHaveAttribute('inert', '')
-      await expect(fly(page).locator('.fly-x')).toBeFocused()
-      // both slide the whole height, in step, through places between
-      glides(opening.map((s) => s.fly[1]), before.height - 10)
-      glides(opening.map((s) => s.ii[1]), before.height - 10)
-      // one goes down as the other comes up: in step, frame by frame
-      for (const s of opening) expect(Math.abs(s.ii[1] + s.fly[1] - (2 * before.y + before.height))).toBeLessThanOrEqual(2)
-      const back = sample(page)
-      await page.keyboard.press('Escape')
-      const closing = await back
-      await shut(page)
-      glides(closing.map((s) => s.fly[1]), before.height - 10)
-      glides(closing.map((s) => s.ii[1]), before.height - 10)
+      expect(Math.round(f.height)).toBe(260)
+      expect(f.y + f.height).toBeCloseTo(before.y, 0)
+      // the inspector stays where it was, in reach; the canvas keeps its 120 px
+      expect(await box(insp(page))).toEqual(before)
       await expect(insp(page)).not.toHaveAttribute('inert', '')
-      expect(await box(ii(page))).toEqual(await box(insp(page)))
+      const w = await box(page.locator('.work'))
+      expect(f.y - w.y).toBeGreaterThanOrEqual(120)
+      glides(opening.map((s) => s.fly[1]), 250)
+      // its top edge, dragged down: its own height, the inspector's stays
+      const sash = fly(page).locator('[role="separator"]')
+      await expect(sash).toHaveAttribute('aria-orientation', 'horizontal')
+      const s = await box(sash)
+      expect(Math.abs(s.y + s.height / 2 - f.y)).toBeLessThanOrEqual(1)
+      await page.mouse.move(f.x + 60, s.y + s.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(f.x + 60, s.y + s.height / 2 + 40, { steps: 4 })
+      await page.mouse.up()
+      await expect.poll(async () => Math.round((await box(fly(page))).height)).toBe(220)
+      expect(await box(insp(page))).toEqual(before)
+      // dragged to the top it stops where the canvas keeps 120 px, still above the inspector
+      const s2 = await box(sash)
+      await page.mouse.move(f.x + 60, s2.y + s2.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(f.x + 60, 5, { steps: 4 })
+      await page.mouse.up()
+      await expect.poll(async () => Math.round((await box(fly(page))).y - w.y)).toBe(120)
+      await expect(fly(page)).toHaveAttribute('data-fit', 'beside')
+      await page.keyboard.press('Escape')
+      await shut(page)
       await expect(rep(page)).toBeFocused()
     })
 
-  test('750 px: wide and short, the picture is on the left and the rest beside it', async ({ page }) => {
+  for (const width of [750, 400])
+    test(`${width} px wide, 650 high: no room above, it rises over the inspector at its height, and back`, async ({ page }) => {
+      await toIncident(page, { width, height: 650 })
+      const before = await box(insp(page))
+      const run = sample(page)
+      await rep(page).click()
+      const opening = await run
+      await out(page)
+      await expect(fly(page)).toHaveAttribute('data-fit', 'cover')
+      await settled(page)
+      expect(await box(fly(page))).toEqual(before)
+      await expect(fly(page).locator('.fly-x')).toBeFocused()
+      await expect(fly(page).locator('[role="separator"]')).toHaveCount(0)
+      glides(opening.map((s) => s.fly[1]), before.height - 10)
+      // the inspector stays under it
+      expect(new Set(opening.map((s) => s.ii[1])).size).toBe(1)
+      const back = sample(page)
+      await page.keyboard.press('Escape')
+      glides((await back).map((s) => s.fly[1]), before.height - 10)
+      await shut(page)
+      await expect(rep(page)).toBeFocused()
+    })
+
+  test('750 px: wide, the picture is on the left and the rest beside it', async ({ page }) => {
     await toIncident(page, { width: 750 })
     await rep(page).click()
     await out(page)
@@ -407,10 +440,11 @@ test.describe('docked at the bottom, it takes the inspector\'s place', () => {
     expect(t.y).toBeGreaterThan(b.y + b.height)
   })
 
-  test('the sash above it sets the height the two share: closing brings the inspector back at that height', async ({ page }) => {
-    await toIncident(page, { width: 750 })
+  test('over the inspector, the sash above it sets the height the two share: closing brings the inspector back at that height', async ({ page }) => {
+    await toIncident(page, { width: 750, height: 700 })
     await rep(page).click()
     await out(page)
+    await expect(fly(page)).toHaveAttribute('data-fit', 'cover')
     await settled(page)
     const f0 = await box(fly(page))
     const sash = page.locator('.work > .sash')
@@ -438,7 +472,7 @@ test.describe('its own width beside the inspector', () => {
       await out(page)
       await settled(page)
       const sash = fly(page).locator('[role="separator"]')
-      await expect(sash).toHaveAttribute('aria-label', 'Incident report width')
+      await expect(sash).toHaveAttribute('aria-label', 'Incident report size')
       const s = await box(sash)
       const f0 = await box(fly(page))
       // its outer edge (toward the canvas)
@@ -484,20 +518,20 @@ test.describe('its own width beside the inspector', () => {
   })
 })
 
-test('switching the dock while it is out moves it to the new place: from beside to the inspector\'s place and back', async ({ page }) => {
+test('switching the dock while it is out moves it to the new place: from beside to above it', async ({ page }) => {
   await toIncident(page, { width: 1200 })
   await rep(page).click()
   await out(page)
-  await page.getByRole('button', { name: 'Dock position (or drag the header)' }).click()
+  await insp(page).getByRole('button', { name: 'Dock position (or drag the header)' }).click()
   await page.getByRole('menuitem', { name: 'Dock: bottom' }).click()
   await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
   await out(page)
-  await expect(fly(page)).toHaveAttribute('data-fit', 'swap')
+  await expect(fly(page)).toHaveAttribute('data-fit', 'beside')
   await settled(page)
   const f = await box(fly(page))
   const i = await box(insp(page))
-  expect(f.y).toBeCloseTo(i.y, 0)
-  expect(f.height).toBeCloseTo(i.height, 0)
+  expect(f.y + f.height).toBeCloseTo(i.y, 0)
+  expect(Math.round(f.height)).toBe(260)
   await fly(page).locator('.fly-x').click()
   await shut(page)
   await expect(insp(page)).not.toHaveAttribute('inert', '')
@@ -583,7 +617,7 @@ test.describe('motion', () => {
       // the report's leading edge against the inspector's: the same share of its own way, every frame
       const side = dock === 'bottom' ? 1 : dock === 'right' ? 0 : 2
       const size = dock === 'bottom' ? i0.height : i0.width
-      const way = width === 1200 && dock !== 'bottom' ? f0.width + i0.width : size
+      const way = width !== 1200 ? size : dock === 'bottom' ? f0.height + i0.height : f0.width + i0.width
       for (const x of xs) {
         const done = Math.abs(x.i[side] - xs[0].i[side]) / size
         expect(Math.abs(Math.abs(x.f[side] - xs[0].f[side]) / way - done)).toBeLessThan(0.03)
@@ -591,7 +625,7 @@ test.describe('motion', () => {
       expect(Math.abs(xs.at(-1)!.f[side] - xs[0].f[side])).toBeCloseTo(way, -1)
     })
 
-  test('with reduced motion it is there and gone at once, also in the inspector\'s place', async ({ page }) => {
+  test('with reduced motion it is there and gone at once', async ({ page }) => {
     await toIncident(page, { reduced: true })
     await rep(page).click()
     await out(page)
@@ -602,15 +636,15 @@ test.describe('motion', () => {
     await expect(fly(page)).toBeHidden()
   })
 
-  test('with reduced motion the bottom swap is a jump', async ({ page }) => {
+  test('with reduced motion so it is at the bottom', async ({ page }) => {
     await toIncident(page, { width: 750, reduced: true })
-    const before = await box(insp(page))
+    const i = await box(insp(page))
     const run = sample(page, 200)
     await rep(page).click()
     const xs = await run
     // two places only: where it was and where it ends
     expect(new Set(xs.map((s) => s.fly[1])).size).toBeLessThanOrEqual(2)
-    expect((await box(fly(page))).y).toBeCloseTo(before.y, 0)
+    expect((await box(fly(page))).y).toBeCloseTo(i.y - 260, 0)
   })
 })
 
@@ -630,4 +664,56 @@ test.describe('the step header keeps its time', () => {
       await sub.hover()
       await expect(page.locator('[role="tooltip"]')).toHaveText('unknown screen · 0.6s')
     })
+})
+
+test.describe('its header works as the inspector\'s', () => {
+  const rects = (p: Page) =>
+    p.evaluate(() => {
+      const r = (q: string) => {
+        const b = document.querySelector(q)!.getBoundingClientRect()
+        return [b.x, b.y, b.width, b.height].map(Math.round)
+      }
+      return { fly: r('#incident-flyout'), work: r('.work') }
+    })
+  for (const dock of ['right', 'left', 'bottom'] as const)
+    test(`docked ${dock}: ⤢ lays it over the whole work area, the picture on the left, and back; Esc restores before it closes`, async ({ page }) => {
+      await toIncident(page, { dock })
+      await rep(page).click()
+      await out(page)
+      await settled(page)
+      const own = (await rects(page)).fly
+      await fly(page).locator('button.fly-max').click()
+      await expect.poll(async () => { const r = await rects(page); return r.fly.join() === r.work.join() }).toBe(true)
+      const b = await box(big(page))
+      const s = await box(fly(page).locator('.rep-strip'))
+      expect(b.x + b.width).toBeLessThanOrEqual(s.x)
+      expect(b.height).toBeGreaterThan(300)
+      await page.keyboard.press('Escape')
+      await expect.poll(async () => (await rects(page)).fly).toEqual(own)
+      await page.keyboard.press('Escape')
+      await expect(fly(page)).not.toHaveClass(/\bon\b/)
+    })
+
+  test('⋯ moves the two to another side with the report still out; so does a drag of its header', async ({ page }) => {
+    await toIncident(page)
+    await rep(page).click()
+    await out(page)
+    await settled(page)
+    await fly(page).locator('button.fly-more').click()
+    await page.getByRole('menuitem', { name: /bottom/i }).click()
+    await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
+    await expect(fly(page)).toHaveClass(/\bon\b/)
+    await expect(fly(page)).toHaveAttribute('data-fit', 'beside')
+    await settled(page)
+    const t = await box(fly(page).locator('.fly-t'))
+    const w = await box(page.locator('.work'))
+    await page.mouse.move(t.x + 10, t.y + 5)
+    await page.mouse.down()
+    await page.mouse.move(w.x + 60, w.y + 60, { steps: 6 })
+    await expect(page.locator('.dock-drop.on')).toBeVisible()
+    await page.mouse.up()
+    await expect(page.locator('.work')).toHaveAttribute('data-dock', 'left')
+    await expect(page.locator('.dock-drop')).toHaveCount(0)
+    await expect(fly(page)).toHaveClass(/\bon\b/)
+  })
 })

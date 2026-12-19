@@ -69,7 +69,7 @@
     "inspector": "详细面板大小",
     "frame": "画面高度",
     "log": "事件记录高度",
-    "report": "事故报告宽度"
+    "report": "事故报告大小"
   },
   "timeline": {
     "pos": "#{s} · {i}/{n} 步",

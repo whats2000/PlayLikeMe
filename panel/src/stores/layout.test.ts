@@ -157,17 +157,38 @@ describe('the incident report beside the inspector', () => {
   })
 
   it('bounds: 240 at least; at most what leaves the canvas its side minimum', () => {
-    expect(reportBounds(1200, 380)).toEqual({ min: 240, max: 1200 - 380 - CANVAS_MIN.side })
-    expect(reportBounds(700, 380)).toEqual({ min: 240, max: 240 })
+    expect(reportBounds('right', 1200, 700, 380)).toEqual({ min: 240, max: 1200 - 380 - CANVAS_MIN.side })
+    expect(reportBounds('left', 700, 700, 380)).toEqual({ min: 240, max: 240 })
+  })
+
+  it('bounds above a bottom inspector: 200 at least; its sash stops where the report would cover the inspector', () => {
+    const b = reportBounds('bottom', 1200, 900, 290)
+    expect(b).toEqual({ min: 200, max: 900 - 290 - 120 })
+    expect(reportFit('bottom', 1200, 900, 290, b.max)).toBe('beside')
+    expect(reportBounds('bottom', 1200, 500, 290)).toEqual({ min: 200, max: 200 })
+  })
+
+  it('has its own height too, 260 by default, apart from its width', async () => {
+    const l = useLayout()
+    expect(l.sizes.reportBottom).toBe(260)
+    l.sizes.reportBottom = 310
+    await nextTick()
+    setActivePinia(createPinia())
+    expect(useLayout().sizes.reportBottom).toBe(310)
+    expect(useLayout().sizes.report).toBe(280)
   })
 
   it('beside the inspector while the canvas keeps 120 px next to the report, else over it', () => {
-    expect(reportFit('right', 1200, 380, 280)).toBe('beside')
-    expect(reportFit('left', 1000, 380, 280)).toBe('beside')
+    expect(reportFit('right', 1200, 300, 380, 280)).toBe('beside')
+    expect(reportFit('left', 1000, 300, 380, 280)).toBe('beside')
     // 750 px: 370 px of room, 280 of it the report's, 90 left
-    expect(reportFit('right', 750, 380, 280)).toBe('cover')
-    expect(reportFit('right', 800, 380, 280)).toBe('beside')
-    expect(reportFit('right', 800, 380, 400)).toBe('cover')
-    expect(reportFit('bottom', 1200, 290, 280)).toBe('swap')
+    expect(reportFit('right', 750, 900, 380, 280)).toBe('cover')
+    expect(reportFit('right', 800, 300, 380, 280)).toBe('beside')
+    expect(reportFit('right', 800, 900, 380, 400)).toBe('cover')
+  })
+
+  it('docked at the bottom, above the inspector by the same rule on the height, whatever the width', () => {
+    expect(reportFit('bottom', 400, 670, 290, 260)).toBe('beside')
+    expect(reportFit('bottom', 1200, 669, 290, 260)).toBe('cover')
   })
 })

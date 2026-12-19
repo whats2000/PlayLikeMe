@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
-import Menu from 'primevue/menu'
 import { vTooltip } from '../directives/tooltip'
-import { useEventListener, useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { DOCK_BREAKPOINT, DOCKS, dropZone, isSide, sideFits, type Dock } from '../domain/dock'
-import { register } from '../domain/escStack'
+import { DOCK_BREAKPOINT, isSide, type Dock } from '../domain/dock'
 import { motionMs } from '../canvas/motion'
 import { useInspectorReset } from '../composables/useInspect'
 import type { HeadIcon } from '../stores/inspector'
 import { useCanvas } from '../stores/canvas'
 import { useInspector } from '../stores/inspector'
-import { clampTo, inspectorBounds, useLayout } from '../stores/layout'
+import { useLayout } from '../stores/layout'
 import { useReview } from '../stores/review'
 import { useSelection } from '../stores/selection'
+import DockButtons from './DockButtons.vue'
+import DockDrag from './DockDrag.vue'
 import InspectorBody from './InspectorBody.vue'
 import JudgeMenu from './JudgeMenu.vue'
 import { useRun } from '../stores/run'
@@ -111,6 +111,8 @@ const dockTip = computed(() => {
   return t('inspector.dragTip', { c: chosen, f: p && isSide(p) && layout.dock === 'bottom' ? t('inspector.fallback') : '' })
 })
 
+/** the header's drag to another side */
+const drag = ref<InstanceType<typeof DockDrag> | null>(null)
 function toggleMax() {
   layout.maximised = !layout.maximised
 }
@@ -120,134 +122,7 @@ function onDblclick(e: MouseEvent) {
   toggleMax()
 }
 
-// ---- ⋯ menu: the keyboard path to change sides ----
-const menu = ref<InstanceType<typeof Menu> | null>(null)
-const menuOpen = ref(false)
-const dockKey = { left: 'inspector.dockLeft', right: 'inspector.dockRight', bottom: 'inspector.dockBottom' } as const
-const menuItems = computed(() =>
-  DOCKS.map((d) => {
-    const fits = !isSide(d) || sideFits(layout.width)
-    return {
-      label: `${t(dockKey[d])}${fits ? '' : ` · ${t('inspector.tooNarrow')}`}`,
-      side: d,
-      current: d === layout.dock,
-      disabled: !fits,
-      command: () => {
-        menuOpen.value = false
-        layout.setDock(d)
-      },
-    }
-  }),
-)
-function toggleMenu(e: Event) {
-  menuOpen.value = !menuOpen.value
-  menu.value?.toggle(e)
-}
-// The menu reports it has hidden while the Esc that hid it is still being
-// dispatched (Vue flushes between listeners), so the popover layer would look
-// inactive and that same Esc would go on to close the inspector. Clear the flag
-// a task later, after the event is done.
-function onMenuHide() {
-  setTimeout(() => (menuOpen.value = false), 0)
-}
-const offMenuEsc = register(
-  'popover',
-  () => menuOpen.value,
-  () => {
-    menu.value?.hide()
-    menuOpen.value = false
-  },
-)
-
-// ---- a transient hint (a side drop that does not fit) ----
-const hint = ref('')
-let hintTimer: ReturnType<typeof setTimeout> | undefined
-function showHint(text: string) {
-  hint.value = text
-  clearTimeout(hintTimer)
-  hintTimer = setTimeout(() => (hint.value = ''), 3000)
-}
-
-// ---- drag the header to dock left, right or bottom ----
-// A box previews where the inspector will land and the title follows the
-// pointer. Dropping outside the area, Esc, or losing the pointer cancels. A
-// side that does not fit previews the bottom; dropping there only hints and
-// keeps the remembered side.
-const drag = reactive({
-  on: false,
-  x: 0,
-  y: 0,
-  zone: null as Dock | null,
-  narrow: false,
-  rect: { left: 0, top: 0, width: 0, height: 0 },
-})
-let press: { x: number; y: number; id: number; el: HTMLElement } | null = null
-
-function previewRect(zone: Dock, r: DOMRect) {
-  const b = inspectorBounds(zone, r.width, r.height)
-  const s = clampTo(b, isSide(zone) ? layout.sizes.inspectorSide : layout.sizes.inspectorBottom)
-  if (zone === 'right') return { left: r.right - s, top: r.top, width: s, height: r.height }
-  if (zone === 'left') return { left: r.left, top: r.top, width: s, height: r.height }
-  return { left: r.left, top: r.bottom - s, width: r.width, height: s }
-}
-
-/** the drag's own Esc, bound only while it drags */
-let offKey: (() => void) | null = null
-function onDown(e: PointerEvent) {
-  if (e.button !== 0 || (e.target as Element).closest('button')) return
-  const el = e.currentTarget as HTMLElement
-  press = { x: e.clientX, y: e.clientY, id: e.pointerId, el }
-  el.setPointerCapture?.(e.pointerId)
-}
-function onMove(e: PointerEvent) {
-  if (!press) return
-  if (!drag.on) {
-    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return
-    drag.on = true
-    // Esc cancels the drag, before anything else hears it
-    offKey = useEventListener(window, 'keydown', onKey, true)
-  }
-  drag.x = e.clientX
-  drag.y = e.clientY
-  const r = props.area?.getBoundingClientRect()
-  const z = r ? dropZone(r, e.clientX, e.clientY, layout.width) : { zone: null, narrow: false }
-  drag.zone = z.zone
-  drag.narrow = z.narrow
-  if (z.zone && r) drag.rect = previewRect(z.zone, r)
-}
-function end(cancel: boolean) {
-  if (!press && !drag.on) return
-  const { zone, narrow, on } = drag
-  const p = press
-  press = null
-  drag.on = false
-  drag.zone = null
-  offKey?.()
-  offKey = null
-  if (p?.el.hasPointerCapture?.(p.id)) p.el.releasePointerCapture(p.id)
-  if (!on || cancel || !zone) return
-  if (narrow) {
-    const s = layout.preferredDock === 'left' ? 'sideLeft' : layout.preferredDock === 'right' ? 'sideRight' : 'sideDefault'
-    showHint(t('inspector.narrowHint', { s: t(`inspector.${s}`) }))
-    return
-  }
-  // compare with nothing: dropping on the side it already shows (perhaps only
-  // as a narrow-window fallback) is still a choice to remember
-  layout.setDock(zone)
-}
-function onKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return
-  // this drag is the first Esc layer: nothing else sees this key
-  e.preventDefault()
-  e.stopPropagation()
-  end(true)
-}
-onBeforeUnmount(() => {
-  end(true)
-  offMenuEsc()
-  clearTimeout(hintTimer)
-  clearTimeout(bodyTimer)
-})
+onBeforeUnmount(() => clearTimeout(bodyTimer))
 
 // asked to light up (a log row jumped here): the header flashes once
 const lit = ref(false)
@@ -263,24 +138,20 @@ watch(
   },
 )
 
-const dropLabel = computed(() => {
-  if (drag.narrow) return t('inspector.dropNarrow')
-  return drag.zone === 'left' ? t('inspector.dropLeft') : drag.zone === 'right' ? t('inspector.dropRight') : t('inspector.dropBottom')
-})
 </script>
 
 <template>
-  <div class="ii" :class="{ lifted: drag.on }">
+  <div class="ii" :class="{ lifted: drag?.on }">
     <header
       ref="headEl"
       class="ih"
       :class="{ flash: lit }"
       @animationend="lit = false"
-      @pointerdown="onDown"
-      @pointermove="onMove"
-      @pointerup="end(false)"
-      @pointercancel="end(true)"
-      @lostpointercapture="end(true)"
+      @pointerdown="drag?.down($event)"
+      @pointermove="drag?.move($event)"
+      @pointerup="drag?.end(false)"
+      @pointercancel="drag?.end(true)"
+      @lostpointercapture="drag?.end(true)"
       @dblclick="onDblclick"
     >
       <span v-if="icon" class="ih-ic" aria-hidden="true">
@@ -299,39 +170,7 @@ const dropLabel = computed(() => {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 10 5 5-5 5" /><path d="M4 4v7a4 4 0 0 0 4 4h12" /></svg>
         <span>{{ t('inspector.enter') }}</span>
       </button>
-      <span class="ih-btns">
-        <Button
-          v-tooltip.bottom="menuOpen ? null : t('inspector.more')"
-          class="ih-more"
-          variant="text"
-          severity="secondary"
-          size="small"
-          :aria-label="t('inspector.more')"
-          aria-haspopup="true"
-          :aria-expanded="menuOpen"
-          @click="toggleMenu"
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true" class="dots">
-            <circle cx="3.5" cy="8" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="12.5" cy="8" r="1.1" />
-          </svg>
-        </Button>
-        <Button
-          v-tooltip.bottom="layout.maximised ? t('inspector.restore') : t('inspector.max')"
-          class="ih-max"
-          variant="text"
-          severity="secondary"
-          size="small"
-          :aria-label="layout.maximised ? t('inspector.restore') : t('inspector.max')"
-          :aria-pressed="layout.maximised"
-          @click="toggleMax"
-        >
-          <svg v-if="!layout.maximised" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
-          </svg>
-          <svg v-else viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14" />
-          </svg>
-        </Button>
+      <DockButtons k="ih" :max="layout.maximised" @max="toggleMax">
         <!-- while reviewing, closing leaves the review on: the next change opens the panel again -->
         <Button
           v-tooltip.bottom="review.active ? t('rv.closeTip') : t('inspector.close')"
@@ -344,38 +183,10 @@ const dropLabel = computed(() => {
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
         </Button>
-      </span>
-      <Menu ref="menu" class="dock-menu" :model="menuItems" popup @hide="onMenuHide">
-        <template #item="{ item, props: p }">
-          <a v-bind="p.action" class="dm-item">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-              <path v-if="item.side === 'bottom'" d="M1.5 9.5h13" />
-              <path v-else-if="item.side === 'left'" d="M6 2.5v11" />
-              <path v-else d="M10 2.5v11" />
-            </svg>
-            <span class="dm-label">{{ item.label }}</span>
-            <span v-if="item.current" class="dm-check" aria-hidden="true">✓</span>
-          </a>
-        </template>
-      </Menu>
+      </DockButtons>
     </header>
     <InspectorBody v-if="bodyOn" />
-    <Teleport to="body">
-      <div
-        v-if="drag.on"
-        class="dock-drop"
-        :class="{ on: !!drag.zone }"
-        aria-hidden="true"
-        :style="{ left: `${drag.rect.left}px`, top: `${drag.rect.top}px`, width: `${drag.rect.width}px`, height: `${drag.rect.height}px` }"
-      >
-        <span>{{ dropLabel }}</span>
-      </div>
-      <div v-if="drag.on" class="dock-ghost" :class="{ off: !drag.zone }" aria-hidden="true" :style="{ left: `${drag.x + 12}px`, top: `${drag.y + 10}px` }">
-        {{ heading }}
-      </div>
-      <div v-if="hint" class="dock-hint" role="status">{{ hint }}</div>
-    </Teleport>
+    <DockDrag ref="drag" :area="props.area" :heading="heading" />
   </div>
 </template>
 
@@ -518,125 +329,5 @@ const dropLabel = computed(() => {
 .ih-enter:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-.ih-btns {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-.ih-btns :deep(.p-button) {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  color: var(--muted);
-  cursor: pointer;
-}
-.ih-btns svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.ih-btns svg.dots {
-  fill: currentColor;
-  stroke: none;
-}
-</style>
-
-<style>
-/* teleported to <body>: not scoped */
-.dock-drop {
-  position: fixed;
-  z-index: 21;
-  pointer-events: none;
-  opacity: 0;
-  box-sizing: border-box;
-  border: 2px solid var(--accent);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    left var(--motion) var(--ease),
-    top var(--motion) var(--ease),
-    width var(--motion) var(--ease),
-    height var(--motion) var(--ease),
-    opacity var(--motion) var(--ease);
-}
-.dock-drop.on {
-  opacity: 1;
-}
-.dock-drop span {
-  font-size: 12px;
-  color: var(--accent);
-  background: var(--bg);
-  padding: 2px 8px;
-  border-radius: 5px;
-  white-space: nowrap;
-}
-.dock-ghost {
-  position: fixed;
-  z-index: 22;
-  pointer-events: none;
-  padding: 3px 10px;
-  border-radius: 5px;
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.dock-menu.p-menu {
-  min-width: 170px;
-  font-size: 13px;
-}
-.dock-menu .dm-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  cursor: pointer;
-  color: inherit;
-  text-decoration: none;
-}
-.dock-menu .dm-item svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-}
-.dock-menu .dm-label {
-  flex: 1;
-  white-space: nowrap;
-}
-.dock-menu .dm-check {
-  color: var(--accent);
-}
-.dock-hint {
-  position: fixed;
-  z-index: 23;
-  left: 50%;
-  bottom: 48px;
-  transform: translateX(-50%);
-  max-width: calc(100vw - 24px);
-  box-sizing: border-box;
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
-  font-size: 12px;
-  pointer-events: none;
-}
-.dock-ghost.off {
-  opacity: 0.5;
 }
 </style>

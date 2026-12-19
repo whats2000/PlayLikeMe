@@ -69,7 +69,7 @@
     "inspector": "Inspector size",
     "frame": "Frame height",
     "log": "Event log height",
-    "report": "Incident report width"
+    "report": "Incident report size"
   },
   "timeline": {
     "pos": "#{s} · {i}/{n} steps",

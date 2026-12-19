@@ -31,6 +31,8 @@ export const useInspector = defineStore('inspector', () => {
   const evidence = ref<number | null>(null)
   /** the incident report is out (beside the inspector, over it, or in its place); it belongs to the step shown, so any move away shuts it */
   const flyOpen = ref(false)
+  /** it covers the whole work area (its ⤢); each time it opens it starts at its own size */
+  const flyMax = ref(false)
   /** the frame viewer's view; null = fitted (it fits again when the frame or its size changes) */
   const view = ref<FView | null>(null)
   const head = ref<Head>({})
@@ -47,5 +49,5 @@ export const useInspector = defineStore('inspector', () => {
     evidence.value = null
   }
 
-  return { pick, evidence, view, head, reset, shift, shiftBy, flyOpen }
+  return { pick, evidence, view, head, reset, shift, shiftBy, flyOpen, flyMax }
 })
