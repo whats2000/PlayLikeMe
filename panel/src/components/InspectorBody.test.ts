@@ -226,6 +226,19 @@ describe('InspectorBody', () => {
 })
 
 describe('InspectorBody, as the approved design says it', () => {
+  it("gives its layout the frame's shape: the scenario's viewport, 16:9 without one", async () => {
+    const { w, run } = await make(1)
+    const aspect = () => Number((w.find('.ib').element as HTMLElement).style.getPropertyValue('--frame-aspect'))
+    const d = doc()
+    d.scenario.viewport = [900, 1600]
+    run.doc = d
+    await flushPromises()
+    expect(aspect()).toBeCloseTo(0.5625)
+    run.doc = null
+    await flushPromises()
+    expect(aspect()).toBeCloseTo(16 / 9)
+  })
+
   const tipOf = async (el: Element) => {
     el.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
     await new Promise((r) => setTimeout(r, 700))

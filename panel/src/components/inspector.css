@@ -471,3 +471,39 @@
   height: 64px;
   border-radius: 3px;
 }
+
+/* Docked at the bottom the inspector is wide and short: from 540 px across, a view with a frame is two
+   columns - the frame at the body's full height, and beside it what is said of it: the alert, which
+   stays, over the scrolled fields. The frame column is as wide as the picture at that height, at least
+   160 px, and leaves the other 280 (and the 8 px between them). Narrower, or docked at a side, the
+   view stacks. Only the inspector's own body: the incident report measures itself. */
+.work[data-dock='bottom'] [data-region='inspector'] .ib {
+  container: ib / size;
+}
+@container ib (min-width: 540px) {
+  .ib .iv:has(> .fvw) {
+    display: grid;
+    grid-template-columns: clamp(160px, calc((100cqh - 2px) * var(--frame-aspect)), calc(100cqw - 288px)) minmax(280px, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0 8px;
+  }
+  .ib .iv > .fvw {
+    grid-area: 1 / 1 / span 2;
+    min-height: 0;
+  }
+  /* the column sizes it: its remembered height (set inline) and that height's sash are for a stacked view */
+  .ib .iv > .fvw .fv {
+    height: 100% !important;
+    transition: none;
+  }
+  .ib .iv > .fvw .fv-sash {
+    display: none;
+  }
+  .ib .iv:has(> .fvw) > :is(.alert, .note) {
+    grid-area: 1 / 2;
+    margin-bottom: 6px;
+  }
+  .ib .iv:has(> .fvw) > .ib-sc {
+    grid-area: 2 / 2;
+  }
+}

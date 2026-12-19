@@ -8,6 +8,7 @@ import { computed, provide, ref, watch } from 'vue'
 import { motionMs } from '../canvas/motion'
 import { useI18n } from 'vue-i18n'
 import { useReview } from '../stores/review'
+import { useRun } from '../stores/run'
 import { refKey, useSelection } from '../stores/selection'
 import InspectorChange from './InspectorChange.vue'
 import InspectorEvent from './InspectorEvent.vue'
@@ -21,6 +22,12 @@ const { t } = useI18n()
 const sel = useSelection()
 // while a draft is reviewed the inspector shows the review, not the selection's step
 const review = useReview()
+const run = useRun()
+/** the frame's width over its height: docked at the bottom, the frame column is as wide as the picture (inspector.css) */
+const frameAspect = computed(() => {
+  const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+  return w > 0 && h > 0 ? w / h : 16 / 9
+})
 
 // a scrub inside a state shows the step while the selection keeps its ring
 const p = computed(() => (sel.showStep ? null : sel.primary))
@@ -46,7 +53,7 @@ watch(
 </script>
 
 <template>
-  <div ref="el" class="ib">
+  <div ref="el" class="ib" :style="{ '--frame-aspect': frameAspect }">
     <InspectorChange v-if="review.active" />
     <InspectorState v-else-if="p?.kind === 'state'" :sid="p.id" />
     <InspectorEvent v-else-if="p?.kind === 'event'" :state="p.state" :id="p.id" />
