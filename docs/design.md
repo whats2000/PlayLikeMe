@@ -286,6 +286,24 @@ scrolled fields. The frame's own height sash is gone there, as the
 inspector's height sets it. Narrower, or docked at a side, the frame stays on
 top with its sash.
 
+The frame of a step shows what the step did to the page, where it did it: a
+ring for a click, an arrow from start to end for a drag, a mark with the
+direction and notches for the wheel, a keycap in the upper left corner for a
+key. A solid mark was sent. A dashed one is what an Observe run suggests. For a
+run logged before inputs were recorded the place is worked out from the rule
+that fired, and its tooltip says so. Coming to a step, each mark moves once, in
+order, the others faint meanwhile; then all show together. Nothing moves while
+scrubbing or while a run that acts is followed. With reduced motion nothing
+moves by itself, and a replay lights the marks in turn.
+
+Pointing at the frame, or reaching it with the keyboard, shows its tools in the
+upper right: ↻ plays the step again, the finger hides or shows the marks, and
+the zoom fits the frame. The finger is one switch for every step, run and
+report, and a reload shows the marks again; it leaves the boxes of what was
+recognised alone. With the marks hidden the frame says so, and a step that did
+nothing says that, so a bare frame is never misread. The incident report's
+picture has the same marks and tools.
+
 A pane never zooms the canvas nor lays its nodes out again; only the window's
 size does. The view pans only when the selected node (with none selected, the
 one that carries the incident of the step shown) is covered by the inspector or
@@ -392,7 +410,7 @@ backend can be added later without touching the rest:
 |---|---|
 | Discover / attach / detach | List candidate targets (tabs, windows), bind one, release it |
 | Capture | Return a frame plus the viewport geometry it was taken at |
-| Input | Move, click, drag, wheel, key, type text; gestures are atomic and always release what they press |
+| Input | Move, click, drag, wheel, key, type text; gestures are atomic and always release what they press. The run log keeps every input a step sent, with its place on the frame, also when the event then failed |
 | Geometry | Map between frame pixels and input coordinates, including DPI |
 | Health | Report whether the target is alive, visible and rendering |
 | Capabilities | `background_input`, `needs_focus`, `survives_minimise`, `parallel_safe` |
