@@ -197,6 +197,14 @@ the composer the way the author would have, with the stopped step's whole
 frame marked (`@image1`, a normal mark) and one sentence after it saying what
 it is. The agent reads the reason itself, through the step the mark points at.
 
+What marks an incident speaks of the step shown. On the incident's own step it
+is open: a red ! on its alert and on its node, and, when the run went on later,
+a line that leads to the step it went on at. From that step the node carries a
+green ✓ instead, which leads back. The node is the last screen recognised before
+the incident, or, with none, the first one recognised after it. The timeline
+shows the whole run, so it has a thin line with an arrow at each end where
+each incident happened, red, or green when the run went on from it; a press on it goes to that step.
+
 Beside it, **Report** (報告) is a toggle for the incident's report, out only
 while asked for. The report is an album: one big picture (the incident's own
 when it opens) with a caption, and under it a strip of the whole story that

@@ -80,6 +80,7 @@ const pct = (f: number) => `${f * 100}%`
         :height="24 - 2 * c.inset"
       />
     </svg>
+    <!-- a line where each incident happened (Timeline takes a press on or beside it to that step) -->
     <i
       v-for="j in ticks"
       :key="j"
@@ -151,14 +152,18 @@ rect.tl-band[data-hit]:not([data-frame='kept']) {
 }
 .tl-tick {
   position: absolute;
+  /* over the cursor, so both show when it stands here */
+  z-index: 1;
   top: 0;
-  width: 3px;
-  height: 9px;
-  margin-left: -1.5px;
-  border-radius: 1px;
+  bottom: 0;
+  width: 10px;
+  margin-left: -5px;
   background: var(--danger);
+  /* a 2 px line with a small arrow pointing in at each end, in the room above and below the band */
+  clip-path: polygon(0 0, 100% 0, 6px 6px, 6px calc(100% - 6px), 100% 100%, 0 100%, 4px calc(100% - 6px), 4px 6px);
   transition: opacity var(--motion) var(--ease);
 }
+/* the run went on from it later */
 .tl-tick[data-ok] {
   background: var(--ok);
 }

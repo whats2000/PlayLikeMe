@@ -2071,7 +2071,7 @@ function hover(e: PointerEvent): void {
 
 /** a ❗'s tip: one line per incident that followed the state, and where a click goes */
 function badgeTip(n: StateNode): string {
-  return n.incidents.map((x) => t('canvas.tipIncBadge', { n: x.seq, why: incidentWords(x, t, locale.value) })).join('\n')
+  return n.incidents.map((x) => t('canvas.tipIncBadge', { n: x.seq, why: incidentWords(x, t, locale.value) + (x.back == null ? '' : ` · ${t('insp.recoveredAt', { n: x.back })}`) })).join('\n')
 }
 
 function nodeTip(n: LGraphNode): string {

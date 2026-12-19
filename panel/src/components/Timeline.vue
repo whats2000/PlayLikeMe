@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // The run's timeline: one band per stretch of steps in one state, thick where the frame is kept,
-// thin where it was cleared, hollow where the step never had one; red ticks at open incidents, green once recovered; a
+// thin where it was cleared, hollow where the step never had one; a line at each incident, red, green when the run went on from it; a
 // playhead on the current step. Dragging, clicking and the arrow keys scrub.
 import Button from 'primevue/button'
 import { keyHtml, onOtherTip, tipShown, vTooltip } from '../directives/tooltip'
 import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { incidentAt, recoveredIndex } from '../domain/keyFrames'
 import { frameStateAt } from '../domain/frameRanges'
 import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
@@ -96,7 +97,12 @@ function stepText(j: number): string {
   if (!s) return ''
   const parts = [`#${s.seq}`, formatDuration(s.t_ms - t0.value), s.state != null && stepKind(s) === 'state' ? s.state : noState(j)]
   const lv = levelAt.value.get(j)
-  if (view.value.ticks.includes(j) || lv === 'error') parts.push(t('timeline.incident'))
+  if (view.value.ticks.includes(j) || lv === 'error') {
+    parts.push(t('timeline.incident'))
+    const inc = incidentAt(run.doc?.run?.incidents, s.seq)
+    const back = inc && view.value.ticks.includes(j) ? steps.value[recoveredIndex(steps.value, inc)] : null
+    if (back) parts.push(t('insp.recoveredAt', { n: back.seq }))
+  }
   else if (lv === 'warn') parts.push(t('timeline.warning'))
   const f = frameStateAt(ranges.value, j)
   if (f !== 'kept') parts.push(t(f === 'cleared' ? 'timeline.cleared' : 'timeline.none'))
@@ -132,6 +138,22 @@ const hoverX = ref<number | null>(null)
 const tip = ref<{ text: string; x: number; y: number } | null>(null)
 const tipLeft = ref(0)
 
+/** the incident whose line is at or beside client (x, y), as its step's index: in a long run a step is far less
+ * than a pixel wide, so its own place on the track could not be pointed at */
+const TICK_R = 7
+function tickAt(clientX: number): { j: number; live: boolean; x: number } | null {
+  const r = track.value?.getBoundingClientRect()
+  if (!r || r.width <= 0) return null
+  let best: { j: number; live: boolean; x: number } | null = null
+  let near = TICK_R
+  for (const j of view.value.ticks) {
+    const x = mid(j) * r.width
+    const d = Math.abs(clientX - r.left - x)
+    // the newest step is still the way back to live
+    if (d <= near) [best, near] = [{ j, live: j === n.value - 1, x }, d]
+  }
+  return best
+}
 function at(clientX: number): { j: number; live: boolean; x: number } | null {
   const r = track.value?.getBoundingClientRect()
   if (!r || !n.value || r.width <= 0) return null
@@ -160,19 +182,26 @@ function hideTip(): void {
 onBeforeUnmount(onOtherTip('timeline', hideTip))
 
 function hoverAt(e: PointerEvent): void {
-  const a = at(e.clientX)
+  const a = (dragging.value ? null : tickAt(e.clientX)) ?? at(e.clientX)
   if (!a) return
   hoverX.value = a.x
   void showTip(stepText(a.j) + (a.live ? `\n${t('timeline.releaseLive')}` : ''), e.clientX)
 }
 
-function go(e: PointerEvent): void {
-  const a = at(e.clientX)
+/** where a press took an incident's line: until the pointer really moves, it stays on that step */
+let tickX: number | null = null
+function go(e: PointerEvent, press = false): void {
+  const tick = press ? tickAt(e.clientX) : null
+  if (press) tickX = tick ? e.clientX : null
+  else if (tickX !== null && Math.abs(e.clientX - tickX) < 4) return
+  else tickX = null
+  const a = tick ?? at(e.clientX)
   if (!a) return
   // the far right is this run's newest step; only ⏭ and End go to another (the hosted) run
   if (a.live) run.end()
   else run.select(a.j)
-  hoverAt(e)
+  hoverX.value = a.x
+  void showTip(stepText(a.j) + (a.live ? `\n${t('timeline.releaseLive')}` : ''), e.clientX)
 }
 
 function onDown(e: PointerEvent): void {
@@ -180,7 +209,7 @@ function onDown(e: PointerEvent): void {
   // the press focuses the track by itself, as a mouse focus (no ring, no keyboard tip)
   track.value?.setPointerCapture?.(e.pointerId)
   dragging.value = true
-  go(e)
+  go(e, true)
 }
 function onMove(e: PointerEvent): void {
   if (dragging.value) go(e)
@@ -205,7 +234,7 @@ const offMark = addSurface('strip', {
     const tr = track.value
     const top = document.elementFromPoint?.(x, y)
     if (!tr || !top || !tr.contains(top)) return null
-    const a = at(x)
+    const a = tickAt(x) ?? at(x)
     const s = a ? steps.value[a.j] : undefined
     return s ? { kind: 'step', ref: `#${s.seq}`, seq: s.seq, name: t('mk.timeline', { n: s.seq }) } : null
   },

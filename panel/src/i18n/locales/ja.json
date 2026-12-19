@@ -305,6 +305,7 @@
     "memory": "メモリー",
     "incidents": "インシデント",
     "recovered": "復旧",
+    "recoveredAt": "その後 #{n} で復旧",
     "stuck": "停止中",
     "noRun": "このシナリオはまだ実行されていません",
     "dwell": "滞在 {d}",

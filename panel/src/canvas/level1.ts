@@ -2,6 +2,7 @@
 // groups that are not part of the flow: states that may appear at any time (no edge in or out)
 // and the any-time group (global events and unknown-screen recovery).
 import type { UiRun, UiStep, StateFrames } from '../api/contract'
+import { recoveredIndex } from '../domain/keyFrames'
 import { GAP_X, GAP_Y, ranks } from '../domain/autoLayout'
 import { anyTimeStates, dwellUpTo, firedAt, pairEdges, trail, type PairEdge } from '../domain/edges'
 import { frameStateAt } from '../domain/frameRanges'
@@ -522,9 +523,18 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     const j = firstOf.get(seq)
     if (j === undefined || j > i) return null
     for (let k = j; k >= 0; k--) if (steps[k].state) return steps[k].state
+    // nothing recognised before it: the first screen recognised after it, already on the incident's
+    // own step (no other node can say it happened)
+    for (let k = j + 1; k < steps.length; k++) if (steps[k].state) return steps[k].state
     return null
   }
   const incidents = run?.incidents ?? []
+  const backAt = new Map(incidents.map((x) => [x.id, recoveredIndex(steps, x)]))
+  /** as of the step shown: on the incident's own step it is still open */
+  const overBy = (x: (typeof incidents)[number]) => {
+    const b = backAt.get(x.id)!
+    return x.recovered && i >= (b >= 0 ? b : firstOf.get(x.seq)! + 1)
+  }
   const firedNow = new Set(i >= 0 ? firedAt(steps[i]) : [])
   const byId = new Map(s.states.map((x) => [x.id, x]))
 
@@ -554,8 +564,8 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     n.dwell = visited.has(sid) ? (dw.by[sid] ?? 0) : null
     n.share = dw.total > 0 ? (dw.by[sid] ?? 0) / dw.total : 0
     const mine = incidents.filter((x) => incidentState(x.seq) === sid).sort((a, b) => b.seq - a.seq)
-    n.incidents = mine.map((x) => ({ id: x.id, seq: x.seq, kind: x.kind, reason: x.reason }))
-    n.badge = mine.length ? (mine.every((x) => x.recovered) ? 'ok' : 'bad') : null
+    n.incidents = mine.map((x) => ({ id: x.id, seq: x.seq, kind: x.kind, reason: x.reason, back: steps[backAt.get(x.id)!]?.seq ?? null }))
+    n.badge = mine.length ? (mine.every(overBy) ? 'ok' : 'bad') : null
     // the events that keep the state (no expect, or expecting the state itself): listed in the node,
     // not wired; the one that fired at the step is named while the run stands here
     n.keep = (byId.get(sid)?.events ?? []).filter((e) => !e.expect || e.expect.state === sid).map((e) => e.id)

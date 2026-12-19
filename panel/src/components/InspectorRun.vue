@@ -12,7 +12,7 @@ import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'
 import { boxesOf, pointsOf, featured, frameOf, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
-import { incidentAt } from '../domain/keyFrames'
+import { incidentAt, recoveredIndex } from '../domain/keyFrames'
 import { pauseWords } from '../domain/statusWords'
 import { formatDuration, stepKind } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
@@ -71,7 +71,7 @@ const alert = computed(() => {
   const reason = x.pause?.reason || inc?.reason || null
   if (!reason) return null
   const said = pauseWords({ kind: x.pause?.kind ?? inc?.kind, reason, reasons: x.pause?.reasons }, t, locale.value)
-  return { reason, text: said.t, raw: said.raw, incident: inc?.id ?? null, seq: x.seq }
+  return { reason, text: said.t, raw: said.raw, incident: inc?.id ?? null, back: inc ? recoveredIndex(steps.value, inc) : -1, seq: x.seq }
 })
 const memory = computed(() => {
   const names = run.doc?.memory_names ?? []
@@ -124,6 +124,8 @@ const openIncident = useOpenIncident()
       <div v-if="alert" ref="alertEl" class="alert" role="status">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z M8 6.5v3.2 M8 11.6v.1" /></svg>
         <span v-tooltip.bottom="alert.raw || null" class="alert-t">{{ alert.text }}</span>
+        <!-- at this step it was still open: where the run went on, and the way there -->
+        <button v-if="alert.back >= 0" type="button" class="alert-back" @click="run.select(alert.back)">{{ t('insp.recoveredAt', { n: steps[alert.back]?.seq }) }}</button>
         <!-- the incident's report: pressed while it is out -->
         <button
           v-if="alert.incident"

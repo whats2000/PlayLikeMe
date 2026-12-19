@@ -24,6 +24,8 @@ export interface NodeIncident {
   seq: number
   kind: string
   reason: string
+  /** the seq of the step the run went on at; null while it has not */
+  back?: number | null
 }
 /** the body, as on the approved demo: a 24 px band on top that the wires' ports sit in (so a port
  * ring is never over the picture), the picture inset 8 px, and a 30 px footer whose bar sits 14 px

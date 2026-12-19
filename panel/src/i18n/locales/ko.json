@@ -305,6 +305,7 @@
     "memory": "메모리",
     "incidents": "인시던트",
     "recovered": "복구됨",
+    "recoveredAt": "이후 #{n}에서 복구됨",
     "stuck": "멈춤",
     "noRun": "이 시나리오는 아직 실행되지 않았습니다",
     "dwell": "{d} 머묾",

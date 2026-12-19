@@ -49,6 +49,25 @@
   min-width: 0;
   align-self: center;
 }
+.ib .alert-back {
+  /* under the sentence, past the icon */
+  margin: 0 0 0 23px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.ib .alert-back:hover {
+  color: var(--fg);
+}
+.ib .alert-back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .ib .alert > .inc-debug {
   margin-left: auto;
 }

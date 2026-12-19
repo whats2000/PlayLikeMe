@@ -34,6 +34,20 @@ test.describe('timeline on run 1', () => {
     await expect(page.locator('.tl-tick')).toBeVisible()
   })
 
+  test('the incident\'s line sits on the band, a press beside it goes to its step, and the cursor is then at its middle', async ({ page }) => {
+    const middle = async (q: string) => {
+      const b = (await page.locator(q).boundingBox())!
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    }
+    const tick = await middle('.tl-tick')
+    const track = await middle('[data-region="timeline"] [role="slider"]')
+    expect(Math.abs(tick.y - track.y)).toBeLessThan(1)
+    // on its top arrow
+    await page.mouse.click(tick.x - 4, tick.y - 10)
+    await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
+    await expect.poll(async () => Math.abs((await middle('.tl-cur')).x - tick.x)).toBeLessThan(1)
+  })
+
   test('hovering shows the step', async ({ page }) => {
     const box = (await slider(page).boundingBox())!
     await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2)

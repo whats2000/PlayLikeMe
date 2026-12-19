@@ -36,6 +36,13 @@ export function incidentIndex(steps: readonly UiStep[], seq: number): number {
   return steps.findIndex((s) => s.seq === seq)
 }
 
+/** The index of the step the run went on at after an incident (what the daemon calls recovered);
+ * -1 when it has not. */
+export function recoveredIndex(steps: readonly UiStep[], inc: Pick<UiIncident, 'seq' | 'recovered'>): number {
+  const at = inc.recovered ? incidentIndex(steps, inc.seq) : -1
+  return at < 0 ? -1 : steps.findIndex((s, k) => k > at && (s.status === 'running' || s.status === 'expecting'))
+}
+
 /** What an incident's trace says each step tried: its `fire` and `would_fire` entries carry the
  * rule in `detail.event` (a run that observes fires nothing, so its steps' own records are empty). */
 export function firedIn(trace: readonly Record<string, unknown>[]): Map<number, string> {

@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
 
-// A state node with an incident shows a ❗ (red while an incident on it is open, green once all are
-// recovered). The ❗ is a button of its own: it takes the timeline to the step of the state's newest incident
+// A state node with an incident shows a ❗ as of the step shown: red while an incident on it is open (so on
+// the incident's own step), a green ✓ from the step the run went on at. The ❗ is a button of its own: it takes the timeline to the step of the state's newest incident
 // (the inspector shows that step; the incident's details slide out only from its alert's toggle). The node
 // body is a plain node; no red outline, nothing "stalled".
 // The toy run's incident (#6, an unknown screen) follows `menu`.
@@ -39,6 +39,8 @@ async function serve(page: Page, recovered: boolean) {
   await page.route('**/api/ui/run*', async (route) => {
     const j = JSON.parse(readFileSync(new URL('../src/api/__fixtures__/toy-run.json', import.meta.url), 'utf-8'))
     j.run.incidents[0].recovered = recovered
+    // it went on at the next step
+    if (recovered) Object.assign(j.run.steps[7], { seq: 7, status: 'running', pause: null, rules: [] })
     await route.fulfill({ json: j })
   })
 }
@@ -119,14 +121,32 @@ test('the ❗ goes to the incident: the timeline on its step, the inspector on t
   await expectOnItsStep(page)
 })
 
-test('a recovered incident is a green ❗ that goes the same way', async ({ page }) => {
+test('a recovered incident is a green ✓ after it, and a red ❗ on its own step, which says where it recovered', async ({ page }) => {
   await open(page, { recovered: true })
   expect((await cv(page).badge('s:menu'))!.kind).toBe('ok')
   expect(await badgeIs(page, 's:menu', green)).toBe(true)
   expect(await ring(page, 's:menu', red)).toBe(false)
   const [x, y] = center((await cv(page).badge('s:menu'))!)
+  await page.mouse.move(x, y, { steps: 3 })
+  await expect.poll(() => cv(page).tip()).toContain('later recovered at #7')
   await page.mouse.click(x, y)
   await expectOnItsStep(page)
+  await expect.poll(async () => (await cv(page).badge('s:menu'))!.kind).toBe('bad')
+  // its alert points on to the step the run went on at
+  const back = page.locator('[data-region="inspector"] .alert .alert-back')
+  await expect(back).toHaveText('later recovered at #7')
+  await back.click()
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '7')
+  await expect(page.locator('[data-region="inspector"] .alert')).toHaveCount(0)
+  await expect.poll(async () => (await cv(page).badge('s:menu'))!.kind).toBe('ok')
+})
+
+test('an open incident\'s step does not speak of recovering', async ({ page }) => {
+  await open(page)
+  const [x, y] = center((await cv(page).badge('s:menu'))!)
+  await page.mouse.click(x, y)
+  await expectOnItsStep(page)
+  await expect(page.locator('.alert-back')).toHaveCount(0)
 })
 
 for (const width of [600, 750])

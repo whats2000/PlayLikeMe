@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UiIncident, UiStep } from '../api/contract'
-import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames } from './keyFrames'
+import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames, recoveredIndex } from './keyFrames'
 
 const step = (seq: number, state: string | null, over: Partial<UiStep> = {}): UiStep => ({
   seq, t_ms: seq * 100, state, fired: [], refused: [], status: 'running', pause: null, frame: `f${seq}`,
@@ -19,6 +19,16 @@ describe('incidentAt and incidentIndex', () => {
     const steps = [step(0, 'menu'), step(1, null, { status: 'paused' }), step(1, null, { status: 'stopped' })]
     expect(incidentIndex(steps, 1)).toBe(1)
     expect(incidentIndex(steps, 7)).toBe(-1)
+  })
+})
+
+describe('recoveredIndex', () => {
+  const st = (seq: number, status: string) => ({ seq, status }) as unknown as UiStep
+  it('is the first step after the incident where the run goes on; -1 when it never does', () => {
+    const steps = [st(0, 'running'), st(1, 'paused'), st(2, 'paused'), st(3, 'expecting'), st(4, 'running')]
+    expect(recoveredIndex(steps, { seq: 1, recovered: true })).toBe(3)
+    expect(recoveredIndex(steps, { seq: 1, recovered: false })).toBe(-1)
+    expect(recoveredIndex([st(1, 'paused'), st(1, 'stopped')], { seq: 1, recovered: true })).toBe(-1)
   })
 })
 

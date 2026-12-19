@@ -305,6 +305,7 @@
     "memory": "Memory",
     "incidents": "Incidents",
     "recovered": "recovered",
+    "recoveredAt": "later recovered at #{n}",
     "stuck": "stuck",
     "noRun": "This scenario has not run yet",
     "dwell": "stayed {d}",

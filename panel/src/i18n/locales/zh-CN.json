@@ -305,6 +305,7 @@
     "memory": "记忆",
     "incidents": "事故",
     "recovered": "已恢复",
+    "recoveredAt": "后来在 #{n} 恢复",
     "stuck": "卡住",
     "noRun": "这个情境还没执行过",
     "dwell": "停留 {d}",

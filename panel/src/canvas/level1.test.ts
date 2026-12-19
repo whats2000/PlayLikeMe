@@ -83,6 +83,22 @@ describe('level 1', () => {
     expect(statesOf(g).find((n) => n.sid === 'result')!.badge).toBe('ok')
   })
 
+  it('an incident reads open on its own step and recovered from the step the run went on at', () => {
+    const d = doc()
+    d.run!.steps.forEach((s, k) => Object.assign(s, { seq: k, state: k < 7 ? null : 'list', status: k === 3 ? 'paused' : 'running' }))
+    Object.assign(d.run!.incidents[0], { seq: 3, recovered: true })
+    const g = build(d, {}, prefs)
+    // nothing was recognised before it: it is on the first screen recognised after it
+    const list = statesOf(g).find((n) => n.sid === 'list')!
+    update(g, d, 2, {})
+    expect(list.badge).toBeNull()
+    update(g, d, 3, {})
+    expect(list.badge).toBe('bad')
+    expect(list.incidents[0]).toMatchObject({ seq: 3, back: 4 })
+    update(g, d, 4, {})
+    expect(list.badge).toBe('ok')
+  })
+
   it('a state lists the incidents that followed it, newest first, for its ❗ to open', () => {
     const d = doc()
     d.run!.steps[5].state = d.run!.steps[6].state = 'result'

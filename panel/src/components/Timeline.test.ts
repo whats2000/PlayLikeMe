@@ -153,7 +153,28 @@ describe('Timeline', () => {
     expect([r.index, r.follow]).toEqual([7, true])
   })
 
-  it('waiting, transit and unknown steps look and read apart; a recovered incident is green', () => {
+  it('a press on an incident\'s line is its own step, however many steps share the pixel; a drag on from it scrubs', async () => {
+    const d = withRanges([])
+    const s0 = d.run!.steps[0]!
+    d.run!.steps = Array.from({ length: 20000 }, (_, k) => ({ ...s0, seq: k, t_ms: k * 100 }))
+    d.run!.incidents = [{ ...d.run!.incidents[0]!, seq: 22, recovered: true }]
+    const { w, r } = make({ doc: d, index: 5000, follow: false })
+    const track = w.get('[role=slider]')
+    sized(track.element)
+    const b = track.element.getBoundingClientRect()
+    const y = b.top + b.height / 2
+    const x = b.left + (22.5 / 20000) * b.width
+    await track.trigger('pointermove', { clientX: x + 4, clientY: y, pointerId: 1 })
+    expect(document.querySelector('.tl-tip')!.textContent).toContain('#22 ')
+    await track.trigger('pointerdown', { button: 0, clientX: x + 4, clientY: y, pointerId: 1 })
+    await track.trigger('pointermove', { clientX: x + 5, clientY: y, pointerId: 1 })
+    expect(r.index).toBe(22)
+    await track.trigger('pointermove', { clientX: b.left + b.width / 2, clientY: y, pointerId: 1 })
+    expect(Math.abs(r.index - 10000)).toBeLessThan(3)
+    await track.trigger('pointerup', { clientX: b.left + b.width / 2, clientY: y, pointerId: 1 })
+  })
+
+  it('waiting, transit and unknown steps look and read apart; a recovered incident is green and says where', async () => {
     const d = withRanges([[0, 7, true]])
     d.run!.steps[3]!.fired = ['start']
     d.run!.steps[3]!.status = 'expecting'
@@ -167,6 +188,10 @@ describe('Timeline', () => {
     expect(w.get('rect.tl-band[data-kind="unknown"]').attributes('style')).toContain('var(--warn)')
     expect(w.get('[role=slider]').attributes('aria-valuetext')).toBe('#4 · 0.4s · transit · waiting for list 0.1s / 2.0s')
     expect(w.get('.tl-tick').attributes('data-ok')).toBe('true')
+    Object.assign(useRun().doc!.run!.steps[7]!, { seq: 7, status: 'running' })
+    useRun().index = 6
+    await nextTick()
+    expect(w.get('[role=slider]').attributes('aria-valuetext')).toMatch(/ · incident · later recovered at #7$/)
   })
 
   it('a paused step reads as paused; a step with a log warning says so', () => {
