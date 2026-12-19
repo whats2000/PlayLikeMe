@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from playlikeme.daemon.errors import NO_GIT
@@ -310,10 +311,15 @@ def cdp_backend_factory(chrome):
     """What the host attaches a run with: the debug Chrome's port is read at each start, so a
     change from the panel reaches the next run."""
     def backend_factory(target: str):
-        from playlikeme.backends.cdp.backend import CdpBackend  # the host attaches it
-        from playlikeme.clock import SystemClock
-        return CdpBackend(SystemClock(), port=chrome.value)
+        return _cdp_backend(chrome.value)
+    backend_factory.isolated = lambda: partial(_cdp_backend, chrome.value)   # made in the run's process
     return backend_factory
+
+
+def _cdp_backend(port: int):
+    from playlikeme.backends.cdp.backend import CdpBackend  # the host attaches it
+    from playlikeme.clock import SystemClock
+    return CdpBackend(SystemClock(), port=port)
 
 
 def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str], None] = print,

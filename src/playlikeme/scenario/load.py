@@ -45,6 +45,7 @@ class LoadedScenario:
     templates: TemplateStore
     version: str
     params: dict[int, BaseModel]
+    file: Path | None = None    # the scenario file it was loaded from
 
     def params_for(self, ref: NodeRef) -> BaseModel:
         return self.params[id(ref)]
@@ -77,7 +78,7 @@ def load_scenario(path: Path) -> LoadedScenario:
         raise ScenarioError(f"templates: {scenario.templates} leaves the scenario folder")
     templates = TemplateStore(root / scenario.templates)
     params = _Checker(scenario, templates).run()
-    return LoadedScenario(scenario, root, templates, _version(raw_bytes, templates.root), params)
+    return LoadedScenario(scenario, root, templates, _version(raw_bytes, templates.root), params, path)
 
 
 class _Checker:

@@ -1,0 +1,187 @@
+# PlayLikeMe - tests for runs in a process of their own
+# Copyright (C) 2026 whats2000
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+import json
+import threading
+import time
+
+import pytest
+
+from fixtures import remote
+from fixtures.toy import toy_doc, write_toy_scenario
+from fixtures.workspace import toy_workspace
+from playlikeme.authoring.core import Authoring, Author
+from playlikeme.clock import FakeClock
+from playlikeme.daemon.bus import Bus
+from playlikeme.daemon.host import RunnerHost
+from playlikeme.daemon.worker import RunProcess
+from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.runner import Mode, Runner, RunStatus
+from playlikeme.scenario.load import load_scenario
+from playlikeme.store.janitor import Janitor
+
+WAIT_S = 30
+
+
+def factory(make):
+    def backend_factory(target):
+        raise AssertionError("an isolated run makes its backend in its own process")
+    backend_factory.isolated = lambda: make
+    return backend_factory
+
+
+@pytest.fixture
+def hosted(tmp_path):
+    hosts = []
+
+    def make(backend):
+        auth, bus = Authoring(toy_workspace(tmp_path), FakeClock()), Bus()
+        hosts.append(RunnerHost(auth, bus, FakeClock, factory(backend)))
+        return auth, bus.subscribe(maxsize=100_000), hosts[-1]
+    yield make
+    for h in hosts:
+        h.shutdown(WAIT_S)
+
+
+def until(sub, pred):
+    seen, deadline = [], time.monotonic() + WAIT_S
+    while (left := deadline - time.monotonic()) > 0:
+        item = sub.get(timeout=left)
+        if item is not None:
+            seen.append(item)
+            if pred(item):
+                return item, seen
+    raise AssertionError(f"not seen; last {seen[-3:]}")
+
+
+def status(*names):
+    return lambda it: it["type"] == "run" and it["status"] in names
+
+
+def step(it):
+    return it["type"] == "step"
+
+
+def lines(auth, rid):
+    return [json.loads(x) for x in (auth.ws.runs_dir / rid / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_run_acts_logs_and_streams_from_its_own_process(hosted):
+    auth, sub, host = hosted(remote.toy)
+    rid = host.start("toy", "tab", mode="live")
+    assert isinstance(host._runs[rid].runner, RunProcess)
+    _, seen = until(sub, lambda it: step(it) and it["acts"])
+    assert any(it["type"] == "run" and it["title"] == "Toy tab" for it in seen)
+    host.stop(rid)
+    end, more = until(sub, status("stopped"))
+    assert end["reason"] == "stopped by the author"
+    log = {ln["seq"]: ln for ln in reversed(lines(auth, rid))}
+    items = [it for it in seen + more if step(it)]
+    assert [it["seq"] for it in items] == sorted({it["seq"] for it in items})
+    for it in items:
+        ln = log[it["seq"]]
+        assert (it["acts"], it["t_ms"], it["state"]) == (ln["acts"], ln["t_ms"], ln["state"])
+        assert it["frame"] == (f"run/{rid}/{ln['frame']}" if ln["frame"] else None)
+    assert (auth.ws.runs_dir / rid / "frames" / "ranges.json").is_file()    # finished by the run itself
+    assert host._runs[rid].runner is None
+
+
+def test_hold_and_resume(hosted):
+    _, sub, host = hosted(remote.menu)
+    rid = host.start("toy", "tab", mode="observe")
+    until(sub, step)
+    host.hold(rid)
+    until(sub, status("held"))
+    host.resume(rid)
+    until(sub, status("running"))
+    until(sub, step)
+
+
+def test_a_yielded_run_says_why_in_every_language(hosted):
+    _, sub, host = hosted(remote.in_use)
+    host.start("toy", "tab", mode="live")
+    item, _ = until(sub, status("yielded"))
+    assert item["reason"] and item["reasons"]["en"] == item["reason"]
+    assert item["reasons"]["zh-TW"] not in ("", item["reason"])
+
+
+def test_a_run_on_no_tab_ends_with_the_reason(hosted):
+    _, sub, host = hosted(remote.no_tab)
+    host.start("toy", "nowhere", mode="live")
+    assert until(sub, status("error"))[0]["reason"] == "no tab matches nowhere"
+
+
+def test_a_failure_in_the_loop_ends_the_run_with_its_first_line(hosted):
+    auth, sub, host = hosted(remote.breaks)
+    rid = host.start("toy", "tab", mode="observe")
+    assert until(sub, status("error"))[0]["reason"] == "capture broke"
+    assert lines(auth, rid)
+
+
+def test_a_process_that_dies_ends_the_run(hosted):
+    _, sub, host = hosted(remote.dies)
+    host.start("toy", "tab", mode="observe")
+    assert until(sub, status("error"))[0]["reason"] == "the run's process ended unexpectedly"
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_new_version_is_taken_by_the_run(hosted, tmp_path, held):
+    auth, sub, host = hosted(remote.menu)
+    rid = host.start("toy", "tab", mode="observe")
+    until(sub, step)
+    if held:
+        host.hold(rid)
+        until(sub, status("held"))
+    doc = toy_doc()
+    doc["states"]["menu"]["identify"][0]["params"]["threshold"] = 0.85
+    text = (write_toy_scenario(tmp_path / "next", doc)).read_text(encoding="utf-8")
+    ref = auth.propose("toy", {"toy.yaml": text}, "tune", Author("agent", "t"))
+    state = auth.go_live("toy", ref)
+    if held:
+        assert (state.live, state.going_live) == (2, None)      # it waits: it switches at once
+    until(sub, lambda it: step(it) and it["swapped"])
+    state = auth.live_state("toy")
+    assert (state.live, state.going_live) == (2, None)
+
+
+# -- the writer thread --------------------------------------------------------
+
+def test_the_loop_never_waits_for_the_disk_or_a_listener(tmp_path):
+    """With the first write stuck, the loop goes on; afterwards everything is written in order."""
+    stuck = threading.Event()
+
+    class Slow(FrameStore):
+        def put(self, frame, state=None):
+            assert stuck.wait(WAIT_S)
+            return super().put(frame, state)
+    clock, writer, told = FakeClock(), Janitor("w"), []
+    from fixtures.toy import ToyBackend
+    runner = Runner(load_scenario(write_toy_scenario(tmp_path / "s")), ToyBackend(clock), clock, mode=Mode.LIVE,
+                    run_log=RunLog(tmp_path / "log.jsonl"), frame_store=Slow(tmp_path / "f"), writer=writer)
+    runner.subscribe(lambda r: told.append((r.seq, r.frame)))
+    reports = runner.run(12)
+    assert len(reports) == 12 and told == []
+    stuck.set()
+    assert writer.close(WAIT_S)
+    log = [json.loads(x) for x in (tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(ln["seq"], ln["frame"]) for ln in log] == told == [(r.seq, r.frame) for r in reports]
+    assert any(f for _, f in told)
+
+
+def test_a_log_is_the_same_with_and_without_a_writer(tmp_path):
+    from fixtures.toy import ToyBackend
+    out = []
+    for name, writer in (("a", None), ("b", Janitor("w"))):
+        clock = FakeClock()
+        runner = Runner(load_scenario(write_toy_scenario(tmp_path / name)), ToyBackend(clock), clock,
+                        mode=Mode.LIVE, run_log=RunLog(tmp_path / f"{name}.jsonl"),
+                        frame_store=FrameStore(tmp_path / f"{name}-f"), writer=writer)
+        for _ in range(20):
+            if runner.step().status is RunStatus.STOPPED:
+                break
+        if writer:
+            assert writer.close(WAIT_S)
+        out.append((tmp_path / f"{name}.jsonl").read_text(encoding="utf-8"))
+    assert out[0] == out[1]

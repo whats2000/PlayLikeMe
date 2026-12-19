@@ -2,8 +2,10 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Runs scenarios and replays on worker threads, one active run per scenario,
-and fans their steps out on the bus. A run that raises ends as ``error``;
+"""Runs scenarios and replays, one active run per scenario, and fans their steps
+out on the bus. Each has a worker thread here; a live run's loop has a process of
+its own when its backend can be made there (daemon/worker.py), so that nothing the
+daemon does slows it down. A run that raises ends as ``error``;
 the host and the other runs carry on."""
 import logging
 import threading
@@ -19,7 +21,7 @@ from playlikeme.backends.replay import ReplayBackend
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.wire import to_json
-from playlikeme.engine.activity import default_activity
+from playlikeme.daemon.worker import POLL_S, WAITING, RunProcess, RunSpec, activity_of
 from playlikeme.engine.runner import Mode, RunStatus, Runner
 from playlikeme.i18n import LANGS
 from playlikeme.imageio import read_image
@@ -27,8 +29,6 @@ from playlikeme.store.git import StoreError
 
 log = logging.getLogger(__name__)
 
-_POLL_S = 0.25  # as cli._run: how often a yielded, held or paused run looks again
-_WAITING = (RunStatus.YIELDED, RunStatus.HELD, RunStatus.PAUSED)
 _PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -55,7 +55,7 @@ class _Hosted:
     scenario: str
     kind: str                 # "live" or "replay"
     mode: str
-    runner: Runner | None     # dropped, with the backend, once the run has ended
+    runner: Runner | RunProcess | None     # dropped, with the backend, once the run has ended
     backend: object
     log: object
     max_steps: int | None
@@ -70,12 +70,6 @@ class _Hosted:
     target: str | None = None  # the tab the run was started on; None for a replay
 
 
-def _activity(backend):
-    """The backend's own notion of the user being in the way, else the computer's."""
-    own = getattr(backend, "user_activity", None)
-    return own() if callable(own) else default_activity()
-
-
 class RunnerHost:
     def __init__(self, auth: Authoring, bus: Bus, clock_factory: Callable[[], object],
                  backend_factory: Callable[[str], object], janitor=None):
@@ -85,6 +79,8 @@ class RunnerHost:
             auth.ws.janitor = janitor
         self.bus = bus
         self.clock_factory = clock_factory
+        # a factory with `isolated()` (what makes the backend, as something to pickle) gets
+        # its runs a process each; a plain function's run on this one's threads
         self.backend_factory = backend_factory
         self._lock = threading.Lock()
         self._runs: dict[str, _Hosted] = {}
@@ -156,13 +152,22 @@ class RunnerHost:
         self._reserve(scenario)
         try:
             loaded = self.auth.load_live(scenario)
+            isolated = getattr(self.backend_factory, "isolated", None)
+            if isolated is not None:
+                self._finish_old(scenario, leaving=1)
+                run = self.auth.ws.new_run(scenario)
+                run.log.close()          # the process writes it
+                runner = RunProcess(loaded, RunSpec(loaded.file, str(mode), run.log.path, run.frames.dir,
+                                                    self.auth.ws.incidents_dir, isolated(), continues))
+                h = _Hosted(run.id, scenario, "live", str(mode), runner, runner, run.log, None, target=target)
+                return self._launch(h, target)
             clock = self.clock_factory()
             backend = self.backend_factory(target)
             self._finish_old(scenario, leaving=1)
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=mode,
                             incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
-                            frame_store=run.frames, activity=_activity(backend))
+                            frame_store=run.frames, activity=activity_of(backend))
             run.log.continues = continues
             h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None, target=target)
             return self._launch(h, target)
@@ -302,9 +307,9 @@ class RunnerHost:
                 if r.status is RunStatus.STOPPED:
                     final = ("stopped", r.stop_reason)
                     break
-                if r.status in _WAITING:
+                if r.status in WAITING:
                     self._set(h, *self._waiting(runner, r))
-                    h.wake.wait(_POLL_S)
+                    h.wake.wait(POLL_S)
                     h.wake.clear()
                     continue
                 self._set(h, "running")

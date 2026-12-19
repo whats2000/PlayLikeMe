@@ -352,6 +352,12 @@ does. Nothing else may hold it up: not saving frames or the run log, not the
 panel, an agent or a test reading a run, however long. A change to the engine
 or the daemon is measured against this.
 
+A live run therefore has a process of its own (`daemon/worker.py`). Its loop
+looks, decides and acts; a writer thread saves what each step leaves and then
+reports it to the daemon, which follows the run and never holds it up. Looking is
+most of a step, so a scenario searches for a screen's mark where that mark is
+drawn, not over the whole frame.
+
 ## Running many scenarios
 
 Several scenarios can be active at once, including several on one window. They

@@ -408,9 +408,9 @@ def test_a_yield_in_the_game_tab_says_so_in_every_language():
 
 
 def test_live_run_yields_to_the_user_in_its_tab_not_the_computer(tmp_path, monkeypatch):
-    import playlikeme.daemon.host as host_mod
+    import playlikeme.engine.activity as activity_mod
     from playlikeme.engine.activity import FakeActivity
-    monkeypatch.setattr(host_mod, "default_activity", lambda: FakeActivity(idle=10**9))
+    monkeypatch.setattr(activity_mod, "default_activity", lambda: FakeActivity(idle=10**9))
     auth, bus, host = make(tmp_path, lambda target: TabUserBackend([render("menu")], FakeClock()))
     sub = bus.subscribe(maxsize=10_000)
     try:
