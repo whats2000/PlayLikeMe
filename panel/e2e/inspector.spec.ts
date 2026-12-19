@@ -35,7 +35,7 @@ test('scrubbing to the first fired step shows an expanded rule containing start'
   // the selection moved to the step's state: the header names it, the canvas ring is on it
   await expect(page.locator('.ih-t')).toHaveText('menu')
   // the line beside it is the step it shows and when, as the demo's header says it
-  await expect(page.locator('.ih-sub')).toHaveText(/^#0 · \S+ since start$/)
+  await expect(page.locator('.ih-sub')).toHaveText(/^#0 · [\d.]+s$/)
   expect(await page.evaluate(() => (window as unknown as W).__plm.canvas.selected())).toEqual(['state:menu'])
   // the next step: header, frame and rules change with no click
   await page.keyboard.press('ArrowRight')
@@ -338,7 +338,7 @@ test('a rule and evidence opened, closed, another step, reopened: the deciding r
 // then ⋯ ⤢ ✕ as plain 28 px buttons, 6 px after Enter.
 for (const theme of ['light', 'dark'] as const)
   test(`${theme}: a state's header has the demo's icon, dwell and outlined Enter`, async ({ page }) => {
-    await open(page, { theme })
+    await open(page, { theme, width: 750 }) // wide enough for Enter's word
     await stepTo(page, 0)
     await expect(page.locator('.ih-t')).toHaveText('menu')
     const css = (sel: string) =>
@@ -467,6 +467,36 @@ test('a scrub: the header says which step, the rules are grouped by lane, the fi
   )
   expect(order).toEqual(['## Any time', 'close_popup', '## list', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
 })
+
+// a header with no room for the whole line says it short and drops Enter's word, rather than cut it
+for (const [locale, full, enter] of [
+  ['en', /^#1 · \S+ since start$/, 'Enter'],
+  ['zh-TW', /^#1 · 開始後 \S+$/, '進入'],
+] as const)
+  test(`${locale}: a state's header shows its whole line where it fits, else the short one with Enter as an icon`, async ({ page }) => {
+    await page.addInitScript((l) => localStorage.setItem('plm.locale', JSON.stringify(l)), locale)
+    await open(page, { width: 750 })
+    await stepTo(page, 1)
+    const sub = page.locator('.ih-sub')
+    const btn = page.locator('button.ih-enter')
+    const uncut = () => sub.evaluate((e) => e.scrollWidth <= e.clientWidth)
+    await expect(sub).toHaveText(full)
+    await expect(btn).toHaveText(enter)
+    for (const width of [1200, 1000, 400]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect(sub).toHaveText(/^#1 · [\d.]+s$/)
+      await expect.poll(uncut, { message: `${width} px` }).toBe(true) // the dock may still be changing sides
+      await expect(btn).toHaveText('')
+      await expect(page.getByRole('button', { name: enter, exact: true })).toBeVisible()
+    }
+    // the whole line and the dwell are the tip
+    await sub.hover()
+    await expect(page.locator('.plm-tip')).toHaveText(locale === 'en' ? /^#1 · \S+ since start · stayed \S+$/ : /^#1 · 開始後 \S+ · 停留 \S+$/)
+    // room again: whole again
+    await page.setViewportSize({ width: 750, height: 800 })
+    await expect(sub).toHaveText(full)
+    await expect(btn).toHaveText(enter)
+  })
 
 test('a rule with several conditions says whether all must hold or any one', async ({ page }) => {
   await open(page, { width: 750 })

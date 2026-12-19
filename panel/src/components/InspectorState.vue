@@ -70,10 +70,11 @@ watchEffect(() => {
   const j = k.value
   // as in the demo: the step it shows and when it was; how long the run stayed is the tip
   const x = j >= 0 ? steps.value[j] : null
+  const at = x ? formatDuration(x.t_ms - (steps.value[0]?.t_ms ?? x.t_ms)) : ''
   ins.head = {
     icon: 'state',
-    sub: x ? t('insp.stepSince', { n: x.seq, t: formatDuration(x.t_ms - (steps.value[0]?.t_ms ?? x.t_ms)) }) : t('insp.never'),
-    ...(x ? { tip: t('insp.dwell', { d: formatDuration(dwellUpTo(steps.value, props.sid, run.index)) }) } : {}),
+    sub: x ? t('insp.stepSince', { n: x.seq, t: at }) : t('insp.never'),
+    ...(x ? { short: t('insp.stepSub', { s: t('insp.stepAt', { n: x.seq }), t: at }), tip: t('insp.dwell', { d: formatDuration(dwellUpTo(steps.value, props.sid, run.index)) }) } : {}),
   }
 })
 </script>

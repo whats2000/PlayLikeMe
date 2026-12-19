@@ -86,11 +86,29 @@ const narrow = ref(false)
 useResizeObserver(headEl, ([e]) => {
   const w = e?.contentRect.width ?? 0
   narrow.value = w > 0 && w <= NARROW_HEADER
+  void fit()
 })
+/** the whole line does not fit: it is said short, and Enter keeps only its icon */
+const tight = ref(false)
+const spaceEl = ref<HTMLElement | null>(null)
+/** Measured on the whole line, all before the next paint: the spacer has no room left when the
+ * line has been cut. */
+async function fit(): Promise<void> {
+  tight.value = false
+  await nextTick()
+  const h = headEl.value
+  if (h?.clientWidth && spaceEl.value) tight.value = spaceEl.value.getBoundingClientRect().width < 0.5
+}
 
 const heading = computed(() => props.title ?? ins.head.title ?? t('inspector.none'))
 /** the line beside the heading: where the step is, a verdict, a dwell (the view shown sets it) */
 const sub = computed(() => ins.head.sub ?? '')
+/** the line's tip; a line said short is whole there */
+const subTip = computed(() => {
+  const { short, tip } = ins.head
+  return tight.value && short && tip ? `${sub.value} · ${tip}` : (tip ?? sub.value)
+})
+watch(() => [heading.value, sub.value, props.more, enterable.value, judgeable.value, t('inspector.enter')], fit, { flush: 'post' })
 /** the kind's icon before the name: a state, an event, a node, an incident, the step */
 const icon = computed(() => ins.head.icon ?? null)
 // the demo's icons (24 px grid, 2 px strokes), drawn at 16 px
@@ -163,12 +181,12 @@ watch(
       <span v-if="sub && ins.head.time" v-tooltip.bottom="{ value: ins.head.tip ?? sub, showDelay: 400 }" class="ih-sub ih-split" :class="{ warn: ins.head.warn }">
         <span class="ih-w">{{ narrow ? (ins.head.short ?? sub) : sub }}</span> <span class="ih-tm">· {{ ins.head.time }}</span>
       </span>
-      <span v-else-if="sub" v-tooltip.bottom="{ value: ins.head.tip ?? sub, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ sub }}</span>
+      <span v-else-if="sub" v-tooltip.bottom="{ value: subTip, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ tight ? (ins.head.short ?? sub) : sub }}</span>
       <JudgeMenu v-if="judgeable" />
-      <span class="ih-sp" />
-      <button v-if="enterable" v-tooltip.bottom="t('inspector.enterTip')" type="button" class="ih-enter" :aria-description="t('inspector.enterTip')" @click="enter">
+      <span ref="spaceEl" class="ih-sp" />
+      <button v-if="enterable" v-tooltip.bottom="t('inspector.enterTip')" type="button" class="ih-enter" :class="{ tight }" :aria-label="tight ? t('inspector.enter') : undefined" :aria-description="t('inspector.enterTip')" @click="enter">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 10 5 5-5 5" /><path d="M4 4v7a4 4 0 0 0 4 4h12" /></svg>
-        <span>{{ t('inspector.enter') }}</span>
+        <span v-if="!tight">{{ t('inspector.enter') }}</span>
       </button>
       <DockButtons k="ih" :max="layout.maximised" @max="toggleMax">
         <!-- while reviewing, closing leaves the review on: the next change opens the panel again -->
@@ -315,6 +333,12 @@ watch(
   white-space: nowrap;
   cursor: pointer;
   box-sizing: border-box;
+}
+/* the icon alone: as wide as the plain buttons after it */
+.ih-enter.tight {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
 }
 .ih-enter svg {
   width: 14px;
