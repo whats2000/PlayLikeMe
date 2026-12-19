@@ -59,7 +59,7 @@
 // #53      checklist.spec docks line (× and the title-bar button); layout.spec "Esc closes the inspector; the canvas takes the space; the button opens it again"
 // #54      here (double-click); layout.spec "maximise grows toward the canvas over the motion time; Esc restores first" (⤢)
 // #55      here
-// #56      here
+// #56      canvas-panes.spec (with the owner's addition: the pan that shows a covered node is given back on close)
 // #57      layout.spec "dragging the header previews the dock and the choice is remembered"
 // #58      skipped: ship-only (the ✓ in the dock menu)
 // #59      checklist.spec "header icons are the same size and aligned on one baseline; every icon has a tooltip" (light, dark)
@@ -431,24 +431,6 @@ test.describe('Inspector', () => {
     await settle(page)
     expect(await cv(page).level()).toBe('state:list')
     expect(await isOpen(page)).toBe(true)
-  })
-
-  test('#56: opening or closing the inspector does not move what is on the canvas', async ({ page }) => {
-    for (const width of [1200, 750]) {
-      await open(page, width)
-      const at = async () => Object.values((await cv(page).nodeRect('s:menu'))!).slice(0, 2).map((v) => Math.round(v as number))
-      const before = await at()
-      await page.locator('button.tb-insp').click()
-      await expect.poll(() => isOpen(page)).toBe(false)
-      await page.waitForFunction(() => document.getAnimations().length === 0)
-      await settle(page)
-      expect(await at(), `${width} closed`).toEqual(before)
-      await page.locator('button.tb-insp').click()
-      await expect.poll(() => isOpen(page)).toBe(true)
-      await page.waitForFunction(() => document.getAnimations().length === 0)
-      await settle(page)
-      expect(await at(), `${width} open`).toEqual(before)
-    }
   })
 
   test('#63: a double-click on the frame fits it with a short animation; the panel does not maximise', async ({ page }) => {

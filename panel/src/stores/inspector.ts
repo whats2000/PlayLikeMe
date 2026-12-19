@@ -33,6 +33,8 @@ export const useInspector = defineStore('inspector', () => {
   const flyOpen = ref(false)
   /** it covers the whole work area (its ⤢); each time it opens it starts at its own size */
   const flyMax = ref(false)
+  /** how much of the canvas it takes while it is out next to the inspector, px (0: shut, or over the inspector) */
+  const flySpan = ref(0)
   /** the frame viewer's view; null = fitted (it fits again when the frame or its size changes) */
   const view = ref<FView | null>(null)
   const head = ref<Head>({})
@@ -49,5 +51,5 @@ export const useInspector = defineStore('inspector', () => {
     evidence.value = null
   }
 
-  return { pick, evidence, view, head, reset, shift, shiftBy, flyOpen, flyMax }
+  return { pick, evidence, view, head, reset, shift, shiftBy, flyOpen, flyMax, flySpan }
 })

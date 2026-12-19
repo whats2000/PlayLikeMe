@@ -19,6 +19,7 @@ import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toG
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
 import { levelKey, useCanvas, type Level } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
+import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
 import { refKey, useSelection, type Ref as SelRef } from '../stores/selection'
@@ -59,6 +60,7 @@ const store = useCanvas()
 const sel = useSelection()
 const marks = useMarks()
 const layout = useLayout()
+const ins = useInspector()
 const conn = useConnection()
 const review = useReview()
 const toasts = useToasts()
@@ -285,9 +287,9 @@ function fitByHand(): void {
 }
 function fitAll(animate: boolean): void {
   if (!g && !g2) return
+  if (size.w < 60 || size.h < 60) return
   // level 2 frames the group picked from ☰; none picked, all of it
   const focus = atL2() ? L2.pickedGroup(g2!) : null
-  if (size.w < 60 || size.h < 60) return
   const to = focus ? groupTarget(focus) : fitTarget(curBox, 44)
   lastFit = { key: levelKey(at), v: to }
   if (animate) tweenTo(to)
@@ -296,25 +298,43 @@ function fitAll(animate: boolean): void {
     setView(to)
   }
 }
-/** the view the last fit went to, on its level: while the view is still there it counts as fitted,
- * and a resize fits again; once the author moves it, a resize leaves it where it is */
+/** the view the last fit went to, on its level: while the view is still there it counts as fitted
+ * , and the window's resize fits again; once the author moves it, a resize leaves it where it is */
 let lastFit: { key: string; v: View; again?: () => View } | null = null
 const fittedNow = (): boolean => {
   const f = lastFit
   if (!f || f.key !== levelKey(at)) return false
-  const v = tween ? tween.to : getView()
-  return Math.abs(v.s - f.v.s) < 1e-3 && Math.abs(v.tx - f.v.tx) < 1.5 && Math.abs(v.ty - f.v.ty) < 1.5
+  return near(target(), f.v)
 }
+const near = (a: View, b: View) => Math.abs(a.s - b.s) < 1e-3 && Math.abs(a.tx - b.tx) < 1.5 && Math.abs(a.ty - b.ty) < 1.5
 let refitTimer: ReturnType<typeof setTimeout> | undefined
 /** a resize's refit is waiting for the size to settle (the view is about to move) */
 let refitDue = false
 let lastLeft: number | null = null
-/** until then a resize is the inspector opening, closing or changing edge: the content stays where
- * it is on screen and the view is not fitted again (the demo's hold, 700 ms past the motion) */
-let holdUntil = 0
+/** until then a resize is the window's (the inspector may still be moving to its other side for it);
+ * any other is a pane's: the inspector opening, closing, moving or being sized, the event log */
+let windowUntil = 0
+/** A pane covered the selected thing and the view was panned to show it: where the view was, and where
+ * the pan left it, both by the screen (the canvas' left edge moves with an inspector docked left).
+ * The inspector's pan, then the report's on top of it: shutting the report gives its own back,
+ * closing the inspector both - if the view is still where the last one left it. */
+interface Loan {
+  by: 'inspector' | 'report'
+  key: string
+  back: View
+  at: View
+}
+let loans: Loan[] = []
+/** when the canvas was last pressed or let go */
+let pressedAt = -Infinity
+const pressedNow = (): void => void (pressedAt = performance.now())
+/** the pan that gives it back */
+let giving: { from: View; to: View; t0: number; dur: number; done?: () => void } | null = null
+/** a pane is being sized over a selected thing that was in view: shown again once the size settles */
+let coverTimer: ReturnType<typeof setTimeout> | undefined
 /** the inspector is opening: once it is out, the view may pan to what it shows (busy until then) */
 let revealDue = false
-/** the window's size at the last resize: a window resize is never held */
+/** the window's size at the last resize */
 let lastWin = { w: 0, h: 0 }
 const itemRect = (x: LGraphNode | FoldGroup): readonly number[] =>
   x instanceof FoldGroup ? [x.pos[0], x.pos[1], x.size[0], x.size[1]] : L1.nodeRect(x)
@@ -485,7 +505,7 @@ function rebuild(d: UiRun): void {
   if (!keep) dropLevel2()
   const id = d.scenario.id
   frames.want(id)
-  g = L1.build(d, frames.get(id), { positions: store.positions(d.scenario), fold: (k) => store.foldOf(id, k) }, size.w >= 60 && size.h >= 60 ? size : undefined)
+  g = L1.build(d, frames.get(id), { positions: store.positions(d.scenario), fold: (k) => store.foldOf(id, k) }, size.w >= 60 && size.h >= 60 ? (builtId === id && g?.view ? g.view : size) : undefined)
   structKey = keyOf(d.scenario)
   builtId = id
   // folds of groups the scenario no longer has are forgotten
@@ -2209,6 +2229,16 @@ function onBlur(): void {
 }
 function reveal(n: LGraphNode | FoldGroup): void {
   const v = target()
+  const [dx, dy] = outBy(n)
+  if (dx || dy) tweenTo({ s: v.s, tx: v.tx + dx, ty: v.ty + dy })
+}
+/** how far the view has to move for `n` to be in it; [0, 0]: it is */
+function outBy(n: LGraphNode | FoldGroup, report = ins.flySpan): [number, number] {
+  const v = target()
+  // what the report takes of the canvas, pulled out over it next to the inspector
+  const left = layout.dock === 'left' ? report : 0
+  const right = size.w - (layout.dock === 'right' ? report : 0)
+  const bottom = size.h - (layout.dock === 'bottom' ? report : 0)
   const r = itemRect(n)
   const x0 = r[0] * v.s + v.tx
   const y0 = r[1] * v.s + v.ty
@@ -2217,12 +2247,60 @@ function reveal(n: LGraphNode | FoldGroup): void {
   const m = 12
   let dx = 0
   let dy = 0
-  if (x1 > size.w - m) dx = size.w - m - x1
-  if (x0 + dx < m) dx = m - x0
-  if (y1 > size.h - m) dy = size.h - m - y1
+  if (x1 > right - m) dx = right - m - x1
+  if (x0 + dx < left + m) dx = left + m - x0
+  if (y1 > bottom - m) dy = bottom - m - y1
   if (y0 + dy < 48) dy = 48 - y0
-  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
-  tweenTo({ s: v.s, tx: v.tx + dx, ty: v.ty + dy })
+  return Math.abs(dx) < 1 && Math.abs(dy) < 1 ? [0, 0] : [dx, dy]
+}
+/** what a pane must not cover: what is selected, else on an incident's step the state that carries it
+ * (its ❗ was pressed, or the timeline brought the author there) */
+const picks = (): LGraphNode | FoldGroup | undefined => {
+  const ns = selItems()
+  if (ns.length) return picked && ns.includes(picked) ? picked : ns[0]
+  const seq = run.steps[run.index]?.seq
+  return g && !atL2() ? L1.statesOf(g).find((n) => !isHidden(n) && n.incidents.some((x) => x.seq === seq)) : undefined
+}
+/** a view by the screen rather than by the canvas' left edge, and back */
+const byScreen = (v: View, way: 1 | -1 = 1): View => ({ s: v.s, tx: v.tx + way * (lastLeft ?? 0), ty: v.ty })
+/** that thing is brought back from under a pane; the view it was in is kept, to be given back */
+function uncover(): void {
+  if (!layout.inspectorOpen || busy || !lgc) return
+  const it = picks()
+  if (!it) return
+  const before = byScreen(target())
+  reveal(it)
+  const after = byScreen(target())
+  if (near(before, after)) return
+  const key = levelKey(at)
+  const by = ins.flySpan ? 'report' : 'inspector'
+  const last = loans.at(-1)
+  // moved by the author since: this is the view to come back to
+  if (last && (last.key !== key || !near(before, last.at))) loans = []
+  if (loans.at(-1)?.by === by) loans.at(-1)!.at = after
+  else loans.push({ by, key, back: before, at: after })
+}
+/** once a size being dragged rests, if the thing was in view until then */
+function uncoverSoon(): void {
+  clearTimeout(coverTimer)
+  coverTimer = setTimeout(() => {
+    coverTimer = undefined
+    uncover()
+  }, 200)
+}
+/** the report or the inspector goes: the view goes back where it was before that pan, with the pane's
+ * own motion - unless the author moved it since, or is on another level */
+function giveBack(by: Loan['by']): void {
+  clearTimeout(coverTimer)
+  coverTimer = undefined
+  const last = loans.at(-1)
+  if (!last || (by === 'report' && last.by !== 'report')) return
+  const to = by === 'report' ? last.back : loans[0].back
+  const mine = last.key !== levelKey(at) || !near(byScreen(target()), last.at)
+  loans = by === 'report' && !mine ? loans.slice(0, -1) : []
+  if (mine || !lgc || busy) return
+  tweenTo(byScreen(to, -1))
+  giving = tween
 }
 function showTipFor(n: LGraphNode | FoldGroup): void {
   const v = target()
@@ -2360,6 +2438,8 @@ function resetLayout(): void {
   for (const k of okOver) store.setFold(id, `o:${k}`, null)
   const old = store.resetLayout(id)
   L1.forgetPlaces(graph)
+  // laid out afresh, for the canvas as it is now
+  graph.view = { ...size }
   // the fit may grow the titles and so lay out again: take the places after it
   const view = fitTarget(() => L1.contentBox(graph))
   const to = snapshot(ns)
@@ -2368,6 +2448,7 @@ function resetLayout(): void {
     L1.routeLinks(graph)
   })
   tweenTo(view)
+  lastFit = { key: levelKey(at), v: view }
   showToast(t('canvas.layoutReset'), () => {
     store.restoreLayout(id, old)
     const cur = snapshot(ns)
@@ -2569,18 +2650,25 @@ function resize(): void {
   const resized = size.w !== w || size.h !== h
   const fitted = fittedNow()
   const win = { w: window.innerWidth, h: window.innerHeight }
-  const held = performance.now() < holdUntil && win.w === lastWin.w && win.h === lastWin.h
+  if (win.w !== lastWin.w || win.h !== lastWin.h) windowUntil = performance.now() + motionMs() + 100
+  const byWindow = performance.now() < windowUntil
   lastWin = win
+  if (shown && resized && !byWindow && !busy && layout.inspectorOpen) {
+    // (asked before the new size is taken: was it in view until now?)
+    const it = picks()
+    if (coverTimer !== undefined || (it && !outBy(it).some(Boolean))) uncoverSoon()
+  }
   size = { w, h }
-  // level 1 takes the picture height and the group places the canvas' size asks for (the demo's)
-  if (g && resized && w >= 60 && h >= 60 && !busy && !sliding && L1.adapt(g, w, h) && !atL2()) L1.routeLinks(g)
-  // the first fit waits for room; after that a resize (the window, a sash, the inspector opening or
-  // docking) fits again a view the author has not moved, and keeps one they have; a canvas whose
+  // level 1 takes the picture height and the group places the window's size asks for (the demo's);
+  // a pane never lays it out again, so nodes stay where the author knows them
+  if (g && resized && (byWindow || !shown) && w >= 60 && h >= 60 && !busy && !sliding && L1.adapt(g, w, h) && !atL2()) L1.routeLinks(g)
+  // the first fit waits for room; after that the window's resize fits again a view the author
+  // has not moved, and keeps one they have; a pane's leaves every view where it is. A canvas whose
   // left edge moved (an inspector docked left) keeps what it shows where it was on screen
   if (!shown && g && w >= 60 && h >= 60) {
     fitAll(false)
     shown = true
-  } else if (shown && resized && fitted && !busy && !held) {
+  } else if (shown && resized && fitted && !busy && byWindow) {
     clearTimeout(refitTimer)
     const f = lastFit
     refitDue = true
@@ -2603,9 +2691,11 @@ function resize(): void {
         }
       } else refitDone()
     }, 260)
-  } else if (shown && lastLeft !== null && Math.abs(r.left - lastLeft) >= 1 && (!fitted || held) && !tween) {
-    const v = getView()
-    setView({ s: v.s, tx: v.tx - (r.left - lastLeft), ty: v.ty })
+  } else if (shown && lastLeft !== null && Math.abs(r.left - lastLeft) >= 1 && (!fitted || !byWindow) && (!tween || tween === giving)) {
+    const by = (v: View): View => ({ s: v.s, tx: v.tx - (r.left - lastLeft!), ty: v.ty })
+    if (tween) Object.assign(tween, { from: by(tween.from), to: by(tween.to) })
+    if (lastFit?.key === levelKey(at)) lastFit.v = by(lastFit.v)
+    setView(by(getView()))
   }
   lastLeft = r.left
   lgc.draw(true, true)
@@ -2722,6 +2812,8 @@ onMounted(() => {
     hideTip()
     setHoverBadge(null)
   })
+  c.addEventListener('pointerdown', pressedNow, true)
+  c.addEventListener('pointerup', pressedNow, true)
   c.addEventListener('dblclick', onDblclick)
   c.addEventListener('keydown', onKey)
   c.addEventListener('blur', onBlur)
@@ -2769,6 +2861,7 @@ onBeforeUnmount(() => {
   l2Hold.drop()
   clearTimeout(refitTimer)
   clearTimeout(winGuard)
+  clearTimeout(coverTimer)
   refitDue = false
   refitPlaying = false
   store.refitEnd()
@@ -2857,21 +2950,32 @@ function focusView(it: LGraphNode | FoldGroup | readonly number[]): View {
 }
 /** Unfold what hides an item (its group, and on level 2 the section round it); true if any did. */
 /** The inspector opening, or moving to another edge, may cover the node it shows: once it is out,
- * the view pans just enough to bring that node back (the demo's reveal after open and dock). */
+ * the view pans just enough to bring that node back; closing it gives the view back. */
 watch(
   () => [layout.inspectorOpen, layout.dock] as const,
-  ([open]) => {
-    // opening, closing or docking it moves the view by 0 px: no refit (the demo's)
-    holdUntil = performance.now() + viewMs() + 700
-    if (!open) return
+  ([open], [was]) => {
+    if (!open) return giveBack('inspector')
+    if (!was) loans = []
     revealDue = true
     setTimeout(() => {
       revealDue = false
-      if (!layout.inspectorOpen || busy || !lgc) return
-      const ns = selItems()
-      const it = picked && ns.includes(picked) ? picked : ns[0]
-      if (it) reveal(it)
+      uncover()
     }, viewMs() + 60)
+  },
+)
+/** The incident report pulled out over the canvas covers it as the inspector does: the same pan, with
+ * its slide, and the same way back when it shuts. A press on the canvas that shuts it (it picks
+ * something else) moves nothing under the pointer; that pan is given back with the inspector. */
+watch(
+  () => ins.flySpan,
+  (now, was) => {
+    if (!now) {
+      if (performance.now() - pressedAt > 100) giveBack('report')
+    } else if (!was) uncover()
+    else {
+      const it = picks()
+      if (coverTimer !== undefined || (it && !outBy(it, was).some(Boolean))) uncoverSoon()
+    }
   },
 )
 function reveal2(it: LGraphNode | FoldGroup): boolean {

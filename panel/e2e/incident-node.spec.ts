@@ -208,3 +208,98 @@ test('dragging a node by its ❗ moves it and goes nowhere', async ({ page }) =>
   expect(after.x).toBeGreaterThan(before.x + 40)
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '7')
 })
+
+test('its ❗ pressed with the node where the inspector opens: the node is panned into sight as for a press on the node, and closing gives the view back', async ({ page }) => {
+  await open(page)
+  await page.locator('button.tb-insp').click()
+  await expect(page.locator('.work')).toHaveClass(/\bclosed\b/)
+  await page.waitForFunction(() => document.getAnimations().length === 0)
+  await settle(page)
+  const c = (await page.locator('canvas.gc-cv').boundingBox())!
+  const r0 = (await cv(page).nodeRect('s:menu'))!
+  const [x, y] = [c.x + 200, c.y + c.height - 30]
+  await page.keyboard.down(' ')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + c.x + c.width - 20 - (r0.x + r0.width), y, { steps: 6 })
+  await page.mouse.up()
+  await page.keyboard.up(' ')
+  await settle(page)
+  const before = (await cv(page).nodeRect('s:menu'))!
+  const v = await cv(page).view()
+  await page.mouse.click(...center((await cv(page).badge('s:menu'))!))
+  await expectOnItsStep(page)
+  await page.waitForFunction(() => document.getAnimations().length === 0)
+  await settle(page)
+  const now = (await page.locator('canvas.gc-cv').boundingBox())!
+  const r = (await cv(page).nodeRect('s:menu'))!
+  expect(now.width).toBeLessThan(c.width - 200)
+  expect(r.x + r.width).toBeLessThanOrEqual(now.x + now.width)
+  expect((await cv(page).view()).s).toBeCloseTo(v.s, 3)
+  await page.locator('button.tb-insp').click()
+  await page.waitForFunction(() => document.getAnimations().length === 0)
+  await settle(page)
+  expect(Math.abs((await cv(page).nodeRect('s:menu'))!.x - before.x)).toBeLessThan(1.5)
+})
+
+for (const dock of ['right', 'left', 'bottom'] as const)
+  test(`docked ${dock}: the report pulled out over the incident's node pans it clear; shutting the report goes back, and closing the inspector too`, async ({ page }) => {
+    await page.addInitScript((d) => {
+      localStorage.setItem('plm.layout', JSON.stringify({ inspectorOpen: true, preferredDock: d, sizes: { inspectorSide: 380, inspectorBottom: 290, frame: 240, log: 156 } }))
+    }, dock)
+    await open(page)
+    const still = async () => {
+      await page.waitForFunction(() => document.getAnimations().length === 0)
+      await settle(page)
+    }
+    const node = async () => (await cv(page).nodeRect('s:menu'))!
+    const box = async (s: string) => (await page.locator(s).boundingBox())!
+    // the timeline brings the author to the incident's step: nothing is selected
+    await slider(page).focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
+    // the node at the edge next to the inspector, in sight
+    const c = await box('canvas.gc-cv')
+    const r0 = await node()
+    const dx = dock === 'right' ? c.x + c.width - 20 - (r0.x + r0.width) : dock === 'left' ? c.x + 20 - r0.x : 0
+    const dy = dock === 'bottom' ? c.y + c.height - 20 - (r0.y + r0.height) : 0
+    await page.keyboard.down(' ')
+    const [x, y] = [c.x + c.width / 2, c.y + 60]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y + dy, { steps: 6 })
+    await page.mouse.up()
+    await page.keyboard.up(' ')
+    await still()
+    const before = await node()
+    const rep = page.locator('[data-region="inspector"] .alert .inc-rep')
+    await rep.click()
+    await expect(page.locator('#incident-flyout')).toHaveAttribute('data-fit', 'beside')
+    await still()
+    const f = await box('#incident-flyout')
+    const r = await node()
+    expect(r.width).toBeCloseTo(before.width, 0)
+    if (dock === 'right') expect(r.x + r.width).toBeLessThanOrEqual(f.x)
+    else if (dock === 'left') expect(r.x).toBeGreaterThanOrEqual(f.x + f.width)
+    else {
+      // (the node is taller than what the canvas keeps above the report: its title and ❗ are in sight)
+      expect(before.y).toBeGreaterThan(f.y)
+      expect(r.y).toBeGreaterThanOrEqual(c.y)
+      expect(r.y + 40).toBeLessThanOrEqual(f.y)
+    }
+    // shut: back
+    await rep.click()
+    await still()
+    const same = async (what: string) => {
+      const n = await node()
+      expect(Math.abs(n.x - before.x), what).toBeLessThan(1.5)
+      expect(Math.abs(n.y - before.y), what).toBeLessThan(1.5)
+    }
+    await same('report shut')
+    // out again, and the inspector closed with it: back too
+    await rep.click()
+    await still()
+    await page.locator('button.tb-insp').click()
+    await still()
+    await same('inspector closed')
+  })

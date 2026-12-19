@@ -238,6 +238,12 @@ scrolled fields. The frame's own height sash is gone there, as the
 inspector's height sets it. Narrower, or docked at a side, the frame stays on
 top with its sash.
 
+A pane never zooms the canvas nor lays its nodes out again; only the window's
+size does. The view pans only when the selected node (with none selected, the
+one that carries the incident of the step shown) is covered by the inspector or
+the incident report next to it. Shutting the report gives its pan back and
+closing the inspector all of it, unless the author moved the view meanwhile.
+
 Fix loop: incident -> agent diagnoses from the bundle -> proposes a fix ->
 verifies on the recording corpus -> user approves -> hot reload. Every incident
 becomes a regression test.

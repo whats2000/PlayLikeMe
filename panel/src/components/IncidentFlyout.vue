@@ -80,6 +80,12 @@ const size = computed({
     layout.sizes[sizeKey.value] = v
   },
 })
+// (the canvas keeps what is selected clear of it)
+watch(
+  () => (ins.flyOpen && fit.value === 'beside' ? size.value : 0),
+  (v) => (ins.flySpan = v),
+  { immediate: true },
+)
 /** a drag or the sash's glide: no slide transition meanwhile */
 const resizing = ref(false)
 /** the header's drag to another side, as the inspector's: the two move together */
