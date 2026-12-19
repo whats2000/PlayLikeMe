@@ -10,12 +10,14 @@
 // inspector, at the inspector's size, from its docked edge. It is a pane of its own for
 // feedback marks (data-region). The element stays mounted; it slides in and out (at once with
 // reduced motion).
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useElementSize } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { api, frameUrl } from '../api/client'
 import type { Incident } from '../api/contract'
+import { idleOf, opsOf } from '../domain/ops'
+import { useOpPlay } from '../composables/useOpPlay'
 import { motionMs } from '../canvas/motion'
 import { register } from '../domain/escStack'
 import { frameRefFor } from '../domain/frameRanges'
@@ -34,6 +36,8 @@ import DockButtons from './DockButtons.vue'
 import DockDrag from './DockDrag.vue'
 import InspectorScroll from './InspectorScroll.vue'
 import LoadingSpin from './LoadingSpin.vue'
+import OpMarks from './OpMarks.vue'
+import OpOverlay from './OpOverlay.vue'
 import Sash from './Sash.vue'
 import './inspector.css'
 
@@ -250,6 +254,16 @@ watch(
 )
 const cur = computed(() => pics.value.find((p) => p.k.idx === picked.value) ?? pics.value.find((p) => p.k.role === 'incident') ?? null)
 const stripEl = ref<HTMLElement | null>(null)
+/** what the big picture's step did, drawn on it */
+const curStep = computed(() => (cur.value?.ref ? run.steps[cur.value.k.idx] : null))
+const ops = computed(() => opsOf(run.doc, curStep.value, curStep.value?.rules))
+const idle = computed(() => idleOf(run.doc, curStep.value, curStep.value?.rules))
+const opPlay = useOpPlay(() => (ins.flyOpen ? ops.value : []), () => cur.value?.ref ?? null)
+const bigEl = ref<HTMLElement | null>(null)
+const big = useElementSize(bigEl)
+const frameSize = computed(() => run.doc?.scenario.viewport ?? [16, 9])
+/** frame pixels in one screen pixel of the big picture */
+const opK = computed(() => 1 / (Math.min(big.width.value / frameSize.value[0], big.height.value / frameSize.value[1]) || 1))
 function show(p: Pic, focus = false): void {
   picked.value = p.k.idx
   void nextTick(() => {
@@ -394,9 +408,13 @@ const fields = computed(() => {
     <DockDrag ref="drag" :area="props.area ?? null" :heading="t('insp.fly.title', { n: inc?.seq ?? '' })" />
     <div class="ib rep" :style="{ '--frame-aspect': aspect }">
       <div class="rep-view">
-        <div class="rep-big" :style="{ aspectRatio: aspect }" :aria-label="cur?.cap">
+        <div ref="bigEl" class="rep-big" :style="{ aspectRatio: aspect }" :aria-label="cur?.cap">
           <img v-if="warm && cur?.ref" :src="frameUrl(cur.ref, maxed ? undefined : 720)" alt="" />
           <span v-else-if="cur && !cur.ref" class="rep-none">{{ t('insp.fly.noFrame') }}</span>
+          <template v-if="warm && cur?.ref">
+            <svg class="rep-ops" :viewBox="`0 0 ${frameSize[0]} ${frameSize[1]}`"><OpMarks :ops="ops" :play="opPlay" :k="opK" :width="frameSize[0]" /></svg>
+            <OpOverlay :ops="ops" :play="opPlay" :idle="idle" />
+          </template>
         </div>
         <div class="rep-cap" :class="cur?.tone">{{ cur?.cap }}</div>
       </div>
@@ -633,6 +651,7 @@ const fields = computed(() => {
   padding: 8px 10px 0;
 }
 .rep-big {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -650,6 +669,16 @@ const fields = computed(() => {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.rep-big:hover,
+.rep-big:has(:focus-visible) {
+  --tools: 1;
+}
+.rep-ops {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .rep-none {
   font-size: 12px;

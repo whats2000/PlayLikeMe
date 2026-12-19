@@ -835,5 +835,21 @@
   },
   "params": {
     "absent": "absent"
+  },
+  "op": {
+    "click": "Click",
+    "drag": "Drag",
+    "wheel": "Wheel",
+    "key": "Key",
+    "would": "Suggests",
+    "wouldTip": "Observe mode: a suggestion, nothing was sent",
+    "guess": "Estimated",
+    "guessTip": "This run recorded no place; worked out from the scenario",
+    "replay": "Replay this step's actions",
+    "hide": "Hide action marks",
+    "show": "Show action marks",
+    "marks": "Action marks",
+    "none": "This step did nothing",
+    "hidden": "Actions hidden"
   }
 }

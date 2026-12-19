@@ -13,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import type { MemoryName, UiEvent, UiRule } from '../api/contract'
 import { motionMs } from '../canvas/motion'
 import { noDestEvents } from '../canvas/noDest'
+import type { Op } from '../domain/ops'
 import { featured, ruleWords } from '../domain/inspect'
 import { paramLine, paramWords } from '../domain/params'
 import { eventPath } from '../domain/markTarget'
@@ -20,6 +21,7 @@ import { verdictOf, type Verdict } from '../domain/verdict'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
+import OpChips from './OpChips.vue'
 import RuleConditions from './RuleConditions.vue'
 
 const props = withDefaults(
@@ -28,6 +30,8 @@ const props = withDefaults(
      * `group`: the lane's label, said once before its first rule */
     events: { id: string; def: UiEvent | null; group?: string }[]
     rules: UiRule[] | null
+    /** what the step did: under the rule that did it */
+    ops?: readonly Op[]
     /** the step's record should be here but is not (being fetched, or offline) */
     pending?: boolean
     /** the step is not in this state: nothing was evaluated */
@@ -40,9 +44,10 @@ const props = withDefaults(
     seq?: number | null
     state?: string | null
   }>(),
-  { pending: false, never: false, memory: () => ({}), names: () => [], evidence: false, seq: null, state: null },
+  { ops: () => [], pending: false, never: false, memory: () => ({}), names: () => [], evidence: false, seq: null, state: null },
 )
 const { t } = useI18n()
+const opsFor = (event: string) => props.ops.filter((o) => o.event === event)
 const ins = useInspector()
 const run = useRun()
 const list = ref<HTMLDivElement | null>(null)
@@ -214,7 +219,8 @@ function onEvidence(i: number): void {
             :mark="r.mark"
             @evidence="onEvidence"
           />
-          <div v-if="r.actions" class="act">
+          <OpChips v-if="opsFor(r.id).length" :ops="opsFor(r.id)" :tip="r.actionsTip" />
+          <div v-else-if="r.actions" class="act">
             <span class="q">{{ t('insp.acts') }}</span>
             <span v-tooltip.left="{ value: r.actionsTip, showDelay: 300 }" class="act-t">{{ r.actions }}</span>
           </div>

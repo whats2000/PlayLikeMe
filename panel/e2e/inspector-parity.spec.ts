@@ -196,23 +196,22 @@ test.describe('log keys', () => {
   })
 })
 
-// plm2-inspector-step: an action's offset is a dot on the frame; an observe-mode run says so
-test('an action with an offset is drawn on the frame as a dot, at the same size whatever the zoom', async ({ page }) => {
+// an action is drawn where it lands, its offset counted; an observe-mode run says so
+test('an action with an offset is drawn on the frame at its point, at the same size whatever the zoom', async ({ page }) => {
   await reshape(page, (j) => {
     const ev = j.scenario.states.find((x) => x.id === 'list')!.events.find((e) => e.id === 'pick_row_1') as unknown as { actions: { params: Record<string, unknown> }[] }
     ev.actions[0].params = { at: 'result.go', offset: { x: 12, y: -5 } }
   })
   await open(page, 750)
   await stepTo(page, 1)
-  const dot = insp(page).locator('.fv circle.pt')
+  const dot = insp(page).locator('.fv .op.click circle.ink')
   await expect(dot).toHaveCount(1)
-  await expect(dot).toHaveAttribute('cx', '502')
-  await expect(dot).toHaveAttribute('cy', '170')
+  await expect(insp(page).locator('.fv .op.click > g').first()).toHaveAttribute('transform', /translate\(502 170\)/)
   const size = async () => (await dot.boundingBox())!.width
   const small = await size()
-  expect(small).toBeGreaterThan(6)
-  expect(small).toBeLessThan(11)
-  // zoomed in with +: still about 8 px across
+  expect(small).toBeGreaterThan(15)
+  expect(small).toBeLessThan(23)
+  // zoomed in with +: still as big
   await insp(page).locator('.fv').focus()
   await page.keyboard.press('+')
   await page.keyboard.press('+')

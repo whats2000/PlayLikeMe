@@ -53,23 +53,6 @@ export function boxesOf(rule: UiRule | null | undefined, say: (key: string) => s
     }))
 }
 
-/** Where an action lands off the middle of what it is aimed at: a point for each action aimed at
- * a result (`at: result.x`) the rule saw, moved by its offset. No offset (or none that moves it) is
- * the middle, which the box says already. */
-export function pointsOf(rule: UiRule | null | undefined, actions: readonly UiNode[]): { x: number; y: number }[] {
-  if (!rule) return []
-  const out: { x: number; y: number }[] = []
-  for (const a of actions) {
-    const at = a.params.at
-    const o = a.params.offset as { x?: number; y?: number } | undefined
-    if (typeof at !== 'string' || !at.startsWith('result.') || !o || (!o.x && !o.y)) continue
-    const c = rule.conditions.find((x) => x.as === at.slice(7) && x.region)
-    if (!c?.region) continue
-    out.push({ x: c.region[0] + c.region[2] / 2 + (o.x ?? 0), y: c.region[1] + c.region[3] / 2 + (o.y ?? 0) })
-  }
-  return out
-}
-
 /** a word: text as it is, or an i18n key */
 export type Word = string | { key: string; args?: Record<string, unknown> }
 

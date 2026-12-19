@@ -22,11 +22,15 @@ import type { FrameState } from '../domain/frameRanges'
 import { addSurface, mostlyOn, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { clampPan, fit, focusFit, LABEL_H, placeLabels, toScreen, zoomAt, ZOOM_MAX, type FView, type Rect } from '../domain/frameView'
 import type { BoxTone } from '../domain/inspect'
+import { opRects, type Op } from '../domain/ops'
 import { motionMs } from '../canvas/motion'
+import { useOpPlay } from '../composables/useOpPlay'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { FRAME_AUTO, useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
+import OpMarks from './OpMarks.vue'
+import OpOverlay from './OpOverlay.vue'
 import Sash from './Sash.vue'
 
 export interface ViewerBox {
@@ -40,8 +44,10 @@ const props = withDefaults(
     frameRef: string | null
     frameState: FrameState
     boxes?: ViewerBox[]
-    /** where the open rule's actions land off the middle of their targets, in image pixels: a small dot each */
-    points?: { x: number; y: number }[]
+    /** what the step did, drawn on its frame */
+    ops?: readonly Op[]
+    /** the step is known to have done nothing */
+    idle?: boolean
     /** the image's pixel size (the scenario's viewport); the natural size when not given */
     viewport?: [number, number] | null
     /** a note at the lower left (where the frame is from) and its reason */
@@ -54,7 +60,7 @@ const props = withDefaults(
     /** the placeholder's tooltip when there is no frame for another reason than `none` */
     emptyTip?: string | null
   }>(),
-  { boxes: () => [], points: () => [], viewport: null, note: null, noteTip: null, faint: false, focus: null, emptyTip: null },
+  { boxes: () => [], ops: () => [], idle: false, viewport: null, note: null, noteTip: null, faint: false, focus: null, emptyTip: null },
 )
 
 const { t } = useI18n()
@@ -77,7 +83,8 @@ const broken = computed(() => !!url.value && failed.value === url.value)
 const zoomable = computed(() => !!url.value && !broken.value && props.frameState === 'kept')
 const dim = computed(() => props.faint || props.frameState === 'cleared')
 const shownBoxes = computed(() => (zoomable.value && !dim.value ? props.boxes : []))
-const shownPoints = computed(() => (zoomable.value && !dim.value ? props.points : []))
+const shownOps = computed(() => (zoomable.value && !dim.value ? props.ops : []))
+const opPlay = useOpPlay(() => shownOps.value, () => url.value)
 const img = computed(() => {
   const v = props.viewport ?? natural.value ?? [640, 360]
   return { w: v[0], h: v[1] }
@@ -166,10 +173,16 @@ const labels = computed(() => {
   const at = placeLabels(rects, shownBoxes.value.map((b) => labelW(b.label)), area)
   return shownBoxes.value.map((b, i) => ({ text: b.label, tone: b.tone, dot: at[i].dot, style: { transform: `translate(${at[i].left}px, ${at[i].top}px)` } }))
 })
-/** the percentage sits top right unless a box is there; then bottom right */
+/** the tools (the percentage, and what the step did) sit top right unless a box or a mark is there;
+ * then bottom right */
 const zoomLow = computed(() => {
-  const z = { left: box.value.w - 64, top: 0, right: box.value.w, bottom: 30 }
-  return shownBoxes.value.some((b) => {
+  const z = { left: box.value.w - (shownOps.value.length ? 134 : 64), top: 0, right: box.value.w, bottom: 30 }
+  const R = 14 // a mark's reach round its place
+  const marked = opRects(shownOps.value).some((b) => {
+    const r = toScreen(view.value, b)
+    return r.left + r.width > z.left - R && r.top < z.bottom + R
+  })
+  return marked || shownBoxes.value.some((b) => {
     const r = toScreen(view.value, b.rect)
     return r.left < z.right && r.left + r.width > z.left && r.top < z.bottom && r.top + r.height + LH > z.top
   })
@@ -528,7 +541,7 @@ defineExpose({ view })
             :height="b.rect[3]"
             rx="2"
           />
-          <circle v-for="(q, i) in shownPoints" :key="`p${i}`" class="pt" :cx="q.x" :cy="q.y" :r="4 / view.scale" />
+          <OpMarks :ops="shownOps" :play="opPlay" :k="1 / view.scale" :width="img.w" />
         </svg>
       </div>
       <div v-if="!url || broken" class="fv-ph" aria-hidden="true">
@@ -544,20 +557,14 @@ defineExpose({ view })
           :style="l.style"
         >{{ l.dot ? '' : l.text }}</span>
       </div>
-      <button
-        v-if="zoomable"
-        v-tooltip.left="t('fv.zoomTip')"
-        type="button"
-        class="fv-zoom"
-        :class="{ low: zoomLow }"
-        :aria-label="t('fv.zoom', { p: pct })"
-        @click.stop="fitNow(true)"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />
-        </svg>
-        <span>{{ pct }}%</span>
-      </button>
+      <OpOverlay v-if="zoomable" :ops="shownOps" :play="opPlay" :idle="idle && !dim && !opPlay.live" :low="zoomLow">
+        <button v-tooltip.left="t('fv.zoomTip')" type="button" class="fv-zoom" :aria-label="t('fv.zoom', { p: pct })" @click.stop="fitNow(true)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />
+          </svg>
+          <span>{{ pct }}%</span>
+        </button>
+      </OpOverlay>
       <span
         v-if="noteText"
         v-tooltip.top="noteTipText ? { value: noteTipText, showDelay: 200 } : null"
@@ -660,12 +667,6 @@ defineExpose({ view })
   stroke: var(--warn);
 }
 /* where an action lands off the middle: a small dot, 8 px across whatever the zoom */
-.pt {
-  fill: var(--accent);
-  stroke: var(--card);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-}
 .fv-lbls {
   position: absolute;
   inset: 0;
@@ -723,11 +724,13 @@ defineExpose({ view })
   stroke-linejoin: round;
 }
 /* the demo's chip: the fit icon, then the percentage; muted on the side colour */
+/* the tools come and go together (OpOverlay's too) */
+.fv:hover,
+.fv:focus-visible,
+.fv:has(:focus-visible) {
+  --tools: 1;
+}
 .fv-zoom {
-  position: absolute;
-  right: 4px;
-  top: 4px;
-  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -741,7 +744,7 @@ defineExpose({ view })
   color: var(--muted);
   background: color-mix(in srgb, var(--side) 85%, transparent);
   cursor: pointer;
-  opacity: 0;
+  opacity: var(--tools, 0);
   transition: opacity var(--motion) var(--ease);
 }
 .fv-zoom svg {
@@ -758,15 +761,6 @@ defineExpose({ view })
 .fv-zoom:focus-visible {
   color: var(--fg);
   background: color-mix(in srgb, var(--fg) 8%, var(--side));
-}
-.fv-zoom.low {
-  top: auto;
-  bottom: 4px;
-}
-.fv:hover .fv-zoom,
-.fv:focus-within .fv-zoom,
-.fv.zoomed .fv-zoom {
-  opacity: 1;
 }
 .fv-note {
   position: absolute;

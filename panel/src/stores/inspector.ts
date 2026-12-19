@@ -38,6 +38,10 @@ export const useInspector = defineStore('inspector', () => {
   /** the frame viewer's view; null = fitted (it fits again when the frame or its size changes) */
   const view = ref<FView | null>(null)
   const head = ref<Head>({})
+  /** the action pointed at in the list (its `Op.key`): its mark on the frame lights up */
+  const opHot = ref<string | null>(null)
+  /** the marks of what a step did show on its frame: for every step, until the panel reloads */
+  const opsOn = ref(true)
   /** the frame viewer's view moved by (dx, dy) client px (a marked box brought out from under the
    * composer the author placed); `n` tells repeats apart */
   const shift = shallowRef<{ dx: number; dy: number; n: number } | null>(null)
@@ -51,5 +55,5 @@ export const useInspector = defineStore('inspector', () => {
     evidence.value = null
   }
 
-  return { pick, evidence, view, head, reset, shift, shiftBy, flyOpen, flyMax, flySpan }
+  return { opHot, opsOn, pick, evidence, view, head, reset, shift, shiftBy, flyOpen, flyMax, flySpan }
 })

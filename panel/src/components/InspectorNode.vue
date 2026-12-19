@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // A level-2 node: named in the header (its verdict beside it), its large preview (the frame framed
-// on its evidence; an action aiming at a result also shows a dot where it acts), its score against
+// on its evidence, with what the step did there drawn on it), its score against
 // the bar, and its parameters with the locked pen beside them.
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiNode } from '../api/contract'
 import { boxesOf, type FrameBox, frameNote } from '../domain/inspect'
 import { formatDuration } from '../domain/timelineBands'
+import { opRects, opsOf } from '../domain/ops'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
 import { useInspector } from '../stores/inspector'
@@ -39,8 +40,13 @@ const spec = computed<UiNode | null>(() => {
 const cond = computed(() => (props.list === 'conditions' ? (rule.value?.conditions.find((c) => c.index === props.index) ?? null) : null))
 
 /** the evidence on the frame: a condition's own box; the frame node shows all; an action that
- * aims at a condition's result shows that box and a dot at the point it acts on (its centre and
- * offset) */
+ * aims at a condition's result shows that box and, when it did not act, a dot at the point it would
+ * act on (its centre and offset) */
+const ops = computed(() => {
+  if (props.list !== 'actions' && props.list !== 'frame') return []
+  const all = opsOf(run.doc, steps.value[k.value], rule.value ? [rule.value] : null, props.event)
+  return props.list === 'frame' ? all : all.filter((o) => o.index === props.index).map((o) => ({ ...o, n: 0 }))
+})
 const boxes = computed<FrameBox[]>(() => {
   if (!shown.value.own) return []
   const all = boxesOf(rule.value, t, 3)
@@ -51,6 +57,7 @@ const boxes = computed<FrameBox[]>(() => {
     const src = rule.value?.conditions.find((c) => c.as === at.slice(7))
     const box = all.find((b) => b.index === src?.index)
     if (!box) return []
+    if (ops.value.length) return [box]
     const o = (spec.value?.params.offset ?? {}) as { x?: number; y?: number }
     const [x, y, w, h] = box.rect
     const px = x + w / 2 + (o.x ?? 0)
@@ -62,7 +69,7 @@ const boxes = computed<FrameBox[]>(() => {
 /** framed on the evidence: every box of it together */
 const focus = computed<FrameBox['rect'] | null>(() => {
   if (props.list === 'frame' || !boxes.value.length) return null
-  const rs = boxes.value.map((b) => b.rect)
+  const rs = [...boxes.value.map((b) => b.rect), ...opRects(ops.value)]
   const x0 = Math.min(...rs.map((r) => r[0]))
   const y0 = Math.min(...rs.map((r) => r[1]))
   return [x0, y0, Math.max(...rs.map((r) => r[0] + r[2])) - x0, Math.max(...rs.map((r) => r[1] + r[3])) - y0]
@@ -98,6 +105,7 @@ watchEffect(() => {
       :frame-ref="shown.ref"
       :frame-state="shown.state"
       :boxes="boxes"
+      :ops="ops"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
       :note="note?.text"

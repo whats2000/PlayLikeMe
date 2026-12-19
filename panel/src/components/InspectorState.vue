@@ -6,8 +6,9 @@
 import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { boxesOf, pointsOf, dwellUpTo, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
+import { boxesOf, dwellUpTo, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
+import { idleOf, opsOf } from '../domain/ops'
 import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
@@ -38,8 +39,9 @@ const events = computed(() => [
 const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], k.value, recorded.value, props.sid))
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
-/** where the open rule's actions land off the middle of what they aim at */
-const points = computed(() => pointsOf(open.value, (open.value ? events.value.find((e) => e.id === open.value!.event_id)?.def.actions : null) ?? []))
+/** what the step did, drawn on its frame and listed under the rule that did it */
+const ops = computed(() => opsOf(run.doc, steps.value[k.value], rules.value))
+const idle = computed(() => idleOf(run.doc, steps.value[k.value], rules.value))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
@@ -85,7 +87,8 @@ watchEffect(() => {
       :frame-ref="shown.ref"
       :frame-state="shown.state"
       :boxes="boxes"
-      :points="points"
+      :ops="ops"
+      :idle="idle"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
       :note="note?.text"
@@ -113,6 +116,7 @@ watchEffect(() => {
       <InspectorRules
         :events="events"
         :rules="rules"
+        :ops="ops"
         :pending="pending"
         :never="k < 0"
         :memory="k >= 0 ? steps[k].memory : undefined"

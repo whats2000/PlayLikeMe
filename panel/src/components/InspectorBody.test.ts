@@ -356,20 +356,48 @@ describe('InspectorBody, as the approved design says it', () => {
     const cell = w.findAll('.kv span').find((s) => s.text() === 'list_marker')!
     expect(cell.exists()).toBe(true)
     expect(await tipOf(cell.element)).toBe('template=list_marker region={"x":10,"y":10,"w":100,"h":60}')
-    // the open rule's action line
+    // the fired rule's actions are its ops; their parameters on hover
+    expect(w.get('.ru.open .op-chip').text()).toBe('Click')
+    expect(await tipOf(w.get('.ru.open .op-chips .q').element)).toContain('at=result.go')
+    // a rule that did not fire: its action line
+    await w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!.find('.ru-name').trigger('click')
     expect(w.find('.ru.open .act-t').text()).toBe('click go')
     sel.set([{ kind: 'event', state: 'list', id: 'pick_row_1' }])
     await flushPromises()
-    const act = w.findAll('.row').find((r) => r.find('.row-nm').text() === 'click')!
-    expect(act.find('.row-v').text()).toBe('go')
+    expect(w.get('.op-chip').text()).toBe('Click')
   })
 
-  it('an action aiming at a result shows that box and a dot where it acts', async () => {
-    const { w, sel } = await make(1)
+  it("the event's actions that have no mark keep their row: a counter beside the click, all of them when it did not fire", async () => {
+    const { w, run, sel } = await make(1)
+    const d = doc()
+    const evs = d.scenario.states.find((x) => x.id === 'list')!.events
+    for (const e of evs) e.actions.push({ ...e.actions[0], node: 'core.counter', params: { name: 'n', op: 'add', value: 1 } })
+    run.doc = d
+    const rows = () => w.findAll('.row.static .row-nm').map((r) => r.text())
+    sel.set([{ kind: 'event', state: 'list', id: 'pick_row_1' }])
+    await flushPromises()
+    expect(w.findAll('.op-chip')).toHaveLength(1)
+    expect(rows()).toContain('counter')
+    expect(rows()).not.toContain('click')
+    sel.set([{ kind: 'event', state: 'list', id: 'pick_row_0' }])
+    await flushPromises()
+    expect(w.findAll('.op-chip')).toHaveLength(0)
+    expect(rows()).toEqual(expect.arrayContaining(['click', 'counter']))
+  })
+
+  it('an action aiming at a result shows that box and its mark; one that did not act, a dot where it would', async () => {
+    const { w, run, sel } = await make(1)
     sel.set([{ kind: 'node', state: 'list', event: 'pick_row_1', list: 'actions', index: 0 }])
+    await flushPromises()
+    expect(w.findAll('.fv rect.bx')).toHaveLength(1)
+    expect(w.get('.fv .op.click > g').attributes('transform')).toContain('translate(490 175)')
+    const d = doc()
+    d.run!.steps[1].rules!.forEach((r) => (r.outcome = 'blocked'))
+    run.doc = d
     await flushPromises()
     const rects = w.findAll('.fv rect.bx')
     expect(rects).toHaveLength(2)
+    expect(w.find('.fv .op').exists()).toBe(false)
     // the go box is [450, 155, 80, 40]: its centre is (490, 175)
     expect(['x', 'y', 'width', 'height'].map((a) => rects[1].attributes(a))).toEqual(['485', '170', '10', '10'])
   })
@@ -529,18 +557,28 @@ describe('InspectorBody, as the approved design says it', () => {
     expect(w.find('.fv-note').exists()).toBe(false)
   })
 
-  it('an action with an offset is drawn on the frame as a small dot at its point', async () => {
+  it("what the step did is drawn on its frame where it landed, and listed under its rule", async () => {
     const { w, run } = await make(1)
-    expect(w.findAll('.fv circle.pt')).toHaveLength(0)
+    const mark = () => w.get('.fv .op.click.would > g').attributes('transform')
+    expect(mark()).toContain('translate(490 175)')       // observed: the middle of what it found
+    expect(w.get('.ru.open .op-chips').text()).toContain('Suggests')
     const d = doc()
     const ev = d.scenario.states.find((x) => x.id === 'list')!.events.find((e) => e.id === 'pick_row_1')!
     ev.actions[0].params = { at: 'result.go', offset: { x: 12, y: -5 } }
     run.doc = d
     await flushPromises()
-    const dots = w.findAll('.fv circle.pt')
-    expect(dots).toHaveLength(1)
-    expect(dots[0].attributes('cx')).toBe('502')
-    expect(dots[0].attributes('cy')).toBe('170')
+    expect(mark()).toContain('translate(502 170)')
+    d.run!.mode = 'live'
+    d.run!.steps[1].acts = [{ event: 'pick_row_1', index: 0, kind: 'click', at: [497, 171] }]
+    run.doc = { ...d }
+    await flushPromises()
+    expect(w.get('.fv .op.click.done > g').attributes('transform')).toContain('translate(497 171)')
+    expect(w.get('.ru.open .op-chips').text()).toBe('ActionsClick')
+    d.run!.steps[1].acts = []
+    run.doc = { ...d, run: { ...d.run! } }
+    await flushPromises()
+    expect(w.find('.fv .op').exists()).toBe(false)
+    expect(w.get('.fv .op-says').text()).toBe('This step did nothing')
   })
 
   it('an observe-mode run says nothing is clicked', async () => {

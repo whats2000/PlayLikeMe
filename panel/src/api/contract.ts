@@ -83,6 +83,18 @@ export interface UiRule {
   conditions: UiCondition[]
 }
 
+/** One input a step sent, in frame pixels: `to` is a drag's end, `notches` a wheel's (positive
+ * scrolls down), `key` a key press's. `index`: the action's place in its event. */
+export interface UiAct {
+  event: string
+  index: number
+  kind: 'click' | 'drag' | 'wheel' | 'key'
+  at?: [number, number]
+  to?: [number, number]
+  notches?: number
+  key?: string
+}
+
 export interface UiStep {
   seq: number
   t_ms: number
@@ -94,6 +106,8 @@ export interface UiStep {
    * the step before it kept the sentence's key) */
   pause: { kind: string; reason: string; reasons?: Record<string, string> | null } | null
   frame: string | null
+  /** every input it sent, in order; null (or left out): a run from before they were recorded */
+  acts?: UiAct[] | null
   swapped: boolean
   version: number | null
   /** null on uneventful steps: `api.step(run, seq)` serves the record on demand. */

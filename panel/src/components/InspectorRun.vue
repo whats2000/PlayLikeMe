@@ -10,8 +10,9 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, inject, provide, ref, watchEffect, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'
-import { boxesOf, pointsOf, featured, frameOf, frameNote, waitingAt } from '../domain/inspect'
+import { boxesOf, featured, frameOf, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
+import { idleOf, opsOf } from '../domain/ops'
 import { incidentAt, recoveredIndex } from '../domain/keyFrames'
 import { pauseWords } from '../domain/statusWords'
 import { formatDuration, stepKind } from '../domain/timelineBands'
@@ -56,8 +57,9 @@ const events = computed(() => (rules.value ?? []).map((r) => ({ id: r.event_id, 
 const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], i.value, recorded.value, s.value?.state))
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
-/** where the open rule's actions land off the middle of what they aim at */
-const points = computed(() => pointsOf(open.value, (open.value ? defs.value.get(open.value.event_id)?.actions : null) ?? []))
+/** what the step did, drawn on its frame and listed under the rule that did it */
+const ops = computed(() => opsOf(run.doc, s.value, rules.value))
+const idle = computed(() => idleOf(run.doc, s.value, rules.value))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
@@ -146,7 +148,8 @@ const openIncident = useOpenIncident()
         :frame-ref="shown.ref"
         :frame-state="shown.state"
         :boxes="boxes"
-      :points="points"
+        :ops="ops"
+        :idle="idle"
         :viewport="run.doc.scenario.viewport"
         :faint="!shown.own"
         :note="note?.text"
@@ -163,6 +166,7 @@ const openIncident = useOpenIncident()
           <InspectorRules
             :events="events"
             :rules="rules"
+            :ops="ops"
             :pending="pending"
             :memory="s?.memory"
             :names="run.doc.memory_names"

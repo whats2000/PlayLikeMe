@@ -10,6 +10,8 @@
   --fg: #1f2328;
   --muted: #656d76;
   --accent: #0969da;
+  /* what a step did, drawn on its frame: on any picture, so the same in both themes */
+  --op: #0969da;
   --danger: #cf222e;
   --warn: #9a6700;
   --ok: #1a7f37;

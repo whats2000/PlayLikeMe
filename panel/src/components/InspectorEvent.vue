@@ -7,12 +7,14 @@ import { useI18n } from 'vue-i18n'
 import { boxesOf, frameNote } from '../domain/inspect'
 import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
+import { opsOf } from '../domain/ops'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import FrameViewer from './FrameViewer.vue'
 import InspectorScroll from './InspectorScroll.vue'
+import OpChips from './OpChips.vue'
 import RuleConditions from './RuleConditions.vue'
 
 const props = defineProps<{ state: string; id: string }>()
@@ -26,8 +28,11 @@ const ev = useEventStep(
 const { steps, def, k, pending, rule, verdict, shown } = ev
 
 const boxes = computed(() => (shown.value.own ? boxesOf(rule.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
+const ops = computed(() => opsOf(run.doc, steps.value[k.value], rule.value ? [rule.value] : null, props.id))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
+const unmarked = computed(() => (def.value?.actions ?? []).filter((_, j) => !ops.value.some((o) => o.index === j)))
+const actionsTip = computed(() => (def.value?.actions ?? []).map((a) => `${short(a.node)} ${paramLine(a.params)}`.trim()).join('\n'))
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
 
 watchEffect(() => {
@@ -46,6 +51,7 @@ function onEvidence(i: number): void {
       :frame-ref="shown.ref"
       :frame-state="shown.state"
       :boxes="boxes"
+      :ops="ops"
       :viewport="run.doc?.scenario.viewport"
       :faint="!shown.own"
       :note="note?.text"
@@ -67,7 +73,9 @@ function onEvidence(i: number): void {
           @evidence="onEvidence"
         />
         <div class="sec">{{ t('insp.acts') }} <span class="n">{{ def.actions.length }}</span></div>
-        <div v-for="(a, j) in def.actions" :key="j" class="row static">
+        <OpChips v-if="ops.length" :ops="ops" :tip="actionsTip" />
+        <!-- what has no mark: a counter, or an action that was not done -->
+        <div v-for="(a, j) in unmarked" :key="j" class="row static">
           <span class="dot" :class="verdict?.kind === 'fired' ? 'v-fired' : 'v-none'" aria-hidden="true" />
           <span class="row-nm">{{ short(a.node) }}</span>
           <span v-tooltip.left="{ value: paramLine(a.params), showDelay: 300 }" class="row-v q">{{ paramWords(a.params, t) }}</span>
