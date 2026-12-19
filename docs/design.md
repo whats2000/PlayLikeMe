@@ -155,11 +155,28 @@ command, so authoring rules ship with the platform version.
 | Outcome invariant | The flow finished but the result is wrong |
 
 A paused scenario's lane turns red in the panel, with the reason in one
-sentence and a **Debug with agent** button that hands the incident bundle to
-the author's agent. The button only saves typing: it fills the composer the
-way the author would have, with the stopped step's whole frame marked
-(`@image1`, a normal mark) and one sentence after it saying what it is.
-The agent reads the reason itself, through the step the mark points at.
+sentence and a **Debug** button (除錯, with the agent's icon) that hands the
+incident bundle to the author's agent. The button only saves typing: it fills
+the composer the way the author would have, with the stopped step's whole
+frame marked (`@image1`, a normal mark) and one sentence after it saying what
+it is. The agent reads the reason itself, through the step the mark points at.
+
+Beside it, **Report** (報告) is a toggle for the incident's report, out only
+while asked for. The report is an album: one big picture (the incident's own
+when it opens) with a caption, and under it a strip of the whole story that
+wraps rather than scrolls - the start (the last screen the run recognised,
+green edge), every unrecognised step grouped by what the run tried in a row
+(`dismiss_unknown ×4`, `No action ×2`), and the end (the incident, red edge,
+and the step after it if one was recorded). A click or ←/→/Home/End changes
+the big picture only; the timeline and the inspector stay. The fields (kind,
+expected screen, status, time, scenario version) follow in the same scroll.
+Docked at a side, the report pulls out beside the inspector at its height,
+over the canvas, with its own width (a sash on its outer edge, kept with the
+layout) while the canvas keeps 120 px beside it, and covers the inspector
+otherwise. Docked at the bottom, it takes the inspector's place: the
+inspector slides down as the report rises, at the height the two share. It
+closes on ✕, Esc, Report again, any timeline action, another selection or a
+closed inspector, and never reopens by itself.
 
 Fix loop: incident -> agent diagnoses from the bundle -> proposes a fix ->
 verifies on the recording corpus -> user approves -> hot reload. Every incident
