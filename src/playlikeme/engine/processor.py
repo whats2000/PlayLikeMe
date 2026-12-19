@@ -55,6 +55,37 @@ class Firing:
     irreversible: bool = False
 
 
+class _Nowhere:
+    """A backend that does nothing with the input it is given."""
+
+    def click(self, p, button="left", plan=None) -> None: ...
+    def drag(self, a, b, plan=None) -> None: ...
+    def wheel(self, p, dy, plan=None) -> None: ...
+    def key(self, k) -> None: ...
+
+
+class _Middle(random.Random):
+    """Draws the middle of every range, and no jitter."""
+
+    def random(self) -> float:
+        return 0.0
+
+    def uniform(self, a, b):
+        return (a + b) / 2
+
+    def randrange(self, start, stop=None, step=1):
+        options = range(start) if stop is None else range(start, stop, step)
+        return options[len(options) // 2]
+
+    def choice(self, seq):
+        return seq[len(seq) // 2]
+
+    def gauss(self, mu=0.0, sigma=1.0):
+        return mu
+
+    normalvariate = gauss
+
+
 class EventProcessor:
     def __init__(self, loaded, values, clock, rng: random.Random, trace: Trace | None = None):
         self.loaded = loaded
@@ -248,6 +279,26 @@ class EventProcessor:
         return any(ref.irreversible or
                    Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects
                    for ref in event.actions)
+
+    # -- suggestion ---------------------------------------------------------
+
+    def suggest(self, firing: Firing, frame: Frame) -> list[dict]:
+        """The inputs the event would send now, as `execute` records them, with nothing sent and
+        nothing changed: no value, node memory, evidence or random draw. Each aims at the middle
+        of where it may land, so the same screen gives the same suggestion."""
+        sent: list[dict] = []
+        rng, memory, values, seen = self.rng, self._memory, self.values.checkpoint(), len(self.evidence)
+        self.rng, self._memory = _Middle(), {k: dict(v) for k, v in memory.items()}
+        try:
+            self.execute(firing, frame, _Nowhere(), sent=sent)
+        except NodeError as e:      # what it would send before the node failed still stands
+            self.trace.add(self.clock.now_ms(), frame.seq, self.state, "suggest_failed",
+                           event=firing.event_id, error=str(e))
+        finally:
+            self.rng, self._memory = rng, memory
+            self.values.restore(values)
+            del self.evidence[seen:]
+        return sent
 
     # -- execution ----------------------------------------------------------
 

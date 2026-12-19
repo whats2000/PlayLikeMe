@@ -168,3 +168,50 @@ def test_an_input_sent_before_the_event_failed_is_recorded_though_the_event_did_
 def test_observing_sends_nothing_and_records_that(tmp_path):
     line = _acts_run(tmp_path, [CLICK], mode=Mode.OBSERVE)
     assert line["acts"] == [] and line["mode"] == "observe"
+
+
+def test_observing_records_where_each_input_would_go_and_changes_nothing(tmp_path):
+    from fixtures.toy import CLOSE, MARKER
+    marker = {"x": MARKER.x - 10, "y": MARKER.y - 10, "w": MARKER.w + 20, "h": MARKER.h + 20}
+    doc = toy_doc()
+    doc["counters"] = [{"name": "rounds", "default": 2}]
+    doc["flags"] = [{"name": "seen", "default": False}]
+    doc["global_events"] = []
+    # the place comes from what the state reads, not from the event's own condition
+    doc["states"]["menu"]["perceive"] = [
+        {"node": "core.match", "as": "here", "params": {"template": "menu_marker", "region": marker}},
+        {"node": "core.match", "as": "gone", "params": {"template": "close", "region": {
+            "x": CLOSE.x - 10, "y": CLOSE.y - 10, "w": CLOSE.w + 20, "h": CLOSE.h + 20}}}]
+    doc["states"]["menu"]["events"] = [{
+        "id": "go", "conditions": [{"node": "core.compare", "params": {"left": 1, "op": ">=", "right": 0}}],
+        "actions": [
+            {"node": "core.counter", "params": {"name": "rounds", "op": "add", "value": 1}},
+            {"node": "core.flag", "params": {"name": "seen", "set": True}},
+            {"node": "core.click", "params": {"at": "result.here", "jitter_px": 8}},
+            {"node": "core.wheel", "params": {"region": {"x": 100, "y": 50, "w": 40, "h": 20},
+                                              "notches": -1, "burst": [2, 3, 8]}},
+            {"node": "core.click", "params": {"at": "result.gone"}},         # stops there, as it would live
+            {"node": "core.key", "params": {"key": "Enter"}}]}]
+    clock = FakeClock()
+    log = RunLog(tmp_path / "run" / "log.jsonl")
+    backend = ToyBackend(clock, start="menu")
+    runner = Runner(load_scenario(write_toy_scenario(tmp_path, doc)), backend, clock, mode=Mode.OBSERVE,
+                    seed=1, run_log=log, frame_store=FrameStore(tmp_path / "frames"))
+    before = runner.processor.rng.getstate()
+    runner.step(), runner.step()
+    log.close()
+    first, second = RunLog.read(tmp_path / "run" / "log.jsonl")
+    assert first["acts"] == []
+    cx, cy = MARKER.x + MARKER.w // 2, MARKER.y + MARKER.h // 2
+    click, wheel = first["would"]
+    assert (click["event"], click["index"], click["kind"]) == ("go", 2, "click")
+    assert abs(click["at"][0] - cx) <= 1 and abs(click["at"][1] - cy) <= 1     # the middle, no jitter
+    assert wheel == {"event": "go", "index": 3, "kind": "wheel", "at": [120, 60], "notches": -3}
+    assert second["would"] == first["would"]                                  # it does not wander
+    assert first["values"]["rounds"] == 2 and first["values"]["flag.seen"] == 0
+    assert runner.processor.rng.getstate() == before
+    assert backend.screen == "menu"
+
+
+def test_a_run_that_acts_has_no_suggestions(tmp_path):
+    assert _acts_run(tmp_path, [CLICK])["would"] is None

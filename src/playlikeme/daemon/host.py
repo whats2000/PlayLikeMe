@@ -237,6 +237,8 @@ class RunnerHost:
                               "seq": report.seq, "t_ms": report.t_ms, "state": report.state,
                               "status": str(report.status), "fired": list(report.fired),
                               "swapped": bool(report.swapped),
+                              "acts": list(report.acts),
+                              "would": list(report.would) if h.mode == "observe" else None,
                               "frame": f"run/{h.run}/{report.frame}" if report.frame else None})
         return listener
 

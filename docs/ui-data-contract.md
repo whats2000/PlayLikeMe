@@ -159,6 +159,11 @@ to one and not the other fails the build.
 | `run.steps[].fired[]` | list of strings | ids of the events that acted on this step. An observe run acts on nothing, so this is empty there; what would have fired is in `rules` |
 | `run.steps[].refused[]` | list of [string, string] | `[event id, reason]` for events whose actions were refused (safe mode) |
 | `run.steps[].acts[]` | list or null | every input the step sent, in order, also one sent by an event that then failed or was interrupted: `{event, index, kind, at, to, notches, key}`. `index` is the action's place in the event; `kind` is `click`, `drag`, `wheel` or `key`; `at` and a drag's `to` are `[x, y]` in frame pixels; `notches` (wheel) is positive scrolling down; `key` is the key pressed; a field the kind has no use for is absent. An empty list: it sent nothing (always so in an observe run). Null: logged by an older daemon |
+| `run.steps[].would[]` | list or null | an observe run: every input the step would have sent, in the form of `acts`, aimed at the middle of where it may land. Null: a run that acts, or logged by an older daemon |
+| `run.steps[].would[].event` | string | the event |
+| `run.steps[].would[].index` | int | the action's place in the event |
+| `run.steps[].would[].kind` | string | `click`, `drag`, `wheel` or `key` |
+| `run.steps[].would[].at[]` | [x, y] or absent | where, in frame pixels (a key has none); `to`, `notches` and `key` are as in `acts` |
 | `run.steps[].status` | string | `running`, `expecting`, `paused`, `yielded`, `held` or `stopped` |
 | `run.steps[].pause` | object or null | why the run paused on this step |
 | `run.steps[].pause.kind` | string | the incident kind, e.g. `unknown_state` |
@@ -356,7 +361,7 @@ document, served by another route, or a gap.
 | which tab a live run drives | `title` on `/ws` items `run` and on `GET /api/status` entries: the attached tab's title (null for a replay or a run not hosted here) |
 | samples marked on a template | `GET /api/scenarios/{id}/samples/{template}` |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
-| live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `swapped` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
+| live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `swapped`, `acts`, `would` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
 
 ## Draft changes
 

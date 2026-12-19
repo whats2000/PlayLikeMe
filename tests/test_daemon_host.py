@@ -103,6 +103,8 @@ def test_step_items_carry_the_logged_time_and_frame(tmp_path):
         ln = by_seq[seq]
         assert it["t_ms"] == ln["t_ms"]
         assert it["frame"] == (f"run/{rid}/{ln['frame']}" if ln["frame"] else None)
+        assert (it["acts"], it["would"]) == (ln["acts"], ln["would"])
+    assert any(it["would"] for it in items.values())      # a replay only suggests
     assert any(it["frame"] for it in items.values())
     assert len({it["t_ms"] for it in items.values()}) == len(items)
     host.shutdown()

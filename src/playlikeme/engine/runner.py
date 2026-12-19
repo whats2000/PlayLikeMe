@@ -65,6 +65,7 @@ class StepReport:
     closest: dict | None = None    # the state the screen came closest to: {state, score, bar}
     clicks: list = field(default_factory=list)   # per fired event, its click point [x, y] or None
     acts: list[dict] = field(default_factory=list)   # every input sent: {event, index, kind, at, to, notches, key}
+    would: list[dict] = field(default_factory=list)  # Observe: the inputs it would send, as `acts`
     changed: bool | None = None    # the frame is not the previous step's (None: no previous one)
     before_frame: str | None = None   # turning unknown: the last recognised step's frame, kept now
 
@@ -649,6 +650,7 @@ class Runner:
             return False
         if self.mode is Mode.OBSERVE:
             self.trace.add(now, frame.seq, self.state, "would_fire", event=firing.event_id)
+            report.would.extend(self.processor.suggest(firing, frame))
             return True
         if self._user_active():
             return self._yield(frame, report)

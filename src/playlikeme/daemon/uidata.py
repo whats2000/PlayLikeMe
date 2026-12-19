@@ -195,6 +195,7 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
         "frame": f"run/{rid}/{ln['frame']}" if ln.get("frame") else None,
         # null: a run from before the inputs were recorded
         "acts": ln["acts"] if isinstance(ln.get("acts"), list) else None,
+        "would": ln["would"] if isinstance(ln.get("would"), list) else None,
         "version": numbers.get(ln.get("version")),
         "swapped": bool(ln.get("swapped")),
         "rules": list(ln.get("decisions") or []) if _eventful(ln, prev) else None,

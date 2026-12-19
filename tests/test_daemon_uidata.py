@@ -502,9 +502,11 @@ def test_a_step_serves_the_inputs_it_sent_and_null_when_the_log_is_older(api):
     lines = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()]
     act = {"event": "go", "index": 0, "kind": "drag", "at": [10, 20], "to": [110, 25]}
     lines[1]["acts"], lines[2]["acts"] = [act], []
+    lines[2]["would"] = [act]
     f.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
     steps = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"]
     assert [x["acts"] for x in steps] == [None, [act], []]
+    assert [x["would"] for x in steps] == [None, None, [act]]
 
 
 def test_a_run_no_longer_hosted_keeps_the_mode_its_log_recorded(api):

@@ -69,6 +69,8 @@ class RunLog:
             "clicks": list(getattr(report, "clicks", None) or []),
             # every input the step sent, also by an event that then failed; [] : it sent nothing
             "acts": list(getattr(report, "acts", None) or []),
+            # an Observe run: the inputs it would send (None: a run that acts)
+            "would": list(getattr(report, "would", None) or []) if mode == "observe" else None,
             "changed": getattr(report, "changed", None),
         }
         if getattr(report, "before_frame", None):
