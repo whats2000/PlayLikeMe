@@ -113,6 +113,7 @@
   "node.core.unchanged.param.downscale": "1/N の大きさで比較",
   "node.core.unchanged.param.max_diff": "同じとみなす最大の差",
   "node.core.unchanged.param.region": "範囲",
+  "node.core.unchanged.param.since": "比較する相手（last_step 前のステップ、last_input 前回の操作の前）",
   "node.core.unchanged.title": "変化が止まった",
   "node.core.verdict_is.param.result": "結果",
   "node.core.verdict_is.param.verdict": "成立したか",

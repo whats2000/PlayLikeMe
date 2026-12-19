@@ -385,7 +385,7 @@ class Runner:
             except KeyError:
                 pass
         processor = EventProcessor(loaded, values, self.clock, old.rng, self.trace)
-        processor.previous_frame = old.previous_frame
+        processor.previous_frame, processor.input_frame = old.previous_frame, old.input_frame
         processor.state = old.state
         # This step's records so far (interrupts, identification) stay with its report.
         processor.evidence, processor.decisions = old.evidence, old.decisions
@@ -668,7 +668,7 @@ class Runner:
             if checked is None or self.halted():
                 return False
             firing, frame = checked
-        checkpoint = self.values.checkpoint()
+        checkpoint, before = self.values.checkpoint(), len(report.acts)
         try:
             results = self.processor.execute(
                 firing, frame, self.backend,
@@ -678,6 +678,9 @@ class Runner:
             if self.halted():
                 return False
             return self._yield(frame, report)
+        finally:
+            if len(report.acts) > before:       # also an event that then failed or was interrupted
+                self.processor.input_frame = frame
         if any(r.verdict is not Verdict.TRUE for r in results):
             return self._refuse(firing, frame, report, "action failed")
         stop = next((r.value for r in results if isinstance(r.value, StopRequest)), None)

@@ -113,6 +113,7 @@
   "node.core.unchanged.param.downscale": "Compare at 1/N size",
   "node.core.unchanged.param.max_diff": "Largest difference still counted as the same",
   "node.core.unchanged.param.region": "Area",
+  "node.core.unchanged.param.since": "Compare with (last_step or last_input)",
   "node.core.unchanged.title": "Has stopped changing",
   "node.core.verdict_is.param.result": "Result",
   "node.core.verdict_is.param.verdict": "Was",

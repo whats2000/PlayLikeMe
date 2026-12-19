@@ -113,6 +113,7 @@
   "node.core.unchanged.param.downscale": "以 1/N 大小比較",
   "node.core.unchanged.param.max_diff": "仍視為相同的最大差異",
   "node.core.unchanged.param.region": "範圍",
+  "node.core.unchanged.param.since": "比較的對象（last_step 上一步，last_input 上次操作前）",
   "node.core.unchanged.title": "已停止變化",
   "node.core.verdict_is.param.result": "結果",
   "node.core.verdict_is.param.verdict": "是否成立",

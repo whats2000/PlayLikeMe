@@ -97,6 +97,7 @@ class EventProcessor:
         self._last_fired: dict[str, int] = {}
         self._memory: dict[int, dict] = {}   # per node ref, e.g. a match's last position
         self.previous_frame: Frame | None = None   # set by the runner each step
+        self.input_frame: Frame | None = None   # the screen the last input was decided on; as above
         self.timers = Timers()
         self.timers.start(self._timer_refs(), clock.now_ms())   # as Klick'r: when processing starts
         self.evidence: list = []  # every node's evidence since the runner last cleared it
@@ -131,6 +132,7 @@ class EventProcessor:
                           viewport=tuple(self.loaded.scenario.viewport),
                           memory=self._memory.setdefault(id(ref), {}),
                           item=item, run_child=run_child, previous_frame=self.previous_frame,
+                          input_frame=self.input_frame,
                           humanize=self.loaded.scenario.settings.humanize,
                           timer=TimerSlot(self.timers, id(ref), self.clock.now_ms()),
                           local_now=self._local_now(), sent=sent)

@@ -155,7 +155,8 @@ class NodeContext:
                  results: dict[str, Result], backend=None, rng: random.Random | None = None,
                  viewport: tuple[int, int] | None = None, memory: dict | None = None,
                  item=None, run_child=None, previous_frame: Frame | None = None, humanize=None,
-                 timer=None, local_now=None, sent: list[dict] | None = None):
+                 timer=None, local_now=None, sent: list[dict] | None = None,
+                 input_frame: Frame | None = None):
         self.spec = spec
         self._frame = frame
         self.templates = templates
@@ -167,6 +168,7 @@ class NodeContext:
         self.memory: dict = memory if memory is not None else {}  # kept per node ref across frames
         self.item = item                        # the list item being read, for anchor: item
         self.previous_frame = previous_frame    # the previous step's frame
+        self.input_frame = input_frame          # the frame the last input was decided on
         self._run_child = run_child
         self.humanize = humanize                # the scenario's Humanize settings, if any
         self.timer = timer                      # this ref's timer (core.timer), if any
