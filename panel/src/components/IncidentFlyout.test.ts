@@ -6,6 +6,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { Incident, UiRun } from '../api/contract'
 import { handleEscape } from '../domain/escStack'
+import { addSurface, boxTarget, hitTest, rectOf, seenOf, targetKey } from '../domain/markTarget'
 import { i18n } from '../i18n'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
@@ -384,6 +385,33 @@ describe('IncidentFlyout', () => {
       const kv = w.findAll('.kv > span').map((s) => s.text())
       expect(kv.slice(2, 4)).toEqual(['Expected screen', '—'])
       expect(kv.at(-1)).toBe('—')
+    })
+
+    it('a mark on a picture of the strip is the whole frame of its step, outlined on that picture', async () => {
+      const { w, run, ins } = await make({ open: true })
+      const at = (el: Element | null) => (document.elementFromPoint = () => el)
+      const bs = thumbs(w).map((b) => b.element as HTMLElement)
+      bs.forEach((b, i) => (b.getBoundingClientRect = () => new DOMRect(10 + 100 * i, 20, 90, 50)))
+      const frames = run.steps.filter((_, i) => i >= 3 && i <= 6).map((s) => s.frame)
+      // the frame viewer may show the same frame: the outline goes where the pointer is
+      const off = addSurface('frame', { hit: () => null, rect: () => ({ x: 500, y: 500, width: 9, height: 9 }) })
+      at(bs[0].querySelector('.rep-n'))
+      const a = hitTest(20, 30)!
+      expect(a).toEqual({ kind: 'frame', frame: frames[0], box: [0, 0, 640, 360], whole: true, step: 3 })
+      expect(rectOf(a)).toEqual({ x: 10, y: 20, width: 90, height: 50 })
+      expect(seenOf(a)!.r).toEqual({ x: 10, y: 20, width: 90, height: 50 })
+      at(bs[1])
+      const b = hitTest(120, 30)!
+      expect(b).toMatchObject({ whole: true, step: 4 })
+      expect(targetKey(b)).not.toBe(targetKey({ ...b, step: 5 } as typeof b))
+      // a box drawn round one picture is that picture; round two it is not
+      expect(boxTarget({ x: 4, y: 12, width: 102, height: 64 })).toMatchObject({ kind: 'frame', whole: true, step: 3 })
+      expect(boxTarget({ x: 4, y: 12, width: 202, height: 64 })).not.toMatchObject({ kind: 'frame' })
+      // shut, it shows nothing: another surface does
+      ins.flyOpen = false
+      await flushPromises()
+      expect(rectOf(a)).toEqual({ x: 500, y: 500, width: 9, height: 9 })
+      off()
     })
 
     it('pictures are asked only once it has been opened', async () => {

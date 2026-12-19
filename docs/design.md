@@ -204,7 +204,9 @@ wraps rather than scrolls - the start (the last screen the run recognised,
 green edge), every unrecognised step grouped by what the run tried in a row
 (`dismiss_unknown ×4`, `No action ×2`), and the end (the incident, red edge,
 and the step after it if one was recorded). A click or ←/→/Home/End changes
-the big picture only; the timeline and the inspector stay. The fields (kind,
+the big picture only; the timeline and the inspector stay. A mark on a picture
+of the strip (a click, or a box drawn round it) is that step's whole frame, at
+the frame's own size. The fields (kind,
 expected screen, status, time, scenario version) follow in the same scroll.
 Docked at a side, the report pulls out beside the inspector at its height,
 over the canvas, with its own width (a sash on its outer edge, kept with the

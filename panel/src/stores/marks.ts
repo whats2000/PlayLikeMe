@@ -19,6 +19,7 @@ import { levelKey, useCanvas, type Level } from './canvas'
 import { useInspector } from './inspector'
 import { useLayout } from './layout'
 import { useLog } from './log'
+import { frameRefFor } from '../domain/frameRanges'
 import { useRun } from './run'
 import { useSelection, type Ref } from './selection'
 
@@ -377,6 +378,18 @@ export const useMarks = defineStore('marks', () => {
     if (pane === 'log') return ref.startsWith('log:') || ref === 'log-header' || ref === 'region:log'
     return ref === 'region:inspector' || ref === 'inspector-header' || /^(alert|section|kv|row|review-card|review-row):/.test(ref)
   }
+  /** a whole frame something on screen shows, whatever the step */
+  const inSight = (tg: MarkTarget) => tg.kind === 'frame' && !!tg.whole && rectOf(tg) !== null
+  /** The step mark `m` is found at: where it was made, or, for a whole frame that step does not show
+   * (a picture of the incident report), the frame's own step. */
+  function stepOf(m: Kept): number | null {
+    const tg = m.target
+    const seq = m.place.seq
+    if (tg.kind !== 'frame' || !tg.whole || tg.span || tg.step == null || seq === null || seq === tg.step) return seq
+    const at = run.steps.findIndex((s) => s.seq === seq)
+    if (at < 0 || !run.steps.some((s) => s.seq === tg.step)) return seq
+    return frameRefFor(run.steps, run.doc?.run?.frame_ranges ?? [], at) === tg.frame ? seq : tg.step
+  }
   /** why mark `m` is not on screen: a short tag for its badge, the whole reason, where a click goes */
   function block(m: Kept): { tag: string; why: string; where: Where } | null {
     const p = m.place
@@ -392,8 +405,9 @@ export const useMarks = defineStore('marks', () => {
     const ruled = /^(rule|cond):/.test(ref)
     const stepBound = tg.kind === 'frame' || ref === 'timeline' || ruled
     const s = run.steps[run.index]
-    if (stepBound && p.seq !== null && s?.seq !== p.seq)
-      return { tag: `#${p.seq}`, why: t(tg.kind === 'frame' ? 'mk.goneFrame' : 'mk.goneStep', { n: p.seq }), where: 'timeline' }
+    const home = stepOf(m)
+    if (stepBound && home !== null && s?.seq !== home && !inSight(tg))
+      return { tag: `#${home}`, why: t(tg.kind === 'frame' ? 'mk.goneFrame' : 'mk.goneStep', { n: home }), where: 'timeline' }
     if ((tg.kind === 'frame' || ruled || inPane(ref, 'inspector')) && !layout.inspectorOpen) return { tag: t('mk.viewerClosed'), why: t('mk.goneInsp'), where: 'inspector' }
     if (inPane(ref, 'log') && !log.open) return { tag: t('mk.logClosed'), why: t('mk.goneLog'), where: 'log' }
     return null
@@ -449,8 +463,8 @@ export const useMarks = defineStore('marks', () => {
       if (p.run !== (run.doc?.run?.id ?? null)) return gone(m, fromChip)
     }
     // a timeline step goes to its own step
-    const seq = tg.kind === 'step' ? tg.seq : p.seq
-    if (seq !== null) {
+    const seq = tg.kind === 'step' ? tg.seq : stepOf(m)
+    if (seq !== null && !inSight(tg)) {
       const i = run.steps.findIndex((s) => s.seq === seq)
       if (i >= 0 && i !== run.index) run.select(i)
     }

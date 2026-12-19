@@ -1290,7 +1290,7 @@ test('a box drawn around the open incident flyout\'s fields marks the flyout, an
   expect(h.pics).toEqual([1])
 })
 
-test('a click on the open incident flyout marks the part under it', async ({ page }) => {
+test('a click on a picture of the open incident report marks that step\'s whole frame, at its own size', async ({ page }) => {
   await open(page, 1200)
   await stepTo(page, 6)
   await insp(page).locator('.alert .inc-rep').click()
@@ -1302,12 +1302,23 @@ test('a click on the open incident flyout marks the part under it', async ({ pag
   await expect.poll(async () => (await row.boundingBox())!.x).toBeGreaterThan(0)
   const r = (await row.boundingBox())!
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
-  await expect(page.locator('.mk-hl .mk-name')).toContainText('#3 · menu')
+  await expect(page.locator('.mk-hl .mk-name')).toContainText('整張畫面 #3')
+  // outlined on the picture itself
+  const hl = (await page.locator('.mk-hl').boundingBox())!
+  expect(Math.abs(hl.x - r.x)).toBeLessThan(4)
+  expect(Math.abs(hl.width - r.width)).toBeLessThan(8)
   await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
   await expect(badge(page, 1)).toBeVisible()
   // marking picked nothing: the screen under it was not chosen, the flyout still out
   await expect(fly).toHaveClass(/\bon\b/)
   await expect(page.locator('#incident-flyout .rep-t[aria-selected="true"]')).toContainText('6')
+  // its picture is the frame's own pixels, not the small one on the screen
+  await markOff(page)
+  await box(page).getByRole('button', { name: '預覽' }).click()
+  const pic = box(page).locator('.pv-imgs img')
+  await expect(pic).toHaveCount(1)
+  await expect.poll(() => pic.evaluate((e: HTMLImageElement) => [e.naturalWidth, e.naturalHeight])).toEqual([640, 360])
+  await expect(box(page).locator('pre')).toContainText('get_step("toy-0001", 3)')
 })
 
 // A mark's picture is the part of the panel redrawn from a copy of it, so it has to be held against

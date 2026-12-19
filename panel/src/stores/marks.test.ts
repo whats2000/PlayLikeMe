@@ -174,6 +174,27 @@ describe('a whole-frame mark', () => {
   })
 })
 
+describe('a whole-frame mark of another step than the one shown', () => {
+  const of3 = (f: string): MarkTarget => ({ kind: 'frame', frame: f, box: [0, 0, 640, 360], whole: true, step: 3 })
+  it('is away under its own step, and a click on it goes there', async () => {
+    const { marks, run } = setup()
+    run.select(6)
+    marks.pick(of3(run.steps[3].frame!))
+    expect(marks.away(marks.marks[0])).toBe('#3')
+    await marks.goTo(1, 0)
+    expect(run.index).toBe(3)
+  })
+  it('is not away while something shows it, and a click on it leaves the step alone', async () => {
+    const { marks, run } = setup()
+    run.select(6)
+    offs.push(addSurface('frame', { hit: () => null, rect: () => ({ x: 1, y: 1, width: 9, height: 9 }) }))
+    marks.pick(of3(run.steps[3].frame!))
+    expect(marks.away(marks.marks[0])).toBeNull()
+    await marks.goTo(1, 0)
+    expect(run.index).toBe(6)
+  })
+})
+
 describe('a whole-frame mark no screen shows', () => {
   it('loads its frame by its ref and cuts the picture from that (the viewer is on another frame, or none)', async () => {
     const { marks } = setup()

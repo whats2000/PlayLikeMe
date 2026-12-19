@@ -8,6 +8,7 @@
 // A dragged box anchors to the most specific thing it holds: frame pixels in the viewer, a part
 // of the panel it surrounds (it stays around it as the layout moves), graph space on bare canvas,
 // the pane it sits in, and the screen only when nothing holds it.
+import { toRaw } from 'vue'
 import { t } from '../i18n'
 import { refKey, type Ref } from '../stores/selection'
 
@@ -97,6 +98,20 @@ const ORDER: SurfaceKind[] = ['frame', 'canvas', 'strip']
 /** the surface that shows a target of this kind */
 const surfaceOf = (t: MarkTarget): SurfaceKind => (t.kind === 'frame' ? 'frame' : t.kind === 'step' ? 'strip' : 'canvas')
 
+/** The surface a target was taken from. A frame may be on screen twice (the frame viewer and the
+ * report's strip): its outline goes where it was pressed while that still shows it. */
+const takenFrom = new WeakMap<object, Surface>()
+function took(t: MarkTarget | null | undefined, s: Surface): MarkTarget | null {
+  if (t) takenFrom.set(t, s)
+  return t ?? null
+}
+/** the surfaces that may show `t`, the one it was taken from first */
+function showing(t: MarkTarget): Surface[] {
+  const all = [...surfaces[surfaceOf(t)]]
+  const own = takenFrom.get(toRaw(t))
+  return own && all.includes(own) ? [own, ...all.filter((s) => s !== own)] : all
+}
+
 /** Register a surface; returns the function that removes it. */
 export function addSurface(kind: SurfaceKind, s: Surface): () => void {
   surfaces[kind].add(s)
@@ -138,7 +153,8 @@ const PARTS: Part[] = [
   { sel: '[data-region="inspector"] .ib .row', ref: 'row', many: true, name: words },
   // the incident flyout slides out beside the inspector and is marked as the inspector is; shut (inert), it is behind the inspector and nothing
   { sel: FLY + ' .fly-h', ref: 'incident-header', name: (el) => clean(`${words(el.querySelector('.fly-t'))} ${words(el.querySelector('.fly-s'))}`, 60) },
-  // the report's album: its big picture by its caption, a picture of the strip by its caption, a group by its head
+  // the report's album: its big picture by its caption, a group by its head; a picture of the strip is
+  // its step's whole frame (the report says so itself), by its caption only where the step kept none
   { sel: FLY + ' .rep-big', ref: 'incident-picture', name: (el) => clean(el.getAttribute('aria-label'), 60) || 'picture' },
   { sel: FLY + ' .rep-t', ref: 'incident-frame', many: true, name: (el) => clean(el.getAttribute('aria-label'), 60), key: (el) => clean(el.getAttribute('aria-label'), 60) },
   { sel: FLY + ' .ib .rep-gh', ref: 'incident-section', many: true, name: words },
@@ -223,7 +239,7 @@ function domAt(x: number, y: number): MarkTarget | null {
 export function hitTest(x: number, y: number): MarkTarget | null {
   for (const k of ORDER)
     for (const s of surfaces[k]) {
-      const t = s.hit(x, y)
+      const t = took(s.hit(x, y), s)
       if (t) return t
     }
   return domAt(x, y)
@@ -301,7 +317,7 @@ function holders(): Holder[] {
 }
 function boxedBy(k: SurfaceKind, r: Rect): MarkTarget | null {
   for (const s of surfaces[k]) {
-    const t = s.boxed?.(r)
+    const t = took(s.boxed?.(r), s)
     if (t) return t
   }
   return null
@@ -352,7 +368,7 @@ export function rectOf(t: MarkTarget): Rect | null {
     const e = shown(domOf(t.ref))
     return e ? placeOn(e, t.fit, t.d) : null
   }
-  for (const s of surfaces[surfaceOf(t)]) {
+  for (const s of showing(t)) {
     const r = s.rect(t)
     if (r) return r
   }
@@ -374,7 +390,7 @@ export function eventPath(
   return id
 }
 
-/** one key per thing, however it was named */
+/** one key per thing, however it was named (steps may share a frame: a whole frame is its step's) */
 export function targetKey(t: MarkTarget): string {
   switch (t.kind) {
     case 'dom':
@@ -382,7 +398,7 @@ export function targetKey(t: MarkTarget): string {
     case 'node':
       return `node:${refKey(t.ref)}`
     case 'frame':
-      return t.span ? `frame:${t.frame}:span:${t.span.incident}` : t.whole ? `frame:${t.frame}:whole` : t.at ? `frame:${t.frame}:@${t.at.join(',')}` : `frame:${t.frame}:${t.box.join(',')}`
+      return t.span ? `frame:${t.frame}:span:${t.span.incident}` : t.whole ? `frame:${t.frame}:whole${t.step == null ? '' : `:${t.step}`}` : t.at ? `frame:${t.frame}:@${t.at.join(',')}` : `frame:${t.frame}:${t.box.join(',')}`
     case 'box':
       return `box:${[t.rect.x, t.rect.y, t.rect.width, t.rect.height].map(Math.round).join(',')}`
     case 'area':
@@ -426,7 +442,7 @@ export function targetName(tg: MarkTarget, tr: Tr): string {
 
 const plain = (r: Rect): Rect => ({ x: r.x, y: r.y, width: r.width, height: r.height })
 /** the nearest box that scrolls its content, around el */
-function scroller(el: HTMLElement): HTMLElement | null {
+export function scroller(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
     const s = getComputedStyle(p)
     if (/(auto|scroll|hidden)/.test(s.overflowY + s.overflowX)) return p
@@ -444,7 +460,7 @@ export function seenOf(t: MarkTarget): Seen | null {
     const sc = scroller(el!)
     return { r: t.kind === 'around' ? placeOn(r, t.fit, t.d) : r, clip: sc ? plain(sc.getBoundingClientRect()) : null }
   }
-  for (const s of surfaces[surfaceOf(t)]) {
+  for (const s of showing(t)) {
     const f = s.full?.(t)
     if (f) return f
     const r = s.rect(t)

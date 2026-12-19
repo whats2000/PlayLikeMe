@@ -179,8 +179,8 @@ test.describe('the album (1000 px, beside the inspector)', () => {
     await expect(thumbs(page).nth(3)).toHaveAttribute('aria-selected', 'true')
     await expect(fly(page).locator('p.note', { hasText: 'Nothing recorded after it' })).toBeVisible()
     await expect(fly(page).locator('.kv > span')).toHaveText(['Kind', 'cannot tell the screen', 'Expected screen', '—', 'Status', 'stuck', 'Time', '0.6s since start', 'Scenario version', 'v1'])
-    // 724 px high: 48 px pictures, the big one under 38 % of the report
-    expect((await box(thumbs(page).first())).height).toBeCloseTo(48, 0)
+    // 724 px high: 68 px pictures, the big one under 38 % of the report
+    expect((await box(thumbs(page).first())).height).toBeCloseTo(68, 0)
     expect((await box(big(page))).height).toBeLessThanOrEqual(f.height * 0.38 + 1)
     // the timeline did not move, nothing was selected
     await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
@@ -191,7 +191,7 @@ test.describe('the album (1000 px, beside the inspector)', () => {
     await toIncident(page, { height: 650 })
     await rep(page).click()
     await out(page)
-    expect((await box(thumbs(page).first())).height).toBeCloseTo(34, 0)
+    expect((await box(thumbs(page).first())).height).toBeCloseTo(52, 0)
   })
 
   test('a click or ← → Home End changes the big picture only: the timeline and the inspector\'s viewer stay', async ({ page }) => {

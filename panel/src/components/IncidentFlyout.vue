@@ -20,6 +20,7 @@ import type { Incident } from '../api/contract'
 import { motionMs } from '../canvas/motion'
 import { register } from '../domain/escStack'
 import { frameRefFor } from '../domain/frameRanges'
+import { addSurface, scroller, type MarkTarget, type Rect } from '../domain/markTarget'
 import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames, type KeyFrame } from '../domain/keyFrames'
 import { incidentWords } from '../domain/statusWords'
 import { formatDuration } from '../domain/timelineBands'
@@ -230,6 +231,59 @@ function onStripKey(e: KeyboardEvent): void {
   const p = all[Math.max(0, Math.min(all.length - 1, j))]
   if (p) show(p, true)
 }
+
+// ---- a mark on a picture of the strip is its step's whole frame (the frame itself, not the small
+// picture), outlined on that picture while the report is out; also a box drawn round one picture
+type FrameMark = Extract<MarkTarget, { kind: 'frame' }>
+const plain = (r: DOMRect): Rect => ({ x: r.x, y: r.y, width: r.width, height: r.height })
+const thumbEl = (idx: number) => stripEl.value?.querySelector<HTMLElement>(`[data-idx="${idx}"]`) ?? null
+function wholeOf(p: Pic | undefined): FrameMark | null {
+  if (!ins.flyOpen || !p?.ref) return null
+  const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+  return { kind: 'frame', frame: p.ref, box: [0, 0, w, h], whole: true, step: p.k.seq }
+}
+/** the picture `tg` is, and the part of the strip's scroll it is seen through */
+function thumbAt(tg: MarkTarget): { r: Rect; clip: Rect | null } | null {
+  if (!ins.flyOpen || tg.kind !== 'frame' || !tg.whole) return null
+  const p = pics.value.find((x) => x.ref === tg.frame && x.k.seq === tg.step)
+  const b = p ? thumbEl(p.k.idx) : null
+  if (!b) return null
+  const sc = scroller(b)
+  return { r: plain(b.getBoundingClientRect()), clip: sc ? plain(sc.getBoundingClientRect()) : null }
+}
+const shared = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+const offMark = addSurface('frame', {
+  hit: (px, py) => {
+    const b = document.elementFromPoint?.(px, py)?.closest<HTMLElement>('.rep-t')
+    if (!b || !stripEl.value?.contains(b)) return null
+    return wholeOf(pics.value.find((p) => p.k.idx === Number(b.dataset.idx)))
+  },
+  rect: (tg) => {
+    const at = thumbAt(tg)
+    if (!at?.clip) return at?.r ?? null
+    const y0 = Math.max(at.r.y, at.clip.y)
+    const y1 = Math.min(at.r.y + at.r.height, at.clip.y + at.clip.height)
+    return y1 > y0 ? { ...at.r, y: y0, height: y1 - y0 } : null
+  },
+  full: thumbAt,
+  // round one picture: most of it is in the box, next to nothing of another, and not much else
+  boxed: (box) => {
+    const on = pics.value.flatMap((p) => {
+      const b = thumbEl(p.k.idx)
+      if (!b) return []
+      const r = plain(b.getBoundingClientRect())
+      const size = r.width * r.height
+      const part = size > 0 ? shared(r, box) / size : 0
+      return part > 0.2 ? [{ p, part, size }] : []
+    })
+    const one = on.length === 1 ? on[0] : null
+    return one && one.part >= 0.8 && box.width * box.height <= 2 * one.size ? wholeOf(one.p) : null
+  },
+})
+onBeforeUnmount(offMark)
+/** a portrait picture is given more height: at a landscape one's it is too narrow to read */
+const tall = computed(() => (run.doc?.scenario.viewport?.[1] ?? 9) > (run.doc?.scenario.viewport?.[0] ?? 16))
 const aspect = computed(() => `${run.doc?.scenario.viewport?.[0] ?? 16} / ${run.doc?.scenario.viewport?.[1] ?? 9}`)
 
 // ---- the fields
@@ -300,7 +354,7 @@ const fields = computed(() => {
       <div class="rep-side">
         <!-- one scroll for the strip and the fields: neither squeezes the other -->
         <InspectorScroll>
-          <div ref="stripEl" class="rep-strip" role="listbox" :aria-label="t('insp.fly.strip')" aria-orientation="horizontal" @keydown="onStripKey">
+          <div ref="stripEl" class="rep-strip" :class="{ tall }" role="listbox" :aria-label="t('insp.fly.strip')" aria-orientation="horizontal" @keydown="onStripKey">
             <div v-for="g in groups" :key="g.id" class="rep-g" role="group" :aria-label="g.head">
               <div class="rep-gh" aria-hidden="true">{{ g.head }}</div>
               <div class="rep-row">
@@ -319,7 +373,7 @@ const fields = computed(() => {
                   :tabindex="cur?.k.idx === p.k.idx ? 0 : -1"
                   @click="show(p)"
                 >
-                  <img v-if="warm && p.ref" :src="frameUrl(p.ref, 160)" alt="" loading="lazy" />
+                  <img v-if="warm && p.ref" :src="frameUrl(p.ref, 256)" alt="" loading="lazy" />
                   <span class="rep-n" aria-hidden="true">{{ p.k.seq }}</span>
                 </button>
               </div>
@@ -575,7 +629,7 @@ const fields = computed(() => {
 .rep-t {
   position: relative;
   flex: none;
-  height: 48px;
+  height: 68px;
   min-width: 24px;
   padding: 0;
   border: 0;
@@ -588,6 +642,9 @@ const fields = computed(() => {
   outline: 1px solid var(--border);
   outline-offset: -1px;
   transition: outline-color var(--motion) var(--ease);
+}
+.tall .rep-t {
+  height: 112px;
 }
 .rep-t.ok {
   --bar: var(--ok);
@@ -630,7 +687,10 @@ const fields = computed(() => {
 /* a short report keeps the whole story in view with smaller pictures */
 @container rep (max-height: 700px) {
   .rep-t {
-    height: 34px;
+    height: 52px;
+  }
+  .tall .rep-t {
+    height: 84px;
   }
 }
 /* Docked at the bottom, in the inspector's place, it is laid out as the inspector is there
