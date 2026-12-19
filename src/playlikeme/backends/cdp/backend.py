@@ -135,8 +135,9 @@ class CdpBackend:
         before = self._read_probe()
         if before[0] == "hidden":
             raise BackendError(_HIDDEN)
+        # optimizeForSpeed: lossless all the same, only packed less tightly
         r = self._call("Page.captureScreenshot", format="png", fromSurface=True,
-                       captureBeyondViewport=False)
+                       captureBeyondViewport=False, optimizeForSpeed=True)
         try:
             raw = base64.b64decode(r["data"], validate=True)
             img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
