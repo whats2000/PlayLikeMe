@@ -204,13 +204,14 @@ export const useAgent = defineStore('agent', () => {
 
   async function send(): Promise<void> {
     if (!canSend.value) return
-    // the incident's story, if it is still on its way
-    await storyAsk
+    // on its way from here, so a second press while the incident's story arrives sends nothing
+    // (storyAsk never rejects)
+    sending.value = true
+    if (incident.value) await storyAsk
     // exactly the text 預覽 shows (built now if it was not)
     void preview.value
     const h = buildHandoff(context.value, undefined, builtAt)
     const was = { text: text.value, incident: incident.value }
-    sending.value = true
     let id: number
     // each mark's own picture goes with it (no picture of the whole panel); one the daemon would
     // refuse (over 8 MB) stays behind, and the toast says so

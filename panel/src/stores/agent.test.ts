@@ -337,6 +337,28 @@ describe('useAgent', () => {
       expect(agent.preview).not.toContain('<incident')
     })
 
+    it('a second press while the incident\'s story is still on its way sends nothing twice, and the story goes along', async () => {
+      const { run, agent, sent } = setup()
+      let arrive!: (x: unknown) => void
+      vi.spyOn(api, 'incident').mockImplementation(() => new Promise((r) => (arrive = r as never)))
+      run.select(6)
+      agent.debug('toy-000006-unknown_state', english)
+      await flushPromises()
+      const first = agent.send()
+      expect(agent.sending).toBe(true)
+      const second = agent.send()
+      await flushPromises()
+      expect(sent).toHaveLength(0)
+      arrive({ story: [
+        { seq: 3, state: 'menu', closest: null, action: null, click: null, changed: null, frame: null },
+        { seq: 6, state: null, closest: null, action: null, click: null, changed: null, frame: null },
+      ] })
+      await Promise.all([first, second])
+      expect(sent).toHaveLength(1)
+      expect(sent[0].prompt).toContain('<incident id="toy-000006-unknown_state">')
+      expect(agent.sending).toBe(false)
+    })
+
     it('a step with no kept frame: no mark, only the sentence', () => {
       const { run, agent } = setup()
       // the frames of the last steps were cleared
