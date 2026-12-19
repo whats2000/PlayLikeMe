@@ -8,7 +8,6 @@
 import Button from 'primevue/button'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api } from '../api/client'
 import type { UiRule, UiRun, UiScenario, UiStep } from '../api/contract'
 import Breadcrumb, { type JumpGroup } from '../components/Breadcrumb.vue'
 import CanvasControls from '../components/CanvasControls.vue'
@@ -26,7 +25,7 @@ import { refKey, useSelection, type Ref as SelRef } from '../stores/selection'
 import { env, imageCache, readPalette } from './env'
 import { autoFold, createGroupFold, FOLD_MS, foldPhase } from './groupFold'
 import { createNodeFold, NODE_FOLD_MS } from './nodeFold'
-import { createFramesLoader } from './stateFrames'
+import { askStateFrames, createFramesLoader } from './stateFrames'
 import * as L1 from './level1'
 import { arrowAt, startAt, wireBody, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
@@ -141,7 +140,7 @@ function anchored(lay: () => void): void {
   setView(by(getView()))
 }
 // the recorded frames of the scenario shown; a scenario switch starts from none
-const frames = createFramesLoader((id) => api.stateFrames(id), () => step())
+const frames = createFramesLoader(askStateFrames, () => step())
 let structKey = ''
 /** the scenario the state graph was built from: a rebuild of the same one may keep level 2 open */
 let builtId = ''

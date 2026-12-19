@@ -2,9 +2,8 @@
 // recorded frame of each state, and the step-change rule (the open rule goes back to the one
 // that decided).
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
-import { api } from '../api/client'
 import type { StateFrames, UiEvent, UiRule } from '../api/contract'
-import { createFramesLoader } from '../canvas/stateFrames'
+import { askStateFrames, createFramesLoader } from '../canvas/stateFrames'
 import { frameOf, lastIn } from '../domain/inspect'
 import { createStepHold } from '../domain/stepHold'
 import { verdictOf, type Verdict } from '../domain/verdict'
@@ -73,7 +72,7 @@ function publish(): void {
   const v = Object.keys(now).length ? now : EMPTY
   if (v !== recorded.value) recorded.value = v
 }
-const loader = createFramesLoader((id) => api.stateFrames(id), publish)
+const loader = createFramesLoader(askStateFrames, publish)
 
 /** The recorded frame of each state of the scenario shown (from earlier runs). A load that
  * failed is asked again on the next snapshot (a reconnect), not on every step. */

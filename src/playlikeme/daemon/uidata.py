@@ -236,7 +236,7 @@ def state_frames(auth: Authoring, sid: str, max_runs: int = 20) -> dict[str, dic
         f = auth.ws.runs_dir / rid / "log.jsonl"
         if not f.is_file():
             continue
-        for ln in reversed(list(RunLog.read(f))):
+        for ln in reversed(list(RunLog.read_brief(f))):
             state, fid = ln.get("state"), ln.get("frame")
             if (state and fid and state not in found
                     and (auth.ws.runs_dir / rid / "frames" / f"{fid}.png").is_file()):
@@ -256,7 +256,8 @@ def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict]) -> dict
     versions = auth.versions(sid)
     numbers = {v.load_version: v.n for v in versions if v.load_version}
     f = auth.ws.runs_dir / rid / "log.jsonl" if rid is not None else None
-    lines = list(RunLog.read(f)) if f is not None and f.is_file() else []
+    # only an eventful step is served with its decisions
+    lines = list(RunLog.read_brief(f, keep=_eventful)) if f is not None and f.is_file() else []
     # Describe the version the run last ran; live when that is not a known version.
     last = next((ln["version"] for ln in reversed(lines) if ln.get("version")), None)
     version = numbers.get(last)

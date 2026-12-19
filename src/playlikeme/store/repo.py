@@ -236,10 +236,14 @@ class ScenarioRepo:
                     i += 1  # the source path follows
         return paths
 
-    def parent_version(self, commit: str) -> int | None:
-        """The version number of the commit's first parent, if it is on main."""
-        parent = self._s("rev-parse", f"{commit}^")
-        return next((v.n for v in self.versions() if v.commit == parent), None)
+    def parent_version(self, commit: str, versions: list[Version] | None = None) -> int | None:
+        """The version number of the commit's first parent, if it is on main (`versions`: main's,
+        when the caller has them)."""
+        header = self._commit(commit).partition("\n\n")[0].splitlines()
+        parent = next((ln.split()[1] for ln in header if ln.startswith("parent ")), None)
+        if parent is None:
+            return None
+        return next((v.n for v in (self.versions() if versions is None else versions) if v.commit == parent), None)
 
     def set_draft(self, n: int, commit: str) -> None:
         self.set_ref(f"refs/heads/draft/{n}", commit)
@@ -247,10 +251,14 @@ class ScenarioRepo:
     def draft_commit(self, n: int) -> str | None:
         return self.refs(f"refs/heads/draft/{n}").get(f"refs/heads/draft/{n}")
 
-    def draft_numbers(self) -> list[int]:
+    def draft_commits(self) -> dict[int, str]:
+        """Every draft's commit, by its number, in order."""
         prefix = "refs/heads/draft/"
-        return sorted(int(name[len(prefix):]) for name in self.refs(prefix)
-                      if name[len(prefix):].isdigit())
+        return dict(sorted((int(name[len(prefix):]), sha) for name, sha in self.refs(prefix).items()
+                           if name[len(prefix):].isdigit()))
+
+    def draft_numbers(self) -> list[int]:
+        return list(self.draft_commits())
 
     def advance_main(self, commit: str) -> None:
         head = self.head()

@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One JSON line per runner step, so a run can be replayed afterwards."""
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from playlikeme.engine.decisions import to_json
@@ -90,6 +90,31 @@ class RunLog:
                     continue  # a partial line left by a crash
                 if isinstance(rec, dict):
                     yield rec
+
+    @staticmethod
+    def read_brief(path: Path, keep: Callable[[dict, dict | None], bool] | None = None) -> Iterator[dict]:
+        """`read`, without each line's `decisions`, which are most of a long run's log and most of
+        the time it takes to parse. A line `keep(line, the one before it)` is true for has them."""
+        prev = None
+        with Path(path).open("rb") as f:
+            for raw in f:
+                # append writes them between these two; a quote inside a text is escaped, so it
+                # never looks like either
+                a, b = raw.find(b', "decisions": ['), raw.rfind(b'], "swapped": ')
+                cut = 0 <= a < b
+                try:
+                    rec = json.loads((raw[:a] + raw[b + 1:] if cut else raw).decode("utf-8"))
+                except ValueError:
+                    continue  # a partial line left by a crash
+                if not isinstance(rec, dict):
+                    continue
+                if keep is not None and keep(rec, prev):
+                    if cut:
+                        rec["decisions"] = json.loads(raw[a + len(b', "decisions": '):b + 1].decode("utf-8"))
+                else:
+                    rec.pop("decisions", None)
+                yield rec
+                prev = rec
 
     @staticmethod
     def find(path: Path, seq: int) -> dict | None:

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StateFrames } from '../api/contract'
-import { createFramesLoader } from './stateFrames'
+import { createFramesLoader, oneAtATime } from './stateFrames'
 
 function deferred<T>() {
   let resolve!: (v: T) => void
@@ -57,5 +57,31 @@ describe('state frames loader', () => {
     l.want('A')
     l.want('A')
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('one request at a time', () => {
+  it('two askers of one scenario share the request on its way; the next one asks again', async () => {
+    const calls: ReturnType<typeof deferred<StateFrames>>[] = []
+    const ask = vi.fn((_id: string) => (calls.push(deferred<StateFrames>()), calls[calls.length - 1].p))
+    const get = oneAtATime(ask)
+    const a = get('A')
+    const b = get('A')
+    void get('B')
+    expect(ask.mock.calls).toEqual([['A'], ['B']])
+    calls[0].resolve(fr('menu', 'run/a/1'))
+    expect(await a).toEqual(await b)
+    void get('A')
+    expect(ask).toHaveBeenCalledTimes(3)
+  })
+
+  it('a failed request is not kept', async () => {
+    const ask = vi.fn(async (_id: string): Promise<StateFrames> => {
+      throw new Error('offline')
+    })
+    const get = oneAtATime(ask)
+    await expect(get('A')).rejects.toThrow('offline')
+    await expect(get('A')).rejects.toThrow('offline')
+    expect(ask).toHaveBeenCalledTimes(2)
   })
 })

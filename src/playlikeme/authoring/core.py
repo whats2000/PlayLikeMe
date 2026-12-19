@@ -217,11 +217,13 @@ class Authoring:
         m = _DRAFT_REF.fullmatch(ref)
         if not m:
             raise StoreError(f"not a draft ref: {ref}")
-        n = int(m.group(1))
+        return self._draft(scenario, int(m.group(1)), self._commit_of(scenario, ref), self.versions(scenario))
+
+    def _draft(self, scenario: str, n: int, commit: str, vs: list[Version]) -> Draft:
+        """Draft `n`, whose commit and the scenario's versions are known: reads no more of the store."""
         repo = self._repo(scenario)
-        commit = self._commit_of(scenario, ref)
         t = repo.trailers(commit)
-        base = repo.parent_version(commit) or len(repo.versions())
+        base = repo.parent_version(commit, vs) or len(vs)
         f = self._draft_file(scenario, n)
         meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
         if meta.get("state") == "going_live":
@@ -231,15 +233,17 @@ class Authoring:
         elif meta.get("state") == "live":
             # Stored when it went live; a later version or a rollback replaces it without
             # rewriting every older draft, so `live` holds only while its version runs.
-            vs, live = repo.versions(), self.live_state(scenario).live
+            live = self._live_number(scenario, vs)
             if not (1 <= live <= len(vs) and vs[live - 1].draft == n):
                 meta["state"] = "superseded"
-        return Draft(n, ref, Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),
+        return Draft(n, f"draft/{n}", Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),
                      _unflatten(t.get("Reason", "")), t.get("Incident"), base,
                      meta.get("state", "pending"), meta.get("verify"), meta.get("reject"))
 
     def drafts(self, scenario: str) -> list[Draft]:
-        return [self.draft(scenario, f"draft/{n}") for n in self._draft_numbers(scenario)]
+        vs = self.versions(scenario)
+        return [self._draft(scenario, n, commit, vs)
+                for n, commit in self._repo(scenario).draft_commits().items()]
 
     # -- marks ------------------------------------------------------------
     def check_mark(self, mark: Mark) -> np.ndarray:
@@ -600,11 +604,17 @@ class Authoring:
                 self._applied_if_pending(scenario, runner)
             return self.live_state(scenario)
 
+    def _live_number(self, scenario: str, vs: list[Version] | None = None) -> int:
+        """The version running, else the newest (`vs`: the scenario's, when the caller has them)."""
+        rt = self._runtime(scenario)
+        if rt.runner is not None and rt.running:
+            return rt.running
+        return len(self.versions(scenario) if vs is None else vs)
+
     def live_state(self, scenario: str) -> LiveState:
         with self._lock:
             rt = self._runtime(scenario)
-            live = rt.running if rt.runner is not None and rt.running else len(self.versions(scenario))
-            return LiveState(live, rt.pending.version if rt.pending else None, self.pinned(scenario))
+            return LiveState(self._live_number(scenario), rt.pending.version if rt.pending else None, self.pinned(scenario))
 
     def load_live(self, scenario: str) -> LoadedScenario:
         return self.load(scenario, "live")

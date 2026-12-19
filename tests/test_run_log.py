@@ -207,3 +207,41 @@ def test_find_does_not_parse_the_other_steps(tmp_path, monkeypatch):
     monkeypatch.setattr(json, "loads", lambda raw, *a, **k: parsed.append(raw) or real(raw, *a, **k))
     assert RunLog.find(p, 499)["seq"] == 499
     assert len(parsed) == 1
+
+
+def _brief_log(path):
+    def step(n, **kw):
+        return {"t_ms": n, "seq": n, "state": "a", "decisions": [{"event_id": "e", "args": [1]}], "swapped": False,
+                "values": {"x": n}, **kw}
+    lines = [step(0), step(1, decisions=[]), step(2, pause={"reason": 'says "decisions": [ ], "swapped": 1'}),
+             step(3, values={"decisions": 1.0, "swapped": 2.0}), {"seq": 4, "state": "old line"}]
+    _write(path, lines[:2] + ['{"seq": 9, "decisions": [{"cut'] + lines[2:])
+    return lines
+
+
+def test_a_brief_read_is_the_same_lines_without_their_decisions(tmp_path):
+    p = tmp_path / "log.jsonl"
+    lines = _brief_log(p)
+    got = list(RunLog.read_brief(p))
+    assert got == [{k: v for k, v in ln.items() if k != "decisions"} for ln in lines]
+
+
+def test_a_brief_read_keeps_the_decisions_asked_for(tmp_path):
+    p = tmp_path / "log.jsonl"
+    lines = _brief_log(p)
+    seen = []
+    got = list(RunLog.read_brief(p, keep=lambda ln, prev: seen.append(prev and prev["seq"]) or ln["seq"] in (0, 3)))
+    assert got[0] == lines[0] and got[3] == lines[3]
+    assert all("decisions" not in got[i] for i in (1, 2, 4))
+    assert seen == [None, 0, 1, 2, 3]   # each line is asked about with the one before it
+
+
+def test_a_brief_read_does_not_parse_the_decisions(tmp_path, monkeypatch):
+    # they are nine tenths of a long run's log, tens of MB: opening the panel parsed them all
+    p = tmp_path / "log.jsonl"
+    _brief_log(p)
+    parsed = []
+    real = json.loads
+    monkeypatch.setattr(json, "loads", lambda raw, *a, **k: parsed.append(raw) or real(raw, *a, **k))
+    first = next(iter(RunLog.read_brief(p)))
+    assert first["seq"] == 0 and len(parsed) == 1 and "event_id" not in str(parsed[0])

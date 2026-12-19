@@ -281,12 +281,11 @@ def _long_run(auth: Authoring) -> str:
 def test_long_run_is_compact_and_read_once(api, monkeypatch):
     rid = _long_run(api.auth)
     reads = []
-    real = RunLog.read
-
-    def counting(path):
-        reads.append(path)
-        return real(path)
-    monkeypatch.setattr(RunLog, "read", staticmethod(counting))
+    for name in ("read", "read_brief"):
+        def counting(path, *a, real=getattr(RunLog, name), **k):
+            reads.append(path)
+            return real(path, *a, **k)
+        monkeypatch.setattr(RunLog, name, staticmethod(counting))
     started = time.perf_counter()
     r = api.get(f"/api/ui/run?scenario=toy&run={rid}")
     took = time.perf_counter() - started
@@ -476,3 +475,22 @@ def test_a_pause_with_a_bad_template_keeps_its_key_and_an_older_log_has_no_reaso
     assert set(bad.values()) == {"pause.stuck"}
     old = api.get("/api/ui/run?scenario=toy&run=toy-0002").json()["run"]["steps"][1]["pause"]
     assert "reasons" not in old and old["reason"] == "x"
+
+
+def test_the_run_document_reads_the_store_a_fixed_number_of_times(api, monkeypatch):
+    """Each git call is a process, about 20 ms: every draft used to add four of them to opening the panel."""
+    from playlikeme.store.git import Git
+    calls = []
+    real = Git.run
+    monkeypatch.setattr(Git, "run", lambda self, repo, *a, **k: calls.append(a[0]) or real(self, repo, *a, **k))
+
+    def opened() -> int:
+        assert api.get("/api/ui/run?scenario=toy").status_code == 200
+        calls.clear()
+        assert api.get("/api/ui/run?scenario=toy").status_code == 200
+        return len(calls)
+
+    before = opened()
+    for i in range(3):
+        api.propose(0.8 + i / 100)
+    assert opened() == before
