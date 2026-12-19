@@ -201,6 +201,8 @@ test('an action with an offset is drawn on the frame at its point, at the same s
   await reshape(page, (j) => {
     const ev = j.scenario.states.find((x) => x.id === 'list')!.events.find((e) => e.id === 'pick_row_1') as unknown as { actions: { params: Record<string, unknown> }[] }
     ev.actions[0].params = { at: 'result.go', offset: { x: 12, y: -5 } }
+    // a run logged before places were recorded: they are worked out from the rule
+    for (const s of j.run!.steps) s.would = s.acts = null
   })
   await open(page, 750)
   await stepTo(page, 1)
