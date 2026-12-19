@@ -19,7 +19,7 @@ import { computed, inject, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameUrl } from '../api/client'
 import type { FrameState } from '../domain/frameRanges'
-import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
+import { addSurface, mostlyOn, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { clampPan, fit, focusFit, LABEL_H, placeLabels, toScreen, zoomAt, ZOOM_MAX, type FView, type Rect } from '../domain/frameView'
 import type { BoxTone } from '../domain/inspect'
 import { motionMs } from '../canvas/motion'
@@ -455,7 +455,7 @@ const offMark = addSurface('frame', {
     return { r: { x: r.left + s.left, y: r.top + s.top, width: s.width, height: s.height }, clip: { x: r.left, y: r.top, width: r.width, height: r.height } }
   },
   boxed: (b) => {
-    if (!onFrame(b.x + b.width / 2, b.y + b.height / 2)) return null
+    if (!onFrame(b.x + b.width / 2, b.y + b.height / 2) || !mostlyOn(b, el.value!.getBoundingClientRect())) return null
     const a = toFrame(b.x, b.y)!
     const z = toFrame(b.x + b.width, b.y + b.height)!
     const { w, h } = img.value

@@ -248,6 +248,15 @@ const within = (a: Rect, b: Rect) =>
   a.x >= b.x - SLACK && a.y >= b.y - SLACK && a.x + a.width <= b.x + b.width + SLACK && a.y + a.height <= b.y + b.height + SLACK
 const q1 = (v: number) => Math.round(v * 10) / 10
 const area = (r: Rect) => r.width * r.height
+/** How much of a box has to be on the frame viewer to be a box on the game's frame. */
+const MOSTLY = 0.8
+/** Box `r` is drawn on `on`, give or take a hand's overshoot: a larger box, whose middle only happens
+ * to be there, is of what is around it too. */
+export function mostlyOn(r: Rect, on: Rect): boolean {
+  const w = Math.min(r.x + r.width, on.x + on.width) - Math.max(r.x, on.x)
+  const h = Math.min(r.y + r.height, on.y + on.height) - Math.max(r.y, on.y)
+  return w > 0 && h > 0 && w * h >= MOSTLY * area(r)
+}
 
 /** What box `r` anchors to: the largest part it surrounds (it stays around it), else the smallest
  * thing it sits inside (kept at its offset from that thing's corner), else nothing. */

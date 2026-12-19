@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { addSurface, boxTarget, chooseAnchor, hitTest, markable, markableAt, placeOn, rectOf, sameTarget, seenOf, targetKey, targetName, type MarkTarget, type Surface } from './markTarget'
+import { addSurface, boxTarget, chooseAnchor, hitTest, markable, markableAt, mostlyOn, placeOn, rectOf, sameTarget, seenOf, targetKey, targetName, type MarkTarget, type Surface } from './markTarget'
 
 const offs: (() => void)[] = []
 afterEach(() => {
@@ -337,5 +337,17 @@ describe('the incident flyout is marked as the inspector is', () => {
     page(true)
     expect(boxTarget({ x: 700, y: 300, width: 40, height: 20 })).toMatchObject({ kind: 'around', ref: 'region:inspector', fit: 'corner' })
     expect(JSON.stringify(boxTarget({ x: 340, y: 40, width: 280, height: 700 }))).not.toContain('incident')
+  })
+})
+
+describe('mostlyOn: a box on the frame, or one round the panel it is in', () => {
+  const viewer = { x: 100, y: 100, width: 360, height: 200 }
+  it('a box on the viewer is, also one that overshoots its edge a little', () => {
+    expect(mostlyOn({ x: 150, y: 120, width: 80, height: 60 }, viewer)).toBe(true)
+    expect(mostlyOn({ x: 92, y: 94, width: 380, height: 212 }, viewer)).toBe(true)
+  })
+  it('a box round the whole panel is not, though its middle is on the viewer; nor one beside it', () => {
+    expect(mostlyOn({ x: 90, y: 0, width: 380, height: 420 }, viewer)).toBe(false)
+    expect(mostlyOn({ x: 600, y: 120, width: 80, height: 60 }, viewer)).toBe(false)
   })
 })

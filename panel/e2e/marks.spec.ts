@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { cv, dragBy, emptyPoint, enter, insp, leave, open as openKit, settle, slider, stepTo, title } from './checklist-kit'
 import { BASE, expect, test, token } from './helpers'
 import { caretOf, caretTo, expectText, fieldIn, textOf } from './field'
@@ -1309,3 +1309,69 @@ test('a click on the open incident flyout marks the part under it', async ({ pag
   await expect(fly).toHaveClass(/\bon\b/)
   await expect(page.locator('#incident-flyout .rep-t[aria-selected="true"]')).toContainText('6')
 })
+
+// A mark's picture is the part of the panel redrawn from a copy of it, so it has to be held against
+// the pixels the author saw: one with the right proportions can still show the wrong part.
+for (const dock of ['right', 'left', 'bottom'] as const)
+  for (const what of ['the inspector', 'the incident report'] as const)
+    test(`docked ${dock}: a box round ${what} has the picture that is on the screen`, async ({ page }) => {
+      await page.addInitScript((d) => {
+        localStorage.setItem('plm.layout', JSON.stringify({ inspectorOpen: true, preferredDock: d, sizes: { inspectorSide: 380, inspectorBottom: 330, frame: 240, log: 156 } }))
+      }, dock)
+      await open(page, 1200)
+      await stepTo(page, 6)
+      const still = async (l: Locator) => {
+        let was = ''
+        await expect
+          .poll(async () => {
+            const b = JSON.stringify(await l.boundingBox())
+            const same = b === was
+            was = b
+            return same
+          })
+          .toBe(true)
+      }
+      const fly = page.locator('#incident-flyout')
+      const pane = what === 'the inspector' ? insp(page) : fly
+      if (pane === fly) {
+        await insp(page).locator('.alert .inc-rep').click()
+        await expect(fly).toHaveClass(/\bon\b/)
+        await expect(fly.locator('.kv')).toBeVisible()
+      }
+      await still(pane)
+      await page.waitForFunction((sel) => [...document.querySelectorAll<HTMLImageElement>(`${sel} img`)].every((i) => i.complete), pane === fly ? '#incident-flyout' : '[data-region="inspector"]')
+      // all of the pane but its outer few px, where its sash lights up under the pointer
+      const b = (await pane.boundingBox())!
+      const clip = { x: Math.round(b.x) + 8, y: Math.round(b.y) + 8, width: Math.round(b.width) - 16, height: Math.round(b.height) - 16 }
+      await page.mouse.move(clip.x, clip.y)
+      const real = `data:image/png;base64,${(await page.screenshot({ clip, animations: 'disabled' })).toString('base64')}`
+      await icon(page).click()
+      await markOn(page)
+      await page.mouse.move(clip.x, clip.y)
+      await page.mouse.down()
+      await page.mouse.move(clip.x + clip.width, clip.y + clip.height, { steps: 6 })
+      await page.mouse.up()
+      await expect(badge(page, 1)).toBeVisible()
+      await page.keyboard.press('Escape')
+      await box(page).getByRole('button', { name: '預覽' }).click()
+      const pic = box(page).locator('.pv-imgs img')
+      await expect(pic).toHaveCount(1)
+      const off = await pic.evaluate(async (img, real) => {
+        const px = async (src: string) => {
+          const i = new Image()
+          i.src = src
+          await i.decode()
+          const c = document.createElement('canvas')
+          c.width = c.height = 64
+          const x = c.getContext('2d')!
+          x.imageSmoothingQuality = 'high'
+          x.drawImage(i, 0, 0, 64, 64)
+          return x.getImageData(0, 0, 64, 64).data
+        }
+        const [a, b] = [await px((img as HTMLImageElement).src), await px(real)]
+        let n = 0
+        for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90) n++
+        return n / (64 * 64)
+      }, real)
+      expect(off, 'the part of the picture that differs from the screen').toBeLessThan(0.05)
+    })

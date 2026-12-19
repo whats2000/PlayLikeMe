@@ -95,6 +95,18 @@ function backdrop(el: HTMLElement): string {
   return '#fff'
 }
 
+/** The copy is drawn alone from its own top left corner: where the page puts the element (its
+ * offsets, a margin, a slide) would move it out of its picture, so the report, which is placed from
+ * the window's right edge, had only its left part drawn. */
+const AT_CORNER = {
+  position: 'relative',
+  ...Object.fromEntries(
+    ['top', 'right', 'bottom', 'left', 'insetBlockStart', 'insetBlockEnd', 'insetInlineStart', 'insetInlineEnd'].map((k) => [k, 'auto']),
+  ),
+  margin: '0',
+  transform: 'none',
+} as Partial<CSSStyleDeclaration>
+
 /** `el` alone drawn again by html-to-image at `px` output px per css px (scrolled boxes as the
  * author sees them): vector text and borders at the output's own px, so nothing is scaled up */
 async function drawEl(el: HTMLElement, px: number): Promise<HTMLCanvasElement | null> {
@@ -102,7 +114,7 @@ async function drawEl(el: HTMLElement, px: number): Promise<HTMLCanvasElement | 
   const off = markScrolled(el)
   let url: string
   try {
-    url = await toSvg(el, { width: b.width, height: b.height, filter: skip })
+    url = await toSvg(el, { width: b.width, height: b.height, filter: skip, style: AT_CORNER })
   } finally {
     off()
   }
@@ -128,6 +140,9 @@ function under(x: number, y: number): Element[] {
   return all.filter((e): e is Element => !!e && !e.closest?.(OVER))
 }
 const SLACK = 1
+/** `b` holds all of `r` */
+const holds = (b: DOMRect, r: Rect) =>
+  b.left <= r.x + SLACK && b.top <= r.y + SLACK && b.right >= r.x + r.width - SLACK && b.bottom >= r.y + r.height - SLACK
 /** From `el` up, the first element whose box holds all of `r`, and `r`. Never past a pane (a
  * `[data-region]`): a box that spills out of it is drawn with that pane alone, cut at its edge, so
  * the panel around it is never drawn; nor the page itself. */
@@ -135,7 +150,7 @@ function holderOf(el: Element | null, r: Rect): { box: HTMLElement; r: Rect } | 
   for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
     if (!(e instanceof HTMLElement)) continue
     const b = e.getBoundingClientRect()
-    if (b.left <= r.x + SLACK && b.top <= r.y + SLACK && b.right >= r.x + r.width - SLACK && b.bottom >= r.y + r.height - SLACK) return { box: e, r }
+    if (holds(b, r)) return { box: e, r }
     if (e.matches('[data-region]')) {
       const x = Math.max(r.x, b.left)
       const y = Math.max(r.y, b.top)
@@ -164,11 +179,11 @@ function cut(src: CanvasImageSource, sw: number, sh: number, on: DOMRect, r: Rec
 async function picture(r: Rect, host: HTMLElement | null): Promise<string | null> {
   const [el] = under(r.x + r.width / 2, r.y + r.height / 2)
   let px = shotScale() * grow(r.width, r.height, [SHOWN.peek, SHOWN.pv, SHOWN.lost])
-  // a canvas item from the canvas's own pixels
-  if (!host && el instanceof HTMLCanvasElement) return cut(el, el.width, el.height, el.getBoundingClientRect(), r, px)
-  // a frame mark from the frame
+  // a canvas item from the canvas's own pixels, while all of it is on the canvas
+  if (!host && el instanceof HTMLCanvasElement && holds(el.getBoundingClientRect(), r)) return cut(el, el.width, el.height, el.getBoundingClientRect(), r, px)
+  // a frame mark from the frame; a box that also holds what is around the frame is a part of the panel
   const img = host ? null : el?.closest?.('.fv')?.querySelector('img')
-  if (img instanceof HTMLImageElement && img.complete && img.naturalWidth) return cut(img, img.naturalWidth, img.naturalHeight, img.getBoundingClientRect(), r, px)
+  if (img instanceof HTMLImageElement && img.complete && img.naturalWidth && holds(img.closest('.fv')!.getBoundingClientRect(), r)) return cut(img, img.naturalWidth, img.naturalHeight, img.getBoundingClientRect(), r, px)
   // a part of the panel: that element alone (or the nearest one holding all of the box drawn on it)
   const held = holderOf(host ?? el ?? null, r)
   if (!held) return null
