@@ -955,7 +955,8 @@ test('a chip click goes to its mark from level 2 and flashes it; a thing under a
   const after = (await cv(page).nodeRect('s:list'))!
   const meets = after.x < placed.x + placed.width && after.x + after.width > placed.x && after.y < placed.y + placed.height && after.y + after.height > placed.y
   expect(meets).toBe(false)
-  expect((await ag.boundingBox())!.x).toBeCloseTo(placed.x, 0)
+  // (a place between pixels is rounded once it is put down)
+  expect(Math.abs((await ag.boundingBox())!.x - placed.x)).toBeLessThanOrEqual(1)
   // arrow keys pass over the chip without going anywhere
   const view = await cv(page).view()
   const ta = fieldIn(ag)

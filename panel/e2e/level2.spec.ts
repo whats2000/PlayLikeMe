@@ -27,6 +27,8 @@ async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light')
   await openPanel(page, { width, theme, e2e: true })
   await expect(page.locator('.work.ready')).toBeVisible()
   await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'))
+  // the page reads the run again once its socket is up: done first, or it replaces what a test sets
+  await page.waitForLoadState('networkidle')
   await settle(page)
 }
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
