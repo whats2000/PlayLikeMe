@@ -19,3 +19,26 @@ test('the scenario button switches scenario, and the choice is kept', async ({ p
   await expect(page.locator('button.scn .scn-name')).toHaveText(new RegExp(`^${other}( |$)`))
   await page.evaluate(() => localStorage.removeItem('plm.scenario'))
 })
+
+test('picking another run says it is loading at once, over the dimmed run before, until it is read', async ({ page }) => {
+  await openPanel(page, { width: 1200, theme: 'light', scenario: 'toy', run: 'toy-0001' })
+  const name = page.locator('button.scn .scn-name')
+  await expect(name).toHaveText('toy #0001')
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  await page.route('**/api/ui/run*toy-0002*', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.locator('button.scn').click()
+  await page.locator('.rpk [data-run="toy-0002"]').click()
+  // the answer is still held back
+  await expect(name).toHaveText('toy #0002')
+  await expect(page.locator('.sw-pill')).toContainText('#0002')
+  await expect(page.locator('.shell')).toHaveClass(/\bswitching\b/)
+  await expect(page.locator('.work')).toHaveCSS('pointer-events', 'none')
+  release()
+  await expect(page.locator('.sw-pill')).toHaveCount(0)
+  await expect(page.locator('.shell')).not.toHaveClass(/\bswitching\b/)
+  await expect(name).toHaveText('toy #0002')
+})

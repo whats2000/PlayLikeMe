@@ -654,6 +654,7 @@
     "tip": "Viewing {r} of {s} · click: switch scenario or run",
     "aria": "{s} {r}, switch scenario or run",
     "viewing": "Viewing",
+    "loading": "Loading {r}",
     "loadFailed": "Could not load the run: {e}",
     "retry": "Retry",
     "scenarios": "Scenarios",

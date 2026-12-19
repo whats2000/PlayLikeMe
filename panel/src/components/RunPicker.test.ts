@@ -57,6 +57,18 @@ describe('RunPicker', () => {
     expect(rows()[2].getAttribute('aria-current')).toBe('true')
   })
 
+  it('while another run loads it is the one named and checked, with a ring', async () => {
+    const { w, run } = await make()
+    expect(w.find('.ls-ring').exists()).toBe(false)
+    run.switching = { scenario: 'toy', run: 'toy-0002' }
+    await flushPromises()
+    expect(w.find('.scn-name').text()).toBe('toy #0002')
+    expect(w.find('.ls-ring').exists()).toBe(true)
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    expect(rows().filter((r) => r.getAttribute('aria-current') === 'true').map((r) => r.dataset.run)).toEqual(['toy-0002'])
+  })
+
   it('picking a run loads it', async () => {
     const { w, load } = await make()
     await w.find('button.scn').trigger('click')

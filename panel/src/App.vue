@@ -9,6 +9,7 @@ import HealthStrip from './components/HealthStrip.vue'
 import IncidentFlyout from './components/IncidentFlyout.vue'
 import InspectorPane from './components/InspectorPane.vue'
 import { selName } from './domain/inspect'
+import LoadingSpin from './components/LoadingSpin.vue'
 import LogButton from './components/LogButton.vue'
 import MarkLayer from './components/MarkLayer.vue'
 import ReviewBar from './components/ReviewBar.vue'
@@ -19,6 +20,7 @@ import ToastStack from './components/ToastStack.vue'
 import { useStepSelection } from './composables/useStepSelection'
 import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
+import { runLabel } from './domain/runStart'
 import { takenHere } from './domain/takenHere'
 import { useConnection } from './stores/connection'
 import { useInspector } from './stores/inspector'
@@ -34,6 +36,11 @@ const { t } = useI18n()
 const conn = useConnection()
 const layout = useLayout()
 const run = useRun()
+/** the run (or scenario) being switched to, as the picker names it */
+const switchingTo = computed(() => {
+  const s = run.switching
+  return s ? (s.run ? runLabel(s.scenario, s.run) : s.scenario) : ''
+})
 const reload = useReload()
 const sel = useSelection()
 const log = useLog()
@@ -228,8 +235,10 @@ useResizeObserver(work, measure)
 </script>
 
 <template>
-  <div class="shell" :class="{ past: run.past }">
+  <div class="shell" :class="{ past: run.past, switching: !!run.switching }">
     <TitleBar />
+    <!-- what is on screen is still the run before: dimmed and not to be pressed, until this one is read -->
+    <div v-if="run.switching" class="sw-pill"><LoadingSpin :word="t('runs.loading', { r: switchingTo })" :delay="0" :size="16" /></div>
     <MarkLayer />
     <ReviewBar class="region" />
     <div
@@ -466,6 +475,25 @@ useResizeObserver(work, measure)
   transition:
     filter var(--motion) var(--ease),
     opacity var(--motion) var(--ease);
+}
+.shell.switching > .region:not(.tl),
+.shell.switching > .tl > :not(.hs) {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.sw-pill {
+  position: fixed;
+  z-index: 70;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  padding: 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 13px;
+  pointer-events: none;
 }
 html.is-offline .shell > .region:not(.tl),
 html.is-offline .shell > .tl > :not(.hs) {

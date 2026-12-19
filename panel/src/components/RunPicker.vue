@@ -10,6 +10,7 @@ import { register } from '../domain/escStack'
 import { runLabel } from '../domain/runStart'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
+import LoadingSpin from './LoadingSpin.vue'
 
 const props = defineProps<{ kind?: string }>()
 const { t } = useI18n()
@@ -20,9 +21,9 @@ const btn = ref<HTMLButtonElement | null>(null)
 const pop = ref<InstanceType<typeof Popover> | null>(null)
 const open = ref(false)
 
-// the scenario on screen; while one loads, the one asked for
-const scenario = computed(() => run.doc?.scenario.id ?? run.wanted ?? null)
-const viewed = computed(() => run.doc?.run?.id ?? null)
+// the scenario and run on screen; while others load, the ones asked for
+const scenario = computed(() => run.switching?.scenario ?? run.doc?.scenario.id ?? run.wanted ?? null)
+const viewed = computed(() => (run.switching ? run.switching.run : (run.doc?.run?.id ?? null)))
 const label = (id: string) => (scenario.value ? runLabel(scenario.value, id) : id)
 const name = computed(() => {
   const s = scenario.value
@@ -43,9 +44,10 @@ const scenarios = computed(() => {
 const entry = computed(() => (scenario.value ? conn.status.find((e) => e.id === scenario.value) ?? null : null))
 const STATUS_WORD: Record<string, string> = { running: 'status.running', held: 'status.held', yielded: 'status.held', paused: 'status.paused' }
 const rows = computed(() => {
-  const ids = [...(run.doc?.runs ?? [])]
+  // another scenario's runs are not known until it is read
+  const ids = scenario.value === run.doc?.scenario.id ? [...(run.doc?.runs ?? [])] : []
   if (viewed.value && !ids.includes(viewed.value)) ids.push(viewed.value)
-  const hosted = run.hostedRun
+  const hosted = scenario.value === run.doc?.scenario.id ? run.hostedRun : null
   if (hosted && !ids.includes(hosted)) ids.push(hosted)
   return ids.reverse().map((id) => {
     const live = id === hosted
@@ -71,7 +73,7 @@ function close(focus: boolean): void {
 }
 function pickScenario(id: string): void {
   close(true)
-  if (id !== (run.doc?.scenario.id ?? null)) run.pickScenario(id)
+  if (id !== scenario.value) run.pickScenario(id)
 }
 function pick(id: string): void {
   close(true)
@@ -101,10 +103,12 @@ onBeforeUnmount(offEsc)
     :data-k="props.kind ?? 'idle'"
     aria-haspopup="dialog"
     :aria-expanded="open"
+    :aria-busy="!!run.switching || undefined"
     :aria-label="aria"
     @click="toggle"
   >
-    <span class="scn-dot" aria-hidden="true" />
+    <LoadingSpin v-if="run.switching" :delay="0" :size="10" />
+    <span v-else class="scn-dot" aria-hidden="true" />
     <span class="scn-name">{{ name }}</span>
     <svg class="scn-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
   </button>

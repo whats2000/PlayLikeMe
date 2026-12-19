@@ -654,6 +654,7 @@
     "tip": "正在看 {s} 的 {r} · 点开：切换情境或其他次运行",
     "aria": "{s} {r}，切换情境或运行",
     "viewing": "正在看",
+    "loading": "正在载入 {r}",
     "loadFailed": "读不到这次运行：{e}",
     "retry": "重试",
     "scenarios": "情境",

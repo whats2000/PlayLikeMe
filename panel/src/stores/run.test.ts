@@ -416,6 +416,34 @@ describe('run store re-sync (reconnect, gap)', () => {
   })
 })
 
+describe('switching to another run', () => {
+  it('is said from the call until it is read; the run shown stays meanwhile; a failure ends it', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    const first = r.load('toy', 'toy-0001')
+    // nothing on screen yet: the page is opening, not switching
+    expect(r.switching).toBeNull()
+    await first
+    let answer!: (d: UiRun) => void
+    uiRun.mockImplementation(() => new Promise<UiRun>((res) => (answer = res)))
+    const going = r.load('toy', 'toy-0002')
+    expect(r.switching).toEqual({ scenario: 'toy', run: 'toy-0002' })
+    expect(r.doc!.run!.id).toBe('toy-0001')
+    const d = doc()
+    d.run!.id = 'toy-0002'
+    answer(d)
+    await going
+    expect([r.switching, r.doc!.run!.id]).toEqual([null, 'toy-0002'])
+    uiRun.mockRejectedValue(new Error('gone'))
+    await r.load('toy', 'toy-0003')
+    expect([r.switching, r.doc!.run!.id]).toEqual([null, 'toy-0002'])
+    // the same run read afresh is no switch
+    uiRun.mockReturnValue(new Promise(() => {}))
+    void r.load('toy', 'toy-0002')
+    expect(r.switching).toBeNull()
+  })
+})
+
 describe('run store load failures', () => {
   beforeEach(() => {
     vi.spyOn(api, 'health').mockResolvedValue({ version: '0.1.0', disk_version: '0.1.0' } as never)

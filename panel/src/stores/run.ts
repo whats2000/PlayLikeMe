@@ -73,6 +73,9 @@ export const useRun = defineStore('run', () => {
 
   /** a load is out: a re-sync asked meanwhile waits for it (its read may predate the socket) */
   let loading = false
+  /** another run (or scenario: `run` null, its newest) was asked for and is not read yet: what is
+   * shown is still the one before it. Said from the press on, as a long run takes a second or more. */
+  const switching = ref<{ scenario: string; run: string | null } | null>(null)
   let resyncAfter = false
   /** the versions the page's first snapshot told of while that load was out; null: something else asked too */
   let opening: LiveStates | null = null
@@ -80,10 +83,13 @@ export const useRun = defineStore('run', () => {
     const seq = ++loadSeq
     wanted.value = scenario
     loading = true
+    const on = doc.value
+    switching.value = on && (on.scenario.id !== scenario || (on.run?.id ?? null) !== (run ?? null)) ? { scenario, run: run ?? null } : null
     try {
       const d = await api.uiRun(scenario, run)
       if (seq !== loadSeq) return
       loading = false
+      switching.value = null
       doc.value = d
       rules = new Map()
       error.value = null
@@ -94,6 +100,7 @@ export const useRun = defineStore('run', () => {
     } catch (e) {
       if (seq === loadSeq) {
         loading = false
+        switching.value = null
         failed(e, () => load(scenario, run))
       }
     }
@@ -349,5 +356,5 @@ export const useRun = defineStore('run', () => {
     void reread(true)
   }
 
-  return { doc, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, frameGone }
+  return { doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, frameGone }
 })
