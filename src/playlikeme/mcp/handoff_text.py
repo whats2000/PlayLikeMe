@@ -251,15 +251,21 @@ def images(h) -> dict[str, tuple[str, tuple]]:
 _ID_CALL = re.compile(r'get_handoff_image\(<id>, ')
 
 
+# A named mark's call where the author's words mention it: the panel puts " · " before it, which is
+# how it is told from a call the author typed.
+_NAMED_CALL = re.compile(r'(?<= · )get_handoff_image\(<id>, (?="mark \d+"\))')
+
+
 def with_id(h, prompt: str) -> str:
-    """The panel's prompt with the handoff's id written into its <images> section: the panel
-    builds the text before the daemon gives the handoff its id. The author's words are left
-    as typed."""
+    """The panel's prompt with the handoff's id written into the calls the panel wrote, in its
+    <images> section and at each named mark: it builds the text before the daemon gives the
+    handoff its id. The author's words are left as typed."""
+    call = f"get_handoff_image({h.id}, "
+    prompt = _NAMED_CALL.sub(call, prompt)
     m = re.search(r"\n<images(?: [^>]*)?>\n(.*?)\n</images>", prompt, re.S)
     if not m:
         return prompt
-    filled = _ID_CALL.sub(f"get_handoff_image({h.id}, ", m.group(1))
-    return prompt[:m.start(1)] + filled + prompt[m.end(1):]
+    return prompt[:m.start(1)] + _ID_CALL.sub(call, m.group(1)) + prompt[m.end(1):]
 
 
 # The sections, as XML tags (Anthropic's prompt format): the context first, the author's request

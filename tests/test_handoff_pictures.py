@@ -168,3 +168,15 @@ def test_a_whole_frame_mark_whose_frame_is_gone_falls_back_to_the_panels_picture
     auth.handoff(None, "look", [], _whole(), PROMPT, "toy", pictures={1: _pic(7, 9)})
     [img] = _imgs(tools.get_handoff_image(auth, 1, "mark 1"))
     assert img.shape[:2] == (9, 7)
+
+
+@pytest.mark.parametrize("opened, closed", [("（", "）"), (" (", ")")])
+def test_a_mark_named_in_the_request_is_fetched_by_the_handoffs_id(auth, opened, closed):
+    # the panel writes a named mark's call where it is mentioned, before the handoff has an id
+    named = f'@image1{opened}state "menu" · get_handoff_image(<id>, "mark 1") · states.menu{closed}'
+    prompt = PROMPT.replace("<author_request>\nlook", f"<author_request>\n{named} look")
+    auth.handoff(None, "look", [], _marks(), prompt, "toy", pictures={1: _pic(4, 4)})
+    text = "\n".join(i["text"] for i in tools.get_handoffs(auth) if i["type"] == "text")
+    assert '· get_handoff_image(1, "mark 1") · states.menu' in text
+    # what the author typed stays as typed
+    assert 'look get_handoff_image(<id>, "mark 1")' in text
