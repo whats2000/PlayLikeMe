@@ -1011,8 +1011,9 @@ only writes in the handoff's id, which the panel cannot know yet.
   (`@圖片1 第 #6 步卡住：…`). Nothing is sent, and nothing reaches the agent
   that the composer (with 預覽) does not show: no section, field or side
   list of its own. Today these are **Debug with agent** (the stopped
-  step's whole frame, then 「第 #n 步卡住：<reason>。請找出原因並提出修正。」)
-  and 「這張其實是…」 in the inspector (the step's whole frame, then 「第 #n
+  step's whole frame, or the whole span on an incident, then 「第 #n
+  步卡住：<reason>。請找出原因並提出修正。」) and 「這張其實是…」 in the
+  inspector (the step's whole frame, then 「第 #n
   步這張其實是：<state>」, or 「…其實是過場（正常）」). A step whose frame
   the composer already marks gets no second mark. The agent reads why a
   step stopped, or what it decided, through the mark's address
