@@ -139,6 +139,40 @@ def test_only_the_steps_with_a_warning_or_an_error_when_asked(api):
     assert [s["seq"] for s in api.get(f"{url}&limit=1&before={last['next']}").json()["steps"]] == [1000]
 
 
+def test_a_stretch_that_begins_while_the_run_stood_still_has_the_step_it_waited_from(tmp_path):
+    a = Api(tmp_path)
+    late = 3600 * S
+    steps = [_step(i) for i in range(600)]
+    steps[299] = {**steps[299], "status": "paused", "fired": [], "pause": {"kind": "stuck", "reason": "x"}}
+    for i in range(300, 600):
+        steps[i]["t_ms"] += late
+    write_run(a.auth.ws.runs_dir / "toy-0001", steps)
+    try:
+        at = run_of(a)["wall_start"]
+        r = steps_of(a, f"from={at + 300 * S + late - 60 * S}&to={at + 310 * S + late}")
+        assert [s["seq"] for s in r["steps"]] == [250, *range(299, 311)]       # 250: the frame 299 shows
+        assert r["steps"][1]["status"] == "paused"
+        inside = steps_of(a, f"from={at + 1000 * S}&to={at + 1060 * S}")
+        assert inside["steps"][-1]["seq"] == 299 and len(inside["steps"]) <= 2
+    finally:
+        a.host.shutdown()
+
+
+def test_only_a_whole_run_has_its_rules_inline(tmp_path):
+    a = Api(tmp_path)
+    steps = [_step(i) for i in range(1000)]
+    steps[949] = {**steps[949], "fired": []}        # an Observe run: it would have fired
+    write_run(a.auth.ws.runs_dir / "toy-0001", steps)
+    try:
+        assert any(s["rules"] for s in run_of(a)["steps"])
+        part = {s["seq"]: s for s in run_of(a, "&range_ms=100000")["steps"]}
+        assert part and all(s["rules"] is None for s in part.values())
+        assert part[949]["matched"] == ["go"] and part[948]["matched"] == []
+        assert a.get("/api/runs/toy-0001/steps/949").json()["rules"]
+    finally:
+        a.host.shutdown()
+
+
 def test_a_stretch_reads_only_its_own_steps(api, monkeypatch):
     """What an answer costs depends on the stretch, not on the run."""
     read = []

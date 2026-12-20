@@ -187,7 +187,8 @@ to one and not the other fails the build.
 | `run.steps[].frame` | string or null | frame ref `run/<run>/<frame id>` for `/frames`; only steps that fired, refused, paused or changed state keep a frame, the rest are null |
 | `run.steps[].swapped` | bool | a new scenario version took over at the start of this step |
 | `run.steps[].version` | int or null | the scenario version the step ran; null when it is not a known version |
-| `run.steps[].rules[]` | list or null | the engine's decision record: every event it considered on this step. Served only on eventful steps (the first step, and steps that fired, refused, paused, changed state or swapped); null on the others, whose record `GET /api/runs/{run}/steps/{seq}` serves on demand |
+| `run.steps[].matched[]` | list of strings | ids of the events that would have fired on a step that acted on nothing (Observe), also where `rules` is null |
+| `run.steps[].rules[]` | list or null | the engine's decision record: every event it considered on this step. Served only on eventful steps (the first step, and steps that fired, refused, paused, changed state or swapped) of a run sent whole; null on the others and in a stretch of a longer run, whose record `GET /api/runs/{run}/steps/{seq}` serves on demand |
 | `run.steps[].rules[].event_id` | string | the event |
 | `run.steps[].rules[].kind` | string | `screen` or `trigger` |
 | `run.steps[].rules[].outcome` | string | `fired`, `blocked`, `not_reached`, `cooling`, `disabled` or `error` (`fired` also in observe mode, where nothing acts) |
@@ -245,7 +246,8 @@ to one and not the other fails the build.
 With `range_ms`, `GET /api/ui/run` holds only the newest `range_ms` of a run more than one and
 a half times as long, and at most 10,000 steps (`stretch.from` says where it really begins).
 The first step may be an earlier one: the step whose frame the next one shows, which is also
-the one that entered its state. `incidents`, `dwell_ms`, `moves` and `landed` are still the whole run's.
+the one that entered its state. When the run stood still (held, paused, handed over) into the
+stretch, the step it waited from comes too, after that one. `incidents`, `dwell_ms`, `moves` and `landed` are still the whole run's.
 
 | Request | Answer |
 |---|---|

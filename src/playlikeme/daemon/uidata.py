@@ -162,6 +162,7 @@ def _steps(rid: str, lines: list[dict], numbers: dict[str, int]) -> list[dict]:
         # null: a run from before the inputs were recorded
         "acts": ln["acts"] if isinstance(ln.get("acts"), list) else None,
         "would": ln["would"] if isinstance(ln.get("would"), list) else None,
+        "matched": list(ln.get("matched") or []),
         "version": numbers.get(ln.get("version")),
         "swapped": bool(ln.get("swapped")),
         "rules": ln["decisions"] if "decisions" in ln and _eventful(ln, prev) else None,
@@ -173,15 +174,20 @@ def _stretch(auth: Authoring, rid: str, db: RunReader, numbers: dict[str, int], 
              lead: bool = True) -> dict:
     """The steps from number `first` to `last`: at most the newest `MAX_STEPS` of them. With
     `lead`, the step whose frame the first one shows comes before them when it is an earlier one:
-    a change of state always keeps a frame, so it also says what state the run was in."""
+    a change of state always keeps a frame, so it also says what state the run was in. A step the
+    run stood still from, up to `first`, comes too: that time is its own, not a state's.
+    Only a whole run has its rules: they are nine tenths of a stretch, and one is read at every
+    move over the run, where a step's own are read when it is looked at."""
     first = max(first, db.back_from(last, MAX_STEPS))
+    if lead:
+        first = db.waiting_into(first)
     shown = first
     if lead and (kept := db.frames(last=first, limit=1)):
         first = kept[0]["idx"]
-    lines = list(db.lines(first, first, full=True)) if first < shown else []
-    lines += db.lines(shown, last, full=True)
     n = db.totals()
     whole = first == 0 and last >= n["steps"] - 1
+    lines = list(db.lines(first, first, full=whole)) if first < shown else []
+    lines += db.lines(shown, last, full=whole)
     at = next((ln["wall_ms"] for ln in lines if ln["idx"] >= shown), n["wall_start"])
     return {
         "stretch": {"from": at, "to": lines[-1]["wall_ms"] if lines else at, "whole": whole},

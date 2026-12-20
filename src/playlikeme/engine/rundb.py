@@ -437,6 +437,12 @@ class RunReader:
             or self._c.execute("SELECT idx FROM steps ORDER BY idx LIMIT 1").fetchone()
         return row and row[0]
 
+    def waiting_into(self, idx: int) -> int:
+        """The number of the step before `idx` when the run stood still from it on (held, paused,
+        handed over), else `idx`."""
+        row = self._c.execute("SELECT idx, status FROM steps WHERE idx < ? ORDER BY idx DESC LIMIT 1", (idx,)).fetchone()
+        return row[0] if row and row[1] in _WAITED else idx
+
     def back_from(self, last: int, n: int) -> int:
         """The number of the step `n` - 1 kept steps before `last` (the first, when there are fewer)."""
         row = self._c.execute("SELECT MIN(idx), MIN(wall_ms) FROM (SELECT idx, wall_ms FROM steps WHERE idx <= ? "
