@@ -57,6 +57,24 @@ describe('RunPicker', () => {
     expect(rows()[2].getAttribute('aria-current')).toBe('true')
   })
 
+  it('every scenario shows its own run going, also one that is not on screen', async () => {
+    const { w } = await make()
+    const conn = useConnection()
+    const set = (toy: string | null, other: string | null) =>
+      (conn.status = [{ id: 'toy', run: 'toy-0003', run_status: toy } as never, { id: 'other', run: 'other-0001', run_status: other } as never])
+    const dots = () => [...document.querySelectorAll<HTMLElement>('[data-scenario]')].map((e) => [e.querySelector<HTMLElement>('.rpk-dot')!.dataset.k, e.querySelector('.rpk-st')!.textContent])
+    set('stopped', 'running')
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    expect(dots()).toEqual([['off', ''], ['running', 'Running']])
+    set('running', 'paused')
+    await flushPromises()
+    expect(dots()).toEqual([['running', 'Running'], ['paused', i18n.global.t('status.paused')]])
+    set('running', 'error')
+    await flushPromises()
+    expect(dots()[1]).toEqual(['off', ''])
+  })
+
   it('while another run loads it is the one named and checked, with a ring', async () => {
     const { w, run } = await make()
     expect(w.find('.ls-ring').exists()).toBe(false)

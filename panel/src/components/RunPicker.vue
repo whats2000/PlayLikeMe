@@ -49,6 +49,11 @@ const scenarios = computed(() => {
 
 const entry = computed(() => (scenario.value ? conn.status.find((e) => e.id === scenario.value) ?? null : null))
 const STATUS_WORD: Record<string, string> = { running: 'status.running', held: 'status.held', yielded: 'status.held', paused: 'status.paused' }
+/** a scenario's own run while it goes on, whether or not it is the one on screen */
+const going = (id: string) => {
+  const st = conn.status.find((e) => e.id === id)?.run_status ?? ''
+  return st in STATUS_WORD ? { k: st, word: t(STATUS_WORD[st]) } : { k: 'off', word: '' }
+}
 const rows = computed(() => {
   // another scenario's runs are not known until it is read
   const ids = scenario.value === run.doc?.scenario.id ? [...(run.doc?.runs ?? [])] : []
@@ -145,10 +150,10 @@ onBeforeUnmount(offEsc)
         :aria-current="s === scenario || undefined"
         @click="pickScenario(s)"
       >
-        <i class="rpk-dot" :data-k="s === scenario ? (props.kind ?? 'off') : 'off'" aria-hidden="true" />
+        <i class="rpk-dot" :data-k="going(s).k" aria-hidden="true" />
         <b>{{ s }}</b>
         <span v-if="untrusted(s)" v-tooltip.bottom="t('runs.untrustedTip')" class="rpk-mt">{{ t('runs.untrusted') }}</span>
-        <span class="rpk-st" />
+        <span class="rpk-st">{{ going(s).word }}</span>
         <svg v-if="s === scenario" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
         <i v-else class="rpk-ck" aria-hidden="true" />
       </button>
