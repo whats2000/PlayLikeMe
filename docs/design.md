@@ -1242,6 +1242,33 @@ the place for it: the folder is in `.gitignore`, so a scenario there is never
 part of the PlayLikeMe repository or its pull requests. The repository's own
 tests use generic fixtures: small test pages written for the purpose.
 
+### Adding and sharing scenarios from the panel
+
+Status: planned for the pull request after the author panel's, in this order.
+Each part that changes the panel is a demo on the board first.
+
+1. **A draft goes live on top of the newest version.** Today a draft made from
+   an older version replaces what went live after it. Instead its own changes
+   are applied to the live version, the result is checked as any draft is, and
+   only then does it go live. Where the two changed the same thing, nothing
+   goes live: the panel names the files, and the author or the agent proposes
+   again from the newest version.
+2. **New and installed scenarios**, from the scenario list of the run picker:
+   - *New* takes a name and makes an empty scenario, already a git repository,
+     for the agent to build in.
+   - *Install* takes a git address and clones it into `scenarios/`. Only
+     `https` and `ssh` addresses are accepted, and nothing in the repository
+     is executed. The main branch may have any name.
+   - An installed scenario starts untrusted (see Importing): it can only be
+     observed until the person allows it to act. The two ship together, never
+     the install alone.
+3. **Push and update.** A scenario with versions its remote lacks says how
+   many, beside the button that pushes them. Signing in is git's own: the
+   panel never asks for or keeps a password. Templates are cut from
+   screenshots and can show an account name, so the first push shows every
+   image that becomes public. An update from the remote is reviewed as a diff
+   before it goes live (see Updates and forks) and needs part 1.
+
 ## Prior art
 
 ### Klick'r (Smart AutoClicker)
