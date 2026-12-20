@@ -2,6 +2,8 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+from pathlib import Path
+
 import numpy as np
 
 from playlikeme.engine.frames import FrameStore
@@ -68,3 +70,16 @@ def test_untracked_files_are_pruned_first(tmp_path):
     store._order.clear()  # simulate a file this store never tracked
     store.put(_frame(1))
     assert not stray.exists()
+
+
+def test_a_put_does_not_list_the_folder(tmp_path, monkeypatch):
+    """A run of days keeps thousands of frames: the folder is read once, when the store opens."""
+    store = FrameStore(tmp_path / "s", keep_recent=2)
+    listed = []
+    real = Path.glob
+    monkeypatch.setattr(Path, "glob", lambda self, p: listed.append(p) or real(self, p))
+    for i in range(5):
+        store.put(_frame(i))
+    assert listed == []
+    monkeypatch.undo()
+    assert len(list((tmp_path / "s").glob("*.png"))) == 2

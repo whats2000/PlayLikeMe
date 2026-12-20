@@ -75,6 +75,8 @@ def record(report, t_ms: int, frame_id: str | None, values: dict | None = None,
         "would": list(getattr(report, "would", None) or []) if mode == "observe" else None,
         "changed": getattr(report, "changed", None),
     }
+    if getattr(report, "shed", False):
+        line["shed"] = True       # the writer was far behind: the decisions and frame were not kept
     if getattr(report, "before_frame", None):
         line["before_frame"] = report.before_frame
     return line

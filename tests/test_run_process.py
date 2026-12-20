@@ -18,7 +18,7 @@ from playlikeme.daemon.host import RunnerHost
 from playlikeme.daemon.uidata import ui_run
 from playlikeme.daemon.worker import RunProcess
 from playlikeme.engine.frames import FrameStore
-from playlikeme.engine.rundb import RunDb
+from playlikeme.engine.rundb import RunDb, open_run
 from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.runner import Mode, Runner, RunStatus
 from playlikeme.scenario.load import load_scenario
@@ -228,6 +228,52 @@ def test_the_loop_never_waits_for_the_disk_or_a_listener(tmp_path):
     log = read_run(tmp_path)
     assert [(ln["seq"], ln["frame"]) for ln in log] == told == [(r.seq, r.frame) for r in reports]
     assert any(f for _, f in told)
+
+
+def test_a_writer_far_behind_sheds_the_detail_of_quiet_steps_and_nothing_else(tmp_path, monkeypatch):
+    """What waits to be written has a limit, so a slow disk cannot fill the memory."""
+    from fixtures.toy import ToyBackend
+    from playlikeme.engine import runner as engine
+    monkeypatch.setattr(engine, "QUEUE_STEPS", 5)
+    go, clock, writer = threading.Event(), FakeClock(), Janitor("w")
+    writer.submit(lambda: go.wait(WAIT_S))
+    waiting = []
+    submit = writer.submit
+    monkeypatch.setattr(writer, "submit", lambda fn, key=None: waiting.append(fn) or submit(fn, key))
+    db = RunDb(tmp_path / "run.db")
+    runner = Runner(load_scenario(write_toy_scenario(tmp_path / "s")), ToyBackend(clock, start="list"), clock,
+                    mode=Mode.OBSERVE, run_log=db, frame_store=FrameStore(tmp_path / "f"), writer=writer)
+    reports = runner.run(30)
+    runner.stop("enough")
+    runner.step()
+    go.set()
+    assert writer.close(WAIT_S)
+    db.close()
+    log = read_run(tmp_path)
+    assert [ln["seq"] for ln in log][:30] == [r.seq for r in reports]       # every step is there
+    assert log[-1]["status"] == "stopped" and log[-1]["stop"] == "enough"
+    assert all(ln["decisions"] and not ln.get("shed") for ln in log[:5])
+    shed = [ln for ln in log if ln.get("shed")]
+    assert len(shed) >= 20 and all(not ln["decisions"] for ln in shed)
+    with open_run(tmp_path) as r:
+        assert r.totals()["shed"] == len(shed) == sum(h["shed"] for h in r.overview(3600_000))
+
+
+def test_a_busy_step_is_never_shed(tmp_path, monkeypatch):
+    from fixtures.toy import ToyBackend
+    from playlikeme.engine import runner as engine
+    monkeypatch.setattr(engine, "QUEUE_STEPS", 0)
+    go, clock, writer = threading.Event(), FakeClock(), Janitor("w")
+    writer.submit(lambda: go.wait(WAIT_S))
+    db = RunDb(tmp_path / "run.db")
+    runner = Runner(load_scenario(write_toy_scenario(tmp_path / "s")), ToyBackend(clock), clock,
+                    mode=Mode.LIVE, run_log=db, frame_store=FrameStore(tmp_path / "f"), writer=writer)
+    runner.run(30)
+    go.set()
+    assert writer.close(WAIT_S)
+    db.close()
+    busy = [ln for ln in read_run(tmp_path) if ln["fired"] or ln["refused"] or ln["acts"] or ln["pause"]]
+    assert busy and all(ln["decisions"] and ln["frame"] and not ln.get("shed") for ln in busy)
 
 
 def test_a_log_is_the_same_with_and_without_a_writer(tmp_path):

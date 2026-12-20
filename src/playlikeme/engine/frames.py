@@ -72,6 +72,8 @@ class FrameStore:
         # so they start in mtime order and this session's puts follow them.
         existing = sorted(self.dir.glob("*.png"), key=lambda p: p.stat().st_mtime)
         self._order: list[str] = [p.stem for p in existing]
+        # what is on disk and not being deleted, kept up here: the folder is listed only now
+        self._sizes: dict[str, int] = {p.stem: p.stat().st_size for p in existing}
 
     # -- the record of what to keep ------------------------------------------
 
@@ -119,6 +121,7 @@ class FrameStore:
         if fid in self._order:
             self._order.remove(fid)
         self._order.append(fid)
+        self._sizes[fid] = len(data)
         self._count += 1
         self._seqno[fid] = self._count
         changed = False
@@ -151,6 +154,7 @@ class FrameStore:
         """Delete frame `fid`: the index says cleared now, the file goes right after the
         index is on disk, so it never claims a frame that is gone as kept."""
         self.ranges.gone(fid)
+        self._sizes.pop(fid, None)
         with self._cv:
             self._doomed.add(fid)
         self._schedule()
@@ -262,6 +266,7 @@ class FrameStore:
         self._save()
         keep = self.pinned | self._recent_ids()
         self.ranges.keep_only(keep)
+        self._sizes = {f: n for f, n in self._sizes.items() if f in keep}
         self._order = [f for f in self._order if f in keep]
         self._after = 0
         with self._cv:
@@ -287,30 +292,22 @@ class FrameStore:
             for fid in [f for f in self._order if f not in spared]:
                 self._drop(fid)
                 self._order.remove(fid)
-        sizes: dict[str, tuple[int, float]] = {}
-        for p in self.dir.glob("*.png"):
-            try:
-                st = p.stat()
-            except FileNotFoundError:
-                continue
-            sizes[p.stem] = (st.st_size, st.st_mtime)
-        total = sum(sz for sz, _ in sizes.values())
+        total = sum(self._sizes.values())
         if total <= self.max_bytes:
             return
         # The byte budget is a backstop for ordinary frames only, oldest first, never
         # the recent window: a warning's or an error's pinned frames always stay.
         tracked = set(self._order)
-        untracked = sorted((f for f in sizes if f not in tracked and f not in self.pinned),
-                           key=lambda f: sizes[f][1])
         keepers = self.pinned | self._recent_ids()
-        order = untracked + [f for f in self._order if f not in keepers] \
+        order = [f for f in self._sizes if f not in tracked and f not in self.pinned] \
+            + [f for f in self._order if f not in keepers] \
             + [f for f in self._order if f in keepers and f not in self.pinned]
         for fid in order:
             if total <= self.max_bytes:
                 break
             if fid in recent:
                 continue
-            total -= sizes.get(fid, (0, 0))[0]
+            total -= self._sizes.get(fid, 0)
             self._drop(fid)
             if fid in tracked:
                 self._order.remove(fid)

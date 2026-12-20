@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, idx INTEGER, seq INTE
 CREATE INDEX IF NOT EXISTS events_idx ON events (idx);
 CREATE INDEX IF NOT EXISTS events_level ON events (level, t_ms);
 CREATE TABLE IF NOT EXISTS minutes (m INTEGER PRIMARY KEY, steps INTEGER, acts INTEGER,
-    refused INTEGER, warns INTEGER, errors INTEGER);
+    refused INTEGER, warns INTEGER, errors INTEGER, shed INTEGER);
 """
 
 
@@ -79,7 +79,7 @@ class RunDb:
         self._c.executescript(_SCHEMA)
         self._c.execute("INSERT OR IGNORE INTO meta VALUES ('format', ?)", (str(FORMAT),))
         self._totals = json.loads(self._meta("totals") or "null") or {
-            "steps": 0, "acts": 0, "warns": 0, "errors": 0, "stops": 0, "start_ms": None, "end_ms": None,
+            "steps": 0, "acts": 0, "warns": 0, "errors": 0, "stops": 0, "shed": 0, "start_ms": None, "end_ms": None,
             "wall_start": None, "wall_end": None, "wall_estimated": False,
             "dwell_ms": {}, "unknown_ms": 0, "waiting_ms": 0}
         self._thinned = int(self._meta("thinned") or 0)     # the first block not thinned yet
@@ -184,13 +184,14 @@ class RunDb:
                 n["unknown_ms"] += gap
         n["end_ms"], n["wall_end"] = t, wall
         n["stops"] += bool(line.get("pause")) and not (self._prev and self._prev[3])
-        for key, by in (("steps", 1), ("acts", acts), ("warns", warns), ("errors", errors)):
+        for key, by in (("steps", 1), ("acts", acts), ("warns", warns), ("errors", errors),
+                        ("shed", int(bool(line.get("shed"))))):
             n[key] += by
         self._set("totals", _dump(n))
-        self._c.execute("INSERT INTO minutes VALUES (?,1,?,?,?,?) ON CONFLICT (m) DO UPDATE SET steps=steps+1, "
+        self._c.execute("INSERT INTO minutes VALUES (?,1,?,?,?,?,?) ON CONFLICT (m) DO UPDATE SET steps=steps+1, "
                         "acts=acts+excluded.acts, refused=refused+excluded.refused, warns=warns+excluded.warns, "
-                        "errors=errors+excluded.errors",
-                        (wall // MINUTE, acts, len(line.get("refused") or []), warns, errors))
+                        "errors=errors+excluded.errors, shed=shed+excluded.shed",
+                        (wall // MINUTE, acts, len(line.get("refused") or []), warns, errors, int(bool(line.get("shed")))))
 
     def _seal(self, b: int) -> None:
         """The block is full: its steps' details become one compressed piece."""
@@ -373,9 +374,9 @@ class RunReader:
         """Counts per `bucket_ms` of wall-clock time; a bucket with no step has no row."""
         size = max(1, bucket_ms // MINUTE)
         rows = self._c.execute(
-            "SELECT m / ? * ?, SUM(steps), SUM(acts), SUM(refused), SUM(warns), SUM(errors) FROM minutes "
+            "SELECT m / ? * ?, SUM(steps), SUM(acts), SUM(refused), SUM(warns), SUM(errors), SUM(shed) FROM minutes "
             "WHERE m BETWEEN ? AND ? GROUP BY 1 ORDER BY 1", (size, size, since // MINUTE, until // MINUTE))
-        return [dict(zip(("t", "steps", "acts", "refused", "warns", "errors"), (m * MINUTE, *rest))) for m, *rest in rows]
+        return [dict(zip(("t", "steps", "acts", "refused", "warns", "errors", "shed"), (m * MINUTE, *rest))) for m, *rest in rows]
 
 
 # -- runs from before ----------------------------------------------------------

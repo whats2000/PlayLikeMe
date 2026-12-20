@@ -46,6 +46,11 @@ class RunStatus(StrEnum):
     STOPPED = "stopped"
 
 
+# How far the writer may fall behind before steps go to it with less
+QUEUE_STEPS = 200
+QUEUE_BYTES = 100_000_000
+
+
 @dataclass
 class StepReport:
     seq: int
@@ -69,6 +74,7 @@ class StepReport:
     changed: bool | None = None    # the frame is not the previous step's (None: no previous one)
     before_frame: str | None = None   # turning unknown: the last recognised step's frame, kept now
     version: str | None = None     # the scenario version this step ended on
+    shed: bool = False             # its details were let go: the writer was too far behind
 
 
 @dataclass
@@ -158,6 +164,8 @@ class Runner:
         self.run_log = run_log
         self.frame_store = frame_store
         self.writer = writer
+        self._behind, self._behind_lock = [0, 0], threading.Lock()   # waiting to be written: steps, bytes of frames
+        self._last_state: str | None = None
         self._write_failed = False     # keeping this step's record failed somewhere: a warning
         self._logged_wait: tuple | None = None   # the waiting span the log last wrote
         self._prev_state: str | None = None
@@ -297,9 +305,39 @@ class Runner:
                       self.trace.warnings, listeners)
         if self.writer is None:
             self._keep(rec)
-        else:
-            self.writer.submit(lambda: self._keep(rec))
+            return report
+        size = self._shed(rec)
+        with self._behind_lock:
+            self._behind[0] += 1
+            self._behind[1] += size
+
+        def keep() -> None:
+            try:
+                self._keep(rec)
+            finally:
+                with self._behind_lock:
+                    self._behind[0] -= 1
+                    self._behind[1] -= size
+        self.writer.submit(keep)
         return report
+
+    def _shed(self, rec: _Record) -> int:
+        """The bytes of frame `rec` has the writer hold. When the writer is too far behind, the
+        step goes without its near-miss crops, and a quiet one without decisions and frame too:
+        never an input, a refusal, a pause, a stop, a change of state or an unknown screen."""
+        r, was = rec.report, self._last_state
+        self._last_state = r.state
+        size = rec.frame.image.nbytes if rec.frame is not None else 0
+        steps, held = self._behind
+        if steps < QUEUE_STEPS and held + size <= QUEUE_BYTES:
+            return size
+        rec.evidence = []
+        if (r.state is None or r.state != was or r.status is not RunStatus.RUNNING or r.fired or r.refused
+                or r.pause or r.acts or r.swapped or r.incident):
+            return size
+        r.decisions, r.shed = [], True
+        rec.frame = rec.previous = None
+        return 0
 
     def _keep(self, rec: _Record) -> None:
         """Everything that is kept of a step or told about it. With a writer this runs on its
