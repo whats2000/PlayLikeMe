@@ -235,7 +235,8 @@ A run keeps its frames by one rule, applied while it runs and again when it ends
   (default 10) before and after are always kept, and every frame in between.
 - **Neither**: only the newest 50 frames stay, also when the run ends. The latest
   ten frames of each state stay as well. A near miss (a score just under its bar)
-  is neither: its crop is kept as a sample, not the step's frame.
+  is neither: its crop is kept as a sample, not the step's frame. The newest
+  `settings.samples.keep` crops stay.
 
 Pinned frames (a warning's, those around an error) are never deleted, not even by
 the 200 MB byte budget, which only trims ordinary frames. A step whose frame was

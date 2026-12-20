@@ -21,7 +21,7 @@ from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.activity import NoActivity
 from playlikeme.engine.decisions import Check, ConditionRecord, EventRecord
 from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
-from playlikeme.engine.samples import prune, save_near_misses
+from playlikeme.engine.samples import CropFolder, prune_bundles, save_near_misses
 from playlikeme.engine.trace import Trace
 from playlikeme.nodes.core.actions import StopRequest
 from playlikeme.engine.values import Values
@@ -145,6 +145,7 @@ class Runner:
         self._hold_until = 0  # no input before this time (an event's delay_after_ms)
         self._recoveries = 0  # on_unknown events run during this unknown spell
         self._samples_saved = 0
+        self._crops: dict[Path, CropFolder] = {}
         self._sampled_seq: int | None = None   # a step that ran nothing still holds the last one's evidence
         self._needs_fit = True        # lock the tab to the recorded view first
         self._sample_times: dict[str, int] = {}
@@ -540,8 +541,8 @@ class Runner:
             saved = save_near_misses(rec.evidence, folder, s.near_miss, rec.now, self._samples_saved,
                                      last=self._sample_times, per_node_ms=s.per_node_ms)
             if saved:
-                self._samples_saved += saved
-                prune(folder, s.keep)
+                self._samples_saved += len(saved)
+                self._crops.setdefault(folder, CropFolder(folder)).added(saved, s.keep)
         except OSError as e:
             self._failed(rec, "samples_failed", e, str(e))
 
@@ -833,7 +834,7 @@ class Runner:
                     frames=list(self.frames), trace=self.trace.entries(),
                     evidence=self.processor.evidence, values=self.values.snapshot(),
                     run=self._run_id())
-                prune(self.incidents_dir, self.scenario.settings.incidents_keep, dirs=True)
+                prune_bundles(self.incidents_dir, self.scenario.settings.incidents_keep)
             except OSError as e:
                 # The pause stands even when its bundle cannot be written.
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "incident_failed",

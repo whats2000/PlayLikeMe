@@ -7,6 +7,7 @@ import numpy as np
 from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.runner import Mode, Runner
+from playlikeme.engine.samples import CropFolder
 from playlikeme.imageio import read_image, write_image
 from playlikeme.scenario.load import load_scenario
 
@@ -65,3 +66,49 @@ def test_incidents_pruned_to_keep(tmp_path):
 def test_evidence_carries_its_bar(list_world):
     r = list_world.run("core.match", template="title", threshold=0.8)
     assert r.evidence[0].bar == 0.8
+
+
+def crop(folder, n):
+    """A crop as an earlier run left it, numbered `n`."""
+    p = folder / f"core.match_0.700_{n:010d}_{n:04d}.png"
+    p.write_bytes(b"x")
+    return p
+
+
+def test_the_limit_still_holds_past_the_ten_thousandth_crop(tmp_path):
+    for n in range(9_996, 10_006):
+        crop(tmp_path, n)
+    folder = CropFolder(tmp_path)
+    new = crop(tmp_path, 10_006)
+    folder.added([new.name], keep=3)
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f"core.match_0.700_{n:010d}_{n:04d}.png"
+                                                          for n in (10_004, 10_005, 10_006)]
+
+
+def test_a_folder_is_listed_once_however_many_crops_are_saved(tmp_path, monkeypatch):
+    lists = []
+    real = type(tmp_path).iterdir
+    monkeypatch.setattr(type(tmp_path), "iterdir", lambda self: lists.append(self) or real(self))
+    folder = CropFolder(tmp_path)
+    for n in range(50):
+        folder.added([crop(tmp_path, n).name], keep=5)
+    assert len(lists) == 1
+    assert len(list(real(tmp_path))) == 5
+
+
+def test_a_large_excess_goes_a_batch_at_a_time(tmp_path):
+    for n in range(30):
+        crop(tmp_path, n)
+    folder = CropFolder(tmp_path, batch=10)
+    left = []
+    for n in range(30, 33):
+        folder.added([crop(tmp_path, n).name], keep=5)
+        left.append(len(list(tmp_path.iterdir())))
+    assert left == [21, 12, 5]
+
+
+def test_what_playlikeme_did_not_write_is_never_deleted(tmp_path):
+    (tmp_path / "mine.png").write_bytes(b"x")
+    folder = CropFolder(tmp_path)
+    folder.added([crop(tmp_path, n).name for n in range(4)], keep=1)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["core.match_0.700_0000000003_0003.png", "mine.png"]

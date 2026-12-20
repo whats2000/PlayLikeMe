@@ -12,7 +12,7 @@ from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.activity import FakeActivity, NoActivity
 from playlikeme.engine.runner import Mode, Runner, RunStatus
-from playlikeme.engine.samples import prune
+from playlikeme.engine.samples import CropFolder, prune_bundles
 from playlikeme.geometry import Point, Rect
 from playlikeme.imageio import write_image
 from playlikeme.nodes.items import Item
@@ -42,7 +42,7 @@ def test_prune_keeps_foreign_folders(tmp_path):
         d = tmp_path / f"toy-{seq:06d}-unknown_state"
         d.mkdir()
         (d / "incident.json").write_text("{}", encoding="utf-8")
-    prune(tmp_path, 1, dirs=True)
+    prune_bundles(tmp_path, 1)
     names = sorted(p.name for p in tmp_path.iterdir())
     assert names == [".git", "my_notes", "templates", "toy-000003-unknown_state"]
 
@@ -52,7 +52,7 @@ def test_prune_keeps_foreign_files(tmp_path):
         write_image(tmp_path / name, np.zeros((4, 4, 3), np.uint8))
     for i in range(3):
         write_image(tmp_path / f"core.match_0.850_{i:010d}_{i:04d}.png", np.zeros((4, 4, 3), np.uint8))
-    prune(tmp_path, 1)
+    CropFolder(tmp_path).added(["core.match_0.850_0000000002_0002.png"], keep=1)
     names = sorted(p.name for p in tmp_path.iterdir())
     assert names[:2] == ["core.match_0.850_0000000002_0002.png", "go.png"] and "start.png" in names
 
