@@ -81,10 +81,18 @@ plain browser tab, and that host is the standard. It differs from a web page:
 
 - Examples in docs, code, tests and commits are invented or generic, never
   from a specific game; fixtures are pages written for the purpose.
-- Code, docs, commits and agent-facing text are English. Every UI string goes
-  through the translation files and is added in English, Traditional
-  Chinese, Simplified Chinese, Japanese and Korean at once. The README exists in the
-  same five languages; change all five in one commit.
+- Code, docs, commits and agent-facing text are English.
+- **Five languages, always together**: English, Traditional Chinese,
+  Simplified Chinese, Japanese and Korean. A commit that changes one changes
+  all five:
+  - **README**: `README.md` and `README.{zh-TW,zh-CN,ja,ko}.md`. Before
+    committing, `grep -c '^## ' README*.md` gives one number for all five. A
+    language that lacks the section being changed gets the whole section in
+    that commit, not a note for later.
+  - **Language files**: every UI string goes through
+    `panel/src/i18n/locales/*.json` and the daemon's through
+    `src/playlikeme/i18n.py`. A key is added, reworded or removed in all five;
+    an English text never stands in for a missing translation.
 - Commits: Conventional Commits, `type(scope): summary`, lower-case
   imperative; types `init feat fix docs refactor test chore spike`.
 
