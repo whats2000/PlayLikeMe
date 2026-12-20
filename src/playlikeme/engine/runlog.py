@@ -40,6 +40,46 @@ def read_end(folder: Path) -> tuple[str, str] | None:
         return None
 
 
+def record(report, t_ms: int, frame_id: str | None, values: dict | None = None,
+           version: str | None = None, mode: str | None = None) -> dict:
+    """All that is kept of a step, as JSON can hold it."""
+    pause = None
+    if report.pause is not None:
+        try:
+            reason = report.pause.text("en")
+        except (KeyError, IndexError, ValueError):
+            reason = report.pause.key
+        pause = {"kind": str(report.pause.kind), "reason": reason, "key": report.pause.key,
+                 "args": {str(k): _json_safe(v) for k, v in report.pause.args.items()}}
+    line = {
+        "t_ms": t_ms,
+        "seq": report.seq,
+        "state": report.state,
+        "fired": list(report.fired),
+        "refused": [list(r) for r in report.refused],
+        "status": str(report.status),
+        "pause": pause,
+        "stop": getattr(report, "stop_reason", "") or None,
+        "frame": frame_id,
+        "decisions": [to_json(r) for r in report.decisions],
+        "swapped": report.swapped,
+        "values": values,
+        "version": version,
+        "mode": mode,
+        # an incident's story (older lines lack these: readers take a missing one as unknown)
+        "closest": getattr(report, "closest", None),
+        "clicks": list(getattr(report, "clicks", None) or []),
+        # every input the step sent, also by an event that then failed; [] : it sent nothing
+        "acts": list(getattr(report, "acts", None) or []),
+        # an Observe run: the inputs it would send (None: a run that acts)
+        "would": list(getattr(report, "would", None) or []) if mode == "observe" else None,
+        "changed": getattr(report, "changed", None),
+    }
+    if getattr(report, "before_frame", None):
+        line["before_frame"] = report.before_frame
+    return line
+
+
 class RunLog:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -62,40 +102,7 @@ class RunLog:
     def append(self, report, t_ms: int, frame_id: str | None, values: dict | None = None,
                version: str | None = None, mode: str | None = None) -> int:
         """Write the step's line; returns its number in the log (0 for the first)."""
-        pause = None
-        if report.pause is not None:
-            try:
-                reason = report.pause.text("en")
-            except (KeyError, IndexError, ValueError):
-                reason = report.pause.key
-            pause = {"kind": str(report.pause.kind), "reason": reason, "key": report.pause.key,
-                     "args": {str(k): _json_safe(v) for k, v in report.pause.args.items()}}
-        line = {
-            "t_ms": t_ms,
-            "seq": report.seq,
-            "state": report.state,
-            "fired": list(report.fired),
-            "refused": [list(r) for r in report.refused],
-            "status": str(report.status),
-            "pause": pause,
-            "stop": getattr(report, "stop_reason", "") or None,
-            "frame": frame_id,
-            "decisions": [to_json(r) for r in report.decisions],
-            "swapped": report.swapped,
-            "values": values,
-            "version": version,
-            "mode": mode,
-            # an incident's story (older lines lack these: readers take a missing one as unknown)
-            "closest": getattr(report, "closest", None),
-            "clicks": list(getattr(report, "clicks", None) or []),
-            # every input the step sent, also by an event that then failed; [] : it sent nothing
-            "acts": list(getattr(report, "acts", None) or []),
-            # an Observe run: the inputs it would send (None: a run that acts)
-            "would": list(getattr(report, "would", None) or []) if mode == "observe" else None,
-            "changed": getattr(report, "changed", None),
-        }
-        if getattr(report, "before_frame", None):
-            line["before_frame"] = report.before_frame
+        line = record(report, t_ms, frame_id, values, version, mode)
         if self.continues is not None and self.count == 0:
             line["continues"] = self.continues
         self._f.write(json.dumps(line, ensure_ascii=False) + "\n")
