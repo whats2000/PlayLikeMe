@@ -42,7 +42,7 @@ class Humanize(_Strict):
     overshoot_chance: float = Field(0.0, ge=0, le=1)
     overshoot_px: tuple[int, int] = (4, 14)
     dwell_ms: tuple[int, int] = (60, 550)               # before pressing
-    hold_ms: tuple[int, int] = (95, 135)                # between press and release
+    hold_ms: tuple[int, int] = (95, 135)                # between press and release, of a button or a key
     step_ms: tuple[int, int] = (7, 11)                  # between move events
     wheel_gap_ms: tuple[int, int] = (22, 50)
     extra_pause_chance: float = Field(0.07, ge=0, le=1)

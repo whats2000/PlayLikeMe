@@ -127,7 +127,11 @@ class InputHandle:
         self._sent.append({"kind": "wheel", "at": _xy(p), "notches": round(dy / 120)})
 
     def key(self, k: str) -> None:
-        self._b.key(k)
+        if self._h is None:
+            self._b.key(k)
+        else:
+            from playlikeme.engine.humanize import GesturePlan, hold_time
+            self._b.key(k, plan=GesturePlan(hold_ms=hold_time(self._h, self._rng)))
         self._sent.append({"kind": "key", "key": k})
 
 

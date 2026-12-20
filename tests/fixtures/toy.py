@@ -213,7 +213,7 @@ class ToyBackend:
 
     def drag(self, a, b, plan=None): self.inputs.append(("drag", (a, b)))
     def wheel(self, p, dy, plan=None): self.inputs.append(("wheel", (p, dy)))
-    def key(self, k): self.inputs.append(("key", (k,)))
+    def key(self, k, plan=None): self.inputs.append(("key", (k,)))
 
 
 def _crop(img, r: Rect):

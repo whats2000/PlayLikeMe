@@ -276,7 +276,7 @@ class ListBackend:
     def detach(self): pass
     def health(self): return Health(True, True, True)
     def drag(self, a, b, plan=None): self.inputs.append(("drag", (a, b)))
-    def key(self, k): self.inputs.append(("key", (k,)))
+    def key(self, k, plan=None): self.inputs.append(("key", (k,)))
 
     def wheel(self, p, dy, plan=None):
         self.inputs.append(("wheel", (p, dy)))
