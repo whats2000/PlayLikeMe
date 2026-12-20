@@ -275,6 +275,26 @@ run goes on being counted. With only warnings and errors picked, the log lists
 those of the whole run. Counts on the canvas and in the inspector are of the
 whole run up to the step shown, whatever part is loaded.
 
+Planned, not built: a run's whole record has a limit in time, its newest 7 days.
+People ask whether it is stuck now and what went wrong while they were away, a
+weekend at most; an error from weeks ago is hardly ever opened. So it is built
+in, not a setting. Nobody has to restart a run to keep it small:
+
+- The run is never stopped or slowed by it. Steps, frames, warnings, errors and
+  incident reports all go by the same limit, in the background, so that nothing
+  left points at something gone.
+- What is older is only counted: the time the run has taken, its totals, and how
+  often each kind of error came, on which screen.
+- The clock is the newest step, not today: a run that has stopped loses nothing
+  more, however late somebody looks. A run stuck on an error has it as its newest.
+- The timeline must go on working. The strip, ⏮ and the log begin at the oldest
+  step kept, and the run's length still says all of it. A part being looked at
+  stays on screen when its time passes, until the author moves; a step that is
+  gone, from a link or a handoff, is said to be gone and not replaced by another.
+
+It matters only for runs longer than a week. The 48 hours kept in full, and the
+number of runs kept, stay as they are.
+
 Beside it, **Report** (報告) is a toggle for the incident's report, out only
 while asked for. The report is an album: one big picture (the incident's own
 when it opens) with a caption, and under it a strip of the whole story that
