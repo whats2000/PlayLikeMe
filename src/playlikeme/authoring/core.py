@@ -5,6 +5,7 @@
 """The authoring core. Every write goes through one lock."""
 import copy
 import json
+import logging
 import os
 import re
 import shutil
@@ -17,6 +18,7 @@ import numpy as np
 
 from playlikeme.authoring.adding import Adding
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
+from playlikeme.authoring.removing import Removing
 from playlikeme.authoring.live import LiveState, _Pending, _Runtime
 from playlikeme.authoring.verify import VerifyResult, to_json
 from playlikeme.authoring.verify import verify as run_verify
@@ -74,6 +76,7 @@ def _write_json(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
+log = logging.getLogger(__name__)
 _DECIDED_WITHIN = 50   # the last rules checked are looked for in this many of the newest steps
 
 
@@ -87,12 +90,30 @@ class Authoring:
         self._runtimes: dict[str, _Runtime] = {}
         # (draft commit, live commit) -> the draft on the live version, or why it does not go there
         self._merged: dict[tuple[str, str], str | DraftConflict] = {}
+        self._unread: set[str] = set()   # folders already said to be left out
         self.adding = Adding(self)
+        self.removing = Removing(self)
         self._views: dict[tuple[str, str], tuple] = {}   # (scenario, commit) -> what `scenario` read
 
     # -- reading ----------------------------------------------------------
     def scenario_ids(self) -> list[str]:
         return self.ws.scenario_ids()
+
+    def _readable(self) -> list[str]:
+        """The scenarios whose repository opens. A folder git cannot read (one copied in half, say)
+        is left out with a word in the log: it must not take the others with it."""
+        out = []
+        for sid in self.scenario_ids():
+            try:
+                self._repo(sid)
+            except (StoreError, OSError) as e:
+                if sid not in self._unread:
+                    log.warning("the folder %s is left out: %s", sid, e)
+                self._unread.add(sid)
+            else:
+                self._unread.discard(sid)
+                out.append(sid)
+        return out
 
     def _check_scenario(self, scenario: str) -> None:
         if scenario not in self.ws.scenario_ids():
@@ -724,7 +745,7 @@ class Authoring:
     def status(self) -> list[ScenarioStatus]:
         with self._lock:
             out = []
-            for sid in self.scenario_ids():
+            for sid in self._readable():
                 rt = self._runtime(sid)
                 last = decided = summary = None
                 db = self.ws.read_run(rt.run_id) if rt.run_id else None
@@ -859,7 +880,7 @@ class Authoring:
 
     def pending(self) -> list[PendingItem]:
         with self._lock:
-            items = [PendingItem(sid, d) for sid in self.scenario_ids() for d in self.drafts(sid)
+            items = [PendingItem(sid, d) for sid in self._readable() for d in self.drafts(sid)
                      if d.state in ("pending", "going_live")]
             return sorted(items, key=lambda i: i.draft.n, reverse=True)
 

@@ -7,6 +7,7 @@ route answers JSON; an error is one sentence, never a traceback or a store
 internal. Routes that change live, pending or runs publish the bus item."""
 import base64
 import binascii
+import contextlib
 import functools
 import json
 import logging
@@ -29,6 +30,7 @@ from playlikeme.daemon import uidata
 from playlikeme.daemon.chrome_port import check_port
 from playlikeme.daemon.launcher import Busy
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
+from playlikeme.daemon.folder import show_folder
 from playlikeme.daemon.restart import AlreadyRestarting
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.runner import Mode
@@ -437,6 +439,41 @@ async def cancel_install(request):
     return {"ok": True}
 
 
+async def reread_scenarios(request):
+    """The folder may have changed by hand: every open panel gets the list as it is now."""
+    await _publish_scenarios(request)
+    return {"ok": True}
+
+
+async def open_scenarios(request):
+    folder = _auth(request).ws.scenarios_dir
+
+    def show():
+        folder.mkdir(parents=True, exist_ok=True)
+        show_folder(folder)
+    await run_in_threadpool(show)
+    return {"ok": True}
+
+
+async def delete_scenario(request):
+    """Out of the list at once; `undelete_scenario` brings it back for a while, the recycle bin after."""
+    sid = await _scenario(request)
+    auth, host = _auth(request), request.app.state.host_runner
+
+    def remove():
+        with host.set_aside(sid) if host is not None else contextlib.nullcontext():
+            auth.removing.remove(sid)
+    await run_in_threadpool(remove)
+    await _publish_scenarios(request)
+    return {"ok": True}
+
+
+async def undelete_scenario(request):
+    await run_in_threadpool(_auth(request).removing.restore, request.path_params["id"])
+    await _publish_scenarios(request)
+    return {"ok": True}
+
+
 async def trust(request):
     """Allow an installed scenario to act, or keep it to observing again."""
     sid, trusted = await _scenario(request), _field(await _body(request), "trusted", bool)
@@ -718,6 +755,10 @@ def routes() -> list[Route]:
         _route("/api/scenarios", create_scenario, post),
         _route("/api/scenarios/install", install_scenario, post),
         _route("/api/scenarios/install/cancel", cancel_install, post),
+        _route("/api/scenarios/reread", reread_scenarios, post),
+        _route("/api/scenarios/open", open_scenarios, post),
+        _route("/api/scenarios/{id}/delete", delete_scenario, post),
+        _route("/api/scenarios/{id}/undelete", undelete_scenario, post),
         _route("/api/scenarios/{id}/trust", trust, ("PUT",)),
         _route("/api/scenarios/{id}", scenario),
         _route("/api/scenarios/{id}/versions", versions),

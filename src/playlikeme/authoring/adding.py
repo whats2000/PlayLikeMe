@@ -31,11 +31,11 @@ _STAGE = ".installing-"      # a name scenario_ids never lists
 _STALE_S = 24 * 3600
 VIEWPORT = [1280, 720]       # of a new scenario, until the agent sets the game's
 FILE = "scenario.yaml"
-_STATUS = {"badName": 400, "badAddr": 400, "no_scenario": 400, "not_found": 404, "failed": 502}
+_STATUS = {"badName": 400, "badAddr": 400, "no_scenario": 400, "not_found": 404, "gone": 404, "failed": 502}
 
 
 class AddError(StoreError):
-    """Nothing was added. `code` is what the panel words; `scenario` the one in the way."""
+    """The folder of scenarios stays as it was. `code` is what the panel words; `scenario` the one in the way."""
     def __init__(self, code: str, message: str, scenario: str | None = None):
         self.code, self.scenario = code, scenario
         self.status = _STATUS.get(code, 409)
@@ -100,7 +100,7 @@ def _remove(path: Path) -> None:
     shutil.rmtree(path, onexc=unlock)
 
 
-def _move(src: Path, dest: Path) -> None:
+def move_folder(src: Path, dest: Path) -> None:
     for wait in (0.1, 0.2, 0.4, 0.8, 1.6, None):   # a virus scanner may still hold a fresh file
         try:
             os.rename(src, dest)
@@ -129,7 +129,7 @@ class Adding:
             except OSError:
                 pass
 
-    def _named(self, name: str) -> str | None:
+    def named(self, name: str) -> str | None:
         """The scenario whose folder is `name` on a disk that ignores case."""
         return next((s for s in self._auth.scenario_ids() if s.casefold() == name.casefold()), None)
 
@@ -138,7 +138,7 @@ class Adding:
         if not _NAME.fullmatch(name) or _RESERVED.fullmatch(name):
             raise AddError("badName", "a name is letters, digits, - and _, beginning with a letter or digit")
         with self._auth._lock:
-            if there := self._named(name):
+            if there := self.named(name):
                 raise AddError("taken", f"there is already a scenario {there}", there)
             folder = self._auth.ws.scenarios_dir / name
             folder.mkdir(parents=True)
@@ -192,10 +192,10 @@ class Adding:
                     raise AddError("cancelled", "the install was cancelled")
                 name = base = folder_name(address)
                 n = 1
-                while self._named(name) or (folder / name).exists():
+                while self.named(name) or (folder / name).exists():
                     n += 1
                     name = f"{base}-{n}"
-                _move(stage, folder / name)   # whole, and already marked
+                move_folder(stage, folder / name)   # whole, and already marked
             return name
         finally:
             if stage.exists():

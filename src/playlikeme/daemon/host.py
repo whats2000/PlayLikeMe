@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -438,6 +439,20 @@ class RunnerHost:
             runner.stop("stopped by the author")
             h.wake.set()
 
+    @contextmanager
+    def set_aside(self, scenario: str):
+        """No run of `scenario` is under way inside this, and none begins."""
+        with self._lock:
+            h = self._active.get(scenario)
+            if scenario in self._active and (h is None or not h.ended):
+                raise Refused(409, "running", f"{scenario} is running; stop it first")
+        self._reserve(scenario)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._active.pop(scenario, None)
+
     def acting(self, scenario: str) -> bool:
         """A run of `scenario` that may send input is under way."""
         with self._lock:
@@ -458,6 +473,7 @@ class RunnerHost:
         process to begin again. A held or paused run is stopped but not listed: someone stopped
         it on purpose, and a restart does not start it."""
         self.auth.adding.close()
+        self.auth.removing.close()
         with self._lock:
             self._closed = True
             hosted = [(h, h.runner, h.status) for h in self._runs.values()]
@@ -479,6 +495,7 @@ class RunnerHost:
         """Stop every run and wait up to `timeout_s` in all for their threads. A run
         still going at the deadline is marked ``error``; no new run starts after this."""
         self.auth.adding.close()   # a clone under way ends too
+        self.auth.removing.close()
         with self._lock:
             self._closed = True
             hosted = [(h, h.runner) for h in self._runs.values()]
