@@ -31,6 +31,19 @@ from playlikeme.store.git import StoreError
 
 log = logging.getLogger(__name__)
 
+
+class Refused(StoreError):
+    """This scenario does not run like that. `code` is what the panel words."""
+    def __init__(self, status: int, code: str, message: str):
+        self.status, self.code = status, code
+        super().__init__(message)
+
+
+def _something_in(loaded) -> None:
+    if not loaded.scenario.states:
+        raise Refused(400, "nothing", f"{loaded.scenario.id} has nothing to run yet")
+
+
 RELEASE_S = 6.0   # a new run waits this long for the last one's tab
 _PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -160,16 +173,19 @@ class RunnerHost:
             mode = Mode(mode)
         except ValueError:
             raise StoreError(f"unknown mode {mode}") from None
+        if mode is not Mode.OBSERVE and not self.auth.trusted(scenario):
+            raise Refused(403, "untrusted", f"{scenario} was installed and may only observe until you allow it to act")
         self._reserve(scenario)
         try:
             loaded = self.auth.load_live(scenario)
+            _something_in(loaded)
             isolated = getattr(self.backend_factory, "isolated", None)
             if isolated is not None:
                 self._finish_old(scenario, leaving=1)
                 run = self.auth.ws.new_run(scenario)
                 run.log.close()          # the process writes it
                 runner = RunProcess(loaded, RunSpec(loaded.file, str(mode), run.log.path, run.frames.dir,
-                                                    self.auth.ws.incidents_dir, isolated(), continues))
+                                                    self.auth.ws.incidents_dir, isolated(), continues, scenario))
                 h = _Hosted(run.id, scenario, "live", str(mode), runner, runner, run.log, None, target=target)
                 return self._launch(h, target)
             clock = self.clock_factory()
@@ -211,6 +227,7 @@ class RunnerHost:
         try:
             files = self._png_files(frames_dir)
             loaded = self.auth.load_live(scenario)
+            _something_in(loaded)
             clock = FakeClock()
             backend = ReplayBackend(_PngFrames(files), clock, interval_ms)
             self._finish_old(scenario, leaving=1)
@@ -421,6 +438,12 @@ class RunnerHost:
             runner.stop("stopped by the author")
             h.wake.set()
 
+    def acting(self, scenario: str) -> bool:
+        """A run of `scenario` that may send input is under way."""
+        with self._lock:
+            h = self._active.get(scenario)
+            return h is not None and h.mode != str(Mode.OBSERVE) and not h.ended
+
     def runs(self) -> list[dict]:
         with self._lock:
             return [{"run": h.run, "scenario": h.scenario, "kind": h.kind, "mode": h.mode,
@@ -434,6 +457,7 @@ class RunnerHost:
         that were going (running, or yielded to the user) as the start API takes them, for the new
         process to begin again. A held or paused run is stopped but not listed: someone stopped
         it on purpose, and a restart does not start it."""
+        self.auth.adding.close()
         with self._lock:
             self._closed = True
             hosted = [(h, h.runner, h.status) for h in self._runs.values()]
@@ -454,6 +478,7 @@ class RunnerHost:
     def shutdown(self, timeout_s: float = 5) -> None:
         """Stop every run and wait up to `timeout_s` in all for their threads. A run
         still going at the deadline is marked ``error``; no new run starts after this."""
+        self.auth.adding.close()   # a clone under way ends too
         with self._lock:
             self._closed = True
             hosted = [(h, h.runner) for h in self._runs.values()]

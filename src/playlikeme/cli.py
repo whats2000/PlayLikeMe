@@ -255,6 +255,9 @@ def _run(args) -> int:
     except ScenarioError as e:
         print(f"error: {e}")
         return 1
+    if not loaded.scenario.states:
+        print(f"error: {loaded.scenario.id} has nothing to run yet")
+        return 1
     clock = SystemClock()
     backend = CdpBackend(clock, port=args.port)
     try:

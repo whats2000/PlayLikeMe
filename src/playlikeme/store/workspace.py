@@ -20,8 +20,9 @@ from playlikeme.imageio import read_image
 
 RUNS_KEEP = 3   # default: runs kept per scenario (workspace.json, "runs_keep")
 _RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
-RUN_REF = re.compile(r"run/(?P<run>[A-Za-z0-9][\w.-]*)/(?P<fid>[0-9a-f]{16})")
-_INCIDENT_REF = re.compile(r"incident/(?P<bundle>[A-Za-z0-9][\w.-]*)/(?P<seq>\d{1,9})")
+RUN_ID = re.compile(r"[^\W_][\w.-]*")   # of a run or an incident: it begins with its scenario's name
+RUN_REF = re.compile(r"run/(?P<run>[^\W_][\w.-]*)/(?P<fid>[0-9a-f]{16})")
+_INCIDENT_REF = re.compile(r"incident/(?P<bundle>[^\W_][\w.-]*)/(?P<seq>\d{1,9})")
 
 
 @dataclass
@@ -133,7 +134,7 @@ class Workspace:
     def scenario_ids(self) -> list[str]:
         if not self.scenarios_dir.is_dir():
             return []
-        return sorted(p.name for p in self.scenarios_dir.iterdir() if p.is_dir())
+        return sorted(p.name for p in self.scenarios_dir.iterdir() if p.is_dir() and not p.name.startswith("."))
 
     def runs(self, scenario: str | None = None) -> list[str]:
         if not self.runs_dir.is_dir():

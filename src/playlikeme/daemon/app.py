@@ -137,5 +137,6 @@ def create_app(auth: Authoring, token: str, port: int,
     app.state.ws_ping_s = ws_ping_s
     app.state.restart = restart
     app.state.launcher = Launcher()
+    app.state.installs = anyio.CapacityLimiter(api.INSTALLS)
     app.state.chrome = chrome_port if isinstance(chrome_port, ChromePort) else ChromePort(chrome_port)
     return app

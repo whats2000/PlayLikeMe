@@ -56,7 +56,9 @@ _SLOT_KINDS = {"identify": (Kind.CONDITION, Kind.PERCEPTION),
                "actions": (Kind.ACTION,)}
 
 
-def load_scenario(path: Path) -> LoadedScenario:
+def load_scenario(path: Path, id: str | None = None) -> LoadedScenario:
+    """`id` is what the scenario goes by where it is kept (its folder's name): it takes the place
+    of the file's own, which two copies of one scenario share."""
     path = Path(path)
     raw_bytes = path.read_bytes()
     try:
@@ -73,6 +75,8 @@ def load_scenario(path: Path) -> LoadedScenario:
         scenario = Scenario.model_validate(raw)
     except ValidationError as e:
         raise ScenarioError(_short(e)) from None
+    if id is not None:
+        scenario = scenario.model_copy(update={"id": id})
     root = path.parent
     if not (root / scenario.templates).resolve().is_relative_to(root.resolve()):
         raise ScenarioError(f"templates: {scenario.templates} leaves the scenario folder")

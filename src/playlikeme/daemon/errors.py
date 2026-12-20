@@ -36,6 +36,6 @@ def error_sentence(e: BaseException, logger: logging.Logger = log) -> tuple[int,
         logger.error("the scenario store failed", exc_info=e)
         return 500, "the scenario store failed"
     if isinstance(e, (StoreError, ScenarioError)):
-        return 400, one_line(e) or "the scenario store refused that"
+        return getattr(e, "status", 400), one_line(e) or "the scenario store refused that"
     logger.error("internal error", exc_info=e)
     return 500, "internal error"

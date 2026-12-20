@@ -57,7 +57,7 @@ def test_unexpected_load_failure_leaves_no_cache_or_draft(tmp_path, monkeypatch)
     a = _a(tmp_path)
     before = _cache_entries(tmp_path)
 
-    def boom(path):
+    def boom(*_):
         raise RuntimeError("disk on fire")
     monkeypatch.setattr("playlikeme.authoring.core.load_scenario", boom)
     with pytest.raises(RuntimeError):

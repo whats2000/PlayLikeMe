@@ -26,6 +26,8 @@ class ScenarioStatus:
     state: str | None
     last_decisions: list[dict]
     summary: RunSummary | None
+    source: str | None = None   # the address it was installed from; None: made here
+    trusted: bool = True        # False: it only observes until the person allows it to act
 
 
 @dataclass(frozen=True)

@@ -15,6 +15,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from playlikeme.authoring.adding import Adding
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
 from playlikeme.authoring.live import LiveState, _Pending, _Runtime
 from playlikeme.authoring.verify import VerifyResult, to_json
@@ -31,7 +32,7 @@ from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.feedback import add_feedback, read_feedback, remove_feedback
 from playlikeme.store.handoffs import HANDOFFS_KEEP, Handoff, HandoffQueue, UnknownIncident
 from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
-from playlikeme.store.workspace import RUN_REF, Workspace
+from playlikeme.store.workspace import RUN_ID, RUN_REF, Workspace
 
 _DRAFT_REF = re.compile(r"draft/(\d+)")
 _SOURCES = ("auto", "author", "agent")
@@ -86,6 +87,7 @@ class Authoring:
         self._runtimes: dict[str, _Runtime] = {}
         # (draft commit, live commit) -> the draft on the live version, or why it does not go there
         self._merged: dict[tuple[str, str], str | DraftConflict] = {}
+        self.adding = Adding(self)
         self._views: dict[tuple[str, str], tuple] = {}   # (scenario, commit) -> what `scenario` read
 
     # -- reading ----------------------------------------------------------
@@ -103,6 +105,17 @@ class Authoring:
                     raise StoreError(f"no scenario {scenario}")
                 self._repos[scenario] = ScenarioRepo.open(self.ws.scenarios_dir / scenario, self.git)
             return self._repos[scenario]
+
+    def trusted(self, scenario: str) -> bool:
+        """False: installed from someone else, and only to be observed until the person allows it to act."""
+        return self._repo(scenario).trusted
+
+    def trust(self, scenario: str, trusted: bool) -> None:
+        with self._lock:
+            repo = self._repo(scenario)
+            if repo.source is None:
+                raise StoreError(f"{scenario} was made here: there is nothing to trust")
+            repo.trust(trusted)
 
     def versions(self, scenario: str) -> list[Version]:
         return self._repo(scenario).versions()
@@ -154,7 +167,7 @@ class Authoring:
             raise DraftConflict(ref, clash)
         root = repo.export(tree, cache / tree)
         try:
-            loaded = load_scenario(self._scenario_file(root))
+            loaded = load_scenario(self._scenario_file(root), scenario)
         except ScenarioError as e:
             shutil.rmtree(root, ignore_errors=True)
             raise DraftConflict(ref, [], str(e)) from None
@@ -233,7 +246,7 @@ class Authoring:
 
     def load(self, scenario: str, ref: str) -> LoadedScenario:
         root = self._export(scenario, self._shown(scenario, ref))
-        return load_scenario(self._scenario_file(root))
+        return load_scenario(self._scenario_file(root), scenario)
 
     # -- drafts -----------------------------------------------------------
     def _draft_file(self, scenario: str, n: int) -> Path:
@@ -269,7 +282,7 @@ class Authoring:
             dest = self.ws.cache_dir(scenario) / commit
             try:
                 root = repo.export(commit, dest)
-                loaded = load_scenario(self._scenario_file(root))
+                loaded = load_scenario(self._scenario_file(root), scenario)
             except BaseException as e:
                 shutil.rmtree(dest, ignore_errors=True)
                 if isinstance(e, ScenarioError):
@@ -645,7 +658,7 @@ class Authoring:
             root = vs[n - 1].same_as or n if 0 < n <= len(vs) else n
             if root == (vs[-1].same_as or vs[-1].n):
                 raise StoreError(f"v{n} is already live")
-            loaded = load_scenario(self._scenario_file(self._export(scenario, old)))
+            loaded = load_scenario(self._scenario_file(self._export(scenario, old)), scenario)
             return repo.write_commit({}, old, {"Author-Kind": "author", "Reason": f"rollback to v{n}",
                                                "Load-Version": loaded.version, "Same-As": str(root)},
                                      f"Roll back to v{n}"), None
@@ -661,7 +674,7 @@ class Authoring:
                 raise DirtyRepo(paths)
             commit, draft = self._target_commit(scenario, ref)
             export = self._export(scenario, commit)
-            loaded = load_scenario(self._scenario_file(export))
+            loaded = load_scenario(self._scenario_file(export), scenario)
             repo.advance_main(commit)
             number = len(repo.versions())
             if self.pinned(scenario) is not None:
@@ -725,12 +738,13 @@ class Authoring:
                 out.append(ScenarioStatus(
                     sid, self.live_state(sid), rt.run_id or None,
                     last.get("status") if last else None, last.get("state") if last else None,
-                    list(decided["decisions"]) if decided else [], summary))
+                    list(decided["decisions"]) if decided else [], summary,
+                    self._repo(sid).source, self._repo(sid).trusted))
             return out
 
     def step(self, run: str, seq: int) -> StepView | None:
         with self._lock:
-            if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
+            if not RUN_ID.fullmatch(run):
                 return None
             db = self.ws.read_run(run)
             if db is None:
@@ -760,7 +774,7 @@ class Authoring:
             rt = self._runtimes.get(scenario)
             run = rt.run_id if rt is not None else None
         if (seq is None or at_ms is None or not isinstance(run, str)
-                or not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run)):
+                or not RUN_ID.fullmatch(run)):
             return None
         db = self.ws.read_run(run)
         if db is None:
@@ -776,7 +790,7 @@ class Authoring:
     def incident(self, id: str) -> IncidentView:
         with self._lock:
             d = self.ws.incidents_dir / id
-            if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", id) or not (d / "incident.json").is_file():
+            if not RUN_ID.fullmatch(id) or not (d / "incident.json").is_file():
                 raise UnknownIncident(f"no incident {id}")
             info = json.loads((d / "incident.json").read_text(encoding="utf-8"))
             ev = d / "evidence.json"

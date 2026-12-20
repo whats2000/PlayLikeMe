@@ -13,6 +13,7 @@ import logging
 import re
 from pathlib import Path
 
+import anyio
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -38,6 +39,7 @@ from playlikeme.store.samples import Mark
 log = logging.getLogger(__name__)
 
 PANEL = Author("author", "panel")
+INSTALLS = 4   # at once; another waits its turn
 _MODES = [str(m) for m in Mode]
 MODE_REQUIRED = f"mode is required: {', '.join(_MODES[:-1])} or {_MODES[-1]}"
 
@@ -69,7 +71,11 @@ def _error(e: Exception) -> JSONResponse:
         body = {"error": e.message, **({"code": e.code} if e.code else {})}
         return JSONResponse(body, status_code=e.status)
     status, sentence = error_sentence(e, log)
-    return JSONResponse({"error": sentence}, status_code=status)
+    body = {"error": sentence}
+    for part in ("code", "scenario"):   # what went wrong as a word, and the scenario in the way
+        if isinstance(value := getattr(e, part, None), str):
+            body[part] = value
+    return JSONResponse(body, status_code=status)
 
 
 async def http_error(request, exc: HTTPException) -> JSONResponse:
@@ -190,6 +196,18 @@ async def _publish_live(request, sid: str) -> None:
         bus.publish({"type": "live", "scenario": sid, **to_json(state)})
     except Exception:
         log.exception("could not publish the live state of %s", sid)
+
+
+async def _publish_scenarios(request) -> None:
+    """The list of scenarios changed: what a snapshot says of them, for every open panel."""
+    bus = request.app.state.bus
+    if bus is None:
+        return
+    try:
+        entries = await status(request)
+        bus.publish({"type": "scenarios", "status": entries, "live": {e["id"]: e["live"] for e in entries}})
+    except Exception:
+        log.exception("could not publish the scenarios")
 
 
 async def _publish_pending(request) -> None:
@@ -394,6 +412,40 @@ async def pending(request):
 
 async def handoffs(request):
     return to_json(await run_in_threadpool(_auth(request).handoffs, mark_seen=False))
+
+
+# -- adding a scenario ---------------------------------------------------------
+
+async def create_scenario(request):
+    sid = await run_in_threadpool(_auth(request).adding.create, _field(await _body(request), "name", str))
+    await _publish_scenarios(request)
+    return {"id": sid}
+
+
+async def install_scenario(request):
+    """Clone a scenario. Answers once it is whole; `cancel_install` with the same address ends it."""
+    address = _field(await _body(request), "address", str)
+    # threads of their own: a long transfer takes none of those the other requests share
+    limit = request.app.state.installs
+    sid = await anyio.to_thread.run_sync(_auth(request).adding.install, address, limiter=limit)
+    await _publish_scenarios(request)
+    return {"id": sid}
+
+
+async def cancel_install(request):
+    await run_in_threadpool(_auth(request).adding.cancel, _field(await _body(request), "address", str))
+    return {"ok": True}
+
+
+async def trust(request):
+    """Allow an installed scenario to act, or keep it to observing again."""
+    sid, trusted = await _scenario(request), _field(await _body(request), "trusted", bool)
+    host = request.app.state.host_runner
+    if not trusted and host is not None and host.acting(sid):
+        raise ApiError(409, f"{sid} is running; stop it first", "running")
+    await run_in_threadpool(_auth(request).trust, sid, trusted)
+    await _publish_scenarios(request)
+    return {"ok": True}
 
 
 # -- authoring ---------------------------------------------------------------
@@ -663,6 +715,10 @@ def routes() -> list[Route]:
         _route("/api/health", health),
         _route("/api/restart", restart, post),
         _route("/api/status", status),
+        _route("/api/scenarios", create_scenario, post),
+        _route("/api/scenarios/install", install_scenario, post),
+        _route("/api/scenarios/install/cancel", cancel_install, post),
+        _route("/api/scenarios/{id}/trust", trust, ("PUT",)),
         _route("/api/scenarios/{id}", scenario),
         _route("/api/scenarios/{id}/versions", versions),
         _route("/api/scenarios/{id}/drafts", drafts),

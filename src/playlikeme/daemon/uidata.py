@@ -16,8 +16,8 @@ from playlikeme.engine.rundb import RunReader, nothing
 from playlikeme.engine.runlog import read_end
 from playlikeme.i18n import LANGS, t
 from playlikeme.scenario.schema import Event, NodeRef, Scenario
+from playlikeme.store.workspace import RUN_ID
 
-_RUN_ID = re.compile(r"[A-Za-z0-9][\w.-]*")
 _AFTER_PAUSE_MS = 10_000   # as Authoring._frames_after: the log line follows the bundle's pause
 MAX_STEPS = 10_000    # in one answer
 MAX_EVENTS = 5_000
@@ -56,7 +56,7 @@ def _scenario(auth: Authoring, sid: str, version: int | None) -> dict:
     view = auth.scenario(sid, ref)
     s = Scenario.model_validate(view.graph)   # the view drops defaults; the schema restores them
     return {
-        "id": s.id, "name": s.name, "ref": ref, "version": version, "viewport": list(s.viewport),
+        "id": sid, "name": s.name, "ref": ref, "version": version, "viewport": list(s.viewport),
         "states": [{"id": name, "title": None, "sketch": None,
                     "identify": [_node(n) for n in st.identify],
                     "perceive": [_node(n) for n in st.perceive],
@@ -278,7 +278,7 @@ def _numbers(auth: Authoring, sid: str) -> dict[str, int]:
 
 def _open(auth: Authoring, sid: str, run: str) -> RunReader:
     """The run named, to read; one that took no step has nothing to ask for."""
-    db = auth.ws.read_run(run) if _RUN_ID.fullmatch(run) and run in auth.ws.runs(sid) else None
+    db = auth.ws.read_run(run) if RUN_ID.fullmatch(run) and run in auth.ws.runs(sid) else None
     if db is None:
         raise NoSuchRun(f"{sid} has no run {run}")
     if not db.count():
@@ -343,7 +343,7 @@ def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict], range_m
     runs = _run_ids(auth, sid)
     if run == "latest":
         rid = runs[-1] if runs else None
-    elif _RUN_ID.fullmatch(run) and run in runs:
+    elif RUN_ID.fullmatch(run) and run in runs:
         rid = run
     else:
         raise NoSuchRun(f"{sid} has no run {run}")

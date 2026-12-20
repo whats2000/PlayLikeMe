@@ -21,6 +21,8 @@ from playlikeme.store.git import Git, StoreBroken, StoreError
 TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident", "Same-As")
 # the reason a rollback written before Same-As existed gave
 _ROLLBACK = re.compile(r"rollback to v(\d+)")
+# in a repository's own config: where an installed scenario came from, and whether it may act
+SOURCE_KEY, TRUSTED_KEY = "playlikeme.source", "playlikeme.trusted"
 _MERGE_GIT = (2, 40)   # the first git whose merge-tree takes --merge-base
 # a full object id (SHA-1 or SHA-256): what it names never changes
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -87,15 +89,33 @@ class ScenarioRepo:
         # Commit objects by id. A commit never changes, so each is read from git once: listing
         # the versions then costs one rev-list, not one cat-file per version per call.
         self._commits: dict[str, str] = {}
+        self.main = "refs/heads/main"        # a cloned one may call it anything
+        self.origin: str | None = None       # its remote
+        self.source: str | None = None       # the address it was installed from; None: made here
+        self.trusted = True                  # False: installed, and not allowed to act yet
 
     @classmethod
-    def open(cls, dir: Path, git: Git) -> "ScenarioRepo":
+    def open(cls, dir: Path, git: Git, reason: str = "imported") -> "ScenarioRepo":
         repo = cls(dir, git)
         if not (repo.dir / ".git").exists():
-            repo._import()
-        else:
-            repo._configure()
+            repo._g("init", "-b", "main")
+        repo._configure()
+        repo._read_config()
+        if not repo._s("rev-parse", "-q", "--verify", repo.main, ok=(0, 1)):
+            repo._import(reason)   # nothing committed yet
         return repo
+
+    def _read_config(self) -> None:
+        self.main = self._s("symbolic-ref", "-q", "HEAD", ok=(0, 1)) or self.main
+        out = self._g("config", "--local", "-z", "--get-regexp", r"^(remote\.origin\.url|playlikeme\..*)$",
+                      ok=(0, 1)).decode("utf-8")
+        kept = dict(x.partition("\n")[::2] for x in out.split("\0") if x)
+        self.origin, self.source = kept.get("remote.origin.url"), kept.get(SOURCE_KEY)
+        self.trusted = self.source is None or kept.get(TRUSTED_KEY) == "true"
+
+    def trust(self, trusted: bool) -> None:
+        self._g("config", TRUSTED_KEY, "true" if trusted else "false")
+        self.trusted = trusted
 
     def _g(self, *args: str, **kw) -> bytes:
         return self.git.run(self.dir, *args, **kw)
@@ -107,10 +127,8 @@ class ScenarioRepo:
         self._g("config", "core.autocrlf", "false")
         self._g("config", "commit.gpgsign", "false")
 
-    def _import(self) -> None:
-        self._g("init", "-b", "main")
-        self._configure()
-        trailers = {"Author-Kind": "author", "Reason": "imported"}
+    def _import(self, reason: str) -> None:
+        trailers = {"Author-Kind": "author", "Reason": reason}
         try:
             trailers["Load-Version"] = load_scenario(self.dir / self.scenario_file()).version
         except Exception:
@@ -118,9 +136,9 @@ class ScenarioRepo:
         self._g("add", "-A")
         tree = self._s("write-tree")
         commit = self._s("commit-tree", tree, "-F", "-",
-                         input=_message("Import scenario", trailers))
-        self._g("update-ref", "refs/heads/main", commit)
-        self._g("reset", "--hard", "main")
+                         input=_message("Import scenario" if reason == "imported" else "New scenario", trailers))
+        self._g("update-ref", self.main, commit)
+        self._g("reset", "--hard", self.main)
 
     def scenario_file(self) -> str:
         found = sorted(p.name for p in self.dir.glob("*.yaml") if p.is_file())
@@ -131,11 +149,11 @@ class ScenarioRepo:
         return found[0]
 
     def head(self) -> str:
-        return self._s("rev-parse", "refs/heads/main")
+        return self._s("rev-parse", self.main)
 
     def versions(self) -> list[Version]:
         out = []
-        commits = self._s("rev-list", "--first-parent", "--reverse", "refs/heads/main").split()
+        commits = self._s("rev-list", "--first-parent", "--reverse", self.main).split()
         for n, c in enumerate(commits, 1):
             header, _, message = self._commit(c).partition("\n\n")
             t = _parse_trailers("\n\n" + message)
@@ -313,4 +331,4 @@ class ScenarioRepo:
                 pass  # left as it was; the next go-live reports what is out of step
             raise StoreError("could not write the scenario's files (is one open in another program?); "
                              "nothing went live") from None
-        self._g("update-ref", "refs/heads/main", new, head)
+        self._g("update-ref", self.main, new, head)
