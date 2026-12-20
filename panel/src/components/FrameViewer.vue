@@ -526,6 +526,7 @@ defineExpose({ view })
       tabindex="0"
       :aria-label="t('fv.aria')"
       @wheel.prevent.stop="onWheel"
+      @dragstart.prevent
       @pointerdown.stop="onDown"
       @pointermove="onMove"
       @pointerup="onUp"

@@ -117,6 +117,7 @@ function onKey(e: KeyboardEvent) {
     :aria-valuemin="min"
     :aria-valuemax="Math.max(min, Math.round(max))"
     :aria-label="label ?? t('sash.aria')"
+    @dragstart.prevent
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"

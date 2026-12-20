@@ -165,6 +165,7 @@ watch(
       class="ih"
       :class="{ flash: lit }"
       @animationend="lit = false"
+      @dragstart.prevent
       @pointerdown="drag?.down($event)"
       @pointermove="drag?.move($event)"
       @pointerup="drag?.end(false)"
