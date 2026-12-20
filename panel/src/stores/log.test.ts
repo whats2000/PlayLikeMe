@@ -64,6 +64,19 @@ describe('the log store', () => {
     expect(log.jump(1)).toBeNull()
   })
 
+  it('an unknown screen the stretch begins in the middle of is not warned of again', () => {
+    const { log, run } = setup()
+    const r = run.doc!.run!
+    const part = (k: number) => {
+      run.doc = { ...run.doc!, run: { ...r, steps: r.steps.slice(k), stretch: { from: r.steps[k].at, to: r.wall_end, whole: false } } }
+      return log.lines.filter((l) => l.level === 'warn').map((l) => l.seq)
+    }
+    const first = r.steps.findIndex((s) => s.state === null)
+    expect(part(first - 1)).toEqual([first]) // it begins inside the stretch
+    expect(part(first + 1)).toEqual([]) // it began before it
+    expect(log.lines[0]).toMatchObject({ kind: 'unknown', level: 'info' })
+  })
+
   it('a live step grows the lines without rebuilding the earlier ones', () => {
     const { log, run } = setup()
     run.doc!.run!.status = 'running'

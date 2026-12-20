@@ -4,7 +4,7 @@
 // filter drops.
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
-import type { UiRun, UiStep } from '../api/contract'
+import type { UiRun, UiRunInfo, UiStep } from '../api/contract'
 import { i18n } from '../i18n'
 import { LogIndex } from '../domain/logIndex'
 import { parseFilter } from '../domain/logFilter'
@@ -97,6 +97,8 @@ export const useLog = defineStore('log', () => {
       return out
     })
   }
+  /** the stretch held begins where the run does */
+  const atStart = (r: UiRunInfo) => (r.stretch.from ?? 0) <= (r.wall_start ?? 0)
   function sync(): void {
     const d: UiRun | null = run.doc
     const r = d?.run ?? null
@@ -124,7 +126,7 @@ export const useLog = defineStore('log', () => {
       }
       from = r ? { run: r.id, steps: 0, lastSeq: -1, end: null, odd } : null
       const tab = conn.status.find((e) => e.run === r?.id)?.title ?? null
-      const start = d && r && (r.stretch.from ?? 0) <= (r.wall_start ?? 0) ? startLine(d, loadLaunch(r.id), tab) : null
+      const start = d && r && atStart(r) ? startLine(d, loadLaunch(r.id), tab) : null
       if (start) index.push([start])
       const before = steps.length ? odd.filter((s) => s.seq < steps[0].seq) : []
       index.push(oddLines(before, -before.length))
@@ -134,6 +136,9 @@ export const useLog = defineStore('log', () => {
       const before = body.length
       const ex = expectsIn(d)
       for (let i = from.steps; i < steps.length; i++) appendStep(body, steps[i], i, ex)
+      // a stretch may begin in the middle of an unknown screen: its first step is then not where
+      // that began, which is what the warning is about (the run keeps that step's frame, too)
+      if (before === 0 && body[0]?.i === 0 && body[0].kind === 'unknown' && !atStart(r)) body[0].level = 'info'
       index.push(body.slice(before))
       from.steps = steps.length
       from.lastSeq = steps[steps.length - 1].seq
