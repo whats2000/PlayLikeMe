@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
+import os
 
 import numpy as np
 
@@ -88,6 +89,8 @@ def test_a_damaged_pins_file_is_ignored(tmp_path):
 def test_finalize_takes_extra_pins_and_states_for_runs_without_a_record(tmp_path):
     store = FrameStore(tmp_path)
     ids = [store.put(_frame(i)) for i in range(6)]
+    for i, fid in enumerate(ids):     # written within one tick of the clock, their order would be lost
+        os.utime(tmp_path / f"{fid}.png", (1000 + i, 1000 + i))
     (tmp_path / "pins.json").unlink(missing_ok=True)
     old = FrameStore(tmp_path, keep_recent=1)
     old.finalize(state_recent={"menu": [ids[1]]}, pinned={ids[3]})

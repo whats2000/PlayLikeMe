@@ -318,7 +318,6 @@ def test_a_run_ends_without_waiting_for_its_frames_to_be_deleted(tmp_path):
     ids = []
     for i in range(20):
         ids.append(run.frames.put(_frame(i)))
-        run.frames.step(i, ids[-1])
     gate = threading.Event()
     jan.submit(gate.wait)
     run.frames.finalize()                                  # returns while the deletion is still queued

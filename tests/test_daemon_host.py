@@ -82,7 +82,7 @@ def test_bus_receives_steps_in_order(tmp_path):
     assert all(a < b for a, b in zip(seqs, seqs[1:]))
     step = next(it for it in seen if it["type"] == "step")
     assert set(step) == {"type", "scenario", "run", "seq", "t_ms", "state", "status", "fired", "swapped",
-                         "acts", "would", "frame"}
+                         "refused", "pause", "acts", "would", "frame"}
     assert step["scenario"] == "toy" and step["state"] == "menu" and step["swapped"] is False
     host.shutdown()
 
@@ -105,6 +105,8 @@ def test_step_items_carry_the_logged_time_and_frame(tmp_path):
         assert it["t_ms"] == ln["t_ms"]
         assert it["frame"] == (f"run/{rid}/{ln['frame']}" if ln["frame"] else None)
         assert (it["acts"], it["would"]) == (ln["acts"], ln["would"])
+        assert it["refused"] == ln["refused"]
+        assert (it["pause"] or {}).get("reason") == (ln["pause"] or {}).get("reason")
     assert any(it["would"] for it in items.values())      # a replay only suggests
     assert any(it["frame"] for it in items.values())
     assert len({it["t_ms"] for it in items.values()}) == len(items)

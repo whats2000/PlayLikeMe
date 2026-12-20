@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The authoring core. Every write goes through one lock."""
+import copy
 import json
 import os
 import re
@@ -83,6 +84,7 @@ class Authoring:
         self._lock = threading.RLock()
         self._repos: dict[str, ScenarioRepo] = {}
         self._runtimes: dict[str, _Runtime] = {}
+        self._views: dict[tuple[str, str], tuple] = {}   # (scenario, commit) -> what `scenario` read
 
     # -- reading ----------------------------------------------------------
     def scenario_ids(self) -> list[str]:
@@ -723,13 +725,19 @@ class Authoring:
 
     def scenario(self, id: str, ref: str = "live") -> ScenarioView:
         with self._lock:
-            root = self._export(id, self._commit_of(id, ref))
-            loaded = load_scenario(self._scenario_file(root))
-            s = loaded.scenario
-            edges = [(name, e.id, e.expect.state) for name, st in s.states.items()
-                     for e in st.events if e.expect is not None]
-            return ScenarioView(id, ref, self._scenario_file(root).read_text(encoding="utf-8"),
-                                s.model_dump(by_alias=True, exclude_defaults=True), edges)
+            commit = self._commit_of(id, ref)
+            read = self._views.pop((id, commit), None)   # (a commit never changes: parsed once)
+            if read is None:
+                file = self._scenario_file(self._export(id, commit))
+                s = load_scenario(file).scenario
+                read = (file.read_text(encoding="utf-8"), s.model_dump(by_alias=True, exclude_defaults=True),
+                        [(name, e.id, e.expect.state) for name, st in s.states.items()
+                         for e in st.events if e.expect is not None])
+                while len(self._views) >= 8:
+                    del self._views[next(iter(self._views))]
+            self._views[id, commit] = read
+            text, graph, edges = read
+            return ScenarioView(id, ref, text, copy.deepcopy(graph), list(edges))
 
     def samples(self, scenario: str, template: str) -> list[SampleView]:
         with self._lock:

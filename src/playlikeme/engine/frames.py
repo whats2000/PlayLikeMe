@@ -25,13 +25,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from playlikeme.engine.ranges import FrameRanges
 from playlikeme.frame import Frame
 from playlikeme.imageio import read_image
 
 PINS_FILE = "pins.json"
-RANGES_FILE = "ranges.json"   # which steps still show a frame (see engine/ranges.py)
-RANGES_VERSION = 2   # 2: a range's state is true (kept), false (cleared) or null (never had a frame)
+_OLD_INDEX = "ranges.json"   # an older version kept which steps still show a frame here
 _AROUND = 10   # frames pinned before and after an anomaly, unless the caller says otherwise
 _PER_STATE = 10   # latest frames kept per state
 
@@ -58,10 +56,9 @@ class FrameStore:
         self.pinned: set[str] = set()
         self.state_recent: dict[str, list[str]] = {}
         self.version = 0
-        self.janitor = janitor   # None: deletions and the index are written at once, on the caller's thread
-        self.ranges = FrameRanges()
+        self.janitor = janitor   # None: frames are deleted at once, on the caller's thread
         self._cv = threading.Condition()
-        self._doomed: set[str] = set()      # frames to delete; the index already says they are cleared
+        self._doomed: set[str] = set()      # frames to delete
         self._unlinking: set[str] = set()
         self._sweep: set[str] | None = None   # a finished run: delete every frame but these
         self.has_record = self._load()
@@ -143,17 +140,10 @@ class FrameStore:
             self._save()
         return fid
 
-    def step(self, idx: int, frame_id: str | None) -> None:
-        """The run log's line number `idx` was written with `frame_id` (None: it kept none)."""
-        self.ranges.add(idx, frame_id)
-        self._schedule()
-
-    # -- the index and the deletions behind it -------------------------------
+    # -- deleting -------------------------------------------------------------
 
     def _drop(self, fid: str) -> None:
-        """Delete frame `fid`: the index says cleared now, the file goes right after the
-        index is on disk, so it never claims a frame that is gone as kept."""
-        self.ranges.gone(fid)
+        """Delete frame `fid`, on the janitor's thread when there is one."""
         self._sizes.pop(fid, None)
         with self._cv:
             self._doomed.add(fid)
@@ -169,21 +159,10 @@ class FrameStore:
         (self.dir / f"{fid}.png").unlink(missing_ok=True)
 
     def _flush(self) -> None:
-        """Write the index, then delete what it already calls cleared. Errs towards
-        'cleared': a frame still on disk for a moment is shown as cleared, never the reverse."""
+        """Delete what waits to be deleted."""
         with self._cv:
             batch = set(self._doomed)
             sweep, self._sweep = self._sweep, None
-        doc = json.dumps({"v": RANGES_VERSION, "n": self.ranges.n, "ranges": self.ranges.ranges()})
-        tmp = self.dir / f"{RANGES_FILE}.tmp"
-        try:
-            tmp.write_text(doc, encoding="utf-8")
-            os.replace(tmp, self.dir / RANGES_FILE)
-        except OSError:
-            tmp.unlink(missing_ok=True)
-            with self._cv:   # not on disk: the frames stay, the next flush tries again
-                self._sweep = sweep if self._sweep is None else self._sweep
-            return
         for fid in batch:
             with self._cv:
                 if fid not in self._doomed:
@@ -193,7 +172,7 @@ class FrameStore:
             try:
                 self._unlink(fid)
             except OSError:
-                pass   # in use: it stays, and the index still says cleared
+                pass   # in use: it stays; the run's end gets it
             finally:
                 with self._cv:
                     self._unlinking.discard(fid)
@@ -206,8 +185,8 @@ class FrameStore:
                     except OSError:
                         pass
             for p in self.dir.glob("*.tmp"):
-                if p.name != f"{RANGES_FILE}.tmp":
-                    p.unlink(missing_ok=True)
+                p.unlink(missing_ok=True)
+            (self.dir / _OLD_INDEX).unlink(missing_ok=True)
             self.pinned = {f for f in self.pinned if (self.dir / f"{f}.png").is_file()}
             self.state_recent = {s: [f for f in ids if (self.dir / f"{f}.png").is_file()]
                                  for s, ids in self.state_recent.items()}
@@ -265,7 +244,6 @@ class FrameStore:
         self.pinned |= set(pinned) | set(tail)
         self._save()
         keep = self.pinned | self._recent_ids()
-        self.ranges.keep_only(keep)
         self._sizes = {f: n for f, n in self._sizes.items() if f in keep}
         self._order = [f for f in self._order if f in keep]
         self._after = 0

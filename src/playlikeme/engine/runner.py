@@ -538,10 +538,8 @@ class Runner:
             self._prev_frame, self._prev_kept = rec.frame, frame_id
         report.t_ms, report.frame = rec.now, frame_id   # what listeners publish
         try:
-            idx = self.run_log.append(report, report.t_ms, frame_id,
+            self.run_log.append(report, report.t_ms, frame_id,
                                       rec.values, report.version, str(self.mode))
-            if self.frame_store is not None and isinstance(idx, int):
-                self.frame_store.step(idx, frame_id)   # which steps still show a frame
         except Exception as e:  # logging must never stop a run
             self._failed(rec, "run_log_failed", e)
 

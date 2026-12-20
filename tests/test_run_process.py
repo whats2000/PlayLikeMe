@@ -96,7 +96,6 @@ def test_a_run_acts_logs_and_streams_from_its_own_process(hosted):
         ln = log[it["seq"]]
         assert (it["acts"], it["t_ms"], it["state"]) == (ln["acts"], ln["t_ms"], ln["state"])
         assert it["frame"] == (f"run/{rid}/{ln['frame']}" if ln["frame"] else None)
-    assert (auth.ws.runs_dir / rid / "frames" / "ranges.json").is_file()    # finished by the run itself
     assert host._runs[rid].runner is None
 
 

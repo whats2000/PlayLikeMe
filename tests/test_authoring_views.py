@@ -238,3 +238,13 @@ def test_frames_after_a_bundle_with_its_run_belongs_to_that_run_only(tmp_path):
     _decoy(a, run, 0)   # same seqs, kinds and times: only the recorded run tells them apart
     assert a.incident(bundle.name).frames_after == mine and mine
     assert all(r.startswith(f"run/{run.id}/") for r in mine)
+
+
+def test_a_version_is_parsed_once(tmp_path, monkeypatch):
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    first = a.scenario("toy")
+    first.graph["name"] = "changed by a reader"
+    monkeypatch.setattr("playlikeme.authoring.core.load_scenario", lambda *_: pytest.fail("parsed again"))
+    again = a.scenario("toy", "v1")
+    assert again.ref == "v1" and again.graph["name"] != "changed by a reader"
+    assert again.edges == first.edges

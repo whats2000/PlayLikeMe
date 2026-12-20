@@ -40,6 +40,7 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, seq INTEGER, t_ms INTEGER, wall_ms INTEGER,
     state TEXT, status TEXT, frame TEXT, quiet INTEGER, vals TEXT, body TEXT);
+CREATE INDEX IF NOT EXISTS steps_loud ON steps (idx) WHERE quiet = 0;
 CREATE INDEX IF NOT EXISTS steps_vals ON steps (idx) WHERE vals IS NOT NULL;
 CREATE INDEX IF NOT EXISTS steps_seq ON steps (seq);
 CREATE INDEX IF NOT EXISTS steps_wall ON steps (wall_ms);
@@ -63,7 +64,7 @@ def _dump(value) -> str:
 
 # -- what a run has done so far: how long in each state, what fired, where it went ------------------
 
-def _nothing() -> dict:
+def nothing() -> dict:
     return {"dwell_ms": {}, "unknown_ms": 0, "waiting_ms": 0,
             "fired": {},        # state -> event -> times
             "moves": {},        # state -> the next state known -> times
@@ -127,7 +128,7 @@ class RunDb:
         self._totals = json.loads(self._meta("totals") or "null") or {
             "steps": 0, "acts": 0, "warns": 0, "errors": 0, "stops": 0, "shed": 0, "start_ms": None, "end_ms": None,
             "wall_start": None, "wall_end": None, "wall_estimated": False,
-            **_nothing()}
+            **nothing()}
         self._thinned = int(self._meta("thinned") or 0)     # the first block not thinned yet
         self.count = self._totals["steps"]                  # steps written: the number of the next one
         last = self._c.execute("SELECT t_ms, state, status, body FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
@@ -203,7 +204,7 @@ class RunDb:
         self.count += 1
         if self.count % BLOCK == 0:
             self._seal(idx // BLOCK)
-            so_far = {k: self._totals[k] for k in _nothing()}
+            so_far = {k: self._totals[k] for k in nothing()}
             self._c.execute("INSERT OR REPLACE INTO marks VALUES (?,?)",
                             (self.count // BLOCK, _dump([so_far, self._prev[:3]])))
         return idx
@@ -370,6 +371,14 @@ class RunReader:
                                (first, 2**62 if last is None else last, limit))
         return self._whole(rows, full)
 
+    def loud(self, limit: int, before: int | None = None, odd: bool = False) -> list[dict]:
+        """The newest `limit` steps in which something happened (with `odd`, only a warning or an error),
+        before number `before`, oldest first."""
+        of = "idx IN (SELECT idx FROM events)" if odd else "quiet = 0"
+        rows = self._c.execute(f"SELECT idx, wall_ms, vals, body FROM steps WHERE {of} AND idx < ? "
+                               "ORDER BY idx DESC LIMIT ?", (2**62 if before is None else before, limit)).fetchall()
+        return list(self._whole(reversed(rows), False))
+
     def newest(self, n: int, full: bool = False) -> list[dict]:
         rows = self._c.execute("SELECT idx, wall_ms, vals, body FROM steps ORDER BY idx DESC LIMIT ?", (n,)).fetchall()
         return list(self._whole(reversed(rows), full))
@@ -384,6 +393,11 @@ class RunReader:
         row = self._c.execute("SELECT idx FROM steps WHERE seq<=? ORDER BY seq DESC, idx LIMIT 1", (seq,)).fetchone()
         return row and row[0]
 
+    def after_seq(self, seq: int) -> int:
+        """The number of the first step after the last one of step `seq` (none yet: the next number)."""
+        row = self._c.execute("SELECT idx FROM steps WHERE seq<=? ORDER BY seq DESC, idx DESC LIMIT 1", (seq,)).fetchone()
+        return row[0] + 1 if row else 0
+
     def at_wall(self, ms: int) -> int | None:
         """The number of the first step kept at or after a time; past the end, the last one."""
         row = self._c.execute("SELECT idx FROM steps WHERE wall_ms>=? ORDER BY wall_ms, idx LIMIT 1", (ms,)).fetchone() \
@@ -391,10 +405,11 @@ class RunReader:
         return row and row[0]
 
     def pauses(self, seq: int, kind: str) -> list[dict]:
-        """The pauses of this kind on step `seq`: idx, t_ms."""
-        rows = self._c.execute("SELECT e.idx, e.t_ms, e.body FROM steps s JOIN events e ON e.idx = s.idx "
+        """The pauses of this kind on step `seq`: idx, t_ms, wall_ms, near, back."""
+        rows = self._c.execute("SELECT e.body, e.idx, e.t_ms, e.wall_ms, e.near, e.back FROM steps s JOIN events e ON e.idx = s.idx "
                                "WHERE s.seq = ? AND e.kind = 'pause' ORDER BY e.idx", (seq,))
-        return [{"idx": i, "t_ms": t} for i, t, body in rows if json.loads(body).get("kind") == kind]
+        return [dict(zip(("idx", "t_ms", "wall_ms", "near", "back"), r)) for body, *r in rows
+                if json.loads(body).get("kind") == kind]
 
     def frames(self, last: int | None = None, limit: int = -1) -> list[dict]:
         """The steps that kept a frame, newest first (up to number `last`): idx, seq, state, frame."""
@@ -416,6 +431,18 @@ class RunReader:
                                 (idx, frames_after)).fetchall()
         return head if first is None else first, after[-1][0] if after else idx
 
+    def last_at(self, ms: int) -> int | None:
+        """The number of the last step kept at or before a time; before the start, the first one."""
+        row = self._c.execute("SELECT idx FROM steps WHERE wall_ms<=? ORDER BY wall_ms DESC, idx DESC LIMIT 1", (ms,)).fetchone() \
+            or self._c.execute("SELECT idx FROM steps ORDER BY idx LIMIT 1").fetchone()
+        return row and row[0]
+
+    def back_from(self, last: int, n: int) -> int:
+        """The number of the step `n` - 1 kept steps before `last` (the first, when there are fewer)."""
+        row = self._c.execute("SELECT MIN(idx), MIN(wall_ms) FROM (SELECT idx, wall_ms FROM steps WHERE idx <= ? "
+                              "ORDER BY idx DESC LIMIT ?)", (last, n)).fetchone()
+        return row[0]
+
     def events(self, level: str | None = None, limit: int = 500, before: int | None = None) -> list[dict]:
         """What went wrong, oldest first: the newest `limit`, or those before event `before`."""
         rows = self._c.execute(
@@ -428,7 +455,7 @@ class RunReader:
     def before(self, idx: int) -> dict:
         """What the run had done when step `idx` began, as `totals` has it for the whole run."""
         mark = self._c.execute("SELECT b, body FROM marks WHERE b <= ? ORDER BY b DESC LIMIT 1", (idx // BLOCK,)).fetchone()
-        first, (n, prev) = (mark[0] * BLOCK, json.loads(mark[1])) if mark else (0, (_nothing(), None))
+        first, (n, prev) = (mark[0] * BLOCK, json.loads(mark[1])) if mark else (0, (nothing(), None))
         for i, t, state, status, body in self._c.execute(
                 "SELECT idx, t_ms, state, status, body FROM steps WHERE idx BETWEEN ? AND ? ORDER BY idx", (first, idx)):
             _pass(n, prev, t)

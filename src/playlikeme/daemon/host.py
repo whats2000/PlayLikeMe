@@ -20,9 +20,10 @@ from playlikeme.authoring.core import Authoring
 from playlikeme.backends.replay import ReplayBackend
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
+from playlikeme.daemon.uidata import pause_in
 from playlikeme.daemon.wire import to_json
 from playlikeme.daemon.worker import POLL_S, WAITING, RunProcess, RunSpec, activity_of
-from playlikeme.engine.runlog import write_end
+from playlikeme.engine.runlog import pause_record, write_end
 from playlikeme.engine.runner import Mode, RunStatus, Runner
 from playlikeme.i18n import LANGS
 from playlikeme.imageio import read_image
@@ -251,6 +252,8 @@ class RunnerHost:
             self.bus.publish({"type": "step", "scenario": h.scenario, "run": h.run,
                               "seq": report.seq, "t_ms": report.t_ms, "state": report.state,
                               "status": str(report.status), "fired": list(report.fired),
+                              "refused": [list(r) for r in report.refused],
+                              "pause": pause_in(pause_record(report.pause)),
                               "swapped": bool(report.swapped),
                               "acts": list(report.acts),
                               "would": list(report.would) if h.mode == "observe" else None,

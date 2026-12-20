@@ -144,17 +144,32 @@ to one and not the other fails the build.
 | `run.kind` | string or null | `replay` or `live` while this daemon hosts the run; null for a run from an earlier daemon (**gap**: the log does not record it) |
 | `run.mode` | string or null | `observe`, `safe` or `live`; null for a run logged by an older daemon |
 | `run.clock` | string or null | `synthetic` for a replay, `engine` for a live run, null when `kind` is null. See [Times](#times) |
-| `run.wall_start` | null | **gap**: the run log records no wall-clock time |
+| `run.wall_start` | int or null | wall-clock time of the first step, ms since 1970; null when the run has no steps yet |
+| `run.wall_end` | int or null | that of the last step |
+| `run.wall_estimated` | bool | the run is from a version that recorded no wall-clock time: worked out from its log's last write |
+| `run.steps_total` | int | steps the run has taken, those only counted too |
+| `run.stretch` | object | which part of the run `steps` holds, see [A long run](#a-long-run) |
+| `run.stretch.from` | int or null | wall-clock time it begins |
+| `run.stretch.to` | int or null | and ends |
+| `run.stretch.whole` | bool | it is the whole run |
+| `run.before` | object | what the run had done when the first of `steps` began |
+| `run.before.dwell_ms{}` | int | as `run.dwell_ms`; only states reached |
+| `run.before.unknown_ms` | int | as `run.unknown_ms` |
+| `run.before.waiting_ms` | int | as `run.waiting_ms` |
+| `run.before.fired{}` | map of string to int | state to event to the times it fired there (an observe run: would have fired) |
+| `run.moves{}` | map of string to int | over the whole run: a state to the next state recognised to how often |
+| `run.landed{}` | list of strings | over the whole run: an event to the other states the run was next recognised in after it fired |
 | `run.start_ms` | int or null | the first step's `t_ms`; null when the run has no steps yet |
 | `run.end_ms` | int or null | the last step's `t_ms`; null when the run has no steps yet |
 | `run.duration_ms` | int | `end_ms - start_ms`, 0 without steps |
 | `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise `stopped` when the last step is `stopped`, else null (the run is not running in this daemon) |
 | `run.reason` | string or null | why the run stopped, paused or failed, while hosted; for an unhosted run the reason recorded when it ended (`end.json` beside its log), else the stop reason its log recorded (null for logs written before it was recorded); `not running in this daemon` when `status` is null |
 | `run.reasons{}` | map of string to string, or null | `run.reason` in every panel language (`en`, `zh-TW`, `zh-CN`, `ja`), while a hosted run waits (yielded or paused); null otherwise, and from an older daemon. `run.reason` stays the English sentence; a panel shows `reasons[its language]`, else `run.reason`. The same map is `reasons` on `/ws` items `run` and on `GET /api/status` entries |
-| `run.frame_ranges[]` | list of [int, int, bool or null] | `[first step, last step, state]` ranges, in order, covering every step of `run.steps` (positions in that list, inclusive). A step shows its own frame, else the nearest earlier step's. `state` is `true` (kept: that frame's file exists), `false` (cleared: the frame existed and was deleted) or `null` (never had a frame: the step comes before the run's first saved frame, so nothing was cleared; a run that saved no frame at all is `null` throughout). A reader that only tests truthiness, as the field was read before `null` existed, sees `null` as not kept, which is what steps before the first frame always were. The frame store records it as it deletes frames (`frames/ranges.json` beside the frames, `v` 2, written before a file is deleted, so it errs towards cleared); a missing, older (no `v`) or stale one is rebuilt from the log and the files. The panel finds a step's range by binary search and never asks `/frames` for a step in a `false` or `null` range |
+| `run.frame_ranges[]` | list of [int, int, bool or null] | `[first step, last step, state]` ranges, in order, covering every step of `run.steps` (positions in that list, inclusive). A step shows its own frame, else the nearest earlier step's. `state` is `true` (kept: that frame's file exists), `false` (cleared: the frame existed and was deleted) or `null` (never had a frame: the step comes before the run's first saved frame, so nothing was cleared; a run that saved no frame at all is `null` throughout). A reader that only tests truthiness, as the field was read before `null` existed, sees `null` as not kept, which is what steps before the first frame always were. It is worked out from the files as the document is read. The panel finds a step's range by binary search and never asks `/frames` for a step in a `false` or `null` range |
 | `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs one line when its wait begins (a run from an older daemon may repeat that line while it waits); the next line ends the wait |
 | `run.steps[].seq` | int | the step number |
 | `run.steps[].t_ms` | int | engine time of the step, see [Times](#times) |
+| `run.steps[].at` | int | its wall-clock time, ms since 1970 |
 | `run.steps[].state` | string or null | the identified state; null when no state matched |
 | `run.steps[].fired[]` | list of strings | ids of the events that acted on this step. An observe run acts on nothing, so this is empty there; what would have fired is in `rules` |
 | `run.steps[].refused[]` | list of [string, string] | `[event id, reason]` for events whose actions were refused (safe mode) |
@@ -200,6 +215,9 @@ to one and not the other fails the build.
 | `run.incidents[].reason` | string | one sentence |
 | `run.incidents[].mode` | string or null | the run mode when it happened |
 | `run.incidents[].recovered` | bool | a later step of this run ran again (`running` or `expecting`) |
+| `run.incidents[].at` | int | its wall-clock time |
+| `run.incidents[].near` | string or null | the last state recognised before it |
+| `run.incidents[].back` | int or null | the step the run went on with |
 | `runs[]` | list of strings | every run id of this scenario, oldest first |
 | `versions` | object | `auth.live_state` and `auth.pending` |
 | `versions.live` | int | the version running, else the latest |
@@ -221,6 +239,23 @@ to one and not the other fails the build.
 | `memory_names[].kind` | string | `counter`, `flag` or `collection` |
 | `memory_names[].default` | number | starting value (a flag's is 0 or 1, a collection's is 0) |
 | `memory_names[].display` | null | **gap**: the file has no display name for memory |
+
+## A long run
+
+With `range_ms`, `GET /api/ui/run` holds only the newest `range_ms` of a run more than one and
+a half times as long, and at most 10,000 steps (`stretch.from` says where it really begins).
+The first step may be an earlier one: the step whose frame the next one shows, which is also
+the one that entered its state. `incidents`, `dwell_ms`, `moves` and `landed` are still the whole run's.
+
+| Request | Answer |
+|---|---|
+| `GET /api/ui/steps?scenario=&run=` with `from=&to=` | `stretch`, `before`, `steps` and `frame_ranges` between two wall-clock times |
+| ... with `seq=&range_ms=` | `range_ms` around a step |
+| ... with `after=&range_ms=` | what came after a step (`stretch` null: nothing). Further back than `range_ms`: the newest stretch instead, and `more` is true |
+| `GET /api/ui/overview?scenario=&run=&bucket_ms=` | `buckets[]`: `t`, `steps`, `acts`, `refused`, `warns`, `errors`, `shed` per bucket of wall-clock time; `events[]`: every warning and error, `seq`, `at`, `level`, `kind`, `back` (the step the run went on with, else null) |
+| `GET /api/ui/notable?scenario=&run=&before=&limit=` | the steps in which something happened, newest page first, without rules; `next` is the `before` of the page before it, null when there are no more. With `odd=1`, only the steps with a warning or an error |
+
+`ui/steps` also says `steps_total` and `wall_end`. A run with no step yet answers 404 to these.
 
 ## Frame retention
 
@@ -374,7 +409,7 @@ document, served by another route, or a gap.
 | which tab a live run drives | `title` on `/ws` items `run` and on `GET /api/status` entries: the attached tab's title (null for a replay or a run not hosted here) |
 | samples marked on a template | `GET /api/scenarios/{id}/samples/{template}` |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
-| live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `swapped`, `acts`, `would` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
+| live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `refused`, `pause` (worded as in `run.steps[]`), `swapped`, `acts`, `would` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
 
 ## Draft changes
 
@@ -450,7 +485,6 @@ treats each as a deviation from the demo, not as data to fake.
 - `scenario.states[].title`, `scenario.*events[].title`, `memory_names[].display`:
   the scenario file has no display names.
 - `scenario.states[].sketch`: the scenario file has no picture of a state.
-- `run.wall_start`: the run log records engine time only.
 - `run.kind`, `run.clock`: known only while this daemon hosts the
   run; the log does not record them.
 - `run.steps[].reads`: per-row and per-item reads are not logged.

@@ -98,8 +98,9 @@ def test_ui_run_for_toy_replay(api):
     assert sum(run["dwell_ms"].values()) + run["unknown_ms"] == run["duration_ms"] > 0
     assert run["unknown_ms"] == 0
     assert set(run["dwell_ms"]) == {"menu", "list", "result"}
-    # A replay's clock is fake: its times are synthetic, and the log has no wall time.
-    assert run["kind"] == "replay" and run["clock"] == "synthetic" and run["wall_start"] is None
+    # A replay's clock is fake: its times are synthetic; when it ran is real.
+    assert run["kind"] == "replay" and run["clock"] == "synthetic"
+    assert abs(run["wall_end"] - time.time() * 1000) < 60_000 and run["wall_estimated"] is False
     assert run["status"] == "stopped" and run["reason"] == "end of frames"
     assert doc["runs"] == [rid]
     assert doc["versions"] == {**doc["versions"], "live": 1, "going_live": None, "pinned": None,
@@ -380,10 +381,6 @@ def test_a_changed_ui_folder_is_announced_once_it_settles(tmp_path):
         assert [i for i in seen if i.get("type") == "ui_changed"] == [{"type": "ui_changed"}]
 
 
-def _ranges_file(auth, rid):
-    return auth.ws.runs_dir / rid / "frames" / "ranges.json"
-
-
 def test_ui_run_serves_the_ranges_of_steps_that_still_show_a_frame(api):
     # step 2 has no frame of its own and follows a deleted one; step 3 shows its own kept frame
     _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("list", "aaaaaaaaaaaaaaa2", False),
@@ -394,7 +391,6 @@ def test_ui_run_serves_the_ranges_of_steps_that_still_show_a_frame(api):
     assert "frame_kept" not in run["steps"][0]
     assert api.get(f"/frames/{run['steps'][0]['frame']}").status_code == 200
     assert api.get(f"/frames/{run['steps'][1]['frame']}").status_code == 404
-    assert _ranges_file(api.auth, "toy-0001").is_file()        # rebuilt from the log and written for next time
 
 
 def test_steps_before_the_first_frame_are_cleared(api):
@@ -407,27 +403,6 @@ def test_a_run_with_no_frames_at_all_has_none_throughout(api):
     _run_with(api.auth, "toy-0001", [("menu", None, False), ("list", None, False)])
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
     assert run["frame_ranges"] == [[0, 1, None]]
-
-
-def test_an_index_written_before_the_third_state_is_rebuilt(api):
-    _run_with(api.auth, "toy-0001", [(None, None, False), ("menu", "aaaaaaaaaaaaaaa1", True)])
-    f = _ranges_file(api.auth, "toy-0001")
-    f.write_text(json.dumps({"n": 2, "ranges": [[0, 0, False], [1, 1, True]]}), encoding="utf-8")   # no "v": the old rule
-    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
-    assert run["frame_ranges"] == [[0, 0, None], [1, 1, True]]
-    assert json.loads(f.read_text(encoding="utf-8"))["v"] == 2
-
-
-def test_a_stored_index_is_used_and_a_live_runs_new_steps_extend_it(api):
-    _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("menu", None, False),
-                                     ("list", "aaaaaaaaaaaaaaa2", True), ("list", None, False)])
-    f = _ranges_file(api.auth, "toy-0001")
-    f.write_text(json.dumps({"v": 2, "n": 2, "ranges": [[0, 1, True]]}), encoding="utf-8")   # written two steps ago
-    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
-    assert run["frame_ranges"] == [[0, 3, True]]
-    f.write_text(json.dumps({"v": 2, "n": 2, "ranges": [[0, 1, False]]}), encoding="utf-8")   # what it says, it says
-    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
-    assert run["frame_ranges"] == [[0, 1, False], [2, 3, True]]
 
 
 def test_a_long_run_is_served_without_a_stat_per_step(api, monkeypatch):

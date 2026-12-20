@@ -40,17 +40,22 @@ def read_end(folder: Path) -> tuple[str, str] | None:
         return None
 
 
+def pause_record(pause) -> dict | None:
+    """Why a step paused the run, as the log keeps it."""
+    if pause is None:
+        return None
+    try:
+        reason = pause.text("en")
+    except (KeyError, IndexError, ValueError):
+        reason = pause.key
+    return {"kind": str(pause.kind), "reason": reason, "key": pause.key,
+            "args": {str(k): _json_safe(v) for k, v in pause.args.items()}}
+
+
 def record(report, t_ms: int, frame_id: str | None, values: dict | None = None,
            version: str | None = None, mode: str | None = None) -> dict:
     """All that is kept of a step, as JSON can hold it."""
-    pause = None
-    if report.pause is not None:
-        try:
-            reason = report.pause.text("en")
-        except (KeyError, IndexError, ValueError):
-            reason = report.pause.key
-        pause = {"kind": str(report.pause.kind), "reason": reason, "key": report.pause.key,
-                 "args": {str(k): _json_safe(v) for k, v in report.pause.args.items()}}
+    pause = pause_record(report.pause)
     line = {
         "t_ms": t_ms,
         "seq": report.seq,

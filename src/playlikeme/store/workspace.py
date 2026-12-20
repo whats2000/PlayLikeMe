@@ -13,7 +13,6 @@ from pathlib import Path
 import numpy as np
 
 from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore
-from playlikeme.engine.ranges import build_ranges
 from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
@@ -202,7 +201,6 @@ class Workspace:
             with db:
                 lines = list(db.lines())
         on_disk = {p.stem for p in (d / "frames").glob("*.png")}
-        store.ranges = build_ranges(lines, on_disk)   # the index is rebuilt from the log and the files
         # "the newest frames" is the log's order, not the files' mtimes (which can tie or lie)
         store.adopt_order([ln["frame"] for ln in lines if ln.get("frame") in on_disk])
         if store.has_record and (store.version >= RULE_VERSION or not lines):

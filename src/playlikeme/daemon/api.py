@@ -7,6 +7,7 @@ route answers JSON; an error is one sentence, never a traceback or a store
 internal. Routes that change live, pending or runs publish the bus item."""
 import base64
 import binascii
+import functools
 import json
 import logging
 import re
@@ -305,9 +306,48 @@ async def ui_run(request):
     hosted = await run_in_threadpool(host.runs) if host is not None else []
     try:
         return await run_in_threadpool(uidata.ui_run, _auth(request), sid,
-                                       request.query_params.get("run", "latest"), hosted)
+                                       request.query_params.get("run", "latest"), hosted, _number(request, "range_ms"))
     except uidata.NoSuchRun as e:
         raise ApiError(404, _one_line(e)) from None
+
+
+def _number(request, name: str) -> int | None:
+    raw = request.query_params.get(name)
+    if raw is None:
+        return None
+    if not re.fullmatch(r"\d{1,15}", raw):
+        raise ApiError(400, f"{name} must be a whole number")
+    return int(raw)
+
+
+async def _of_run(request, fn, *args, **kw):
+    """Ask `fn` about the run the query names."""
+    sid, run = request.query_params.get("scenario"), request.query_params.get("run")
+    if not sid or not run:
+        raise ApiError(400, "missing scenario or run")
+    sid = await _scenario(request, sid)
+    try:
+        return await run_in_threadpool(functools.partial(fn, _auth(request), sid, run, *args, **kw))
+    except uidata.NoSuchRun as e:
+        raise ApiError(404, _one_line(e)) from None
+
+
+async def ui_steps(request):
+    """A stretch of a run: `from` and `to`, or `seq` or `after` with `range_ms`."""
+    from_, to, seq, after, range_ms = (_number(request, k) for k in ("from", "to", "seq", "after", "range_ms"))
+    span = (from_, to) if from_ is not None and to is not None else None
+    if span is None and (range_ms is None or (seq is None and after is None)):
+        raise ApiError(400, "ask for from and to, or for seq or after with range_ms")
+    return await _of_run(request, uidata.ui_steps, span=span, seq=seq, after=after, range_ms=range_ms or 0)
+
+
+async def ui_overview(request):
+    return await _of_run(request, uidata.ui_overview, max(60_000, _number(request, "bucket_ms") or 3_600_000))
+
+
+async def ui_notable(request):
+    return await _of_run(request, uidata.ui_notable, _number(request, "before"), _number(request, "limit") or 500,
+                         bool(_number(request, "odd")))
 
 
 async def state_frames(request):
@@ -641,6 +681,9 @@ def routes() -> list[Route]:
         _route("/api/runs/{run}/steps/{seq:int}", step),
         _route("/api/incidents/{id}", incident),
         _route("/api/ui/run", ui_run),
+        _route("/api/ui/steps", ui_steps),
+        _route("/api/ui/overview", ui_overview),
+        _route("/api/ui/notable", ui_notable),
         _route("/api/pending", pending),
         _route("/api/handoffs", handoffs),
         _route("/api/handoffs", handoff, post),
