@@ -143,90 +143,12 @@ command, so authoring rules ship with the platform version.
 6. Verify: replay the recording; every state must be positively identified
    with a clear margin.
 
-### Who demonstrates (planned, not approved for building)
+Planned: an AI agent may demonstrate as the author does, see
+[Who demonstrates](planned/who-demonstrates.md). Until it is built, no MCP tool
+sends input to a game.
 
-**"Me" is whoever demonstrates: the author or an AI agent.** Both produce the
-same recording, and everything after it is the same: infer the graph, verify
-by replay, go live. An agent works toward a goal the author sets, its play is
-turned into a scenario, and from then on the Runner plays it without the
-agent.
-
-- A recording names who demonstrated each step and may hold the step's
-  **intent**: the screen it was taken for and why, what was acted on, and what
-  was expected next. An agent writes it as it plays; for an author's steps it
-  may be empty, guessed later and confirmed by them.
-- The two may alternate in one recording. An author's correction of an agent's
-  step is kept as a demonstration.
-- A goal says how to tell it is reached. Several passes are needed, as one
-  covers only the path that went well, and steps that were mistakes are left
-  out, with the author confirming.
-- An agent's timing is thinking time, not play: the graph never learns its
-  pacing from it.
-- An agent's input is sent only under the approval mode the author chose in
-  the panel, and every step is shown there. The author alone sets the goal and
-  decides what goes live.
-
-Order, each usable on its own:
-
-1. Record the author's play, with intent, in this format.
-2. The agent turns a recording into a draft scenario, verified by replay.
-3. The agent demonstrates toward a goal; the author approves each step in the
-   panel.
-4. Approval without waiting, then free exploration behind a warning, with
-   limits. It cannot reliably tell which actions are irreversible, and the
-   warning says so.
-
-Until step 3 is built, no MCP tool sends input to a game. The current work is
-the operating panel (runs, incidents, handing over to the agent); none of this
-belongs to it.
-
-### The author plays, the scenario suggests (planned, not approved for building)
-
-In Observe mode the Runner already works out which event it would fire and
-sends nothing. Two uses build on that:
-
-- **Guide**: for someone who wants to play by hand. The scenario only
-  suggests the next action (where to click, which way to drag); the player
-  acts or does something else. It moves on because it recognises the next
-  screen, not because it saw the click, so ignoring a suggestion is never an
-  error: it suggests again from wherever the player is.
-- **Compare**: the player's input is recorded and set beside what the
-  scenario would have done. Agreement over many steps is the evidence for
-  switching to Safe or Live; a step where they differ is a correction, kept as
-  a demonstration. The suggestion is shown only after the player has acted: a
-  player who sees it first tends to follow it, and the agreement means nothing.
-
-Missing today:
-
-- Actions do not run in Observe mode, so the counters and flags they set never
-  change, and a suggestion that depends on them drifts. Updating them when the
-  rule holds would be wrong: until the player acts it holds on every step, and
-  a counter would climb each time. So a suggested event's counters and flags
-  are applied **only once the run reaches the state the event expects**; if the
-  player goes elsewhere they are not. An event that declares no expected state
-  needs its own rule (leaving the current screen is one candidate).
-- The player's input is not recorded; only how long they have been idle is
-  known. Compare needs its kind and place, recorded only with the player's
-  consent and only inside the game.
-- The panel is beside the game, so the eyes go back and forth and a
-  suggestion may come late. Drawing over the game page itself is a separate
-  decision, as it puts something of ours into that page.
-
-A difference between the player and the scenario says one of three things, and
-each changes something else:
-
-| Difference | Means | What it would change |
-|---|---|---|
-| Acted on another thing | A different decision | The event's conditions |
-| Same thing, another place, path or speed | A different way of operating | How the action node carries it out |
-| Acted sooner or later | A different pace | The delays |
-
-One pass proves nothing. Over many, the player's way must do measurably better
-(success, time to the next screen) before a change is proposed, and the author
-approves it.
-
-Compare comes with recording (step 1 above). The panel's marks are shared: a
-solid mark is what was done, a dashed one what would be done.
+Planned: in Observe mode the scenario suggests the next action and the author
+plays, see [The author plays, the scenario suggests](planned/scenario-suggests.md).
 
 ## Alerts
 
@@ -275,25 +197,8 @@ run goes on being counted. With only warnings and errors picked, the log lists
 those of the whole run. Counts on the canvas and in the inspector are of the
 whole run up to the step shown, whatever part is loaded.
 
-Planned, not built: a run's whole record has a limit in time, its newest 7 days.
-People ask whether it is stuck now and what went wrong while they were away, a
-weekend at most; an error from weeks ago is hardly ever opened. So it is built
-in, not a setting. Nobody has to restart a run to keep it small:
-
-- The run is never stopped or slowed by it. Steps, frames, warnings, errors and
-  incident reports all go by the same limit, in the background, so that nothing
-  left points at something gone.
-- What is older is only counted: the time the run has taken, its totals, and how
-  often each kind of error came, on which screen.
-- The clock is the newest step, not today: a run that has stopped loses nothing
-  more, however late somebody looks. A run stuck on an error has it as its newest.
-- The timeline must go on working. The strip, ⏮ and the log begin at the oldest
-  step kept, and the run's length still says all of it. A part being looked at
-  stays on screen when its time passes, until the author moves; a step that is
-  gone, from a link or a handoff, is said to be gone and not replaced by another.
-
-It matters only for runs longer than a week. The 48 hours kept in full, and the
-number of runs kept, stay as they are.
+Planned: a run's record is its newest 7 days, see
+[A limit on a run's record](planned/run-record-limit.md).
 
 Beside it, **Report** (報告) is a toggle for the incident's report, out only
 while asked for. The report is an album: one big picture (the incident's own
@@ -741,43 +646,8 @@ Test before it is saved; Suggest threshold is the default, and a hand-set
 threshold is allowed but the panel shows its margin on the samples and warns
 when it is thin.
 
-### The full editor (later, only if needed)
-
-Not part of milestone 1. It is considered only after recording is mature
-(milestone 2), and built only if people turn out to need it: with a recording
-and an agent, building by hand may never be wanted. The design is kept here so
-that nothing built earlier rules it out.
-
-The editor works the way ComfyUI does: nodes on a canvas, wired by typed
-connections, parameters as widgets on each node, and every node showing its
-output. It does not copy Klick'r's screens, but it must be as easy to pick
-up. It has two levels: the state graph, and inside each state its events as
-node wiring (frame -> preprocess -> detect -> decide -> act).
-
-- **Add a node** from a searchable menu on the canvas, or **draw a box on
-  the game frame**: the box becomes a Match condition with the crop as its
-  template and the box as its region, already wired to the frame and tested
-  on the spot. Reading a number works the same way.
-- **Preprocess** nodes sit between the frame and a detector: crop,
-  grayscale, colour mask, threshold, scale, blur, invert. A detector fed by a
-  preprocess chain runs its template through the same chain, so like is
-  always compared with like.
-- **Every node shows its output**, as ComfyUI's preview does: preprocess
-  nodes show the processed image, detectors their box, score and bar,
-  readers the value they read, conditions their verdict (true, false or
-  unknown). Changing a widget re-runs the chain on the current frame at
-  once, so the effect of a threshold or a colour range is visible before it
-  is saved.
-- **Live view:** while a scenario runs, or a recording replays, the canvas
-  shows each node's latest output and lights the path that fired, so the
-  author watches how the graph handles each frame. It is the same evidence
-  the incidents and the agent receive.
-- **Test** any node, event or state on the live frame or a recording frame
-  before saving.
-- **Reorder, disable and delete** nodes, events and states; undo through
-  the version history.
-- Pattern nodes are nodes with parameters, so they appear as single nodes
-  with widgets and can be expanded to show their wiring.
+Planned, only if needed: nodes added and wired by hand, see
+[The full editor](planned/full-editor.md).
 
 ## Live status
 
@@ -1442,7 +1312,7 @@ its risks.
   way ComfyUI draws a workflow: typed, coloured connections, and parameters
   as widgets on each node. The state graph is the level above it. So the
   editor has two levels: scenario flow between states, and node wiring
-  within a state (see The full editor, which comes later if at all).
+  within a state (see [The full editor](planned/full-editor.md), which comes later if at all).
 - **A preview on every node**, so the author sees what each step did to the
   frame, live.
 - **Subgraphs as composite nodes**, collapsing wiring into one reusable

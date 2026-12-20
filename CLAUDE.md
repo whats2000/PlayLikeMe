@@ -16,6 +16,9 @@ method suggestions are input, not spec; their UI/UX feedback names a real
 problem whose fix is yours to design. Propose a better way, with the reason,
 instead of following a suggestion as written.
 
+`docs/planned/` holds what may come later, one file a topic. Never build from
+it until the owner approves it; then it moves into the design.
+
 ## Demo first, then port
 
 Every change to how the panel looks or is operated follows the
