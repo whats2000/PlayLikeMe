@@ -699,6 +699,24 @@
         "failed": "没有完成，再试一次",
         "installing": "已经在安装了"
       }
+    },
+    "keep": {
+      "folder": "打开情境文件夹",
+      "reread": "重新读取文件夹",
+      "del": "移到回收站",
+      "delRunning": "运行中，先停止才能删",
+      "deleted": "已删除 {s}",
+      "undo": "撤销",
+      "undoing": "撤销中…",
+      "failed": "没有完成：{e}",
+      "delViewed": "正在看这个，先换到别的才能删",
+      "err": {
+        "inUse": "有程序正在使用 {s} 的文件夹，先关掉它",
+        "running": "运行中，先停止才能删",
+        "taken": "已经有叫 {s} 的情境",
+        "gone": "已经在回收站了"
+      },
+      "delTip": "移到回收站 · Delete"
     }
   },
   "ho": {

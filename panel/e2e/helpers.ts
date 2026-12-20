@@ -56,6 +56,8 @@ export const test = base.extend<{ pageGuard: void; noRealLaunch: void }>({
   // answers it itself (a route set later wins)
   noRealLaunch: [
     async ({ page }, use) => {
+      // nor opens a folder on the screen of the computer it runs on
+      await page.route('**/api/scenarios/open', (route) => route.fulfill({ json: { ok: true } }))
       await page.route('**/api/launch', (route) =>
         route.fulfill({ status: 503, json: { error: 'e2e: no Chrome is ever started here', code: 'no_chrome' } }),
       )

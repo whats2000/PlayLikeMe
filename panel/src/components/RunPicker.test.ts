@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
+import Popover from 'primevue/popover'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
@@ -55,6 +56,23 @@ describe('RunPicker', () => {
     expect(rows()[0].textContent).toContain('Safe')
     expect(rows()[1].dataset.running).toBeUndefined()
     expect(rows()[2].getAttribute('aria-current')).toBe('true')
+  })
+
+  it('opens with the keyboard on the viewed run, or on the scenario when it has no runs', async () => {
+    const { w, run } = await make()
+    const shown = async () => {
+      // jsdom never finishes the popover's enter transition
+      w.findComponent(Popover).vm.$emit('show')
+      await flushPromises()
+      return (document.activeElement as HTMLElement).dataset
+    }
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    expect((await shown()).run).toBe('toy-0001')
+    run.doc = { ...run.doc!, run: null, runs: [] }
+    useConnection().status = [{ id: 'toy', run: null, run_status: null } as never]
+    await flushPromises()
+    expect((await shown()).scenario).toBe('toy')
   })
 
   it('every scenario shows its own run going, also one that is not on screen', async () => {

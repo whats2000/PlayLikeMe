@@ -81,6 +81,13 @@ export const api = {
   installScenario: (address: string) => post<{ id: string }>('/api/scenarios/install', { address }),
   /** end the install of `address`; the install's own answer then says `cancelled` */
   cancelInstall: (address: string) => post<{ ok: true }>('/api/scenarios/install/cancel', { address }),
+  /** show the scenarios folder in this computer's file manager */
+  openScenarios: () => post<{ ok: true }>('/api/scenarios/open'),
+  /** read the folder again: the list comes over the socket */
+  rereadScenarios: () => post<{ ok: true }>('/api/scenarios/reread'),
+  deleteScenario: (id: string) => post<{ ok: true }>(`${scn(id)}/delete`),
+  /** bring a deleted one back, before it goes to the recycle bin */
+  undeleteScenario: (id: string) => post<{ ok: true }>(`${scn(id)}/undelete`),
   /** allow an installed scenario to act, or keep it to observing again */
   trust: (id: string, trusted: boolean) => put<{ ok: true }>(`${scn(id)}/trust`, { trusted }),
   /** The engine's decision record of one step, for steps whose `rules` the document left null. */

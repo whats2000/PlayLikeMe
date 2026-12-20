@@ -699,6 +699,24 @@
         "failed": "It did not finish; try again",
         "installing": "Already being installed"
       }
+    },
+    "keep": {
+      "folder": "Open the scenarios folder",
+      "reread": "Read the folder again",
+      "del": "Move to the Recycle Bin",
+      "delRunning": "Running, stop it first",
+      "deleted": "{s} deleted",
+      "undo": "Undo",
+      "undoing": "Undoing…",
+      "failed": "Not done: {e}",
+      "delViewed": "You are viewing it, switch to another first",
+      "err": {
+        "inUse": "A program is using the folder of {s}, close it first",
+        "running": "{s} is running, stop it first",
+        "taken": "There is already a scenario {s}",
+        "gone": "It is in the Recycle Bin now"
+      },
+      "delTip": "Move to the Recycle Bin · Delete"
     }
   },
   "ho": {

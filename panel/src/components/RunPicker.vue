@@ -3,6 +3,7 @@
 // (AddScenario: what was added opens, or a toast offers it once the list is closed); and the runs,
 // newest first, the one the daemon hosts marked with its status and mode. Picking a run loads it;
 // ⏭ on the timeline goes back to the hosted run. Esc, a click outside or the button again close it.
+import { useEventListener } from '@vueuse/core'
 import Popover from 'primevue/popover'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -12,6 +13,7 @@ import { runLabel } from '../domain/runStart'
 import { useAddScenario } from '../stores/addScenario'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
+import { useScenarioFolder } from '../stores/scenarioFolder'
 import { useToasts } from '../stores/toasts'
 import AddScenario from './AddScenario.vue'
 import LoadingSpin from './LoadingSpin.vue'
@@ -22,6 +24,7 @@ const run = useRun()
 const conn = useConnection()
 const add = useAddScenario()
 const toasts = useToasts()
+const folder = useScenarioFolder()
 
 const btn = ref<HTMLButtonElement | null>(null)
 const pop = ref<InstanceType<typeof Popover> | null>(null)
@@ -73,9 +76,15 @@ function toggle(e: Event): void {
 }
 function onShow(): void {
   open.value = true
-  void nextTick(() =>
-    (document.querySelector<HTMLElement>('.rpk [data-run][aria-current="true"]') ?? document.querySelector<HTMLElement>('.rpk [data-run]'))?.focus({ preventScroll: true }),
-  )
+  void folder.reread(true)
+  void nextTick(() => {
+    // a scenario without runs, or one still loading, has no run row to start from
+    const at = ['[data-run][aria-current="true"]', '[data-run]', '[data-scenario][aria-current="true"]', '[data-scenario]', '[data-add]']
+    for (const q of at) {
+      const el = document.querySelector<HTMLElement>(`.rpk ${q}`)
+      if (el) return el.focus({ preventScroll: true })
+    }
+  })
 }
 function close(focus: boolean): void {
   pop.value?.hide()
@@ -116,6 +125,19 @@ watch(() => add.failed, () => {
   if (!open.value && add.problem) toasts.show(t(`runs.add.err.${add.problem.key}`, add.problem.args))
 })
 
+// something may have been put in the folder by hand meanwhile
+useEventListener(window, 'focus', () => void (open.value && folder.reread(true)))
+/** Delete a scenario; the keyboard goes on to the one that takes its place. */
+async function del(id: string): Promise<void> {
+  const i = scenarios.value.indexOf(id)
+  if (!(await folder.remove(id, scenario.value)) || !open.value) return
+  const left = scenarios.value.filter((s) => s !== id)
+  const next = left[Math.min(i, left.length - 1)]
+  await nextTick()
+  const all = [...document.querySelectorAll<HTMLElement>('.rpk [data-scenario]')]
+  all.find((e) => e.dataset.scenario === next)?.focus({ preventScroll: true })
+}
+
 const offEsc = register('popover', () => open.value, () => close(true))
 onBeforeUnmount(offEsc)
 </script>
@@ -140,23 +162,65 @@ onBeforeUnmount(offEsc)
   </button>
   <Popover ref="pop" :close-on-escape="false" @show="onShow" @hide="onHide">
     <div class="rpk" role="dialog" :aria-label="t('runs.list')" @keydown="onKey">
-      <div class="rpk-sec">{{ t('runs.scenarios') }} <span>{{ scenarios.length }}</span></div>
-      <button
-        v-for="s in scenarios"
-        :key="'s:' + s"
-        type="button"
-        class="rpk-row"
-        :data-scenario="s"
-        :aria-current="s === scenario || undefined"
-        @click="pickScenario(s)"
-      >
-        <i class="rpk-dot" :data-k="going(s).k" aria-hidden="true" />
-        <b>{{ s }}</b>
-        <span v-if="untrusted(s)" v-tooltip.bottom="t('runs.untrustedTip')" class="rpk-mt">{{ t('runs.untrusted') }}</span>
-        <span class="rpk-st">{{ going(s).word }}</span>
-        <svg v-if="s === scenario" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
-        <i v-else class="rpk-ck" aria-hidden="true" />
-      </button>
+      <div class="rpk-sec rpk-top">
+        {{ t('runs.scenarios') }} <span>{{ scenarios.length }}</span>
+        <button
+          v-tooltip.bottom="t('runs.keep.folder')"
+          type="button"
+          class="rpk-ib"
+          data-a="folder"
+          :aria-label="t('runs.keep.folder')"
+          :disabled="conn.offline"
+          @click="folder.show()"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12.5v-9h4l1.5 2H14v7z" /></svg>
+        </button>
+        <button
+          v-tooltip.bottom="t('runs.keep.reread')"
+          type="button"
+          class="rpk-ib"
+          data-a="reread"
+          :aria-label="t('runs.keep.reread')"
+          :aria-busy="folder.rereading || undefined"
+          :disabled="conn.offline"
+          @click="folder.reread()"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" /></svg>
+        </button>
+      </div>
+      <TransitionGroup name="rpk-ln" tag="div">
+        <div v-for="s in scenarios" :key="s" class="rpk-ln" :data-going="folder.deleting === s || undefined">
+          <div class="rpk-lni">
+            <button
+              type="button"
+              class="rpk-row"
+              :data-scenario="s"
+              :aria-current="s === scenario || undefined"
+              @click="pickScenario(s)"
+              @keydown.delete.prevent="del(s)"
+            >
+              <i class="rpk-dot" :data-k="going(s).k" aria-hidden="true" />
+              <b>{{ s }}</b>
+              <span v-if="untrusted(s)" v-tooltip.bottom="t('runs.untrustedTip')" class="rpk-mt">{{ t('runs.untrusted') }}</span>
+              <span class="rpk-st">{{ going(s).word }}</span>
+              <svg v-if="s === scenario" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
+              <i v-else class="rpk-ck" aria-hidden="true" />
+            </button>
+            <button
+              v-tooltip.bottom="t(`runs.keep.${folder.kept(s, scenario) ?? 'delTip'}`)"
+              type="button"
+              class="rpk-ib rpk-del"
+              data-a="delete"
+              tabindex="-1"
+              :aria-label="t('runs.keep.del')"
+              :aria-disabled="!!folder.kept(s, scenario) || undefined"
+              @click.stop="del(s)"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4" /></svg>
+            </button>
+          </div>
+        </div>
+      </TransitionGroup>
       <AddScenario @leave="close(true)" />
       <div class="rpk-sec">{{ t('runs.list') }} <span>{{ rows.length }}</span></div>
       <button
@@ -259,6 +323,125 @@ onBeforeUnmount(offEsc)
 }
 .rpk-sec span {
   font-weight: 400;
+}
+.rpk-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+}
+.rpk-top span {
+  flex: 1;
+}
+.rpk-ib {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.rpk-ib svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rpk-ib:hover:not([aria-disabled='true'], :disabled) {
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  color: var(--fg);
+}
+.rpk-ib:active:not([aria-disabled='true'], :disabled) {
+  background: color-mix(in srgb, var(--fg) 15%, transparent);
+}
+.rpk-ib:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rpk-ib[aria-busy='true'] svg {
+  animation: rpk-turn 0.7s linear infinite;
+}
+@keyframes rpk-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* a scenario's line: ✓'s place turns into the bin while the line is pointed at */
+.rpk-ln {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.rpk-lni {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+.rpk-del {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  opacity: 0;
+  transition: opacity var(--motion) var(--ease);
+}
+.rpk-lni .rpk-ck {
+  transition: opacity var(--motion) var(--ease);
+}
+.rpk-ln:hover .rpk-del,
+.rpk-ln:focus-within .rpk-del {
+  opacity: 1;
+}
+.rpk-ln:hover .rpk-ck,
+.rpk-ln:focus-within .rpk-ck {
+  opacity: 0;
+}
+.rpk-del:hover:not([aria-disabled='true']) {
+  color: var(--danger);
+}
+.rpk-ln:hover .rpk-del[aria-disabled='true'],
+.rpk-ln:focus-within .rpk-del[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+.rpk-ln[data-going] {
+  opacity: 0.5;
+}
+.rpk-ln-enter-active,
+.rpk-ln-leave-active {
+  transition:
+    grid-template-rows var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
+}
+.rpk-ln-enter-from,
+.rpk-ln-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+@media (hover: none) {
+  .rpk-del {
+    opacity: 1;
+  }
+  .rpk-lni .rpk-ck {
+    margin-right: 22px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rpk-ln-enter-active,
+  .rpk-ln-leave-active,
+  .rpk-del,
+  .rpk-lni .rpk-ck {
+    transition: none;
+  }
+  .rpk-ib[aria-busy='true'] svg {
+    animation-duration: 2s;
+  }
 }
 .rpk-row {
   display: flex;

@@ -413,17 +413,21 @@ document, served by another route, or a gap.
 | other runs to pick from | `runs[]`, then `?run=<id>` |
 | live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `refused`, `pause` (worded as in `run.steps[]`), `swapped`, `acts`, `would` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
 
-## Adding a scenario
+## Adding and deleting a scenario
 
 Every folder in the scenarios folder is a scenario, and goes by the folder's name in
 every route, ref and item, whatever `id` its file gives. A folder whose name begins
-with a dot is not one.
+with a dot is not one, and one git cannot read is left out.
 
 | Route | Body | Answer |
 |---|---|---|
 | `POST /api/scenarios` | `{"name"}` | `{"id"}`: a new one, with no states yet |
 | `POST /api/scenarios/install` | `{"address"}`, https or ssh | `{"id"}`, once the clone is whole and loads |
 | `POST /api/scenarios/install/cancel` | `{"address"}` | `{"ok": true}`; the install itself then answers `cancelled` |
+| `POST /api/scenarios/{id}/delete` | none | `{"ok": true}`; 409 `running`, or `inUse` when a program holds its folder |
+| `POST /api/scenarios/{id}/undelete` | none | `{"ok": true}`; 404 `gone` once it is in the recycle bin, 409 `taken` when another one has its name |
+| `POST /api/scenarios/reread` | none | `{"ok": true}`: the folder may have changed by hand |
+| `POST /api/scenarios/open` | none | `{"ok": true}`: the folder shows in this computer's file manager |
 | `PUT /api/scenarios/{id}/trust` | `{"trusted"}` | `{"ok": true}`; 409 `running` while a run of it acts |
 
 A refusal is `{"error", "code"}`, with `scenario` where one is in the way: `badName`
@@ -435,7 +439,12 @@ made here) and `trusted`. While `trusted` is false the daemon only lets the scen
 observe: any other start is refused with 403 `untrusted`. Starting a scenario with no
 states is refused with 400 `nothing`.
 
-When a scenario is added, or its trust changes, `/ws` sends
+A deleted scenario leaves the list at once. Its folder is set aside whole, history and all,
+for a minute (`undelete` puts it back, also after a restart) and then goes to the system's
+recycle bin; on a drive without one it stays set aside (`.deleted-<when>-<name>`). Its runs
+stay.
+
+When a scenario is added or deleted, the folder is read again, or a scenario's trust changes, `/ws` sends
 `{"type": "scenarios", "status": [...], "live": {...}}`: both as in the snapshot, and
 they replace what the panel holds.
 
