@@ -64,6 +64,15 @@ describe('a run much longer than what is shown', () => {
     expect(n()).toBe(61)
   })
 
+  it('opened at half an hour, its first minutes are not here: the bars are the daemon\'s, a minute at least', async () => {
+    total = 1800
+    const r = await open()
+    expect(r.steps.length).toBeLessThan(1800)
+    await vi.waitFor(() => expect(r.overview).not.toBeNull())
+    expect(r.bars.ms).toBe(MIN)
+    expect(vi.mocked(api.uiOverview).mock.calls.map((c) => c[2])).toEqual([MIN])
+  })
+
   it('the box closes in as the run gets longer than the range, with no jump', async () => {
     total = 890
     const r = await open()

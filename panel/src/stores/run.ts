@@ -517,7 +517,8 @@ export const useRun = defineStore('run', () => {
 
   // -- the whole run at a glance ------------------------------------------------------------------
   const overview = shallowRef<Overview | null>(null)
-  const barWanted = computed(() => bucketMs(bounds.value.to - bounds.value.from))
+  /** the daemon counts by the minute at the shortest: asked for less, it still sends those */
+  const barWanted = computed(() => Math.max(60_000, bucketMs(bounds.value.to - bounds.value.from)))
   /** how long one of its bars is (of the one shown, until another is read) */
   const bar = ref(barWanted.value)
   /** the run's first minutes by the second, from its steps; null: not all of them were here */
