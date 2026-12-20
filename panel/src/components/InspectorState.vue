@@ -6,7 +6,8 @@
 import { vTooltip } from '../directives/tooltip'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { boxesOf, dwellUpTo, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
+import { dwellUpTo } from '../domain/edges'
+import { boxesOf, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
 import { marksOn, opsOf } from '../domain/ops'
 import { paramLine, paramWords } from '../domain/params'
@@ -77,7 +78,7 @@ watchEffect(() => {
   ins.head = {
     icon: 'state',
     sub: x ? t('insp.stepSince', { n: x.seq, t: at }) : t('insp.never'),
-    ...(x ? { short: t('insp.stepSub', { s: t('insp.stepAt', { n: x.seq }), t: at }), tip: t('insp.dwell', { d: formatDuration(dwellUpTo(steps.value, props.sid, run.index)) }) } : {}),
+    ...(x ? { short: t('insp.stepSub', { s: t('insp.stepAt', { n: x.seq }), t: at }), tip: t('insp.dwell', { d: formatDuration(dwellUpTo(steps.value, run.index, run.doc?.run?.before).by[props.sid] ?? 0) }) } : {}),
   }
 })
 </script>

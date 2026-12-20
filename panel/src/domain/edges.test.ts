@@ -18,7 +18,7 @@ function scenario(edges: [string, string, string][], states = ['a', 'b', 'c']): 
 
 function step(seq: number, state: string | null, fired: string[] = [], rules: UiRule[] | null = null, t = seq * 100): UiStep {
   return {
-    seq, t_ms: t, state, fired, refused: [], status: 'running', pause: null, frame: null, swapped: false,
+    seq, t_ms: t, at: t, state, fired, refused: [], status: 'running', pause: null, frame: null, swapped: false,
     version: null, rules, memory: {}, reads: null, identify: null, lookalikes: null,
   }
 }

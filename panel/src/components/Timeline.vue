@@ -1,22 +1,26 @@
 <script setup lang="ts">
 // The run's timeline: one band per stretch of steps in one state, thick where the frame is kept,
 // thin where it was cleared, hollow where the step never had one; a line at each incident, red, green when the run went on from it; a
-// playhead on the current step. Dragging, clicking and the arrow keys scrub.
+// playhead on the current step; a triangle at each warning. Dragging, clicking and the arrow keys
+// scrub. It shows a part of a long run, or the part drawn on the strip above it, which is the whole
+// run (RunOverview).
 import Button from 'primevue/button'
 import { keyHtml, onOtherTip, tipShown, vTooltip } from '../directives/tooltip'
 import { useEventListener } from '@vueuse/core'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { clock, dayClock } from '../domain/clock'
 import { incidentAt, recoveredIndex } from '../domain/keyFrames'
 import { frameStateAt } from '../domain/frameRanges'
 import { addSurface, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
 import { findEvent } from '../domain/status'
-import { bands, formatDuration, indexAt, positions, stateHue, stepKind } from '../domain/timelineBands'
+import { bands, drawnBands, formatDuration, indexAt, markAt, positions, stateHue, stepKind } from '../domain/timelineBands'
 import { useLog } from '../stores/log'
 import { useMarks } from '../stores/marks'
 import { takenHere } from '../domain/takenHere'
 import { useRun } from '../stores/run'
+import RunOverview from './RunOverview.vue'
 import TimelineBands from './TimelineBands.vue'
 
 const props = defineProps<{
@@ -30,11 +34,40 @@ const run = useRun()
 /** the far right of the track is "live": a drag or click there follows the newest step again */
 const LIVE_EDGE = 0.995
 
+/** the whole run is above, in a strip of its own: from the start, as most scenarios have a run and
+ * the canvas would be pushed up when it is read */
+const strip = computed(() => !run.doc || !!run.doc.run)
 const steps = computed(() => run.steps)
 const n = computed(() => steps.value.length)
 const ranges = computed(() => run.doc?.run?.frame_ranges ?? [])
-const pos = computed(() => positions(steps.value))
+/** the time of day the track is: for a long run what the overview's box holds, else the whole run */
+const axis = computed(() => {
+  if (run.full) return run.window
+  const [a, z] = [steps.value[0], steps.value.at(-1)]
+  return a && z ? { from: a.at, to: z.at + (z.at - a.at) / Math.max(1, n.value - 1) } : { from: 0, to: 0 }
+})
+const pos = computed(() => positions(steps.value, run.full ? axis.value : undefined))
+/** another stretch is being read: the bands are a thread until it is here, then open on it */
+const folded = ref(false)
+let unfold = 0
+watch(() => run.full && run.reading, (on) => {
+  cancelAnimationFrame(unfold)
+  if (on) folded.value = true
+  // once the new one is drawn: that frame is a long one, and would take the opening with it
+  else unfold = requestAnimationFrame(() => (unfold = requestAnimationFrame(() => (folded.value = false))))
+})
+onBeforeUnmount(() => cancelAnimationFrame(unfold))
+/** where the playhead stands: on its step, or at the very time while the run stood still */
+const head = computed(() => {
+  const { from, to } = run.aim ?? axis.value
+  if (run.aim && run.aimAt !== null) return Math.min(1, Math.max(0, (run.aimAt - from) / (to - from)))
+  return run.still !== null && to > from ? Math.min(1, Math.max(0, (run.still - from) / (to - from))) : mid(run.index)
+})
+/** what is marked and may be pressed: not a step from before the box, only here for what follows it */
+const inBox = (j: number) => !run.full || steps.value[j]!.at >= axis.value.from
+const ticks = computed(() => view.value.ticks.filter(inBox))
 const view = computed(() => bands(steps.value, ranges.value, run.doc?.run?.incidents ?? [], props.match ?? undefined))
+const drawn = computed(() => drawnBands(view.value.bands, pos.value))
 const hueOf = computed(() => {
   const m = new Map<string, number>()
   run.doc?.scenario.states.forEach((s, k) => m.set(s.id, stateHue(k)))
@@ -43,7 +76,7 @@ const hueOf = computed(() => {
 const t0 = computed(() => run.doc?.run?.start_ms ?? steps.value[0]?.t_ms ?? 0)
 
 const pct = (f: number) => `${f * 100}%`
-const mid = (j: number) => (pos.value[j] + pos.value[j + 1]) / 2
+const mid = (j: number) => markAt(pos.value, j, steps.value)
 
 /** a thin line where the state changes between two known states; shorter over thin stretches,
  * none inside a stretch that never had a frame */
@@ -56,7 +89,9 @@ const changes = computed(() => {
     if (known != null && s !== known) {
       const a = frameStateAt(ranges.value, j - 1)
       const b = frameStateAt(ranges.value, j)
-      if (!(a === 'none' && b === 'none')) out.push({ x: pos.value[j], inset: a === 'kept' && b === 'kept' ? 3 : 9 })
+      // (one a pixel is enough)
+      const near = out.length > 0 && pos.value[j] - out[out.length - 1].x < 1 / 1200
+      if (!near && !(a === 'none' && b === 'none')) out.push({ x: pos.value[j], inset: a === 'kept' && b === 'kept' ? 3 : 9 })
     }
     known = s
   }
@@ -69,6 +104,10 @@ const levelAt = computed(() => {
   const m = new Map<number, 'warn' | 'error'>()
   for (const l of log.lines) if (l.level === 'error' || (l.level === 'warn' && !m.has(l.i))) m.set(l.i, l.level)
   return m
+})
+const warns = computed(() => {
+  const ticks = new Set(view.value.ticks)
+  return [...levelAt.value].filter(([j, l]) => l === 'warn' && j >= 0 && j < n.value && !ticks.has(j) && inBox(j)).map(([j]) => j)
 })
 /** a step between screens: what it waits for, how long it has waited and its limit */
 function transitAt(j: number): { s: string; e: string; l: string } | null {
@@ -96,7 +135,7 @@ function noState(j: number): string {
 function stepText(j: number, bare = false): string {
   const s = steps.value[j]
   if (!s) return ''
-  const parts = [`#${s.seq}`, formatDuration(s.t_ms - t0.value), s.state != null && stepKind(s) === 'state' ? s.state : noState(j)]
+  const parts = [`#${s.seq}`, dayClock(s.at, true), s.state != null && stepKind(s) === 'state' ? s.state : noState(j)]
   const lv = levelAt.value.get(j)
   if (view.value.ticks.includes(j) || lv === 'error') {
     parts.push(t('timeline.incident'))
@@ -111,7 +150,9 @@ function stepText(j: number, bare = false): string {
   return parts.join(' · ')
 }
 
-const current = computed(() => (n.value ? stepText(run.index) : ''))
+/** a time the run stood still at: when, and since when */
+const stillText = (j: number, at: number) => [dayClock(at, true), t('timeline.still'), t('timeline.stillSince', { a: dayClock(steps.value[j]!.at) })].join(' · ')
+const current = computed(() => (!n.value ? '' : run.still !== null ? stillText(run.index, run.still) : stepText(run.index)))
 /** ⏭ goes to the newest step, or to the hosted run while another run is viewed */
 const liveName = computed(() => {
   const h = run.hostedRun
@@ -121,12 +162,14 @@ const liveName = computed(() => {
 const liveTip = computed(() => (run.elsewhere ? liveName.value : t('timeline.liveTip')))
 const position = computed(() => {
   const s = steps.value[run.index]
-  return s ? t('timeline.pos', { s: s.seq, i: run.index + 1, n: n.value }) : '—'
+  const at = (run.aim ? run.aimAt : null) ?? run.still ?? s?.at
+  return at === undefined ? '—' : run.back || run.aim ? dayClock(at) : clock(at)
 })
 const posTip = computed(() => {
   const s = steps.value[run.index]
   if (!s) return t('timeline.empty')
-  return `${t('timeline.since', { d: formatDuration(s.t_ms - t0.value) })} · ${run.follow ? t('timeline.following') : t('timeline.back')}`
+  if (run.still !== null) return stillText(run.index, run.still)
+  return `#${s.seq} · ${t('timeline.since', { d: formatDuration(s.t_ms - t0.value) })} · ${run.follow ? t('timeline.following') : t('timeline.back')}`
 })
 
 // -- pointer -------------------------------------------------------------------
@@ -136,39 +179,58 @@ const tipEl = ref<HTMLElement | null>(null)
 const dragging = ref(false)
 /** the hover line, in px from the track's left edge */
 const hoverX = ref<number | null>(null)
+/** the mark a press would go to: it is drawn in full, and larger, over its own (here, not in the
+ * bands, which a hover does not draw again) */
+const hot = ref<{ x: number; level: 'warn' | 'error' | 'ok' } | null>(null)
 /** `match`: whether the log filter keeps the step (null: no filter) */
 const tip = ref<{ text: string; x: number; y: number; match: boolean | null } | null>(null)
 const tipLeft = ref(0)
 
-/** the incident whose line is at or beside client (x, y), as its step's index: in a long run a step is far less
+/** a place on the track: the step, and the time of day where the run stood still */
+interface Spot {
+  j: number
+  live: boolean
+  x: number
+  at?: number
+}
+/** the incident or warning whose mark is at or beside client (x, y), as its step's index: in a long run a step is far less
  * than a pixel wide, so its own place on the track could not be pointed at */
 const TICK_R = 7
-function tickAt(clientX: number): { j: number; live: boolean; x: number } | null {
+const WARN_R = 5
+function tickAt(clientX: number): Spot | null {
   const r = track.value?.getBoundingClientRect()
   if (!r || r.width <= 0) return null
-  let best: { j: number; live: boolean; x: number } | null = null
+  let best: Spot | null = null
   let near = TICK_R
-  for (const j of view.value.ticks) {
+  for (const j of ticks.value) {
     const x = mid(j) * r.width
     const d = Math.abs(clientX - r.left - x)
     // the newest step is still the way back to live
     if (d <= near) [best, near] = [{ j, live: j === n.value - 1, x }, d]
   }
+  near = Math.min(near, WARN_R)
+  for (const j of warns.value) {
+    const x = mid(j) * r.width
+    const d = Math.abs(clientX - r.left - x)
+    if (d < near) [best, near] = [{ j, live: j === n.value - 1, x }, d]
+  }
   return best
 }
-function at(clientX: number): { j: number; live: boolean; x: number } | null {
+function at(clientX: number): Spot | null {
   const r = track.value?.getBoundingClientRect()
   if (!r || !n.value || r.width <= 0) return null
   const x = Math.min(r.width, Math.max(0, clientX - r.left))
   const f = x / r.width
-  const live = f >= LIVE_EDGE
-  return { j: live ? n.value - 1 : indexAt(pos.value, f), live, x }
+  const live = !run.back && f >= LIVE_EDGE
+  const j = live ? n.value - 1 : indexAt(pos.value, f)
+  const { from, to } = axis.value
+  return { j, live, x, ...(stepKind(steps.value[j]!) === 'wait' ? { at: from + f * (to - from) } : {}) }
 }
 
-async function showTip(j: number, more: string, clientX: number): Promise<void> {
+async function showTip(j: number, more: string, clientX: number, at?: number): Promise<void> {
   const r = track.value?.getBoundingClientRect()
   if (!r) return
-  tip.value = { text: stepText(j, true) + (more && `\n${more}`), x: clientX, y: r.top, match: props.match ? props.match(j) : null }
+  tip.value = { text: (at === undefined ? stepText(j, true) : stillText(j, at)) + (more && `\n${more}`), x: clientX, y: r.top, match: props.match ? props.match(j) : null }
   // one tip at a time: any other gives way to this one
   tipShown('timeline')
   tipLeft.value = clientX
@@ -184,10 +246,12 @@ function hideTip(): void {
 onBeforeUnmount(onOtherTip('timeline', hideTip))
 
 function hoverAt(e: PointerEvent): void {
-  const a = (dragging.value ? null : tickAt(e.clientX)) ?? at(e.clientX)
+  const mark = tickAt(e.clientX)
+  const a = mark ?? at(e.clientX)
   if (!a) return
-  hoverX.value = a.x
-  void showTip(a.j, a.live ? t('timeline.releaseLive') : '', e.clientX)
+  hot.value = mark && { x: mid(mark.j), level: !view.value.ticks.includes(mark.j) ? 'warn' : view.value.recovered.includes(mark.j) ? 'ok' : 'error' }
+  hoverX.value = mark ? null : a.x
+  void showTip(a.j, a.live ? t('timeline.releaseLive') : '', e.clientX, a.at)
 }
 
 /** where a press took an incident's line: until the pointer really moves, it stays on that step */
@@ -200,10 +264,10 @@ function go(e: PointerEvent, press = false): void {
   const a = tick ?? at(e.clientX)
   if (!a) return
   // the far right is this run's newest step; only ⏭ and End go to another (the hosted) run
-  if (a.live) run.end()
-  else run.select(a.j)
+  if (a.live && !run.back) run.end()
+  else run.select(a.j, a.at)
   hoverX.value = a.x
-  void showTip(a.j, a.live ? t('timeline.releaseLive') : '', e.clientX)
+  void showTip(a.j, a.live ? t('timeline.releaseLive') : '', e.clientX, a.at)
 }
 
 function onDown(e: PointerEvent): void {
@@ -211,6 +275,7 @@ function onDown(e: PointerEvent): void {
   // the press focuses the track by itself, as a mouse focus (no ring, no keyboard tip)
   track.value?.setPointerCapture?.(e.pointerId)
   dragging.value = true
+  hot.value = null
   go(e, true)
 }
 function onMove(e: PointerEvent): void {
@@ -224,6 +289,7 @@ function onUp(e: PointerEvent): void {
 }
 function onLeave(): void {
   if (dragging.value) return
+  hot.value = null
   hoverX.value = null
   hideTip()
 }
@@ -284,6 +350,8 @@ function onKey(e: KeyboardEvent): void {
 const focusVisible = (el: Element | null) => {
   try { return !!el?.matches(':focus-visible') } catch { return true }
 }
+/** the overview stays drawn while its room closes (--motion) */
+const foldAway = (_el: Element, done: () => void) => void setTimeout(done, 180)
 function onFocus(): void {
   // drawn next frame, and only if the focus is still here (Tab passing through leaves no tip behind)
   if (!dragging.value && focusVisible(track.value)) requestAnimationFrame(() => document.activeElement === track.value && keyTip())
@@ -309,56 +377,86 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
 </script>
 
 <template>
-  <div class="tl" :class="{ past: run.past }">
+  <!-- dragstart: text already selected under a press (Ctrl+A) would be dragged by the browser, which
+       ends the slider's own drag; so it is on everything here that is dragged by hand -->
+  <div class="tl" :class="{ past: run.past, whole: strip }" @dragstart.prevent>
     <!-- the far left of the row: the event log's button -->
     <slot name="start" />
-    <div
-      ref="track"
-      class="tl-track"
-      :class="{ drag: dragging, empty: !n }"
-      role="slider"
-      tabindex="0"
-      data-mark="timeline"
-      :data-mark-name="t('mk.timeline', { n: run.steps[run.index]?.seq ?? '' })"
-      :aria-label="t('region.timeline')"
-      aria-valuemin="0"
-      :aria-valuemax="Math.max(0, n - 1)"
-      :aria-valuenow="run.index"
-      :aria-valuetext="current || t('timeline.empty')"
-      :aria-disabled="!n || undefined"
-      @pointerdown="onDown"
-      @pointermove="onMove"
-      @pointerup="onUp"
-      @pointercancel="onUp"
-      @pointerleave="onLeave"
-      @keydown="onKey"
-      @focus="onFocus"
-      @blur="hideTip"
+    <!-- the other end of ⏭ -->
+    <Button
+      v-if="strip"
+      v-tooltip.top="t('timeline.first') + ' · Home'"
+      class="tl-first"
+      variant="text"
+      severity="secondary"
+      size="small"
+      :aria-label="t('timeline.first')"
+      :aria-disabled="run.first || undefined"
+      @click="run.first || run.home()"
     >
-      <TimelineBands
-        v-if="n"
-        :bands="view.bands"
-        :pos="pos"
-        :changes="changes"
-        :ticks="view.ticks"
-        :recovered="view.recovered"
-        :hues="hueOf"
-        :match="props.match ?? null"
-      />
-      <i v-if="hoverX != null" class="tl-hov" :style="{ left: `${hoverX}px` }" />
-      <div v-if="n" class="tl-cur" :style="{ left: pct(mid(run.index)) }" />
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M13 3.5L8 8l5 4.5zM7.5 3.5L2.5 8l5 4.5z" />
+        <path class="bar" d="M2 3v10" />
+      </svg>
+    </Button>
+    <div class="tl-mid">
+      <div class="tl-over" :inert="!strip">
+        <Transition :css="false" @leave="foldAway">
+          <RunOverview v-if="strip" @jumped="track?.focus({ preventScroll: true })" />
+        </Transition>
+      </div>
+      <div
+        ref="track"
+        class="tl-track"
+        :class="{ drag: dragging, empty: !n, fold: folded }"
+        role="slider"
+        tabindex="0"
+        data-mark="timeline"
+        :data-mark-name="t('mk.timeline', { n: run.steps[run.index]?.seq ?? '' })"
+        :aria-label="t('region.timeline')"
+        aria-valuemin="0"
+        :aria-valuemax="Math.max(0, n - 1)"
+        :aria-valuenow="run.index"
+        :aria-valuetext="current || t('timeline.empty')"
+        :aria-disabled="!n || undefined"
+        :aria-busy="folded || undefined"
+        @pointerdown="onDown"
+        @pointermove="onMove"
+        @pointerup="onUp"
+        @pointercancel="onUp"
+        @pointerleave="onLeave"
+        @keydown="onKey"
+        @focus="onFocus"
+        @blur="hideTip"
+      >
+        <TimelineBands
+          v-if="n"
+          :bands="drawn"
+          :pos="pos"
+          :changes="changes"
+          :steps="steps"
+          :still="t('timeline.still')"
+          :ticks="ticks"
+          :recovered="view.recovered"
+          :warns="warns"
+          :hues="hueOf"
+          :match="props.match ?? null"
+        />
+        <i v-if="hot && !folded" class="tl-hot" :data-level="hot.level" :style="{ left: pct(hot.x) }" />
+        <i v-if="hoverX != null" class="tl-hov" :style="{ left: `${hoverX}px` }" />
+        <div v-if="n" class="tl-cur" :style="{ left: pct(head) }" />
+      </div>
     </div>
     <span v-tooltip.top="posTip" class="tl-pos">{{ position }}</span>
     <Button
       v-tooltip.top="liveTip + ' · End'"
       class="tl-live"
-      :class="{ ghost: !run.past }"
       variant="text"
       severity="secondary"
       size="small"
       :aria-label="liveName"
-      :tabindex="run.past ? undefined : -1"
-      @click="run.goLive()"
+      :aria-disabled="!run.past || undefined"
+      @click="run.past && run.goLive()"
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M3 3.5l5 4.5-5 4.5zM8.5 3.5l5 4.5-5 4.5z" />
@@ -393,11 +491,89 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
   min-width: 0;
   border-top: 1px solid var(--border);
   background: var(--side);
-  /* filter and opacity: the offline greying of every region (App), kept alongside the tint */
+  user-select: none;
+}
+/* filter and opacity: the offline greying of every region (App), kept alongside the tint and the
+   height; .region, as App's own rule for it has the same weight and comes later */
+.tl.region {
   transition:
+    height var(--motion) var(--ease),
     background-color var(--motion) var(--ease),
     filter var(--motion) var(--ease),
     opacity var(--motion) var(--ease);
+}
+.tl-mid {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: 6px;
+}
+.tl-over {
+  height: 0;
+  opacity: 0;
+  transition:
+    height var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
+}
+/* with a run: two lines. Beside the whole run, how fresh the picture is; beside the stretch shown,
+   ⏮ and ⏭ on either side of it, then the time it stands on. The log button is on the left. */
+.tl.whole {
+  height: 46px;
+  padding-top: 2px;
+  display: grid;
+  grid-template: 22px 18px / auto minmax(0, 1fr) auto auto;
+  align-content: start;
+  gap: 0 6px;
+}
+.tl.whole .tl-over {
+  height: 18px;
+  opacity: 1;
+}
+.tl.whole > .tl-mid {
+  grid-area: 1 / 2 / 3 / 3;
+  height: 43px;
+  padding-bottom: 3px;
+}
+.tl.whole > :deep([data-log-button]) {
+  grid-area: 1 / 1 / 2 / 2;
+  height: 20px;
+}
+.tl.whole > .tl-first {
+  grid-area: 2 / 1 / 3 / 2;
+  height: 18px;
+}
+.tl.whole > :deep(.hs) {
+  grid-area: 1 / 3 / 2 / 5;
+  justify-self: end;
+  height: 20px;
+}
+/* the track is lower here, its stretches as thick as ever: the empty edge above and below them goes */
+.tl.whole .tl-track {
+  height: 18px;
+}
+.tl.whole .tl-track :deep(.tl-svg) {
+  clip-path: inset(3px 0 round 4px);
+}
+/* more to press than is drawn */
+.tl.whole .tl-track::before {
+  content: '';
+  position: absolute;
+  inset: -2px 0 -3px;
+}
+.tl.whole .tl-cur {
+  top: -2px;
+  bottom: -2px;
+}
+.tl.whole > .tl-live {
+  grid-area: 2 / 3 / 3 / 4;
+  height: 18px;
+}
+.tl.whole > .tl-pos {
+  grid-area: 2 / 4 / 3 / 5;
+  padding-right: 6px;
 }
 /* looking back: tinted a little blue, and the way back to live shows */
 .tl.past {
@@ -406,14 +582,29 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
 
 .tl-track {
   position: relative;
-  flex: 1;
+  flex: none;
   min-width: 0;
   height: 24px;
+  transition: opacity var(--motion) var(--ease);
   border-radius: 4px;
   background: var(--track);
   cursor: pointer;
   touch-action: none;
   outline-offset: 2px;
+}
+/* another stretch is being read: the bands draw together to a thread, then open on the new one
+   (the store waits for the first half: FOLD_MS) */
+.tl-track :deep(.tl-svg) {
+  transition: transform var(--motion) var(--ease);
+}
+.tl-track.fold :deep(.tl-svg) {
+  transform: scaleY(0.17);
+  transition-duration: min(120ms, var(--motion));
+}
+.tl-track.fold :deep(.tl-warn),
+.tl-track.fold :deep(.tl-tick),
+.tl-track.fold :deep(.tl-still) {
+  opacity: 0;
 }
 .tl-track.empty {
   cursor: default;
@@ -436,6 +627,28 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
 .tl-match[data-match='false'] {
   fill: none;
   stroke-dasharray: 2.2 1.7;
+}
+/* the mark a press would go to */
+.tl-hot {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  margin-left: -2px;
+  background: var(--danger);
+  pointer-events: none;
+}
+.tl-hot[data-level='ok'] {
+  background: var(--ok);
+}
+.tl-hot[data-level='warn'] {
+  bottom: auto;
+  width: 10px;
+  height: 8px;
+  margin-left: -5px;
+  background: var(--warn);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 .tl-hov {
   position: absolute;
@@ -473,13 +686,27 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
   white-space: nowrap;
 }
 
+.tl-first,
 .tl-live {
   flex: none;
   width: 28px;
   height: 28px;
   padding: 0;
+  transition:
+    opacity var(--motion) var(--ease),
+    color var(--motion) var(--ease);
+}
+.tl-live {
   color: var(--accent);
 }
+/* at that end already: it keeps its place, dimmed */
+.tl-first[aria-disabled],
+.tl-live[aria-disabled] {
+  color: var(--muted);
+  opacity: 0.4;
+  cursor: default;
+}
+.tl-first svg,
 .tl-live svg {
   width: 16px;
   height: 16px;
@@ -488,20 +715,9 @@ onMounted(() => useEventListener(window, 'keydown', onWindowKey))
   stroke-width: 1.4;
   stroke-linejoin: round;
 }
+.tl-first .bar,
 .tl-live .bar {
   fill: none;
-}
-.tl-live:not(.ghost) {
-  animation: tl-live-in var(--motion) var(--ease);
-}
-.tl-live.ghost {
-  visibility: hidden;
-}
-@keyframes tl-live-in {
-  from {
-    transform: translateX(6px);
-    opacity: 0;
-  }
 }
 </style>
 

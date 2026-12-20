@@ -35,7 +35,7 @@ const cv = (p: Page) => ({
 })
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
 const isOpen = (p: Page) => p.locator('.work').evaluate((e) => !e.classList.contains('closed'))
-const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
+const slider = (p: Page) => p.locator('[data-region="timeline"] .tl-track')
 
 async function open(page: Page, width = 1400) {
   await openPanel(page, { width, theme: 'light', e2e: true })

@@ -2,10 +2,10 @@
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
   ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, Launched, LaunchChoice, LaunchPlan,
-  LiveState, Mark, RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, Target, UiRule, UiRun, VersionEntry,
+  LiveState, Mark, OddAnswer, Overview, RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
-import { parseUiRun } from './parse'
+import { parseOdd, parseOverview, parseSteps, parseUiRun } from './parse'
 
 export class ApiError extends Error {
   readonly status: number
@@ -46,11 +46,29 @@ const enc = encodeURIComponent
 const scn = (id: string) => `/api/scenarios/${enc(id)}`
 
 export const api = {
-  /** One run of a scenario in the contract's shape; `run` is an id or `latest`. */
-  async uiRun(scenario: string, run?: string): Promise<UiRun> {
+  /** One run of a scenario in the contract's shape; `run` is an id or `latest`. Of a run much longer
+   * than `rangeMs`, only the newest `rangeMs`. */
+  async uiRun(scenario: string, run: string | undefined, rangeMs: number): Promise<UiRun> {
     const q = new URLSearchParams({ scenario })
     if (run) q.set('run', run)
+    q.set('range_ms', String(rangeMs))
     return parseUiRun(await get(`/api/ui/run?${q}`))
+  },
+  /** A stretch of a run: between two wall-clock times, or `range_ms` round a step. */
+  async uiSteps(scenario: string, run: string, of: { from: number; to: number } | { seq: number; range_ms: number }): Promise<StepsAnswer> {
+    const q = new URLSearchParams({ scenario, run })
+    for (const [k, v] of Object.entries(of)) q.set(k, String(Math.round(v)))
+    return parseSteps(await get(`/api/ui/steps?${q}`))
+  },
+  /** The whole run at a glance, one count per `bucketMs`. */
+  async uiOverview(scenario: string, run: string, bucketMs: number): Promise<Overview> {
+    return parseOverview(await get(`/api/ui/overview?${new URLSearchParams({ scenario, run, bucket_ms: String(bucketMs) })}`))
+  },
+  /** The newest `limit` steps with a warning or an error, before number `before` (the answer's `next`). */
+  async uiOdd(scenario: string, run: string, limit: number, before: number | null): Promise<OddAnswer> {
+    const q = new URLSearchParams({ scenario, run, odd: '1', limit: String(limit) })
+    if (before !== null) q.set('before', String(before))
+    return parseOdd(await get(`/api/ui/notable?${q}`))
   },
   status: () => get<ScenarioStatus[]>('/api/status'),
   /** The engine's decision record of one step, for steps whose `rules` the document left null. */

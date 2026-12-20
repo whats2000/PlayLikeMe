@@ -27,10 +27,17 @@ describe('observed transitions', () => {
         a: 'menu',
         b: 'result',
         ts: [
-          { from: 'menu', to: 'result', seq: steps[2].seq },
-          { from: 'result', to: 'menu', seq: steps[3].seq },
+          { from: 'menu', to: 'result', n: 1, seqs: [steps[2].seq] },
+          { from: 'result', to: 'menu', n: 1, seqs: [steps[3].seq] },
         ],
       },
+    ])
+  })
+  it('counted over the whole run, also when none of its steps is held', () => {
+    const d = doc()
+    d.scenario.edges = d.scenario.edges.filter((e) => e.event !== 'ok')
+    expect(observedPairs(d.scenario, [], { menu: { result: 900 } })).toEqual([
+      { a: 'menu', b: 'result', ts: [{ from: 'menu', to: 'result', n: 900, seqs: [] }] },
     ])
   })
   it('level 1 adds it as a dashed wire of its own, and drops it when it is gone', () => {
@@ -41,6 +48,7 @@ describe('observed transitions', () => {
     expect(o.map((l) => [l.edge.a, l.edge.b, l.obs!.length])).toEqual([['menu', 'result', 1]])
     const n = g.links1.length
     d.run!.steps[3].state = null
+    d.run!.moves = {}
     update(g, d, d.run!.steps.length - 1, {})
     expect(g.links1.filter((l) => l.obs)).toEqual([])
     expect(g.links1.length).toBe(n - 1)

@@ -31,7 +31,7 @@ const cv = (p: Page) => ({
   view: () => p.evaluate(() => (window as unknown as W).__plm.canvas.view()),
 })
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
-const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
+const slider = (p: Page) => p.locator('[data-region="timeline"] .tl-track')
 const head = (p: Page) => p.locator('.ih-t')
 
 /** the checked-in copy of the served toy run, its incident open or recovered */

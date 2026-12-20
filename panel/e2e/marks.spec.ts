@@ -236,7 +236,7 @@ test('a frame mark and a timeline mark made inside a state go back there from le
   await altPress(page, fb.x + fb.width / 2, fb.y + fb.height / 2)
   await expect(badge(page, 1)).toBeVisible()
   await page.keyboard.press('Escape')
-  const tb = (await page.locator('[data-region="timeline"]').boundingBox())!
+  const tb = (await page.locator('.tl-track').boundingBox())!
   await altPress(page, tb.x + tb.width / 3, tb.y + 6)
   await expect(badge(page, 2)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -689,6 +689,7 @@ test('every part of the work area, the log and the timeline can be marked, each 
   // of the title bar, the status and the version chip are marked (the chip's versions do not open)
   await mark('[data-region="titlebar"] .st', 9)
   await mark('[data-region="titlebar"] .vc', 10)
+  await mark('.ov', 11)
   await expect(page.locator('.p-popover')).toHaveCount(0)
   // the rest of the title bar is not: the run picker stays a run picker
   const rp = await mid('[data-region="titlebar"] .scn')
@@ -699,7 +700,8 @@ test('every part of the work area, the log and the timeline can be marked, each 
   await expect.poll(async () => (await mine(page, words)).length, { timeout: 15_000 }).toBe(1)
   const [h] = await mine(page, words)
   const ts = (h.context?.marks ?? []).map((m) => m.target as { kind: string; ref?: string })
-  expect(ts.map((t) => t.kind)).toEqual(['dom', 'dom', 'dom', 'dom', 'dom', 'dom', 'step', 'frame', 'dom', 'dom'])
+  expect(ts.map((t) => t.kind)).toEqual(['dom', 'dom', 'dom', 'dom', 'dom', 'dom', 'step', 'frame', 'dom', 'dom', 'dom'])
+  expect(ts[10].ref).toBe('overview')
   expect(ts[8].ref).toBe('status')
   expect(ts[9].ref).toBe('versions')
   const fm = ts[7] as { label?: string; at?: number[] }

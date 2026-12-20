@@ -9,7 +9,7 @@ import { expect, openPanel, test } from './helpers'
 // step 6 is its pause, step 7 the run's stop marker.
 
 const LOAD = { timeout: 30_000 }
-const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
+const slider = (p: Page) => p.locator('[data-region="timeline"] .tl-track')
 const insp = (p: Page) => p.locator('[data-region="inspector"]')
 const ii = (p: Page) => insp(p).locator('.ii')
 const fly = (p: Page) => p.locator('#incident-flyout')

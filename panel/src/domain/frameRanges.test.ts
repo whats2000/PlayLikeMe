@@ -3,7 +3,7 @@ import type { FrameRange, UiStep } from '../api/contract'
 import { frameRefFor, frameStateAt } from './frameRanges'
 
 const step = (seq: number, frame: string | null): UiStep => ({
-  seq, t_ms: seq * 100, state: 'menu', fired: [], refused: [], status: 'running', pause: null, frame,
+  seq, t_ms: seq * 100, at: seq * 100, state: 'menu', fired: [], refused: [], status: 'running', pause: null, frame,
   swapped: false, version: 1, rules: null, memory: {}, reads: null, identify: null, lookalikes: null,
 })
 

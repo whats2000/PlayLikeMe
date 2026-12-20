@@ -98,6 +98,8 @@ export interface UiAct {
 export interface UiStep {
   seq: number
   t_ms: number
+  /** its wall-clock time, ms since 1970 */
+  at: number
   state: string | null
   fired: string[]
   refused: [string, string][]
@@ -110,6 +112,8 @@ export interface UiStep {
   acts?: UiAct[] | null
   /** Observe: every input it would have sent; null (or left out): a run that acts, or an older one */
   would?: UiAct[] | null
+  /** Observe: the events that would have fired; left out by an older daemon */
+  matched?: string[]
   swapped: boolean
   version: number | null
   /** null on uneventful steps: `api.step(run, seq)` serves the record on demand. */
@@ -131,6 +135,62 @@ export interface UiIncident {
   reason: string
   mode: string | null
   recovered: boolean
+  at: number | null
+  /** the last state recognised before it */
+  near: string | null
+  /** the step the run went on with, or null while it has not */
+  back: number | null
+}
+
+/** The part of the run `steps` holds, by wall-clock time. */
+export interface Stretch {
+  from: number | null
+  to: number | null
+  whole: boolean
+}
+
+/** What the run had done when the first of `steps` began. */
+export interface Before {
+  dwell_ms: Record<string, number>
+  unknown_ms: number
+  waiting_ms: number
+  /** a state, an event, the times it fired there */
+  fired: Record<string, Record<string, number>>
+}
+
+/** `GET /api/ui/steps`: another stretch of the run. `stretch` null: it took no step since. */
+export interface StepsAnswer {
+  stretch: Stretch | null
+  before: Before | null
+  steps: UiStep[]
+  frame_ranges: FrameRange[]
+  /** asked for what came after a step: that was too far back, and this is the newest stretch */
+  more: boolean
+  steps_total: number
+  wall_end: number
+}
+
+/** `GET /api/ui/notable?odd=1`: steps with a warning or an error, without rules. `next`: ask with it
+ * for the page before; null at the run's first. */
+export interface OddAnswer {
+  steps: UiStep[]
+  next: number | null
+}
+
+export interface OverviewBucket {
+  t: number
+  steps: number
+  acts: number
+  refused: number
+  warns: number
+  errors: number
+  shed: number
+}
+
+/** `GET /api/ui/overview`: the whole run at a glance. */
+export interface Overview {
+  buckets: OverviewBucket[]
+  events: { seq: number; at: number; level: 'warn' | 'error'; kind: string; back: number | null }[]
 }
 
 export interface UiRunInfo {
@@ -139,7 +199,19 @@ export interface UiRunInfo {
   kind: 'replay' | 'live' | null
   mode: 'observe' | 'safe' | 'live' | null
   clock: 'synthetic' | 'engine' | null
-  wall_start: null
+  /** wall-clock times, ms since 1970, of the first and the last step (`estimated`: worked out for a
+   * run from a version that recorded none) */
+  wall_start: number | null
+  wall_end: number | null
+  wall_estimated: boolean
+  /** steps the run has taken, also those only counted */
+  steps_total: number
+  stretch: Stretch
+  before: Before
+  /** over the whole run: a state, the next state recognised, how often */
+  moves: Record<string, Record<string, number>>
+  /** over the whole run: an event, the other states the run was next recognised in after it fired */
+  landed: Record<string, string[]>
   start_ms: number | null
   end_ms: number | null
   duration_ms: number

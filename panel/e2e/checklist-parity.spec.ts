@@ -472,17 +472,17 @@ test.describe('Inspector', () => {
 })
 
 test.describe('Timeline', () => {
-  test('#69: a click scrubs; the canvas view does not move; ⏭ appears when reviewing', async ({ page }) => {
+  test('#69: a click scrubs; the canvas view does not move; ⏭ is live when reviewing', async ({ page }) => {
     await open(page, 1200, 'light', { run: 'toy-0001' })
     const live = page.locator('.tl-live')
     await slider(page).focus()
     await page.keyboard.press('End')
-    await expect(live).toHaveClass(/ghost/)
+    await expect(live).toHaveAttribute('aria-disabled', 'true')
     const v0 = await cv(page).view()
     const t = (await slider(page).boundingBox())!
     await page.mouse.click(t.x + t.width * 0.2, t.y + t.height / 2)
     await expect.poll(() => now(page)).toBeLessThan(Number(await slider(page).getAttribute('aria-valuemax')))
-    await expect(live).not.toHaveClass(/ghost/)
+    await expect(live).not.toHaveAttribute('aria-disabled')
     await settle(page)
     expect(await cv(page).view()).toEqual(v0)
   })
@@ -504,7 +504,7 @@ test.describe('Timeline', () => {
     await expect.poll(() => now(page)).toBe(0)
     await page.keyboard.press('End')
     await expect.poll(() => now(page)).toBe(max)
-    await expect(page.locator('.tl-live')).toHaveClass(/ghost/)
+    await expect(page.locator('.tl-live')).toHaveAttribute('aria-disabled', 'true')
   })
 
   test('#73: ← → also step while the canvas has focus', async ({ page }) => {

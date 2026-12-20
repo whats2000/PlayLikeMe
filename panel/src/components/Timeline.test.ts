@@ -6,6 +6,7 @@ import { outsideTaken } from '../testing/keys'
 import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { FrameRange, UiRun } from '../api/contract'
+import { dayClock } from '../domain/clock'
 import { i18n } from '../i18n'
 import { api } from '../api/client'
 import { useConnection } from '../stores/connection'
@@ -61,6 +62,9 @@ function sized(el: Element, width = 800) {
   el.getBoundingClientRect = () => ({ left: 0, top: 100, right: width, bottom: 124, width, height: 24, x: 0, y: 100, toJSON() {} }) as DOMRect
 }
 
+/** step `i`'s wall-clock time as the track says it */
+const timeOf = (i: number) => dayClock(withRanges([]).run!.steps[i].at, true)
+
 describe('Timeline', () => {
   it('the track can be marked, named by the step it stands on', () => {
     const { w } = make({ doc: withRanges([[0, 7, true]]), index: 2, follow: false })
@@ -110,7 +114,7 @@ describe('Timeline', () => {
 
   it('arrow keys step one at a time across cleared steps', async () => {
     const { w, r } = make({ doc: withRanges([[0, 1, null], [2, 3, false], [4, 7, true]]), index: 0, follow: false })
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     const seen: number[] = [r.index]
     for (let k = 0; k < 7; k++) {
       await track.trigger('keydown', { key: 'ArrowRight' })
@@ -134,10 +138,10 @@ describe('Timeline', () => {
     expect(live.classes()).not.toContain('ghost')
     expect(live.attributes('aria-label')).toBe('Back to the running #0003')
     await live.trigger('click')
-    expect(load).toHaveBeenLastCalledWith('toy', 'toy-0003')
+    expect(load).toHaveBeenLastCalledWith('toy', 'toy-0003', 900_000)
     load.mockClear()
-    await w.get('[role=slider]').trigger('keydown', { key: 'End' })
-    expect(load).toHaveBeenLastCalledWith('toy', 'toy-0003')
+    await w.get('.tl-track').trigger('keydown', { key: 'End' })
+    expect(load).toHaveBeenLastCalledWith('toy', 'toy-0003', 900_000)
   })
 
   it('dragging to the far right of a past run stays on that run: its newest step, followed', async () => {
@@ -145,7 +149,7 @@ describe('Timeline', () => {
     const { w, r } = make({ doc: structuredClone(toy) as unknown as UiRun, index: 2, follow: false })
     useConnection().status = [{ id: 'toy', run: 'toy-0003', run_status: 'running' } as never]
     await nextTick()
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     sized(track.element)
     await track.trigger('pointerdown', { button: 0, clientX: 799, clientY: 110, pointerId: 1 })
     await track.trigger('pointerup', { clientX: 799, clientY: 110, pointerId: 1 })
@@ -159,7 +163,7 @@ describe('Timeline', () => {
     d.run!.steps = Array.from({ length: 20000 }, (_, k) => ({ ...s0, seq: k, t_ms: k * 100 }))
     d.run!.incidents = [{ ...d.run!.incidents[0]!, seq: 22, recovered: true }]
     const { w, r } = make({ doc: d, index: 5000, follow: false })
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     sized(track.element)
     const b = track.element.getBoundingClientRect()
     const y = b.top + b.height / 2
@@ -176,7 +180,7 @@ describe('Timeline', () => {
 
   it('with a log filter the tip says by icon whether it keeps the step; the slider still says it in words', async () => {
     const { w } = make({ doc: withRanges([[0, 7, true]]), index: 2, follow: false })
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     sized(track.element)
     const hover = (j: number) => track.trigger('pointermove', { clientX: ((j + 0.5) / 8) * 800, clientY: 102, pointerId: 1 })
     await hover(2)
@@ -204,41 +208,41 @@ describe('Timeline', () => {
     expect(w.get('rect.tl-band[data-kind="wait"]').attributes('style')).toContain('var(--border-strong)')
     expect(w.get('rect.tl-band[data-kind="transit"]').attributes('style')).toContain('var(--faint)')
     expect(w.get('rect.tl-band[data-kind="unknown"]').attributes('style')).toContain('var(--warn)')
-    expect(w.get('[role=slider]').attributes('aria-valuetext')).toBe('#4 · 0.4s · transit · waiting for list 0.1s / 2.0s')
+    expect(w.get('.tl-track').attributes('aria-valuetext')).toBe(`#4 · ${timeOf(4)} · transit · waiting for list 0.1s / 2.0s`)
     expect(w.get('.tl-tick').attributes('data-ok')).toBe('true')
     Object.assign(useRun().doc!.run!.steps[7]!, { seq: 7, status: 'running' })
     useRun().index = 6
     await nextTick()
-    expect(w.get('[role=slider]').attributes('aria-valuetext')).toMatch(/ · incident · later recovered at #7$/)
+    expect(w.get('.tl-track').attributes('aria-valuetext')).toMatch(/ · incident · later recovered at #7$/)
   })
 
   it('a paused step reads as paused; a step with a log warning says so', () => {
     const { w, r } = make({ doc: withRanges([[0, 7, true]]), index: 6, follow: false })
-    expect(w.get('[role=slider]').attributes('aria-valuetext')).toBe('#6 · 0.6s · Needs you · incident')
+    expect(w.get('.tl-track').attributes('aria-valuetext')).toBe(`#6 · ${timeOf(6)} · Needs you · incident`)
     r.index = 4
-    return nextTick().then(() => expect(w.get('[role=slider]').attributes('aria-valuetext')).toBe('#4 · 0.4s · unknown screen · warning'))
+    return nextTick().then(() => expect(w.get('.tl-track').attributes('aria-valuetext')).toBe(`#4 · ${timeOf(4)} · unknown screen · warning`))
   })
 
   it('the slider says the step it is on, with the frame state', async () => {
     const { w } = make({ doc: withRanges([[0, 1, null], [2, 3, false], [4, 7, true]]), index: 2, follow: false })
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     expect(track.attributes('aria-valuenow')).toBe('2')
     expect(track.attributes('aria-valuemax')).toBe('7')
-    expect(track.attributes('aria-valuetext')).toMatch(/^#2 · 0.2s · result · cleared$/)
+    expect(track.attributes('aria-valuetext')).toBe(`#2 · ${timeOf(2)} · result · cleared`)
   })
 
-  it('⏭ shows only while looking back and returns to live', async () => {
+  it('⏭ is dimmed while live, in its place; looking back it returns to live', async () => {
     const { w, r } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
     const live = w.get('.tl-live')
-    expect(live.classes()).not.toContain('ghost')
+    expect(live.attributes('aria-disabled')).toBeUndefined()
     await live.trigger('click')
     expect([r.index, r.follow]).toEqual([7, true])
-    expect(w.get('.tl-live').classes()).toContain('ghost')
+    expect(w.get('.tl-live').attributes('aria-disabled')).toBe('true')
   })
 
   it('hovering and scrubbing do not re-render the band layer; a live step does', async () => {
     const { w, r } = make({ doc: withRanges([[0, 1, null], [2, 3, false], [4, 7, true]]), index: 7, follow: true })
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     sized(track.element)
     const renders = countRenders(w)
     for (const x of [50, 150, 300, 450, 600]) await track.trigger('pointermove', { clientX: x, clientY: 110 })
@@ -250,12 +254,12 @@ describe('Timeline', () => {
     r.stepItem({ type: 'step', scenario: 'toy', run: 'toy-0001', seq: 7, t_ms: 800, state: 'menu', status: 'running', fired: [], swapped: false, frame: 'run/toy-0001/x' })
     await nextTick()
     expect(renders.n).toBe(1)
-    expect(w.get('[role=slider]').attributes('aria-valuemax')).toBe('8')
+    expect(w.get('.tl-track').attributes('aria-valuemax')).toBe('8')
   })
 
   it('its tip gives way to another tip, and says it shows (one tip at a time, as the demo)', async () => {
     const { w } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     sized(track.element)
     const seen: string[] = []
     const f = (e: Event) => seen.push((e as CustomEvent).detail)
@@ -273,7 +277,7 @@ describe('Timeline', () => {
 
   it('a focus that has moved on before its tip is drawn shows no tip (Tab passes through)', async () => {
     const { w } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     sized(track.element)
     const next = document.createElement('button')
     document.body.append(next)
@@ -319,7 +323,7 @@ describe('Timeline', () => {
   it('PageUp and PageDown on the track step by 10', async () => {
     const doc = withRanges([[0, 7, true]])
     const { w, r } = make({ doc, index: 0, follow: false })
-    const track = w.get('[role=slider]')
+    const track = w.get('.tl-track')
     await track.trigger('keydown', { key: 'PageDown' })
     expect(r.index).toBe(7)
     r.select(7)

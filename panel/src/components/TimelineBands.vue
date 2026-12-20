@@ -3,6 +3,8 @@
 // change only when the run (or the log filter) does, so hovering and scrubbing (which re-render the parent's
 // playhead, hover line and tip) never re-render the bands.
 import type { Band } from '../domain/timelineBands'
+import { markAt } from '../domain/timelineBands'
+import type { UiStep } from '../api/contract'
 
 defineProps<{
   bands: Band[]
@@ -14,6 +16,11 @@ defineProps<{
   ticks: number[]
   /** the ticks whose incidents have all recovered: green, not red */
   recovered: number[]
+  /** step indexes of warnings */
+  warns: number[]
+  steps: readonly UiStep[]
+  /** the word on a stretch the run stood still for, where there is room */
+  still: string
   /** state id -> hue */
   hues: Map<string, number>
   /** the log filter: which steps it keeps (null: no filter). Kept stretches rise, dropped ticks dim. */
@@ -80,6 +87,16 @@ const pct = (f: number) => `${f * 100}%`
         :height="24 - 2 * c.inset"
       />
     </svg>
+    <template v-for="b in bands" :key="`s${b.from}`">
+      <span v-if="b.kind === 'wait' && pos[b.to + 1] - pos[b.from] > 0.1" class="tl-still" :style="{ left: pct(pos[b.from]), width: pct(pos[b.to + 1] - pos[b.from]) }">{{ still }}</span>
+    </template>
+    <i
+      v-for="j in warns"
+      :key="`w${j}`"
+      class="tl-warn"
+      :data-dim="(match && !match(j)) || undefined"
+      :style="{ left: pct(markAt(pos, j, steps)) }"
+    />
     <!-- a line where each incident happened (Timeline takes a press on or beside it to that step) -->
     <i
       v-for="j in ticks"
@@ -87,7 +104,7 @@ const pct = (f: number) => `${f * 100}%`
       class="tl-tick"
       :data-ok="recovered.includes(j) || undefined"
       :data-dim="(match && !match(j)) || undefined"
-      :style="{ left: pct((pos[j] + pos[j + 1]) / 2) }"
+      :style="{ left: pct(markAt(pos, j, steps)) }"
     />
   </div>
 </template>
@@ -100,9 +117,11 @@ const pct = (f: number) => `${f * 100}%`
 }
 .tl-svg {
   position: absolute;
-  inset: 0;
+  /* its 24 px about the middle of the track, also where that is lower */
+  top: calc(50% - 12px);
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: 24px;
   overflow: hidden;
   border-radius: 4px;
 }
@@ -150,23 +169,49 @@ rect.tl-band[data-hit]:not([data-frame='kept']) {
 .tl-svg.filtering .tl-change {
   opacity: 0.35;
 }
+.tl-still {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+  overflow: hidden;
+  transition: opacity var(--motion) var(--ease);
+}
 .tl-tick {
   position: absolute;
   /* over the cursor, so both show when it stands here */
   z-index: 1;
   top: 0;
   bottom: 0;
-  width: 10px;
-  margin-left: -5px;
+  width: 2px;
+  margin-left: -1px;
   background: var(--danger);
-  /* a 2 px line with a small arrow pointing in at each end, in the room above and below the band */
-  clip-path: polygon(0 0, 100% 0, 6px 6px, 6px calc(100% - 6px), 100% 100%, 0 100%, 4px calc(100% - 6px), 4px 6px);
+  /* in full under the pointer (Timeline's `.tl-hot`) */
+  opacity: 0.65;
   transition: opacity var(--motion) var(--ease);
 }
 /* the run went on from it later */
 .tl-tick[data-ok] {
   background: var(--ok);
 }
+/* a warning: a triangle, as on the overview */
+.tl-warn {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  width: 6px;
+  height: 5px;
+  margin-left: -3px;
+  background: var(--warn);
+  opacity: 0.65;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transition: opacity var(--motion) var(--ease);
+}
+.tl-warn[data-dim],
 .tl-tick[data-dim] {
   opacity: 0.16;
 }

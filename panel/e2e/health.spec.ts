@@ -100,7 +100,7 @@ test('at rest the dot ends the timeline row; offline a 30 px row grows below it 
   sock.drop()
   const g = await grow
   expect(Math.round(g.at(-1)!.ban)).toBe(30)
-  expect(g.at(-1)!.top).toBeCloseTo(800 - 36 - 30, 0)
+  expect(g.at(-1)!.top).toBeCloseTo(800 - 46 - 30, 0)
   // several in-between frames, the timeline only going up
   expect(g.filter((r) => r.ban > 1 && r.ban < 29).length).toBeGreaterThanOrEqual(3)
   // the demo's curve

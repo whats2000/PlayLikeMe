@@ -3,7 +3,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import { api } from '../api/client'
-import type { UiAct, LiveState, RunStatus, StepStatus, UiRule, UiRun, UiStep } from '../api/contract'
+import type { UiAct, LiveState, Overview, RunStatus, StepsAnswer, StepStatus, UiRule, UiRun, UiRunInfo, UiStep } from '../api/contract'
+import { waits } from '../domain/edges'
+import { bucketMs, count, FINE_RUN, fineBars, indexOfSeq, indexOfTime, isLong, MAX_STEPS, overdue, push, RANGES, spanAt, tailOf, tally, trimmed, type Span, type Tail } from '../domain/stretch'
 import { t } from '../i18n'
 import { isReasons, useConnection, type WsItem } from './connection'
 import { savedView } from './reload'
@@ -15,6 +17,21 @@ export const HOSTED: readonly string[] = ['running', 'held', 'paused', 'yielded'
 type LiveStates = Record<string, LiveState>
 
 const SCN_KEY = 'plm.scenario'
+const RANGE_KEY = 'plm.range'
+/** later than any step */
+const FAR = 999_999_999_999_999
+/** the newest part of a run is read at least this long: a run of minutes comes whole */
+const LEAST_MS = 15 * 60_000
+/** the timeline folds to a thread before another stretch opens on it (ms; Timeline.vue's `.fold`) */
+const FOLD_MS = 120
+const calm = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)')?.matches
+/** while a long run goes on, its overview is read again this often */
+const OVERVIEW_MS = 10_000
+/** the warnings and errors of a run listed at most: the newest */
+const MAX_ODD = 5000
+const ODD_PAGE = 1000
+/** step records kept (the least recently used goes first) */
+const MAX_RULES = 300
 function safeGet(k: string): string | null {
   try { return localStorage.getItem(k) } catch { return null }
 }
@@ -22,8 +39,8 @@ function safeSet(k: string, v: string): void {
   try { localStorage.setItem(k, v) } catch { /* private mode: not remembered */ }
 }
 export const useRun = defineStore('run', () => {
-  // Shallow: a run can hold tens of thousands of steps, and nothing edits them in place except
-  // `stepItem`, which triggers the ref itself.
+  // Shallow: a run can hold thousands of steps, and nothing edits them in place except
+  // `stepItems`, which triggers the ref itself.
   const doc = shallowRef<UiRun | null>(null)
   /** the current step (a position in `run.steps`) */
   const index = ref(0)
@@ -35,9 +52,60 @@ export const useRun = defineStore('run', () => {
   const wanted = ref<string | null>(null)
   const ctlPending = ref<'hold' | 'resume' | 'stop' | null>(null)
 
-  // A fresh array per change, so readers recompute when `stepItem` appends in place.
+  // A fresh array per change, so readers recompute when `stepItems` appends in place.
   const steps = computed<UiStep[]>(() => doc.value?.run?.steps.slice() ?? [])
   const last = computed(() => Math.max(0, steps.value.length - 1))
+  /** The time stood on while the run stood still (held, paused, handed over), else null: `index` is
+   * then the step it waited from, but nothing of that step was going on any more. */
+  const stood = shallowRef<{ seq: number; at: number } | null>(null)
+  const still = computed(() => {
+    const s = steps.value[index.value]
+    return s && !follow.value && stood.value?.seq === s.seq && waits(s) && stood.value.at - s.at > 1000 ? stood.value.at : null
+  })
+  const standAt = (at?: number) => {
+    const s = doc.value?.run?.steps[index.value]
+    stood.value = s && at !== undefined ? { seq: s.seq, at } : null
+  }
+
+  // -- the stretch held: a long run is read in stretches, and only one is here --------------------
+  const kept = Number(safeGet(RANGE_KEY))
+  /** minutes the log and the timeline show; kept for the next visit */
+  const range = ref(RANGES.includes(kept) ? kept : 15)
+  /** the length drawn by hand on the overview (ms), for this run only; null: `range` */
+  const custom = ref<number | null>(null)
+  const presetMs = computed(() => range.value * 60_000)
+  const rangeMs = computed(() => custom.value ?? presetMs.value)
+  /** the run is much longer than that: it has an overview, and ends off the stretch */
+  const long = computed(() => !!doc.value?.run && isLong(doc.value.run, presetMs.value))
+  const part = (run: UiRunInfo) => custom.value !== null || isLong(run, presetMs.value)
+  /** only a part of the run is shown: it is a long one, or a part was drawn on the overview */
+  const full = computed(() => !!doc.value?.run && part(doc.value.run))
+  /** the stretch held is an older one: new steps are counted, and do not move it */
+  const back = ref(false)
+  /** where a jump goes, from the press until it is read */
+  const aim = shallowRef<Span | null>(null)
+  /** the time of day it goes to, when that is known */
+  const aimAt = ref<number | null>(null)
+  const bounds = computed<Span>(() => ({ from: doc.value?.run?.wall_start ?? 0, to: doc.value?.run?.wall_end ?? 0 }))
+  /** where the older stretch on screen was asked for */
+  const place = shallowRef<Span | null>(null)
+  const shown = computed<Span>(() => (back.value && place.value ? place.value : spanAt(bounds.value.to, bounds.value, rangeMs.value)))
+  /** The time the steps held are drawn over: as `shown`, but for steps a little older that have not
+   * gone yet, and for a range with more steps than can be held. */
+  const window = computed<Span>(() => {
+    const s = steps.value
+    const first = s[s[1] && waits(s[1]) ? 2 : 1]?.at ?? shown.value.from
+    const { from, to } = shown.value
+    return { from: s.length >= MAX_STEPS || (!back.value && first < from) ? Math.min(first, to) : from, to }
+  })
+  /** The time shown, always the range long: where the run stood still for a while, its steps begin
+   * later or end earlier than that. */
+  const span = computed<Span>(() => {
+    if (!full.value) return bounds.value
+    return aim.value ?? shown.value
+  })
+  /** on the run's first step (of the whole run, not of the stretch held) */
+  const first = computed(() => index.value === 0 && (!full.value || span.value.from <= bounds.value.from))
   const conn = useConnection()
   // the health tooltip names the live version of the scenario viewed
   watch(() => doc.value?.scenario.id ?? null, (id) => conn.selectScenario(id), { immediate: true })
@@ -50,10 +118,15 @@ export const useRun = defineStore('run', () => {
   /** another run than the one viewed is hosted: the view is the past, ⏭ goes to that run */
   const elsewhere = computed(() => hostedRun.value !== null && hostedRun.value !== (doc.value?.run?.id ?? null))
   /** looking back: not following and not on the newest step, or at a run that is not the hosted one */
-  const past = computed(() => elsewhere.value || (!follow.value && steps.value.length > 0 && index.value < last.value))
+  const past = computed(() => elsewhere.value || back.value || (!follow.value && steps.value.length > 0 && index.value < last.value))
 
   // Rules of uneventful steps, fetched on demand; keyed by run and seq, one request each.
   let rules = new Map<string, Promise<UiRule[] | null>>()
+  /** where the run stands at its newest step, held or not */
+  let tail: Tail | null = null
+  function tailNow(run: UiRunInfo): Tail {
+    return tail?.of === run.moves ? tail : (tail = tailOf(run))
+  }
   let loadSeq = 0
   /** the first load, failed: asked again on the next snapshot (the daemon may be back) */
   let retry: (() => Promise<void>) | null = null
@@ -84,13 +157,23 @@ export const useRun = defineStore('run', () => {
     wanted.value = scenario
     loading = true
     const on = doc.value
+    const other = on?.run?.id !== run
     switching.value = on && (on.scenario.id !== scenario || (on.run?.id ?? null) !== (run ?? null)) ? { scenario, run: run ?? null } : null
     try {
-      const d = await api.uiRun(scenario, run)
+      const d = await api.uiRun(scenario, run, Math.max(LEAST_MS, other ? presetMs.value : rangeMs.value))
       if (seq !== loadSeq) return
+      if (other) custom.value = null
       loading = false
       switching.value = null
+      next = null
+      aim.value = null
+      back.value = false
+      odd.value = []
+      if (d.run?.id !== on?.run?.id) overview.value = null
+      countFine(d.run)
+      if (d.run) d.run = fitted(d.run)
       doc.value = d
+      tail = d.run && tailOf(d.run)
       rules = new Map()
       error.value = null
       retry = null
@@ -112,9 +195,15 @@ export const useRun = defineStore('run', () => {
     }
   }
 
+  /** The newest part of it, as long as shown: the daemon sends all of a run that is hardly longer. */
+  function fitted(run: UiRunInfo): UiRunInfo {
+    const k = part(run) ? overdue(run, rangeMs.value) : 0
+    return k > 0 ? trimmed(run, k) : run
+  }
+
   /** the re-read in flight, and the one more asked meanwhile (any number of asks: one read) */
   let rereading: Promise<void> | null = null
-  let next: Promise<void> | null = null
+  let again: Promise<void> | null = null
   /** a re-read asked to bring the run itself up to date (see `resync`) */
   let wantRun = false
   /** counts `run` items, so a re-read knows one came while it was out */
@@ -130,11 +219,11 @@ export const useRun = defineStore('run', () => {
       rereading = readAgain().finally(() => (rereading = null))
       return rereading
     }
-    next ??= rereading.then(() => {
-      next = null
+    again ??= rereading.then(() => {
+      again = null
       return reread()
     })
-    return next
+    return again
   }
   async function readAgain(): Promise<void> {
     const d = doc.value
@@ -144,15 +233,49 @@ export const useRun = defineStore('run', () => {
     const at = loadSeq
     const items = runItems
     try {
-      const n = await api.uiRun(d.scenario.id, d.run?.id)
+      const n = await api.uiRun(d.scenario.id, d.run?.id, Math.max(LEAST_MS, rangeMs.value))
+      // looking back: the stretch held is read again, not swapped for the newest
+      const held = withRun && d.run && n.run?.id === d.run.id ? await stretchAgain(n.run) : null
       const now = doc.value
       if (at !== loadSeq || !now || now.scenario.id !== d.scenario.id) return
-      const run = withRun ? caughtUp(now.run, n.run, items !== runItems) : now.run
+      let run = now.run
+      if (withRun && held && n.run && now.run) {
+        // (it moved on to another stretch meanwhile: that one was read after)
+        const on = now.run.stretch.from === d.run!.stretch.from ? held : now.run
+        const part = { steps: on.steps, frame_ranges: on.frame_ranges, stretch: on.stretch ?? now.run.stretch, before: on.before ?? now.run.before }
+        run = said({ ...n.run, ...part }, now.run, items !== runItems)
+        tail = tailOf(n.run)
+        if (!back.value) place.value = span.value
+        back.value = (run.stretch.to ?? 0) < (run.wall_end ?? 0)
+      } else if (withRun) run = caughtUp(now.run, n.run, items !== runItems)
+      if (run && run !== now.run && !held) {
+        countFine(run)
+        if (follow.value && !back.value) run = fitted(run)
+      }
       doc.value = { ...now, scenario: n.scenario, versions: n.versions, run }
-      if (run !== now.run) keepPlace(now.run!, run!)
+      if (run !== now.run) {
+        keepPlace(now.run!, run!)
+        void readOverview()
+      }
     } catch {
       /* offline or a refusal: what is shown stays; the next change reads again */
     }
+  }
+
+  /** What the stretch held says now, when the newest one (`read`'s) does not have the step looked at. */
+  async function stretchAgain(read: UiRunInfo): Promise<StepsAnswer | null> {
+    const run = doc.value?.run
+    const s = run?.steps[index.value]
+    if (!run || !s || run.stretch.from === null || run.stretch.to === null) return null
+    if (!back.value && (follow.value || read.steps.some((x) => x.seq === s.seq))) return null
+    const a = await api.uiSteps(read.scenario, read.id, { from: run.stretch.from, to: run.stretch.to })
+    return a.stretch && a.steps.length ? a : null
+  }
+
+  /** A `run` item that came while the run was read (`moved`) is newer than the read: its status stays. */
+  function said(run: UiRunInfo, shown: UiRunInfo, moved: boolean): UiRunInfo {
+    if (moved) Object.assign(run, { status: shown.status, reason: shown.reason, reasons: shown.reasons ?? null })
+    return run
   }
 
   /** The run as the daemon has it now, plus the steps the socket brought after the read began.
@@ -162,17 +285,14 @@ export const useRun = defineStore('run', () => {
     if (!shown || !read || read.id !== shown.id) return shown
     const run = { ...read, steps: read.steps.slice(), frame_ranges: read.frame_ranges.map((r) => [...r] as typeof r) }
     const lastSeq = run.steps.at(-1)?.seq ?? -1
-    shown.steps.forEach((s, i) => {
-      if (s.seq <= lastSeq) return
-      const n = run.steps.length
-      run.steps.push(s)
-      const state = shown.frame_ranges.find((r) => r[0] <= i && i <= r[1])?.[2] ?? null
-      const tail = run.frame_ranges.at(-1)
-      if (tail && tail[1] === n - 1 && tail[2] === state) tail[1] = n
-      else run.frame_ranges.push([n, n, state])
-    })
-    if (moved) Object.assign(run, { status: shown.status, reason: shown.reason, reasons: shown.reasons ?? null })
-    return run
+    tail = tailOf(run)
+    for (const s of shown.steps) {
+      if (s.seq <= lastSeq) continue
+      count(run, tail, s)
+      push(run, s)
+    }
+    back.value = false
+    return said(run, shown, moved)
   }
 
   /** after a re-read replaced the run: following stays on the tail, else on the same step */
@@ -253,19 +373,249 @@ export const useRun = defineStore('run', () => {
     void load(id, 'latest')
   }
 
+  // -- jumps: another stretch, read when it is asked for ------------------------------------------
+  interface Ask {
+    /** where the stretch is, as far as is known before it is read */
+    span: Span
+    /** the step to stand on (and, `round`, to read the stretch around), and how many from it */
+    seq?: number
+    round?: boolean
+    by?: number
+    /** the time to stand on */
+    at?: number
+    /** the newest stretch, followed */
+    live?: boolean
+    /** only a little further: shown as soon as it is read */
+    near?: boolean
+  }
+  let next: Ask | null = null
+  /** a step of the stretch on screen was picked meanwhile: the one being read is not wanted */
+  let dropped = false
+  let jumping: Promise<void> | null = null
+  /** steps that came while a stretch was read */
+  let arrived: UiStep[] = []
+  /** Go to another stretch. One is read at a time: asked again meanwhile (a drag), only the last
+   * ask is read after it. The stretch on screen stays until the other is here. */
+  function jump(ask: Ask): Promise<void> {
+    next = ask
+    dropped = false
+    aim.value = ask.span
+    aimAt.value = ask.live ? ask.span.to : (ask.at ?? null)
+    follow.value = !!ask.live
+    return (jumping ??= readStretches().finally(() => {
+      jumping = null
+      aim.value = null
+    }))
+  }
+  async function readStretches(): Promise<void> {
+    while (next) {
+      const ask = next
+      next = null
+      const d = doc.value
+      if (!d?.run) return
+      const at = loadSeq
+      arrived = []
+      try {
+        const of = ask.round && ask.seq !== undefined ? { seq: ask.seq, range_ms: rangeMs.value } : { from: ask.span.from, to: ask.live ? FAR : ask.span.to }
+        const folded = ask.near || calm() ? null : new Promise((r) => setTimeout(r, FOLD_MS))
+        const a = await api.uiSteps(d.scenario.id, d.run.id, of)
+        await folded
+        if (at !== loadSeq) return
+        toasts.clear(failNotice)
+        if (!dropped && a.stretch && a.steps.length) show(a, ask)
+      } catch (e) {
+        if (at !== loadSeq) return
+        if (!next && !dropped) failed(e, () => jump(ask))
+      }
+    }
+  }
+  function show(a: StepsAnswer, ask: Ask): void {
+    const d = doc.value!
+    const run: UiRunInfo = { ...d.run!, steps: a.steps, frame_ranges: a.frame_ranges, stretch: a.stretch!, before: a.before! }
+    const t = tailNow(d.run!)
+    // it ran to the newest step: those that came since it was read go after it
+    if (a.stretch!.to! >= a.wall_end) for (const s of arrived) if (s.seq > run.steps.at(-1)!.seq) push(run, s)
+    back.value = run.steps.at(-1)!.seq < (t.seq ?? 0)
+    const n = run.steps.length - 1
+    const i = ask.live ? n : ask.seq !== undefined ? indexOfSeq(run.steps, ask.seq) + (ask.by ?? 0) : indexOfTime(run.steps, ask.at ?? 0)
+    index.value = Math.min(n, Math.max(0, i))
+    error.value = null
+    doc.value = { ...d, run }
+    if (ask.at !== undefined || ask.round || ask.by) standAt(ask.at)
+    place.value = ask.round ? round(run.steps[index.value].at) : ask.span
+  }
+  /** the same part of the run, but for what cannot be seen */
+  const alike = (a: Span, b: Span) => Math.max(Math.abs(a.from - b.from), Math.abs(a.to - b.to)) < Math.min(1000, (a.to - a.from) / 50)
+  const round = (at: number) => (full.value ? spanAt(at, bounds.value, rangeMs.value) : bounds.value)
+  /** to a time, with the stretch round it */
+  function goTime(at: number): Promise<void> {
+    const to = round(at)
+    const now = span.value
+    if (!full.value || (!aim.value && alike(to, now))) {
+      select(indexOfTime(steps.value, at), at)
+      return Promise.resolve()
+    }
+    return jump({ span: to, at })
+  }
+  /** To the time between two places, as long as that is (`at`: the time to stand on). Up to the
+   * run's end it is live. */
+  function goSpan(to: Span, at: number): Promise<void> {
+    const len = to.to - to.from
+    const near = (s: Span) => alike(to, s)
+    if (!long.value && near(bounds.value)) return goWhole(at)
+    const same = !aim.value && near(span.value)
+    custom.value = long.value && Math.abs(len - presetMs.value) < 1000 ? null : len
+    if (to.to >= bounds.value.to - Math.min(1000, len / 50)) {
+      if (same && !back.value) return Promise.resolve(end())
+      return jump({ span: to, live: true })
+    }
+    if (same) return Promise.resolve(select(indexOfTime(steps.value, at), at))
+    return jump({ span: to, at })
+  }
+  /** All of a run that is not long, again: every step is read, so it stands where it stood. */
+  function goWhole(at: number): Promise<void> {
+    if (custom.value === null) return goTime(at)
+    const live = follow.value
+    custom.value = null
+    return jump(live ? { span: bounds.value, live } : { span: bounds.value, at })
+  }
+  /** round a time, as long as picked in the log; a run that is not long, all of it */
+  const goUsual = (at: number) => (long.value ? goSpan(spanAt(at, bounds.value, presetMs.value), at) : goWhole(at))
+  /** The step is in the time shown. One from before it may be held too: the one the run stood still
+   * from, up to there, or whose frame the first one shows. */
+  const inBox = (i: number) => !full.value || steps.value[i]!.at >= window.value.from
+  /** to a step, also one that is not held (`at`: its time, when known). */
+  function goSeq(seq: number, at?: number): Promise<void> {
+    const i = steps.value.findIndex((s) => s.seq === seq)
+    if (i >= 0 && inBox(i)) select(i)
+    if ((i >= 0 && inBox(i)) || !full.value) return Promise.resolve()
+    const when = at ?? steps.value[i]?.at
+    return jump({ span: when === undefined ? span.value : round(when), seq, round: true })
+  }
+  /** The stretch half a length earlier or later; the step on screen stays if it is still there.
+   * False: there is no more that way. */
+  function shift(dir: 1 | -1, by?: number): Promise<void> | false {
+    if (!full.value) return false
+    const b = bounds.value
+    const s = span.value
+    const half = rangeMs.value / 2
+    const move = dir < 0 ? Math.max(b.from - s.from, -half) : Math.min(b.to - s.to, half)
+    if (dir < 0 ? move >= 0 : move <= 0) return false
+    const at = steps.value[index.value]
+    return jump({ span: { from: s.from + move, to: s.to + move }, seq: at?.seq ?? 0, by, near: true })
+  }
+  function setRange(min: number): void {
+    if (min === range.value && custom.value === null) return
+    const was = full.value
+    custom.value = null
+    range.value = min
+    safeSet(RANGE_KEY, String(min))
+    if (!doc.value?.run || (!was && !full.value)) return
+    if (follow.value) void jump({ span: round(bounds.value.to), live: true })
+    else void jump({ span: round(steps.value[index.value]?.at ?? span.value.to), seq: steps.value[index.value]?.seq ?? 0 })
+  }
+
+  // -- the whole run at a glance ------------------------------------------------------------------
+  const overview = shallowRef<Overview | null>(null)
+  const barWanted = computed(() => bucketMs(bounds.value.to - bounds.value.from))
+  /** how long one of its bars is (of the one shown, until another is read) */
+  const bar = ref(barWanted.value)
+  /** the run's first minutes by the second, from its steps; null: not all of them were here */
+  let seconds: Map<number, Overview['buckets'][number]> | null = null
+  function countFine(run: UiRunInfo | null): void {
+    const short = run && run.stretch.whole && (run.wall_end ?? 0) - (run.wall_start ?? 0) <= FINE_RUN
+    seconds = short ? new Map() : null
+    if (seconds) for (const s of run!.steps) tally(seconds, s)
+  }
+  /** the overview's bars: a run of minutes has them by the second, at once with each step */
+  const bars = computed<{ ms: number; buckets: Overview['buckets'] }>(() => {
+    const ms = bounds.value.to - bounds.value.from
+    return doc.value && seconds && ms <= FINE_RUN ? fineBars(seconds, ms) : { ms: bar.value, buckets: overview.value?.buckets ?? [] }
+  })
+  let overviewAt = 0
+  let overviewOut = false
+  async function readOverview(): Promise<void> {
+    const d = doc.value
+    if (!d?.run?.steps_total || overviewOut) return
+    overviewOut = true
+    overviewAt = Date.now()
+    const ms = barWanted.value
+    try {
+      const o = await api.uiOverview(d.scenario.id, d.run.id, ms)
+      if (doc.value?.run?.id !== d.run.id) return
+      const was = overview.value?.events.length
+      overview.value = o
+      bar.value = ms
+      if (was !== o.events.length) void readOdd()
+    } catch {
+      /* the one shown stays; the next step asks again */
+    } finally {
+      overviewOut = false
+    }
+    if (doc.value?.run?.id !== d.run.id || ms !== barWanted.value) void readOverview()
+  }
+  watch(() => (doc.value?.run?.steps_total ? `${doc.value.run.id} ${barWanted.value}` : null), (of) => of && void readOverview(), { immediate: true })
+
+  /** the steps of the whole run with a warning or an error, oldest first: read while the log's
+   * filter wants them */
+  const odd = shallowRef<UiStep[]>([])
+  let wantOdd = false
+  let oddSeq = 0
+  function seekOdd(on: boolean): void {
+    if (on === wantOdd) return
+    wantOdd = on
+    if (on) void readOdd()
+  }
+  async function readOdd(): Promise<void> {
+    const d = doc.value
+    const seq = ++oddSeq
+    if (!wantOdd || !d?.run || !full.value) return
+    const out: UiStep[][] = []
+    try {
+      for (let before: number | null = null, n = 0; n < MAX_ODD; n += ODD_PAGE) {
+        const a = await api.uiOdd(d.scenario.id, d.run.id, ODD_PAGE, before)
+        if (seq !== oddSeq || doc.value?.run?.id !== d.run.id) return
+        out.unshift(a.steps)
+        if ((before = a.next) === null) break
+      }
+      odd.value = out.flat()
+    } catch {
+      /* what is held is searched; the next change of the overview asks again */
+    }
+  }
+  watch(() => (full.value ? doc.value?.run?.id : null), () => void readOdd())
+
   const clamp = (i: number) => Math.min(last.value, Math.max(0, Math.round(i)))
 
-  function select(i: number): void {
+  /** `at`: the time of day pressed, for one the run stood still at */
+  function select(i: number, at?: number): void {
+    if (aim.value) {
+      next = null
+      dropped = true
+      aim.value = null
+    }
     index.value = clamp(i)
     follow.value = false
+    standAt(at)
   }
   function step(delta: number): void {
-    select(index.value + delta)
+    // (back from where it stood still is the step it stopped at)
+    const to = index.value + delta + (still.value !== null && delta < 0 ? 1 : 0)
+    // off the stretch held: the one beside it, the step counted from where it stands
+    if ((to < 0 || (to > last.value && back.value)) && full.value) {
+      if (aim.value) return
+      if (shift(to < 0 ? -1 : 1, delta)) return
+    }
+    const held = steps.value[to]
+    if (held && !inBox(to)) return void (aim.value || goSeq(held.seq))
+    select(to)
   }
   function home(): void {
-    select(0)
+    if (full.value && (aim.value || span.value.from > bounds.value.from)) void jump({ span: round(bounds.value.from), at: bounds.value.from })
+    else select(0)
   }
   function end(): void {
+    if (back.value || aim.value) return void jump({ span: round(bounds.value.to), live: true })
     index.value = last.value
     follow.value = true
   }
@@ -283,7 +633,11 @@ export const useRun = defineStore('run', () => {
     if (s.rules) return Promise.resolve(s.rules)
     const key = `${run.id}:${s.seq}`
     let p = rules.get(key)
-    if (!p) {
+    if (p) {
+      rules.delete(key)
+      rules.set(key, p)
+    } else {
+      if (rules.size >= MAX_RULES) rules.delete(rules.keys().next().value!)
       const cache = rules
       p = api.step(run.id, s.seq).catch(() => {
         cache.delete(key) // not cached: the next ask tries again
@@ -294,47 +648,100 @@ export const useRun = defineStore('run', () => {
     return p
   }
 
-  /** A `step` item from the socket: appended to the run it belongs to. The item carries the time
-   * and frame ref of the step's run-log line (an older daemon sent neither: the step then lands
-   * 1 ms after the last one). It has no rules or memory, so `rules` is null (`rulesAt` fetches
-   * them) and the memory repeats the last step's. A step with a frame of its own is kept; one
-   * without keeps the state of the last frame range, as the daemon extends a stored index. */
-  function stepItem(item: WsItem): void {
-    const run = doc.value?.run
-    if (!run || item.run !== run.id || typeof item.seq !== 'number') return
-    const prev = run.steps.at(-1)
-    if (prev && item.seq <= prev.seq && !item.swapped) return
-    const n = run.steps.length
-    run.steps.push({
-      seq: item.seq,
-      t_ms: typeof item.t_ms === 'number' ? item.t_ms : (prev?.t_ms ?? 0) + (prev ? 1 : 0),
+  /** A `step` item as a step. The item carries the time and frame ref of the step's run-log line
+   * (an older daemon sent neither: the step then lands 1 ms after the last one). It has no rules or
+   * memory, so `rules` is null (`rulesAt` fetches them) and the memory repeats the last step's. */
+  function stepOf(item: WsItem, run: UiRunInfo, t: Tail): UiStep {
+    const t_ms = typeof item.t_ms === 'number' ? item.t_ms : t.t_ms + (t.seq === null ? 0 : 1)
+    return {
+      seq: item.seq as number,
+      t_ms,
+      at: t.seq === null ? Date.now() : t.at + (t_ms - t.t_ms),
       state: typeof item.state === 'string' ? item.state : null,
       fired: Array.isArray(item.fired) ? (item.fired as string[]) : [],
-      refused: [],
+      refused: Array.isArray(item.refused) ? (item.refused as [string, string][]) : [],
       status: (item.status as StepStatus) ?? 'running',
-      pause: null,
+      pause: (item.pause as UiStep['pause']) ?? null,
       frame: typeof item.frame === 'string' ? item.frame : null,
       acts: Array.isArray(item.acts) ? (item.acts as UiAct[]) : null,
       would: Array.isArray(item.would) ? (item.would as UiAct[]) : null,
       swapped: Boolean(item.swapped),
       version: null,
       rules: null,
-      memory: { ...(prev?.memory ?? {}) },
+      memory: { ...(run.steps.at(-1)?.memory ?? {}) },
       reads: null,
       identify: null,
       lookalikes: null,
+    }
+  }
+  /** Steps from the socket, shown together. Followed, the newest go on the end of the stretch and
+   * the oldest leave it; looking back at a long run, the stretch stays as it is. */
+  function stepItems(items: readonly WsItem[]): void {
+    const d = doc.value
+    const run = d?.run
+    if (!d || !run) return
+    let took = false
+    const was = span.value
+    for (const item of items) {
+      if (item.run !== run.id || typeof item.seq !== 'number') continue
+      const t = tailNow(run)
+      if (t.seq !== null && item.seq <= t.seq && !item.swapped) continue
+      const s = stepOf(item, run, t)
+      count(run, t, s)
+      if (seconds) tally(seconds, s)
+      // its mark, once the daemon has written it
+      if (s.pause || s.refused.length) setTimeout(() => void readOverview(), 1000)
+      took = true
+      if (jumping) arrived.push(s)
+      if (!back.value && !follow.value && part(run)) {
+        back.value = true
+        place.value = was
+      }
+      if (!back.value) push(run, s)
+    }
+    if (!took) return
+    if (run.wall_end! - run.wall_start! > FINE_RUN) seconds = null
+    const k = follow.value && !back.value && part(run) ? overdue(run, rangeMs.value) : 0
+    if (k > 0) doc.value = { ...d, run: trimmed(run, k) }
+    else triggerRef(doc)
+    if (follow.value && !back.value) index.value = doc.value!.run!.steps.length - 1
+    if (Date.now() - overviewAt > OVERVIEW_MS) void readOverview()
+  }
+  const stepItem = (item: WsItem) => stepItems([item])
+
+  /** Steps drawn once a frame, however many came: a catch-up never holds the panel. A page nobody
+   * sees draws none, and reads where the run is when it is seen again. */
+  let queued: WsItem[] = []
+  let drawing = 0
+  let missed = false
+  function flushSteps(): void {
+    cancelAnimationFrame(drawing)
+    drawing = 0
+    const items = queued
+    queued = []
+    if (items.length) stepItems(items)
+  }
+  function queueStep(item: WsItem): void {
+    if (document.hidden) {
+      flushSteps()
+      missed ||= item.run === doc.value?.run?.id
+      return
+    }
+    queued.push(item)
+    drawing ||= requestAnimationFrame(flushSteps)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !missed) return
+      missed = false
+      void reread(true)
     })
-    const tail = run.frame_ranges.at(-1)
-    const state = typeof item.frame === 'string' ? true : (tail?.[2] ?? null)
-    if (tail && tail[1] === n - 1 && tail[2] === state) tail[1] = n
-    else run.frame_ranges.push([n, n, state])
-    triggerRef(doc)
-    if (follow.value) index.value = n
   }
 
   /** A `run` item from the socket: the run's status and reason moved (held, stopped, ...). The run
    * object is replaced, not edited, so what reads its status sees the change; steps are shared. */
   function runItem(item: WsItem): void {
+    flushSteps()
     const d = doc.value
     if (!d?.run || item.run !== d.run.id) return
     const status = item.status as RunStatus
@@ -343,6 +750,7 @@ export const useRun = defineStore('run', () => {
     runItems++
     const reasons = isReasons(item.reasons) ? item.reasons : null
     doc.value = { ...d, run: { ...d.run, status, reason, reasons } }
+    void readOverview()
     // the end-of-run sweep deletes frames the live steps marked kept: their ranges are read again,
     // once the run is all on disk (`writtenItem` when it is not yet)
     if (ended && item.written !== false) void reread(true)
@@ -363,5 +771,10 @@ export const useRun = defineStore('run', () => {
     void reread(true)
   }
 
-  return { doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, writtenItem, frameGone }
+  return {
+    doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, writtenItem, frameGone,
+    range, rangeMs, full, back, bounds, span, window, aim, aimAt, still, first, overview, bar, bars, odd, seekOdd, goTime, goSpan, goUsual, goSeq, shift, setRange,
+    /** a stretch is being read */
+    reading: computed(() => aim.value !== null),
+  }
 })

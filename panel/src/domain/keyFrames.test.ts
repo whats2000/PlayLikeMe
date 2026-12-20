@@ -3,7 +3,7 @@ import type { UiIncident, UiStep } from '../api/contract'
 import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames, recoveredIndex } from './keyFrames'
 
 const step = (seq: number, state: string | null, over: Partial<UiStep> = {}): UiStep => ({
-  seq, t_ms: seq * 100, state, fired: [], refused: [], status: 'running', pause: null, frame: `f${seq}`,
+  seq, t_ms: seq * 100, at: seq * 100, state, fired: [], refused: [], status: 'running', pause: null, frame: `f${seq}`,
   swapped: false, version: 1, rules: null, memory: {}, reads: null, identify: null, lookalikes: null, ...over,
 })
 

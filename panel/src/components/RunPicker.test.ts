@@ -89,7 +89,7 @@ describe('RunPicker', () => {
     expect(scns[0]!.getAttribute('aria-current')).toBe('true')
     scns[1]!.click()
     await flushPromises()
-    expect(ui).toHaveBeenCalledWith('other', 'latest')
+    expect(ui).toHaveBeenCalledWith('other', 'latest', 900_000)
     expect(localStorage.getItem('plm.scenario')).toBe('other')
   })
 

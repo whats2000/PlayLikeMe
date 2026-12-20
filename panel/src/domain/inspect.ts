@@ -154,14 +154,6 @@ export function pictureStep(steps: readonly UiStep[], f: ShownFrame, k: number, 
   return -1
 }
 
-/** The time spent in state `sid` up to step `i` (each step lasts until the next one starts; step
- * `i` itself has not ended). */
-export function dwellUpTo(steps: readonly UiStep[], sid: string, i: number): number {
-  let ms = 0
-  for (let j = 0; j < Math.min(i, steps.length - 1); j++) if (steps[j].state === sid) ms += steps[j + 1].t_ms - steps[j].t_ms
-  return ms
-}
-
 /** The name the inspector heads a selection with: a node by its event, a node of the values read
  * every step by that group's name. */
 export function selName(p: Ref, t: (key: string) => string): string {

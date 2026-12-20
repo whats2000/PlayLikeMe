@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { parseUiRun } from '../src/api/parse'
 import { expect, openPanel, test } from './helpers'
 
-const slider = (page: Page) => page.locator('[data-region="timeline"] [role="slider"]')
+const slider = (page: Page) => page.locator('[data-region="timeline"] .tl-track')
 const now = async (page: Page) => Number(await slider(page).getAttribute('aria-valuenow'))
 // The daemon answers /api/ui/run one at a time (about 0.3 s each for the toy run) and every
 // page of the suite asks for one, so the first load can queue behind the other workers'.
@@ -40,9 +40,9 @@ test.describe('timeline on run 1', () => {
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
     }
     const tick = await middle('.tl-tick')
-    const track = await middle('[data-region="timeline"] [role="slider"]')
+    const track = await middle('[data-region="timeline"] .tl-track')
     expect(Math.abs(tick.y - track.y)).toBeLessThan(1)
-    // on its top arrow
+    // beside the line, at its warning mark
     await page.mouse.click(tick.x - 4, tick.y - 10)
     await expect(slider(page)).toHaveAttribute('aria-valuenow', '6')
     await expect.poll(async () => Math.abs((await middle('.tl-cur')).x - tick.x)).toBeLessThan(1)

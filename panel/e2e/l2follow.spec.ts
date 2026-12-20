@@ -19,7 +19,7 @@ const view = (p: Page) =>
     const v = (window as unknown as W).__plm.canvas.view()
     return [v.s.toFixed(3), Math.round(v.tx), Math.round(v.ty)].join(' ')
   })
-const crumbStep = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]').getAttribute('aria-valuenow')
+const crumbStep = (p: Page) => p.locator('[data-region="timeline"] .tl-track').getAttribute('aria-valuenow')
 const follow = (p: Page) => p.getByTestId('l2-follow')
 
 /** The toy run is in `list` once: four more steps there, a different rule deciding at each (the
@@ -68,7 +68,7 @@ async function enterList(page: Page, decides: (string | null)[] = DECIDES): Prom
   await page.mouse.click(x, y)
   await expect.poll(() => page.evaluate(() => (window as unknown as W).__plm.canvas.level())).toBe('state:list')
   await settle(page)
-  await page.locator('[data-region="timeline"] [role="slider"]').focus()
+  await page.locator('[data-region="timeline"] .tl-track').focus()
   await page.keyboard.press('Home')
   await expect.poll(() => crumbStep(page)).not.toBe(String(3 + decides.length))
   await walk(page, 4)
@@ -76,7 +76,7 @@ async function enterList(page: Page, decides: (string | null)[] = DECIDES): Prom
 /** the view after each of the next `n` steps */
 async function walk(page: Page, n: number): Promise<string[]> {
   const out: string[] = []
-  await page.locator('[data-region="timeline"] [role="slider"]').focus()
+  await page.locator('[data-region="timeline"] .tl-track').focus()
   for (let i = 0; i < n; i++) {
     const was = await crumbStep(page)
     await page.keyboard.press('ArrowRight')
@@ -158,7 +158,7 @@ test('the wheel and the corner tools stop it too; entering the state again follo
 
 /** go one step on, and the top of `eid`'s group on screen at every frame of the next 700 ms */
 async function stepWatching(page: Page, eid: string): Promise<number[]> {
-  await page.locator('[data-region="timeline"] [role="slider"]').focus()
+  await page.locator('[data-region="timeline"] .tl-track').focus()
   const seen = page.evaluate(async (id) => {
     const c = (window as unknown as W).__plm.canvas
     const key = c.groups().find((g) => g.eid === id)!.key
@@ -216,7 +216,7 @@ test('a group the author opens stays under the pointer, and the next step follow
 
 test('a drag while the view is on its way lets go at once', async ({ page }) => {
   await enterList(page, ['pick_row_0', 'pick_row_2', null, 'pick_row_1'])
-  await page.locator('[data-region="timeline"] [role="slider"]').focus()
+  await page.locator('[data-region="timeline"] .tl-track').focus()
   await page.keyboard.press('ArrowRight')
   await dragEmpty(page)
   const here = await view(page)

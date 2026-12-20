@@ -1,6 +1,6 @@
 // The level-1 wires: one per unordered pair of states, counted from what fired; the trail of the
 // last transitions; and how long the run stood in each state.
-import type { UiScenario, UiStep } from '../api/contract'
+import type { Before, UiScenario, UiStep } from '../api/contract'
 
 export interface PairEvent {
   id: string
@@ -20,15 +20,18 @@ export interface PairEdge {
 }
 
 /** The events that acted on a step: `fired`, or, on an observe run (which acts on nothing),
- * the rules whose outcome was `fired`. */
+ * the rules whose outcome was `fired`; a live step has no rules yet, only what it would have sent. */
 export function firedAt(step: UiStep): string[] {
   if (step.fired.length) return step.fired
-  return step.rules ? step.rules.filter((r) => r.outcome === 'fired').map((r) => r.event_id) : []
+  if (step.rules) return step.rules.filter((r) => r.outcome === 'fired').map((r) => r.event_id)
+  if (step.matched?.length) return step.matched
+  return step.would ? [...new Set(step.would.map((a) => a.event))] : []
 }
 
-/** The pairs of the scenario's declared edges with how often each event fired over `steps`.
+/** The pairs of the scenario's declared edges with how often each event fired over `steps`
+ * and `before` them (state to event to times).
  * An event counts only when it fired in the state its edge leaves from. */
-export function pairEdges(scenario: UiScenario, steps: readonly UiStep[]): PairEdge[] {
+export function pairEdges(scenario: UiScenario, steps: readonly UiStep[], before: Before['fired'] = {}): PairEdge[] {
   const order = new Map(scenario.states.map((s, i) => [s.id, i]))
   const rank = (id: string) => order.get(id) ?? Number.MAX_SAFE_INTEGER
   const pairs = new Map<string, PairEdge>()
@@ -39,7 +42,7 @@ export function pairEdges(scenario: UiScenario, steps: readonly UiStep[]): PairE
     const key = `${a}\u0000${b}`
     let p = pairs.get(key)
     if (!p) pairs.set(key, (p = { a, b, count: 0, events: [] }))
-    const ev: PairEvent = { id: e.event, from: e.from, to: e.to, count: 0 }
+    const ev: PairEvent = { id: e.event, from: e.from, to: e.to, count: before[e.from]?.[e.event] ?? 0 }
     p.events.push(ev)
     const k = `${e.from}\u0000${e.event}`
     byFrom.set(k, [...(byFrom.get(k) ?? []), ev])
@@ -55,6 +58,10 @@ export function pairEdges(scenario: UiScenario, steps: readonly UiStep[]): PairE
   }
   return out.sort((x, y) => rank(x.a) - rank(y.a) || rank(x.b) - rank(y.b))
 }
+
+const WAITED: readonly string[] = ['held', 'paused', 'yielded']
+/** the run stood still on purpose: that time is no state's */
+export const waits = (s: UiStep): boolean => WAITED.includes(s.status)
 
 export interface Transition {
   from: string
@@ -78,17 +85,19 @@ export function trail(steps: readonly UiStep[], index: number, n = 3): Transitio
   return out
 }
 
-/** Time spent in each state up to step `index`: a step lasts until the next one. `total` is the
- * whole span, unknown screens and waits included. */
-export function dwellUpTo(steps: readonly UiStep[], index: number): { by: Record<string, number>; total: number } {
-  const by: Record<string, number> = {}
+/** Time spent in each state up to step `index`, `before` the steps included: a step lasts until the
+ * next one. Time held, paused or handed over is no state's. `total` is the whole span, unknown
+ * screens and waits included. */
+export function dwellUpTo(steps: readonly UiStep[], index: number, before?: Before): { by: Record<string, number>; total: number } {
+  const by: Record<string, number> = { ...before?.dwell_ms }
+  const gone = before ? Object.values(before.dwell_ms).reduce((a, b) => a + b, 0) + before.unknown_ms + before.waiting_ms : 0
   const last = Math.min(index, steps.length - 1)
   for (let i = 0; i < last; i++) {
     const s = steps[i].state
     const d = steps[i + 1].t_ms - steps[i].t_ms
-    if (s && d > 0) by[s] = (by[s] ?? 0) + d
+    if (s && d > 0 && !waits(steps[i])) by[s] = (by[s] ?? 0) + d
   }
-  const total = last > 0 ? Math.max(0, steps[last].t_ms - steps[0].t_ms) : 0
+  const total = gone + (last > 0 ? Math.max(0, steps[last].t_ms - steps[0].t_ms) : 0)
   return { by, total }
 }
 

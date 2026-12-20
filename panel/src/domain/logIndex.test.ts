@@ -8,6 +8,7 @@ function step(seq: number, state: string | null, extra: Partial<UiStep> = {}): U
   return {
     seq,
     t_ms: seq * 100,
+    at: seq * 100,
     state,
     fired: [],
     refused: [],

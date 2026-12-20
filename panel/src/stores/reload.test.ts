@@ -87,7 +87,7 @@ describe('a rebuilt panel reloads when the author is idle', () => {
     vi.spyOn(api, 'status').mockResolvedValue([{ id: 'other' } as never, { id: 'toy' } as never])
     const r2 = useRun()
     await r2.start('')
-    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001', 900_000)
     useReload().restore()
     expect(r2.index).toBe(3)
     expect(r2.follow).toBe(false)

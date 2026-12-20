@@ -13,8 +13,11 @@ function make(match: ((i: number) => boolean) | null) {
       changes: [{ x: 0.4, inset: 3 }],
       ticks: [1, 2],
       recovered: [],
+      warns: [],
       hues: new Map([['menu', 200]]),
       match,
+      steps: [],
+      still: 'Paused',
     },
   })
 }

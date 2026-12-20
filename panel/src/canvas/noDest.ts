@@ -7,7 +7,8 @@ import type { UiScenario, UiStep } from '../api/contract'
 /** the action nodes that can take the game to another screen */
 const LEAVE = new Set(['click', 'drag', 'key', 'type'])
 
-export function noDestEvents(sc: UiScenario, steps: readonly UiStep[]): Set<string> {
+/** `landed`: over the whole run, an event to the other states the run was next seen in. */
+export function noDestEvents(sc: UiScenario, steps: readonly UiStep[], landed: Record<string, string[]> = {}): Set<string> {
   const own = new Map(sc.states.flatMap((s) => s.events.map((e) => [e.id, e] as const)))
   const out = new Set<string>()
   // fired, and the next state the run reached is not the one it declares
@@ -24,6 +25,7 @@ export function noDestEvents(sc: UiScenario, steps: readonly UiStep[]): Set<stri
       if (e && e.expect?.state !== b) out.add(id)
     }
   }
+  for (const [id, e] of own) if (landed[id]?.some((b) => b !== e.expect?.state)) out.add(id)
   for (const [id, e] of own) if (!e.expect && e.actions.some((x) => LEAVE.has(String(x.node).split('.').pop() ?? ''))) out.add(id)
   return out
 }

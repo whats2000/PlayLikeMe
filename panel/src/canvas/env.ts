@@ -87,12 +87,25 @@ export const THUMB_MAX = 640
 export const IMG_WAIT = [1000, 3000, 8000, 20000]
 const IMG_STALL = 15000
 
+/** how many images are kept */
+export const IMG_KEPT = 200
 /** Frame images, loaded once (retried while they fail); `onLoad` redraws the canvas, `onDead` hears of one given up on. */
 export function imageCache(onLoad: () => void, onDead: () => void = onLoad) {
   type Entry = { el: HTMLImageElement; ok: boolean; bad: boolean; n: number; wait?: ReturnType<typeof setTimeout>; stall?: ReturnType<typeof setTimeout> }
   const cache = new Map<string, Entry>()
   function get(ref: string) {
     let e = cache.get(ref)
+    // the least recently used goes first: a run of days shows thousands of frames
+    if (e) {
+      cache.delete(ref)
+      cache.set(ref, e)
+    } else if (cache.size >= IMG_KEPT) {
+      const [old, gone] = cache.entries().next().value!
+      clearTimeout(gone.wait)
+      clearTimeout(gone.stall)
+      gone.el.onload = gone.el.onerror = null
+      cache.delete(old)
+    }
     if (!e) {
       const el = new Image()
       el.decoding = 'async'

@@ -19,7 +19,7 @@ const cv = (p: Page) => ({
   selected: () => p.evaluate(() => (window as unknown as W).__plm.canvas.selected()),
 })
 const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
-const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
+const slider = (p: Page) => p.locator('[data-region="timeline"] .tl-track')
 const heading = (p: Page) => p.locator('.ih .ih-t')
 
 test('a scrub on level 2 shows the step; the node keeps its ring and a click brings its detail back', async ({ page }) => {

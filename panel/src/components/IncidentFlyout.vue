@@ -18,6 +18,7 @@ import { api, frameUrl } from '../api/client'
 import type { Incident } from '../api/contract'
 import { idleOf, lostOf, opsOf } from '../domain/ops'
 import { useOpPlay } from '../composables/useOpPlay'
+import { useStepRules } from '../composables/useInspect'
 import { motionMs } from '../canvas/motion'
 import { register } from '../domain/escStack'
 import { frameRefFor } from '../domain/frameRanges'
@@ -256,9 +257,11 @@ const cur = computed(() => pics.value.find((p) => p.k.idx === picked.value) ?? p
 const stripEl = ref<HTMLElement | null>(null)
 /** what the big picture's step did, drawn on it */
 const curStep = computed(() => (cur.value?.ref ? run.steps[cur.value.k.idx] : null))
-const ops = computed(() => opsOf(run.doc, curStep.value, curStep.value?.rules))
-const idle = computed(() => idleOf(run.doc, curStep.value, curStep.value?.rules))
-const lost = computed(() => lostOf(run.doc, curStep.value, curStep.value?.rules))
+const { at: rulesOf, rules: read } = useStepRules(computed(() => (ins.flyOpen && curStep.value ? cur.value!.k.idx : -1)))
+const curRules = computed(() => curStep.value?.rules ?? (cur.value && rulesOf.value === cur.value.k.idx ? read.value : null))
+const ops = computed(() => opsOf(run.doc, curStep.value, curRules.value))
+const idle = computed(() => idleOf(run.doc, curStep.value, curRules.value))
+const lost = computed(() => lostOf(run.doc, curStep.value, curRules.value))
 const opPlay = useOpPlay(() => (ins.flyOpen ? ops.value : []), () => cur.value?.ref ?? null)
 const bigEl = ref<HTMLElement | null>(null)
 const big = useElementSize(bigEl)
@@ -342,8 +345,8 @@ const aspect = computed(() => `${run.doc?.scenario.viewport?.[0] ?? 16} / ${run.
 // ---- the fields
 const since = computed(() => {
   const s = step.value
-  const first = run.steps[0]
-  return s && first ? t('insp.fly.since', { t: formatDuration(s.t_ms - first.t_ms) }) : ''
+  const first = run.doc?.run?.start_ms
+  return s && first != null ? t('insp.fly.since', { t: formatDuration(s.t_ms - first) }) : ''
 })
 /** every field in the panel's words; the daemon's English sentence is the kind's tip, where it is not the words */
 const fields = computed(() => {
@@ -387,6 +390,7 @@ const fields = computed(() => {
     />
     <header
       class="fly-h"
+      @dragstart.prevent
       @pointerdown="drag?.down($event)"
       @pointermove="drag?.move($event)"
       @pointerup="drag?.end(false)"

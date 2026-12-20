@@ -72,7 +72,8 @@
     "report": "Incident report size"
   },
   "timeline": {
-    "pos": "#{s} · {i}/{n} steps",
+    "still": "Paused",
+    "stillSince": "paused since {a}",
     "empty": "No run",
     "tip": "Drag or click to jump to a step",
     "keys": "`←` `→` steps · `Home` first · `End` live",
@@ -80,6 +81,7 @@
     "incident": "incident",
     "cleared": "cleared",
     "none": "no frame",
+    "first": "Start of the run",
     "live": "Back to live",
     "liveTip": "Back to live · follow the run",
     "releaseLive": "Release: back to live",
@@ -91,7 +93,8 @@
     "f8": "`F8` next match",
     "toHosted": "Back to the running {r}",
     "transit": "transit · waiting for {s} {e} / {l}",
-    "warning": "warning"
+    "warning": "warning",
+    "yesterday": "Yesterday"
   },
   "status": {
     "idle": "No run",
@@ -295,6 +298,7 @@
     "noZoom": "No frame to zoom"
   },
   "insp": {
+    "stillGo": "See the step it stopped at, #{n}",
     "rules": "Rules",
     "next": "Next",
     "timeout": "timeout {t}",
@@ -852,5 +856,19 @@
     "none": "This step did nothing",
     "lost": "Acted, but no place was recorded",
     "hidden": "Actions hidden"
+  },
+  "overview": {
+    "name": "Whole run",
+    "acts": "{n} inputs",
+    "warns": "{n} warnings",
+    "errors": "{n} incidents",
+    "thin": "Older: quiet steps are only counted"
+  },
+  "range": {
+    "title": "Show the last",
+    "tip": "How much the log and timeline show",
+    "sec": "{n} s",
+    "min": "{n} min",
+    "hour": "{n} h"
   }
 }

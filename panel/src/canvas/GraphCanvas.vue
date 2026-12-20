@@ -431,10 +431,10 @@ function toggleNode(n: StateNode | LaneNode | PNode): void {
 
 /** noDestEvents, worked out again only when the scenario or the run's steps change */
 let noDestMemo: { sc: UiScenario; steps: readonly UiStep[]; n: number; out: Set<string> } | null = null
-function noDestOf(sc: UiScenario, steps: readonly UiStep[]): Set<string> {
+function noDestOf(sc: UiScenario, steps: readonly UiStep[], landed: Record<string, string[]> | undefined): Set<string> {
   const m = noDestMemo
   if (m && m.sc === sc && m.steps === steps && m.n === steps.length) return m.out
-  noDestMemo = { sc, steps, n: steps.length, out: noDestEvents(sc, steps) }
+  noDestMemo = { sc, steps, n: steps.length, out: noDestEvents(sc, steps, landed) }
   return noDestMemo.out
 }
 
@@ -577,7 +577,7 @@ function step(): void {
   const prev = lastIndex
   // a load that failed (offline) is asked again on the next step
   frames.want(d.scenario.id)
-  L1.update(g, d, i, frames.get(d.scenario.id))
+  L1.update(g, d, i, frames.get(d.scenario.id), run.still !== null)
   applyFolds(prev >= 0 && prev !== i, prev >= 0)
   L1.relayout(g)
   L1.routeLinks(g)
@@ -620,7 +620,7 @@ function step2(): void {
     own: fr.own,
     frameSeq: fr.seq,
     seq,
-    noDest: noDestOf(d.scenario, steps),
+    noDest: noDestOf(d.scenario, steps, d.run?.landed),
     lastSeen: (ev, list, idx) => (k > 0 ? L2.lastEvaluated(steps, k - 1, ev, list, idx) : null),
   }
   lastIndex = i
@@ -676,7 +676,7 @@ function afterL2(stepChanged: boolean, animate: boolean): void {
         nx = j
         break
       }
-    off.text = t('canvas.offHere', { n: here.seq, s: here.state ?? t('canvas.unknownScreen') })
+    off.text = t('canvas.offHere', { n: here.seq, s: here.state ?? t(run.still !== null ? 'timeline.still' : 'canvas.unknownScreen') })
     off.jump = nx
     off.label = nx >= 0 ? t('canvas.offJump', { m: steps[nx].seq }) : ''
     off.on = true
@@ -1648,14 +1648,11 @@ function portAt(x: number, y: number): boolean {
 }
 /** an observed wire's tooltip: each direction, how often it happened, and on which steps */
 function obsTip(ts: NonNullable<L1.Link1['obs']>): string {
-  const by = new Map<string, { a: string; b: string; s: number[] }>()
-  for (const x of ts) {
-    const k = `${x.from}>${x.to}`
-    if (!by.has(k)) by.set(k, { a: x.from, b: x.to, s: [] })
-    by.get(k)!.s.push(x.seq)
-  }
-  return [...by.values()].map((o) => t('canvas.obsTip', { a: o.a, b: o.b, n: o.s.length, s: o.s.join(', ') })).join('\n')
+  // the latest few: it may have happened thousands of times, most of them on steps not held
+  const said = (o: (typeof ts)[number]) => [...(o.n > Math.min(o.seqs.length, OBS_STEPS) ? ['…'] : []), ...o.seqs.slice(-OBS_STEPS)].join(', ')
+  return ts.map((o) => t('canvas.obsTip', { a: o.from, b: o.to, n: o.n, s: said(o) })).join('\n')
 }
+const OBS_STEPS = 12
 function onDownCapture(e: PointerEvent): void {
   if (!lgc || e.target !== cv.value) return
   const swallow = () => {
@@ -2898,7 +2895,7 @@ watch(
   },
 )
 watch(
-  () => [run.index, run.steps.length],
+  () => [run.index, run.steps.length, run.still !== null],
   () => step(),
 )
 watch(locale, reword)
@@ -3435,7 +3432,7 @@ function testHook() {
         <span>{{ t('canvas.follow') }}</span>
       </Button>
     </Transition>
-    <canvas ref="cv" class="gc-cv" tabindex="0" :aria-label="keyless(t('canvas.canvasTip'))" />
+    <canvas ref="cv" class="gc-cv" tabindex="0" :aria-label="keyless(t('canvas.canvasTip'))" @dragstart.prevent />
     <canvas ref="shotEl" class="gc-shot" aria-hidden="true" />
     <Transition name="gc-toast">
       <div v-if="off.on" class="gc-off" role="status">

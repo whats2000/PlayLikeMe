@@ -66,20 +66,53 @@ export function bands(
   return { bands: out, ticks, recovered: ticks.filter((i) => !open.has(i)) }
 }
 
+/** Bands the track can show: where there are more than `slots`, each slot shows the band that takes
+ * most of it, so an hour of quick changes draws no more than the track has pixels. */
+export function drawnBands(all: Band[], pos: Float64Array, slots = 800): Band[] {
+  if (all.length <= slots) return all
+  const most = new Map<number, { b: Band; w: number }>()
+  for (const b of all) {
+    const [x, z] = [pos[b.from] * slots, pos[b.to + 1] * slots]
+    for (let k = Math.floor(x); k < Math.min(slots, Math.ceil(z)); k++) {
+      const w = Math.min(z, k + 1) - Math.max(x, k)
+      if (w > (most.get(k)?.w ?? 0)) most.set(k, { b, w })
+    }
+  }
+  const out: Band[] = []
+  for (const { b } of most.values()) {
+    const last = out.at(-1)
+    if (last && last.state === b.state && last.frame === b.frame && last.dim === b.dim && last.kind === b.kind) last.to = b.to
+    else out.push({ ...b, from: last ? last.to + 1 : 0 })
+  }
+  const last = out.at(-1)
+  if (last) last.to = all.at(-1)!.to
+  return out
+}
+
 /** `N + 1` fractions of the track: step `j` spans `[p[j], p[j + 1])`. Steps sit by engine time;
- * the last one gets the mean step length. When time does not move, steps are spaced evenly. */
-export function positions(steps: readonly UiStep[]): Float64Array {
+ * the last one gets the mean step length. When time does not move, steps are spaced evenly.
+ * With `over`, the track is that time of day: where the run stood still at either end of it, the
+ * step before has the room up to there, as it has between two steps. */
+export function positions(steps: readonly UiStep[], over?: { from: number; to: number }): Float64Array {
   const n = steps.length
   const p = new Float64Array(n + 1)
   if (n === 0) return p
-  const t0 = steps[0].t_ms
-  const tl = steps[n - 1].t_ms
-  const span = n > 1 ? (tl - t0) * (1 + 1 / (n - 1)) : 0
-  for (let j = 0; j <= n; j++) {
-    if (span > 0) p[j] = j < n ? (steps[j].t_ms - t0) / span : 1
-    else p[j] = j / n
+  const mean = n > 1 ? (steps[n - 1].t_ms - steps[0].t_ms) / (n - 1) : 0
+  const from = over ? over.from : steps[0].t_ms
+  const to = over ? Math.max(over.to, Math.min(steps[n - 1].at + mean, over.to + (over.to - from) / 100)) : steps[n - 1].t_ms + mean
+  for (let j = 0; j < n; j++) {
+    const at = over ? steps[j].at : steps[j].t_ms
+    p[j] = to > from ? Math.min(1, Math.max(0, (at - from) / (to - from))) : j / n
   }
+  p[0] = 0
+  p[n] = 1
   return p
+}
+
+/** Where step `j` is marked on the track: its middle; one the run waited from, where it stopped. */
+export function markAt(p: Float64Array, j: number, steps: readonly UiStep[]): number {
+  const half = (p[j + 1] - p[j]) / 2
+  return p[j] + (steps[j] && stepKind(steps[j]) === 'wait' ? Math.min(half, 0.002) : half)
 }
 
 /** The step under fraction `f` of the track (clamped to the run). */

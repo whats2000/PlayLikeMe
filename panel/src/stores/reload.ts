@@ -17,6 +17,7 @@ const RETRY_MS = 800
 interface Saved {
   scenario: string
   run: string
+  /** its seq */
   step: number | null
   follow: boolean
   log: boolean
@@ -67,7 +68,7 @@ export const useReload = defineStore('reload', () => {
     const s: Saved = {
       scenario: d.scenario.id,
       run: run.follow ? 'latest' : (d.run?.id ?? 'latest'),
-      step: run.follow ? null : run.index,
+      step: run.follow ? null : (run.steps[run.index]?.seq ?? null),
       follow: run.follow,
       log: useLog().open,
       level: { ...canvas.level },
@@ -105,7 +106,7 @@ export const useReload = defineStore('reload', () => {
     kept = null
     const run = useRun()
     if (run.doc?.scenario.id !== s.scenario) return
-    if (!s.follow && s.step != null) run.select(s.step)
+    if (!s.follow && s.step != null) void run.goSeq(s.step)
     useLog().open = s.log
     const canvas = useCanvas()
     Object.assign(canvas.views, s.views)

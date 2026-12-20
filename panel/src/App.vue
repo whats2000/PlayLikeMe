@@ -210,7 +210,7 @@ function onKey(e: KeyboardEvent) {
 
 onMounted(() => {
   conn.start()
-  offStep = conn.on('step', run.stepItem)
+  offStep = conn.on('step', run.queueStep)
   offRun = conn.on('run', run.runItem)
   offWritten = conn.on('written', run.writtenItem)
   offUi = conn.on('ui_changed', reload.uiChanged)

@@ -32,15 +32,16 @@ export function useStepSelection(): void {
   }
 
   watch(
-    () => [run.index, run.steps.length, run.doc?.run?.id, run.steps[run.index]?.state] as const,
-    ([i, n, id, state], [pi, pn, pid, pstate]) => {
+    () => [run.index, run.steps.length, run.doc?.run?.id, run.still !== null ? null : run.steps[run.index]?.state, run.steps[0]?.seq, run.still !== null] as const,
+    ([i, n, id, state, from, still], [pi, pn, pid, pstate, pfrom, pstill]) => {
       const p = sel.primary
       const held = waiting
       waiting = null
       const bare = sel.bare
       sel.bare = false
-      if (n !== pn || id !== pid) {
-        // a run loaded, or a live step appended: not a scrub
+      const jumped = id === pid && from !== pfrom && !run.follow
+      if (!jumped && (n !== pn || id !== pid || from !== pfrom)) {
+        // a run loaded, or live steps appended (the oldest may have left): not a scrub
         if (!run.follow || run.elsewhere || canvas.level.kind !== 'states') return
         const lone = sel.items.length === 1 && p?.kind === 'state' ? p.id : null
         const along = held === sel.items || (lone !== null && (id !== pid ? HOSTED.includes(run.doc?.run?.status ?? '') : lone === pstate))
@@ -48,7 +49,7 @@ export function useStepSelection(): void {
         if (n === 0 || !show(state)) waiting = sel.items
         return
       }
-      if (i === pi) return
+      if (i === pi && !jumped && still === pstill) return
       if (p?.kind === 'change' || bare) return
       if (canvas.level.kind !== 'states') {
         if (p) sel.showStep = true

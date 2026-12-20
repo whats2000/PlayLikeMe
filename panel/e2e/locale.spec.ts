@@ -120,7 +120,7 @@ test('picking a language switches the whole panel at once, keeps selection, zoom
   await expect.poll(() => cv(page).selected()).toEqual(['state:menu'])
   await page.getByRole('button', { name: 'Zoom in' }).click()
   await settle(page)
-  const slider = page.getByRole('slider').first()
+  const slider = page.locator('.tl-track')
   await slider.focus()
   await page.keyboard.press('Home')
   const step = await slider.getAttribute('aria-valuenow')

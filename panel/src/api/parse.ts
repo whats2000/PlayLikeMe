@@ -1,6 +1,6 @@
 // A hand-written runtime check of the UI data contract (docs/ui-data-contract.md): it walks the
 // fields the contract's table lists and names the first one that is missing or mistyped.
-import type { UiRun } from './contract'
+import type { OddAnswer, Overview, StepsAnswer, UiRun } from './contract'
 
 export class ContractError extends Error {
   readonly path: string
@@ -76,19 +76,24 @@ const rule = obj({
   blocker: orNull(int), conditions: list(condition),
 })
 const step = obj({
-  seq: int, t_ms: num, state: orNull(str), fired: list(str), refused: list(tuple(str, str)),
+  seq: int, t_ms: num, at: num, state: orNull(str), fired: list(str), refused: list(tuple(str, str)),
   status, pause: orNull(obj({ kind: str, reason: str })), frame: orNull(str), swapped: bool,
   version: orNull(int), rules: orNull(list(rule)), memory: map(num), reads: nul, identify: nul, lookalikes: nul,
 })
 
+const stretch = obj({ from: orNull(num), to: orNull(num), whole: bool })
+const before = obj({ dwell_ms: map(num), unknown_ms: num, waiting_ms: num, fired: map(map(num)) })
+const ranges = list(tuple(int, int, orNull(bool)))
+
 const run = obj({
   id: str, scenario: str, kind: orNull(oneOf('replay', 'live')), mode: orNull(oneOf('observe', 'safe', 'live')),
-  clock: orNull(oneOf('synthetic', 'engine')), wall_start: nul, start_ms: orNull(num), end_ms: orNull(num),
+  clock: orNull(oneOf('synthetic', 'engine')), wall_start: orNull(num), wall_end: orNull(num), wall_estimated: bool,
+  steps_total: int, stretch, before, moves: map(map(num)), landed: map(list(str)), start_ms: orNull(num), end_ms: orNull(num),
   duration_ms: num, status: orNull(oneOf('running', 'held', 'yielded', 'paused', 'stopped', 'error')),
   reason: orNull(str),
-  frame_ranges: list(tuple(int, int, orNull(bool))),
+  frame_ranges: ranges,
   steps: list(step), dwell_ms: map(num), unknown_ms: num, waiting_ms: num,
-  incidents: list(obj({ id: str, seq: int, kind: str, reason: str, mode: orNull(str), recovered: bool })),
+  incidents: list(obj({ id: str, seq: int, at: orNull(num), near: orNull(str), back: orNull(int), kind: str, reason: str, mode: orNull(str), recovered: bool })),
 })
 
 const versions = obj({
@@ -108,4 +113,28 @@ const uiRun = obj({
 export function parseUiRun(x: unknown): UiRun {
   uiRun(x, '')
   return x as UiRun
+}
+
+const stepsAnswer = obj({
+  stretch: orNull(stretch), before: orNull(before), steps: list(step), frame_ranges: ranges,
+  more: bool, steps_total: int, wall_end: num,
+})
+export function parseSteps(x: unknown): StepsAnswer {
+  stepsAnswer(x, '')
+  return x as StepsAnswer
+}
+
+const oddAnswer = obj({ steps: list(step), next: orNull(int) })
+export function parseOdd(x: unknown): OddAnswer {
+  oddAnswer(x, '')
+  return x as OddAnswer
+}
+
+const overview = obj({
+  buckets: list(obj({ t: num, steps: int, acts: int, refused: int, warns: int, errors: int, shed: int })),
+  events: list(obj({ seq: int, at: num, level: oneOf('warn', 'error'), kind: str, back: orNull(int) })),
+})
+export function parseOverview(x: unknown): Overview {
+  overview(x, '')
+  return x as Overview
 }

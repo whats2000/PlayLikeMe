@@ -466,7 +466,8 @@ export const useMarks = defineStore('marks', () => {
     const seq = tg.kind === 'step' ? tg.seq : stepOf(m)
     if (seq !== null && !inSight(tg)) {
       const i = run.steps.findIndex((s) => s.seq === seq)
-      if (i >= 0 && i !== run.index) run.select(i)
+      if (i < 0) await run.goSeq(seq)
+      else if (i !== run.index) run.select(i)
     }
     if (levelKey(p.level) !== levelKey(canvas.level)) canvas.level = p.level.kind === 'state' ? { kind: 'state', id: p.level.id } : { kind: 'states' }
     // the step's own selection change has played before the mark's place is put back

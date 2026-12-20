@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, expectNoSidewaysScroll, openPanel, test } from './helpers'
 
-const slider = (page: Page) => page.locator('[data-region="timeline"] [role="slider"]')
+const slider = (page: Page) => page.locator('[data-region="timeline"] .tl-track')
 const LOAD = { timeout: 30_000 }
 const insp = (page: Page) => page.locator('[data-region="inspector"]')
 const viewer = (page: Page) => insp(page).locator('.fv')

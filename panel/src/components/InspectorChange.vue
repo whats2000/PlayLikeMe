@@ -48,13 +48,13 @@ const files = (x: DraftChange) => (x.files ?? []).map((f) => f.path)
 const later = (x: DraftChange) => (x.kind === 'new' && x.scope === 'event') || x.scope === 'scenario'
 
 /** this run's steps the change decides differently (a hit of another run or an incident is not here) */
-function steps(x: DraftChange): { seq: number; i: number }[] {
+function steps(x: DraftChange): number[] {
   const id = run.doc?.run?.id
-  const out: { seq: number; i: number }[] = []
+  const out: number[] = []
   for (const h of x.hits ?? []) {
     if (!('run' in h) || (h as Extract<ChangeHit, { run: string }>).run !== id) continue
-    const i = run.steps.findIndex((s) => s.seq === h.seq)
-    if (i >= 0 && !out.some((o) => o.i === i)) out.push({ seq: h.seq, i })
+    // (a long run has steps that are not held: those are gone to as well)
+    if (!out.includes(h.seq) && (run.full || run.steps.some((s) => s.seq === h.seq))) out.push(h.seq)
   }
   return out
 }
@@ -108,14 +108,14 @@ function verifyNow(): void {
           <span>{{ t('rv.hits', { n: c.hits.length }, c.hits.length) }}</span>
           <button
             v-for="h in hits.slice(0, 4)"
-            :key="h.i"
+            :key="h"
             v-tooltip.top="t('rv.hitTip')"
             type="button"
             class="ic-step"
-            :data-seq="h.seq"
-            @click="run.select(h.i)"
+            :data-seq="h"
+            @click="run.goSeq(h)"
           >
-            #{{ h.seq }}
+            #{{ h }}
           </button>
           <span v-if="elsewhere > 0" class="ic-mu">{{ t('rv.hitsMore', { n: elsewhere }, elsewhere) }}</span>
         </div>

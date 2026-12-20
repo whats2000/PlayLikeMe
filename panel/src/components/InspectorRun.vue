@@ -11,6 +11,7 @@ import { computed, inject, provide, ref, watchEffect, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'
 import { boxesOf, featured, frameOf, frameNote, waitingAt } from '../domain/inspect'
+import { dayClock } from '../domain/clock'
 import { expectsIn } from '../domain/logLines'
 import { idleOf, lostOf, opsOf } from '../domain/ops'
 import { incidentAt, recoveredIndex } from '../domain/keyFrames'
@@ -97,7 +98,11 @@ watchEffect(() => {
     ins.head = { icon: 'step', title: t('insp.run'), sub: run.doc.scenario.id }
     return
   }
-  const at = formatDuration(x.t_ms - (steps.value[0]?.t_ms ?? 0))
+  if (run.still !== null) {
+    ins.head = { icon: 'clock', title: t('timeline.still'), time: dayClock(run.still, true) }
+    return
+  }
+  const at = formatDuration(x.t_ms - (run.doc.run.start_ms ?? 0))
   // between screens: what it waits for and for how long, not an unknown screen
   const w = x.state == null ? waitingAt(steps.value, i.value, expectOf.value) : null
   ins.head = {
@@ -122,6 +127,11 @@ const openIncident = useOpenIncident()
     <template v-else-if="!run.doc.run">
       <p class="note">{{ t('insp.noRun') }}</p>
       <FrameViewer :frame-ref="null" frame-state="kept" :viewport="run.doc?.scenario.viewport" />
+    </template>
+    <!-- a time the run stood still at: no screen, no rules; the step it stopped at is a press away -->
+    <template v-else-if="run.still !== null && s">
+      <p class="note">{{ t('timeline.stillSince', { a: dayClock(s.at) }) }}</p>
+      <button type="button" class="row" @click="run.select(run.index)"><span class="row-nm">{{ t('insp.stillGo', { n: s.seq }) }}</span></button>
     </template>
     <template v-else>
       <div v-if="alert" ref="alertEl" class="alert" role="status">

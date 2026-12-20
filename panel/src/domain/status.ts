@@ -75,9 +75,9 @@ export function statusOf(i: StatusInput): Status {
     case 'paused':
       return { kind: 'paused', reason: step?.pause?.reason || reason, ...reasons, ...(step?.pause?.kind ? { pauseKind: step.pause.kind } : {}) }
     case 'error':
-      return { kind: 'failed', reason, run: { id: run.id, steps: run.steps.length } }
+      return { kind: 'failed', reason, run: { id: run.id, steps: run.steps_total } }
     default:
-      return { kind: 'stopped', reason, run: { id: run.id, steps: run.steps.length } }
+      return { kind: 'stopped', reason, run: { id: run.id, steps: run.steps_total } }
   }
 }
 

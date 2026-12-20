@@ -7,7 +7,7 @@ import { expect, openPanel, test } from './helpers'
 // fields on the right. Narrower, or docked at a side, nothing changes.
 
 const LOAD = { timeout: 30_000 }
-const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
+const slider = (p: Page) => p.locator('[data-region="timeline"] .tl-track')
 const insp = (p: Page) => p.locator('[data-region="inspector"]')
 const body = (p: Page) => insp(p).locator('.ib')
 const fvw = (p: Page) => insp(p).locator('.fvw')

@@ -102,7 +102,7 @@ export const cv = (p: Page) => ({
 export const settle = (p: Page) => p.waitForFunction(() => !(window as unknown as W).__plm.canvas.busy())
 export const isOpen = (p: Page) => p.locator('.work').evaluate((e) => !e.classList.contains('closed'))
 export const pct = (p: Page) => p.locator('.cc-pct')
-export const slider = (p: Page) => p.locator('[data-region="timeline"] [role="slider"]')
+export const slider = (p: Page) => p.locator('[data-region="timeline"] .tl-track')
 export const insp = (p: Page) => p.locator('[data-region="inspector"]')
 export const box = async (p: Page, sel: string) => (await p.locator(sel).first().boundingBox())!
 

@@ -182,7 +182,7 @@ describe('the log store', () => {
 
   it('a wait reads its time so far against its limit', () => {
     const { log } = setup()
-    const l = { i: 0, seq: 0, tMs: 0, level: 'info' as const, kind: 'wait' as const, state: null, key: 'log.waitFor', args: { s: 'list', e: 1500, l: 6000 } }
+    const l = { i: 0, seq: 0, tMs: 0, at: 0, level: 'info' as const, kind: 'wait' as const, state: null, key: 'log.waitFor', args: { s: 'list', e: 1500, l: 6000 } }
     expect(log.say(l)).toBe('Between screens · waiting for list 1.5s / 6.0s')
   })
 })

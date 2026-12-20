@@ -3,7 +3,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
 
-const slider = (page: Page) => page.locator('[data-region="timeline"] [role="slider"]')
+const slider = (page: Page) => page.locator('[data-region="timeline"] .tl-track')
 const viewer = (page: Page) => page.locator('[data-region="inspector"] .fv')
 const says = (root: Locator) => root.locator('.op-says')
 const ACTS = [

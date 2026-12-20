@@ -16,8 +16,8 @@ afterEach(() => {
 describe('api client', () => {
   it('maps an error body to ApiError', async () => {
     stub(404, { error: 'no scenario x' })
-    await expect(api.uiRun('x')).rejects.toMatchObject({ status: 404, message: 'no scenario x' })
-    await expect(api.uiRun('x')).rejects.toBeInstanceOf(ApiError)
+    await expect(api.uiRun('x', undefined, 1000)).rejects.toMatchObject({ status: 404, message: 'no scenario x' })
+    await expect(api.uiRun('x', undefined, 1000)).rejects.toBeInstanceOf(ApiError)
   })
 
   it('sends the cookie and encodes the query', async () => {

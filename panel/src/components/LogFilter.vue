@@ -8,6 +8,7 @@ import { vTooltip } from '../directives/tooltip'
 import type { LogLevel } from '../domain/logLines'
 import { LEVELS, useLog } from '../stores/log'
 import { LOG_ICONS, type LogIcon } from './logIcons'
+import RangeMenu from './RangeMenu.vue'
 
 defineProps<{ /** the rows in view of all rows, and the lines */ count: string; /** what the count means */ countTip?: string }>()
 const emit = defineEmits<{ close: []; down: [] }>()
@@ -99,6 +100,8 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
       </Button>
     </span>
     <span class="evf-fill" />
+    <RangeMenu />
+    <span class="evf-rule" />
     <Button
       v-for="l in LEVELS"
       :key="l"

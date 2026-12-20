@@ -63,10 +63,41 @@ const list = useVirtualizer(
 
 /** the scrollbar's width: the pinned head stops short of it */
 const bar = ref(0)
+/** which way the reader last turned the wheel */
+let wheel: 1 | -1 | 0 = 0
 function changed(): void {
   follow.scrolled()
   const el = scroller.value
   if (el) bar.value = el.offsetWidth - el.clientWidth
+  void more()
+}
+function onWheel(e: WheelEvent): void {
+  wheel = e.deltaY < 0 ? -1 : 1
+  // at the end of the list the wheel scrolls nothing, so nothing else would say so
+  void more()
+}
+/** Past the top the stretch before is read, past the bottom of an older one the stretch after; the
+ * line that was at that end stays there. A filtered list has the whole run already. */
+let reading = false
+async function more(): Promise<void> {
+  const el = scroller.value
+  if (!el || !wheel || log.active || reading) return
+  const up = wheel < 0
+  if (up ? el.scrollTop > 2 : !run.back || el.scrollTop + el.clientHeight < el.scrollHeight - 2) return
+  const seq = log.rows[up ? 0 : log.rows.length - 1]?.line.seq
+  const read = seq !== undefined && run.shift(up ? -1 : 1)
+  if (!read) return
+  reading = true
+  log.stick = false
+  await read
+  await nextTick()
+  const p = log.rows.findIndex((r) => r.line.seq >= seq)
+  if (p >= 0) list.value.scrollToIndex(p, { align: up ? 'start' : 'end' })
+  // one stretch for one turn of the wheel: what is left of its spin does not ask for the next
+  setTimeout(() => {
+    reading = false
+    wheel = 0
+  }, 250)
 }
 
 const follow = useTailFollow(scroller, () => list.value, log, () => log.shownCount)
@@ -143,8 +174,8 @@ function open(p: number): void {
   if (!r) return
   log.selected = r.line
   fromList = true
-  if (r.line.i >= run.last) run.end() // this run's newest step, never another run
-  else run.select(r.line.i)
+  if (r.line.i === run.last && !run.back) run.end() // this run's newest step, never another run
+  else log.goLine(r.line)
   // an event's line features that event's rule, after the step change resets the inspector
   const k = r.line.kind
   const e = k === 'fire' || k === 'refuse' ? String(r.line.args.e) : null
@@ -161,7 +192,7 @@ function open(p: number): void {
 watch(
   () => run.index,
   (v) => {
-    if (fromList || run.follow) return
+    if (fromList || reading || run.follow) return
     void nextTick(() => {
       const p = log.rowOf(v)
       const r = list.value.range
@@ -312,6 +343,7 @@ void nextTick(() => filterBar.value?.focus())
         role="tree"
         tabindex="0"
         :aria-label="t('log.tree')"
+        @wheel.passive="onWheel"
         :aria-activedescendant="current >= 0 ? `log-row-${current}` : undefined"
         @keydown="onKey"
       >

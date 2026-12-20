@@ -27,7 +27,7 @@ describe('run store', () => {
     next.versions.live = 2
     uiRun.mockResolvedValue(next)
     await r.reread()
-    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001', 900_000)
     expect(r.doc!.versions.live).toBe(2)
     expect(r.doc!.scenario).toBe(next.scenario)
     expect(r.doc!.run).toBe(run)
@@ -62,7 +62,7 @@ describe('run store', () => {
     const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
     const r = useRun()
     await r.load('toy', 'toy-0001')
-    expect(uiRun).toHaveBeenCalledWith('toy', 'toy-0001')
+    expect(uiRun).toHaveBeenCalledWith('toy', 'toy-0001', 900_000)
     expect(r.doc?.run?.id).toBe('toy-0001')
     expect(r.index).toBe(7)
     expect(r.follow).toBe(true)
@@ -116,7 +116,7 @@ describe('run store', () => {
     expect(r.elsewhere).toBe(true)
     expect(r.past).toBe(true)
     r.goLive()
-    expect(uiRun).toHaveBeenCalledWith('toy', 'toy-0003')
+    expect(uiRun).toHaveBeenCalledWith('toy', 'toy-0003', 900_000)
     useConnection().status = [{ id: 'toy', run: 'toy-0001', run_status: 'running' } as never]
     expect(r.elsewhere).toBe(false)
     useConnection().status = [{ id: 'toy', run: 'toy-0003', run_status: 'stopped' } as never]
@@ -213,9 +213,9 @@ describe('run store', () => {
     vi.spyOn(api, 'status').mockResolvedValue([{ id: 'toy' } as never])
     const r = useRun()
     await r.start('?scenario=toy&run=toy-0001')
-    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001', 900_000)
     await r.start('')
-    expect(uiRun).toHaveBeenLastCalledWith('toy', 'latest')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'latest', 900_000)
   })
 
   it('start goes back to the scenario picked last, if the daemon still has it', async () => {
@@ -224,10 +224,10 @@ describe('run store', () => {
     const r = useRun()
     localStorage.setItem('plm.scenario', 'other')
     await r.start('')
-    expect(uiRun).toHaveBeenLastCalledWith('other', 'latest')
+    expect(uiRun).toHaveBeenLastCalledWith('other', 'latest', 900_000)
     localStorage.setItem('plm.scenario', 'gone')
     await r.start('')
-    expect(uiRun).toHaveBeenLastCalledWith('toy', 'latest')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'latest', 900_000)
     localStorage.removeItem('plm.scenario')
   })
 
@@ -282,7 +282,7 @@ describe('run store re-sync (reconnect, gap)', () => {
     uiRun.mockResolvedValue(doc())
     conn.receive(snapshot)
     await vi.waitFor(() => expect(r.doc!.run!.status).toBe('stopped'))
-    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001', 900_000)
     expect(r.doc!.run!.reason).toBe('stopped by the author')
     expect(r.steps.length).toBe(8)
     expect(r.doc!.run!.frame_ranges).toEqual([[0, 7, true]])
@@ -472,7 +472,7 @@ describe('run store load failures', () => {
     uiRun.mockResolvedValue(doc())
     conn.receive(snapshot)
     await vi.waitFor(() => expect(r.doc?.run?.id).toBe('toy-0001'))
-    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001')
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001', 900_000)
     expect(r.error).toBeNull()
   })
 

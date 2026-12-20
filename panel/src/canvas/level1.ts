@@ -496,19 +496,21 @@ export function fitGroup(gr: FoldGroup): void {
 }
 
 /** Update the graph for step `index`: what each state shows, the counts and the trail. */
-export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: StateFrames): void {
+/** `still`: the run stood still then, so no state is the current one and nothing just happened */
+export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: StateFrames, still = false): void {
   const s = doc.scenario
   const run = doc.run
   const steps: UiStep[] = run?.steps ?? []
   const i = Math.min(Math.max(0, index), steps.length - 1)
   const upTo = i >= 0 ? steps.slice(0, i + 1) : []
-  const cur = i >= 0 ? steps[i].state : null
-  const dw = dwellUpTo(steps, i)
+  const cur = i >= 0 && !still ? steps[i].state : null
+  const before = run?.before
+  const dw = dwellUpTo(steps, i, before)
   const ranges = run?.frame_ranges ?? []
 
   // the latest kept frame of each state up to the step, and the last known state before each step
   const lastFrame = new Map<string, number>()
-  const visited = new Set<string>()
+  const visited = new Set<string>(Object.keys(before?.dwell_ms ?? {}))
   for (let k = 0; k <= i; k++) {
     const st = steps[k].state
     if (!st) continue
@@ -519,23 +521,26 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
   steps.forEach((x, k) => {
     if (!firstOf.has(x.seq)) firstOf.set(x.seq, k)
   })
+  const incidents = run?.incidents ?? []
   const incidentState = (seq: number): string | null => {
     const j = firstOf.get(seq)
-    if (j === undefined || j > i) return null
+    // one before the steps held: the daemon says where it was
+    if (j === undefined) return i >= 0 && seq < steps[i].seq ? (incidents.find((x) => x.seq === seq)?.near ?? null) : null
+    if (j > i) return null
     for (let k = j; k >= 0; k--) if (steps[k].state) return steps[k].state
     // nothing recognised before it: the first screen recognised after it, already on the incident's
     // own step (no other node can say it happened)
     for (let k = j + 1; k < steps.length; k++) if (steps[k].state) return steps[k].state
     return null
   }
-  const incidents = run?.incidents ?? []
   const backAt = new Map(incidents.map((x) => [x.id, recoveredIndex(steps, x)]))
   /** as of the step shown: on the incident's own step it is still open */
   const overBy = (x: (typeof incidents)[number]) => {
     const b = backAt.get(x.id)!
+    if (!firstOf.has(x.seq)) return x.back !== null && steps[i].seq >= x.back
     return x.recovered && i >= (b >= 0 ? b : firstOf.get(x.seq)! + 1)
   }
-  const firedNow = new Set(i >= 0 ? firedAt(steps[i]) : [])
+  const firedNow = new Set(i >= 0 && !still ? firedAt(steps[i]) : [])
   const byId = new Map(s.states.map((x) => [x.id, x]))
 
   for (const n of statesOf(g)) {
@@ -564,7 +569,7 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     n.dwell = visited.has(sid) ? (dw.by[sid] ?? 0) : null
     n.share = dw.total > 0 ? (dw.by[sid] ?? 0) / dw.total : 0
     const mine = incidents.filter((x) => incidentState(x.seq) === sid).sort((a, b) => b.seq - a.seq)
-    n.incidents = mine.map((x) => ({ id: x.id, seq: x.seq, kind: x.kind, reason: x.reason, back: steps[backAt.get(x.id)!]?.seq ?? null }))
+    n.incidents = mine.map((x) => ({ id: x.id, seq: x.seq, kind: x.kind, reason: x.reason, back: steps[backAt.get(x.id)!]?.seq ?? x.back ?? null }))
     n.badge = mine.length ? (mine.every(overBy) ? 'ok' : 'bad') : null
     // the events that keep the state (no expect, or expecting the state itself): listed in the node,
     // not wired; the one that fired at the step is named while the run stands here
@@ -573,11 +578,12 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
   }
 
   const counts = new Map<string, number>()
+  for (const of of Object.values(before?.fired ?? {})) for (const [id, n] of Object.entries(of)) counts.set(id, (counts.get(id) ?? 0) + n)
   for (const st of upTo) for (const id of firedAt(st)) counts.set(id, (counts.get(id) ?? 0) + 1)
-  const now = new Set(i >= 0 ? firedAt(steps[i]) : [])
+  const now = firedNow
   // each any-time event's verdict at this step (none when the step's record is not here), dimmed
   // unless it fired
-  const rules = i >= 0 ? steps[i].rules : null
+  const rules = i >= 0 && !still ? steps[i].rules : null
   const defs = new Map([...s.global_events, ...s.on_unknown].map((e) => [e.id, e]))
   for (const n of lanesOf(g)) {
     n.count = counts.get(n.eid) ?? 0
@@ -591,7 +597,7 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
   for (const gr of g.groups1) gr.lit = gr.members.some((m) => m instanceof LaneNode && m.firedNow)
 
   // the changes no declared edge joins (over the whole run, as the demo): dashed wires of their own
-  const seen = observedPairs(s, steps)
+  const seen = observedPairs(s, steps, run?.moves)
   const nodes = new Map(statesOf(g).map((n) => [n.sid, n]))
   g.links1 = g.links1.filter((l) => !l.obs || seen.some((o) => o.a === l.edge.a && o.b === l.edge.b))
   for (const o of seen) {
@@ -599,13 +605,14 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     const B = nodes.get(o.b)
     if (!A || !B) continue
     const l = g.links1.find((x) => x.obs && x.edge.a === o.a && x.edge.b === o.b)
+    const count = o.ts.reduce((n, w) => n + w.n, 0)
     if (l) {
       l.obs = o.ts
-      l.edge = { a: o.a, b: o.b, count: o.ts.length, events: [] }
-    } else g.links1.push({ edge: { a: o.a, b: o.b, count: o.ts.length, events: [] }, A, B, rank: -1, litForward: true, route: null, sa: 'r', sb: 'l', obs: o.ts })
+      l.edge = { a: o.a, b: o.b, count, events: [] }
+    } else g.links1.push({ edge: { a: o.a, b: o.b, count, events: [] }, A, B, rank: -1, litForward: true, route: null, sa: 'r', sb: 'l', obs: o.ts })
   }
-  const edges = new Map(pairEdges(s, upTo).map((e) => [`${e.a}\u0000${e.b}`, e]))
-  const tr = trail(steps, i)
+  const edges = new Map(pairEdges(s, upTo, before?.fired).map((e) => [`${e.a}\u0000${e.b}`, e]))
+  const tr = still ? [] : trail(steps, i)
   for (const l of g.links1) {
     if (!l.obs) l.edge = edges.get(`${l.edge.a}\u0000${l.edge.b}`) ?? l.edge
     const r = tr.findIndex((t) => (t.from === l.edge.a && t.to === l.edge.b) || (t.from === l.edge.b && t.to === l.edge.a))

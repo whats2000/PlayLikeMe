@@ -13,6 +13,8 @@ export interface LogLine {
   i: number
   seq: number
   tMs: number
+  /** its wall-clock time, ms since 1970 */
+  at: number
   level: LogLevel
   kind: LogKind
   /** the state the step was in (null: an unknown screen, or waiting between screens) */
@@ -78,7 +80,7 @@ function placeOf(lines: LogLine[]): Place | null {
  * event, pauses or swaps version. */
 export function appendStep(lines: LogLine[], step: UiStep, i: number, expectOf?: ExpectOf): void {
   const add = (level: LogLevel, kind: LogKind, key: string, args: Record<string, string | number> = {}, state = step.state) =>
-    lines.push({ i, seq: step.seq, tMs: step.t_ms, level, kind, state, key, args })
+    lines.push({ i, seq: step.seq, tMs: step.t_ms, at: step.at, level, kind, state, key, args })
   const was = placeOf(lines)
   const place: Place = { at: was?.at ?? null, fired: was?.fired ?? null }
   const to = step.state == null && step.status === 'expecting' && place.fired && expectOf ? expectOf(place.fired.e) : null
@@ -117,6 +119,7 @@ export function endLine(run: UiRunInfo | null): LogLine | null {
     i: run.steps.length - 1,
     seq: last.seq,
     tMs: last.t_ms,
+    at: last.at,
     level,
     kind: 'stop',
     state: last.state,
@@ -145,6 +148,7 @@ export function startLine(doc: UiRun, launch: Launch | null, tab: string | null 
     i: 0,
     seq: first?.seq ?? 0,
     tMs: run.start_ms ?? first?.t_ms ?? 0,
+    at: run.wall_start ?? first?.at ?? 0,
     level: 'info',
     kind: 'start',
     state: null,

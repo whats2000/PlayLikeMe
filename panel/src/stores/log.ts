@@ -4,19 +4,22 @@
 // filter drops.
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
-import type { UiRun } from '../api/contract'
+import type { UiRun, UiStep } from '../api/contract'
 import { i18n } from '../i18n'
 import { LogIndex } from '../domain/logIndex'
 import { parseFilter } from '../domain/logFilter'
 import { appendStep, endLine, expectsIn, startLine, type LogLevel, type LogLine, type Row } from '../domain/logLines'
 import { loadLaunch } from '../domain/runStart'
 import * as prefs from '../domain/prefs'
+import { clock, dayName } from '../domain/clock'
 import { formatDuration } from '../domain/timelineBands'
 import { useCanvas } from './canvas'
 import { useConnection } from './connection'
 import { useRun } from './run'
 
 export const LEVELS: readonly LogLevel[] = ['error', 'warn', 'info']
+
+const NONE: readonly UiStep[] = []
 
 /** `localStorage plm.logFilter`: the words and the levels switched off */
 const KEY = 'logFilter'
@@ -55,7 +58,6 @@ export const useLog = defineStore('log', () => {
   watch([text, off], () => prefs.save(KEY, { text: text.value, off: off.value }), { deep: true, flush: 'sync' })
 
   // -- the words of a line ---------------------------------------------------------------------
-  let t0 = 0
   function say(l: LogLine): string {
     const t = i18n.global.t
     if (l.kind === 'stop') return t(l.key, { ...l.args, s: t(`log.st.${l.args.s}`), r: l.args.w ? t(String(l.args.w)) : (l.args.r ?? '') })
@@ -63,7 +65,7 @@ export const useLog = defineStore('log', () => {
     if (l.kind === 'wait' && 'e' in l.args) return t(l.key, { ...l.args, e: formatDuration(Number(l.args.e)), l: formatDuration(Number(l.args.l)) })
     return t(l.key, l.args)
   }
-  const time = (l: LogLine) => formatDuration(l.tMs - t0)
+  const time = (l: LogLine) => [dayName(l.at), clock(l.at)].filter(Boolean).join(' ')
   const stepOf = (l: LogLine) => `#${l.seq}`
 
   const index = new LogIndex((l) => [time(l), stepOf(l), say(l)])
@@ -85,17 +87,29 @@ export const useLog = defineStore('log', () => {
   // -- lines: grown as steps arrive; another run starts afresh -----------------------------------
   /** the steps' lines (the run's end is not one): `appendStep` keeps its place in the run with them */
   let body: LogLine[] = []
-  let from: { run: string; steps: number; lastSeq: number; end: LogLine | null } | null = null
+  let from: { run: string; steps: number; lastSeq: number; end: LogLine | null; odd: readonly UiStep[] } | null = null
+  /** The lines of steps outside the stretch held. Each is read by itself, under the state it was
+   * in. Their places are before 0 and past the stretch's end (`goLine` goes to them by step). */
+  function oddLines(steps: readonly UiStep[], at: number): LogLine[] {
+    return steps.flatMap((s, k) => {
+      const out: LogLine[] = []
+      appendStep(out, s, at + k)
+      return out
+    })
+  }
   function sync(): void {
     const d: UiRun | null = run.doc
     const r = d?.run ?? null
     const steps = r?.steps ?? []
-    const end = endLine(r)
+    const odd = searching.value ? run.odd : NONE
+    // the run's end is not the end of an older stretch
+    const end = run.back ? null : endLine(r)
     // the same run, its earlier steps unchanged, its end (if any) still last: grow it
     const same =
       !!from &&
       !!r &&
       r.id === from.run &&
+      from.odd === odd &&
       steps.length >= from.steps &&
       (from.steps === 0 || steps[from.steps - 1]?.seq === from.lastSeq) &&
       (!from.end || (steps.length === from.steps && sameEnd(from.end, end)))
@@ -103,16 +117,17 @@ export const useLog = defineStore('log', () => {
       const otherRun = !from || !r || r.id !== from.run
       index.clear()
       body = []
-      t0 = r?.start_ms ?? steps[0]?.t_ms ?? 0
       if (otherRun) {
         stick.value = true
         fresh.value = 0
         selected.value = null
       }
-      from = r ? { run: r.id, steps: 0, lastSeq: -1, end: null } : null
+      from = r ? { run: r.id, steps: 0, lastSeq: -1, end: null, odd } : null
       const tab = conn.status.find((e) => e.run === r?.id)?.title ?? null
-      const start = d && r ? startLine(d, loadLaunch(r.id), tab) : null
+      const start = d && r && (r.stretch.from ?? 0) <= (r.wall_start ?? 0) ? startLine(d, loadLaunch(r.id), tab) : null
       if (start) index.push([start])
+      const before = steps.length ? odd.filter((s) => s.seq < steps[0].seq) : []
+      index.push(oddLines(before, -before.length))
     }
     if (!d || !r || !from) return bump()
     if (steps.length > from.steps) {
@@ -122,6 +137,7 @@ export const useLog = defineStore('log', () => {
       index.push(body.slice(before))
       from.steps = steps.length
       from.lastSeq = steps[steps.length - 1].seq
+      if (!same && run.back) index.push(oddLines(odd.filter((s) => s.seq > from!.lastSeq), steps.length))
     }
     if (end && !from.end) {
       index.push([end])
@@ -129,7 +145,15 @@ export const useLog = defineStore('log', () => {
     }
     bump()
   }
-  watch(() => [run.doc, run.steps.length] as const, sync, { immediate: true, flush: 'sync' })
+  /** to a line's step, also one outside the stretch held */
+  function goLine(l: LogLine): void {
+    if (l.i >= 0 && l.i < run.steps.length) run.select(l.i)
+    else void run.goSeq(l.seq, l.at)
+  }
+  /** something is searched for: the warnings and errors of the whole run are wanted too */
+  const searching = computed(() => !!text.value.trim() || off.value.length > 0)
+  watch(searching, (on) => run.seekOdd(on), { immediate: true, flush: 'sync' })
+  watch(() => [run.doc, run.steps.length, run.odd, run.back, searching.value] as const, sync, { immediate: true, flush: 'sync' })
 
   watch(
     () => i18n.global.locale.value,
@@ -228,9 +252,13 @@ export const useLog = defineStore('log', () => {
     if (wrapped) k = dir > 0 ? 0 : s.length - 1
     // following the live run, coming round to the first match forward is no news
     const say = wrapped && !(run.follow && dir > 0)
-    run.select(s[k])
-    if (say) canvas.notify(t(dir > 0 ? 'log.wrapNext' : 'log.wrapPrev', { n: run.steps[s[k]]?.seq ?? s[k] }))
-    return s[k]
+    const to = s[k]
+    const line = index.rows[index.rowOf(to)]?.line
+    const seq = line?.seq ?? run.steps[to]?.seq ?? to
+    if (line && line.i === to) goLine(line)
+    else run.select(to)
+    if (say) canvas.notify(t(dir > 0 ? 'log.wrapNext' : 'log.wrapPrev', { n: seq }))
+    return to
   }
 
   function toggle(): void {
@@ -267,6 +295,7 @@ export const useLog = defineStore('log', () => {
     clearStep,
     clear,
     jump,
+    goLine,
     toggle,
   }
 })

@@ -250,8 +250,30 @@ is open: a red ! on its alert and on its node, and, when the run went on later,
 a line that leads to the step it went on at. From that step the node carries a
 green ✓ instead, which leads back. The node is the last screen recognised before
 the incident, or, with none, the first one recognised after it. The timeline
-shows the whole run, so it has a thin line with an arrow at each end where
-each incident happened, red, or green when the run went on from it; a press on it goes to that step.
+has a line where each incident happened, red, or green when the run went on from
+it, and a triangle at each warning; a press on either goes to that step.
+
+A run can go on for days, so the panel never holds all of it. The timeline shows
+the newest 15 minutes (5 or 60, picked in the log's filter row and kept), in
+clock time; a shorter run is shown whole. A strip over the timeline always shows
+the whole run: how much it did per stretch of time (a second at first, more as
+the run goes on, whatever length is picked: at most 80 bars, which run together
+when each comes to stand for more), its warnings and errors, and a box for the
+part shown below, once that is not all of the run. The box is as long as the
+range wherever it is, and the timeline is exactly that time: where the run stood
+still it is grey for as long as that lasted. A press on the strip goes to that
+time, a press on a mark to its step. A drag on an empty part draws a new box, as
+long as drawn (at least a second, at most 10,000 steps), for this run until a
+length is picked again or the strip is pressed twice; a drag on the box takes it
+along as it is, the playhead at the same place in it. Nothing is read until it
+is let go: then the timeline folds to a thread and opens on the new part. The
+pointer says which it is: a cross, a hand on the box, a finger on a mark, which
+is then drawn in full and larger. ⏮ goes to the start and ⏭ back to live, and
+each is dimmed when already there. Stepping or scrolling the log past either end
+brings the stretch next to it. While looking back, the stretch stays put and the
+run goes on being counted. With only warnings and errors picked, the log lists
+those of the whole run. Counts on the canvas and in the inspector are of the
+whole run up to the step shown, whatever part is loaded.
 
 Beside it, **Report** (報告) is a toggle for the incident's report, out only
 while asked for. The report is an album: one big picture (the incident's own

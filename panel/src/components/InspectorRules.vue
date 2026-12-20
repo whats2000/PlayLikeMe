@@ -79,7 +79,7 @@ const actionLine = (e: UiEvent | null, say: (a: UiEvent['actions'][number]) => s
   (e?.actions ?? []).map((a) => `${short(a.node)} ${say(a)}`.trim()).join(' · ')
 const noDest = computed(() => {
   const doc = run.doc
-  return doc ? noDestEvents(doc.scenario, doc.run?.steps ?? []) : new Set<string>()
+  return doc ? noDestEvents(doc.scenario, doc.run?.steps ?? [], doc.run?.landed) : new Set<string>()
 })
 const conn = useConnection()
 /** offline, a record still to come is read once the daemon is back: said once, above the rows */

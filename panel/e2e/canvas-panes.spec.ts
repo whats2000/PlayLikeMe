@@ -155,6 +155,6 @@ test('a click on a node in the default view: panned into sight if covered, and b
   samePlaces(await rects(page), before, 'given back')
   // and it still counts as fitted: the window's resize fits it again
   await page.setViewportSize({ width: 700, height: 800 })
-  await still(page)
-  expect((await cv(page).view()).s).toBeLessThan(v0.s - 0.01)
+  // (the canvas learns its new size a frame or so later, so "still" may come before the refit)
+  await expect.poll(async () => (await cv(page).view()).s).toBeLessThan(v0.s - 0.01)
 })

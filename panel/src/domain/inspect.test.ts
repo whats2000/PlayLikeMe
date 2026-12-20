@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { FrameRange, UiRule, UiRun, UiStep } from '../api/contract'
-import { boxesOf, condNeed, dwellUpTo, featured, frameOf, lastIn, pictureStep, ruleWords, waitingAt } from './inspect'
+import { boxesOf, condNeed, featured, frameOf, lastIn, pictureStep, ruleWords, waitingAt } from './inspect'
 
 const doc = toy as unknown as UiRun
 const steps = doc.run!.steps
@@ -9,7 +9,7 @@ const rulesAt = (i: number) => steps[i].rules as UiRule[]
 const listEvents = Object.fromEntries(doc.scenario.states.flatMap((s) => s.events.map((e) => [e.id, e])))
 
 const step = (seq: number, state: string | null, frame: string | null): UiStep => ({
-  seq, t_ms: seq * 100, state, fired: [], refused: [], status: 'running', pause: null, frame,
+  seq, t_ms: seq * 100, at: seq * 100, state, fired: [], refused: [], status: 'running', pause: null, frame,
   swapped: false, version: 1, rules: null, memory: {}, reads: null, identify: null, lookalikes: null,
 })
 
@@ -140,13 +140,6 @@ describe('inspect', () => {
     // expecting, but nothing fired with an expectation since the wait began
     ss[1].fired = []
     expect(waitingAt(ss, 3, expectOf)).toBeNull()
-  })
-  it('dwellUpTo sums the time spent in a state up to step i', () => {
-    const ss = [step(0, 'a', null), step(1, 'b', null), step(2, 'a', null), step(3, 'a', null), step(4, 'b', null)]
-    // a: 0-100 and 200-400 at step 4; at step 2 only 0-100 (the step itself has not ended)
-    expect(dwellUpTo(ss, 'a', 4)).toBe(300)
-    expect(dwellUpTo(ss, 'a', 2)).toBe(100)
-    expect(dwellUpTo(ss, 'z', 4)).toBe(0)
   })
 })
 

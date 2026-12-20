@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
 
-const slider = (page: Page) => page.locator('[data-region="timeline"] [role="slider"]')
+const slider = (page: Page) => page.locator('[data-region="timeline"] .tl-track')
 const insp = (page: Page) => page.locator('[data-region="inspector"]')
 const log = (page: Page) => page.locator('[data-region="log"]')
 const LOAD = { timeout: 30_000 }

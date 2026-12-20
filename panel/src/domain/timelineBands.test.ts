@@ -3,10 +3,10 @@ import type { FrameRange, UiIncident, UiStep } from '../api/contract'
 import { bands, formatDuration, indexAt, positions } from './timelineBands'
 
 const step = (seq: number, state: string | null, t = seq * 100): UiStep => ({
-  seq, t_ms: t, state, fired: [], refused: [], status: 'running', pause: null, frame: null,
+  seq, t_ms: t, at: t, state, fired: [], refused: [], status: 'running', pause: null, frame: null,
   swapped: false, version: 1, rules: null, memory: {}, reads: null, identify: null, lookalikes: null,
 })
-const incident = (seq: number): UiIncident => ({ id: `i${seq}`, seq, kind: 'unknown_state', reason: 'r', mode: null, recovered: false })
+const incident = (seq: number): UiIncident => ({ id: `i${seq}`, seq, kind: 'unknown_state', reason: 'r', mode: null, recovered: false, at: null, near: null, back: null })
 
 describe('timelineBands', () => {
   it('merges runs of one state and one frame state', () => {
@@ -57,6 +57,17 @@ describe('timelineBands', () => {
     expect(indexAt(p, 0.5)).toBe(1)
     expect(indexAt(p, 0)).toBe(0)
     expect(indexAt(p, 0.99)).toBe(2)
+  })
+
+  it('over a time of day: what stood still is as long as it was, also at both ends', () => {
+    const s = [step(0, 'a', 0), { ...step(1, 'a', 1000), status: 'paused' as const }, step(2, 'a', 50_000), { ...step(3, 'a', 51_000), status: 'held' as const }]
+    // from 10 s to 110 s: step 1's wait comes in from before it, step 3's goes on past it
+    const p = positions(s, { from: 10_000, to: 110_000 })
+    ;[0, 0, 0.4, 0.41, 1].forEach((v, k) => expect(p[k]).toBeCloseTo(v, 9))
+    expect(Array.from(positions([s[1]], { from: 10_000, to: 20_000 }))).toEqual([0, 1])
+    // the newest step, at the very end, still has a width
+    const live = Array.from({ length: 11 }, (_, i) => step(i, 'a', i * 1000))
+    expect(1 - positions(live, { from: 0, to: 10_000 })[10]).toBeGreaterThan(0.005)
   })
 
   it('formats durations like the run clock', () => {
