@@ -39,15 +39,17 @@ _NEW, _BETWEEN = object(), object()
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, seq INTEGER, t_ms INTEGER, wall_ms INTEGER,
-    state TEXT, status TEXT, frame TEXT, quiet INTEGER, body TEXT);
+    state TEXT, status TEXT, frame TEXT, quiet INTEGER, vals TEXT, body TEXT);
+CREATE INDEX IF NOT EXISTS steps_vals ON steps (idx) WHERE vals IS NOT NULL;
 CREATE INDEX IF NOT EXISTS steps_seq ON steps (seq);
 CREATE INDEX IF NOT EXISTS steps_wall ON steps (wall_ms);
 CREATE INDEX IF NOT EXISTS steps_frame ON steps (idx, frame, seq, state) WHERE frame IS NOT NULL;
 CREATE TABLE IF NOT EXISTS tail (idx INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE IF NOT EXISTS blocks (b INTEGER PRIMARY KEY, around INTEGER, bytes INTEGER, body BLOB);
 CREATE INDEX IF NOT EXISTS blocks_around ON blocks (around, b, bytes) WHERE around > 0;
+CREATE TABLE IF NOT EXISTS marks (b INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, idx INTEGER, seq INTEGER, t_ms INTEGER,
-    wall_ms INTEGER, level TEXT, kind TEXT, state TEXT, body TEXT, recovered INTEGER);
+    wall_ms INTEGER, level TEXT, kind TEXT, near TEXT, body TEXT, back INTEGER);
 CREATE INDEX IF NOT EXISTS events_idx ON events (idx);
 CREATE INDEX IF NOT EXISTS events_level ON events (level, t_ms);
 CREATE TABLE IF NOT EXISTS minutes (m INTEGER PRIMARY KEY, steps INTEGER, acts INTEGER,
@@ -57,6 +59,50 @@ CREATE TABLE IF NOT EXISTS minutes (m INTEGER PRIMARY KEY, steps INTEGER, acts I
 
 def _dump(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+# -- what a run has done so far: how long in each state, what fired, where it went ------------------
+
+def _nothing() -> dict:
+    return {"dwell_ms": {}, "unknown_ms": 0, "waiting_ms": 0,
+            "fired": {},        # state -> event -> times
+            "moves": {},        # state -> the next state known -> times
+            "landed": {},       # event -> the other states the run was next seen in
+            "known": None,      # the last state recognised
+            "from": None}       # what fired in it, until the next state is known
+
+
+def _pass(n: dict, prev: tuple | None, t: int) -> None:
+    """The time from the step `prev` (t, state, status, ...) to `t` goes to what it was in."""
+    if prev is None:
+        return
+    gap = max(0, t - prev[0])
+    if prev[2] in _WAITED:
+        n["waiting_ms"] += gap
+    elif prev[1]:
+        n["dwell_ms"][prev[1]] = n["dwell_ms"].get(prev[1], 0) + gap
+    else:
+        n["unknown_ms"] += gap
+
+
+def _take(n: dict, state: str | None, fired: list[str]) -> None:
+    if state is None:
+        return
+    if n["known"] is not None and state != n["known"]:
+        to = n["moves"].setdefault(n["known"], {})
+        to[state] = to.get(state, 0) + 1
+        for e in n["from"] or ():
+            if state not in n["landed"].setdefault(e, []):
+                n["landed"][e].append(state)
+    of = n["fired"].setdefault(state, {}) if fired else {}
+    for e in fired:
+        of[e] = of.get(e, 0) + 1
+    n["known"], n["from"] = state, fired or None
+
+
+def _fired(line: dict) -> list[str]:
+    """What fired in a step; in an Observe run, which fires nothing, what would have."""
+    return list(line.get("fired") or line.get("matched") or ())
 
 
 def _wall() -> int:
@@ -81,14 +127,16 @@ class RunDb:
         self._totals = json.loads(self._meta("totals") or "null") or {
             "steps": 0, "acts": 0, "warns": 0, "errors": 0, "stops": 0, "shed": 0, "start_ms": None, "end_ms": None,
             "wall_start": None, "wall_end": None, "wall_estimated": False,
-            "dwell_ms": {}, "unknown_ms": 0, "waiting_ms": 0}
+            **_nothing()}
         self._thinned = int(self._meta("thinned") or 0)     # the first block not thinned yet
         self.count = self._totals["steps"]                  # steps written: the number of the next one
         last = self._c.execute("SELECT t_ms, state, status, body FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
         last = last and (*last[:3], bool(json.loads(last[3]).get("pause")))
         self._prev = last
         self._at = _NEW if last is None else _BETWEEN if last[1] is None and last[2] == "expecting" else last[1]
-        self._stuck = self._c.execute("SELECT 1 FROM events WHERE level='error' AND recovered=0").fetchone() is not None
+        self._stuck = self._c.execute("SELECT 1 FROM events WHERE level='error' AND back IS NULL").fetchone() is not None
+        vals = self._c.execute("SELECT vals FROM steps WHERE vals IS NOT NULL ORDER BY idx DESC LIMIT 1").fetchone()
+        self._vals: str | None = vals and vals[0]           # the memory stored last
 
     def _meta(self, key: str) -> str | None:
         row = self._c.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
@@ -119,37 +167,45 @@ class RunDb:
 
     def _keeping(self, fn: Callable, *args):
         """As `_whole`; what is remembered of the run goes back too when the write fails."""
-        was = (json.dumps(self._totals), self.count, self._prev, self._at, self._stuck)
+        was = (json.dumps(self._totals), self.count, self._prev, self._at, self._stuck, self._vals)
         try:
             return self._whole(fn, *args)
         except BaseException:
-            totals, self.count, self._prev, self._at, self._stuck = was
+            totals, self.count, self._prev, self._at, self._stuck, self._vals = was
             self._totals = json.loads(totals)
             raise
 
     def _put(self, line: dict, wall: int) -> int:
         idx, t = self.count, line.get("t_ms") or 0
         state, status = line.get("state"), line.get("status")
-        details = {"decisions": line.pop("decisions", None) or [], "values": line.pop("values", None)}
+        decisions, vals = line.pop("decisions", None) or [], _dump(line.pop("values", None))
+        if not line.get("fired") and (would := [d["event_id"] for d in decisions if d.get("outcome") == "fired"]):
+            line["matched"] = would
+        vals, self._vals = (None if vals == self._vals else vals), vals
         events = self._events(line, state, status)
         moved = self._prev is None or self._prev[1] != state
-        quiet = not (moved or events or status not in _RAN or line.get("stop") or line.get("frame")
+        quiet = not (moved or events or vals or status not in _RAN or line.get("stop") or line.get("frame")
                      or line.get("swapped") or line.get("fired") or line.get("acts") or line.get("would"))
-        self._c.execute("INSERT INTO steps VALUES (?,?,?,?,?,?,?,?,?)",
-                        (idx, line.get("seq"), t, wall, state, status, line.get("frame") or None, int(quiet), _dump(line)))
-        self._c.execute("INSERT INTO tail VALUES (?,?)", (idx, _dump(details)))
+        self._c.execute("INSERT INTO steps VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (idx, line.get("seq"), t, wall, state, status, line.get("frame") or None, int(quiet), vals,
+                         _dump(line)))
+        self._c.execute("INSERT INTO tail VALUES (?,?)", (idx, _dump(decisions)))
         if self._stuck and status in _RAN:
-            self._c.execute("UPDATE events SET recovered=1 WHERE level='error' AND recovered=0")
+            self._c.execute("UPDATE events SET back=? WHERE level='error' AND back IS NULL", (line.get("seq"),))
             self._stuck = False
         for level, kind, body in events:
-            self._c.execute("INSERT INTO events (idx,seq,t_ms,wall_ms,level,kind,state,body,recovered) "
-                            "VALUES (?,?,?,?,?,?,?,?,0)", (idx, line.get("seq"), t, wall, level, kind, state, _dump(body)))
+            self._c.execute("INSERT INTO events (idx,seq,t_ms,wall_ms,level,kind,near,body) "
+                            "VALUES (?,?,?,?,?,?,?,?)",
+                            (idx, line.get("seq"), t, wall, level, kind, state or self._totals["known"], _dump(body)))
             self._stuck = self._stuck or level == "error"
         self._count_in(line, events, t, wall)
         self._prev = (t, state, status, bool(line.get("pause")))
         self.count += 1
         if self.count % BLOCK == 0:
             self._seal(idx // BLOCK)
+            so_far = {k: self._totals[k] for k in _nothing()}
+            self._c.execute("INSERT OR REPLACE INTO marks VALUES (?,?)",
+                            (self.count // BLOCK, _dump([so_far, self._prev[:3]])))
         return idx
 
     def _events(self, line: dict, state: str | None, status: str | None) -> list[tuple[str, str, dict]]:
@@ -173,15 +229,8 @@ class RunDb:
         errors = len(events) - warns
         if self._prev is None:
             n["start_ms"], n["wall_start"] = t, wall
-        else:
-            was_t, was_state, was_status, _ = self._prev
-            gap = max(0, t - was_t)
-            if was_status in _WAITED:
-                n["waiting_ms"] += gap
-            elif was_state:
-                n["dwell_ms"][was_state] = n["dwell_ms"].get(was_state, 0) + gap
-            else:
-                n["unknown_ms"] += gap
+        _pass(n, self._prev, t)
+        _take(n, line.get("state"), _fired(line))
         n["end_ms"], n["wall_end"] = t, wall
         n["stops"] += bool(line.get("pause")) and not (self._prev and self._prev[3])
         for key, by in (("steps", 1), ("acts", acts), ("warns", warns), ("errors", errors),
@@ -258,7 +307,7 @@ class RunDb:
         self._c.close()
 
 
-def _unpack(body: bytes) -> dict[int, dict]:
+def _unpack(body: bytes) -> dict[int, list]:
     return {int(i): d for i, d in json.loads(zlib.decompress(body)).items()}
 
 
@@ -268,7 +317,7 @@ class RunReader:
     def __init__(self, path: Path):
         self._c = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True,
                                   isolation_level=None, timeout=5.0)
-        self._block: tuple[int, dict] | None = None    # the block read last
+        self._block: tuple[int, dict[int, list]] | None = None    # the block read last
 
     def __enter__(self) -> "RunReader":
         return self
@@ -287,14 +336,21 @@ class RunReader:
         """Steps the run has taken, the thinned ones too."""
         return self.totals().get("steps", 0)
 
-    def _line(self, row: tuple, full: bool) -> dict:
-        idx, wall, body = row
-        line = {**json.loads(body), "idx": idx, "wall_ms": wall}
-        if full:
-            line.update(self._details(idx) or {"decisions": [], "values": None})
-        return line
+    def _whole(self, rows, full: bool) -> Iterator[dict]:
+        """Steps from their rows, in order: each with the memory as it was, stored where it changed."""
+        vals = None
+        for idx, wall, own, body in rows:
+            if own is not None:
+                vals = own
+            elif vals is None:
+                vals = self._c.execute("SELECT vals FROM steps WHERE vals IS NOT NULL AND idx < ? "
+                                       "ORDER BY idx DESC LIMIT 1", (idx,)).fetchone()[0]
+            line = {**json.loads(body), "values": json.loads(vals), "idx": idx, "wall_ms": wall}
+            if full:
+                line["decisions"] = self._decisions(idx) or []
+            yield line
 
-    def _details(self, idx: int) -> dict | None:
+    def _decisions(self, idx: int) -> list | None:
         b = idx // BLOCK
         if self._block is None or self._block[0] != b:
             row = self._c.execute("SELECT body FROM blocks WHERE b=?", (b,)).fetchone()
@@ -309,19 +365,19 @@ class RunReader:
         return self._block[1].get(idx)
 
     def lines(self, first: int = 0, last: int | None = None, limit: int = -1, full: bool = False) -> Iterator[dict]:
-        """The steps from number `first` to `last`, oldest first; `full`: with decisions and values."""
-        rows = self._c.execute("SELECT idx, wall_ms, body FROM steps WHERE idx BETWEEN ? AND ? ORDER BY idx LIMIT ?",
+        """The steps from number `first` to `last`, oldest first; `full`: with their decisions."""
+        rows = self._c.execute("SELECT idx, wall_ms, vals, body FROM steps WHERE idx BETWEEN ? AND ? ORDER BY idx LIMIT ?",
                                (first, 2**62 if last is None else last, limit))
-        return (self._line(r, full) for r in rows)
+        return self._whole(rows, full)
 
     def newest(self, n: int, full: bool = False) -> list[dict]:
-        rows = self._c.execute("SELECT idx, wall_ms, body FROM steps ORDER BY idx DESC LIMIT ?", (n,)).fetchall()
-        return [self._line(r, full) for r in reversed(rows)]
+        rows = self._c.execute("SELECT idx, wall_ms, vals, body FROM steps ORDER BY idx DESC LIMIT ?", (n,)).fetchall()
+        return list(self._whole(reversed(rows), full))
 
     def find(self, seq: int) -> dict | None:
         """The first line of step `seq`, whole."""
-        row = self._c.execute("SELECT idx, wall_ms, body FROM steps WHERE seq=? ORDER BY idx LIMIT 1", (seq,)).fetchone()
-        return self._line(row, True) if row else None
+        row = self._c.execute("SELECT idx, wall_ms, vals, body FROM steps WHERE seq=? ORDER BY idx LIMIT 1", (seq,)).fetchone()
+        return next(self._whole([row], True)) if row else None
 
     def at_seq(self, seq: int) -> int | None:
         """The number of step `seq`, or of the last one kept before it."""
@@ -363,12 +419,23 @@ class RunReader:
     def events(self, level: str | None = None, limit: int = 500, before: int | None = None) -> list[dict]:
         """What went wrong, oldest first: the newest `limit`, or those before event `before`."""
         rows = self._c.execute(
-            "SELECT id, idx, seq, t_ms, wall_ms, level, kind, state, body, recovered FROM events "
+            "SELECT id, idx, seq, t_ms, wall_ms, level, kind, near, body, back FROM events "
             "WHERE id < ? AND (? IS NULL OR level = ?) ORDER BY id DESC LIMIT ?",
             (2**62 if before is None else before, level, level, limit)).fetchall()
-        keys = ("id", "idx", "seq", "t_ms", "wall_ms", "level", "kind", "state", "body", "recovered")
-        return [{**(e := dict(zip(keys, r))), "body": json.loads(e["body"]), "recovered": bool(e["recovered"])}
-                for r in reversed(rows)]
+        keys = ("id", "idx", "seq", "t_ms", "wall_ms", "level", "kind", "near", "body", "back")
+        return [{**(e := dict(zip(keys, r))), "body": json.loads(e["body"])} for r in reversed(rows)]
+
+    def before(self, idx: int) -> dict:
+        """What the run had done when step `idx` began, as `totals` has it for the whole run."""
+        mark = self._c.execute("SELECT b, body FROM marks WHERE b <= ? ORDER BY b DESC LIMIT 1", (idx // BLOCK,)).fetchone()
+        first, (n, prev) = (mark[0] * BLOCK, json.loads(mark[1])) if mark else (0, (_nothing(), None))
+        for i, t, state, status, body in self._c.execute(
+                "SELECT idx, t_ms, state, status, body FROM steps WHERE idx BETWEEN ? AND ? ORDER BY idx", (first, idx)):
+            _pass(n, prev, t)
+            if i < idx:
+                _take(n, state, _fired(json.loads(body)))
+            prev = (t, state, status)
+        return n
 
     def overview(self, bucket_ms: int, since: int = 0, until: int = 2**62) -> list[dict]:
         """Counts per `bucket_ms` of wall-clock time; a bucket with no step has no row."""

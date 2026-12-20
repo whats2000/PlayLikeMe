@@ -7,6 +7,7 @@ import json
 import pytest
 
 from playlikeme.engine import rundb
+from playlikeme.engine.decisions import EventRecord
 from playlikeme.engine.incident import IncidentKind, Pause
 from playlikeme.engine.rundb import BLOCK, RunDb, RunReader, convert
 from playlikeme.engine.runlog import RunLog
@@ -24,6 +25,9 @@ class Wall:
         return self.now
 
 
+RULE = EventRecord("e", "screen", "blocked", 0, [])
+
+
 def rep(seq, state="list", **kw):
     return StepReport(seq, state, **kw)
 
@@ -37,7 +41,8 @@ def write(path, reports, step_ms=1000, **kw):
     db = RunDb(path, wall=wall, **kw)
     for i, r in enumerate(reports):
         wall.now = WALL + i * step_ms
-        db.append(r, i * step_ms, r.frame, {"n": float(i)}, "v1", "live")
+        r.decisions = r.decisions or [RULE]
+        db.append(r, i * step_ms, r.frame, {"n": 1.0}, "v1", "live")
     return db
 
 
@@ -47,7 +52,7 @@ def test_what_is_appended_is_read_back_as_the_log_had_it(tmp_path):
     write(tmp_path / "run.db", reports).close()
     old = RunLog(tmp_path / "log.jsonl")
     for i, r in enumerate(reports):
-        old.append(r, i * 1000, None, {"n": float(i)}, "v1", "live")
+        old.append(r, i * 1000, None, {"n": 1.0}, "v1", "live")
     old.close()
     with RunReader(tmp_path / "run.db") as r:
         got = list(r.lines(full=True))
@@ -77,7 +82,7 @@ def test_one_step_has_its_values_whether_its_block_is_full_or_not(tmp_path):
     db = write(tmp_path / "run.db", [rep(i) for i in range(BLOCK + 5)])
     with RunReader(tmp_path / "run.db") as r:
         for seq in (0, BLOCK - 1, BLOCK, BLOCK + 4):
-            assert r.find(seq)["values"] == {"n": float(seq)}
+            assert r.find(seq)["seq"] == seq and r.find(seq)["decisions"][0]["event_id"] == "e"
         assert r.find(9999) is None
     db.close()
 
@@ -100,9 +105,9 @@ def test_events_say_what_went_wrong_and_whether_the_run_went_on(tmp_path):
         ev = r.events()
         assert [(e["seq"], e["kind"], e["level"]) for e in ev] == [
             (1, "refuse", "warn"), (2, "unknown", "warn"), (4, "pause", "error")]
-        assert ev[-1]["recovered"] is False
+        assert ev[-1]["back"] is None and ev[-1]["near"] == "list"      # the last screen it knew
         db.append(rep(5), 9000, None)
-        assert r.events(level="error")[0]["recovered"] is True
+        assert r.events(level="error")[0]["back"] == 5                  # the step it went on with
     db.close()
 
 
@@ -142,8 +147,8 @@ def test_old_quiet_steps_go_and_what_matters_stays(tmp_path):
         assert set(range(warn - 10, warn + 11)) <= kept          # ten steps either side
         assert click - 1 not in kept and err + 20 not in kept
         assert set(range(n - BLOCK, n)) <= kept                  # the newest are whole
-        assert r.find(err - 3)["values"] and r.find(warn + 10)["values"]
-        assert r.find(click)["values"] is None and r.find(click)["fired"] == ["a"]
+        assert r.find(err - 3)["decisions"] and r.find(warn + 10)["decisions"]
+        assert r.find(click)["decisions"] == [] and r.find(click)["fired"] == ["a"]
         assert r.totals()["steps"] == n                          # still counted
         assert sum(h["steps"] for h in r.overview(H)) == n
     db.close()
@@ -164,7 +169,7 @@ def test_what_surrounds_errors_outlives_what_surrounds_warnings(tmp_path):
         db.close()
         with RunReader(tmp_path / name) as r:
             assert r.find(warn)["refused"] == [["b", "why"]]     # the warning itself stays
-            return size, r.find(18)["values"] is not None, r.find(warn - 2)["values"] is not None
+            return size, bool(r.find(18)["decisions"]), bool(r.find(warn - 2)["decisions"])
     size, *kept = left("roomy.db", 10**9)
     assert kept == [True, True]
     assert left("tight.db", size - 1)[1:] == (True, False)
@@ -222,3 +227,74 @@ def test_the_cost_of_a_step_does_not_grow_with_the_run(tmp_path):
         db.append(rep(i), i * 1000, None, {"n": 0.0})
     assert work(BLOCK * 40) <= early * 1.2 + 5
     db.close()
+
+
+def _counted(lines):
+    """The plain way to count what `before` answers: from every step."""
+    out = {"dwell_ms": {}, "unknown_ms": 0, "waiting_ms": 0, "fired": {}, "moves": {}}
+    for a, b in zip(lines, lines[1:]):
+        if a["state"]:
+            out["dwell_ms"][a["state"]] = out["dwell_ms"].get(a["state"], 0) + b["t_ms"] - a["t_ms"]
+        else:
+            out["unknown_ms"] += b["t_ms"] - a["t_ms"]
+    for prev, ln in zip([None] + lines, lines[:-1]):
+        for e in ln["fired"]:
+            of = out["fired"].setdefault(ln["state"], {})
+            of[e] = of.get(e, 0) + 1
+        if prev and prev["state"] and ln["state"] and prev["state"] != ln["state"]:
+            to = out["moves"].setdefault(prev["state"], {})
+            to[ln["state"]] = to.get(ln["state"], 0) + 1
+    return out
+
+
+@pytest.mark.parametrize("thin", [False, True])
+def test_what_came_before_a_step_is_known_without_reading_it(tmp_path, thin):
+    n = BLOCK * 4 + 40
+    reports = [rep(i, ["menu", "list", None, "list"][i // 9 % 4], fired=["go"] if i % 9 == 4 and i // 9 % 4 != 2 else [])
+               for i in range(n)]
+    write(tmp_path / "all.db", reports).close()
+    with RunReader(tmp_path / "all.db") as r:
+        lines = list(r.lines())
+    db = write(tmp_path / "run.db", reports, **({"full_ms": 100_000} if thin else {}))
+    while db.thin():
+        pass
+    with RunReader(tmp_path / "run.db") as r:
+        kept = {ln["idx"] for ln in r.lines()}
+        assert (len(kept) < n) is thin
+        for at in (0, 1, 50, BLOCK, BLOCK + 1, BLOCK * 2 + 77, n - 1):
+            if at not in kept:
+                continue
+            got = r.before(at)
+            assert {k: got[k] for k in _counted([])} == _counted(lines[:at + 1]), at
+    db.close()
+
+
+def test_where_the_run_landed_after_an_event_is_remembered(tmp_path):
+    write(tmp_path / "run.db", [rep(0, "menu", fired=["go"]), rep(1, None), rep(2, "list"), rep(3, "list", fired=["ok"]),
+                                rep(4, "list"), rep(5, "menu")]).close()
+    with RunReader(tmp_path / "run.db") as r:
+        assert r.totals()["landed"] == {"go": ["list"]}      # "ok" stayed where it was
+
+
+def test_an_observe_run_counts_what_it_would_have_fired(tmp_path):
+    db = RunDb(tmp_path / "run.db")
+    db._keeping(db._put, {"seq": 0, "t_ms": 0, "state": "menu", "fired": [], "status": "running",
+                          "decisions": [{"event_id": "go", "outcome": "fired"}, {"event_id": "no", "outcome": "blocked"}]}, WALL)
+    db.close()
+    with RunReader(tmp_path / "run.db") as r:
+        assert r.totals()["fired"] == {"menu": {"go": 1}}
+
+
+def test_memory_comes_with_every_step_and_is_stored_when_it_changes(tmp_path):
+    db = RunDb(tmp_path / "run.db")
+    for i in range(BLOCK * 2):
+        db.append(rep(i), i * 1000, None, {"n": float(i // 100)})
+    with RunReader(tmp_path / "run.db") as r:
+        assert [ln["values"]["n"] for ln in r.lines(first=98, last=101)] == [0.0, 0.0, 1.0, 1.0]
+        assert [ln["values"]["n"] for ln in r.lines(first=150, last=151)] == [1.0, 1.0]
+        assert r._c.execute("SELECT COUNT(*) FROM steps WHERE vals IS NOT NULL").fetchone()[0] == 3
+    db.close()
+    again = RunDb(tmp_path / "run.db")
+    again.append(rep(999), 10**6, None, {"n": 2.0})
+    assert again._c.execute("SELECT COUNT(*) FROM steps WHERE vals IS NOT NULL").fetchone()[0] == 3
+    again.close()
