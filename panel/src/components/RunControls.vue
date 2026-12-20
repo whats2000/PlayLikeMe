@@ -63,12 +63,15 @@ async function act(a: Act): Promise<void> {
     toasts.show(e instanceof ApiError ? t(`ctl.refused.${a}`, { e: e.message }) : t('ctl.unsure'))
   }
 }
+/** a scenario with nothing in it yet has nothing to run */
+const nothing = computed(() => main.value === 'start' && !!run.doc && !run.doc.scenario.states.length)
 function onMain(e: Event): void {
+  if (nothing.value) return
   if (main.value === 'start') emit('open-run-start', e)
   else void act(main.value)
 }
 
-const tip = (a: Act | 'start') => (offline.value ? t('ctl.offline') : pending.value === a ? t('ctl.busy') : t(`ctl.${a}`))
+const tip = (a: Act | 'start') => (offline.value ? t('ctl.offline') : a === 'start' && nothing.value ? t('ctl.nothing') : pending.value === a ? t('ctl.busy') : t(`ctl.${a}`))
 
 // The stop button leaves when the run ends; if it had the focus, the lone ▶ takes it.
 const stopBtn = ref<{ $el: HTMLElement } | null>(null)
@@ -112,7 +115,7 @@ watch(hosted, async (now) => {
         size="small"
         :data-a="main"
         :disabled="offline"
-        :aria-disabled="pending ? 'true' : undefined"
+        :aria-disabled="pending || nothing ? 'true' : undefined"
         :aria-busy="pending === main ? 'true' : undefined"
         :aria-haspopup="main === 'start' ? 'dialog' : undefined"
         :aria-label="tip(main)"

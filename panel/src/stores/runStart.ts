@@ -103,6 +103,10 @@ export const useRunStart = defineStore('runStart', () => {
 
   const scenario = computed(() => run.doc?.scenario.id ?? null)
   const chosen = computed(() => targets.value.find((x) => x.id === target.value) ?? null)
+  /** installed and not allowed to act yet: only observing can be started (the daemon holds it to that) */
+  const locked = computed(() => conn.status.find((e) => e.id === scenario.value)?.trusted === false)
+  const barred = (m: RunMode): boolean => locked.value && m !== 'observe'
+  watch(locked, () => void (mode.value && barred(mode.value) && (mode.value = 'observe')))
   /** a start request is out (its answer not back yet) */
   const inFlight = ref(false)
   const canStart = computed(
@@ -324,7 +328,8 @@ export const useRunStart = defineStore('runStart', () => {
       error.value = null
     }
     // observe sends no input, so it is a safe default; live is never remembered
-    mode.value = rememberedMode() ?? 'observe'
+    const m = rememberedMode() ?? 'observe'
+    mode.value = barred(m) ? 'observe' : m
     void refreshTargets()
     void readPort()
     void readPlan()
@@ -363,7 +368,7 @@ export const useRunStart = defineStore('runStart', () => {
     if (phase.value === 'error') clearError()
   }
   function pickMode(m: RunMode): void {
-    if (phase.value === 'starting') return
+    if (phase.value === 'starting' || barred(m)) return
     mode.value = m
     if (phase.value === 'error') clearError()
   }
@@ -454,7 +459,7 @@ export const useRunStart = defineStore('runStart', () => {
     const id = scenario.value
     const tab = chosen.value
     const m = mode.value
-    if (!id || !tab || !m) return
+    if (!id || !tab || !m || barred(m)) return
     phase.value = 'starting'
     error.value = null
     cancelled = false
@@ -598,7 +603,7 @@ export const useRunStart = defineStore('runStart', () => {
   })
 
   return {
-    isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen,
+    isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen, locked, barred,
     port, portRemembered, finding, portEditing, portMsg, findPort, editPort, restorePort, clearPortMsg,
     plan, planMsg, savePlan, clearPlanMsg, looked, launching, launched, landed, canLaunch, waitingForPage, launch,
     rememberedMode, refreshTargets, open, close, pickTarget, pickMode, start,

@@ -11,11 +11,14 @@ export class ApiError extends Error {
   readonly status: number
   /** what the daemon says went wrong, for the few errors a panel words itself; null for the rest */
   readonly code: string | null
-  constructor(status: number, message: string, code: string | null = null) {
+  /** the scenario in the way, where one is */
+  readonly scenario: string | null
+  constructor(status: number, message: string, code: string | null = null, scenario: string | null = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.scenario = scenario
   }
 }
 
@@ -33,8 +36,9 @@ async function call<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: unkno
   let data: unknown
   try { data = text ? JSON.parse(text) : null } catch { data = undefined }
   if (!res.ok) {
-    const { error: message, code } = (data ?? {}) as { error?: unknown; code?: unknown }
-    throw new ApiError(res.status, typeof message === 'string' ? message : `${res.status} ${res.statusText}`.trim(), typeof code === 'string' ? code : null)
+    const { error: message, code, scenario } = (data ?? {}) as { error?: unknown; code?: unknown; scenario?: unknown }
+    const text = (x: unknown) => (typeof x === 'string' ? x : null)
+    throw new ApiError(res.status, text(message) ?? `${res.status} ${res.statusText}`.trim(), text(code), text(scenario))
   }
   return data as T
 }
@@ -71,6 +75,14 @@ export const api = {
     return parseOdd(await get(`/api/ui/notable?${q}`))
   },
   status: () => get<ScenarioStatus[]>('/api/status'),
+  /** a new scenario with nothing in it yet */
+  createScenario: (name: string) => post<{ id: string }>('/api/scenarios', { name }),
+  /** clone the scenario at a git address: answers once it is whole */
+  installScenario: (address: string) => post<{ id: string }>('/api/scenarios/install', { address }),
+  /** end the install of `address`; the install's own answer then says `cancelled` */
+  cancelInstall: (address: string) => post<{ ok: true }>('/api/scenarios/install/cancel', { address }),
+  /** allow an installed scenario to act, or keep it to observing again */
+  trust: (id: string, trusted: boolean) => put<{ ok: true }>(`${scn(id)}/trust`, { trusted }),
   /** The engine's decision record of one step, for steps whose `rules` the document left null. */
   async step(run: string, seq: number): Promise<UiRule[]> {
     return (await get<{ rules: UiRule[] }>(`/api/runs/${enc(run)}/steps/${seq}`)).rules

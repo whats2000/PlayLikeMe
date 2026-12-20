@@ -18,10 +18,13 @@ import { useIntervalFn } from '@vueuse/core'
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RunMode } from '../api/contract'
+import { api } from '../api/client'
 import { vTooltip } from '../directives/tooltip'
 import { hostOf, MODES, stepMode } from '../domain/runStart'
 import { useConnection } from '../stores/connection'
+import { useRun } from '../stores/run'
 import { OPEN_GUARD_MS, READY_GUARD_MS, useRunStart } from '../stores/runStart'
+import { useToasts } from '../stores/toasts'
 import { useVersions } from '../stores/versions'
 import RunStartPlan from './RunStartPlan.vue'
 import RunStartPort from './RunStartPort.vue'
@@ -33,6 +36,8 @@ const { t } = useI18n()
 const rs = useRunStart()
 const conn = useConnection()
 const versions = useVersions()
+const run = useRun()
+const toasts = useToasts()
 const errId = `${useId()}-err`
 
 const root = ref<HTMLElement | null>(null)
@@ -64,7 +69,22 @@ async function fieldDone(): Promise<void> {
   await nextTick()
   focusIn()
 }
-const modeTip = (m: RunMode) => t(`start.modeTip.${m}`)
+const modeTip = (m: RunMode) => t(rs.barred(m) ? 'start.barred' : `start.modeTip.${m}`)
+/** where an installed scenario came from (its row lets it act, or takes that back); null: made here */
+const source = computed(() => conn.status.find((e) => e.id === run.doc?.scenario.id)?.source ?? null)
+const trusting = ref(false)
+async function trust(): Promise<void> {
+  const id = run.doc?.scenario.id
+  if (!id || trusting.value) return
+  trusting.value = true
+  try {
+    await api.trust(id, rs.locked)
+  } catch (e) {
+    toasts.show(t('start.trustFailed', { e: e instanceof Error ? e.message : String(e) }))
+  } finally {
+    trusting.value = false
+  }
+}
 /** the mode that takes the segment's one tab stop: the chosen one, else the first */
 const modeStop = computed(() => rs.mode ?? 'observe')
 const tabStop = computed(() => rs.target ?? rs.targets[0]?.id ?? null)
@@ -199,6 +219,7 @@ function tabKey(e: KeyboardEvent, id: string): void {
   if (next) void pickTab(next.id, true)
 }
 async function pickMode(m: RunMode, focus = false): Promise<void> {
+  if (rs.barred(m)) return
   rs.pickMode(m)
   if (!focus) return
   await nextTick()
@@ -297,12 +318,28 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
         :data-mode="m"
         :aria-checked="rs.mode === m"
         :aria-description="modeTip(m)"
+        :aria-disabled="rs.barred(m) || undefined"
         :tabindex="m === modeStop ? 0 : -1"
         :disabled="starting"
         @click="pickMode(m)"
         @keydown="modeKey($event, m)"
       >
         {{ t(`start.modes.${m}`) }}
+      </button>
+    </div>
+    <div v-if="source" class="rsp-note" data-source>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.6 2.9 8 7 10 4.1-2 7-5.4 7-10V6z" /></svg>
+      <span v-tooltip.bottom="source" class="rsp-from">{{ t('start.source', { u: source.replace(/^(https|ssh):\/\//, '') }) }}</span>
+      <button
+        v-tooltip.bottom="t(rs.locked ? 'start.allowTip' : 'start.unallowTip')"
+        type="button"
+        class="rsp-link"
+        data-a="trust"
+        :disabled="starting || conn.offline"
+        :aria-busy="trusting || undefined"
+        @click="trust"
+      >
+        {{ t(rs.locked ? 'start.allow' : 'start.unallow') }}
       </button>
     </div>
     <div v-if="rs.mode === 'live'" class="rsp-note bad">
@@ -613,6 +650,23 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
   gap: 6px;
   margin-top: 4px;
   color: var(--muted);
+}
+.rsp-from {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rsp-note .rsp-link {
+  flex: none;
+}
+.rsp-sg[aria-disabled='true'],
+.rsp-sg[aria-disabled='true']:hover:not(:disabled) {
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: default;
 }
 .rsp-note.bad {
   color: var(--danger);

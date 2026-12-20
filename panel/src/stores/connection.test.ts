@@ -244,3 +244,16 @@ describe('connection store', () => {
     expect(FakeWS.last().url).toBe(`ws://${location.host}/ws`)
   })
 })
+
+describe('a scenario added or allowed to act', () => {
+  it('replaces the list and the live versions, and nothing else', () => {
+    const c = useConnection()
+    c.start()
+    FakeWS.last().emit(snap(2))
+    const live = { toy: { live: 3, going_live: null, pinned: null }, coins: { live: 1, going_live: null, pinned: null } }
+    FakeWS.last().emit({ type: 'scenarios', status: [{ id: 'coins', trusted: false }, { id: 'toy' }], live })
+    expect(c.status.map((e) => [e.id, e.trusted])).toEqual([['coins', false], ['toy', undefined]])
+    expect(c.live).toEqual(live)
+    expect(c.pending).toBe(2)
+  })
+})

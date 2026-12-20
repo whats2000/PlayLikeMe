@@ -151,7 +151,8 @@
       "hold": "一時停止中…",
       "resume": "再開中…",
       "stop": "停止中…"
-    }
+    },
+    "nothing": "まだ実行する内容がありません"
   },
   "canvas": {
     "aria": "キャンバス。ホイールでズーム、空白をドラッグか Space+ドラッグでパン、. で全体表示、Ctrl+ドラッグで範囲選択、Tab でノードを順に移動",
@@ -212,7 +213,10 @@
     "unknownScreen": "不明な画面",
     "perceive": "毎ステップ読み取り",
     "notLogged": "記録なし",
-    "notLoggedTip": "このノードが読んだ値はまだ記録に残りません"
+    "notLoggedTip": "このノードが読んだ値はまだ記録に残りません",
+    "empty": "まだ空です",
+    "build": "エージェントに作ってもらう",
+    "buildPrompt": "「{s}」というシナリオを作ってください。目標："
   },
   "verdict": {
     "fired": "発火",
@@ -494,6 +498,7 @@
     "chipGoing": "v{v} は次のステップで公開",
     "chipPinned": "v{v} を固定中",
     "imported": "ファイルから取り込み",
+    "created": "パネルで作成",
     "withdrawing": "取り消し中…",
     "restoring": "元に戻しています…",
     "slow": "送信しましたが、30 秒たっても画面が更新されません。再読み込みしてください",
@@ -646,7 +651,14 @@
     "tagElsewhere": "{v} を表示中。状態は実行中の {r} のものです",
     "cancelledAfter": "開始を取り消しました：{r} は {n} ステップ後に停止しました",
     "cancelStopFailed": "開始を取り消しましたが、{r} の停止を確認できませんでした：■ で停止してください",
-    "cancelUnknown": "開始リクエストの送信後に取り消しました：開始したかどうかは daemon の再接続後に表示されます"
+    "cancelUnknown": "開始リクエストの送信後に取り消しました：開始したかどうかは daemon の再接続後に表示されます",
+    "source": "{u} から",
+    "allow": "操作を許可",
+    "allowTip": "このシナリオを信頼し、セーフと本番を使えるようにします",
+    "unallow": "観察だけに戻す",
+    "unallowTip": "以後の実行は観察だけになります",
+    "barred": "先に「操作を許可」を押してください",
+    "trustFailed": "変更できませんでした：{e}"
   },
   "runs": {
     "list": "実行",
@@ -661,7 +673,33 @@
     "tipScenario": "{s} を表示中 · クリック: シナリオを切り替え",
     "ariaScenario": "{s}、シナリオや実行を切り替え",
     "ariaNone": "シナリオを切り替え",
-    "retrying": "再試行中…"
+    "retrying": "再試行中…",
+    "untrusted": "未信頼",
+    "untrustedTip": "観察だけします。▶ から操作を許可できます",
+    "add": {
+      "new": "新しいシナリオ",
+      "newField": "名前",
+      "newGo": "作成",
+      "newBusy": "作成中…",
+      "newDone": "{s} を作成しました",
+      "install": "URL からインストール",
+      "installField": "Git の URL",
+      "installGo": "インストール",
+      "installBusy": "インストール中…",
+      "installDone": "{s} をインストールしました",
+      "cancel": "インストールを中止",
+      "open": "開く",
+      "err": {
+        "badName": "文字、数字、- と _ だけ使えます",
+        "taken": "{s} はもうあります",
+        "badAddr": "https か ssh の URL を使ってください",
+        "not_found": "見つからないか、権限がありません",
+        "no_scenario": "シナリオが入っていません",
+        "installed": "インストール済みです：{s}",
+        "failed": "完了しませんでした。もう一度お試しください",
+        "installing": "すでにインストール中です"
+      }
+    }
   },
   "ho": {
     "line": "{k}：{v}",

@@ -78,7 +78,7 @@ function reject(n: number): void {
   else void versions.reject(n)
 }
 /** a version's note: the first one, made from the file, in words */
-const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : reason)
+const note = (reason: string) => (reason === 'imported' || reason === 'created' ? t(`ver.${reason}`) : reason)
 </script>
 
 <template>

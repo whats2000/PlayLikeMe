@@ -151,7 +151,8 @@
       "hold": "暫停中…",
       "resume": "繼續中…",
       "stop": "停止中…"
-    }
+    },
+    "nothing": "還沒有內容可以執行"
   },
   "canvas": {
     "aria": "畫布。滾輪縮放，拖空白處或按住 Space 拖曳平移，. 全部放進畫面，Ctrl+拖曳框選，Tab 逐一走過節點",
@@ -212,7 +213,10 @@
     "unknownScreen": "未知畫面",
     "perceive": "每步讀取",
     "notLogged": "沒記錄",
-    "notLoggedTip": "這個節點讀到的值還沒有寫進紀錄"
+    "notLoggedTip": "這個節點讀到的值還沒有寫進紀錄",
+    "empty": "還是空的",
+    "build": "請 Agent 建置",
+    "buildPrompt": "幫我建置「{s}」這個情境，目標是："
   },
   "verdict": {
     "fired": "觸發",
@@ -494,6 +498,7 @@
     "chipGoing": "v{v} 下一步上線",
     "chipPinned": "已釘選 v{v}",
     "imported": "從檔案匯入",
+    "created": "在面板新增",
     "withdrawing": "撤回中…",
     "restoring": "復原中…",
     "slow": "已送出，但 30 秒內畫面沒有更新，請重新整理",
@@ -646,7 +651,14 @@
     "tagElsewhere": "正在看 {v}；狀態說的是執行中的 {r}",
     "cancelledAfter": "已取消開始：{r} 走了 {n} 步後已停止",
     "cancelStopFailed": "已取消開始，但停止 {r} 沒有得到確認：請用 ■ 停止它",
-    "cancelUnknown": "開始的請求已送出後才取消：有沒有開始，daemon 重新連線後會顯示"
+    "cancelUnknown": "開始的請求已送出後才取消：有沒有開始，daemon 重新連線後會顯示",
+    "source": "來自 {u}",
+    "allow": "允許操作",
+    "allowTip": "信任這個情境，可以用安全和實際模式",
+    "unallow": "改回只觀察",
+    "unallowTip": "之後的執行只能觀察",
+    "barred": "先按「允許操作」",
+    "trustFailed": "沒有更改：{e}"
   },
   "runs": {
     "list": "執行",
@@ -661,7 +673,33 @@
     "tipScenario": "正在看 {s} · 點開：切換情境",
     "ariaScenario": "{s}，切換情境或執行",
     "ariaNone": "切換情境",
-    "retrying": "重試中…"
+    "retrying": "重試中…",
+    "untrusted": "未信任",
+    "untrustedTip": "只會觀察；按 ▶ 可以允許它操作",
+    "add": {
+      "new": "新增情境",
+      "newField": "名稱",
+      "newGo": "建立",
+      "newBusy": "建立中…",
+      "newDone": "已建立 {s}",
+      "install": "從網址安裝",
+      "installField": "Git 網址",
+      "installGo": "安裝",
+      "installBusy": "安裝中…",
+      "installDone": "已安裝 {s}",
+      "cancel": "取消安裝",
+      "open": "開啟",
+      "err": {
+        "badName": "只能用文字、數字、- 和 _",
+        "taken": "已經有 {s}",
+        "badAddr": "要用 https 或 ssh 網址",
+        "not_found": "找不到，或沒有權限",
+        "no_scenario": "裡面沒有情境",
+        "installed": "已經裝過了：{s}",
+        "failed": "沒有完成，再試一次",
+        "installing": "正在安裝了"
+      }
+    }
   },
   "ho": {
     "line": "{k}：{v}",

@@ -413,6 +413,32 @@ document, served by another route, or a gap.
 | other runs to pick from | `runs[]`, then `?run=<id>` |
 | live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `refused`, `pause` (worded as in `run.steps[]`), `swapped`, `acts`, `would` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
 
+## Adding a scenario
+
+Every folder in the scenarios folder is a scenario, and goes by the folder's name in
+every route, ref and item, whatever `id` its file gives. A folder whose name begins
+with a dot is not one.
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /api/scenarios` | `{"name"}` | `{"id"}`: a new one, with no states yet |
+| `POST /api/scenarios/install` | `{"address"}`, https or ssh | `{"id"}`, once the clone is whole and loads |
+| `POST /api/scenarios/install/cancel` | `{"address"}` | `{"ok": true}`; the install itself then answers `cancelled` |
+| `PUT /api/scenarios/{id}/trust` | `{"trusted"}` | `{"ok": true}`; 409 `running` while a run of it acts |
+
+A refusal is `{"error", "code"}`, with `scenario` where one is in the way: `badName`
+(400), `taken` (409), `badAddr` (400), `not_found` (404), `no_scenario` (400),
+`installed` (409), `installing` (409), `cancelled` (409), `failed` (502).
+
+`GET /api/status` entries carry `source` (the address it was installed from; null for one
+made here) and `trusted`. While `trusted` is false the daemon only lets the scenario
+observe: any other start is refused with 403 `untrusted`. Starting a scenario with no
+states is refused with 400 `nothing`.
+
+When a scenario is added, or its trust changes, `/ws` sends
+`{"type": "scenarios", "status": [...], "live": {...}}`: both as in the snapshot, and
+they replace what the panel holds.
+
 ## Draft changes
 
 `GET /api/scenarios/{id}/drafts/{n}/changes?lang=en|zh-TW|zh-CN|ja` (default `en`; another

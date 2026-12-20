@@ -18,6 +18,7 @@ import { formatDuration } from '../domain/timelineBands'
 import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, wheelZoomLog, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
 import { levelKey, useCanvas, type Level } from '../stores/canvas'
+import CanvasEmpty from './CanvasEmpty.vue'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
@@ -3392,6 +3393,9 @@ function testHook() {
         <span>{{ t('canvas.errShort') }}</span>
       </span>
     </div>
+    <Transition name="gc-empty">
+      <CanvasEmpty v-if="run.doc && !run.doc.scenario.states.length && !run.switching" :scenario="run.doc.scenario.id" />
+    </Transition>
     <Breadcrumb
       v-if="run.doc"
       :scenario="run.doc?.scenario.id ?? null"
@@ -3492,6 +3496,14 @@ function testHook() {
 </template>
 
 <style scoped>
+.gc-empty-enter-active,
+.gc-empty-leave-active {
+  transition: opacity var(--motion) var(--ease);
+}
+.gc-empty-enter-from,
+.gc-empty-leave-to {
+  opacity: 0;
+}
 .gc-msg {
   position: absolute;
   inset: 0;

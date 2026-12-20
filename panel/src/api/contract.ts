@@ -281,6 +281,10 @@ export interface ScenarioStatus {
   title: string | null
   /** The hosted run's mode, else null (an older daemon sends none). */
   mode?: RunMode | null
+  /** the address an installed scenario came from; null: made here (an older daemon sends none) */
+  source?: string | null
+  /** false: installed, and the daemon only lets it observe until the person allows it to act */
+  trusted?: boolean
 }
 
 export interface Mark {

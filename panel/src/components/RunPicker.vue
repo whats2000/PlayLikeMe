@@ -1,21 +1,27 @@
 <script setup lang="ts">
-// The title bar's "scenario #run ▾": the run being viewed, and the list of the scenario's runs,
+// The title bar's "scenario #run ▾": the run being viewed; the scenarios, with two rows that add one
+// (AddScenario: what was added opens, or a toast offers it once the list is closed); and the runs,
 // newest first, the one the daemon hosts marked with its status and mode. Picking a run loads it;
 // ⏭ on the timeline goes back to the hosted run. Esc, a click outside or the button again close it.
 import Popover from 'primevue/popover'
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { register } from '../domain/escStack'
 import { runLabel } from '../domain/runStart'
+import { useAddScenario } from '../stores/addScenario'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
+import { useToasts } from '../stores/toasts'
+import AddScenario from './AddScenario.vue'
 import LoadingSpin from './LoadingSpin.vue'
 
 const props = defineProps<{ kind?: string }>()
 const { t } = useI18n()
 const run = useRun()
 const conn = useConnection()
+const add = useAddScenario()
+const toasts = useToasts()
 
 const btn = ref<HTMLButtonElement | null>(null)
 const pop = ref<InstanceType<typeof Popover> | null>(null)
@@ -83,12 +89,27 @@ function pick(id: string): void {
 /** ↑ ↓ move along the list */
 function onKey(e: KeyboardEvent): void {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-  const all = [...document.querySelectorAll<HTMLElement>('.rpk [data-run], .rpk [data-scenario]')]
+  const all = [...document.querySelectorAll<HTMLElement>('.rpk [data-run], .rpk [data-scenario], .rpk [data-add]:not(:disabled)')]
   const i = all.indexOf(e.target as HTMLElement)
   if (i < 0) return
   e.preventDefault()
   all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus({ preventScroll: true })
 }
+
+/** installed, and not allowed to act yet */
+const untrusted = (id: string) => conn.status.find((e) => e.id === id)?.trusted === false
+function onHide(): void {
+  open.value = false
+  add.close()
+}
+watch(() => add.done, (d) => {
+  if (!d) return
+  if (open.value) return pickScenario(d.id)
+  toasts.show(t(`runs.add.${d.kind}Done`, { s: d.id }), { label: t('runs.add.open'), undo: () => run.pickScenario(d.id) })
+})
+watch(() => add.failed, () => {
+  if (!open.value && add.problem) toasts.show(t(`runs.add.err.${add.problem.key}`, add.problem.args))
+})
 
 const offEsc = register('popover', () => open.value, () => close(true))
 onBeforeUnmount(offEsc)
@@ -112,7 +133,7 @@ onBeforeUnmount(offEsc)
     <span class="scn-name">{{ name }}</span>
     <svg class="scn-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
   </button>
-  <Popover ref="pop" :close-on-escape="false" @show="onShow" @hide="open = false">
+  <Popover ref="pop" :close-on-escape="false" @show="onShow" @hide="onHide">
     <div class="rpk" role="dialog" :aria-label="t('runs.list')" @keydown="onKey">
       <div class="rpk-sec">{{ t('runs.scenarios') }} <span>{{ scenarios.length }}</span></div>
       <button
@@ -126,10 +147,12 @@ onBeforeUnmount(offEsc)
       >
         <i class="rpk-dot" :data-k="s === scenario ? (props.kind ?? 'off') : 'off'" aria-hidden="true" />
         <b>{{ s }}</b>
+        <span v-if="untrusted(s)" v-tooltip.bottom="t('runs.untrustedTip')" class="rpk-mt">{{ t('runs.untrusted') }}</span>
         <span class="rpk-st" />
         <svg v-if="s === scenario" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
         <i v-else class="rpk-ck" aria-hidden="true" />
       </button>
+      <AddScenario @leave="close(true)" />
       <div class="rpk-sec">{{ t('runs.list') }} <span>{{ rows.length }}</span></div>
       <button
         v-for="(r, i) in rows"
@@ -226,7 +249,7 @@ onBeforeUnmount(offEsc)
   font-weight: 600;
   color: var(--muted);
 }
-.rpk-row + .rpk-sec {
+.ads + .rpk-sec {
   margin-top: 8px;
 }
 .rpk-sec span {

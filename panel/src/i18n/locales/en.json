@@ -151,7 +151,8 @@
       "hold": "Pausing…",
       "resume": "Resuming…",
       "stop": "Stopping…"
-    }
+    },
+    "nothing": "Nothing to run yet"
   },
   "canvas": {
     "aria": "Graph canvas. Wheel zooms, drag empty space or Space+drag pans, . fits, Ctrl+drag box-selects, Tab walks the nodes",
@@ -212,7 +213,10 @@
     "unknownScreen": "unknown screen",
     "perceive": "Read every step",
     "notLogged": "not recorded",
-    "notLoggedTip": "What this node read is not written to the record yet"
+    "notLoggedTip": "What this node read is not written to the record yet",
+    "empty": "Still empty",
+    "build": "Ask the agent to build it",
+    "buildPrompt": "Build the scenario “{s}” for me. The goal: "
   },
   "verdict": {
     "fired": "fired",
@@ -494,6 +498,7 @@
     "chipGoing": "v{v} goes live at the next step",
     "chipPinned": "v{v} pinned",
     "imported": "imported from file",
+    "created": "made in the panel",
     "withdrawing": "Withdrawing…",
     "restoring": "Restoring…",
     "slow": "Sent, but the screen has not updated in 30 s; reload the panel",
@@ -646,7 +651,14 @@
     "tagElsewhere": "Viewing {v}; the status is about {r}",
     "cancelledAfter": "Start cancelled: {r} was stopped after {n} step | Start cancelled: {r} was stopped after {n} steps",
     "cancelStopFailed": "Start cancelled, but stopping {r} was not confirmed: use ■ to stop it",
-    "cancelUnknown": "Start cancelled after the request was sent: whether the run began shows once the daemon reconnects"
+    "cancelUnknown": "Start cancelled after the request was sent: whether the run began shows once the daemon reconnects",
+    "source": "From {u}",
+    "allow": "Allow to act",
+    "allowTip": "Trust this scenario: safe and live can be used",
+    "unallow": "Only observe again",
+    "unallowTip": "Later runs can only observe",
+    "barred": "Press Allow to act first",
+    "trustFailed": "Not changed: {e}"
   },
   "runs": {
     "list": "Runs",
@@ -661,7 +673,33 @@
     "tipScenario": "Viewing {s} · click: switch scenario",
     "ariaScenario": "{s}, switch scenario or run",
     "ariaNone": "Switch scenario",
-    "retrying": "Retrying…"
+    "retrying": "Retrying…",
+    "untrusted": "Untrusted",
+    "untrustedTip": "It only observes; ▶ lets you allow it to act",
+    "add": {
+      "new": "New scenario",
+      "newField": "Name",
+      "newGo": "Create",
+      "newBusy": "Creating…",
+      "newDone": "{s} created",
+      "install": "Install from address",
+      "installField": "Git address",
+      "installGo": "Install",
+      "installBusy": "Installing…",
+      "installDone": "{s} installed",
+      "cancel": "Cancel the install",
+      "open": "Open",
+      "err": {
+        "badName": "Use letters, numbers, - and _",
+        "taken": "{s} already exists",
+        "badAddr": "Use an https or ssh address",
+        "not_found": "Not found, or no access",
+        "no_scenario": "No scenario in it",
+        "installed": "Already installed: {s}",
+        "failed": "It did not finish; try again",
+        "installing": "Already being installed"
+      }
+    }
   },
   "ho": {
     "line": "{k}: {v}",
