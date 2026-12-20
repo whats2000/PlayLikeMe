@@ -7,6 +7,7 @@ import copy
 import cv2
 import numpy as np
 import pytest
+from fixtures.runs import write_run
 
 from fixtures.toy import toy_doc, write_toy_scenario
 from playlikeme.authoring import changes as ch
@@ -314,7 +315,6 @@ def test_glyph_folder_file_is_flagged(tmp_path):
 
 # -- which kept frames decide differently ---------------------------------------------------
 
-import json  # noqa: E402
 
 from fixtures.workspace import toy_workspace  # noqa: E402
 from playlikeme.authoring import Authoring  # noqa: E402
@@ -328,8 +328,7 @@ AGENT = Author("agent", "bot")
 
 def _run_log(a, run, lines):
     d = a.ws.runs_dir / run
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "log.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    write_run(d, lines)
 
 
 def _verify(*changed, checked=10, identified=9):

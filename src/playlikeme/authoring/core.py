@@ -20,7 +20,6 @@ from playlikeme.authoring.verify import VerifyResult, to_json
 from playlikeme.authoring.verify import verify as run_verify
 from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, SampleView, ScenarioStatus,
                                         ScenarioView, StepView)
-from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.story import incident_story
 from playlikeme.imageio import read_image
 from playlikeme.nodes.core.match import best_match
@@ -71,6 +70,9 @@ def _write_json(path: Path, data: dict) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, path)
+
+
+_DECIDED_WITHIN = 50   # the last rules checked are looked for in this many of the newest steps
 
 
 class Authoring:
@@ -620,47 +622,40 @@ class Authoring:
         return self.load(scenario, "live")
 
     # -- read side ----------------------------------------------------------
-    def _log_lines(self, run: str) -> list[dict]:
-        f = self.ws.runs_dir / run / "log.jsonl"
-        return list(RunLog.read(f)) if f.is_file() else []
-
     def _version_number(self, scenario: str, load_version: str | None) -> int | None:
         if not load_version or scenario not in self.ws.scenario_ids():
             return None
         return next((v.n for v in reversed(self.versions(scenario)) if v.load_version == load_version), None)
-
-    @staticmethod
-    def _summary(lines: list[dict]) -> RunSummary | None:
-        if not lines:
-            return None
-        dwell: dict[str, int] = {}
-        for a, b in zip(lines, lines[1:]):
-            if a.get("state"):
-                dwell[a["state"]] = dwell.get(a["state"], 0) + max(0, b["t_ms"] - a["t_ms"])
-        stops = sum(1 for prev, ln in zip([None] + lines, lines)
-                    if ln.get("pause") and not (prev and prev.get("pause")))
-        return RunSummary(lines[-1]["t_ms"] - lines[0]["t_ms"], stops, dwell)
 
     def status(self) -> list[ScenarioStatus]:
         with self._lock:
             out = []
             for sid in self.scenario_ids():
                 rt = self._runtime(sid)
-                lines = self._log_lines(rt.run_id) if rt.run_id else []
-                decided = next((ln for ln in reversed(lines) if ln.get("decisions")), None)
-                last = lines[-1] if lines else None
+                last = decided = summary = None
+                db = self.ws.read_run(rt.run_id) if rt.run_id else None
+                if db is not None:
+                    with db:
+                        newest, n = db.newest(_DECIDED_WITHIN, full=True), db.totals()
+                    if newest:
+                        last = newest[-1]
+                        decided = next((ln for ln in reversed(newest) if ln.get("decisions")), None)
+                        summary = RunSummary(n["end_ms"] - n["start_ms"], n["stops"], n["dwell_ms"])
                 out.append(ScenarioStatus(
-                    sid, self.live_state(sid), rt.run_id if lines or rt.run_id else None,
+                    sid, self.live_state(sid), rt.run_id or None,
                     last.get("status") if last else None, last.get("state") if last else None,
-                    list(decided["decisions"]) if decided else [], self._summary(lines)))
+                    list(decided["decisions"]) if decided else [], summary))
             return out
 
     def step(self, run: str, seq: int) -> StepView | None:
         with self._lock:
             if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
                 return None
-            f = self.ws.runs_dir / run / "log.jsonl"
-            line = RunLog.find(f, seq) if f.is_file() else None
+            db = self.ws.read_run(run)
+            if db is None:
+                return None
+            with db:
+                line = db.find(seq)
             if line is None:
                 return None
             m = re.fullmatch(r"(.+)-\d+", run)
@@ -672,7 +667,8 @@ class Authoring:
 
     def _pause_at(self, scenario: str, seq: int | None, kind: str, at_ms: int | None,
                   run: str | None = None) -> tuple[str, list[dict], int] | None:
-        """The log line of this incident's pause: (run, its lines, the line's index). A bundle
+        """The log line of this incident's pause: (run, the lines its
+        story is told from, the line's index in them). A bundle
         that records its run belongs to that run only, attached or not. An older bundle records
         no run id, so the pause line is matched on seq, kind and time; a run that merely shares
         a seq does not match. The window is one-sided, 0 to 10 s after the bundle's own pause
@@ -685,11 +681,16 @@ class Authoring:
         if (seq is None or at_ms is None or not isinstance(run, str)
                 or not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run)):
             return None
-        lines = self._log_lines(run)
-        at = next((i for i, ln in enumerate(lines)
-                   if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind
-                   and 0 <= ln.get("t_ms", -10**9) - at_ms <= 10_000), None)
-        return None if at is None else (run, lines, at)
+        db = self.ws.read_run(run)
+        if db is None:
+            return None
+        with db:
+            hit = next((e["idx"] for e in db.pauses(seq, kind) if 0 <= e["t_ms"] - at_ms <= 10_000), None)
+            if hit is None:
+                return None
+            first, last = db.around(hit)
+            lines = list(db.lines(first, last))
+        return run, lines, next(i for i, ln in enumerate(lines) if ln["idx"] == hit)
 
     def incident(self, id: str) -> IncidentView:
         with self._lock:

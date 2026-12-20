@@ -16,7 +16,6 @@ import re
 import cv2
 import numpy as np
 
-from playlikeme.engine.runlog import RunLog
 
 CROP_SIDE = 640    # the long side of a mark's crop
 CROP_PAD = 16
@@ -177,9 +176,26 @@ def _review_lines(r) -> list[str]:
     return out
 
 
-def _lines(auth, run: str) -> list[dict]:
-    f = auth.ws.runs_dir / run / "log.jsonl"
-    return list(RunLog.read(f)) if f.is_file() else []
+_BACK = 500   # steps before the one handed off in which the event it waits on is looked for
+
+
+def _around(auth, run: str, seq: int) -> tuple[str | None, dict | None, list[dict], list[dict], dict | None, int]:
+    """What the context says of a step: why the run stopped, the step, the steps before it
+    (newest first), the frames kept before it (newest first), the next one, and the run's start."""
+    db = auth.ws.read_run(run)
+    if db is None:
+        return None, None, [], [], None, 0
+    with db:
+        last = next(iter(db.newest(1)), {})
+        stop = last.get("stop") if last.get("status") == "stopped" else None
+        ln = db.find(seq)
+        if ln is None:
+            return stop, None, [], [], None, 0
+        at = ln["idx"]
+        before = list(db.lines(max(0, at - _BACK), at - 1))[::-1]
+        end = db.around(at, frames_after=1)[1]
+        after = next(iter(db.lines(end, end)), None) if end > at else None
+        return stop, ln, before, db.frames(last=at - 1, limit=_BACK), after, db.totals()["start_ms"]
 
 
 def _event_where(scenario, state: str | None, event_id: str) -> tuple[str, object] | None:
@@ -319,8 +335,7 @@ def render(auth, h) -> str:
 
     view = ctx.get("view") if isinstance(ctx.get("view"), dict) else {}
     where = " · ".join(f"{k} {v}" for k, v in view.items())
-    lines = _lines(auth, run)
-    stop = next((ln.get("stop") for ln in reversed(lines) if ln.get("status") == "stopped"), None)
+    stop, ln, earlier, shown, later, t0 = _around(auth, run, seq)
     run_line = f"run {run}" + (f" (stopped: {stop})" if stop else "")
     if sid:
         live = auth.live_state(sid)
@@ -330,17 +345,13 @@ def render(auth, h) -> str:
     out += _section("where", [where or "(not recorded)", run_line])
     review = _review_lines(ctx.get("review"))
     if review:
-        out += _section("review", [ln.removeprefix("## ") for ln in review if ln])
+        out += _section("review", [x.removeprefix("## ") for x in review if x])
 
     current = None
-    at = next((i for i, ln in enumerate(lines) if ln.get("seq") == seq), None)
-    if at is not None:
-        ln = lines[at]
-        t0 = lines[0]["t_ms"]
+    if ln is not None:
         status = ln.get("status")
         if status == "expecting" and scen is not None:
-            for back in range(at, -1, -1):
-                prev = lines[back]
+            for prev in [ln, *earlier]:
                 hit = next((w for e in prev.get("fired") or []
                             if (w := _event_where(scen, prev.get("state"), e)) and w[1].expect), None)
                 if hit:
@@ -348,10 +359,9 @@ def render(auth, h) -> str:
                     status = (f"expecting {exp.state} after {hit[1].id} (fired #{prev['seq']}), "
                               f"{_s(ln['t_ms'] - prev['t_ms'])} of {_s(exp.timeout_ms)}")
                     break
-        current = _kept(run, ln) or next((_kept(run, x) for x in reversed(lines[:at]) if x.get("frame")), None)
-        before = next((_kept(run, x) for x in reversed(lines[:at]) if x.get("frame")
-                       and _kept(run, x) != current), None)
-        after = next((_kept(run, x) for x in lines[at + 1:] if x.get("frame")), None)
+        current = _kept(run, ln) or next((_kept(run, x) for x in shown), None)
+        before = next((k for x in shown if (k := _kept(run, x)) != current), None)
+        after = _kept(run, later) if later else None
         step = [f"#{seq}  t={_s(ln['t_ms'] - t0)}  state: {ln.get('state') or 'none'}  status: {status}",
                 "frames: " + " · ".join(f"{k} {v}" for k, v in
                                         (("current", current), ("before", before), ("after", after)) if v)]

@@ -198,11 +198,11 @@ def test_janitor_runs_jobs_in_order_and_drain_gives_up_on_a_stuck_one():
 
 
 def test_run_log_says_which_line_it_wrote(tmp_path):
-    from playlikeme.engine.runlog import RunLog
+    from playlikeme.engine.rundb import RunDb
 
     class R:
         seq, state, fired, refused, status, pause, swapped, decisions = 0, None, (), (), "running", None, False, ()
-    log = RunLog(tmp_path / "log.jsonl")
+    log = RunDb(tmp_path / "run.db")
     assert [log.append(R, i, None) for i in range(3)] == [0, 1, 2]
     log.close()
-    assert RunLog(tmp_path / "log.jsonl").append(R, 9, None) == 3
+    assert RunDb(tmp_path / "run.db").append(R, 9, None) == 3

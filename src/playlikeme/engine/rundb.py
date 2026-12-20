@@ -14,6 +14,7 @@ One thread writes (`RunDb`). Anyone reads meanwhile (`RunReader`): WAL keeps the
 import json
 import os
 import sqlite3
+import threading
 import time
 import zlib
 from collections.abc import Callable, Iterator
@@ -38,9 +39,10 @@ _NEW, _BETWEEN = object(), object()
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, seq INTEGER, t_ms INTEGER, wall_ms INTEGER,
-    state TEXT, status TEXT, quiet INTEGER, body TEXT);
+    state TEXT, status TEXT, frame TEXT, quiet INTEGER, body TEXT);
 CREATE INDEX IF NOT EXISTS steps_seq ON steps (seq);
 CREATE INDEX IF NOT EXISTS steps_wall ON steps (wall_ms);
+CREATE INDEX IF NOT EXISTS steps_frame ON steps (idx, frame, seq, state) WHERE frame IS NOT NULL;
 CREATE TABLE IF NOT EXISTS tail (idx INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE IF NOT EXISTS blocks (b INTEGER PRIMARY KEY, around INTEGER, bytes INTEGER, body BLOB);
 CREATE INDEX IF NOT EXISTS blocks_around ON blocks (around, b, bytes) WHERE around > 0;
@@ -77,12 +79,13 @@ class RunDb:
         self._c.executescript(_SCHEMA)
         self._c.execute("INSERT OR IGNORE INTO meta VALUES ('format', ?)", (str(FORMAT),))
         self._totals = json.loads(self._meta("totals") or "null") or {
-            "steps": 0, "acts": 0, "warns": 0, "errors": 0, "start_ms": None, "end_ms": None,
+            "steps": 0, "acts": 0, "warns": 0, "errors": 0, "stops": 0, "start_ms": None, "end_ms": None,
             "wall_start": None, "wall_end": None, "wall_estimated": False,
             "dwell_ms": {}, "unknown_ms": 0, "waiting_ms": 0}
         self._thinned = int(self._meta("thinned") or 0)     # the first block not thinned yet
         self.count = self._totals["steps"]                  # steps written: the number of the next one
-        last = self._c.execute("SELECT t_ms, state, status FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
+        last = self._c.execute("SELECT t_ms, state, status, body FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
+        last = last and (*last[:3], bool(json.loads(last[3]).get("pause")))
         self._prev = last
         self._at = _NEW if last is None else _BETWEEN if last[1] is None and last[2] == "expecting" else last[1]
         self._stuck = self._c.execute("SELECT 1 FROM events WHERE level='error' AND recovered=0").fetchone() is not None
@@ -132,8 +135,8 @@ class RunDb:
         moved = self._prev is None or self._prev[1] != state
         quiet = not (moved or events or status not in _RAN or line.get("stop") or line.get("frame")
                      or line.get("swapped") or line.get("fired") or line.get("acts") or line.get("would"))
-        self._c.execute("INSERT INTO steps VALUES (?,?,?,?,?,?,?,?)",
-                        (idx, line.get("seq"), t, wall, state, status, int(quiet), _dump(line)))
+        self._c.execute("INSERT INTO steps VALUES (?,?,?,?,?,?,?,?,?)",
+                        (idx, line.get("seq"), t, wall, state, status, line.get("frame") or None, int(quiet), _dump(line)))
         self._c.execute("INSERT INTO tail VALUES (?,?)", (idx, _dump(details)))
         if self._stuck and status in _RAN:
             self._c.execute("UPDATE events SET recovered=1 WHERE level='error' AND recovered=0")
@@ -143,7 +146,7 @@ class RunDb:
                             "VALUES (?,?,?,?,?,?,?,?,0)", (idx, line.get("seq"), t, wall, level, kind, state, _dump(body)))
             self._stuck = self._stuck or level == "error"
         self._count_in(line, events, t, wall)
-        self._prev = (t, state, status)
+        self._prev = (t, state, status, bool(line.get("pause")))
         self.count += 1
         if self.count % BLOCK == 0:
             self._seal(idx // BLOCK)
@@ -171,7 +174,7 @@ class RunDb:
         if self._prev is None:
             n["start_ms"], n["wall_start"] = t, wall
         else:
-            was_t, was_state, was_status = self._prev
+            was_t, was_state, was_status, _ = self._prev
             gap = max(0, t - was_t)
             if was_status in _WAITED:
                 n["waiting_ms"] += gap
@@ -180,6 +183,7 @@ class RunDb:
             else:
                 n["unknown_ms"] += gap
         n["end_ms"], n["wall_end"] = t, wall
+        n["stops"] += bool(line.get("pause")) and not (self._prev and self._prev[3])
         for key, by in (("steps", 1), ("acts", acts), ("warns", warns), ("errors", errors)):
             n[key] += by
         self._set("totals", _dump(n))
@@ -329,6 +333,32 @@ class RunReader:
             or self._c.execute("SELECT idx FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
         return row and row[0]
 
+    def pauses(self, seq: int, kind: str) -> list[dict]:
+        """The pauses of this kind on step `seq`: idx, t_ms."""
+        rows = self._c.execute("SELECT e.idx, e.t_ms, e.body FROM steps s JOIN events e ON e.idx = s.idx "
+                               "WHERE s.seq = ? AND e.kind = 'pause' ORDER BY e.idx", (seq,))
+        return [{"idx": i, "t_ms": t} for i, t, body in rows if json.loads(body).get("kind") == kind]
+
+    def frames(self, last: int | None = None, limit: int = -1) -> list[dict]:
+        """The steps that kept a frame, newest first (up to number `last`): idx, seq, state, frame."""
+        rows = self._c.execute("SELECT idx, seq, state, frame FROM steps WHERE frame IS NOT NULL AND idx <= ? "
+                               "ORDER BY idx DESC LIMIT ?", (2**62 if last is None else last, limit))
+        return [dict(zip(("idx", "seq", "state", "frame"), r)) for r in rows]
+
+    def around(self, idx: int, frames_after: int = 5) -> tuple[int, int]:
+        """The stretch an incident on step `idx` is told from: from the last recognised step
+        before it (or the frame that stands in for that one's) to the `frames_after`-th frame after."""
+        def one(sql: str, *args) -> int | None:
+            row = self._c.execute(sql, args).fetchone()
+            return row and row[0]
+        head = one("SELECT idx FROM steps WHERE idx < ? AND state IS NOT NULL ORDER BY idx DESC LIMIT 1", idx)
+        if head is None:
+            head = idx
+        first = one("SELECT idx FROM steps WHERE idx <= ? AND frame IS NOT NULL ORDER BY idx DESC LIMIT 1", head)
+        after = self._c.execute("SELECT idx FROM steps WHERE idx > ? AND frame IS NOT NULL ORDER BY idx LIMIT ?",
+                                (idx, frames_after)).fetchall()
+        return head if first is None else first, after[-1][0] if after else idx
+
     def events(self, level: str | None = None, limit: int = 500, before: int | None = None) -> list[dict]:
         """What went wrong, oldest first: the newest `limit`, or those before event `before`."""
         rows = self._c.execute(
@@ -366,15 +396,30 @@ def _last_t(log: Path) -> int:
         take *= 8
 
 
+_converting = threading.Lock()
+
+
+def open_run(folder: Path) -> RunReader | None:
+    """To read the run in `folder` (an older one is converted first); None: it has left nothing."""
+    path = convert(folder)
+    return RunReader(path) if path is not None else None
+
+
 def convert(folder: Path) -> Path | None:
     """The database of the run in `folder`, made from its log if it has none yet (None: it has
     neither). The log stays. It holds no wall-clock time: that is estimated from its last write."""
     folder = Path(folder)
-    out, log, tmp = folder / DB_FILE, folder / LOG_FILE, folder / f"{DB_FILE}.tmp"
+    out, log = folder / DB_FILE, folder / LOG_FILE
     if out.is_file():
         return out
     if not log.is_file():
         return None
+    with _converting:              # one at a time: the second to ask finds it done
+        return out if out.is_file() else _convert(folder, log, out)
+
+
+def _convert(folder: Path, log: Path, out: Path) -> Path:
+    tmp = folder / f"{DB_FILE}.tmp"
     shift = int(log.stat().st_mtime * 1000) - _last_t(log)
     for p in folder.glob(f"{DB_FILE}.tmp*"):
         p.unlink()

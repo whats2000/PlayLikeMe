@@ -12,7 +12,7 @@ from playlikeme.authoring.core import Authoring
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.frames import RANGES_FILE, RANGES_VERSION
 from playlikeme.engine.ranges import build_ranges
-from playlikeme.engine.runlog import RunLog, read_end
+from playlikeme.engine.runlog import read_end
 from playlikeme.i18n import LANGS, t
 from playlikeme.scenario.schema import Event, NodeRef, Scenario
 
@@ -237,15 +237,31 @@ def state_frames(auth: Authoring, sid: str, max_runs: int = 20) -> dict[str, dic
     panel shows on a state the current run has not reached yet."""
     found: dict[str, dict] = {}
     for rid in reversed(_run_ids(auth, sid)[-max_runs:]):
-        f = auth.ws.runs_dir / rid / "log.jsonl"
-        if not f.is_file():
+        db = auth.ws.read_run(rid)
+        if db is None:
             continue
-        for ln in reversed(list(RunLog.read_brief(f))):
-            state, fid = ln.get("state"), ln.get("frame")
-            if (state and fid and state not in found
+        with db:
+            frames = db.frames()
+        for ln in frames:
+            state, fid = ln["state"], ln["frame"]
+            if (state and state not in found
                     and (auth.ws.runs_dir / rid / "frames" / f"{fid}.png").is_file()):
                 found[state] = {"frame": f"run/{rid}/{fid}", "run": rid, "seq": ln.get("seq")}
     return found
+
+
+def _lines(auth: Authoring, rid: str) -> list[dict]:
+    """The run's steps; only an eventful one with its decisions."""
+    db = auth.ws.read_run(rid)
+    if db is None:
+        return []
+    out: list[dict] = []
+    with db:
+        for ln in db.lines(full=True):
+            if not _eventful(ln, out[-1] if out else None):
+                ln["decisions"] = []
+            out.append(ln)
+    return out
 
 
 def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict]) -> dict:
@@ -259,9 +275,7 @@ def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict]) -> dict
         raise NoSuchRun(f"{sid} has no run {run}")
     versions = auth.versions(sid)
     numbers = {v.load_version: v.n for v in versions if v.load_version}
-    f = auth.ws.runs_dir / rid / "log.jsonl" if rid is not None else None
-    # only an eventful step is served with its decisions
-    lines = list(RunLog.read_brief(f, keep=_eventful)) if f is not None and f.is_file() else []
+    lines = _lines(auth, rid) if rid is not None else []
     # Describe the version the run last ran; live when that is not a known version.
     last = next((ln["version"] for ln in reversed(lines) if ln.get("version")), None)
     version = numbers.get(last)

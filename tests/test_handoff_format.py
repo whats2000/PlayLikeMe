@@ -7,11 +7,11 @@ marks with exact refs, an automatic screenshot, and the step around it - written
 for the agent in one fixed format with the calls that check it."""
 import base64
 import re
-import json
 
 import cv2
 import numpy as np
 import pytest
+from fixtures.runs import write_run
 
 from fixtures.toy import BUTTONS, render
 from fixtures.workspace import toy_workspace
@@ -49,10 +49,8 @@ def _run(auth):
         {"seq": 1, "state": None, "fired": [], "status": "expecting", "frame": FID, "decisions": []},
         {"seq": 2, "state": "list", "fired": [], "status": "running", "frame": None, "decisions": []},
     ]
-    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
-        for i, ln in enumerate(lines):
-            f.write(json.dumps({"t_ms": 1000 + 700 * i, "refused": [], "pause": None, "swapped": False,
-                                "values": {}, "version": None, "stop": None, **ln}) + "\n")
+    write_run(d, ({"t_ms": 1000 + 700 * i, "refused": [], "pause": None, "swapped": False,
+                   "values": {}, "version": None, "stop": None, **ln} for i, ln in enumerate(lines)))
 
 
 @pytest.fixture

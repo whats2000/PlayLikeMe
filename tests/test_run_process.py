@@ -2,11 +2,11 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-import json
 import threading
 import time
 
 import pytest
+from fixtures.runs import read_run
 
 from fixtures import remote
 from fixtures.toy import toy_doc, write_toy_scenario
@@ -18,6 +18,7 @@ from playlikeme.daemon.host import RunnerHost
 from playlikeme.daemon.uidata import ui_run
 from playlikeme.daemon.worker import RunProcess
 from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.rundb import RunDb
 from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.runner import Mode, Runner, RunStatus
 from playlikeme.scenario.load import load_scenario
@@ -66,7 +67,7 @@ def step(it):
 
 
 def lines(auth, rid):
-    return [json.loads(x) for x in (auth.ws.runs_dir / rid / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+    return read_run(auth.ws.runs_dir / rid)
 
 
 def finished(host, rid, sub):
@@ -218,13 +219,13 @@ def test_the_loop_never_waits_for_the_disk_or_a_listener(tmp_path):
     clock, writer, told = FakeClock(), Janitor("w"), []
     from fixtures.toy import ToyBackend
     runner = Runner(load_scenario(write_toy_scenario(tmp_path / "s")), ToyBackend(clock), clock, mode=Mode.LIVE,
-                    run_log=RunLog(tmp_path / "log.jsonl"), frame_store=Slow(tmp_path / "f"), writer=writer)
+                    run_log=RunDb(tmp_path / "run.db"), frame_store=Slow(tmp_path / "f"), writer=writer)
     runner.subscribe(lambda r: told.append((r.seq, r.frame)))
     reports = runner.run(12)
     assert len(reports) == 12 and told == []
     stuck.set()
     assert writer.close(WAIT_S)
-    log = [json.loads(x) for x in (tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+    log = read_run(tmp_path)
     assert [(ln["seq"], ln["frame"]) for ln in log] == told == [(r.seq, r.frame) for r in reports]
     assert any(f for _, f in told)
 

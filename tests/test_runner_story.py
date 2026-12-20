@@ -2,10 +2,12 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+from fixtures.runs import read_run
 from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.frames import FrameStore
 from playlikeme.engine.incident import IncidentKind
+from playlikeme.engine.rundb import RunDb
 from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.runner import Mode, Runner, StepReport
 from playlikeme.scenario.load import load_scenario
@@ -27,7 +29,7 @@ def run_to_incident(tmp_path, popup_at=None):
     """Two steps on the menu, then a screen nobody knows until the run gives up."""
     clock = FakeClock()
     loaded = load_scenario(write_toy_scenario(tmp_path, _doc()))
-    log = RunLog(tmp_path / "run" / "log.jsonl")
+    log = RunDb(tmp_path / "run" / "run.db")
     store = FrameStore(tmp_path / "frames")
     backend = ToyBackend(clock, start="menu")
     runner = Runner(loaded, backend, clock, mode=Mode.LIVE, seed=1, run_log=log, frame_store=store)
@@ -40,7 +42,7 @@ def run_to_incident(tmp_path, popup_at=None):
         if reports[-1].pause:
             break
     log.close()
-    return list(RunLog.read(tmp_path / "run" / "log.jsonl")), reports, store
+    return read_run(tmp_path / "run"), reports, store
 
 
 def test_each_step_records_its_closest_state_with_score_and_bar(tmp_path):
@@ -103,7 +105,7 @@ def test_an_incident_keeps_every_frame_of_its_span(tmp_path):
     doc = _doc()
     doc["limits"]["unknown_grace_ms"] = 2500     # 25 steps: more than the 10 pinned around a pause
     loaded = load_scenario(write_toy_scenario(tmp_path, doc))
-    log = RunLog(tmp_path / "run" / "log.jsonl")
+    log = RunDb(tmp_path / "run" / "run.db")
     store = FrameStore(tmp_path / "frames")
     backend = ToyBackend(clock, start="menu")
     shoot = backend.capture
@@ -121,7 +123,7 @@ def test_an_incident_keeps_every_frame_of_its_span(tmp_path):
         if runner.step().pause:
             break
     log.close()
-    lines = list(RunLog.read(tmp_path / "run" / "log.jsonl"))
+    lines = read_run(tmp_path / "run")
     span = [ln["frame"] for ln in lines[2:] if ln["frame"]]
     assert len(span) > 20
     assert set(span) <= store.pinned           # pinned, so no later window or finalize drops them
@@ -135,12 +137,12 @@ def _acts_run(tmp_path, actions, mode=Mode.LIVE, conditions=None):
         "id": "go", "actions": actions,
         "conditions": conditions or [{"node": "core.compare", "params": {"left": 1, "op": ">=", "right": 0}}]}]
     clock = FakeClock()
-    log = RunLog(tmp_path / "run" / "log.jsonl")
+    log = RunDb(tmp_path / "run" / "run.db")
     runner = Runner(load_scenario(write_toy_scenario(tmp_path, d)), ToyBackend(clock, start="menu"), clock,
                     mode=mode, seed=1, run_log=log, frame_store=FrameStore(tmp_path / "frames"))
     runner.step()
     log.close()
-    return next(iter(RunLog.read(tmp_path / "run" / "log.jsonl")))
+    return next(iter(read_run(tmp_path / "run")))
 
 
 CLICK = {"node": "core.click", "params": {"point": {"x": 40, "y": 30}, "jitter_px": 0}}
@@ -193,14 +195,14 @@ def test_observing_records_where_each_input_would_go_and_changes_nothing(tmp_pat
             {"node": "core.click", "params": {"at": "result.gone"}},         # stops there, as it would live
             {"node": "core.key", "params": {"key": "Enter"}}]}]
     clock = FakeClock()
-    log = RunLog(tmp_path / "run" / "log.jsonl")
+    log = RunDb(tmp_path / "run" / "run.db")
     backend = ToyBackend(clock, start="menu")
     runner = Runner(load_scenario(write_toy_scenario(tmp_path, doc)), backend, clock, mode=Mode.OBSERVE,
                     seed=1, run_log=log, frame_store=FrameStore(tmp_path / "frames"))
     before = runner.processor.rng.getstate()
     runner.step(), runner.step()
     log.close()
-    first, second = RunLog.read(tmp_path / "run" / "log.jsonl")
+    first, second = read_run(tmp_path / "run")
     assert first["acts"] == []
     cx, cy = MARKER.x + MARKER.w // 2, MARKER.y + MARKER.h // 2
     click, wheel = first["would"]

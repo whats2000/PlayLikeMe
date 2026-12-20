@@ -8,6 +8,7 @@ import os
 import numpy as np
 from starlette.testclient import TestClient
 
+from fixtures.runs import read_run, write_run
 from fixtures.toy import render
 from fixtures.workspace import toy_workspace
 from playlikeme.authoring.core import Authoring
@@ -36,13 +37,11 @@ def _legacy_run(ws, rid, states, anomalies=()):
     run = ws.new_run(rid.rsplit("-", 1)[0], keep_recent=0)
     assert run.id == rid
     store = run.frames
-    with (run.dir / "log.jsonl").open("w", encoding="utf-8") as f:
-        for i, state in enumerate(states):
-            fid = store.put(_frame(i + 1000 * int(rid[-4:])))
-            f.write(json.dumps({"t_ms": i, "seq": i, "state": state, "fired": [], "refused": [],
-                                "status": "paused" if i in anomalies else "running",
-                                "pause": {"kind": "stuck", "reason": "x"} if i in anomalies else None,
-                                "frame": fid}) + "\n")
+    run.log.close()
+    write_run(run.dir, ({"t_ms": i, "seq": i, "state": state, "fired": [], "refused": [],
+                         "status": "paused" if i in anomalies else "running",
+                         "pause": {"kind": "stuck", "reason": "x"} if i in anomalies else None,
+                         "frame": store.put(_frame(i + 1000 * int(rid[-4:])))} for i, state in enumerate(states)))
     store.pinned.clear()
     (run.dir / "frames" / "pins.json").unlink(missing_ok=True)
     return run
@@ -85,7 +84,7 @@ def test_a_gone_frame_reads_as_none(tmp_path):
     ws = Workspace(tmp_path)
     _legacy_run(ws, "toy-0001", ["a"] * 80)
     ws.finish_runs()
-    log = [json.loads(ln) for ln in (ws.runs_dir / "toy-0001" / "log.jsonl").read_text().splitlines()]
+    log = read_run(ws.runs_dir / "toy-0001")
     assert ws.frame(f"run/toy-0001/{log[0]['frame']}") is None
     assert ws.frame(f"run/toy-0001/{log[-1]['frame']}") is not None
 
@@ -143,8 +142,7 @@ def test_verify_still_finds_recent_frames_of_every_state_after_cleanup(tmp_path)
     auth = Authoring(root, FakeClock())
     refs = _frame_refs(auth, "toy", 200)
     by_state = {}
-    for ln in (ws.runs_dir / "toy-0001" / "log.jsonl").read_text().splitlines():
-        rec = json.loads(ln)
+    for rec in read_run(ws.runs_dir / "toy-0001"):
         if f"run/toy-0001/{rec['frame']}" in refs:
             by_state.setdefault(rec["state"], []).append(rec["frame"])
     assert {s: len(v) for s, v in by_state.items()} == {"menu": 10, "list": 10, "result": 50}
@@ -156,7 +154,7 @@ def test_routes_degrade_to_no_frame_when_a_frame_was_cleaned(tmp_path):
     try:
         ws = api.auth.ws
         _legacy_run(ws, "toy-0001", ["menu"] * 80)
-        gone = json.loads((ws.runs_dir / "toy-0001" / "log.jsonl").read_text().splitlines()[0])
+        gone = read_run(ws.runs_dir / "toy-0001")[0]
         ws.finish_runs("toy")
         ref = f"run/toy-0001/{gone['frame']}"
         step = api.get("/api/runs/toy-0001/steps/0")
@@ -172,18 +170,17 @@ def test_routes_degrade_to_no_frame_when_a_frame_was_cleaned(tmp_path):
 def _log_run(ws, name, rows):
     """rows: (t_ms, state, refused, status). Every row keeps a frame."""
     run = ws.new_run(name, keep_recent=0)
-    with (run.dir / "log.jsonl").open("w", encoding="utf-8") as f:
-        for i, (t, state, refused, status) in enumerate(rows):
-            fid = run.frames.put(_frame(i + 5000))
-            f.write(json.dumps({"t_ms": t, "seq": i, "state": state, "fired": [], "refused": refused,
-                                "status": status, "pause": None, "frame": fid}) + "\n")
+    run.log.close()
+    write_run(run.dir, ({"t_ms": t, "seq": i, "state": state, "fired": [], "refused": refused,
+                         "status": status, "pause": None, "frame": run.frames.put(_frame(i + 5000))}
+                        for i, (t, state, refused, status) in enumerate(rows)))
     (run.dir / "frames" / "pins.json").unlink(missing_ok=True)
     return run
 
 
 def _is_kept(run, row):
     """Whether the frame of log row `row` is still on disk."""
-    fid = json.loads((run.dir / "log.jsonl").read_text().splitlines()[row])["frame"]
+    fid = read_run(run.dir)[row]["frame"]
     return (run.dir / "frames" / f"{fid}.png").is_file()
 
 
@@ -248,7 +245,7 @@ def test_a_run_finalized_under_the_old_rule_is_refinalized(tmp_path):
     ws = Workspace(tmp_path)
     rows = [(i * 100, "a", [["e", "did not settle"]] if i % 2 else [], "running") for i in range(120)]
     run = _log_run(ws, "toy", rows)
-    ids = [json.loads(ln)["frame"] for ln in (run.dir / "log.jsonl").read_text().splitlines()]
+    ids = [ln["frame"] for ln in read_run(run.dir)]
     (run.dir / "frames" / "pins.json").write_text(
         json.dumps({"pinned": ids, "state_recent": {"a": ids[-10:]}}), encoding="utf-8")   # old rule: no version
     assert _kept_after(ws, run) == 50
@@ -261,7 +258,7 @@ def test_a_run_finalized_under_the_current_rule_loses_nothing_the_rule_keeps(tmp
     ws = Workspace(tmp_path)
     rows = [(i * 100, "a", [], "running") for i in range(120)]
     run = _log_run(ws, "toy", rows)
-    ids = [json.loads(ln)["frame"] for ln in (run.dir / "log.jsonl").read_text().splitlines()]
+    ids = [ln["frame"] for ln in read_run(run.dir)]
     store = FrameStore(run.dir / "frames", keep_recent=0)
     store.pinned = {ids[5]}
     store._save()

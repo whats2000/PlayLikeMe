@@ -13,6 +13,7 @@ import time
 import anyio
 import httpx
 import pytest
+from fixtures.runs import read_run, write_run
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
@@ -29,7 +30,6 @@ from playlikeme.daemon.app import create_app
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
 from playlikeme.engine.activity import FakeActivity
-from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.runner import Mode, Runner
 from playlikeme.mcp import tools
 from playlikeme.store.git import StoreError
@@ -149,7 +149,7 @@ def _toy_runner(auth, backend, clock, mode=Mode.OBSERVE, activity=None):
 
 
 def _lines(auth, rid):
-    return list(RunLog.read(auth.ws.runs_dir / rid / "log.jsonl"))
+    return read_run(auth.ws.runs_dir / rid)
 
 
 def _ui(auth, rid):
@@ -231,11 +231,9 @@ def test_ui_run_reads_an_older_log_that_repeated_waiting_lines(tmp_path):
     d.mkdir(parents=True)
     rows = [(0, "menu", "running"), (100, None, "held"), (350, None, "held"), (600, None, "held"),
             (1100, "menu", "running"), (1200, None, "running"), (1300, "menu", "stopped")]
-    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
-        for i, (t, state, status) in enumerate(rows):
-            f.write(json.dumps({"t_ms": t, "seq": i, "state": state, "fired": [], "refused": [],
-                                "status": status, "pause": None, "frame": None, "decisions": [],
-                                "swapped": False, "values": {}, "version": None}) + "\n")
+    write_run(d, ({"t_ms": t, "seq": i, "state": state, "fired": [], "refused": [],
+                   "status": status, "pause": None, "frame": None, "decisions": [],
+                   "swapped": False, "values": {}, "version": None} for i, (t, state, status) in enumerate(rows)))
     doc = _ui(auth, "toy-0001")
     assert doc["waiting_ms"] == 1000 and doc["unknown_ms"] == 100
     assert doc["dwell_ms"]["menu"] == 200 and _sums(doc)

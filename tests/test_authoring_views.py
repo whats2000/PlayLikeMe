@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 import pytest
+from fixtures.runs import read_run, write_run
 
 from fixtures.toy import BUTTONS, ToyBackend, render
 from fixtures.workspace import toy_workspace
@@ -39,8 +40,7 @@ def _run(tmp_path, steps=12, start="menu", dead=(), attach=True, mode=Mode.LIVE,
 
 def test_step_view_has_rules_in_order_and_blocker(tmp_path):
     a, run, _, _ = _run(tmp_path, start="list", steps=4)
-    from playlikeme.engine.runlog import RunLog
-    seq = next(ln["seq"] for ln in RunLog.read(run.dir / "log.jsonl") if ln["fired"])
+    seq = next(ln["seq"] for ln in read_run(run.dir) if ln["fired"])
     v = a.step(run.id, seq)
     picks = [r for r in v.rules if r["event_id"].startswith("pick_row_")]  # globals run first
     assert [r["event_id"] for r in picks][:2] == ["pick_row_0", "pick_row_1"] and picks[0]["blocker"] == 1
@@ -159,13 +159,9 @@ def test_pending_lists_drafts_not_rejected(tmp_path):
 
 def _decoy(a, run, shift, name="toy-0099", scenario="toy"):
     """A run log with the same seqs and pause kind as `run`, at other times."""
-    import json
     d = a.ws.runs_dir / name
-    d.mkdir(parents=True)
-    lines = [json.loads(x) for x in (run.dir / "log.jsonl").read_text(encoding="utf-8").splitlines()]
-    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
-        for ln in lines:
-            f.write(json.dumps({**ln, "t_ms": ln["t_ms"] + shift, "frame": "ab" * 8 if ln["frame"] else None}) + "\n")
+    write_run(d, [{**ln, "t_ms": ln["t_ms"] + shift, "frame": "ab" * 8 if ln["frame"] else None}
+                  for ln in read_run(run.dir)])
     a._runtime(scenario).run_id = name
     return name
 

@@ -242,6 +242,13 @@ Pinned frames (a warning's, those around an error) are never deleted, not even b
 the 200 MB byte budget, which only trims ordinary frames. A step whose frame was
 deleted reads as cleared in `run.frame_ranges`.
 
+A run's steps are kept in `run.db` beside its frames. Steps more than 48 hours older than
+the newest are thinned: one in which nothing happened (no input, nothing fired or refused,
+no change of state, no frame) is only counted, and another keeps its row without decisions
+and values. The 5 minutes either side of an error and the 10 steps either side of a warning
+stay whole, up to 200 MB a run. A run from an older version (`log.jsonl`) is converted the
+first time it is read; its log stays.
+
 A stop is told as soon as the loop has ended (`run` on `/ws`). The last steps may
 still be on their way to disk then (`written` is false on that item): they follow as
 `step` items, and a `written` item (`scenario`, `run`) says the run is all there and its

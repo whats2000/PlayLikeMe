@@ -61,7 +61,7 @@ def activity_of(backend):
 def main(conn, spec: RunSpec, target: str) -> None:
     from playlikeme.clock import SystemClock
     from playlikeme.engine.frames import FrameStore
-    from playlikeme.engine.runlog import RunLog
+    from playlikeme.engine.rundb import RunDb
     from playlikeme.scenario.load import load_scenario
     from playlikeme.store.janitor import Janitor
 
@@ -81,7 +81,7 @@ def main(conn, spec: RunSpec, target: str) -> None:
         backend = spec.backend()
         backend.attach(target)
         title = getattr(backend, "title", None)
-        run_log = RunLog(spec.log_file)
+        run_log = RunDb(spec.log_file)
         run_log.continues = spec.continues
         frames = FrameStore(spec.frames_dir, janitor=cleaner)
         runner = Runner(load_scenario(spec.scenario_file), backend, SystemClock(), mode=Mode(spec.mode),
@@ -93,6 +93,7 @@ def main(conn, spec: RunSpec, target: str) -> None:
         def tell(report: StepReport) -> None:
             """On the writer's thread. A run that waits looks again and again: told once."""
             nonlocal told
+            writer.submit(run_log.thin, key="thin")     # old steps, a block at a time, behind what waits
             now = (report.status, report.pause and report.pause.key, report.seq) \
                 if report.status in WAITING else None
             if now is not None and now == told and not report.swapped:

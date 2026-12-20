@@ -14,7 +14,7 @@ import numpy as np
 
 from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore
 from playlikeme.engine.ranges import build_ranges
-from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
 from playlikeme.imageio import read_image
@@ -29,7 +29,7 @@ _INCIDENT_REF = re.compile(r"incident/(?P<bundle>[A-Za-z0-9][\w.-]*)/(?P<seq>\d{
 class Run:
     id: str
     dir: Path
-    log: RunLog
+    log: RunDb
     frames: FrameStore
 
 
@@ -173,8 +173,12 @@ class Workspace:
         rid = f"{scenario}-{max(used, default=0) + 1:04d}"
         d = self.runs_dir / rid
         d.mkdir(parents=True)
-        return Run(rid, d, RunLog(d / "log.jsonl"),
+        return Run(rid, d, RunDb(d / DB_FILE),
                    FrameStore(d / "frames", max_bytes, keep_recent, self.janitor))
+
+    def read_run(self, rid: str) -> RunReader | None:
+        """To ask about run `rid` (close it again); None: there is no such run, or it left nothing."""
+        return open_run(self.runs_dir / rid)
 
     def finish_runs(self, scenario: str | None = None, skip=()) -> None:
         """End-of-run cleanup for every run of `scenario` (all runs when None) except
@@ -192,7 +196,11 @@ class Workspace:
         if not (d / "frames").is_dir():
             return
         store = FrameStore(d / "frames")   # runs on whatever thread the caller chose (the host: the janitor)
-        lines = list(RunLog.read(d / "log.jsonl")) if (d / "log.jsonl").is_file() else []
+        db = self.read_run(rid)
+        lines = []
+        if db is not None:
+            with db:
+                lines = list(db.lines())
         on_disk = {p.stem for p in (d / "frames").glob("*.png")}
         store.ranges = build_ranges(lines, on_disk)   # the index is rebuilt from the log and the files
         # "the newest frames" is the log's order, not the files' mtimes (which can tie or lie)

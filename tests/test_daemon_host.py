@@ -4,13 +4,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The bus and the runner host: runs step on worker threads, clients never block them."""
 import gc
-import json
 import logging
 import threading
 import time
 import weakref
 
 import pytest
+from fixtures.runs import read_run
 
 from fixtures.toy import render, write_toy_scenario
 from fixtures.toy_frames import frames  # noqa: F401  (other tests import it from here)
@@ -95,7 +95,7 @@ def test_step_items_carry_the_logged_time_and_frame(tmp_path):
     rid = host.replay("toy", frames(tmp_path, 6))
     _, seen = wait_for(sub, ended(rid))
     items = {it["seq"]: it for it in seen if it["type"] == "step" and it["run"] == rid}
-    lines = [json.loads(ln) for ln in (auth.ws.runs_dir / rid / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+    lines = read_run(auth.ws.runs_dir / rid)
     by_seq = {}
     for ln in lines:
         by_seq.setdefault(ln["seq"], ln)

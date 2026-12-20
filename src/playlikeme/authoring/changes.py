@@ -526,7 +526,11 @@ def _resolve(auth, ref: str, seqs: dict[str, dict[str, int]]) -> dict:
         return {"frame": ref, "incident": bundle, "seq": int(seq)}
     run, _, fid = rest.rpartition("/")
     if run not in seqs:
-        seqs[run] = {x["frame"]: x["seq"] for x in auth._log_lines(run) if x.get("frame") and "seq" in x}
+        db = auth.ws.read_run(run)
+        seqs[run] = {}
+        if db is not None:
+            with db:
+                seqs[run] = {x["frame"]: x["seq"] for x in reversed(db.frames()) if x["seq"] is not None}
     hit = {"frame": ref, "run": run}
     if fid in seqs[run]:
         hit["seq"] = seqs[run][fid]

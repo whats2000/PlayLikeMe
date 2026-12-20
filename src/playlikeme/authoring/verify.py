@@ -183,13 +183,15 @@ def _frame_refs(auth, scenario, limit):
                 for p in (b / "frames").glob("*.png"):
                     if p.stem.isdigit():
                         found[f"incident/{b.name}/{int(p.stem)}"] = p.stat().st_mtime
-    from playlikeme.engine.runlog import RunLog
     for run in auth.ws.runs(scenario):
-        log = auth.ws.runs_dir / run / "log.jsonl"
-        for line in RunLog.read(log) if log.is_file() else ():
-            fid = line.get("frame")
+        db = auth.ws.read_run(run)
+        if db is None:
+            continue
+        with db:
+            kept = {x["frame"] for x in db.frames()}
+        for fid in kept:
             p = auth.ws.runs_dir / run / "frames" / f"{fid}.png"
-            if fid and p.is_file():
+            if p.is_file():
                 found[f"run/{run}/{fid}"] = p.stat().st_mtime
     return [r for r, _ in sorted(found.items(), key=lambda kv: (kv[1], kv[0]), reverse=True)[:limit]]
 

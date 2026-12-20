@@ -12,6 +12,7 @@ import time
 
 import httpx
 import pytest
+from fixtures.runs import read_run
 from starlette.testclient import TestClient
 
 from fixtures.workspace import toy_workspace
@@ -23,7 +24,6 @@ from playlikeme.daemon.app import create_app
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.chrome_port import ChromePort
 from playlikeme.daemon.host import RunnerHost
-from playlikeme.engine.runlog import RunLog
 from playlikeme.store.git import StoreError
 
 from test_daemon_host import WAIT_S, endless_backend, ended, frames, make, wait_for
@@ -88,10 +88,10 @@ def test_a_run_started_as_a_continuation_names_the_one_it_continues(tmp_path):
     stepping(bus2.subscribe(), rid)
     host2.stop(rid)
     host2.shutdown()
-    lines = list(RunLog.read(host2.auth.ws.runs_dir / rid / "log.jsonl"))
+    lines = read_run(host2.auth.ws.runs_dir / rid)
     assert lines[0]["continues"] == "toy-0007"
     assert all("continues" not in ln for ln in lines[1:])
-    assert all("continues" not in ln for ln in RunLog.read(auth.ws.runs_dir / first / "log.jsonl"))
+    assert all("continues" not in ln for ln in read_run(auth.ws.runs_dir / first))
 
 
 # -- the controller ----------------------------------------------------------------
@@ -285,11 +285,10 @@ def test_start_up_with_restart_json_deletes_it_and_continues_the_run(tmp_path, m
                 break
             assert time.monotonic() < deadline
             time.sleep(0.05)
-        log = ws / "runs" / st["run"] / "log.jsonl"
-        while not log.exists() or not log.read_text(encoding="utf-8").strip():
+        while not (lines := read_run(ws / "runs" / st["run"])):
             assert time.monotonic() < deadline
             time.sleep(0.05)
-        assert json.loads(log.read_text(encoding="utf-8").splitlines()[0])["continues"] == "toy-0007"
+        assert lines[0]["continues"] == "toy-0007"
     finally:
         stop_serve(t, box)
 

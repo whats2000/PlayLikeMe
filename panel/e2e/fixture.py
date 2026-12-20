@@ -49,6 +49,7 @@ sys.path[:0] = [str(REPO / "tests"), str(REPO / "src")]
 
 from starlette.testclient import TestClient  # noqa: E402
 
+from fixtures.runs import read_run, write_run  # noqa: E402
 from fixtures.toy import toy_doc, write_toy_scenario  # noqa: E402
 from fixtures.toy_frames import frames  # noqa: E402
 import playlikeme  # noqa: E402
@@ -169,13 +170,12 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
 
 def _age(run_dir: Path) -> None:
     """Run 2 with a step that never had a frame and one whose frame was cleared (see the module doc)."""
-    log = run_dir / "log.jsonl"
-    lines = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    lines = read_run(run_dir)
     assert lines[0]["frame"] and lines[1]["state"] == "list" and lines[1]["frame"], lines[:2]
     used = {ln["frame"] for ln in lines[1:] if ln.get("frame")}
     first = lines[0]["frame"]
     lines[0]["frame"] = None
-    log.write_text("".join(json.dumps(ln) + "\n" for ln in lines), encoding="utf-8")
+    write_run(run_dir, lines)
     frames_dir = run_dir / "frames"
     (frames_dir / f"{lines[1]['frame']}.png").unlink()
     if first not in used:

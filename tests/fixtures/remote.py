@@ -83,11 +83,11 @@ def breaks():
 
 def slow_disk():
     """The menu on a disk that takes five times as long to log a step as the loop takes to run it."""
-    from playlikeme.engine.runlog import RunLog
-    real = RunLog.append
+    from playlikeme.engine.rundb import RunDb
+    real = RunDb.append
 
     def append(self, *args, **kw):
         time.sleep(0.1)
         return real(self, *args, **kw)
-    RunLog.append = append        # in the run's own process only
+    RunDb.append = append        # in the run's own process only
     return _Menu()
