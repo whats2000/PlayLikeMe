@@ -5,6 +5,9 @@ import { allowFailedLoad, BASE, expect, openPanel, test, token } from './helpers
 // brought back, so nothing reaches the recycle bin of the computer this runs on. (The names sort last:
 // a panel opened without a scenario shows the first.)
 
+// one after another: at the same time, one test deletes the row another one's keyboard is on
+test.describe.configure({ mode: 'default' })
+
 const picker = (p: Page) => p.locator('[data-region="titlebar"] button.scn')
 const list = (p: Page) => p.locator('.rpk')
 const row = (p: Page, s: string) => list(p).locator(`[data-scenario="${s}"]`)
@@ -33,8 +36,7 @@ for (const [width, theme] of [[1200, 'light'], [400, 'dark']] as const) {
     await expect(list(page)).toBeVisible()
     await expect(picker(page)).toContainText('toy')
     await page.getByRole('button', { name: 'Undo' }).click()
-    await picker(page).focus()
-    if (!(await list(page).count())) await picker(page).click()
+    await expect(list(page)).toBeVisible() // undoing leaves the list open
     await expect(row(page, name)).toBeVisible()
     await row(page, name).focus()
     await page.keyboard.press('Delete')

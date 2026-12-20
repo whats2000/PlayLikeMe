@@ -143,14 +143,20 @@ export const useVersions = defineStore('versions', () => {
   watch([() => i18n.global.locale.value, scenario], forget)
 
   let readSeq = 0
-  /** Read the drafts and the versions again; an answer older than the last asked is dropped. */
-  async function refresh(): Promise<void> {
+  let newest: Promise<void> = Promise.resolve()
+  /** Read the drafts and the versions again. An answer older than the last asked is dropped, and that
+   * read ends with the newer one: whoever waits for it finds the lists read. */
+  function refresh(): Promise<void> {
+    return (newest = read())
+  }
+  async function read(): Promise<void> {
     const id = scenario.value
     if (!id) return
     const seq = ++readSeq
     try {
       const [ds, vs] = await Promise.all([api.drafts(id), api.versions(id)])
-      if (seq !== readSeq || id !== scenario.value) return
+      if (seq !== readSeq) return newest
+      if (id !== scenario.value) return
       allNow.value = ds
       historyNow.value = vs
       const known = conn.live[id]

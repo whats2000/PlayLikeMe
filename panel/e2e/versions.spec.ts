@@ -421,7 +421,8 @@ test('a reload brings the review back where it was', async ({ page }) => {
   await expect(pos(page)).toHaveText('1/1')
   await page.reload()
   await expect(page.locator('.work.ready')).toBeVisible()
-  await expect(bar(page)).toBeVisible()
+  // the daemon is shared: these reads wait while another test adds or deletes a scenario
+  await expect(bar(page)).toBeVisible({ timeout: 15_000 })
   await expect(pos(page)).toHaveText('1/1')
   await page.keyboard.press('Escape')
   await expect(page.locator('.rvb-w.on')).toHaveCount(0)

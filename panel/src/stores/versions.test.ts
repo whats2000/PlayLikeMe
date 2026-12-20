@@ -431,3 +431,26 @@ describe('verifying a draft', () => {
     expect(toasts.latest?.text).toBe('Verify failed: no frames')
   })
 })
+
+describe('refresh', () => {
+  it('a read overtaken by a newer one ends with it: whoever waits finds the lists read', async () => {
+    setActivePinia(createPinia())
+    stubApi()
+    const answers: (() => void)[] = []
+    vi.mocked(api.drafts).mockImplementation(() => new Promise((r) => answers.push(() => r([draft(1)]))))
+    const run = useRun()
+    run.doc = structuredClone(toy) as unknown as UiRun
+    const versions = useVersions()
+    const first = versions.refresh()
+    const second = versions.refresh()
+    let ended = false
+    void first.then(() => (ended = true))
+    answers[0]!()
+    await new Promise((r) => setTimeout(r))
+    expect(ended).toBe(false)
+    answers.forEach((a) => a())
+    await first
+    expect(versions.drafts.map((d) => d.n)).toEqual([1])
+    await second
+  })
+})
