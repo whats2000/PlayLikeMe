@@ -117,6 +117,13 @@ def test_the_overview_counts_and_names_what_went_wrong(api):
     assert [(e["seq"], e["level"], e["back"]) for e in r["events"]] == [(1000, "warn", None), (2010, "error", 2011)]
 
 
+def test_the_overview_is_cut_at_the_midnight_it_is_told(api):
+    url = "/api/ui/overview?scenario=toy&run=toy-0001&bucket_ms=86400000"
+    for midnight in (0, 16 * 3600_000):
+        bars = api.get(f"{url}&midnight={midnight}").json()["buckets"]
+        assert {b["t"] % 86_400_000 for b in bars} == {midnight}
+
+
 def test_steps_that_write_log_lines_are_paged_through_the_whole_run(api):
     url = "/api/ui/notable?scenario=toy&run=toy-0001"
     page = api.get(f"{url}&limit=50").json()

@@ -342,7 +342,8 @@ async def ui_steps(request):
 
 
 async def ui_overview(request):
-    return await _of_run(request, uidata.ui_overview, max(60_000, _number(request, "bucket_ms") or 3_600_000))
+    return await _of_run(request, uidata.ui_overview, max(60_000, _number(request, "bucket_ms") or 3_600_000),
+                         _number(request, "midnight") or 0)
 
 
 async def ui_notable(request):

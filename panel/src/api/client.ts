@@ -60,9 +60,9 @@ export const api = {
     for (const [k, v] of Object.entries(of)) q.set(k, String(Math.round(v)))
     return parseSteps(await get(`/api/ui/steps?${q}`))
   },
-  /** The whole run at a glance, one count per `bucketMs`. */
-  async uiOverview(scenario: string, run: string, bucketMs: number): Promise<Overview> {
-    return parseOverview(await get(`/api/ui/overview?${new URLSearchParams({ scenario, run, bucket_ms: String(bucketMs) })}`))
+  /** The whole run at a glance, one count per `bucketMs`; one begins at `midnight`. */
+  async uiOverview(scenario: string, run: string, bucketMs: number, midnight: number): Promise<Overview> {
+    return parseOverview(await get(`/api/ui/overview?${new URLSearchParams({ scenario, run, bucket_ms: String(bucketMs), midnight: String(midnight) })}`))
   },
   /** The newest `limit` steps with a warning or an error, before number `before` (the answer's `next`). */
   async uiOdd(scenario: string, run: string, limit: number, before: number | null): Promise<OddAnswer> {

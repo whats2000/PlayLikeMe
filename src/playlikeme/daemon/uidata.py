@@ -315,10 +315,11 @@ def ui_steps(auth: Authoring, sid: str, run: str, *, span: tuple[int, int] | Non
                 "steps_total": n["steps"], "wall_end": n["wall_end"]}
 
 
-def ui_overview(auth: Authoring, sid: str, run: str, bucket_ms: int) -> dict:
-    """The whole run at a glance: counts per bucket of wall-clock time, and what went wrong."""
+def ui_overview(auth: Authoring, sid: str, run: str, bucket_ms: int, midnight: int = 0) -> dict:
+    """The whole run at a glance: counts per bucket of wall-clock time (one begins at `midnight`),
+    and what went wrong."""
     with _open(auth, sid, run) as db:
-        return {"buckets": db.overview(bucket_ms),
+        return {"buckets": db.overview(bucket_ms, midnight=midnight),
                 "events": [{"seq": e["seq"], "at": e["wall_ms"], "level": e["level"], "kind": e["kind"], "back": e["back"]}
                            for e in db.events(limit=MAX_EVENTS)]}
 

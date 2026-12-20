@@ -542,7 +542,9 @@ export const useRun = defineStore('run', () => {
     overviewAt = Date.now()
     const ms = barWanted.value
     try {
-      const o = await api.uiOverview(d.scenario.id, d.run.id, ms)
+      // this computer's midnight, so a bar of a day is a day here
+      const midnight = new Date(bounds.value.from).setHours(0, 0, 0, 0)
+      const o = await api.uiOverview(d.scenario.id, d.run.id, ms, midnight)
       if (doc.value?.run?.id !== d.run.id) return
       const was = overview.value?.events.length
       overview.value = o

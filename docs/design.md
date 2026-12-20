@@ -257,8 +257,8 @@ A run can go on for days, so the panel never holds all of it. The timeline shows
 the newest 15 minutes (5 or 60, picked in the log's filter row and kept), in
 clock time; a shorter run is shown whole. A strip over the timeline always shows
 the whole run: how much it did per stretch of time (a second at first, more as
-the run goes on, whatever length is picked: at most 80 bars, which run together
-when each comes to stand for more), its warnings and errors, and a box for the
+the run goes on, whatever length is picked: at most 80 bars, cut at this
+computer's midnight, which run together when each comes to stand for more), its warnings and errors, and a box for the
 part shown below, once that is not all of the run. The box is as long as the
 range wherever it is, and the timeline is exactly that time: where the run stood
 still it is grey for as long as that lasted. A press on the strip goes to that

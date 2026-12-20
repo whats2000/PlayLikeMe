@@ -130,6 +130,20 @@ def test_totals_and_hours_need_no_step(tmp_path):
         assert 2 <= len(hours) <= 3 and all(h["t"] % H == 0 for h in hours)
 
 
+def test_bars_of_hours_begin_at_the_readers_midnight(tmp_path):
+    n = 4 * 24
+    write(tmp_path / "run.db", [rep(i) for i in range(n)], step_ms=H).close()
+    with RunReader(tmp_path / "run.db") as r:
+        for zone in (8, -5, 5.5):                                # hours east of UTC
+            midnight = WALL // (24 * H) * 24 * H - round(zone * H)
+            for size in (3 * H, 12 * H, 24 * H):
+                bars = r.overview(size, midnight=midnight)
+                assert all((b["t"] - midnight) % size == 0 for b in bars)
+                assert sum(b["steps"] for b in bars) == n
+                first = bars[0]["t"]
+                assert first <= WALL < first + size
+
+
 def test_old_quiet_steps_go_and_what_matters_stays(tmp_path):
     n = BLOCK * 8
     err, warn, click = BLOCK + 20, BLOCK * 3 + 20, BLOCK * 5 + 3

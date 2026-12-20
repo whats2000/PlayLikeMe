@@ -254,7 +254,7 @@ stretch, the step it waited from comes too, after that one. `incidents`, `dwell_
 | `GET /api/ui/steps?scenario=&run=` with `from=&to=` | `stretch`, `before`, `steps` and `frame_ranges` between two wall-clock times |
 | ... with `seq=&range_ms=` | `range_ms` around a step |
 | ... with `after=&range_ms=` | what came after a step (`stretch` null: nothing). Further back than `range_ms`: the newest stretch instead, and `more` is true |
-| `GET /api/ui/overview?scenario=&run=&bucket_ms=` | `buckets[]`: `t`, `steps`, `acts`, `refused`, `warns`, `errors`, `shed` per bucket of wall-clock time; `events[]`: every warning and error, `seq`, `at`, `level`, `kind`, `back` (the step the run went on with, else null) |
+| `GET /api/ui/overview?scenario=&run=&bucket_ms=&midnight=` | `buckets[]`: `t`, `steps`, `acts`, `refused`, `warns`, `errors`, `shed` per bucket of wall-clock time (one begins at `midnight`, ms since 1970; left out: UTC's); `events[]`: every warning and error, `seq`, `at`, `level`, `kind`, `back` (the step the run went on with, else null) |
 | `GET /api/ui/notable?scenario=&run=&before=&limit=` | the steps in which something happened, newest page first, without rules; `next` is the `before` of the page before it, null when there are no more. With `odd=1`, only the steps with a warning or an error |
 
 `ui/steps` also says `steps_total` and `wall_end`. A run with no step yet answers 404 to these.

@@ -470,12 +470,14 @@ class RunReader:
             prev = (t, state, status)
         return n
 
-    def overview(self, bucket_ms: int, since: int = 0, until: int = 2**62) -> list[dict]:
-        """Counts per `bucket_ms` of wall-clock time; a bucket with no step has no row."""
+    def overview(self, bucket_ms: int, since: int = 0, until: int = 2**62, midnight: int = 0) -> list[dict]:
+        """Counts per `bucket_ms` of wall-clock time; a bucket with no step has no row. One begins at
+        `midnight`, the reader's: a day is then their day, not UTC's."""
         size = max(1, bucket_ms // MINUTE)
+        off = midnight // MINUTE % size
         rows = self._c.execute(
-            "SELECT m / ? * ?, SUM(steps), SUM(acts), SUM(refused), SUM(warns), SUM(errors), SUM(shed) FROM minutes "
-            "WHERE m BETWEEN ? AND ? GROUP BY 1 ORDER BY 1", (size, size, since // MINUTE, until // MINUTE))
+            "SELECT (m - ?) / ? * ? + ?, SUM(steps), SUM(acts), SUM(refused), SUM(warns), SUM(errors), SUM(shed) FROM minutes "
+            "WHERE m BETWEEN ? AND ? GROUP BY 1 ORDER BY 1", (off, size, size, off, since // MINUTE, until // MINUTE))
         return [dict(zip(("t", "steps", "acts", "refused", "warns", "errors", "shed"), (m * MINUTE, *rest))) for m, *rest in rows]
 
 

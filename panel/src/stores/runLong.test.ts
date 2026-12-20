@@ -73,6 +73,15 @@ describe('a run much longer than what is shown', () => {
     expect(vi.mocked(api.uiOverview).mock.calls.map((c) => c[2])).toEqual([MIN])
   })
 
+  it('its bars are cut at this computer\'s midnight, the one before the run began', async () => {
+    const r = await open()
+    await vi.waitFor(() => expect(r.overview).not.toBeNull())
+    const midnight = vi.mocked(api.uiOverview).mock.calls[0][3]
+    expect(new Date(midnight).toTimeString().slice(0, 8)).toBe('00:00:00')
+    expect(T0 - midnight).toBeLessThan(24 * 60 * MIN)
+    expect(midnight).toBeLessThanOrEqual(T0)
+  })
+
   it('the box closes in as the run gets longer than the range, with no jump', async () => {
     total = 890
     const r = await open()
