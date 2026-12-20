@@ -1,9 +1,8 @@
 // The scenario's versions and the drafts waiting for the author: what the title bar's chip counts
 // and its list shows. Going live and sending a draft back do not ask first; each says what it did
 // in a toast whose action undoes it (the undo of a go-live is a rollback version plus restoring
-// the draft: versions are never removed). The one question: a stale draft (made from an older
-// version than live) going live also undoes what the newer versions changed, work the author
-// cannot see from the toast, so it asks first (`ask`).
+// the draft: versions are never removed). A draft goes live on top of the live version, so it never
+// undoes what a newer one changed; one that conflicts with it cannot go live, and says so.
 //
 // An action shows on its button from the press (`pend`: spinner and "…ing") until its result is
 // on screen: the list and the chip keep what they showed when it was pressed, and the new state
@@ -45,15 +44,6 @@ export interface Pending {
   a: PendAct
   n: number
   shown: Shown
-}
-
-/** the stale go-live question: draft `n`, made from `base`, undoes `count` later changes */
-export interface StaleAsk {
-  n: number
-  base: number
-  count: number
-  /** where it was asked: the version list or the review bar */
-  where: 'list' | 'bar'
 }
 
 export const useVersions = defineStore('versions', () => {
@@ -268,38 +258,10 @@ export const useVersions = defineStore('versions', () => {
     return s
   }
 
-  // ---- the stale go-live question ----
-  const ask = shallowRef<StaleAsk | null>(null)
-  let answerAsk: ((ok: boolean) => void) | null = null
-  /** Answer the open question (Esc, 取消: no). */
-  function answer(ok: boolean): void {
-    const r = answerAsk
-    answerAsk = null
-    ask.value = null
-    r?.(ok)
-  }
-  function askStale(d: DraftChanges, where: StaleAsk['where']): Promise<boolean> {
-    answer(false)
-    return new Promise((res) => {
-      answerAsk = res
-      ask.value = { n: d.draft, base: d.base_version, count: d.changes.filter((c) => c.scope !== 'template').length, where }
-    })
-  }
-
   /** Draft `n` goes live at once; the toast withdraws it (back to the version live before, and the
-   * draft back to waiting). A stale draft asks first; the question is not work, so nothing loads
-   * while it is open. True when it went live. */
-  let checking = false
-  async function goLive(n: number, where: StaleAsk['where'] = 'list'): Promise<boolean> {
-    if (!canAct.value || checking) return false
-    checking = true
-    let d: DraftChanges | null
-    try {
-      d = await loadDetail(n)
-    } finally {
-      checking = false
-    }
-    if (d?.stale && !(await askStale(d, where))) return false
+   * draft back to waiting). True when it went live. */
+  async function goLive(n: number): Promise<boolean> {
+    if (!canAct.value || detail[n]?.conflict) return false
     const before = live.value
     const prev = [liveN.value, goingN.value]
     const s = await act((id) => liveWith(id, `draft/${n}`), {
@@ -399,7 +361,7 @@ export const useVersions = defineStore('versions', () => {
 
   return {
     scenario, live, goingLive, pinned, history, historyNow, listed, all, drafts, pending, busy, canAct, nextVersion, pend,
-    detail, loadDetail, ask, answer, verifying, verify,
+    detail, loadDetail, verifying, verify,
     refresh, goLive, rollBack, reject, restore, pin, unpin,
   }
 })

@@ -16,11 +16,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from playlikeme.scenario.load import load_scenario
-from playlikeme.store.git import Git, StoreError
+from playlikeme.store.git import Git, StoreBroken, StoreError
 
 TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident", "Same-As")
 # the reason a rollback written before Same-As existed gave
 _ROLLBACK = re.compile(r"rollback to v(\d+)")
+_MERGE_GIT = (2, 40)   # the first git whose merge-tree takes --merge-base
 # a full object id (SHA-1 or SHA-256): what it names never changes
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
@@ -169,8 +170,7 @@ class ScenarioRepo:
         finally:
             if os.path.exists(idx):
                 os.unlink(idx)
-        return self._s("commit-tree", tree, "-p", base, "-F", "-",
-                       input=_message(subject, trailers))
+        return self.commit_tree(tree, base, trailers, subject)
 
     def set_ref(self, name: str, commit: str) -> None:
         self._g("update-ref", name, commit)
@@ -182,8 +182,39 @@ class ScenarioRepo:
             out[name] = sha
         return out
 
+    def _header(self, commit: str, name: str) -> str | None:
+        """The first `name` line of a commit's header."""
+        lines = self._commit(commit).partition("\n\n")[0].splitlines()
+        return next((ln.split()[1] for ln in lines if ln.startswith(name + " ")), None)
+
     def tree(self, commit: str) -> str:
-        return self._s("rev-parse", f"{commit}^{{tree}}")
+        return self._header(commit, "tree")
+
+    def parent(self, commit: str) -> str | None:
+        return self._header(commit, "parent")
+
+    def merge(self, commit: str, onto: str) -> tuple[str, list[str]]:
+        """What `commit` changed against its parent, applied to `onto`: the tree, and the files
+        both changed in the same place (then the tree is of no use). No file on disk is touched.
+        Renames are not looked for: two pictures that resemble each other are two files."""
+        try:
+            out = self._g("-c", "merge.renames=false", "merge-tree", "--write-tree", "--no-messages",
+                          "--name-only", "-z", f"--merge-base={self.parent(commit)}", onto, commit, ok=(0, 1))
+        except StoreBroken:
+            if self._git_version() < _MERGE_GIT:
+                raise StoreError("git {}.{} or newer is needed to put a draft on a newer version".format(*_MERGE_GIT)) from None
+            raise
+        tree, *files = out.decode("utf-8").rstrip("\0").split("\0")
+        if not _OBJECT_ID.fullmatch(tree):
+            raise StoreBroken("git merge-tree gave no result")
+        return tree, sorted(set(files))
+
+    def _git_version(self) -> tuple[int, int]:
+        m = re.search(r"(\d+)\.(\d+)", self._s("version"))
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+    def commit_tree(self, tree: str, parent: str, trailers: dict[str, str], subject: str) -> str:
+        return self._s("commit-tree", tree, "-p", parent, "-F", "-", input=_message(subject, trailers))
 
     def _commit(self, commit: str) -> str:
         """The commit object `commit` (a full id) names, as text."""
@@ -196,6 +227,9 @@ class ScenarioRepo:
 
     def _commit_message(self, commit: str) -> str:
         return self._commit(commit).partition("\n\n")[2]
+
+    def subject(self, commit: str) -> str:
+        return self._commit_message(commit).partition("\n")[0]
 
     def trailers(self, commit: str) -> dict[str, str]:
         return _parse_trailers("\n\n" + self._commit_message(commit))
@@ -239,8 +273,7 @@ class ScenarioRepo:
     def parent_version(self, commit: str, versions: list[Version] | None = None) -> int | None:
         """The version number of the commit's first parent, if it is on main (`versions`: main's,
         when the caller has them)."""
-        header = self._commit(commit).partition("\n\n")[0].splitlines()
-        parent = next((ln.split()[1] for ln in header if ln.startswith("parent ")), None)
+        parent = self.parent(commit)
         if parent is None:
             return None
         return next((v.n for v in (self.versions() if versions is None else versions) if v.commit == parent), None)

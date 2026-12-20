@@ -28,7 +28,7 @@ Scenario `toy-versions` (the versions e2e takes drafts live and back; `toy` stay
   draft 1  raises the `menu` identify bar to 0.9.
   draft 2  raises it to 0.95, gives `start` 3 s to reach `list`, adds an event `later` to
            `menu` and makes `list` / `pick_row_1` ask 60 of its row (a node with another under
-           it); made from v1 like draft 1, so once draft 1 is live it reads against that.
+           it); made from v1 like draft 1 and raising the same bar, so once one is live the other conflicts.
 """
 import argparse
 import json

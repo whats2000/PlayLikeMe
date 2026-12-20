@@ -416,19 +416,6 @@ def test_title_without_a_second_line_has_no_why(tmp_path):
     assert (doc["title"], doc["why"]) == ("one line", None)
 
 
-def test_stale_draft_flags_stale_and_shows_reversal(tmp_path):
-    a = _auth(tmp_path)
-    old = a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "old", AGENT)
-    newer = toy_doc()
-    newer["limits"] = {"unknown_grace_ms": 60000}
-    import yaml
-    a.go_live("toy", a.propose("toy", {"toy.yaml": yaml.safe_dump(newer, sort_keys=False)}, "newer", AGENT))
-    doc = a.draft_changes("toy", old, "en")
-    assert doc["stale"] is True and doc["base_version"] == 1 and doc["against"]["version"] == 2
-    assert ("limits.unknown_grace_ms", "60000", "3000") in [(c["path"], c["before"], c["after"]) for c in doc["changes"]]
-    assert doc["places"] == ["list", "scenario"]
-
-
 def test_changes_are_cached_per_commit_pair(tmp_path, monkeypatch):
     a = _auth(tmp_path)
     ref = a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "r", AGENT)

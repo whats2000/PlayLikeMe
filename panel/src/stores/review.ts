@@ -18,7 +18,7 @@ import { useLayout } from './layout'
 import { useRun } from './run'
 import { useSelection, type Ref } from './selection'
 import { useToasts } from './toasts'
-import { useVersions, type StaleAsk } from './versions'
+import { useVersions } from './versions'
 
 interface Snapshot {
   level: Level
@@ -215,11 +215,11 @@ export const useReview = defineStore('review', () => {
   // ---- going live and sending back from the review: the review stays until the action is done ----
   /** the draft whose go-live or send-back this review started: its leaving the list is no news */
   let acting: number | null = null
-  async function decide(how: 'live' | 'drop', n: number | null = number.value, where: StaleAsk['where'] = 'bar'): Promise<void> {
+  async function decide(how: 'live' | 'drop', n: number | null = number.value): Promise<void> {
     if (n === null) return
     acting = n
     try {
-      const ok = how === 'live' ? await versions.goLive(n, where) : await versions.reject(n)
+      const ok = how === 'live' ? await versions.goLive(n) : await versions.reject(n)
       if (ok && number.value === n) leave()
     } finally {
       acting = null

@@ -455,8 +455,11 @@ def verify(auth: Authoring, scenario: str, draft: str) -> list[dict]:
 def get_draft_changes(auth: Authoring, scenario: str, draft: str) -> list[dict]:
     """The list the author sees when reviewing a draft: what it changes against the live version."""
     doc = auth.draft_changes(scenario, draft, "en")
-    out = [f"{doc['ref']} against live v{doc['against']['version']}"
-           + (" (made from an older version: going live also undoes what changed since)" if doc["stale"] else ""),
+    v = doc["against"]["version"]
+    out = [f"{doc['ref']} against " + (f"v{v}, the version it was made from" if doc["conflict"] else
+                                       f"live v{v}" + (" (made from an older version; shown on top of the live one, as it goes live)"
+                                                       if doc["stale"] else "")),
+           *([f"it cannot go live: {doc['conflict']['text']}"] if doc["conflict"] else []),
            f"title: {doc['title']}"]
     if doc["why"]:
         out.append(f"why: {doc['why']}")

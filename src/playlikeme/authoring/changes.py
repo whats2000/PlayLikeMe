@@ -586,17 +586,22 @@ def document(auth, scenario: str, ref: str, lang: str) -> dict:
     _Text(lang)  # refuse an unknown language before any work
     d = auth.draft(scenario, ref)
     live = len(auth.versions(scenario))
+    # A draft that does not go with the live version is compared with the version it was made
+    # from: what it was meant to change, not what it lacks of the newer versions.
+    clash = auth.conflict(scenario, ref)
+    against = {"ref": "live", "version": live} if clash is None else \
+        {"ref": f"v{d.base_version}", "version": d.base_version}
     title, _, why = d.reason.partition("\n")
     stamp = json.dumps(d.verify, sort_keys=True)
-    key = (scenario, auth._commit_of(scenario, ref), auth._commit_of(scenario, "live"), lang, stamp)
+    key = (scenario, auth._shown(scenario, ref), auth._commit_of(scenario, "live"), lang, stamp)
     cache = auth.__dict__.setdefault("_changes_cache", {})
     if key not in cache:
-        cs = diff_scenarios(auth.load(scenario, ref), auth.load(scenario, "live"), lang) if False else \
-            diff_scenarios(auth.load(scenario, "live"), auth.load(scenario, ref), lang)
+        cs = diff_scenarios(auth.load(scenario, against["ref"]), auth.load(scenario, ref), lang)
         unattributed = attribute(cs, d.verify, auth, scenario)
         v = d.verify
         cache[key] = {
-            "against": {"ref": "live", "version": live}, "stale": d.base_version < live,
+            "against": against, "stale": d.base_version < live,
+            "conflict": None if clash is None else {"files": clash.paths, "text": str(clash)},
             "changes": [c.to_json() for c in cs], "places": _places(cs), "unattributed": unattributed,
             "verify": None if v is None else {
                 "checked": v.get("frames_checked", 0), "identified": v.get("frames_identified", 0),

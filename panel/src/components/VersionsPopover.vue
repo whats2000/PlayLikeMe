@@ -4,8 +4,7 @@
 // its keys are 審閱 (a text button: reviewing is optional), 上線 (the accent: it goes live at once,
 // the toast withdraws it) and 退回草稿 (the trash: the toast restores it). Every version but the
 // live one has 退回, which makes it live again. Offline nothing can go live or be sent back.
-// A stale draft (made from an older version than live) says so in its card, and its 上線 asks
-// first, under that 上線. A draft never verified has 驗證. The button pressed shows its spinner and
+// A draft that conflicts with the live version says so in its card and cannot go live. A draft never verified has 驗證. The button pressed shows its spinner and
 // "…中" until the list shows the result; the others wait. A draft going live at a safe point stays
 // listed with a tag.
 import Button from 'primevue/button'
@@ -16,7 +15,6 @@ import { vTooltip } from '../directives/tooltip'
 import { useConnection } from '../stores/connection'
 import { useReview } from '../stores/review'
 import { useVersions, type PendAct } from '../stores/versions'
-import StaleConfirm from './StaleConfirm.vue'
 
 const emit = defineEmits<{ done: [] }>()
 const { t, locale } = useI18n()
@@ -60,10 +58,6 @@ function checkOf(d: DraftSummary): { text: string; tip: string; changed: boolean
     changed: v.changed > 0,
   }
 }
-const staleOf = (d: DraftSummary) => {
-  const c = detail[d.n]
-  return c?.stale ? t('ver.stale', { b: c.base_version, l: c.against.version }) : null
-}
 const when = (at: string | null) => {
   if (!at) return ''
   const d = new Date(at)
@@ -76,15 +70,13 @@ async function startReview(n: number): Promise<void> {
 }
 /** a draft under review stays reviewed until it is done (then the review ends) */
 function goLive(n: number): void {
-  if (review.number === n) void review.decide('live', n, 'list')
-  else void versions.goLive(n, 'list')
+  if (review.number === n) void review.decide('live', n)
+  else void versions.goLive(n)
 }
 function reject(n: number): void {
   if (review.number === n) void review.decide('drop', n)
   else void versions.reject(n)
 }
-/** the 上線 of the draft asked about: the stale question opens under it and hands the keyboard back to it */
-const liveBtn = () => (versions.ask ? document.querySelector<HTMLElement>(`.vp-draft[data-n="${versions.ask.n}"] [data-a="go-live"]`) : null)
 /** a version's note: the first one, made from the file, in words */
 const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : reason)
 </script>
@@ -105,9 +97,9 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
           <span v-if="review.number === d.n" class="vp-tag">{{ t('ver.reviewing') }}</span>
           <span v-if="d.state === 'going_live'" class="vp-tag" data-a="going">{{ t('ver.goingDraft', { v: versions.goingLive ?? '?' }) }}</span>
         </div>
-        <div v-if="staleOf(d)" class="vp-stale" role="note">
+        <div v-if="detail[d.n]?.conflict" class="vp-conflict" role="note">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
-          <span>{{ staleOf(d) }}</span>
+          <span>{{ t('ver.conflict') }}</span>
         </div>
         <div class="vp-title">{{ titleOf(d) }}</div>
         <div v-if="whyOf(d)" class="vp-mu">{{ t('ver.why', { w: whyOf(d) }) }}</div>
@@ -144,7 +136,7 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
               class="vp-accent"
               size="small"
               data-a="go-live"
-              :disabled="!!held || d.state === 'going_live'"
+              :disabled="!!held || d.state === 'going_live' || !!detail[d.n]?.conflict"
               :aria-busy="doing('golive', d.n) || undefined"
               @click="goLive(d.n)"
             >
@@ -177,7 +169,6 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
       </div>
     </template>
     <div v-else class="vp-empty vp-mu">{{ t('ver.none') }}</div>
-    <StaleConfirm where="list" :anchor="liveBtn" />
     <div class="vp-sec">{{ t('ver.versions') }} <span>{{ versions.listed.length }}</span></div>
     <!-- one grid: the number, the who-and-when and the action slot line up row to row -->
     <div class="vp-vers">
@@ -292,7 +283,7 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
 .vp-empty {
   padding: 4px 6px 2px;
 }
-.vp-stale {
+.vp-conflict {
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -303,7 +294,7 @@ const note = (reason: string) => (reason === 'imported' ? t('ver.imported') : re
   font-size: 11.5px;
   line-height: 1.4;
 }
-.vp-stale svg {
+.vp-conflict svg {
   margin-top: 1px;
 }
 .vp-spin {

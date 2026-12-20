@@ -1244,15 +1244,17 @@ tests use generic fixtures: small test pages written for the purpose.
 
 ### Adding and sharing scenarios from the panel
 
-Status: planned for the pull request after the author panel's, in this order.
-Each part that changes the panel is a demo on the board first.
+In this order. Parts 1 and 2 belong to the author panel's pull request; part 3
+is planned. Each part that changes the panel is a demo on the board first.
 
-1. **A draft goes live on top of the newest version.** Today a draft made from
-   an older version replaces what went live after it. Instead its own changes
-   are applied to the live version, the result is checked as any draft is, and
-   only then does it go live. Where the two changed the same thing, nothing
-   goes live: the panel names the files, and the author or the agent proposes
-   again from the newest version.
+1. **A draft goes live on top of the newest version.** A draft made from an
+   older version never undoes what went live after it: its own changes are
+   applied to the live version, the result is checked as any draft is, and
+   only then does it go live. A waiting draft is shown, compared and verified
+   as that result, so what is reviewed is what goes live, and a check made
+   before the live version moved no longer counts. Where the two changed the
+   same place, or the result does not load, the draft cannot go live: the
+   panel says so, and the agent proposes again from the newest version.
 2. **New and installed scenarios**, from the scenario list of the run picker:
    - *New* takes a name and makes an empty scenario, already a git repository,
      for the agent to build in.

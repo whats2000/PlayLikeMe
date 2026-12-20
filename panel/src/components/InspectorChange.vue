@@ -74,7 +74,6 @@ function verifyNow(): void {
       <template v-if="!c">
         <p class="ic-note">{{ d.title }}</p>
         <p v-if="d.why" class="ic-note">{{ t('ver.why', { w: d.why }) }}</p>
-        <p v-if="d.stale" class="ic-note warn">{{ t('rv.stale') }}</p>
         <p class="ic-note key-text" v-html="keyHtml(t('rv.start'))" />
         <LoadingSpin v-if="verifying" class="ic-vf" data-a="verifying" :delay="0" :size="11" :word="t('rv.verifying')" />
       </template>
@@ -153,9 +152,6 @@ function verifyNow(): void {
   margin: 4px 0;
   font-size: 12px;
   color: var(--muted);
-}
-.ic-note.warn {
-  color: var(--warn);
 }
 .ic-card {
   border: 1px solid var(--border);

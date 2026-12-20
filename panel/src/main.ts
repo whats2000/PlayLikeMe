@@ -1,7 +1,6 @@
 import Aura from '@primevue/themes/aura'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
-import ConfirmationService from 'primevue/confirmationservice'
 import ToastService from 'primevue/toastservice'
 import { createApp } from 'vue'
 // first: it records the keys this page takes, before any of its code can take one
@@ -23,6 +22,5 @@ createApp(App)
   .use(createPinia())
   .use(i18n)
   .use(PrimeVue, { theme: { preset: Aura, options: { darkModeSelector: '.dark' } } })
-  .use(ConfirmationService)
   .use(ToastService)
   .mount('#app')

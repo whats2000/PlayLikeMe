@@ -15,11 +15,11 @@ const draft = (n: number, state: DraftSummary['state'] = 'pending'): DraftSummar
   state, verify: null, reject: null,
 })
 
-function changesOf(n: number, stale: boolean): DraftChanges {
+function changesOf(n: number, conflict: boolean): DraftChanges {
   const c = (scope: DraftChanges['changes'][number]['scope']) => ({ scope }) as DraftChanges['changes'][number]
   return {
     draft: n, ref: `draft/${n}`, author: { kind: 'agent', name: '' }, state: 'pending', title: 't', why: null,
-    against: { ref: 'live', version: 3 }, base_version: stale ? 1 : 3, stale, places: [], verify: null, unattributed: [],
+    against: { ref: 'live', version: 3 }, base_version: 1, stale: true, conflict: conflict ? { files: ['toy.yaml'], text: 'x' } : null, places: [], verify: null, unattributed: [],
     changes: [c('node'), c('event'), c('template')],
   }
 }
@@ -27,7 +27,7 @@ function changesOf(n: number, stale: boolean): DraftChanges {
 /** The daemon as a stub that records every call; each answer can be replaced. */
 function stubApi() {
   const calls: string[] = []
-  const state = { live: 1, going_live: null as number | null, pinned: null as number | null, movesPin: true, stale: false }
+  const state = { live: 1, going_live: null as number | null, pinned: null as number | null, movesPin: true, conflict: false }
   /** the drafts as the daemon keeps them: a go-live, a reject and a restore move them */
   const drafts: Record<number, DraftSummary['state']> = { 1: 'pending', 2: 'rejected' }
   /** a rollback version: the version it repeats */
@@ -78,7 +78,7 @@ function stubApi() {
     d.versions = { ...d.versions, live: state.live, going_live: state.going_live, pinned: state.pinned, history: history() }
     return d
   })
-  vi.spyOn(api, 'draftChanges').mockImplementation(async (_id, n) => changesOf(n, state.stale))
+  vi.spyOn(api, 'draftChanges').mockImplementation(async (_id, n) => changesOf(n, state.conflict))
   vi.spyOn(api, 'verify').mockImplementation(async (id, n) => {
     calls.push(`verify ${id} ${n}`)
     return {}
@@ -340,34 +340,22 @@ describe('versions store', () => {
   })
 })
 
-describe('the stale go-live question', () => {
-  it('a draft made from an older version asks first; no sends nothing, yes goes live', async () => {
-    const { versions, calls, state } = await setup()
-    state.stale = true
+describe('a draft made from an older version', () => {
+  it('goes live with no question: it undoes nothing', async () => {
+    const { versions, calls } = await setup()
+    await versions.loadDetail(1)
     calls.length = 0
-    const p = versions.goLive(1)
-    await flush()
-    // nothing is loading while the question is open
-    expect(versions.ask).toEqual({ n: 1, base: 1, count: 2, where: 'list' })
-    expect(versions.pend).toBeNull()
-    expect(calls).toEqual([])
-    versions.answer(false)
-    expect(await p).toBe(false)
-    expect(calls).toEqual([])
-    const q = versions.goLive(1, 'bar')
-    await flush()
-    expect(versions.ask?.where).toBe('bar')
-    versions.answer(true)
-    expect(await q).toBe(true)
-    expect(calls).toContain('goLive toy draft/1')
+    expect(await versions.goLive(1)).toBe(true)
+    expect(calls[0]).toBe('goLive toy draft/1')
   })
 
-  it('a draft made from the live version goes live with no question', async () => {
-    const { versions, calls } = await setup()
+  it('that conflicts with the live version is not sent', async () => {
+    const { versions, calls, state } = await setup()
+    state.conflict = true
+    await versions.loadDetail(1)
     calls.length = 0
-    await versions.goLive(1)
-    expect(versions.ask).toBeNull()
-    expect(calls[0]).toBe('goLive toy draft/1')
+    expect(await versions.goLive(1)).toBe(false)
+    expect(calls).toEqual([])
   })
 })
 

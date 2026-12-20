@@ -30,7 +30,7 @@ const bar = ch({
 const setting = ch({ n: 2, scope: 'scenario', lane: null, place: 'scenario', fields: [{ name: 'grace', label: 'Unknown wait', before: 8, after: 60 }], before: 8, after: 60, hits: [] })
 const doc: DraftChanges = {
   draft: 1, ref: 'draft/1', author: { kind: 'agent', name: '' }, state: 'pending', title: 'raise the menu bar', why: 'it misread',
-  against: { ref: 'live', version: 1 }, base_version: 1, stale: false, places: ['menu', 'scenario'],
+  against: { ref: 'live', version: 1 }, base_version: 1, stale: false, conflict: null, places: ['menu', 'scenario'],
   verify: { checked: 12, identified: 12, changed: 1, proven: true, why_not: null }, unattributed: [], changes: [bar, setting],
 }
 

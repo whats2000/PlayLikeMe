@@ -81,9 +81,10 @@ def test_go_live_on_stopped_runner_applies_at_once(tmp_path):
 def test_second_go_live_supersedes_pending(tmp_path):
     a, runner = setup(tmp_path)
     a.attach("toy", runner)
-    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    d1 = propose(a, 0.85)
     runner.step()
     a.go_live("toy", d1)
+    d2 = propose(a, 0.8)
     st = a.go_live("toy", d2)
     assert st.going_live == 3
     assert a.draft("toy", d1).state == "superseded"
@@ -168,8 +169,9 @@ def test_detach_with_pending_swap_marks_draft_live(tmp_path):
 
 def test_restart_reconciles_going_live_drafts(tmp_path):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
-    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    d1 = propose(a, 0.85)
     a.go_live("toy", d1)
+    d2 = propose(a, 0.8)
     a.go_live("toy", d2)
     a._set_draft_state("toy", 1, "going_live")  # as left by a process that died mid-swap
     a._set_draft_state("toy", 2, "going_live")
@@ -274,16 +276,18 @@ def test_failed_tree_update_leaves_nothing_live(tmp_path, monkeypatch):
 
 def test_older_live_draft_reads_superseded(tmp_path):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
-    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    d1 = propose(a, 0.85)
     a.go_live("toy", d1)
+    d2 = propose(a, 0.8)
     a.go_live("toy", d2)
     assert (a.draft("toy", d1).state, a.draft("toy", d2).state) == ("superseded", "live")
 
 
 def test_rollback_supersedes_live_drafts(tmp_path):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
-    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    d1 = propose(a, 0.85)
     a.go_live("toy", d1)
+    d2 = propose(a, 0.8)
     a.go_live("toy", d2)
     a.go_live("toy", "v1")
     assert (a.draft("toy", d1).state, a.draft("toy", d2).state) == ("superseded", "superseded")
@@ -328,8 +332,9 @@ def test_rejected_draft_cannot_go_live(tmp_path):
 def test_verify_keeps_stored_state(tmp_path):
     import json
     a = Authoring(toy_workspace(tmp_path), FakeClock())
-    d1, d2 = propose(a, 0.85), propose(a, 0.8)
+    d1 = propose(a, 0.85)
     a.go_live("toy", d1)
+    d2 = propose(a, 0.8)
     a.go_live("toy", d2)
     assert a.draft("toy", d1).state == "superseded"
     a.verify("toy", d1)

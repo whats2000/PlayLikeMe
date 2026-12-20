@@ -5,8 +5,8 @@
 // accent: always clickable, reviewing never holds going live back), 退回草稿 and ×. Offline the
 // review still reads, but going live and sending back wait for the reconnect; while an action is in
 // flight they wait for its answer, the pressed one with its spinner and "…中". Going live or sending
-// back keeps the review until it is done; a failure leaves the author reviewing. A stale draft adds
-// a warning row under the bar (it grows to 66 px), and its 上線 asks first, under the button.
+// back keeps the review until it is done; a failure leaves the author reviewing. A draft that
+// conflicts with the live version has a warning row under the bar (it grows to 66 px) and no 上線.
 // F7 yields to a menu, dialog or popover that has the focus, and to marking.
 import Button from 'primevue/button'
 import { onKeyStroke } from '@vueuse/core'
@@ -18,7 +18,6 @@ import { takenHere } from '../domain/takenHere'
 import { useConnection } from '../stores/connection'
 import { useReview } from '../stores/review'
 import { useVersions } from '../stores/versions'
-import StaleConfirm from './StaleConfirm.vue'
 import LoadingSpin from './LoadingSpin.vue'
 
 const { t } = useI18n()
@@ -53,14 +52,10 @@ watch(
 )
 /** the action in flight is this draft's go-live or send-back */
 const doing = (a: 'golive' | 'drop') => versions.pend?.a === a && versions.pend.n === review.number
-const stale = computed(() => {
-  const d = review.draft
-  return d?.stale ? t('rv.staleBar', { b: d.base_version, l: d.against.version }) : null
-})
-const liveBtn = () => document.querySelector<HTMLElement>('.rvb [data-a="go-live"]')
+const conflict = computed(() => !!review.draft?.conflict)
 /** going live or sending back ends the review once it is done (back where the author was) */
 async function goLive(): Promise<void> {
-  if (review.number === null || held.value) return
+  if (review.number === null || held.value || conflict.value) return
   await review.decide('live')
 }
 async function reject(): Promise<void> {
@@ -100,7 +95,7 @@ watch(
 </script>
 
 <template>
-  <div class="rvb-w" :class="{ on: review.active, stale: review.active && !!stale }" :inert="!review.active || undefined">
+  <div class="rvb-w" :class="{ on: review.active, conflict: review.active && conflict }" :inert="!review.active || undefined">
     <div v-if="review.draft" class="rvb" role="region" :aria-label="t('rv.region')">
       <span class="rvb-l">
         <svg class="rvb-eye" viewBox="0 0 24 24" aria-hidden="true">
@@ -143,7 +138,7 @@ watch(
           :class="review.allSeen ? 'rvb-accent' : 'rvb-text'"
           size="small"
           data-a="go-live"
-          :disabled="!!held"
+          :disabled="!!held || conflict"
           :aria-busy="doing('golive') || undefined"
           @click="goLive"
         >
@@ -175,11 +170,10 @@ watch(
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
       </Button>
     </div>
-    <div v-if="review.draft && stale" class="rvb-stale" role="note" data-a="stale">
+    <div v-if="conflict" class="rvb-conflict" role="note" data-a="conflict">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
-      <span>{{ stale }}</span>
+      <span v-tooltip.bottom="t('ver.conflict')">{{ t('ver.conflict') }}</span>
     </div>
-    <StaleConfirm v-if="review.active" where="bar" :anchor="liveBtn" />
   </div>
 </template>
 
@@ -195,11 +189,11 @@ watch(
 .rvb-w.on {
   height: 36px;
 }
-/* a stale draft: a 30 px warning row under the bar */
-.rvb-w.on.stale {
+/* a draft in conflict: a 30 px warning row under the bar */
+.rvb-w.on.conflict {
   height: 66px;
 }
-.rvb-stale {
+.rvb-conflict {
   height: 30px;
   box-sizing: border-box;
   display: flex;
@@ -213,11 +207,11 @@ watch(
   white-space: nowrap;
   overflow: hidden;
 }
-.rvb-stale span {
+.rvb-conflict span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rvb-stale svg {
+.rvb-conflict svg {
   width: 14px;
   height: 14px;
   flex: none;

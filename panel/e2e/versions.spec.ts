@@ -209,7 +209,7 @@ async function goLiveAndWithdraw(page: Page, live: number, before: string) {
   await expect.poll(() => cv(page).live(), { timeout: 20_000 }).toBe(live + 2)
 }
 
-test('after a go-live the next review reads against it, and level 2 draws its changes in place', async ({ page }) => {
+test('after a go-live a draft on the same bar still reads whole, and level 2 draws its changes in place', async ({ page }) => {
   const live = await liveNow(page)
   const shown = await shownNow(page)
   await open(page)
@@ -217,24 +217,17 @@ test('after a go-live the next review reads against it, and level 2 draws its ch
   // draft 1 goes live from the list
   await chip(page).click()
   // after the spec before (a go-live withdrawn: the daemon appended a version repeating the old one),
-  // draft 1 is made from an older version than live, so going live asks first (46618be): yes
+  // draft 1 is made from an older version than live: it goes live on top of it, with no question
   await expect(draftRow(page, ONE).locator('.vp-places')).toHaveText('1 change: menu')
-  const stale = await draftRow(page, ONE).locator('.vp-stale').isVisible()
   await draftRow(page, ONE).locator('[data-a="go-live"]').click()
-  if (stale) {
-    const ask = page.locator('[role="alertdialog"]')
-    await expect(ask).toBeVisible()
-    await ask.locator('[data-c="yes"]').click()
-  }
   await expect(page.locator('.p-toast-message .toast-tx').last()).toHaveText(`v${live + 1} is going live`)
   await expect.poll(() => cv(page).live(), { timeout: 20_000 }).toBe(live + 1)
 
   try {
-    // draft 2 now reads against v(live+1): its bar was 0.9 there, not unset
+    // draft 2 raises the same bar, so it conflicts now: it reads against the version it was made from
     await startReview(page, TWO)
     await expect(pos(page)).toHaveText('4 changes')
     await page.keyboard.press('F7')
-    await expect(page.locator('.ic-card .ic-ba del')).toHaveText('0.9')
     await expect(page.locator('.ic-card .ic-ba ins')).toHaveText('0.95')
 
     // the event change: level 2 of menu, before → after drawn in its group (its own change only)
@@ -369,55 +362,31 @@ test('a version note cut short shows its whole text on hover and on keyboard foc
 // ---- the approved design's version list and review bar (written with the parity work; see the
 // report: not run in that task)
 
-test('a stale draft says so and asks before it goes live; Cancel keeps everything as it was', async ({ page }) => {
+test('a draft that conflicts with the live version says so and cannot go live', async ({ page }) => {
   const live = await liveNow(page)
   const before = await yaml(page)
   try {
     await open(page)
-    // draft 2 goes live: draft 1 is now made from an older version than live (after the specs
-    // before, draft 2 is made from an older one too, and asks first: yes)
+    // both drafts raise the same bar: once draft 2 is live, draft 1 does not go on top of it
     await chip(page).click()
     await expect(draftRow(page, TWO).locator('.vp-places')).toHaveText('2 changes: menu, list')
-    const stale2 = await draftRow(page, TWO).locator('.vp-stale').isVisible()
+    await expect(page.locator('.vp-conflict')).toHaveCount(0)
     await draftRow(page, TWO).locator('[data-a="go-live"]').click()
-    if (stale2) {
-      const yes = page.locator('[role="alertdialog"]')
-      await expect(yes).toBeVisible()
-      await yes.locator('[data-c="yes"]').click()
-    }
     await expect.poll(() => stateOf(page, 2), { timeout: 20_000 }).not.toBe('pending')
     if (!(await page.locator('.vp').isVisible())) await chip(page).click()
     const one = draftRow(page, ONE)
-    await expect(one.locator('.vp-stale')).toBeVisible()
-    await one.locator('[data-a="go-live"]').click()
-    const ask = page.locator('[role="alertdialog"]')
-    await expect(ask).toBeVisible()
-    await expect(ask.locator('[data-c="no"]')).toBeFocused()
-    // Tab stays inside the question (PrimeVue's focus trap), both ways
-    await page.keyboard.press('Tab')
-    await expect(ask.locator('[data-c="yes"]')).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(ask.locator('[data-c="no"]')).toBeFocused()
-    await page.keyboard.press('Shift+Tab')
-    await expect(ask.locator('[data-c="yes"]')).toBeFocused()
-    // it opens just under the 上線 pressed
-    const at = await one.locator('[data-a="go-live"]').boundingBox()
-    const box = await ask.boundingBox()
-    expect(box!.y).toBeGreaterThanOrEqual(at!.y + at!.height)
-    expect(box!.y).toBeLessThan(at!.y + at!.height + 16)
-    await ask.locator('[data-c="no"]').click()
-    await expect(ask).toBeHidden()
-    await expect(one.locator('[data-a="go-live"]')).toBeFocused()
-    expect(await stateOf(page, 1)).toBe('pending')
-    // the review bar flags it too, and asks from there the same way
+    await expect(one.locator('.vp-conflict')).toBeVisible()
+    await expect(one.locator('[data-a="go-live"]')).toBeDisabled()
+    await expect(one.locator('[data-a="reject"]')).toBeEnabled()
+    // the daemon refuses it too, and nothing changed
+    const now = await yaml(page)
+    const r = await page.request.post(`${API}/go-live`, { ...auth(), data: { ref: 'draft/1' } })
+    expect(r.status()).toBe(409)
+    expect(await yaml(page)).toBe(now)
+    // the review bar says so as well, and grows for it
     await one.locator('[data-a="review"]').click()
-    await expect(page.locator('.rvb-stale')).toBeVisible()
-    await page.locator('.rvb [data-a="go-live"]').click()
-    await expect(page.locator('[role="alertdialog"]')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.locator('[role="alertdialog"]')).toBeHidden()
-    await expect(bar(page)).toBeVisible()
-    await expect(page.locator('.rvb [data-a="go-live"]')).toBeFocused()
+    await expect(page.locator('.rvb-conflict')).toBeInViewport()
+    await expect(page.locator('.rvb [data-a="go-live"]')).toBeDisabled()
   } finally {
     await putBack(page, live, before)
     if ((await stateOf(page, 2)) !== 'pending') await page.request.post(`${API}/drafts/2/restore`, { ...auth(), data: {} })

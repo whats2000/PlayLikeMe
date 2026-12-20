@@ -417,17 +417,19 @@ document, served by another route, or a gap.
 
 `GET /api/scenarios/{id}/drafts/{n}/changes?lang=en|zh-TW|zh-CN|ja` (default `en`; another
 language is a 400) answers what draft `n` changes against the live version, for the panel
-and for agents (the MCP tool `get_draft_changes` reads the same list). A draft publishes its
-whole tree, so the list is `diff(live, draft)`, not `diff(draft's base, draft)`.
+and for agents (the MCP tool `get_draft_changes` reads the same list). A waiting draft is read
+as it will go live: its own changes applied to the live version. The same holds wherever
+`draft/{n}` is read (the scenario, verify), so the list is what going live changes.
 
 | field | meaning |
 |---|---|
 | `draft`, `ref`, `author{kind,name}`, `state` | the draft |
 | `title`, `why` | the first line of the draft's `reason`; the rest of it, or null |
-| `against{ref:"live",version}` | the version compared against |
-| `base_version`, `stale` | `stale` when the draft was made from an older version than live: going live also undoes what the newer versions changed, and the list shows those reversals |
+| `against{ref,version}` | the version compared against: `live`, or for a conflict the version the draft was made from |
+| `base_version`, `stale` | `stale` when the draft was made from an older version than live |
+| `conflict` | null, or `{files[], text}`: the draft changes the same place as a newer version (`files`), or does not load on top of it (`files` is empty). It cannot go live (409), and it is read as it was made |
 | `places[]` | where the changes are: state ids, `global`, `unknown`, `scenario` |
-| `verify` | null if never verified, else `{checked, identified, changed, proven, why_not}` (kept frames replayed, not full coverage) |
+| `verify` | null if never verified, or verified against files that are no longer live, else `{checked, identified, changed, proven, why_not}` (kept frames replayed, not full coverage) |
 | `unattributed[]` | frames that decide differently and that no change explains |
 | `changes[]` | one per changed object, in reading order (states, global events, unknown-screen events, scenario settings, template files) |
 

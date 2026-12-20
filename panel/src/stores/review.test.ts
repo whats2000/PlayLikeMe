@@ -28,7 +28,7 @@ const setting = ch({ n: 3, scope: 'scenario', lane: null, place: 'scenario' })
 function doc(changes: DraftChange[]): DraftChanges {
   return {
     draft: 1, ref: 'draft/1', author: { kind: 'agent', name: '' }, state: 'pending', title: 'raise the bar', why: null,
-    against: { ref: 'live', version: 1 }, base_version: 1, stale: false, places: ['menu'],
+    against: { ref: 'live', version: 1 }, base_version: 1, stale: false, conflict: null, places: ['menu'],
     verify: { checked: 3, identified: 3, changed: 0, proven: true, why_not: null }, unattributed: [], changes,
   }
 }
@@ -259,17 +259,6 @@ describe('review store', () => {
     expect(review.active).toBe(false)
     // its own go-live is not news: no 'no longer waiting'
     expect(toasts.items.map((x) => x.text)).not.toContain('This draft is no longer waiting; the review ended')
-  })
-
-  it('a stale draft asks from the review bar before going live', async () => {
-    const { review, versions } = setup(undefined, { stale: true, base_version: 1, against: { ref: 'live', version: 3 } })
-    await versions.refresh()
-    await review.enter(1)
-    const p = review.decide('live')
-    await vi.waitFor(() => expect(versions.ask).toMatchObject({ n: 1, where: 'bar' }))
-    versions.answer(false)
-    await p
-    expect(review.active).toBe(true)
   })
 
   it('a reload puts the review back: the draft, the change shown, the seen ones and the place to go back to', async () => {

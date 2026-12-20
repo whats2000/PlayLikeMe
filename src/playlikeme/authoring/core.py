@@ -26,7 +26,7 @@ from playlikeme.imageio import read_image
 from playlikeme.nodes.core.match import best_match
 from playlikeme.nodes.templates import TemplateStore
 from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
-from playlikeme.store.git import DirtyRepo, Git, StoreError
+from playlikeme.store.git import DirtyRepo, DraftConflict, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.feedback import add_feedback, read_feedback, remove_feedback
 from playlikeme.store.handoffs import HANDOFFS_KEEP, Handoff, HandoffQueue, UnknownIncident
@@ -84,6 +84,8 @@ class Authoring:
         self._lock = threading.RLock()
         self._repos: dict[str, ScenarioRepo] = {}
         self._runtimes: dict[str, _Runtime] = {}
+        # (draft commit, live commit) -> the draft on the live version, or why it does not go there
+        self._merged: dict[tuple[str, str], str | DraftConflict] = {}
         self._views: dict[tuple[str, str], tuple] = {}   # (scenario, commit) -> what `scenario` read
 
     # -- reading ----------------------------------------------------------
@@ -122,6 +124,69 @@ class Authoring:
             return found
         raise StoreError(f"unknown ref {ref}")
 
+    def _on_live(self, scenario: str, n: int) -> str:
+        """Draft `n` as it goes live: what it changed, on the live version, checked to load.
+        DraftConflict when the two do not go together."""
+        with self._lock:
+            repo = self._repo(scenario)
+            ref = f"draft/{n}"
+            commit, live = self._commit_of(scenario, ref), repo.head()
+            base = repo.parent(commit)
+            if base is None or base == live or repo.tree(base) == repo.tree(live):
+                return commit
+            got = self._merged.get((commit, live))
+            if got is None:
+                try:
+                    got = self._merge(scenario, ref, commit, live)
+                except DraftConflict as e:
+                    got = e
+                while len(self._merged) >= 64:
+                    del self._merged[next(iter(self._merged))]
+                self._merged[commit, live] = got
+            if isinstance(got, DraftConflict):
+                raise got.with_traceback(None)
+            return got
+
+    def _merge(self, scenario: str, ref: str, commit: str, live: str) -> str:
+        repo, cache = self._repo(scenario), self.ws.cache_dir(scenario)
+        tree, clash = repo.merge(commit, live)
+        if clash:
+            raise DraftConflict(ref, clash)
+        root = repo.export(tree, cache / tree)
+        try:
+            loaded = load_scenario(self._scenario_file(root))
+        except ScenarioError as e:
+            shutil.rmtree(root, ignore_errors=True)
+            raise DraftConflict(ref, [], str(e)) from None
+        except BaseException:
+            shutil.rmtree(root, ignore_errors=True)
+            raise
+        new = repo.commit_tree(tree, live, {**repo.trailers(commit), "Load-Version": loaded.version},
+                               repo.subject(commit))
+        os.replace(root, cache / new)   # same files, under the commit's name
+        return new
+
+    def conflict(self, scenario: str, ref: str) -> DraftConflict | None:
+        """Why the waiting draft `ref` cannot go live on the live version, if it cannot."""
+        if self.draft(scenario, ref).state != "pending":
+            return None
+        try:
+            self._on_live(scenario, int(ref.split("/")[1]))
+        except DraftConflict as e:
+            return e
+        return None
+
+    def _shown(self, scenario: str, ref: str) -> str:
+        """The commit `ref` is read as: a waiting draft as it will go live, so what is shown,
+        compared and checked is what goes live. One that conflicts is read as it was made."""
+        with self._lock:
+            if _DRAFT_REF.fullmatch(ref) and self.draft(scenario, ref).state == "pending":
+                try:
+                    return self._on_live(scenario, int(ref.split("/")[1]))
+                except DraftConflict:
+                    pass
+            return self._commit_of(scenario, ref)
+
     def _export(self, scenario: str, commit: str) -> Path:
         return self._repo(scenario).export(commit, self.ws.cache_dir(scenario) / commit)
 
@@ -139,7 +204,10 @@ class Authoring:
                 keep.add(vs[pin - 1].commit)
             for n in repo.draft_numbers():
                 if self.draft(scenario, f"draft/{n}").state in ("pending", "going_live"):
-                    keep.add(repo.draft_commit(n))
+                    made = repo.draft_commit(n)
+                    keep.add(made)
+                    if isinstance(on_live := self._merged.get((made, repo.head())), str):
+                        keep.add(on_live)
             rt = self._runtime(scenario)
             roots = {Path(r) for r in in_use}
             if rt.pending is not None:
@@ -164,12 +232,16 @@ class Authoring:
         return found[0]
 
     def load(self, scenario: str, ref: str) -> LoadedScenario:
-        root = self._export(scenario, self._commit_of(scenario, ref))
+        root = self._export(scenario, self._shown(scenario, ref))
         return load_scenario(self._scenario_file(root))
 
     # -- drafts -----------------------------------------------------------
     def _draft_file(self, scenario: str, n: int) -> Path:
         return self.ws.drafts_dir(scenario) / f"{n}.json"
+
+    def _draft_meta(self, scenario: str, n: int) -> dict:
+        f = self._draft_file(scenario, n)
+        return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
 
     def _draft_numbers(self, scenario: str) -> list[int]:
         return self._repo(scenario).draft_numbers()
@@ -228,8 +300,7 @@ class Authoring:
         repo = self._repo(scenario)
         t = repo.trailers(commit)
         base = repo.parent_version(commit, vs) or len(vs)
-        f = self._draft_file(scenario, n)
-        meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+        meta = self._draft_meta(scenario, n)
         if meta.get("state") == "going_live":
             pending = self._runtime(scenario).pending
             if pending is None or pending.draft != n:
@@ -240,6 +311,13 @@ class Authoring:
             live = self._live_number(scenario, vs)
             if not (1 <= live <= len(vs) and vs[live - 1].draft == n):
                 meta["state"] = "superseded"
+        if meta.get("state", "pending") == "pending" and meta.get("verify"):
+            # the check compared the draft on the live version with the live version: it holds
+            # only while the files live are the ones it ran on
+            made_on = repo.parent(commit)
+            ran_on = meta.get("verified_on") or (repo.tree(made_on) if made_on else None)
+            if vs and ran_on != repo.tree(vs[-1].commit):
+                meta["verify"] = None
         return Draft(n, f"draft/{n}", Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),
                      _unflatten(t.get("Reason", "")), t.get("Incident"), base,
                      meta.get("state", "pending"), meta.get("verify"), meta.get("reject"))
@@ -287,7 +365,7 @@ class Authoring:
             for m, image in checked:
                 self._store_mark(scenario, m, image, "author")
             _write_json(self._draft_file(scenario, d.n),
-                        {"state": "rejected", "verify": d.verify, "reject": {"note": note}})
+                        {**self._draft_meta(scenario, d.n), "state": "rejected", "reject": {"note": note}})
 
     def restore(self, scenario: str, ref: str) -> None:
         """Take a rejected or superseded draft back to pending (the undo of a reject or of a
@@ -296,9 +374,8 @@ class Authoring:
             d = self.draft(scenario, ref)
             if d.state not in ("rejected", "superseded"):
                 raise StoreError(f"{ref} is {d.state}, not rejected or superseded")
-            f = self._draft_file(scenario, d.n)
-            meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
-            _write_json(f, {"verify": None, **meta, "state": "pending", "reject": None})
+            _write_json(self._draft_file(scenario, d.n),
+                        {"verify": None, **self._draft_meta(scenario, d.n), "state": "pending", "reject": None})
 
     def draft_changes(self, scenario: str, ref: str, lang: str = "en") -> dict:
         """What `ref` changes against the live version: docs/ui-data-contract.md, Draft changes."""
@@ -485,9 +562,8 @@ class Authoring:
 
     # -- going live ---------------------------------------------------------
     def _set_draft_state(self, scenario: str, n: int, state: str) -> None:
-        f = self._draft_file(scenario, n)
-        meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
-        _write_json(f, {"verify": None, "reject": None, **meta, "state": state})
+        _write_json(self._draft_file(scenario, n),
+                    {"verify": None, "reject": None, **self._draft_meta(scenario, n), "state": state})
 
     def _settle(self, scenario: str, n: int) -> str:
         """A going_live draft nothing is waiting for: main holds it, or has moved past it."""
@@ -556,7 +632,10 @@ class Authoring:
                 raise StoreError(f"{ref} is going live")
             if (vs := repo.versions()) and vs[-1].draft == n:
                 raise StoreError(f"{ref} is already live")
-            return self._commit_of(scenario, ref), n
+            commit = self._on_live(scenario, n)
+            if repo.tree(commit) == repo.tree(repo.head()):
+                raise StoreError(f"{ref} changes nothing: the live version already has its changes")
+            return commit, n
         if m := re.fullmatch(r"v(\d+)", ref):
             n = int(m.group(1))
             old = self._commit_of(scenario, ref)
@@ -725,7 +804,7 @@ class Authoring:
 
     def scenario(self, id: str, ref: str = "live") -> ScenarioView:
         with self._lock:
-            commit = self._commit_of(id, ref)
+            commit = self._shown(id, ref)
             read = self._views.pop((id, commit), None)   # (a commit never changes: parsed once)
             if read is None:
                 file = self._scenario_file(self._export(id, commit))
@@ -778,12 +857,14 @@ class Authoring:
             n = self.draft(scenario, ref).n
             if since is None:
                 since = self.pinned(scenario) or 1
+            repo = self._repo(scenario)
+            ran_on = repo.tree(repo.head())
         # The replay takes seconds and reads only immutable versions: outside the lock.
         result = run_verify(self, scenario, ref, since, max_frames)
         with self._lock:
             # Only the verify field: the stored state may have changed meanwhile, and the state
             # draft() reads is computed (a stored `live` reads `superseded` once replaced).
-            f = self._draft_file(scenario, n)
-            meta = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
-            _write_json(f, {"state": "pending", "reject": None, **meta, "verify": to_json(result)})
+            _write_json(self._draft_file(scenario, n),
+                        {"state": "pending", "reject": None, **self._draft_meta(scenario, n),
+                         "verify": to_json(result), "verified_on": ran_on})
             return result

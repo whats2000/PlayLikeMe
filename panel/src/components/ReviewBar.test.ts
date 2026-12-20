@@ -23,7 +23,7 @@ function ch(n: number, state: string): DraftChange {
 }
 const doc: DraftChanges = {
   draft: 1, ref: 'draft/1', author: { kind: 'agent', name: '' }, state: 'pending', title: 'raise the bar', why: null,
-  against: { ref: 'live', version: 1 }, base_version: 1, stale: false, places: ['menu', 'list'], verify: null,
+  against: { ref: 'live', version: 1 }, base_version: 1, stale: false, conflict: null, places: ['menu', 'list'], verify: null,
   unattributed: [], changes: [ch(1, 'menu'), ch(2, 'list')],
 }
 
@@ -160,24 +160,22 @@ describe('ReviewBar', () => {
     expect(w.find('[data-a="next"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('a stale draft adds a warning row under the bar, and its go-live asks under the button first', async () => {
-    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, stale: true, base_version: 1, against: { ref: 'live', version: 3 } })
-    const { w, review, versions } = await make()
+  it('a draft made from an older version has no warning', async () => {
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, stale: true })
+    const { w } = await make()
     await flushPromises()
-    expect(w.find('.rvb-w').classes()).toContain('stale')
-    expect(w.find('[data-a="stale"]').text()).toBe('Made from v1; v3 is live now: going live also undoes the later changes, and asks first')
-    await goLive(w).trigger('click')
+    expect(w.find('[data-a="conflict"]').exists()).toBe(false)
+    expect(goLive(w).attributes('disabled')).toBeUndefined()
+  })
+
+  it('a draft in conflict adds a warning row under the bar and cannot go live, but can be sent back', async () => {
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, stale: true, conflict: { files: ['toy.yaml'], text: 'x' } })
+    const { w } = await make()
     await flushPromises()
-    const ask = document.querySelector<HTMLElement>('.p-confirmpopup.vsc-pop')
-    expect(ask?.textContent).toContain('Going live also undoes the changes made after v1 (2 in all). Go live?')
-    expect(api.goLive).not.toHaveBeenCalled()
-    expect(document.activeElement).toBe(ask!.querySelector('[data-c="no"]'))
-    ask!.querySelector<HTMLElement>('[data-c="no"]')!.click()
-    await flushPromises()
-    expect(versions.ask).toBeNull()
-    expect(document.querySelector('.p-confirmpopup.vsc-pop')).toBeNull()
-    expect(review.active).toBe(true)
-    expect(document.activeElement).toBe(goLive(w).element)
+    expect(w.find('.rvb-w').classes()).toContain('conflict')
+    expect(w.find('[data-a="conflict"]').text()).toBe('Conflicts with the live version, so it cannot go live. Ask the agent to redo it.')
+    expect(goLive(w).attributes('disabled')).toBeDefined()
+    expect(w.find('[data-a="reject"]').attributes('disabled')).toBeUndefined()
   })
 
   it('the pressed go-live spins and says so until done; a failed one leaves the author reviewing', async () => {

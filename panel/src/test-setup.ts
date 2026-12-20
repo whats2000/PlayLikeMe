@@ -1,11 +1,10 @@
 // Every test starts with an empty tab session: the composer restores its words and marks from it.
 // Every mount has PrimeVue's confirm and toast services, as the app does (main.ts).
 import { config } from '@vue/test-utils'
-import ConfirmationService from 'primevue/confirmationservice'
 import ToastService from 'primevue/toastservice'
 import { beforeEach } from 'vitest'
 
-config.global.plugins = [...(config.global.plugins ?? []), ConfirmationService, ToastService]
+config.global.plugins = [...(config.global.plugins ?? []), ToastService]
 
 beforeEach(() => {
   sessionStorage.clear()

@@ -41,7 +41,7 @@ PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作
 
 ## 🖥️ 本機 daemon
 
-`playlikeme serve` 會啟動一個本機 daemon，面板和 agent 共用它。它只在 `127.0.0.1` 監聽（預設埠 47615，用 `--port` 更改），狀態存在工作區資料夾（`--workspace`）。腳本從工作區的 `scenarios/` 讀取，或用 `--scenarios` 指定別的資料夾。啟動後會印出帶有 session token 的面板網址（token 會換成 cookie，同一個 token 也是 MCP 的 bearer）和 MCP 位址。token 存在工作區的 `token` 檔，重新啟動也不會變，所以 agent 的 MCP 設定可以一直用（刪掉這個檔，下次啟動就會產生新的 token）。在同一個工作區再執行一次 `serve` 會被拒絕，並告訴你正在執行的位址。按 Ctrl+C 停止。需要先安裝 git。
+`playlikeme serve` 會啟動一個本機 daemon，面板和 agent 共用它。它只在 `127.0.0.1` 監聽（預設埠 47615，用 `--port` 更改），狀態存在工作區資料夾（`--workspace`）。腳本從工作區的 `scenarios/` 讀取，或用 `--scenarios` 指定別的資料夾。啟動後會印出帶有 session token 的面板網址（token 會換成 cookie，同一個 token 也是 MCP 的 bearer）和 MCP 位址。token 存在工作區的 `token` 檔，重新啟動也不會變，所以 agent 的 MCP 設定可以一直用（刪掉這個檔，下次啟動就會產生新的 token）。在同一個工作區再執行一次 `serve` 會被拒絕，並告訴你正在執行的位址。按 Ctrl+C 停止。需要先安裝 git 2.40 或更新版本。
 
 ## 👥 適合誰
 

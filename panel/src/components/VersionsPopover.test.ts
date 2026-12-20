@@ -22,7 +22,7 @@ const ver = (n: number): VersionEntry => ({ n, author: { kind: 'author', name: '
 function changes(n: number, verify: DraftChanges['verify']): DraftChanges {
   return {
     draft: n, ref: `draft/${n}`, author: { kind: 'agent', name: '' }, state: 'pending', title: `raise bar ${n}`, why: 'too many misses',
-    against: { ref: 'live', version: 2 }, base_version: 2, stale: false, places: ['menu', 'global', 'scenario'], verify, unattributed: [],
+    against: { ref: 'live', version: 2 }, base_version: 2, stale: false, conflict: null, places: ['menu', 'global', 'scenario'], verify, unattributed: [],
     changes: [],
   }
 }
@@ -109,67 +109,17 @@ describe('the versions list', () => {
   })
 })
 
-describe('the versions list: stale drafts, verifying, work in flight', () => {
-  it('a stale draft says so in its card, and its go-live asks first, in a popup under that go-live', async () => {
-    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => ({ ...changes(n, null), stale: n === 3, base_version: 1, changes: [{ scope: 'node' }, { scope: 'template' }] as DraftChanges['changes'] }))
-    const { w, versions } = await make()
-    const card = w.findAll('.vp-draft')[0]
-    expect(card.find('.vp-stale').text()).toBe('Made from v1; v2 is live now: going live also undoes the later changes')
-    expect(w.findAll('.vp-draft')[1].find('.vp-stale').exists()).toBe(false)
-    await card.find('[data-a="go-live"]').trigger('click')
-    await flushPromises()
-    expect(api.goLive).not.toHaveBeenCalled()
-    // PrimeVue's ConfirmPopup, one for the list, opened on the card's go-live
-    const pop = () => document.querySelector<HTMLElement>('.p-confirmpopup.vsc-pop')
-    expect(pop()?.getAttribute('role')).toBe('alertdialog')
-    expect(pop()?.textContent).toContain('Going live also undoes the changes made after v1 (1 in all). Go live?')
-    expect(document.activeElement).toBe(pop()!.querySelector('[data-c="no"]'))
-    // Esc answers no and hands the keyboard back to go-live; it never reaches the panel's own Esc
-    const esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
-    const panel = vi.fn()
-    window.addEventListener('keydown', panel)
-    pop()!.querySelector<HTMLElement>('[data-c="no"]')!.dispatchEvent(esc)
-    window.removeEventListener('keydown', panel)
-    await flushPromises()
-    expect(panel).not.toHaveBeenCalled()
-    expect(versions.ask).toBeNull()
-    expect(pop()).toBeNull()
-    expect(api.goLive).not.toHaveBeenCalled()
-    expect(document.activeElement).toBe(card.find('[data-a="go-live"]').element)
-    await card.find('[data-a="go-live"]').trigger('click')
-    await flushPromises()
-    pop()!.querySelector<HTMLElement>('[data-c="yes"]')!.click()
-    await flushPromises()
-    expect(vi.mocked(api.goLive).mock.calls).toEqual([['toy', { ref: 'draft/3' }]])
+describe('the versions list: drafts in conflict, verifying, work in flight', () => {
+  it('a draft in conflict says so in its card and cannot go live; one only made earlier says nothing', async () => {
+    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => ({ ...changes(n, null), stale: true, base_version: 1, conflict: n === 3 ? { files: ['toy.yaml'], text: 'x' } : null }))
+    const { w } = await make()
+    const [one, two] = w.findAll('.vp-draft')
+    expect(one.find('.vp-conflict').text()).toBe('Conflicts with the live version, so it cannot go live. Ask the agent to redo it.')
+    expect(one.find('[data-a="go-live"]').attributes('disabled')).toBeDefined()
+    expect(one.find('[data-a="reject"]').attributes('disabled')).toBeUndefined()
+    expect(two.find('.vp-conflict').exists()).toBe(false)
+    expect(two.find('[data-a="go-live"]').attributes('disabled')).toBeUndefined()
   })
-
-  it('the stale question closed by a click outside it or a scroll under it is a no: nothing goes live', async () => {
-    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => ({ ...changes(n, null), stale: n === 3, base_version: 1, changes: [{ scope: 'node' }] as DraftChanges['changes'] }))
-    // the popup's own transition runs: that is where it starts to listen for these
-    const { w, versions } = await make(VersionsPopover, true)
-    w.find<HTMLElement>('.vp').element.style.overflow = 'auto'
-    const pop = () => document.querySelector<HTMLElement>('.p-confirmpopup.vsc-pop')
-    const ask = async () => {
-      await w.findAll('.vp-draft')[0].find('[data-a="go-live"]').trigger('click')
-      await flushPromises()
-      await new Promise((r) => setTimeout(r, 50))
-      expect(pop()).not.toBeNull()
-      expect(versions.ask).not.toBeNull()
-    }
-    const closes = async (how: () => void) => {
-      await ask()
-      how()
-      await flushPromises()
-      await new Promise((r) => setTimeout(r, 50))
-      // answered at once; the popup's leave animation takes a while in jsdom
-      expect(versions.ask).toBeNull()
-      await vi.waitFor(() => expect(pop()).toBeNull(), { timeout: 4000 })
-      expect(api.goLive).not.toHaveBeenCalled()
-    }
-    await closes(() => document.body.click())
-    // the list scrolls under it
-    await closes(() => document.querySelector('.vp')!.dispatchEvent(new Event('scroll')))
-  }, 20_000)
 
   it('a draft never verified has a verify button that shows it verifying', async () => {
     vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => changes(n, null))
@@ -273,28 +223,6 @@ describe('the version chip', () => {
     vi.spyOn(api, 'versions').mockResolvedValue([{ ...ver(1), reason: 'imported' }, ver(2)])
     const { w } = await make()
     expect(w.findAll('.vp-ver .vp-vn').map((x) => x.text())).toContain('· imported from file')
-  })
-
-  it('取消 in the stale question keeps the versions list open, its go-live with the keyboard', async () => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => ({ ...changes(n, null), stale: n === 3, base_version: 1, changes: [{ scope: 'node' }] as DraftChanges['changes'] }))
-    const { w } = await make(VersionChip, true)
-    await w.find('[data-version-chip]').trigger('click')
-    await flushPromises()
-    await new Promise((r) => setTimeout(r, 50))
-    const live = document.querySelector<HTMLElement>('.vp-draft [data-a="go-live"]')!
-    live.click()
-    await flushPromises()
-    await new Promise((r) => setTimeout(r, 50))
-    const no = document.querySelector<HTMLElement>('.p-confirmpopup.vsc-pop [data-c="no"]')!
-    expect(no).not.toBeNull()
-    no.click()
-    await flushPromises()
-    await new Promise((r) => setTimeout(r, 50))
-    expect(w.find('[data-version-chip]').attributes('aria-expanded')).toBe('true')
-    expect(document.querySelector('.vp')).not.toBeNull()
-    expect(document.activeElement).toBe(live)
-    vi.unstubAllGlobals()
   })
 
   it('opening the agent composer closes the versions list, and the list closes the composer', async () => {

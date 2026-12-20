@@ -348,9 +348,13 @@ export interface DraftChanges {
   state: string
   title: string
   why: string | null
-  against: { ref: 'live'; version: number }
+  /** what it is compared with: the live version, or for a conflict the version it was made from */
+  against: { ref: string; version: number }
   base_version: number
+  /** made from an older version than live: it is shown on top of the live one, as it goes live */
   stale: boolean
+  /** it changes what a newer version changed too, so it cannot go live; null: it can */
+  conflict: { files: string[]; text: string } | null
   places: string[]
   verify: { checked: number; identified: number; changed: number; proven: boolean; why_not: string | null } | null
   unattributed: ChangeHit[]

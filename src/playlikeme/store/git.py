@@ -36,12 +36,22 @@ class DirtyRepo(StoreError):
         super().__init__("uncommitted changes in: " + ", ".join(self.paths))
 
 
+class DraftConflict(StoreError):
+    """A draft and a version newer than the one it was made from do not go together."""
+    def __init__(self, ref: str, paths: list[str], why: str | None = None):
+        self.ref = ref
+        self.paths = list(paths)
+        what = (f"{ref} does not work with the live version ({why})" if why else
+                f"{ref} and a newer version changed the same part of: " + ", ".join(self.paths))
+        super().__init__(f"{what}; propose it again from the live version")
+
+
 class Git:
     def __init__(self, exe: str = "git"):
         self.exe = exe
 
     def run(self, repo: Path, *args: str, input: bytes | None = None,
-            env: dict | None = None) -> bytes:
+            env: dict | None = None, ok: tuple[int, ...] = (0,)) -> bytes:
         full = {k: v for k, v in os.environ.items() if k not in _STRAY}
         full.update(IDENTITY)
         full["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -51,7 +61,7 @@ class Git:
                                capture_output=True, env=full)
         except FileNotFoundError:
             raise GitMissing("git is not installed or not on PATH") from None
-        if p.returncode != 0:
+        if p.returncode not in ok:
             msg = p.stderr.decode("utf-8", "replace").strip()
             raise StoreBroken(f"git {args[0]} failed: {msg}")
         return p.stdout
