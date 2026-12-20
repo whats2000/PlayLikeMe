@@ -77,8 +77,8 @@ _DECIDED_WITHIN = 50   # the last rules checked are looked for in this many of t
 
 
 class Authoring:
-    def __init__(self, root: Path, clock, git: Git | None = None):
-        self.ws = Workspace(root)
+    def __init__(self, root: Path, clock, git: Git | None = None, scenarios: Path | None = None):
+        self.ws = Workspace(root, scenarios=scenarios)
         self.clock = clock
         self.git = git or Git()
         self._lock = threading.RLock()

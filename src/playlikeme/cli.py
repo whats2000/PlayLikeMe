@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="start the local daemon for the panel and the agent")
     serve.add_argument("--workspace", type=Path, default=None,
                        help="default: PlayLikeMe in the user data folder")
+    serve.add_argument("--scenarios", type=Path, default=None,
+                       help="the folder of scenarios (default: scenarios in the workspace)")
     serve.add_argument("--port", type=int, default=47615)
     serve.add_argument("--chrome-port", type=int, default=None,
                        help="the debug Chrome that runs attach to (default: the one the panel last "
@@ -293,4 +295,5 @@ def _serve(args) -> int:
     from playlikeme.backends.cdp import chrome
     from playlikeme.daemon import serve
     workspace = args.workspace or chrome.user_data_dir() / "PlayLikeMe"
-    return serve.run(workspace, args.port, args.chrome_port, ui_dir=args.ui_dir)
+    return serve.run(workspace, args.port, args.chrome_port, ui_dir=args.ui_dir,
+                     scenarios=args.scenarios)

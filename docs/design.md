@@ -89,8 +89,8 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 3. Open the workspace in VS Code, open the panel URL in VS Code's built-in
    browser, and dock their own coding agent's chat beside it.
 
-The authoring workspace is a folder in the user's data directory, next to
-their scenarios and outside the clone. The command writes into it:
+The authoring workspace is a folder in the user's data directory, outside the
+clone (for the scenarios, see Where scenarios live). The command writes into it:
 
 | File | For |
 |---|---|
@@ -1230,11 +1230,16 @@ A shared package is a tagged version.
 
 ### Where scenarios live
 
-Scenarios are user data. They live in the user's data directory (for example
-`%APPDATA%/PlayLikeMe/scenarios` on Windows), never in the source tree, and
-their version history is local to that directory. A scenario a user builds is
-never part of the PlayLikeMe repository or its pull requests, including the
-scenarios used to test the tool during development. The repository's own
+Scenarios live in one folder, `scenarios/`: the author's own and the ones
+installed from others, side by side. Each is a git repository of its own, so
+an author commits and pushes a scenario to a repository of theirs, and another
+author clones it into their `scenarios/` and carries on from there.
+
+The folder is `scenarios/` in the workspace, or the one
+`playlikeme serve --scenarios DIR` names; the token, runs and drafts' results
+stay in the workspace. In a clone of PlayLikeMe, `scenarios/` at its root is
+the place for it: the folder is in `.gitignore`, so a scenario there is never
+part of the PlayLikeMe repository or its pull requests. The repository's own
 tests use generic fixtures: small test pages written for the purpose.
 
 ## Prior art

@@ -323,10 +323,12 @@ def _cdp_backend(port: int):
 
 
 def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str], None] = print,
-        started: Callable[[object], None] | None = None, ui_dir: Path | None = None) -> int:
+        started: Callable[[object], None] | None = None, ui_dir: Path | None = None,
+        scenarios: Path | None = None) -> int:
     """Serve until Ctrl+C or ``server.should_exit``. `started` receives the uvicorn
     server once it exists. `ui_dir` (a dev option) is served at / in place of the
-    placeholder page. `chrome_port` is the debug Chrome's port; None takes the workspace's
+    placeholder page. `scenarios` is the folder of scenarios; None takes the one in the
+    workspace. `chrome_port` is the debug Chrome's port; None takes the workspace's
     saved one, else the default. Returns the exit status."""
     import uvicorn
     from playlikeme.authoring.core import Authoring
@@ -341,9 +343,10 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
     if shutil.which("git") is None:
         out(NO_GIT)
         return 1
-    if ui_dir is not None and not Path(ui_dir).is_dir():
-        out(f"no folder {ui_dir}")
-        return 1
+    for folder in (ui_dir, scenarios):
+        if folder is not None and not Path(folder).is_dir():
+            out(f"no folder {folder}")
+            return 1
     workspace.mkdir(parents=True, exist_ok=True)
     try:
         held = lock(workspace, port)
@@ -357,7 +360,7 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
     rc = 0
     try:
         undo_log = _log_to(workspace)
-        auth = Authoring(workspace, SystemClock())
+        auth = Authoring(workspace, SystemClock(), scenarios=scenarios)
         chrome = ChromePort(resolve_chrome_port(chrome_port, auth.ws))
         bus = Bus()
         host = RunnerHost(auth, bus, SystemClock, cdp_backend_factory(chrome), janitor=Janitor())

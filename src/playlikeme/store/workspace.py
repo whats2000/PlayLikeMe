@@ -33,13 +33,10 @@ class Run:
 
 
 class Workspace:
-    def __init__(self, root: Path, janitor=None):
+    def __init__(self, root: Path, janitor=None, scenarios: Path | None = None):
         self.root = Path(root)
+        self.scenarios_dir = Path(scenarios) if scenarios is not None else self.root / "scenarios"
         self.janitor = janitor   # a store.janitor.Janitor: frame cleanup then runs off the caller's thread
-
-    @property
-    def scenarios_dir(self) -> Path:
-        return self.root / "scenarios"
 
     @property
     def incidents_dir(self) -> Path:
