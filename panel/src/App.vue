@@ -86,6 +86,7 @@ async function closeLog(): Promise<void> {
 
 let offStep: (() => void) | undefined
 let offRun: (() => void) | undefined
+let offWritten: (() => void) | undefined
 let offUi: (() => void) | undefined
 
 const work = ref<HTMLElement | null>(null)
@@ -211,6 +212,7 @@ onMounted(() => {
   conn.start()
   offStep = conn.on('step', run.stepItem)
   offRun = conn.on('run', run.runItem)
+  offWritten = conn.on('written', run.writtenItem)
   offUi = conn.on('ui_changed', reload.uiChanged)
   void Promise.resolve(run.start()).then(() => reload.restore())
   onResize()
@@ -224,6 +226,7 @@ onBeforeUnmount(() => {
   conn.stop()
   offStep?.()
   offRun?.()
+  offWritten?.()
   offUi?.()
   clearTimeout(unmaxTimer)
   offEsc()

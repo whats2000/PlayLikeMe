@@ -343,8 +343,13 @@ export const useRun = defineStore('run', () => {
     runItems++
     const reasons = isReasons(item.reasons) ? item.reasons : null
     doc.value = { ...d, run: { ...d.run, status, reason, reasons } }
-    // the end-of-run sweep deletes frames the live steps marked kept: their ranges are read again
-    if (ended) void reread(true)
+    // the end-of-run sweep deletes frames the live steps marked kept: their ranges are read again,
+    // once the run is all on disk (`writtenItem` when it is not yet)
+    if (ended && item.written !== false) void reread(true)
+  }
+  /** A run that had ended is now all on disk, its frames swept. */
+  function writtenItem(item: WsItem): void {
+    if (doc.value?.run && item.run === doc.value.run.id) void reread(true)
   }
 
   /** frames of the viewed run already checked after failing to load (each is asked once) */
@@ -358,5 +363,5 @@ export const useRun = defineStore('run', () => {
     void reread(true)
   }
 
-  return { doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, frameGone }
+  return { doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, runItem, writtenItem, frameGone }
 })

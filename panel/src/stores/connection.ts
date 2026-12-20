@@ -5,7 +5,7 @@ import type { LiveState, ScenarioStatus } from '../api/contract'
 import { connectSocket, type SocketHandle } from '../api/socket'
 
 export type ConnState = 'connecting' | 'online' | 'offline'
-export type WsType = 'snapshot' | 'step' | 'run' | 'live' | 'pending' | 'ui_changed' | 'gap'
+export type WsType = 'snapshot' | 'step' | 'run' | 'written' | 'live' | 'pending' | 'ui_changed' | 'gap'
 export type WsItem = { type: string; [k: string]: unknown }
 export const HEALTH_POLL_MS = 5000
 /** the `reasons` of a `run` item: a waiting run's reason per panel language */

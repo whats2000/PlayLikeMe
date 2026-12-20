@@ -15,6 +15,7 @@ from playlikeme.authoring.core import Authoring, Author
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
+from playlikeme.daemon.uidata import ui_run
 from playlikeme.daemon.worker import RunProcess
 from playlikeme.engine.frames import FrameStore
 from playlikeme.engine.runlog import RunLog
@@ -68,6 +69,15 @@ def lines(auth, rid):
     return [json.loads(x) for x in (auth.ws.runs_dir / rid / "log.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
+def finished(host, rid, sub):
+    """Wait until the run's files are written; what was published meanwhile."""
+    assert host._runs[rid].done.wait(WAIT_S)
+    seen = []
+    while (item := sub.get(timeout=0)) is not None:
+        seen.append(item)
+    return seen
+
+
 def test_a_run_acts_logs_and_streams_from_its_own_process(hosted):
     auth, sub, host = hosted(remote.toy)
     rid = host.start("toy", "tab", mode="live")
@@ -77,6 +87,7 @@ def test_a_run_acts_logs_and_streams_from_its_own_process(hosted):
     host.stop(rid)
     end, more = until(sub, status("stopped"))
     assert end["reason"] == "stopped by the author"
+    more += finished(host, rid, sub)
     log = {ln["seq"]: ln for ln in reversed(lines(auth, rid))}
     items = [it for it in seen + more if step(it)]
     assert [it["seq"] for it in items] == sorted({it["seq"] for it in items})
@@ -117,6 +128,7 @@ def test_a_failure_in_the_loop_ends_the_run_with_its_first_line(hosted):
     auth, sub, host = hosted(remote.breaks)
     rid = host.start("toy", "tab", mode="observe")
     assert until(sub, status("error"))[0]["reason"] == "capture broke"
+    finished(host, rid, sub)
     assert lines(auth, rid)
 
 
@@ -124,6 +136,53 @@ def test_a_process_that_dies_ends_the_run(hosted):
     _, sub, host = hosted(remote.dies)
     host.start("toy", "tab", mode="observe")
     assert until(sub, status("error"))[0]["reason"] == "the run's process ended unexpectedly"
+
+
+def test_a_stop_is_told_before_what_is_still_to_be_written(hosted):
+    """The writer is behind: the stop does not wait for it, and nothing it has left is lost."""
+    auth, sub, host = hosted(remote.slow_disk)
+    rid = host.start("toy", "tab", mode="observe")
+    for _ in range(5):
+        until(sub, step)
+    host.stop(rid)
+    end, _ = until(sub, status("stopped", "error"))
+    assert (end["status"], end["reason"]) == ("stopped", "stopped by the author")
+    assert not host._runs[rid].done.is_set()
+    assert lines(auth, rid)[-1]["status"] != "stopped"
+    rest = finished(host, rid, sub)
+    late = [it["seq"] for it in rest if step(it)]
+    # told again once all is written and the frames are swept: the panel reads the run then
+    assert end["written"] is False
+    assert not [it for it in rest if it["type"] == "run"]     # a new run may have begun by now
+    assert rest[-1] == {"type": "written", "scenario": "toy", "run": rid}
+    log = lines(auth, rid)
+    assert len(late) > 3 and late == sorted(late)        # the panel still gets the last steps
+    assert (log[-1]["status"], log[-1]["stop"]) == ("stopped", "stopped by the author")
+    assert [ln["seq"] for ln in log[:-1]] == list(range(log[0]["seq"], log[0]["seq"] + len(log) - 1))
+
+
+def test_a_new_run_starts_while_the_last_one_is_still_being_written(hosted):
+    _, sub, host = hosted(remote.slow_disk)
+    old = host.start("toy", "tab", mode="observe")
+    for _ in range(5):
+        until(sub, step)
+    host.stop(old)
+    until(sub, status("stopped"))
+    new = host.start("toy", "tab", mode="observe")
+    assert not host._runs[old].done.is_set()
+    until(sub, lambda it: step(it) and it["run"] == new)
+
+
+def test_how_a_run_ended_is_known_without_its_last_steps(hosted):
+    """The daemon went before the writer was done: the run was stopped, not lost."""
+    auth, sub, host = hosted(remote.slow_disk)
+    rid = host.start("toy", "tab", mode="observe")
+    for _ in range(5):
+        until(sub, step)
+    host.stop(rid)
+    until(sub, status("stopped"))
+    run = ui_run(auth, "toy", rid, [])["run"]
+    assert (run["status"], run["reason"]) == ("stopped", "stopped by the author")
 
 
 @pytest.mark.parametrize("held", [False, True])

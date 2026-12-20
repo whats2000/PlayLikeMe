@@ -22,6 +22,7 @@ from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.wire import to_json
 from playlikeme.daemon.worker import POLL_S, WAITING, RunProcess, RunSpec, activity_of
+from playlikeme.engine.runlog import write_end
 from playlikeme.engine.runner import Mode, RunStatus, Runner
 from playlikeme.i18n import LANGS
 from playlikeme.imageio import read_image
@@ -29,6 +30,7 @@ from playlikeme.store.git import StoreError
 
 log = logging.getLogger(__name__)
 
+RELEASE_S = 6.0   # a new run waits this long for the last one's tab
 _PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -66,6 +68,9 @@ class _Hosted:
     thread: threading.Thread | None = None
     detach: Callable[[], None] | None = None
     abandoned: bool = False   # shutdown gave up waiting for it
+    ended: bool = False       # it has ended, and said how; its files may still be being written
+    free: threading.Event = field(default_factory=threading.Event)   # it has let go of its tab
+    done: threading.Event = field(default_factory=threading.Event)   # everything of it is written
     title: str | None = None  # the attached tab's title; None for a replay
     target: str | None = None  # the tab the run was started on; None for a replay
 
@@ -126,6 +131,11 @@ class RunnerHost:
     # -- starting -----------------------------------------------------------
 
     def _reserve(self, scenario: str) -> None:
+        with self._lock:
+            h = self._active.get(scenario)
+            ending = h if h is not None and h.ended else None
+        if ending is not None:       # stopped, and letting go of its tab: a moment
+            ending.free.wait(RELEASE_S)
         with self._lock:
             if self._closed:
                 raise StoreError("the daemon is shutting down")
@@ -250,7 +260,7 @@ class RunnerHost:
     # -- the worker ---------------------------------------------------------
 
     def _set(self, h: _Hosted, status: str, reason: str = "", reasons: dict[str, str] | None = None,
-             force: bool = False) -> None:
+             force: bool = False, written: bool = True) -> None:
         reasons = reasons or {}
         with self._lock:
             if (h.status, h.reason) == (status, reason) and not force:
@@ -258,7 +268,7 @@ class RunnerHost:
             h.status, h.reason, h.reasons = status, reason, reasons
         self.bus.publish({"type": "run", "scenario": h.scenario, "run": h.run,
                           "status": status, "reason": reason, "reasons": reasons,
-                          "title": h.title, "mode": h.mode})
+                          "title": h.title, "mode": h.mode, "written": written})
 
     def _publish_live(self, scenario: str) -> None:
         """A go-live the run left waiting has settled: the panel's live and pending
@@ -294,6 +304,7 @@ class RunnerHost:
         """Mirrors cli._run: waiting steps do not count, a stop ends the run. Unlike
         the CLI, an engine pause keeps the run, so the author can fix it and resume."""
         runner, final = h.runner, ("stopped", "")
+        release = getattr(runner, "release", None)   # a run in its own process writes on after its end
         try:
             if target is not None:
                 h.backend.attach(target)
@@ -325,7 +336,14 @@ class RunnerHost:
             except Exception:
                 log.exception("run %s: stopping after the failure failed", h.run)
         finally:
-            unsubscribe()
+            try:
+                write_end(h.log.path.parent, *final)
+            except OSError:
+                log.exception("run %s: could not record how it ended", h.run)
+            if release is None:
+                unsubscribe()
+            else:
+                self._end_early(h, final, release)
             try:
                 going_live = self.auth.live_state(h.scenario).going_live is not None
             except Exception:
@@ -342,6 +360,7 @@ class RunnerHost:
                     close()
                 except Exception:
                     log.exception("run %s: could not %s", h.run, what)
+            unsubscribe()
             with self._lock:
                 h.runner = h.backend = h.detach = h.log = None
                 if self._active.get(h.scenario) is h:
@@ -351,6 +370,25 @@ class RunnerHost:
                 self._publish_live(h.scenario)
             if not abandoned:
                 self._set(h, *final)
+                if release is not None:   # not a second `run`: the scenario may have a new one by now
+                    self.bus.publish({"type": "written", "scenario": h.scenario, "run": h.run})
+            h.free.set()
+            h.done.set()
+
+    def _end_early(self, h: _Hosted, final: tuple[str, str], release: Callable[[], None]) -> None:
+        """Say how the run ended and let a new one start, while its last steps are written."""
+        with self._lock:
+            h.ended, abandoned = True, h.abandoned
+        if not abandoned:
+            self._set(h, *final, written=False)
+        try:
+            release()
+        except Exception:
+            log.exception("run %s: could not let go of the tab", h.run)
+        with self._lock:
+            if self._active.get(h.scenario) is h:
+                del self._active[h.scenario]
+        h.free.set()
 
     # -- control ------------------------------------------------------------
 
@@ -428,6 +466,9 @@ class RunnerHost:
             if h.thread is not None and h.thread.is_alive():
                 with self._lock:
                     h.abandoned = True
+                    ended = h.ended
+                if ended:      # only its last steps are missing
+                    continue
                 self._set(h, "error", "did not stop in time")
         if self.janitor is not None:   # finish what is queued, give up on the rest: the next start redoes it
             self.janitor.close(3.0)

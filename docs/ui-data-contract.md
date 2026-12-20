@@ -149,7 +149,7 @@ to one and not the other fails the build.
 | `run.end_ms` | int or null | the last step's `t_ms`; null when the run has no steps yet |
 | `run.duration_ms` | int | `end_ms - start_ms`, 0 without steps |
 | `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise `stopped` when the last step is `stopped`, else null (the run is not running in this daemon) |
-| `run.reason` | string or null | why the run stopped, paused or failed, while hosted; for an unhosted run the stop reason its log recorded (null for logs written before it was recorded); `not running in this daemon` when `status` is null |
+| `run.reason` | string or null | why the run stopped, paused or failed, while hosted; for an unhosted run the reason recorded when it ended (`end.json` beside its log), else the stop reason its log recorded (null for logs written before it was recorded); `not running in this daemon` when `status` is null |
 | `run.reasons{}` | map of string to string, or null | `run.reason` in every panel language (`en`, `zh-TW`, `zh-CN`, `ja`), while a hosted run waits (yielded or paused); null otherwise, and from an older daemon. `run.reason` stays the English sentence; a panel shows `reasons[its language]`, else `run.reason`. The same map is `reasons` on `/ws` items `run` and on `GET /api/status` entries |
 | `run.frame_ranges[]` | list of [int, int, bool or null] | `[first step, last step, state]` ranges, in order, covering every step of `run.steps` (positions in that list, inclusive). A step shows its own frame, else the nearest earlier step's. `state` is `true` (kept: that frame's file exists), `false` (cleared: the frame existed and was deleted) or `null` (never had a frame: the step comes before the run's first saved frame, so nothing was cleared; a run that saved no frame at all is `null` throughout). A reader that only tests truthiness, as the field was read before `null` existed, sees `null` as not kept, which is what steps before the first frame always were. The frame store records it as it deletes frames (`frames/ranges.json` beside the frames, `v` 2, written before a file is deleted, so it errs towards cleared); a missing, older (no `v`) or stale one is rebuilt from the log and the files. The panel finds a step's range by binary search and never asks `/frames` for a step in a `false` or `null` range |
 | `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs one line when its wait begins (a run from an older daemon may repeat that line while it waits); the next line ends the wait |
@@ -241,6 +241,11 @@ A run keeps its frames by one rule, applied while it runs and again when it ends
 Pinned frames (a warning's, those around an error) are never deleted, not even by
 the 200 MB byte budget, which only trims ordinary frames. A step whose frame was
 deleted reads as cleared in `run.frame_ranges`.
+
+A stop is told as soon as the loop has ended (`run` on `/ws`). The last steps may
+still be on their way to disk then (`written` is false on that item): they follow as
+`step` items, and a `written` item (`scenario`, `run`) says the run is all there and its
+frames are swept. Read the run again then, not before.
 
 Runs go by count alone: the newest `runs_keep` (default 3) of a scenario, plus any run
 in progress. A handoff protects no run. When it is sent it copies every run frame it

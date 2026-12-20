@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One JSON line per runner step, so a run can be replayed afterwards."""
 import json
+import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -17,6 +18,26 @@ def _json_safe(value):
         return value
     except (TypeError, ValueError):
         return str(value)
+
+
+END_FILE = "end.json"   # beside the log: how the run ended
+
+
+def write_end(folder: Path, status: str, reason: str) -> None:
+    """Record how the run in `folder` ended. Its last steps may still wait to be written then."""
+    tmp = Path(folder) / f"{END_FILE}.tmp"
+    tmp.write_text(json.dumps({"status": status, "reason": reason}, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, Path(folder) / END_FILE)
+
+
+def read_end(folder: Path) -> tuple[str, str] | None:
+    """The status and reason the run in `folder` ended with; None: not recorded (an older run,
+    or one whose daemon died with it)."""
+    try:
+        doc = json.loads((Path(folder) / END_FILE).read_text(encoding="utf-8"))
+        return str(doc["status"]), str(doc["reason"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 class RunLog:

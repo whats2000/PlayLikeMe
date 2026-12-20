@@ -589,4 +589,23 @@ describe('frames the daemon thinned', () => {
     await vi.waitFor(() => expect(r.doc!.run!.frame_ranges).toEqual([[0, 6, false], [7, 7, true]]))
     expect(r.doc!.run!.status).toBe('stopped')
   })
+
+  it('a run that ended but is still being written is read once, when it is all there', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const before = uiRun.mock.calls.length
+    const stopped = { type: 'run', scenario: 'toy', run: 'toy-0001', status: 'stopped', reason: 'stopped by the author' }
+    r.runItem({ ...stopped, written: false })
+    expect(r.doc!.run!.status).toBe('stopped')
+    await new Promise((res) => setTimeout(res, 0))
+    expect(uiRun).toHaveBeenCalledTimes(before)
+    const swept = doc()
+    swept.run!.frame_ranges = [[0, 6, false], [7, 7, true]]
+    uiRun.mockResolvedValue(swept)
+    r.writtenItem({ type: 'written', scenario: 'toy', run: 'another' })
+    r.writtenItem({ type: 'written', scenario: 'toy', run: 'toy-0001' })
+    await vi.waitFor(() => expect(r.doc!.run!.frame_ranges).toEqual([[0, 6, false], [7, 7, true]]))
+    expect(uiRun).toHaveBeenCalledTimes(before + 1)
+  })
 })

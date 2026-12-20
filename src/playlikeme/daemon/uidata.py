@@ -12,7 +12,7 @@ from playlikeme.authoring.core import Authoring
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.frames import RANGES_FILE, RANGES_VERSION
 from playlikeme.engine.ranges import build_ranges
-from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.runlog import RunLog, read_end
 from playlikeme.i18n import LANGS, t
 from playlikeme.scenario.schema import Event, NodeRef, Scenario
 
@@ -214,16 +214,17 @@ def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | 
     start = lines[0]["t_ms"] if lines else None
     end = lines[-1]["t_ms"] if lines else None
     kind = hosted["kind"] if hosted else None
-    # Not hosted here: only a logged stop is known; anything else is not running now.
-    status = "stopped" if lines and lines[-1].get("status") == "stopped" else None
+    # Not hosted here: how it ended as recorded, or (an older run) its logged stop; anything else
+    # is not running now.
+    status, reason = read_end(auth.ws.runs_dir / rid) or (
+        ("stopped", lines[-1].get("stop")) if lines and lines[-1].get("status") == "stopped" else (None, NOT_HERE))
     return {
         "id": rid, "scenario": sid, "kind": kind, "mode": hosted["mode"] if hosted else lines[-1].get("mode") if lines else None,
         "clock": {"replay": "synthetic", "live": "engine"}.get(kind),
         "wall_start": None, "start_ms": start, "end_ms": end,
         "duration_ms": (end - start) if lines else 0,
         "status": hosted["status"] if hosted else status,
-        "reason": (hosted["reason"] or None) if hosted else (
-            (lines[-1].get("stop") or None) if status else NOT_HERE),
+        "reason": (hosted["reason"] if hosted else reason) or None,
         "reasons": (hosted.get("reasons") or None) if hosted else None,   # `reason` per locale
         "steps": steps, "frame_ranges": _frame_ranges(auth, rid, lines),
         "dwell_ms": dwell, "unknown_ms": unknown, "waiting_ms": waiting,

@@ -8,12 +8,14 @@ daemon's process. So a live run gets a process of its own.
 
 The loop runs freely there. What a step leaves (frames, crops, the log, the report) goes to a
 writer thread, which keeps it and then sends the report here; a daemon slow to read it only
-makes that thread wait. `RunProcess` is the daemon's end: it has the parts of a Runner the host
+makes that thread wait. How the loop ended is told at once, ahead of what that thread still has
+to write; then the tab is let go, and the rest is written with nobody waiting. `RunProcess` is the daemon's end: it has the parts of a Runner the host
 and the authoring core use."""
 import logging
 import multiprocessing
 import signal
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -25,8 +27,9 @@ log = logging.getLogger(__name__)
 
 WAITING = (RunStatus.YIELDED, RunStatus.HELD, RunStatus.PAUSED)
 POLL_S = 0.25        # how often a yielded, held or paused run looks again
-_WRITE_S = 30.0      # at the end: how long what is left to write may take
+_WRITE_S = 600.0     # at the end: how long what is left to write may take (nothing waits for it)
 _EXIT_S = 5.0        # and then the process, before it is ended
+_RELEASE_S = 5.0     # how long the tab may take to be let go
 _SWAP_S = 1.0        # a run that waits takes a new version at once: how long to wait for its word
 
 
@@ -74,7 +77,6 @@ def main(conn, spec: RunSpec, target: str) -> None:
 
     writer, cleaner = Janitor("plm-writer"), Janitor()
     backend = run_log = frames = None
-    end = ("end", "")
     try:
         backend = spec.backend()
         backend.attach(target)
@@ -124,6 +126,7 @@ def main(conn, spec: RunSpec, target: str) -> None:
         while True:
             report = runner.step()
             if report.status is RunStatus.STOPPED:
+                send("stopped", report.stop_reason)
                 break
             if report.status in WAITING:
                 wake.wait(POLL_S)
@@ -131,17 +134,18 @@ def main(conn, spec: RunSpec, target: str) -> None:
     except Exception as e:
         log.exception("the run failed")
         lines = str(e).strip().splitlines()
-        end = ("failed", lines[0] if lines else type(e).__name__)
-    for what, close in (("write the last steps", lambda: writer.close(_WRITE_S)),
+        send("failed", lines[0] if lines else type(e).__name__)
+    for what, close in (("detach the backend", lambda: backend and backend.detach()),
+                        ("say the tab is free", lambda: send("released")),
+                        ("write the last steps", lambda: writer.close(_WRITE_S)),
                         ("close the log", lambda: run_log and run_log.close()),
                         ("keep only the frames that matter", lambda: frames and frames.finalize()),
-                        ("delete the others", lambda: cleaner.close(_WRITE_S)),
-                        ("detach the backend", lambda: backend and backend.detach())):
+                        ("delete the others", lambda: cleaner.close(_WRITE_S))):
         try:
             close()
         except Exception:
             log.exception("could not %s", what)
-    send(*end)
+    send("end")
     conn.close()
 
 
@@ -168,20 +172,22 @@ class RunProcess:
             target=main, args=(self._far, self._spec, target), name="playlikeme-run", daemon=True)
         self._process.start()
         self._far.close()                   # the process has it: its end is now seen here
-        self.title = self._receive()[0]
+        self.title = self._read()[1]
 
-    def detach(self) -> None:
-        """The run is over: wait for the process to finish its files and go."""
+    def release(self) -> None:
+        """The loop is over: wait until the process has let go of the tab. Another run may take it."""
         if self._process is None:
             return
         self._send("stop", "")
-        while True:
-            try:
-                if not self._conn.poll(_WRITE_S):
-                    break
-                self._conn.recv()           # steps nobody follows any more, then the end
-            except (EOFError, OSError):
-                break
+        self._drain("released", _RELEASE_S)
+
+    def detach(self) -> None:
+        """Wait for the process to finish its files and go; the steps it still had to write are
+        told as they come."""
+        if self._process is None:
+            return
+        self._send("stop", "")
+        self._drain("end", _WRITE_S)
         self._process.join(_EXIT_S)
         if self._process.is_alive():
             log.warning("a run's process did not end by itself")
@@ -191,8 +197,14 @@ class RunProcess:
     # -- as a runner -----------------------------------------------------------
 
     def step(self) -> StepReport:
-        """The next step the run took (it does not wait for this)."""
-        report, self._why = self._receive()
+        """The next step the run took (it does not wait for this), or that it stopped."""
+        what, *rest = self._read()
+        if what == "stopped":
+            return StepReport(-1, None, status=RunStatus.STOPPED, stop_reason=rest[0])
+        return self._tell(*rest)
+
+    def _tell(self, report: StepReport, why: dict[str, str]) -> StepReport:
+        self._why = why
         with self._lock:
             if report.swapped:
                 taken = [i for i, new in enumerate(self._swaps) if new.version == report.version]
@@ -247,13 +259,26 @@ class RunProcess:
             except OSError:
                 pass   # it has ended: `step` says so
 
-    def _receive(self) -> list:
+    def _read(self) -> tuple:
         try:
-            what, *rest = self._conn.recv()
+            message = self._conn.recv()
         except (EOFError, OSError):
             raise RunFailed("the run's process ended unexpectedly") from None
-        if what == "failed":
-            raise RunFailed(*rest)
-        if what == "end":
-            raise RunFailed("the run ended without saying why")
-        return rest
+        if message[0] == "failed":
+            raise RunFailed(*message[1:])
+        return message
+
+    def _drain(self, until: str, timeout_s: float) -> None:
+        """Read up to the message `until`, the process's end, or `timeout_s` without either."""
+        deadline = time.monotonic() + timeout_s
+        while (left := deadline - time.monotonic()) > 0:
+            try:
+                if not self._conn.poll(left):
+                    return
+                what, *rest = self._conn.recv()
+            except (EOFError, OSError):
+                return
+            if what == "step":
+                self._tell(*rest)
+            elif what in (until, "end"):
+                return
