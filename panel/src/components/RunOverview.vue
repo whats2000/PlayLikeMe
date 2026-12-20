@@ -273,7 +273,7 @@ function onKey(e: KeyboardEvent): void {
     />
     <i v-if="hover != null" class="ov-hov" :style="{ left: `${hover}px` }" />
     <!-- none round all of the run: it would say nothing -->
-    <i class="ov-box" :class="{ back: run.back, all: !run.full && !draft }" :style="{ left: pct(box.x + box.w / 2), width: `max(10px, ${pct(box.w)})` }" />
+    <i class="ov-box" :class="{ back: run.back, all: !run.full && !draft }" :style="{ left: pct(box.x + box.w / 2), width: pct(box.w) }" />
     <Teleport to="body">
       <Transition name="plm-tip">
         <div v-if="tip" class="tl-tip-at" :style="{ left: `${tipLeft}px`, top: `${tip.y}px` }">
@@ -384,6 +384,8 @@ function onKey(e: KeyboardEvent): void {
   bottom: -1px;
   transform: translateX(-50%);
   box-sizing: border-box;
+  /* (not a max() in the width: steps faster than it moves would nest one in the next, for good) */
+  min-width: 10px;
   border: 2px solid var(--fg);
   border-radius: 4px;
   pointer-events: none;

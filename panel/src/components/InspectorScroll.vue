@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The inspector's scrolling part (under the frame): a soft edge says there is more above or below.
 import { useResizeObserver } from '@vueuse/core'
-import { nextTick, onMounted, onUpdated, ref, shallowRef } from 'vue'
+import { onBeforeUnmount, onMounted, onUpdated, ref, shallowRef } from 'vue'
 
 const el = ref<HTMLDivElement | null>(null)
 const up = ref(false)
@@ -13,6 +13,16 @@ function cue(): void {
   up.value = e.scrollTop > 1
   down.value = e.scrollTop + e.clientHeight < e.scrollHeight - 1
 }
+/** Measuring makes the browser lay the page out there and then: once a frame, however many rows
+ * changed or finished moving in it. */
+let due = 0
+function cueSoon(): void {
+  due ||= requestAnimationFrame(() => {
+    due = 0
+    cue()
+  })
+}
+onBeforeUnmount(() => cancelAnimationFrame(due))
 /** the box and what it holds: either changing size can change what is hidden */
 const watched = shallowRef<HTMLElement[]>([])
 useResizeObserver(watched, cue)
@@ -20,12 +30,12 @@ onMounted(() => {
   cue()
   if (el.value) watched.value = [el.value, ...Array.from(el.value.children).filter((c): c is HTMLElement => c instanceof HTMLElement)]
 })
-onUpdated(() => void nextTick(cue))
+onUpdated(cueSoon)
 defineExpose({ el, cue })
 </script>
 
 <template>
-  <div ref="el" class="ib-sc" :class="{ 'more-up': up, 'more-dn': down }" @scroll.passive="cue" @transitionend="cue">
+  <div ref="el" class="ib-sc" :class="{ 'more-up': up, 'more-dn': down }" @scroll.passive="cue" @transitionend="cueSoon">
     <slot />
   </div>
 </template>

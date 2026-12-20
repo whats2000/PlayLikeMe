@@ -87,29 +87,42 @@ export const THUMB_MAX = 640
 export const IMG_WAIT = [1000, 3000, 8000, 20000]
 const IMG_STALL = 15000
 
-/** how many images are kept */
-export const IMG_KEPT = 200
+/** How many images are kept beside those being drawn: each takes over a megabyte, and the browser's
+ * own cache has one let go at once. */
+export const IMG_KEPT = 40
+const IMG_TRIM = 1000
 /** Frame images, loaded once (retried while they fail); `onLoad` redraws the canvas, `onDead` hears of one given up on. */
 export function imageCache(onLoad: () => void, onDead: () => void = onLoad) {
-  type Entry = { el: HTMLImageElement; ok: boolean; bad: boolean; n: number; wait?: ReturnType<typeof setTimeout>; stall?: ReturnType<typeof setTimeout> }
+  type Entry = { el: HTMLImageElement; used: number; ok: boolean; bad: boolean; n: number; wait?: ReturnType<typeof setTimeout>; stall?: ReturnType<typeof setTimeout> }
   const cache = new Map<string, Entry>()
+  let trimming: ReturnType<typeof setTimeout> | undefined
+  /** The least recently drawn go first: a run of days shows thousands of frames. One drawn since the
+   * newest was asked for is on screen, however many there are. */
+  function trim(since: number): void {
+    trimming = undefined
+    for (const [ref, e] of cache) {
+      if (cache.size <= IMG_KEPT || e.used >= since) return
+      clearTimeout(e.wait)
+      clearTimeout(e.stall)
+      e.el.onload = e.el.onerror = null
+      e.el.removeAttribute('src')
+      cache.delete(ref)
+    }
+  }
   function get(ref: string) {
     let e = cache.get(ref)
-    // the least recently used goes first: a run of days shows thousands of frames
     if (e) {
+      e.used = Date.now()
       cache.delete(ref)
       cache.set(ref, e)
     } else if (cache.size >= IMG_KEPT) {
-      const [old, gone] = cache.entries().next().value!
-      clearTimeout(gone.wait)
-      clearTimeout(gone.stall)
-      gone.el.onload = gone.el.onerror = null
-      cache.delete(old)
+      const since = Date.now() - 100 // (the rest of this draw)
+      trimming ??= setTimeout(() => trim(since), IMG_TRIM)
     }
     if (!e) {
       const el = new Image()
       el.decoding = 'async'
-      const entry: Entry = { el, ok: false, bad: false, n: 0 }
+      const entry: Entry = { el, used: Date.now(), ok: false, bad: false, n: 0 }
       const url = frameUrl(ref, THUMB_MAX)
       const retry = () => {
         clearTimeout(entry.wait)

@@ -55,6 +55,15 @@ describe('RunOverview', () => {
     w.unmount()
   })
 
+  it('the box moves by plain shares: a max() in one nests without end when steps come faster than it moves', async () => {
+    total = 2000
+    const { w } = await open()
+    const { left, width } = (w.find('.ov-box').element as HTMLElement).style
+    expect(left).toMatch(/^[\d.]+%$/)
+    expect(width).toMatch(/^[\d.]+%$/)
+    w.unmount()
+  })
+
   it('another run is drawn at once', async () => {
     const { r, w, bars } = await open()
     total = 400
