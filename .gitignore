@@ -5,3 +5,8 @@ recordings/
 incidents/
 scenarios/
 user-data/
+# written by `playlikeme serve` with this machine's MCP token (daemon/agent_config.py)
+.mcp.json
+.cursor/mcp.json
+.gemini/settings.json
+.codex/config.toml

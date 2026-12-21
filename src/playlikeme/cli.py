@@ -297,6 +297,7 @@ def _run(args) -> int:
 def _serve(args) -> int:
     from playlikeme.backends.cdp import chrome
     from playlikeme.daemon import serve
+    from playlikeme.daemon.agent_config import clone_root
     workspace = args.workspace or chrome.user_data_dir() / "PlayLikeMe"
     return serve.run(workspace, args.port, args.chrome_port, ui_dir=args.ui_dir,
-                     scenarios=args.scenarios)
+                     scenarios=args.scenarios, agent_root=clone_root())

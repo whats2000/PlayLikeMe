@@ -324,8 +324,9 @@ def _cdp_backend(port: int):
 
 def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str], None] = print,
         started: Callable[[object], None] | None = None, ui_dir: Path | None = None,
-        scenarios: Path | None = None) -> int:
-    """Serve until Ctrl+C or ``server.should_exit``. `started` receives the uvicorn
+        scenarios: Path | None = None, agent_root: Path | None = None) -> int:
+    """Serve until Ctrl+C or ``server.should_exit``. `agent_root`, the clone it runs from, gets
+    each coding agent's MCP config (`agent_config`); None writes none. `started` receives the uvicorn
     server once it exists. `ui_dir` (a dev option) is served at / in place of the
     placeholder page. `scenarios` is the folder of scenarios; None takes the one in the
     workspace. `chrome_port` is the debug Chrome's port; None takes the workspace's
@@ -374,6 +375,10 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
         resume(workspace, host, chrome)   # a restart stopped a run: it carries on
         out(f"PlayLikeMe at http://127.0.0.1:{port}/?token={held.token}")
         out(f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {workspace / TOKEN_NAME})")
+        if agent_root is not None:
+            from playlikeme.daemon.agent_config import write_all
+            if changed := write_all(agent_root, port, held.token):
+                out(f"MCP config for coding agents written: {', '.join(changed)}")
         if started is not None:
             started(server)
         try:

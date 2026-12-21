@@ -314,3 +314,23 @@ def test_serve_refuses_a_missing_scenarios_folder(tmp_path, capsys):
                  "--scenarios", str(missing)]) == 1
     assert capsys.readouterr().out.strip() == f"no folder {missing}"
     assert not (tmp_path / "ws" / "daemon.json").exists()
+
+
+def test_serve_from_a_clone_writes_the_agents_mcp_config(tmp_path):
+    ws = toy_workspace(tmp_path / "ws")
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    port = free_port()
+    out: list[str] = []
+    t, box, ready = run_serve(ws, port, out, agent_root=clone)
+    try:
+        assert ready.wait(WAIT_S)
+        token = json.loads((ws / "daemon.json").read_text())["token"]
+    finally:
+        if "server" in box:
+            box["server"].should_exit = True
+        t.join(WAIT_S)
+    mcp = json.loads((clone / ".mcp.json").read_text(encoding="utf-8"))
+    assert mcp["mcpServers"]["playlikeme"] == {"type": "http", "url": f"http://127.0.0.1:{port}/mcp",
+                                               "headers": {"Authorization": f"Bearer {token}"}}
+    assert out[-1].startswith("MCP config for coding agents written: .mcp.json")
