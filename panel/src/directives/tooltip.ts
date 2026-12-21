@@ -6,8 +6,11 @@
 //   v-tooltip="null"                             no tip
 //
 // A hovered anchor shows its tip after 380 ms (or the call site's wait); a key moving focus onto
-// it shows the tip at once. After any click no hover tip shows until the pointer itself moves
-// 3 px: the click may move the layout under a still pointer. The tip goes on the side the
+// it shows the tip at once. After a click no hover tip shows until the pointer itself moves
+// 3 px: the click may move the layout under a still pointer. A press on an anchor that cannot be
+// used (inside [aria-disabled="true"]) is the exception: it shows that anchor's tip at once, since
+// the tip says why nothing happens, and leaves it showing. Focus leaving hides a tip only when it
+// is the tip's own anchor that loses it. The tip goes on the side the
 // modifier names (below when none, as in the demo), flips to the other side when it does not fit, and is kept
 // inside the window. While it shows, the anchor is described by it (aria-describedby).
 // The look and the 120 ms fade are in tip.css.
@@ -253,18 +256,27 @@ function install() {
   document.addEventListener(
     'pointerdown',
     (e) => {
+      const a = anchorOf(e.target)
+      // a press on something that cannot be used says why, at once, and does not quiet it
+      if (a && (e.target as Element).closest?.('[aria-disabled="true"]')) {
+        hush = null
+        quiet = null
+        if (anchor !== a) show(a)
+        return
+      }
       hide()
       hush = [e.clientX, e.clientY]
-      quiet = anchorOf(e.target)
+      quiet = a
     },
     true,
   )
   document.addEventListener('focusin', (e) => {
     const a = anchorOf(e.target)
     if (a && (e.target as Element).matches(':focus-visible')) show(a)
-    else if (anchor) hide()
+    else if (anchor && anchor !== a) hide()
   })
-  document.addEventListener('focusout', () => anchor && hide())
+  // only the tip's own anchor losing focus hides it: a press elsewhere moves focus too
+  document.addEventListener('focusout', (e) => anchor && anchorOf(e.target) === anchor && hide())
   // Esc hides the tip first, before anything that handles Esc can stop it; it is not consumed,
   // so it goes on to do what it does (close a popover, the inspector, ...)
   window.addEventListener('keydown', (e) => e.key === 'Escape' && anchor && hide(), true)
