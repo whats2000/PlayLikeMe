@@ -87,15 +87,19 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 1. Clone the repo, run `uv sync`, and build the panel once:
    `pnpm -C panel install && pnpm -C panel build`.
 2. `uv run playlikeme serve` starts the daemon and prints the panel URL. Run
-   from a clone, it serves the panel built in `panel/dist` and reads the
-   clone's `scenarios/` (made when missing) unless `--ui-dir` or
-   `--scenarios` says otherwise.
+   from a clone, it serves the panel built in `panel/dist`, reads the
+   clone's `scenarios/` (made when missing) and keeps its own state in the
+   clone's `workspace/` (in `.gitignore`) unless `--ui-dir`, `--scenarios` or
+   `--workspace` says otherwise.
 3. Open the clone in VS Code, open the panel URL in VS Code's built-in
    browser, and dock their own coding agent's chat beside it.
 
-The clone is the only workspace: the scenarios are in its `scenarios/` (see
-Where scenarios live), and whoever works there may change the platform and a
-scenario in one session. What a clone gives the agents:
+The clone is the only workspace: the scenarios are in its `scenarios/`, each
+with its own runs and incidents (see Where scenarios live), and what is not
+about any one scenario (the token, `workspace.json`, the handoff queue, the
+log) is in its `workspace/`; so an agent confined to the clone reads all of
+it. Whoever works there may change the platform and a scenario in one
+session. What a clone gives the agents:
 
 | File | Committed | Read by | For |
 |---|---|---|---|
@@ -1284,8 +1288,36 @@ or an agent made it stays in the commit's trailers.
 
 The folder is the one `playlikeme serve --scenarios DIR` names; without it,
 `scenarios/` at the root of the clone `serve` runs from, and outside a clone
-`scenarios/` in the workspace. The token, runs and drafts' results stay in the
-workspace. In a clone, `scenarios/` at its root is the place for it: the folder is in `.gitignore`, so a scenario there is never
+`scenarios/` in the workspace.
+
+What a scenario recorded is in its own folder, beside the rules it recorded:
+`runs/<run>/` (the log and frames), `incidents/<incident>/`, and `.plm/` for
+what this computer keeps for it (the export cache, `state.json` with its pin,
+`drafts/` with the drafts' trial results). A new scenario's `.gitignore`
+(from `store/scenario_template/`) lists the three folders, and before the
+engine first writes one of them it adds them to the repository's own
+`.git/info/exclude` when missing, so nothing recorded is ever versioned,
+whatever the scenario's history; the engine never edits the author's
+`.gitignore`. Ids do not change (`<scenario>-NNNN`, `<scenario>-<seq>-<kind>`):
+the id names the scenario folder, so `run_dir` and `incident_dir` of the
+workspace turn an id into a path, and nothing else builds one. Deleting a
+scenario deletes its records with it. What is not about one scenario (the
+token, `workspace.json`, the handoff queue with its frame copies, the log)
+stays in the workspace: in a clone `workspace/` at its root, else the user
+data folder.
+
+A workspace laid out the old way (`runs/`, `incidents/`, `cache/`, `state/`,
+`drafts/` at its root) has them moved into their scenarios once, when `serve`
+starts: by exact name, so `plm-space` and `plm-space-ship` never take each
+other's; a rename within a disk, across disks a copy checked by size before
+the original goes. What names no scenario there, or fails to move, stays
+where it was, readable, and is named in the log; a second start moves
+nothing. Run from a clone without `--workspace`, `serve` names the user data
+folder's runs and incidents from before if it holds any, and never moves
+them (they may be another clone's). Spec:
+`docs/superpowers/specs/2026-12-22-records-in-the-scenario.md`.
+
+In a clone, `scenarios/` at its root is the place for it: the folder is in `.gitignore`, so a scenario there is never
 part of the PlayLikeMe repository or its pull requests. The repository's own
 tests use generic fixtures: small test pages written for the purpose.
 

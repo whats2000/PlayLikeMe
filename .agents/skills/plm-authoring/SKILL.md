@@ -45,7 +45,9 @@ author checks every change in the panel. These rules hold for any agent.
 Never drive the game to debug: the author is often watching it for the very
 failure, and a run scrolls and refreshes it out from under them. Work from
 recorded frames, replays and incident bundles; run the game only when the
-author asks.
+author asks. A scenario's runs and incidents are in its own folder,
+`scenarios/<scenario>/runs/<run>/` and `incidents/<incident>/` (git never
+versions them, nor `.plm/`).
 
 ## The scenario's repository
 
