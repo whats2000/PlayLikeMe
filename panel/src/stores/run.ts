@@ -3,7 +3,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import { api } from '../api/client'
-import type { UiAct, LiveState, Overview, RunStatus, StepsAnswer, StepStatus, UiRule, UiRun, UiRunInfo, UiStep } from '../api/contract'
+import type { UiAct, UiIncident, LiveState, Overview, RunStatus, StepsAnswer, StepStatus, UiRule, UiRun, UiRunInfo, UiStep } from '../api/contract'
 import { waits } from '../domain/edges'
 import { bucketMs, count, FINE_RUN, fineBars, indexOfSeq, indexOfTime, isLong, MAX_STEPS, overdue, push, RANGES, spanAt, tailOf, tally, trimmed, type Span, type Tail } from '../domain/stretch'
 import { t } from '../i18n'
@@ -718,6 +718,12 @@ export const useRun = defineStore('run', () => {
       lookalikes: null,
     }
   }
+  /** The run's incidents come with a read of it, not with its steps. The daemon has written one by
+   * the time its pausing step comes, and its recovery by the first step the run goes on with: each
+   * of those steps reads the run again. Each open incident asks once whether it recovered. */
+  const RAN: readonly StepStatus[] = ['running', 'expecting']
+  const recoveryAsked = new Set<string>()
+  const unasked = (inc: UiIncident) => !inc.recovered && !recoveryAsked.has(inc.id)
   /** Steps from the socket, shown together. Followed, the newest go on the end of the stretch and
    * the oldest leave it; looking back at a long run, the stretch stays as it is. */
   function stepItems(items: readonly WsItem[]): void {
@@ -725,6 +731,7 @@ export const useRun = defineStore('run', () => {
     const run = d?.run
     if (!d || !run) return
     let took = false
+    let incidentsMoved = false
     const was = span.value
     for (const item of items) {
       if (item.run !== run.id || typeof item.seq !== 'number') continue
@@ -735,6 +742,7 @@ export const useRun = defineStore('run', () => {
       if (seconds) tally(seconds, s)
       // its mark, once the daemon has written it
       if (s.pause || s.refused.length) setTimeout(() => void readOverview(), 1000)
+      if (s.pause || (RAN.includes(s.status) && run.incidents.some(unasked))) incidentsMoved = true
       took = true
       if (jumping) arrived.push(s)
       if (!back.value && !follow.value && part(run)) {
@@ -750,6 +758,10 @@ export const useRun = defineStore('run', () => {
     else triggerRef(doc)
     if (follow.value && !back.value) index.value = doc.value!.run!.steps.length - 1
     if (Date.now() - overviewAt > OVERVIEW_MS) void readOverview()
+    if (incidentsMoved) {
+      for (const inc of run.incidents) if (!inc.recovered) recoveryAsked.add(inc.id)
+      void reread(true)
+    }
   }
   const stepItem = (item: WsItem) => stepItems([item])
 

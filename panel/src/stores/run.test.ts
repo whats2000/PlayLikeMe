@@ -264,6 +264,8 @@ function running(): UiRun {
   d.run!.frame_ranges = [[0, 4, true]]
   d.run!.status = 'running'
   d.run!.reason = null
+  // its incident, on step 6, is still to come
+  d.run!.incidents = []
   return d
 }
 const snapshot = { type: 'snapshot', status: [{ id: 'toy', run: null, run_status: null }], pending: 0, live: {} }
@@ -588,6 +590,46 @@ describe('frames the daemon thinned', () => {
     r.runItem({ type: 'run', scenario: 'toy', run: 'toy-0001', status: 'stopped', reason: 'stopped by the author' })
     await vi.waitFor(() => expect(r.doc!.run!.frame_ranges).toEqual([[0, 6, false], [7, 7, true]]))
     expect(r.doc!.run!.status).toBe('stopped')
+  })
+
+  it('a live step that pauses on an incident reads the run again, so the incident is there to report', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(running())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const before = uiRun.mock.calls.length
+    const step = { type: 'step', scenario: 'toy', run: 'toy-0001', state: null, fired: [], swapped: false }
+    r.stepItem({ ...step, seq: 5, status: 'running' })
+    await new Promise((res) => setTimeout(res, 0))
+    expect(uiRun).toHaveBeenCalledTimes(before)
+    const paused = doc()
+    paused.run!.steps = paused.run!.steps.slice(0, 7)
+    paused.run!.status = 'paused'
+    uiRun.mockResolvedValue(paused)
+    const pause = { kind: 'unknown_state', reason: 'The game showed a screen this scenario does not know.' }
+    r.stepItem({ ...step, seq: 6, status: 'paused', pause })
+    await vi.waitFor(() => expect(r.doc!.run!.incidents.map((i) => i.id)).toEqual(['toy-000006-unknown_state']))
+    expect(uiRun).toHaveBeenCalledTimes(before + 1)
+  })
+
+  it('the first step a paused run goes on with reads it again, so its incident shows as recovered', async () => {
+    const paused = doc()
+    paused.run!.steps = paused.run!.steps.slice(0, 7)
+    paused.run!.status = 'paused'
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(paused)
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const before = uiRun.mock.calls.length
+    const on = doc()
+    on.run!.steps = [...on.run!.steps.slice(0, 7), { ...on.run!.steps[3], seq: 7 }]
+    on.run!.status = 'running'
+    on.run!.incidents[0] = { ...on.run!.incidents[0], recovered: true, back: 7 }
+    uiRun.mockResolvedValue(on)
+    const step = { type: 'step', scenario: 'toy', run: 'toy-0001', state: 'menu', fired: [], swapped: false, status: 'running' }
+    r.stepItem({ ...step, seq: 7 })
+    await vi.waitFor(() => expect(r.doc!.run!.incidents[0]).toMatchObject({ recovered: true, back: 7 }))
+    r.stepItem({ ...step, seq: 8 })
+    await new Promise((res) => setTimeout(res, 0))
+    expect(uiRun).toHaveBeenCalledTimes(before + 1)
   })
 
   it('a run that ended but is still being written is read once, when it is all there', async () => {
