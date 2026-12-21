@@ -160,3 +160,23 @@ def test_run_yields_only_to_the_user_in_the_target_window(toy_path, monkeypatch)
     monkeypatch.setattr(Runner, "step", lambda self: (_ for _ in ()).throw(KeyboardInterrupt))
     assert main(["run", str(toy_path), "--target", "x"]) == 130
     assert seen["activity"] is marker
+
+
+def test_serve_from_a_clone_uses_its_scenarios_and_built_panel(tmp_path):
+    from playlikeme.cli import clone_defaults
+    clone = tmp_path / "PlayLikeMe"
+    clone.mkdir()
+    assert clone_defaults(clone, None, None) == (None, clone / "scenarios")
+    assert (clone / "scenarios").is_dir()  # a fresh clone has none: gitignored
+    dist = clone / "panel" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    assert clone_defaults(clone, None, None) == (dist, clone / "scenarios")
+
+
+def test_serve_options_win_over_the_clone(tmp_path):
+    from playlikeme.cli import clone_defaults
+    ui, sc = tmp_path / "ui", tmp_path / "sc"
+    assert clone_defaults(tmp_path / "PlayLikeMe", ui, sc) == (ui, sc)
+    assert not (tmp_path / "PlayLikeMe").exists()
+    assert clone_defaults(None, None, None) == (None, None)  # not a clone: the workspace decides

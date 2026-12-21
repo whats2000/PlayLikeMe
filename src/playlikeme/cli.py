@@ -60,13 +60,13 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--workspace", type=Path, default=None,
                        help="default: PlayLikeMe in the user data folder")
     serve.add_argument("--scenarios", type=Path, default=None,
-                       help="the folder of scenarios (default: scenarios in the workspace)")
+                       help="the folder of scenarios (default: scenarios in the clone run from, else in the workspace)")
     serve.add_argument("--port", type=int, default=47615)
     serve.add_argument("--chrome-port", type=int, default=None,
                        help="the debug Chrome that runs attach to (default: the one the panel last "
                             f"used in this workspace, else {DEFAULT_PORT})")
     serve.add_argument("--ui-dir", type=Path, default=None,
-                       help="dev: serve this folder at / instead of the placeholder page")
+                       help="serve this folder at / (default: panel/dist of the clone run from, once built)")
     return parser
 
 
@@ -299,5 +299,22 @@ def _serve(args) -> int:
     from playlikeme.daemon import serve
     from playlikeme.daemon.agent_config import clone_root
     workspace = args.workspace or chrome.user_data_dir() / "PlayLikeMe"
-    return serve.run(workspace, args.port, args.chrome_port, ui_dir=args.ui_dir,
-                     scenarios=args.scenarios, agent_root=clone_root())
+    root = clone_root()
+    ui_dir, scenarios = clone_defaults(root, args.ui_dir, args.scenarios)
+    return serve.run(workspace, args.port, args.chrome_port, ui_dir=ui_dir,
+                     scenarios=scenarios, agent_root=root)
+
+
+def clone_defaults(root: Path | None, ui_dir: Path | None,
+                   scenarios: Path | None) -> tuple[Path | None, Path | None]:
+    """What `serve` run from a clone of PlayLikeMe serves when no option says: the clone is
+    the workspace, so its `scenarios/` (made if missing: it is gitignored) and the panel built
+    in `panel/dist`. Options given always win; outside a clone the workspace decides."""
+    if root is None:
+        return ui_dir, scenarios
+    if ui_dir is None and (root / "panel" / "dist" / "index.html").is_file():
+        ui_dir = root / "panel" / "dist"
+    if scenarios is None:
+        scenarios = root / "scenarios"
+        scenarios.mkdir(exist_ok=True)
+    return ui_dir, scenarios

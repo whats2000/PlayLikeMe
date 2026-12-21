@@ -84,8 +84,12 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 
 ### Author setup
 
-1. Clone the repo and run `uv sync`.
-2. `uv run playlikeme serve` starts the daemon and prints the panel URL.
+1. Clone the repo, run `uv sync`, and build the panel once:
+   `pnpm -C panel install && pnpm -C panel build`.
+2. `uv run playlikeme serve` starts the daemon and prints the panel URL. Run
+   from a clone, it serves the panel built in `panel/dist` and reads the
+   clone's `scenarios/` (made when missing) unless `--ui-dir` or
+   `--scenarios` says otherwise.
 3. Open the clone in VS Code, open the panel URL in VS Code's built-in
    browser, and dock their own coding agent's chat beside it.
 
@@ -1258,10 +1262,10 @@ private). When git knows no one, it is by `PlayLikeMe <playlikeme@localhost>`,
 so saving a version never fails for want of an identity. Whether the author
 or an agent made it stays in the commit's trailers.
 
-The folder is `scenarios/` in the workspace, or the one
-`playlikeme serve --scenarios DIR` names; the token, runs and drafts' results
-stay in the workspace. In a clone of PlayLikeMe, `scenarios/` at its root is
-the place for it: the folder is in `.gitignore`, so a scenario there is never
+The folder is the one `playlikeme serve --scenarios DIR` names; without it,
+`scenarios/` at the root of the clone `serve` runs from, and outside a clone
+`scenarios/` in the workspace. The token, runs and drafts' results stay in the
+workspace. In a clone, `scenarios/` at its root is the place for it: the folder is in `.gitignore`, so a scenario there is never
 part of the PlayLikeMe repository or its pull requests. The repository's own
 tests use generic fixtures: small test pages written for the purpose.
 
