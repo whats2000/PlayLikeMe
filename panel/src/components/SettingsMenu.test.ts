@@ -1,7 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Menu from 'primevue/menu'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import Popover from 'primevue/popover'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/client'
+import { DEFAULTS, useFrameKeep } from '../stores/frameKeep'
 import { handleEscape } from '../domain/escStack'
 import { initTheme, theme } from '../composables/useTheme'
 import { i18n, setLocale } from '../i18n'
@@ -25,6 +29,9 @@ const key = (el: Element, k: string, code = k) => el.dispatchEvent(new KeyboardE
 
 let offTheme: () => void
 beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.spyOn(api, 'frameSettings').mockResolvedValue({ ...DEFAULTS })
+  vi.spyOn(api, 'frameUsage').mockResolvedValue({ used: 0, protected: 0, free: 1, total: 2, rate: 0 })
   localStorage.clear()
   setLocale('zh-TW', false)
   document.documentElement.classList.remove('dark')
@@ -32,6 +39,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   offTheme()
+  vi.restoreAllMocks()
   document.documentElement.classList.remove('dark')
   mounted.splice(0).forEach((w) => w.unmount())
   document.body.innerHTML = ''
@@ -105,6 +113,10 @@ describe('SettingsMenu', () => {
     expect(list.getAttribute('aria-activedescendant')).toBe(items()[2].id)
     key(list, 'End')
     await flushPromises()
+    // 進階… comes last
+    expect(list.getAttribute('aria-activedescendant')).toBe(document.querySelector('.sm-menu li[aria-haspopup="dialog"]')!.id)
+    key(list, 'ArrowUp')
+    await flushPromises()
     expect(list.getAttribute('aria-activedescendant')).toBe(items()[4].id)
     key(list, 'Home')
     await flushPromises()
@@ -162,7 +174,7 @@ describe('SettingsMenu', () => {
     it('sits above the languages: a labelled group of three real buttons, 系統 pressed by default', async () => {
       await open()
       expect(rows()[0]).toBe(seg().closest('li'))
-      expect(rows().length).toBe(6)
+      expect(rows().length).toBe(7)   // the theme, five languages, 進階…
       expect(seg().getAttribute('aria-label')).toBe('主題')
       expect(segBtns().map((b) => b.tagName + b.type)).toEqual(Array(3).fill('BUTTONbutton'))
       expect(segBtns().map((b) => b.textContent!.trim())).toEqual(['系統', '淺色', '深色'])
@@ -279,5 +291,74 @@ describe('SettingsMenu', () => {
       expect(visible(w)).toBe(false)
       expect(document.documentElement.classList.contains('dark')).toBe(true)
     })
+  })
+})
+
+describe('SettingsMenu > 進階…', () => {
+  // the popover watches its content's size; jsdom has no ResizeObserver
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+  const advEl = () => document.querySelector<HTMLElement>('.sm-adv')
+  const advOpen = (w: ReturnType<typeof make>) => (w.findComponent(Popover).vm as unknown as { visible: boolean }).visible
+  const advRow = () => document.querySelector<HTMLElement>('.sm-menu li[aria-haspopup="dialog"]')!
+  async function wait() {
+    for (let i = 0; i < 3; i++) {
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 10))
+    }
+  }
+
+  it('ends the menu, after a line, with 進階… that opens a panel of its own', async () => {
+    make()
+    gear().click()
+    await flushPromises()
+    expect(advRow().textContent!.trim()).toBe('進階…')
+    expect(advRow().getAttribute('role')).toBe('menuitem')
+    expect(advRow().previousElementSibling!.getAttribute('data-pc-section')).toBe('separator')
+    expect(advRow().querySelector('.sm-go')).not.toBeNull()
+  })
+
+  it('進階… opens Advanced in place of the menu, from the gear', async () => {
+    const w = make()
+    gear().click()
+    await flushPromises()
+    advRow().querySelector<HTMLElement>('a')!.click()
+    await wait()
+    expect(visible(w)).toBe(false)
+    expect(advEl()!.querySelector('[data-a="advanced"]')).not.toBeNull()
+  })
+
+  it('the gear while Advanced is open closes it and opens the menu in its place', async () => {
+    const w = make()
+    gear().click()
+    await flushPromises()
+    advRow().querySelector<HTMLElement>('a')!.click()
+    await wait()
+    gear().click()
+    await wait()
+    expect(advOpen(w)).toBe(false)
+    expect(visible(w)).toBe(true)
+  })
+
+  it('Esc closes Advanced and gives the gear the focus', async () => {
+    const w = make()
+    gear().click()
+    await flushPromises()
+    advRow().querySelector<HTMLElement>('a')!.click()
+    await wait()
+    expect(advOpen(w)).toBe(true)
+    expect(handleEscape()).toBe(true)
+    await wait()
+    expect(advOpen(w)).toBe(false)
+    expect(document.activeElement).toBe(gear())
+  })
+
+  it('another part of the panel can ask for it (整理 on the disk row)', async () => {
+    make()
+    useFrameKeep().openAsked++
+    await wait()
+    expect(advEl()!.querySelector('[data-a="advanced"]')).not.toBeNull()
   })
 })

@@ -31,7 +31,13 @@
     "reopen": "点黄点再打开整列",
     "reopenRestart": "点黄点再打开整列（有「重新启动」）",
     "restarting": "引擎重新启动中 · v{version}",
-    "restartFailed": "无法重新启动引擎：{e}"
+    "restartFailed": "无法重新启动引擎：{e}",
+    "bannerDisk": "录下的画面占 {g} GB，磁盘只剩 {p}%",
+    "bannerLimit": "录下的画面占 {g} GB，快到存储上限了",
+    "bannerDiskShort": "画面 {g} GB · 磁盘剩 {p}%",
+    "reopenDisk": "点一下再打开提醒",
+    "tidy": "整理",
+    "tidyTip": "打开 设置 > 高级"
   },
   "inspector": {
     "none": "未选择",
@@ -94,7 +100,8 @@
     "toHosted": "回到运行中的 {r}",
     "transit": "过场 · 等待 {s} {e} / {l}",
     "warning": "警告",
-    "yesterday": "昨天"
+    "yesterday": "昨天",
+    "clearedLimit": "画面被存储上限清掉了"
   },
   "status": {
     "idle": "尚无运行",
@@ -299,7 +306,9 @@
     "failedTip": "引擎没有送来（离线，或画面已被清除）。重新连接后会再要一次",
     "srcRec": "上次 {r} 第 {n} 步",
     "srcRecTip": "这次执行还没遇到：显示上次执行时的画面",
-    "noZoom": "没有画面可以缩放"
+    "noZoom": "没有画面可以缩放",
+    "clearedLimit": "已清除 · 存储上限",
+    "clearedLimitTip": "这段画面被存储上限清掉了。可在 设置 > 高级 调整"
   },
   "insp": {
     "stillGo": "看停下来的那一步 #{n}",
@@ -924,5 +933,36 @@
     "sec": "{n} 秒",
     "min": "{n} 分钟",
     "hour": "{n} 小时"
+  },
+  "adv": {
+    "open": "高级…",
+    "keep": "保留最近",
+    "keepTip": "更早的画面会被清掉。警告、错误和草稿用到的画面一律保留",
+    "unit": {
+      "min": "分钟",
+      "count": "张"
+    },
+    "approx": "按最近的速度，约 {m} 分钟",
+    "limit": "存储上限（全部画面）",
+    "limitTip": "关闭时只按时间清。开启后，全部画面加起来到达上限，就先清最旧的普通画面",
+    "over": "已超过上限，会先清掉最旧的普通画面",
+    "clear": "立即清除",
+    "clearTip": "马上清掉普通画面。警告、错误和草稿用到的会保留",
+    "ask": "清除约 {g} GB？无法恢复",
+    "yes": "清除",
+    "no": "取消",
+    "cleared": "已清除 {g} GB",
+    "more": "更多",
+    "perScreen": "每个画面最近几张",
+    "perScreenTip": "每个画面都留这几张当样本，不管多旧",
+    "runs": "每个脚本保留几次运行",
+    "runsTip": "更早的运行连同画面一起删除",
+    "runsU": "次",
+    "groupKeep": "保留",
+    "groupDisk": "磁盘空间",
+    "usedL": "所有录下的画面",
+    "usedTip": "这台电脑上所有情境和运行\n其中 {p} GB 是警告、错误和草稿，不会清掉",
+    "saveFailed": "无法保存设置：{e}",
+    "clearFailed": "无法清除：{e}"
   }
 }

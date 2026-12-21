@@ -1,7 +1,7 @@
 // The panel's calls to the daemon's JSON API (src/playlikeme/daemon/api.py). The session cookie
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
-  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, GoLiveBody, HandoffBody, Health, Incident, Launched, LaunchChoice, LaunchPlan,
+  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, FrameSettings, FrameUsage, GoLiveBody, HandoffBody, Health, Incident, Launched, LaunchChoice, LaunchPlan,
   LiveState, Mark, OddAnswer, Overview, RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
@@ -131,6 +131,13 @@ export const api = {
   withdrawHandoff: (id: number) => post<{ ok: true }>(`/api/handoffs/${id}/withdraw`),
   /** run frames an unsent draft references: the daemon keeps them as long as their run */
   keepFrames: (refs: string[]) => post<{ kept: number }>('/api/frames/keep', { refs }),
+  /** what is kept of the recorded frames (Settings > Advanced) */
+  frameSettings: () => get<FrameSettings>('/api/settings/frames'),
+  /** change any of them; the whole settings back. Out of range: 400, code `range` */
+  setFrameSettings: (changes: Partial<FrameSettings>) => put<FrameSettings>('/api/settings/frames', changes),
+  frameUsage: () => get<FrameUsage>('/api/frames/usage'),
+  /** delete every ordinary frame of every run now: the bytes freed */
+  clearFrames: () => post<{ freed: number }>('/api/frames/clear'),
   health: () => get<Health>('/api/health'),
   /** restart the daemon on the version on disk; it answers at once and the socket then drops and returns */
   restart: () => post<RestartAnswer>('/api/restart'),

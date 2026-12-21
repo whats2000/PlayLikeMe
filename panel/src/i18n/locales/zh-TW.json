@@ -31,7 +31,13 @@
     "reopen": "點黃點再打開整列",
     "reopenRestart": "點黃點再打開整列（有「重新啟動」）",
     "restarting": "引擎重新啟動中 · v{version}",
-    "restartFailed": "無法重新啟動引擎：{e}"
+    "restartFailed": "無法重新啟動引擎：{e}",
+    "bannerDisk": "錄下的畫面佔 {g} GB，磁碟只剩 {p}%",
+    "bannerLimit": "錄下的畫面佔 {g} GB，快到儲存上限了",
+    "bannerDiskShort": "畫面 {g} GB · 磁碟剩 {p}%",
+    "reopenDisk": "點一下再打開提醒",
+    "tidy": "整理",
+    "tidyTip": "打開 設定 > 進階"
   },
   "inspector": {
     "none": "未選取",
@@ -94,7 +100,8 @@
     "toHosted": "回到執行中的 {r}",
     "transit": "過場 · 等待 {s} {e} / {l}",
     "warning": "警告",
-    "yesterday": "昨天"
+    "yesterday": "昨天",
+    "clearedLimit": "畫面被儲存上限清掉了"
   },
   "status": {
     "idle": "尚無執行",
@@ -299,7 +306,9 @@
     "failedTip": "引擎沒有送來（離線，或畫面已被清除）。重新連線後會再要一次",
     "srcRec": "上次 {r} 第 {n} 步",
     "srcRecTip": "這次執行還沒遇到：顯示上次執行時的畫面",
-    "noZoom": "沒有畫面可以縮放"
+    "noZoom": "沒有畫面可以縮放",
+    "clearedLimit": "已清除 · 儲存上限",
+    "clearedLimitTip": "這段畫面被儲存上限清掉了。可在 設定 > 進階 調整"
   },
   "insp": {
     "stillGo": "看停下來的那一步 #{n}",
@@ -924,5 +933,36 @@
     "sec": "{n} 秒",
     "min": "{n} 分鐘",
     "hour": "{n} 小時"
+  },
+  "adv": {
+    "open": "進階…",
+    "keep": "保留最近",
+    "keepTip": "更早的畫面會被清掉。警告、錯誤和草稿用到的畫面一律保留",
+    "unit": {
+      "min": "分鐘",
+      "count": "張"
+    },
+    "approx": "照最近的速度，約 {m} 分鐘",
+    "limit": "儲存上限（全部畫面）",
+    "limitTip": "關閉時只按時間清。開啟後，全部畫面加起來到達上限，就先清最舊的一般畫面",
+    "over": "已超過上限，會先清掉最舊的一般畫面",
+    "clear": "立刻清除",
+    "clearTip": "馬上清掉一般畫面。警告、錯誤和草稿用到的會保留",
+    "ask": "清除約 {g} GB？無法復原",
+    "yes": "清除",
+    "no": "取消",
+    "cleared": "已清除 {g} GB",
+    "more": "更多",
+    "perScreen": "每個畫面最近幾張",
+    "perScreenTip": "每個畫面都留這幾張當樣本，不管多舊",
+    "runs": "每個腳本保留幾次執行",
+    "runsTip": "更早的執行連同畫面一起刪除",
+    "runsU": "次",
+    "groupKeep": "保留",
+    "groupDisk": "磁碟空間",
+    "usedL": "所有錄下的畫面",
+    "usedTip": "這台電腦上所有情境和執行\n其中 {p} GB 是警告、錯誤和草稿，不會清掉",
+    "saveFailed": "無法儲存設定：{e}",
+    "clearFailed": "無法清除：{e}"
   }
 }

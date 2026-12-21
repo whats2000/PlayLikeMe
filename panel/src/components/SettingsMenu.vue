@@ -6,17 +6,22 @@
 // (no reload), remembers it and closes; the names the author wrote are never translated. The menu
 // grows out of the gear and shrinks back on every close (a language pick, Esc, a click outside, the
 // gear again); focus opens on the current language and comes back to the gear after a language
-// pick or Esc. Later panel-wide preferences go in this menu too.
+// pick or Esc. Later panel-wide preferences go in this menu too. Below a line, 進階… opens Settings >
+// Advanced (what is kept of the recorded frames) in a popover grown from the gear in the menu's
+// place; the gear, Esc or a click outside closes it, and the gear then opens the menu again.
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
+import Popover from 'primevue/popover'
+import AdvancedSettings from './AdvancedSettings.vue'
 import SegThumb from './SegThumb.vue'
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { setTheme, theme } from '../composables/useTheme'
 import { vTooltip } from '../directives/tooltip'
 import { register } from '../domain/escStack'
 import { THEMES, type Theme } from '../domain/theme'
 import { LANGUAGES, setLocale } from '../i18n'
+import { useFrameKeep } from '../stores/frameKeep'
 
 const { t, locale } = useI18n()
 
@@ -32,6 +37,8 @@ interface Row {
   lang?: string
   checked?: boolean
   seg?: boolean
+  /** 進階…: opens a popover of its own */
+  adv?: boolean
   command?: () => void
 }
 const THEME_ROWS: readonly { id: Theme; key: string; icon: string[] }[] = [
@@ -54,12 +61,16 @@ const model = computed(() => [
       command: () => pick(() => l.id !== locale.value && setLocale(l.id)),
     })),
   },
+  { separator: true },
+  { label: t('adv.open'), adv: true, command: () => openAdv() } satisfies Row,
 ])
 // a language is one of a radio set, written in its own language; the theme row is a labelled group
 const pt = {
   item: ({ context }: { context: { item?: Partial<Row> } }) =>
     context.item?.seg
       ? { role: 'group', 'aria-label': t('settings.theme') }
+      : context.item?.adv
+      ? { role: 'menuitem', 'aria-haspopup': 'dialog' }
       : { role: 'menuitemradio', 'aria-checked': String(!!context.item?.checked), lang: context.item?.lang },
 }
 
@@ -80,6 +91,9 @@ const shown = () => !!internals()?.overlayVisible
 function toggle(e: Event) {
   const g = gearEl()
   if (!g) return
+  // Advanced is open: the gear closes it and opens the menu in its place (the popover counts its
+  // own anchor as inside, so it does not close itself on this click)
+  if (advShown.value) adv.value?.hide()
   open.value = !shown()
   menu.value?.toggle(e, g)
   if (open.value) void nextTick(placed)
@@ -139,6 +153,28 @@ function onListKey(e: KeyboardEvent) {
   }
 }
 
+// 進階…: the menu goes, and Advanced grows from the gear where the menu was
+const keep = useFrameKeep()
+const adv = ref<InstanceType<typeof Popover> | null>(null)
+const advShown = ref(false)
+function openAdv(): void {
+  open.value = false
+  menu.value?.hide()
+  void nextTick(() =>
+    setTimeout(() => {
+      const g = gearEl()
+      if (g) adv.value?.show({ currentTarget: g } as unknown as Event, g)
+    }, 0),
+  )
+}
+// asked for from elsewhere (the disk row's 整理)
+watch(() => keep.openAsked, () => openAdv())
+const offAdv = register('popover', () => advShown.value, () => {
+  adv.value?.hide()
+  gearEl()?.focus({ preventScroll: true })
+})
+onBeforeUnmount(offAdv)
+
 const offEsc = register(
   'popover',
   () => open.value,
@@ -197,9 +233,13 @@ defineExpose({ isOpen: () => open.value })
       <a v-else v-bind="p.action" class="sm-item">
         <span class="sm-label">{{ item.label }}</span>
         <span v-if="item.checked" class="sm-check" aria-hidden="true">✓</span>
+        <svg v-if="item.adv" class="sm-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </a>
     </template>
   </Menu>
+  <Popover ref="adv" class="sm-adv" :close-on-escape="false" @show="advShown = true" @hide="advShown = false">
+    <AdvancedSettings />
+  </Popover>
 </template>
 
 <style scoped>
@@ -332,6 +372,24 @@ defineExpose({ isOpen: () => open.value })
 .sm-menu .sm-check {
   padding-left: 12px;
   color: var(--accent);
+}
+.sm-menu .sm-go {
+  width: 14px;
+  height: 14px;
+  margin-left: 12px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+/* Advanced grows out of the gear and shrinks back into it, as the menu does */
+.sm-adv.p-anchored-overlay-enter-active {
+  animation: sm-grow var(--motion) var(--ease);
+  transform-origin: top right;
+}
+.sm-adv.p-anchored-overlay-leave-active {
+  animation: sm-shrink var(--motion) var(--ease) forwards;
+  transform-origin: top right;
+  pointer-events: none;
 }
 /* grows out of the gear and shrinks back into it, on the panel's motion (none when reduced) */
 .sm-menu.p-anchored-overlay-enter-active {

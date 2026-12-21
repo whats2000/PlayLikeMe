@@ -2,8 +2,9 @@
 
 :root {
   --motion: 180ms;
-  /* above every overlay, PrimeVue's menus and popovers (1000+) included */
-  --z-tip: 3000;
+  /* above every overlay: PrimeVue gives each menu or popover opened while another is still on screen
+     about 1000 more than the last (1001, 2002, 3003 ...), so a fixed 3000 ends up under them */
+  --z-tip: 2147483000;
   /* the approved demo's curve: quick off the mark, a long soft landing */
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
   --bg: #ffffff;

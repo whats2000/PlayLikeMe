@@ -31,7 +31,13 @@
     "reopen": "Click the yellow dot to open the row again",
     "reopenRestart": "Click the yellow dot to open the row again (it has Restart)",
     "restarting": "engine restarting · v{version}",
-    "restartFailed": "Could not restart the engine: {e}"
+    "restartFailed": "Could not restart the engine: {e}",
+    "bannerDisk": "Recorded frames use {g} GB and the disk has {p}% left",
+    "bannerLimit": "Recorded frames use {g} GB, near your storage limit",
+    "bannerDiskShort": "Frames {g} GB · disk {p}% left",
+    "reopenDisk": "Click to open the row again",
+    "tidy": "Tidy up",
+    "tidyTip": "Open Settings > Advanced"
   },
   "inspector": {
     "none": "Nothing selected",
@@ -94,7 +100,8 @@
     "toHosted": "Back to the running {r}",
     "transit": "transit · waiting for {s} {e} / {l}",
     "warning": "warning",
-    "yesterday": "Yesterday"
+    "yesterday": "Yesterday",
+    "clearedLimit": "frame cleared by the storage limit"
   },
   "status": {
     "idle": "No run",
@@ -299,7 +306,9 @@
     "failedTip": "The engine did not send it (offline, or the frame was removed). Asked again on reconnect",
     "srcRec": "Last run {r}, step {n}",
     "srcRecTip": "Not met in this run yet: the frame from the last run",
-    "noZoom": "No frame to zoom"
+    "noZoom": "No frame to zoom",
+    "clearedLimit": "Cleared · storage limit",
+    "clearedLimitTip": "The storage limit cleared these frames. Change it in Settings > Advanced"
   },
   "insp": {
     "stillGo": "See the step it stopped at, #{n}",
@@ -924,5 +933,36 @@
     "sec": "{n} s",
     "min": "{n} min",
     "hour": "{n} h"
+  },
+  "adv": {
+    "open": "Advanced…",
+    "keep": "Keep frames from the last",
+    "keepTip": "Frames older than this are cleared. Warnings, errors and frames a draft uses always stay",
+    "unit": {
+      "min": "Minutes",
+      "count": "Frames"
+    },
+    "approx": "About {m} min at the recent rate",
+    "limit": "Storage limit (all frames)",
+    "limitTip": "Off: frames go by time alone. On: once all frames together reach the limit, the oldest ordinary frames go first",
+    "over": "Over the limit. The oldest ordinary frames are cleared first",
+    "clear": "Clear now",
+    "clearTip": "Clears ordinary frames now. Warnings, errors and frames a draft uses stay",
+    "ask": "Clear about {g} GB for good?",
+    "yes": "Clear",
+    "no": "Cancel",
+    "cleared": "Cleared {g} GB",
+    "more": "More",
+    "perScreen": "Latest frames of each screen",
+    "perScreenTip": "Kept as samples for each screen, however old",
+    "runs": "Runs kept for each scenario",
+    "runsTip": "Older runs are deleted with their frames",
+    "runsU": "runs",
+    "groupKeep": "Keep",
+    "groupDisk": "Disk space",
+    "usedL": "All recorded frames",
+    "usedTip": "All scenarios and runs kept on this computer\n{p} GB is never cleared: warnings, errors, drafts",
+    "saveFailed": "Could not save the setting: {e}",
+    "clearFailed": "Could not clear: {e}"
   }
 }

@@ -168,6 +168,8 @@ export interface StepsAnswer {
   more: boolean
   steps_total: number
   wall_end: number
+  /** the storage limit deleted some of the run's frames (an older daemon leaves it out) */
+  limit_cut?: boolean
 }
 
 /** `GET /api/ui/notable?odd=1`: steps with a warning or an error, without rules. `next`: ask with it
@@ -221,6 +223,9 @@ export interface UiRunInfo {
    * An older daemon leaves it out. */
   reasons?: Record<string, string> | null
   frame_ranges: FrameRange[]
+  /** the storage limit deleted some of the run's frames: its cleared ranges say so (an older
+   * daemon leaves it out) */
+  limit_cut?: boolean
   steps: UiStep[]
   dwell_ms: Record<string, number>
   unknown_ms: number
@@ -477,4 +482,29 @@ export interface Health {
 export interface RestartAnswer {
   restarting: true
   version: string | null
+}
+
+/** `GET /api/settings/frames`: what is kept of the recorded frames, for the whole workspace */
+export interface FrameSettings {
+  keep_by: 'time' | 'count'
+  /** 1-120 */
+  keep_minutes: number
+  /** 50-5000 */
+  keep_count: number
+  /** 1-500 GB; null: no limit */
+  limit_gb: number | null
+  /** 5-100 */
+  per_screen: number
+  /** 1-20 */
+  runs_keep: number
+}
+
+/** `GET /api/frames/usage` and the `frames.usage` socket item: bytes, and frames saved a second */
+export interface FrameUsage {
+  used: number
+  /** of `used`, pinned or held: never cleared */
+  protected: number
+  free: number
+  total: number
+  rate: number
 }
