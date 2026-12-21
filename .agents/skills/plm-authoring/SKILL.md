@@ -1,0 +1,48 @@
+---
+name: plm-authoring
+description: Use when building, changing, debugging or publishing a PlayLikeMe scenario - its states, detectors, events, thresholds or templates, a handoff from the panel, an incident, or putting a scenario in scenarios/ on a git host.
+---
+
+# Building a PlayLikeMe scenario
+
+A scenario is built through the daemon's MCP tools (`playlikeme`), and the
+author checks every change in the panel. These rules hold for any agent.
+
+## Act only on what is recognised
+
+- A state is a screen confirmed by **positive detection**: a template scores
+  above its bar and beats its look-alikes. Never infer a state from the
+  absence of something; "not found" is unknown, not evidence.
+- Every branch condition is a **hypothesis** with its evidence: supporting
+  cases, counterexamples, the alternatives considered. Unconfirmed, it is not
+  settled logic: the author confirms it.
+- Choose a threshold only after scoring **both kinds of samples**, the ones
+  that must match and the look-alikes that must not. A bar that looks safe
+  because only one side was measured is the usual way a scenario breaks.
+- Labels on samples are a proposal for the author to confirm.
+
+## Change through drafts
+
+- Every change is a draft made with `propose_change`. The author decides
+  when it goes live; never go live on your own.
+- Compose existing nodes. Before writing a node of the scenario's own, say
+  which existing nodes you tried and what new decision it adds.
+- If it is unclear which thing the author means or what change they want,
+  ask them before proposing.
+
+## Debug from what was recorded
+
+Never drive the game to debug: the author is often watching it for the very
+failure, and a run scrolls and refreshes it out from under them. Work from
+recorded frames, replays and incident bundles; run the game only when the
+author asks.
+
+## The scenario's repository
+
+- Each scenario is a git repository of its own, in `scenarios/` of the
+  clone that runs it; every commit on its main branch is a version, written
+  by PlayLikeMe.
+- Put on a git host, it is named `plm-<scenario>` (for example `plm-coins`):
+  people find PlayLikeMe scenarios by that prefix.
+- Its first commit brought a README, which says what the repository is and
+  links back to PlayLikeMe, and a `.gitattributes`; keep both.

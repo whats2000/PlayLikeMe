@@ -25,6 +25,14 @@ _LOOPBACK = TransportSecuritySettings(
 )
 
 
+# what every agent is told on connecting: the rules themselves are in the clone's authoring skill
+INSTRUCTIONS = (
+    "PlayLikeMe builds game scenarios that act only on what they recognise on screen. Before building "
+    "or changing a scenario, read .agents/skills/plm-authoring/SKILL.md in the PlayLikeMe clone. In "
+    "short: change a scenario only through propose_change (a draft; the author decides go-live), never "
+    "drive the game to debug, and treat \"not found\" as unknown, never as evidence.")
+
+
 def _content(items: list[dict]) -> list:
     return [Image(data=i["png"], format="png") if i["type"] == "image" else i["text"] for i in items]
 
@@ -37,7 +45,7 @@ def _agent_name(ctx: Context) -> str:
 
 def build_mcp(auth: Authoring, bus=None) -> FastMCP:
     """`bus`, when given, hears the pending count after the agent proposes or verifies."""
-    mcp = FastMCP("playlikeme", transport_security=_LOOPBACK)
+    mcp = FastMCP("playlikeme", instructions=INSTRUCTIONS, transport_security=_LOOPBACK)
 
     async def call(fn, *args) -> list:
         # The authoring core blocks (git, disk, replay): off the event loop.

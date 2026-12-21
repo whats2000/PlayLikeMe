@@ -155,6 +155,11 @@ def test_errors_are_one_sentence(auth, monkeypatch, caplog):
     assert "exploded" in caplog.text
 
 
+def test_an_agent_that_connects_is_told_where_the_authoring_rules_are(auth):
+    said = build_mcp(auth).instructions
+    assert ".agents/skills/plm-authoring/SKILL.md" in said and "propose_change" in said
+
+
 def test_mcp_has_no_live_tools(auth):
     names = {t.name for t in anyio.run(build_mcp(auth).list_tools)}
     assert names == TABLE
