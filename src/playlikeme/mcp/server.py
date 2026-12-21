@@ -30,7 +30,9 @@ INSTRUCTIONS = (
     "PlayLikeMe builds game scenarios that act only on what they recognise on screen. Before building "
     "or changing a scenario, read .agents/skills/plm-authoring/SKILL.md in the PlayLikeMe clone. In "
     "short: change a scenario only through propose_change (a draft; the author decides go-live), never "
-    "drive the game to debug, and treat \"not found\" as unknown, never as evidence.")
+    "drive the game to debug, treat \"not found\" as unknown, never as evidence, and cut templates only "
+    "from frames the engine recorded: to see a screen, ask the author to run in Observe (a scenario "
+    "with no states can) and hand that frame over.")
 
 
 def _content(items: list[dict]) -> list:

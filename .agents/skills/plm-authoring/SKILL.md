@@ -21,6 +21,16 @@ author checks every change in the panel. These rules hold for any agent.
   because only one side was measured is the usual way a scenario breaks.
 - Labels on samples are a proposal for the author to confirm.
 
+## See the real app in the engine's own frames
+
+- To see a screen, ask the author to run the scenario in *Observe*, pause a
+  few seconds after the moment the rule is about, scrub the replay back to
+  that frame and hand it over from the panel. A scenario with no states can
+  do this from the start: it only watches, never pauses for a screen it does
+  not know, and saves a frame each time the screen changes.
+- Cut templates only from frames the engine recorded. A screenshot taken any
+  other way can differ in size, scale and colour from what a run sees.
+
 ## Change through drafts
 
 - Every change is a draft made with `propose_change`. The author decides

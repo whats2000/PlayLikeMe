@@ -1304,7 +1304,13 @@ is planned. Each part that changes the panel is a demo on the board first.
    panel says so, and the agent proposes again from the newest version.
 2. **New and installed scenarios**, from the scenario list of the run picker:
    - *New* takes a name and makes an empty scenario, already a git repository,
-     for the agent to build in.
+     for the agent to build in. Until it has a state it runs only in
+     Observe (▶ opens the start box with the other modes greyed, saying
+     why): every screen is unknown and that is expected, so the run never
+     pauses for it and opens no incident, and it saves a frame whenever the
+     screen changes. The author pauses just after the moment a rule is
+     about, scrubs back to its frame and hands it to the agent, which cuts
+     the first template from it.
    - A scenario's first commit, new or put in the folder by hand, brings the
      files of `src/playlikeme/store/scenario_template/` it lacks: a README
      saying what the repository is and linking back to PlayLikeMe. An
