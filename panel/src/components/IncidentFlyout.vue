@@ -16,14 +16,14 @@ import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { api, frameUrl } from '../api/client'
 import type { Incident } from '../api/contract'
-import { idleOf, lostOf, opsOf } from '../domain/ops'
+import { idleOf, lostOf, opsOf, type Op } from '../domain/ops'
 import { useOpPlay } from '../composables/useOpPlay'
 import { useStepRules } from '../composables/useInspect'
 import { motionMs } from '../canvas/motion'
 import { register } from '../domain/escStack'
 import { frameRefFor } from '../domain/frameRanges'
 import { addSurface, scroller, type MarkTarget, type Rect } from '../domain/markTarget'
-import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames, type KeyFrame } from '../domain/keyFrames'
+import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames, storyFrames, type KeyFrame } from '../domain/keyFrames'
 import { incidentWords } from '../domain/statusWords'
 import { formatDuration } from '../domain/timelineBands'
 import { useConnection } from '../stores/connection'
@@ -199,7 +199,10 @@ onBeforeUnmount(() => {
 
 // ---- the album
 const said = computed(() => firedIn(mine.value?.trace ?? []))
-const keys = computed(() => keyFrames(run.steps, at.value, said.value))
+// the daemon's story tells it whole, whatever part of the run is held; the run's steps until it comes
+const keys = computed(
+  () => (inc.value && mine.value?.story ? storyFrames(mine.value.story, run.steps, inc.value.seq) : null) ?? keyFrames(run.steps, at.value, said.value),
+)
 const words = computed(() => (inc.value ? incidentWords({ kind: inc.value.kind, reason: inc.value.reason }, t, locale.value) : ''))
 type Tone = 'ok' | 'bad' | 'lost'
 interface Pic {
@@ -217,7 +220,7 @@ const groups = computed<Group[]>(() => {
   const k = keys.value
   if (!k) return []
   const ranges = run.doc?.run?.frame_ranges ?? []
-  const refOf = (f: KeyFrame) => frameRefFor(run.steps, ranges, f.idx)
+  const refOf = (f: KeyFrame) => (f.ref !== undefined ? f.ref : frameRefFor(run.steps, ranges, f.idx))
   const noAction = t('insp.fly.noAction')
   return albumGroups(k).map((g) => {
     if (g.part === 'start') {
@@ -244,22 +247,29 @@ const groups = computed<Group[]>(() => {
   })
 })
 const pics = computed(() => groups.value.flatMap((g) => g.pics))
-/** the step whose picture is big: the incident's own each time it opens */
+/** the step whose picture is big (its seq): the incident's own each time it opens */
 const picked = ref<number | null>(null)
 watch(
-  [() => ins.flyOpen, () => keys.value?.incident.idx],
-  ([open, idx]) => {
-    if (open) picked.value = idx ?? null
+  [() => ins.flyOpen, () => keys.value?.incident.seq],
+  ([open, seq]) => {
+    if (open) picked.value = seq ?? null
   },
   { immediate: true },
 )
-const cur = computed(() => pics.value.find((p) => p.k.idx === picked.value) ?? pics.value.find((p) => p.k.role === 'incident') ?? null)
+const cur = computed(() => pics.value.find((p) => p.k.seq === picked.value) ?? pics.value.find((p) => p.k.role === 'incident') ?? null)
 const stripEl = ref<HTMLElement | null>(null)
 /** what the big picture's step did, drawn on it */
-const curStep = computed(() => (cur.value?.ref ? run.steps[cur.value.k.idx] : null))
+/** (a step of the story the run's steps do not hold has none: what it did is the story's click) */
+const curStep = computed(() => (cur.value?.ref && cur.value.k.idx >= 0 ? run.steps[cur.value.k.idx] : null))
 const { at: rulesOf, rules: read } = useStepRules(computed(() => (ins.flyOpen && curStep.value ? cur.value!.k.idx : -1)))
 const curRules = computed(() => curStep.value?.rules ?? (cur.value && rulesOf.value === cur.value.k.idx ? read.value : null))
-const ops = computed(() => opsOf(run.doc, curStep.value, curRules.value))
+const ops = computed<Op[]>(() => {
+  if (curStep.value) return opsOf(run.doc, curStep.value, curRules.value)
+  const k = cur.value?.k
+  return k?.click && k.fired
+    ? [{ key: `${k.fired}:0`, event: k.fired, index: 0, n: 0, kind: 'click', at: k.click, to: null, notches: 0, press: '', how: 'done' }]
+    : []
+})
 const idle = computed(() => idleOf(run.doc, curStep.value, curRules.value))
 const lost = computed(() => lostOf(run.doc, curStep.value, curRules.value))
 const opPlay = useOpPlay(() => (ins.flyOpen ? ops.value : []), () => cur.value?.ref ?? null)
@@ -269,9 +279,9 @@ const frameSize = computed(() => run.doc?.scenario.viewport ?? [16, 9])
 /** frame pixels in one screen pixel of the big picture */
 const opK = computed(() => 1 / (Math.min(big.width.value / frameSize.value[0], big.height.value / frameSize.value[1]) || 1))
 function show(p: Pic, focus = false): void {
-  picked.value = p.k.idx
+  picked.value = p.k.seq
   void nextTick(() => {
-    const b = stripEl.value?.querySelector<HTMLElement>(`[data-idx="${p.k.idx}"]`)
+    const b = thumbEl(p.k.seq)
     b?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     if (focus) b?.focus({ preventScroll: true })
   })
@@ -279,7 +289,7 @@ function show(p: Pic, focus = false): void {
 // ← → move through the strip, Home / End to its ends (one stop in the Tab order: the picked one)
 function onStripKey(e: KeyboardEvent): void {
   const all = pics.value
-  const i = all.findIndex((p) => p.k.idx === cur.value?.k.idx)
+  const i = all.findIndex((p) => p.k.seq === cur.value?.k.seq)
   const j = e.key === 'ArrowLeft' ? i - 1 : e.key === 'ArrowRight' ? i + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null
   if (j === null) return
   e.preventDefault()
@@ -292,7 +302,7 @@ function onStripKey(e: KeyboardEvent): void {
 // picture), outlined on that picture while the report is out; also a box drawn round one picture
 type FrameMark = Extract<MarkTarget, { kind: 'frame' }>
 const plain = (r: DOMRect): Rect => ({ x: r.x, y: r.y, width: r.width, height: r.height })
-const thumbEl = (idx: number) => stripEl.value?.querySelector<HTMLElement>(`[data-idx="${idx}"]`) ?? null
+const thumbEl = (seq: number) => stripEl.value?.querySelector<HTMLElement>(`[data-seq="${seq}"]`) ?? null
 function wholeOf(p: Pic | undefined): FrameMark | null {
   if (!ins.flyOpen || !p?.ref) return null
   const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
@@ -302,7 +312,7 @@ function wholeOf(p: Pic | undefined): FrameMark | null {
 function thumbAt(tg: MarkTarget): { r: Rect; clip: Rect | null } | null {
   if (!ins.flyOpen || tg.kind !== 'frame' || !tg.whole) return null
   const p = pics.value.find((x) => x.ref === tg.frame && x.k.seq === tg.step)
-  const b = p ? thumbEl(p.k.idx) : null
+  const b = p ? thumbEl(p.k.seq) : null
   if (!b) return null
   const sc = scroller(b)
   return { r: plain(b.getBoundingClientRect()), clip: sc ? plain(sc.getBoundingClientRect()) : null }
@@ -313,7 +323,7 @@ const offMark = addSurface('frame', {
   hit: (px, py) => {
     const b = document.elementFromPoint?.(px, py)?.closest<HTMLElement>('.rep-t')
     if (!b || !stripEl.value?.contains(b)) return null
-    return wholeOf(pics.value.find((p) => p.k.idx === Number(b.dataset.idx)))
+    return wholeOf(pics.value.find((p) => p.k.seq === Number(b.dataset.seq)))
   },
   rect: (tg) => {
     const at = thumbAt(tg)
@@ -326,7 +336,7 @@ const offMark = addSurface('frame', {
   // round one picture: most of it is in the box, next to nothing of another, and not much else
   boxed: (box) => {
     const on = pics.value.flatMap((p) => {
-      const b = thumbEl(p.k.idx)
+      const b = thumbEl(p.k.seq)
       if (!b) return []
       const r = plain(b.getBoundingClientRect())
       const size = r.width * r.height
@@ -432,17 +442,17 @@ const fields = computed(() => {
               <div class="rep-row">
                 <button
                   v-for="p in g.pics"
-                  :key="p.k.idx"
+                  :key="p.k.seq"
                   v-tooltip.top="{ value: p.cap, showDelay: 300 }"
                   type="button"
                   role="option"
                   class="rep-t"
-                  :class="[p.tone, { on: cur?.k.idx === p.k.idx }]"
+                  :class="[p.tone, { on: cur?.k.seq === p.k.seq }]"
                   :style="{ aspectRatio: aspect }"
-                  :data-idx="p.k.idx"
+                  :data-seq="p.k.seq"
                   :aria-label="p.cap"
-                  :aria-selected="cur?.k.idx === p.k.idx"
-                  :tabindex="cur?.k.idx === p.k.idx ? 0 : -1"
+                  :aria-selected="cur?.k.seq === p.k.seq"
+                  :tabindex="cur?.k.seq === p.k.seq ? 0 : -1"
                   @click="show(p)"
                 >
                   <img v-if="warm && p.ref" :src="frameUrl(p.ref, 256)" alt="" loading="lazy" />

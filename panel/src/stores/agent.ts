@@ -90,14 +90,19 @@ export const useAgent = defineStore('agent', () => {
    * head picture), asked for when an incident is attached */
   const story = shallowRef<{ id: string; steps: IncidentStep[] } | null>(null)
   let storyAsk: Promise<void> = Promise.resolve()
+  let storyOf: string | null = null
   function loadStory(id: string | null): void {
-    if (!id || story.value?.id === id) return
+    if (!id || story.value?.id === id || storyOf === id) return
+    storyOf = id
     storyAsk = api
       .incident(id)
       .then((x) => {
         if (incident.value === id) story.value = { id, steps: x.story ?? [] }
       })
       .catch(() => {})
+      .finally(() => {
+        if (storyOf === id) storyOf = null
+      })
   }
   watch(incident, loadStory, { immediate: true })
   /** the title bar's status (its composable runs where a component can host its clock) */
@@ -298,9 +303,16 @@ export const useAgent = defineStore('agent', () => {
    * step has no kept frame): the caller then marks the step's frame alone. */
   function spanFrame(at: number, id: string): MarkTarget | null {
     const r = run.doc?.run
-    const k = keyFrames(run.steps, at)
     const end = wholeFrame(at)
-    if (!k?.before || end?.kind !== 'frame') return null
+    if (end?.kind !== 'frame') return null
+    // the daemon's story tells it whole, whatever part of the run is held
+    const told = story.value?.id === id ? story.value.steps : []
+    if (told.length >= 2 && told[told.length - 1].seq === run.steps[at].seq) {
+      const [b] = told
+      return { ...end, span: { incident: id, from: b.seq, to: run.steps[at].seq, state: b.state, head: b.frame, gap: told.length - 2 } }
+    }
+    const k = keyFrames(run.steps, at)
+    if (!k?.before) return null
     const b = k.before.idx
     const head = frameRefFor(run.steps, r?.frame_ranges ?? [], b)
     // the steps between, as the story counts them: a poll that saw no new frame is not one
@@ -339,9 +351,17 @@ export const useAgent = defineStore('agent', () => {
     const at = inc ? run.steps.findIndex((x) => x.seq === inc.seq) : run.index
     const s = r ? run.steps[at] : undefined
     incident.value = id
+    loadStory(id)
     open.value = true
     // an incident's mark stands for its whole span; any other step is its own frame
     const target = s ? ((inc && id ? spanFrame(at, id) : null) ?? wholeFrame(at)) : null
+    // the span is told by the incident's story: until it comes, by the part of the run held
+    if (target && inc && id && story.value?.id !== id)
+      void storyAsk.then(() => {
+        const i = run.steps.findIndex((x) => x.seq === inc.seq)
+        const told = incident.value === id && i >= 0 ? spanFrame(i, id) : null
+        if (told) marks.retarget(target, told)
+      })
     // the mark says it was made at the stopped step, on the step itself (not on a selection)
     const place = { seq: s?.seq ?? null, items: [], primary: null, showStep: false }
     if (text.value.trim()) {

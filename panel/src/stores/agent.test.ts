@@ -337,6 +337,29 @@ describe('useAgent', () => {
       expect(agent.preview).not.toContain('<incident')
     })
 
+    it("the mark spans the incident's whole story when the part of the run held starts in the middle of it", async () => {
+      const { run, agent } = setup()
+      const head = run.steps[3].frame
+      const told = (seq: number, state: string | null, frame: string | null) => ({ seq, state, closest: null, action: null, click: null, changed: null, frame })
+      vi.spyOn(api, 'incident').mockImplementation(async () => ({ story: [told(3, 'menu', head), told(4, null, null), told(5, null, null), told(6, null, null)] }) as never)
+      // a drawn span: only #5, the incident and its stop marker are held
+      const d = structuredClone(run.doc!)
+      d.run!.steps = d.run!.steps.slice(5)
+      d.run!.frame_ranges = [[0, 2, true]]
+      run.doc = d
+      run.select(1)
+      agent.debug('toy-000006-unknown_state', english)
+      await flushPromises()
+      const [m] = useMarks().marks
+      expect(m.target).toEqual({
+        kind: 'frame', frame: run.steps[1].frame, box: [0, 0, 640, 360], whole: true, step: 6,
+        span: { incident: 'toy-000006-unknown_state', from: 3, to: 6, state: 'menu', head, gap: 2 },
+      })
+      expect(agent.text).toBe(`@image1 Stopped at step #6: ${english.replace(/\.$/, '')}. Find out why and propose a fix.`)
+      expect(agent.preview).toContain('<incident id="toy-000006-unknown_state">')
+      expect(api.incident).toHaveBeenCalledTimes(1)
+    })
+
     it('a second press while the incident\'s story is still on its way sends nothing twice, and the story goes along', async () => {
       const { run, agent, sent } = setup()
       let arrive!: (x: unknown) => void

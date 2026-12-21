@@ -107,6 +107,28 @@ describe('IncidentFlyout', () => {
     expect(w.findAll('.row').length).toBe(0)
   })
 
+  it("tells the incident's whole story from the daemon's, when the part of the run held starts in the middle of it", async () => {
+    const f = (n: number) => `run/toy-0001/s${n}`
+    const told = (seq: number, state: string | null, action: string | null = null) =>
+      ({ seq, state, closest: null, action, click: action ? [10, 20] : null, changed: null, frame: f(seq) })
+    const bundle = { ...BUNDLE, story: [told(3, 'menu'), told(4, null, 'tap'), told(5, null), told(6, null)] } as unknown as Incident
+    const d = structuredClone(toy) as unknown as UiRun
+    // a drawn span: only #5, the incident and its stop marker are held
+    d.run!.steps = d.run!.steps.slice(5)
+    d.run!.frame_ranges = []
+    const { w, run } = await make({ open: true, bundle })
+    run.doc = d
+    run.index = 1
+    await flushPromises()
+    expect(w.findAll('.rep-gh').map((g) => g.text())).toEqual(['Start', 'tap ×1', 'No action ×1', 'End'])
+    expect(thumbs(w).map((b) => b.find('.rep-n').text())).toEqual(['3', '4', '5', '6'])
+    expect(w.findAll('.rep-t img').map((i) => i.attributes('src'))).toEqual([3, 4, 5, 6].map((n) => expect.stringContaining(`/frames/${f(n)}`)))
+    // a step the run does not hold is still shown big, with the click the story says it made
+    await thumbs(w)[1].trigger('click')
+    expect(w.find('.rep-big img').attributes('src')).toContain(`/frames/${f(4)}`)
+    expect(w.find('.rep-cap').text()).toBe('#4 · not recognised · tap 1/1')
+  })
+
   it('a lost stretch is grouped by what each step tried in a row, counted; the trace names what an observing run would have tried', async () => {
     const d = structuredClone(toy) as unknown as UiRun
     d.run!.steps[4].fired = ['dismiss_unknown']

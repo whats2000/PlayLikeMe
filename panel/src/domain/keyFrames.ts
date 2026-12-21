@@ -1,7 +1,7 @@
 // What an incident's report is read from, all of it the run's own steps: the incident's step and the
 // screens that tell its story - the last one the run recognised before it, every step of the stretch
 // it could not recognise (each with what it tried there), the incident's own, the first one after it.
-import type { UiIncident, UiStep } from '../api/contract'
+import type { IncidentStep, UiIncident, UiStep } from '../api/contract'
 
 export type KeyRole = 'before' | 'lost' | 'incident' | 'after'
 
@@ -14,6 +14,10 @@ export interface KeyFrame {
   state: string | null
   /** the rule the run tried there (or, in a run that clicks nothing, would have); null = none */
   fired: string | null
+  /** its picture, as the incident's story names it; undefined: read it from the run's steps */
+  ref?: string | null
+  /** where it clicked, frame pixels, as the story says; undefined: read it from the step */
+  click?: [number, number] | null
 }
 
 export interface KeyFrames {
@@ -76,6 +80,30 @@ export function keyFrames(steps: readonly UiStep[], idx: number, said: ReadonlyM
   // the run's stop marker is no screen, and a repeat of the incident's seq is not a later step
   const a = steps.findIndex((s, j) => j > idx && s.seq > steps[idx].seq && s.status !== 'stopped')
   return { before: b >= 0 ? at('before', b) : null, lost, incident: at('incident', idx), after: a >= 0 ? at('after', a) : null }
+}
+
+/** The key frames as the incident's story tells them: the daemon's own list of every step from the
+ * last recognised one to the incident, so the report is the same whatever part of the run the panel
+ * holds. `idx` is the step's index in `steps`, -1 when not held; the step after is the run's own.
+ * Null when there is no story, or it does not end on the incident at `seq`: keyFrames tells it. */
+export function storyFrames(story: readonly IncidentStep[], steps: readonly UiStep[], seq: number): KeyFrames | null {
+  if (story.length < 2 || story[story.length - 1].seq !== seq) return null
+  const idx = incidentIndex(steps, seq)
+  let shown: string | null = null
+  const at = (role: KeyRole, s: IncidentStep): KeyFrame => {
+    // a step that kept no frame of its own still showed the one before it
+    shown = s.frame ?? shown
+    return {
+      role, idx: incidentIndex(steps, s.seq), seq: s.seq, state: s.state,
+      fired: role === 'lost' ? s.action : null, ref: shown, click: s.click,
+    }
+  }
+  const before = at('before', story[0])
+  const lost = story.slice(1, -1).map((s) => at('lost', s))
+  const incident = at('incident', story[story.length - 1])
+  const a = idx < 0 ? -1 : steps.findIndex((s, j) => j > idx && s.seq > seq && s.status !== 'stopped')
+  const after = a < 0 ? null : { role: 'after' as const, idx: a, seq: steps[a].seq, state: steps[a].state, fired: null }
+  return { before, lost, incident, after }
 }
 
 export interface AlbumGroup {

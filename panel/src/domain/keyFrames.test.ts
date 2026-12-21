@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { UiIncident, UiStep } from '../api/contract'
-import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames, recoveredIndex } from './keyFrames'
+import type { IncidentStep, UiIncident, UiStep } from '../api/contract'
+import { albumGroups, firedIn, incidentAt, incidentIndex, keyFrames, recoveredIndex, storyFrames } from './keyFrames'
 
 const step = (seq: number, state: string | null, over: Partial<UiStep> = {}): UiStep => ({
   seq, t_ms: seq * 100, at: seq * 100, state, fired: [], refused: [], status: 'running', pause: null, frame: `f${seq}`,
@@ -117,5 +117,41 @@ describe('albumGroups', () => {
     const g = albumGroups(keyFrames([step(0, null, { status: 'paused' })], 0)!)
     expect(g.map((x) => x.part)).toEqual(['end'])
     expect(g[0].frames.map((f) => f.role)).toEqual(['incident'])
+  })
+})
+
+describe('storyFrames', () => {
+  const told = (seq: number, state: string | null, over: Partial<IncidentStep> = {}): IncidentStep => ({
+    seq, state, closest: null, action: null, click: null, changed: null, frame: `run/r/s${seq}.png`, ...over,
+  })
+  // the daemon's story: #10 menu, #11-#13 lost, #14 the incident
+  const story = [told(10, 'menu'), told(11, null, { action: 'tap', click: [5, 6] }), told(12, null, { action: 'tap', frame: null }), told(13, null), told(14, null)]
+
+  it('tells the whole story when the part held starts in the middle of it', () => {
+    // held: #12 to #15 only (a drawn span, or the window of a long run)
+    const steps = [step(12, null), step(13, null), step(14, null, { status: 'paused' }), step(15, 'menu')]
+    const k = storyFrames(story, steps, 14)!
+    expect(k.before).toMatchObject({ seq: 10, state: 'menu', idx: -1, ref: 'run/r/s10.png' })
+    expect(k.lost.map((f) => [f.seq, f.idx, f.fired])).toEqual([[11, -1, 'tap'], [12, 0, 'tap'], [13, 1, null]])
+    // a step that kept no frame of its own shows the one before it
+    expect(k.lost.map((f) => f.ref)).toEqual(['run/r/s11.png', 'run/r/s11.png', 'run/r/s13.png'])
+    expect(k.lost[0].click).toEqual([5, 6])
+    expect(k.incident).toMatchObject({ seq: 14, idx: 2, ref: 'run/r/s14.png' })
+    // the step after is the run's own, its picture read from the run
+    expect(k.after).toMatchObject({ seq: 15, idx: 3, state: 'menu' })
+    expect(k.after!.ref).toBeUndefined()
+  })
+
+  it('is the same whatever part of the run is held', () => {
+    const whole = [step(9, 'menu'), ...[10, 11, 12, 13].map((n) => step(n, n === 10 ? 'menu' : null)), step(14, null, { status: 'paused' })]
+    const part = [step(13, null), step(14, null, { status: 'paused' })]
+    const seqs = (k: ReturnType<typeof storyFrames>) => albumGroups(k!).flatMap((g) => g.frames.map((f) => f.seq))
+    expect(seqs(storyFrames(story, part, 14))).toEqual([10, 11, 12, 13, 14])
+    expect(seqs(storyFrames(story, whole, 14))).toEqual(seqs(storyFrames(story, part, 14)))
+  })
+
+  it("no story, or one that does not end on the incident: nothing, so the run's own steps tell it", () => {
+    expect(storyFrames([], [step(14, null)], 14)).toBeNull()
+    expect(storyFrames(story, [step(20, null)], 20)).toBeNull()
   })
 })

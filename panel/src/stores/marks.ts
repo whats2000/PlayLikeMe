@@ -294,6 +294,11 @@ export const useMarks = defineStore('marks', () => {
   async function cutMissing(): Promise<void> {
     await Promise.all(kept.value.filter((m) => !m.thumb).map((m) => cut(m.target)))
   }
+  /** what a mark points at, told better (an incident's span once its story comes): the same mark,
+   * its number and its note kept; nothing when no mark points at `was` */
+  function retarget(was: MarkTarget, now: MarkTarget): void {
+    if (kept.value.some((m) => sameTarget(m.target, was))) kept.value = kept.value.map((m) => (sameTarget(m.target, was) ? { ...m, target: now } : m))
+  }
   /** Alt+click: one mark, without entering marking (the page and the composer stay as they are) */
   function markOnce(target: MarkTarget): void {
     const had = find(target)
@@ -535,7 +540,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, retarget, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>
