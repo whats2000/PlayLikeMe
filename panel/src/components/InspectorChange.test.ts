@@ -99,9 +99,9 @@ describe('the inspector while reviewing', () => {
     await w.findAll('.ic-row')[1].trigger('click')
     await flushPromises()
     expect(review.at).toBe(1)
-    expect(w.find('.ic-where').text()).toContain("Used by the whole script, no node for it; the mark at the canvas's lower left points here")
+    expect(w.find('.ic-where').text()).toContain("Used by the whole script, no node for it. The mark at the canvas's lower left points here")
     // a scenario setting cannot have changed a recorded frame
-    expect(w.find('.ic-card').text()).toContain('Affects only later steps; the recorded frames stay the same')
+    expect(w.find('.ic-card').text()).toContain('Affects only later steps. The recorded frames stay the same')
     expect(w.findAll('.ic-row')[1].classes()).toContain('on')
   })
 

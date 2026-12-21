@@ -230,7 +230,7 @@ describe('useAgent', () => {
     agent.text = 'x'
     await agent.send()
     expect(agent.text).toBe('x')
-    expect(toasts.latest?.text).toBe('Offline: it may have been handed to the agent; check before sending it again')
+    expect(toasts.latest?.text).toBe('Offline: it may have been handed to the agent. Check before sending it again')
   })
 
   it('Debug with agent opens the composer with the incident attached and the where-line says so', () => {

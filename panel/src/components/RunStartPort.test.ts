@@ -130,7 +130,7 @@ describe('the port field where no tab is found', () => {
     expect(w.find('[data-port-input]').exists()).toBe(false)
     expect(line(w)).toBe('9333 · remembered')
     expect(rs.port).toBe(9333)
-    expect(toasts.latest?.text).toBe('Now using port 9333; it is remembered for next time')
+    expect(toasts.latest?.text).toBe('Now using port 9333. It is remembered for next time')
   })
 
   it('the field ⟳ and the header ⟳ both look on the port typed, not the one in use', async () => {
@@ -295,7 +295,7 @@ describe('改: the field beside the tabs', () => {
     await press(w, 'Enter')
     expect(w.find('[data-port-input]').exists()).toBe(false)
     expect(line(w)).toBe('9444 · remembered')
-    expect(toasts.latest?.text).toBe('Now using port 9444; it is remembered for next time')
+    expect(toasts.latest?.text).toBe('Now using port 9444. It is remembered for next time')
   })
 
   it('the header ⟳ with the field closed lists the port in use again', async () => {

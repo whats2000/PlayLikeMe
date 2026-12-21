@@ -248,7 +248,7 @@ describe('versions store', () => {
       throw new Error('network')
     })
     await versions.goLive(1)
-    expect(toasts.latest?.text).toBe('Offline: whether it went live is not known yet; the panel re-reads it on reconnect')
+    expect(toasts.latest?.text).toBe('Offline: whether it went live is not known yet. The panel re-reads it on reconnect')
   })
 
   it('a rollback shows the version it repeats as live, and the list leaves the rollback out', async () => {
@@ -390,7 +390,7 @@ describe('an action in flight', () => {
       await vi.advanceTimersByTimeAsync(PEND_SLOW_MS + 1000)
       await p
       expect(versions.pend).toBeNull()
-      expect(toasts.items.map((x) => x.text)).toContain('Sent, but the screen has not updated in 30 s; reload the panel')
+      expect(toasts.items.map((x) => x.text)).toContain('Sent, but the screen has not updated in 30 s. Reload the panel')
     } finally {
       vi.useRealTimers()
     }

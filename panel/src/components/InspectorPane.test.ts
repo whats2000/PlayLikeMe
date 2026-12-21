@@ -231,7 +231,7 @@ describe('InspectorPane', () => {
     expect(make().w.find('.ih-t').attributes('aria-description')).toBe('Drag the header to dock left, right or bottom · now: right (default)')
     reset()
     expect(make({ preferredDock: 'left', width: 400 }).w.find('.ih-t').attributes('aria-description')).toBe(
-      'Drag the header to dock left, right or bottom · now: left; too narrow, below for now',
+      'Drag the header to dock left, right or bottom · now: left (too narrow, below for now)',
     )
   })
 

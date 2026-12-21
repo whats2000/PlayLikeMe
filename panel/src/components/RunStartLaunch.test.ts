@@ -235,7 +235,7 @@ describe('after a launch', () => {
     expect(w.find('[data-plan="page"] input').attributes('placeholder')).toBe('Blank tab')
     await go(w).trigger('click')
     await flushPromises()
-    expect(w.find('[data-waiting]').text()).toBe('Open the page in Chrome; this list updates by itself')
+    expect(w.find('[data-waiting]').text()).toBe('Open the page in Chrome. This list updates by itself')
     const listed = vi.mocked(api.targets)
     listed.mockClear()
     await vi.advanceTimersByTimeAsync(3100)

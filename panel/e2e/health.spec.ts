@@ -64,7 +64,7 @@ test('no licence notice is shown, and keyboard focus shows the versions', async 
   // one tip: one that Tab passed by fades out (120 ms) as this one comes in
   await expect(tip).toHaveCount(1)
   await expect(tip).toBeVisible()
-  await expect(tip).toContainText(/daemon v/)
+  await expect(tip).toContainText(/engine v/)
 })
 
 // The demo's layout: at rest the dot sits at the far right of the timeline row and the timeline is
@@ -168,7 +168,7 @@ test('a finished run on an older version: no row, a calm dot, and its tip says w
   await expect(dotOf(page)).toHaveAttribute('data-tone', 'ok')
   expect(await rowHeight(page)).toBe(0)
   await dotOf(page).hover()
-  await expect(page.getByRole('tooltip')).toContainText('This run used v0; ▶ starts the live v1')
+  await expect(page.getByRole('tooltip')).toContainText('This run used v0. ▶ starts the live v1')
   await expect(page.getByText(/mismatch/i)).toHaveCount(0)
 })
 
@@ -196,7 +196,7 @@ for (const theme of ['light', 'dark'] as const) {
       // the sentence: the full one on a wide panel, the short one (full in the tip) on a narrow one
       const said = row.locator(width <= 480 ? '.hs-s' : '.hs-l')
       await expect(said).toBeVisible()
-      await expect(said).toContainText(width <= 480 ? 'On another daemon, still on v0' : 'This run is on another daemon, still using v0; stop it, then press ▶ to start again on v1')
+      await expect(said).toContainText(width <= 480 ? 'On another engine, still on v0' : 'This run is on another engine, still using v0. Stop it, then press ▶ to start again on v1')
       await expect(row.locator(width <= 480 ? '.hs-l' : '.hs-s')).toBeHidden()
       // the text is not cut and the × is whole, inside the row
       await page.waitForTimeout(400)
@@ -218,7 +218,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row.locator('[data-a="restart"]')).toHaveCount(0)
       if (width <= 480) {
         await row.locator('.hs-more').hover()
-        await expect(page.getByRole('tooltip')).toContainText('This run is on another daemon, still using v0; stop it, then press ▶ to start again on v1')
+        await expect(page.getByRole('tooltip')).toContainText('This run is on another engine, still using v0. Stop it, then press ▶ to start again on v1')
         await page.mouse.move(0, 0)
       }
 
@@ -240,7 +240,7 @@ for (const theme of ['light', 'dark'] as const) {
       // the dot's tip holds the sentence and the way back (the focus was moved by a click: hover shows it)
       await dotOf(page).hover()
       const tip = page.getByRole('tooltip')
-      await expect(tip).toContainText('This run is on another daemon, still using v0')
+      await expect(tip).toContainText('This run is on another engine, still using v0')
       await expect(tip).toContainText('Click the yellow dot to open the row again')
       const tb = (await tip.boundingBox())!
       expect(tb.x).toBeGreaterThanOrEqual(0)

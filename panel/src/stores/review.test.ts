@@ -239,7 +239,7 @@ describe('review store', () => {
     daemon.drafts = [summary(2)]
     await versions.refresh()
     await vi.waitFor(() => expect(review.active).toBe(false))
-    expect(toasts.latest?.text).toBe('This draft is no longer waiting; the review ended')
+    expect(toasts.latest?.text).toBe('This draft is no longer waiting. The review ended')
   })
 
   it('going live from the review keeps the review until it is done; a failure leaves it reviewing', async () => {
@@ -258,7 +258,7 @@ describe('review store', () => {
     await review.decide('live')
     expect(review.active).toBe(false)
     // its own go-live is not news: no 'no longer waiting'
-    expect(toasts.items.map((x) => x.text)).not.toContain('This draft is no longer waiting; the review ended')
+    expect(toasts.items.map((x) => x.text)).not.toContain('This draft is no longer waiting. The review ended')
   })
 
   it('a reload puts the review back: the draft, the change shown, the seen ones and the place to go back to', async () => {

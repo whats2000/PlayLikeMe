@@ -145,7 +145,7 @@ describe('FrameViewer', () => {
     expect(w.find('img').exists()).toBe(false)
     expect(w.find('.fv-ph').exists()).toBe(true)
     expect(w.find('.fv-note').text()).toBe('No frame')
-    expect(w.find('.fv-note').attributes('aria-description')).toBe("No frame was saved for this step\nRecording had not started; nothing was cleared")
+    expect(w.find('.fv-note').attributes('aria-description')).toBe("No frame was saved for this step\nRecording had not started. Nothing was cleared")
     // no zoom: no percentage, no boxes
     expect(w.find('.fv-zoom').exists()).toBe(false)
     expect(w.findAll('rect.bx')).toHaveLength(0)

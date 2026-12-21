@@ -1017,7 +1017,7 @@ test('fit and crumb tooltips say what they do on each level', async ({ page }) =
   }
   let t = await hover('.cc-fit')
   expect(t).toContain('Fit everything · .')
-  expect(t).toContain('With a selection, only the selection; or double-click empty space')
+  expect(t).toContain('With a selection, only the selection. Or double-click empty space')
   expect(await hover('.bc .bc-cur')).toContain('toy')
   await enterMenu(page)
   expect(await hover('.bc .bc-up')).toBe('Up a level · Backspace')

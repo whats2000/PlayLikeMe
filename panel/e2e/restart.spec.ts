@@ -81,7 +81,7 @@ test('a version mismatch offers 重新啟動; pressing it restarts the daemon an
   writeFileSync(`${WS}/disk_version.py`, '__version__ = "9.9.9"\n')
   await page.evaluate(() => window.dispatchEvent(new Event('focus'))) // the panel reads the health again at once
   await expect(ban).toHaveClass(/\bon\b/)
-  await expect(ban).toContainText(/Program updated: the daemon is still running \S+, the disk has 9\.9\.9/)
+  await expect(ban).toContainText(/Program updated: the engine is still running \S+, installed is 9\.9\.9/)
   await expect(ban).not.toContainText(/mismatch/i)
   await expect(restart).toBeVisible()
   await expect(restart).toHaveText('Restart')
@@ -109,7 +109,7 @@ test('a version mismatch offers 重新啟動; pressing it restarts the daemon an
   await page.keyboard.press('Enter')
   // busy from the press until the drop: looked at first, the daemon may end its socket within a frame
   await expect(restart).toBeDisabled()
-  await expect(page.getByText('daemon restarting · v9.9.10')).toBeVisible()
+  await expect(page.getByText('engine restarting · v9.9.10')).toBeVisible()
 
   // the connection drops (the offline row), then returns on the new version: the row goes away
   await expect(page.locator('html')).toHaveClass(/is-offline/, { timeout: 30_000 })

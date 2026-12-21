@@ -91,9 +91,9 @@ for (const mode of ['waiting', 'long reason'] as const) {
 
 // A yielded run: the daemon sends its reason in every language, and the tooltip speaks the panel's.
 const REASONS = {
-  en: 'You are using the game tab; the scenario waits until you have left it alone for 60 s.',
-  'zh-TW': '你正在操作遊戲分頁；腳本會等你停止操作 60 秒後再繼續。',
-  'zh-CN': '你正在操作游戏标签页；脚本会等你停止操作 60 秒后再继续。',
+  en: 'You are using the game tab. The scenario waits until you have left it alone for 60 s.',
+  'zh-TW': '你正在操作遊戲分頁，腳本會等你停止操作 60 秒後再繼續。',
+  'zh-CN': '你正在操作游戏标签页，脚本会等你停止操作 60 秒后再继续。',
   ja: 'ゲームのタブを操作中です。60 秒操作が止まるまでスクリプトは待ちます。',
 }
 for (const lang of ['en', 'zh-TW', 'ja'] as const) {

@@ -399,7 +399,7 @@ describe('useRunStart', () => {
     f.release()
     await p
     await settle()
-    expect(toasts.latest?.text).toBe('Start cancelled after the request was sent: whether the run began shows once the daemon reconnects')
+    expect(toasts.latest?.text).toBe('Start cancelled after the request was sent: whether the run began shows once the engine reconnects')
   })
 
   it('the reconnect snapshot re-syncs after a drop: a run that began is shown', async () => {

@@ -28,7 +28,7 @@ describe('statusWords', () => {
   })
 
   describe('a reason the daemon sent in every language', () => {
-    const reasons = { en: 'You are using the game tab; the scenario waits until you have left it alone for 60 s.', 'zh-TW': '你正在操作遊戲分頁；腳本會等你停止操作 60 秒後再繼續。', 'zh-CN': '你正在操作游戏标签页。', ja: 'ゲームのタブを操作中です。' }
+    const reasons = { en: 'You are using the game tab. The scenario waits until you have left it alone for 60 s.', 'zh-TW': '你正在操作遊戲分頁，腳本會等你停止操作 60 秒後再繼續。', 'zh-CN': '你正在操作游戏标签页。', ja: 'ゲームのタブを操作中です。' }
     const held = { kind: 'held', yielded: true, reason: reasons.en, reasons } as const
     it('the tip text is the one of the panel language, the line still says reason in the tip', () => {
       i18n.global.locale.value = 'zh-TW'

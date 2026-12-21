@@ -119,7 +119,7 @@ describe('launching', () => {
     await rs.launch('9444')
     expect(d.launch).toHaveBeenCalledWith('toy', 9444)
     expect(rs.port).toBe(9777)
-    expect(toasts.latest?.text).toBe('Now using port 9777; it is remembered for next time')
+    expect(toasts.latest?.text).toBe('Now using port 9777. It is remembered for next time')
   })
 
   it('is on while the daemon works: one at a time, and nothing else starts or looks meanwhile', async () => {

@@ -94,11 +94,11 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     // a mark the words do not name is listed under <images>
     expect(build(ctx({ said: 'see', marks: [{ n: 1, target: { kind: 'dom', ref: 'timeline', name: 'T' }, text: '', address: null }] })).prompt).toContain('<images note="read the ones you need">')
     expect(tag(prompt, 'rules')).toEqual([
-      'Fix only through propose_change (a draft); the author decides go-live.',
+      'Fix only through propose_change (a draft). The author decides go-live.',
       'Sample labels only as a proposal for the author to confirm.',
-      'Never drive the game; work from frames and replays.',
+      'Never drive the game. Work from frames and replays.',
       'If it is unclear which thing the author means or what change they want, ask them in this chat before proposing.',
-      'Look into details yourself with get_step / get_frame / identify_frame / get_samples; ask the author first when you cannot tell.',
+      'Look into details yourself with get_step / get_frame / identify_frame / get_samples. Ask the author first when you cannot tell.',
     ])
   })
 
@@ -452,7 +452,7 @@ describe('an incident span mark (除錯 on an incident)', () => {
     expect(i).toBeGreaterThan(lines.indexOf('</where>'))
     expect(lines.slice(i + 1, i + 3)).toEqual(['範圍：#3 最後認得 menu → #4–#9 認不出、重試 → #10 放棄', '#3 認成 menu（0.95/0.80）· 沒有動作 · 畫面變了'])
     expect(tag(prompt, 'images')).toBeNull()
-    expect(tag(prompt, 'rules')).toContain('細節用 get_step／get_frame／identify_frame／get_samples 自己查；判斷不出來先問作者。')
+    expect(tag(prompt, 'rules')).toContain('細節用 get_step／get_frame／identify_frame／get_samples 自己查。判斷不出來先問作者。')
   })
 
   it('a span mark the words do not name is listed in <images> as the span', () => {

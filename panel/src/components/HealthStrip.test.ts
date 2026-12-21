@@ -88,7 +88,7 @@ describe('HealthStrip', () => {
     ;(w.find('.hs').element as HTMLElement).focus()
     await w.vm.$nextTick()
     const tip = w.find('[role=tooltip]')
-    expect(tip.text()).toContain('daemon v0.1.0')
+    expect(tip.text()).toContain('engine v0.1.0')
     expect(w.find('.hs').attributes('aria-describedby')).toBe(tip.attributes('id'))
     await w.find('.hs').trigger('blur')
     expect(w.find('[role=tooltip]').exists()).toBe(false)
@@ -157,7 +157,7 @@ describe('HealthStrip', () => {
       expect(w.find('.hs').attributes('data-tone')).toBe('ok')
       expect(w.find('.hs').attributes('role')).toBeUndefined()
       await w.find('.hs').trigger('mouseenter')
-      expect(w.find('[role=tooltip]').text()).toContain('This run used v1; ▶ starts the live v2')
+      expect(w.find('[role=tooltip]').text()).toContain('This run used v1. ▶ starts the live v2')
       expect(w.find('[role=status]').text()).toBe('')
     }
   })
@@ -185,7 +185,7 @@ describe('HealthStrip', () => {
     const { w } = make({ state: 'online', lastUpdateAt: Date.now() }, { run: { doc: elsewhereDoc(1, 2) }, versions: { liveN: 2 } })
     expect(w.find('.hs-ban').classes()).toContain('on')
     expect(w.find('.hs-ban').attributes('inert')).toBeUndefined()
-    expect(w.find('.hs-l').text()).toBe('This run is on another daemon, still using v1; stop it, then press ▶ to start again on v2')
+    expect(w.find('.hs-l').text()).toBe('This run is on another engine, still using v1. Stop it, then press ▶ to start again on v2')
     expect(w.find('.hs').attributes('data-tone')).toBe('warn')
     expect(w.find('.hs-ban button[data-a="restart"]').exists()).toBe(false)
     expect(w.find('[role=status]').text()).toBe(w.find('.hs-l').text())
@@ -262,7 +262,7 @@ describe('HealthStrip restart', () => {
     b.element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
     await vi.advanceTimersByTimeAsync(600)
     const tip = document.querySelector('[role="tooltip"]')?.textContent ?? ''
-    expect(tip).toContain('Restart the daemon on the version on disk')
+    expect(tip).toContain('Restart the engine on the installed version')
     expect(tip).toContain('the run continues from the next step')
   })
 
@@ -278,7 +278,7 @@ describe('HealthStrip restart', () => {
     await button(w).trigger('click')
     await settle()
     expect(api.restart).toHaveBeenCalledTimes(1)
-    expect(useToasts().show).toHaveBeenCalledWith('daemon restarting · v0.2.0')
+    expect(useToasts().show).toHaveBeenCalledWith('engine restarting · v0.2.0')
     const b = button(w)
     expect(b.attributes('disabled')).toBeDefined()
     expect(b.attributes('aria-busy')).toBe('true')
@@ -292,7 +292,7 @@ describe('HealthStrip restart', () => {
     const { w } = make(differ)
     await button(w).trigger('click')
     await settle()
-    expect(useToasts().show).toHaveBeenCalledWith('daemon 重新啟動中 · v0.2.0')
+    expect(useToasts().show).toHaveBeenCalledWith('引擎重新啟動中 · v0.2.0')
   })
 
   it('it stays busy through the drop and is free again when the connection returns on the old version', async () => {
@@ -328,7 +328,7 @@ describe('HealthStrip restart', () => {
     const { w } = make(differ)
     await button(w).trigger('click')
     await settle()
-    expect(useToasts().show).toHaveBeenCalledWith('Could not restart the daemon: the daemon is already restarting')
+    expect(useToasts().show).toHaveBeenCalledWith('Could not restart the engine: the daemon is already restarting')
     const b = button(w)
     expect(b.attributes('disabled')).toBeUndefined()
     expect(b.find('.ls-ring').exists()).toBe(false)
@@ -339,7 +339,7 @@ describe('HealthStrip restart', () => {
     const { w } = make(differ)
     await button(w).trigger('click')
     await settle()
-    expect(useToasts().show).toHaveBeenCalledWith('Could not restart the daemon: Failed to fetch')
+    expect(useToasts().show).toHaveBeenCalledWith('Could not restart the engine: Failed to fetch')
     expect(button(w).attributes('disabled')).toBeUndefined()
   })
 
@@ -359,7 +359,7 @@ describe('HealthStrip program updated', () => {
   it('says the program is newer on disk, with both versions, and offers Restart; the word mismatch is gone', () => {
     const { w } = make(differ)
     expect(w.find('.hs-ban').classes()).toContain('on')
-    expect(w.find('.hs-l').text()).toBe('Program updated: the daemon is still running 0.1.0, the disk has 0.1.1')
+    expect(w.find('.hs-l').text()).toBe('Program updated: the engine is still running 0.1.0, installed is 0.1.1')
     expect(w.find('.hs-ban button[data-a="restart"]').exists()).toBe(true)
     expect(w.find('.hs').attributes('data-tone')).toBe('warn')
     expect(w.find('.hs-ban').text()).not.toMatch(/mismatch/i)
@@ -368,7 +368,7 @@ describe('HealthStrip program updated', () => {
 
   it('the short form is there for a narrow panel', () => {
     const { w } = make(differ)
-    expect(w.find('.hs-s').text()).toBe('Program updated: still running 0.1.0, disk 0.1.1')
+    expect(w.find('.hs-s').text()).toBe('Program updated: still running 0.1.0, installed 0.1.1')
     expect(w.find('.hs-ban').classes()).toContain('short')
   })
 
@@ -421,7 +421,7 @@ describe('HealthStrip fold', () => {
     expect(document.activeElement).toBe(dot(w).element)
     await vi.advanceTimersByTimeAsync(0)
     const tip = w.find('[role=tooltip]').text()
-    expect(tip).toContain('Program updated: the daemon is still running 0.1.0, the disk has 0.1.1')
+    expect(tip).toContain('Program updated: the engine is still running 0.1.0, installed is 0.1.1')
     expect(tip).toContain('Click the yellow dot to open the row again (it has Restart)')
     // a screen reader is not told twice
     expect(w.find('[role=status]').text()).toBe('')
@@ -506,7 +506,7 @@ describe('HealthStrip fold', () => {
     expect(row(w).classes()).not.toContain('on')
     expect(dot(w).attributes('role')).toBe('button')
     const tip = (await (async () => { await dot(w).trigger('mouseenter'); return w.find('[role=tooltip]').text() })())
-    expect(tip).toContain('This run is on another daemon, still using v1')
+    expect(tip).toContain('This run is on another engine, still using v1')
     expect(tip).toContain('Click the yellow dot to open the row again')
     expect(tip).not.toContain('(it has Restart)')
   })
@@ -556,7 +556,7 @@ describe('HealthStrip narrow', () => {
     await w.vm.$nextTick()
     w.find('.hs-more').element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
     await vi.advanceTimersByTimeAsync(600)
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Program updated: the daemon is still running 0.1.0, the disk has 0.1.1')
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Program updated: the engine is still running 0.1.0, installed is 0.1.1')
   })
 
   it('on a wide one the sentence is already all there: no tip', async () => {
@@ -571,26 +571,26 @@ describe('HealthStrip narrow', () => {
 describe('health words in every language', () => {
   const WORDS: Record<string, { prog: string; oth: string; old: string; fold: string }> = {
     'zh-TW': {
-      prog: '程式已更新：daemon 還在跑 0.1.0，磁碟上是 0.1.1',
-      oth: '這次執行在別的 daemon 跑，還在用 v1；停止後按 ▶ 重新開始才會用 v2',
-      old: '這次執行用 v1；按 ▶ 開始會用上線中的 v2',
+      prog: '程式已更新：引擎還在跑 0.1.0，已安裝的是 0.1.1',
+      oth: '這次執行在別的引擎跑，還在用 v1。停止後按 ▶ 重新開始，才會用 v2',
+      old: '這次執行用 v1，按 ▶ 開始會用上線中的 v2',
       fold: '收起：點黃點可再打開',
     },
     'zh-CN': {
-      prog: '程序已更新：daemon 还在运行 0.1.0，磁盘上是 0.1.1',
-      oth: '这次运行在别的 daemon 上，还在用 v1；停止后按 ▶ 重新开始才会用 v2',
-      old: '这次运行用 v1；按 ▶ 开始会用上线中的 v2',
+      prog: '程序已更新：引擎还在运行 0.1.0，已安装的是 0.1.1',
+      oth: '这次运行在别的引擎上，还在用 v1。停止后按 ▶ 重新开始，才会用 v2',
+      old: '这次运行用 v1，按 ▶ 开始会用上线中的 v2',
       fold: '收起：点黄点可再打开',
     },
     ja: {
-      prog: 'プログラムが更新されました：daemon はまだ 0.1.0 で動作中、ディスク上は 0.1.1',
-      oth: 'この実行は別の daemon で動いていて、まだ v1 を使っています。止めてから ▶ で始め直すと v2 を使います',
+      prog: 'プログラムが更新されました：エンジンはまだ 0.1.0 で動作中、インストール済みは 0.1.1',
+      oth: 'この実行は別のエンジンで動いていて、まだ v1 を使っています。止めてから ▶ で始め直すと v2 を使います',
       old: 'この実行は v1 でした。▶ で始めると公開中の v2 を使います',
       fold: '閉じる：黄色い点で開き直せます',
     },
     ko: {
-      prog: '프로그램이 업데이트됨: 데몬은 아직 0.1.0 실행 중, 디스크에는 0.1.1',
-      oth: '이 실행은 다른 데몬에서 돌고 있고 아직 v1 버전을 씁니다. 멈춘 뒤 ▶로 다시 시작하면 v2 버전을 씁니다',
+      prog: '프로그램이 업데이트됨: 엔진은 아직 0.1.0 실행 중, 설치된 버전은 0.1.1',
+      oth: '이 실행은 다른 엔진에서 돌고 있고 아직 v1 버전을 씁니다. 멈춘 뒤 ▶로 다시 시작하면 v2 버전을 씁니다',
       old: '이 실행은 v1 버전을 썼습니다. ▶로 시작하면 라이브 v2 버전을 씁니다',
       fold: '접기: 노란 점을 누르면 다시 열립니다',
     },

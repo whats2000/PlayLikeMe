@@ -92,7 +92,7 @@ describe('the port beside the tabs', () => {
     expect(rs.port).toBe(9333)
     expect(rs.portRemembered).toBe(true)
     expect(rs.portMsg).toBeNull()
-    expect(toasts.latest?.text).toBe('Now using port 9333; it is remembered for next time')
+    expect(toasts.latest?.text).toBe('Now using port 9333. It is remembered for next time')
   })
 
   it('while it looks the box says so, and cannot start', async () => {

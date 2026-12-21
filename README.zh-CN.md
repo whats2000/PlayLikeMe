@@ -39,9 +39,9 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 
 ---
 
-## 🖥️ 本地 daemon
+## 🖥️ 本地引擎
 
-`playlikeme serve` 会启动一个本地 daemon，面板和 agent 共用它。它只在 `127.0.0.1` 监听（默认端口 47615，用 `--port` 更改），状态保存在工作区文件夹（`--workspace`）。从本仓库的 clone 运行时，它读取 clone 的 `scenarios/`，并提供 `panel/dist` 里构建好的面板；否则脚本从工作区的 `scenarios/` 读取。`--scenarios` 和 `--ui-dir` 可以指定别的文件夹。启动后会打印带有 session token 的面板网址（token 会换成 cookie，同一个 token 也是 MCP 的 bearer）和 MCP 地址。token 保存在工作区的 `token` 文件，重新启动也不会变，所以 agent 的 MCP 配置可以一直用（删掉这个文件，下次启动就会生成新的 token）。在同一个工作区再运行一次 `serve` 会被拒绝，并告诉你正在运行的地址。按 Ctrl+C 停止。需要先安装 git 2.40 或更新版本。
+`playlikeme serve` 会启动一个本地引擎，面板和 agent 共用它。它只在 `127.0.0.1` 监听（默认端口 47615，用 `--port` 更改），状态保存在工作区文件夹（`--workspace`）。从本仓库的 clone 运行时，它读取 clone 的 `scenarios/`，并提供 `panel/dist` 里构建好的面板；否则脚本从工作区的 `scenarios/` 读取。`--scenarios` 和 `--ui-dir` 可以指定别的文件夹。启动后会打印带有 session token 的面板网址（token 会换成 cookie，同一个 token 也是 MCP 的 bearer）和 MCP 地址。token 保存在工作区的 `token` 文件，重新启动也不会变，所以 agent 的 MCP 配置可以一直用（删掉这个文件，下次启动就会生成新的 token）。在同一个工作区再运行一次 `serve` 会被拒绝，并告诉你正在运行的地址。按 Ctrl+C 停止。需要先安装 git 2.40 或更新版本。
 
 ## 👥 适合谁
 
@@ -76,7 +76,7 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-最后一行会启动 daemon 并打印面板地址。用 VS Code 打开这个 clone，在 VS Code 内置浏览器打开地址，旁边放你的 coding agent 对话窗口。你的脚本放在 clone 的 `scenarios/` 文件夹，每个都是独立的 git 仓库。`serve` 也会把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 配置写进 clone，agent 马上就能操作面板；第一次使用时会请你批准这个服务器。
+最后一行会启动引擎并打印面板地址。用 VS Code 打开这个 clone，在 VS Code 内置浏览器打开地址，旁边放你的 coding agent 对话窗口。你的脚本放在 clone 的 `scenarios/` 文件夹，每个都是独立的 git 仓库。`serve` 也会把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 配置写进 clone，agent 马上就能操作面板；第一次使用时会请你批准这个服务器。
 
 ### 🛠️ 开发平台
 
@@ -99,7 +99,7 @@ flowchart LR
     agent --> draft[脚本草稿]
     draft --> panel[面板]
 
-    subgraph daemon[Daemon]
+    subgraph daemon[引擎]
         sched[Scheduler] --> runner[Runner]
         runner --> states[状态图]
         states --> nodes[节点]

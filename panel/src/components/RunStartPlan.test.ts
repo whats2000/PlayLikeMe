@@ -218,7 +218,7 @@ describe('the page and the window size a launch opens, as fields like the port',
     expect(said()).toContain('workspace.json is not a JSON object')
     save.mockRejectedValueOnce(new TypeError('network'))
     await enter(f)
-    expect(said()).toBe('The daemon did not answer: nothing changed')
+    expect(said()).toBe('The engine did not answer: nothing changed')
     expect(f.element.value).toBe('https://other.test')
   })
 

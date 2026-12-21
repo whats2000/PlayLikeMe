@@ -39,9 +39,9 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 
 ---
 
-## 🖥️ Local daemon
+## 🖥️ Local engine
 
-`playlikeme serve` starts one local daemon that the panel and an agent share. It listens on `127.0.0.1` only (default port 47615, `--port` to change) and keeps its state in a workspace folder (`--workspace`). Run from a clone of this repo, it reads the clone's `scenarios/` and serves the panel built in `panel/dist`; otherwise scenarios are read from `scenarios/` in the workspace. `--scenarios` and `--ui-dir` name other folders. It prints a panel URL that carries a session token (exchanged for a cookie; the same token is the MCP bearer) and the MCP address; the token is kept in `token` in the workspace and stays the same across starts, so an agent's MCP config keeps working (delete the file to get a new token on the next start). A second `serve` on the same workspace refuses and names the running address. Stop it with Ctrl+C. It needs git 2.40 or newer.
+`playlikeme serve` starts one local engine that the panel and an agent share. It listens on `127.0.0.1` only (default port 47615, `--port` to change) and keeps its state in a workspace folder (`--workspace`). Run from a clone of this repo, it reads the clone's `scenarios/` and serves the panel built in `panel/dist`; otherwise scenarios are read from `scenarios/` in the workspace. `--scenarios` and `--ui-dir` name other folders. It prints a panel URL that carries a session token (exchanged for a cookie; the same token is the MCP bearer) and the MCP address; the token is kept in `token` in the workspace and stays the same across starts, so an agent's MCP config keeps working (delete the file to get a new token on the next start). A second `serve` on the same workspace refuses and names the running address. Stop it with Ctrl+C. It needs git 2.40 or newer.
 
 ## 👥 Who it's for
 
@@ -76,7 +76,7 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-The last command starts the daemon and prints the panel URL. Open the clone in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it. Your scenarios live in the clone's `scenarios/` folder, each its own git repository. `serve` also writes the MCP config for Claude Code, VS Code, Codex, Gemini CLI and Cursor into the clone, so your agent can use the panel right away; it asks you to approve the server the first time.
+The last command starts the engine and prints the panel URL. Open the clone in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it. Your scenarios live in the clone's `scenarios/` folder, each its own git repository. `serve` also writes the MCP config for Claude Code, VS Code, Codex, Gemini CLI and Cursor into the clone, so your agent can use the panel right away; it asks you to approve the server the first time.
 
 ### 🛠️ Work on the platform
 
@@ -99,7 +99,7 @@ flowchart LR
     agent --> draft[Draft scenario]
     draft --> panel[Panel]
 
-    subgraph daemon[Daemon]
+    subgraph daemon[Engine]
         sched[Scheduler] --> runner[Runner]
         runner --> states[State graph]
         states --> nodes[Nodes]

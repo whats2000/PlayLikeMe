@@ -42,20 +42,20 @@ describe('StatusSentence', () => {
 
   it('the daemon\'s fixed reasons are panel words and follow the language; others are shown as given', async () => {
     const w = make({ kind: 'stopped', reason: 'not running in this daemon' })
-    expect(w.find('.st-why').text()).toBe('· not running in this daemon')
+    expect(w.find('.st-why').text()).toBe('· not running in this engine')
     i18n.global.locale.value = 'ja'
     await nextTick()
     expect(w.find('.st-why').text()).not.toMatch(/[A-Za-z]/)
     i18n.global.locale.value = 'zh-TW'
     await nextTick()
-    expect(w.find('.st-why').text()).toBe('· 不在這個 daemon 執行')
+    expect(w.find('.st-why').text()).toBe('· 不在這個引擎執行')
     expect(make({ kind: 'stopped', reason: '自訂的說明' }).find('.st-why').text()).toBe('· 自訂的說明')
   })
 
   it('a run stopped for a daemon restart says so in the panel language', async () => {
     const w = make({ kind: 'stopped', reason: 'restart' })
-    expect(w.find('.st-why').text()).toBe('· daemon restarted')
-    for (const [lang, said] of [['zh-TW', '· daemon 重新啟動'], ['zh-CN', '· daemon 重新启动'], ['ja', '· daemon の再起動']] as const) {
+    expect(w.find('.st-why').text()).toBe('· engine restarted')
+    for (const [lang, said] of [['zh-TW', '· 引擎重新啟動'], ['zh-CN', '· 引擎重新启动'], ['ja', '· エンジンの再起動']] as const) {
       i18n.global.locale.value = lang
       await nextTick()
       expect(w.find('.st-why').text()).toBe(said)

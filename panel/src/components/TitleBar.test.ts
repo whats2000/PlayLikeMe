@@ -187,7 +187,7 @@ describe('TitleBar', () => {
     mounted.push(w)
     expect(w.find('.st-tx').text()).toBe('Cannot read')
     await w.find('.st').trigger('mouseenter')
-    expect(w.find('[role="tooltip"]').text()).toContain('a handoff to the agent attaches the raw error')
+    expect(w.find('[role="tooltip"]').text()).toContain('A handoff to the agent attaches the raw error')
   })
 
   it('a stopped run names itself and its steps in the tip', async () => {

@@ -246,7 +246,7 @@ test('交給 agent 除錯 on a paused step writes what the author would: @圖片
   const pre = box(page).locator('pre')
   await expect(pre).toContainText('@圖片1（事故 #3–#6 · get_handoff_image(<id>, "mark 1") · get_incident("toy-000006-unknown_state")）')
   await expect(pre).toContainText('<incident id="toy-000006-unknown_state">\n範圍：#3 最後認得 menu → #4–#5 認不出、重試 → #6 放棄\n#3 認成 menu（')
-  await expect(pre).toContainText('細節用 get_step／get_frame／identify_frame／get_samples 自己查；判斷不出來先問作者。')
+  await expect(pre).toContainText('細節用 get_step／get_frame／identify_frame／get_samples 自己查。判斷不出來先問作者。')
   for (const gone of ['卡住的原因', '<step', '<review>', '<judgements>', '<images', '#6 的畫面']) await expect(pre).not.toContainText(gone)
   await expect(box(page).locator('.pv-imgs figcaption').last()).toHaveText('@圖片1')
 })

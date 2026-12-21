@@ -392,7 +392,7 @@ test('a blank tab: the hint shows, the list reads itself about every second unti
   await open(page, 750)
   await expect(pop(page).locator('[data-plan="page"] input')).toHaveAttribute('placeholder', 'Blank tab')
   await go(page).click()
-  await expect(pop(page).locator('[data-waiting]')).toHaveText('Open the page in Chrome; this list updates by itself')
+  await expect(pop(page).locator('[data-waiting]')).toHaveText('Open the page in Chrome. This list updates by itself')
   await expect(tabRow(page, 'B1')).toHaveAttribute('aria-checked', 'true')
   const before = sim.targetsAsked
   await page.waitForTimeout(3300)
