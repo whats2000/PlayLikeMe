@@ -28,6 +28,7 @@ from playlikeme.engine.runlog import pause_record, write_end
 from playlikeme.engine.runner import Mode, RunStatus, Runner
 from playlikeme.i18n import LANGS
 from playlikeme.imageio import read_image
+from playlikeme.store.frame_budget import FrameBudget
 from playlikeme.store.git import StoreError
 
 log = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ def _something_in(loaded, mode: Mode) -> None:
 
 
 RELEASE_S = 6.0   # a new run waits this long for the last one's tab
+SWEEP_S = 30.0    # while a run is live, the storage limit is applied this often
 _PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -108,6 +110,9 @@ class RunnerHost:
         self._runs: dict[str, _Hosted] = {}
         self._active: dict[str, _Hosted | None] = {}  # scenario -> its unfinished run
         self._closed = False
+        self.budget = FrameBudget(auth.ws, live=self._live_runs)
+        self._ticking: threading.Thread | None = None
+        self._stop_ticking = threading.Event()
         self._finish_old()   # runs of earlier sessions: nothing of this one is running yet
 
     def _finish_old(self, scenario: str | None = None, leaving: int = 0) -> None:
@@ -144,6 +149,47 @@ class RunnerHost:
             job()
         else:
             self.janitor.submit(job)
+
+    # -- the frames of all runs -----------------------------------------------
+
+    def _live_runs(self) -> set[str]:
+        with self._lock:
+            return {h.run for h in self._runs.values() if h.runner is not None}
+
+    def _publish_usage(self) -> None:
+        try:
+            self.bus.publish({"type": "frames.usage", **self.budget.usage().as_json()})
+        except Exception:
+            log.exception("could not measure the frames")
+
+    def sweep_frames(self) -> None:
+        """Apply the frame settings across runs (the storage limit, a changed window), on the
+        janitor when there is one, never on a run's thread; then tell the panel the usage."""
+        known = set(self.auth.ws.runs())
+
+        def job() -> None:
+            began = set(self.auth.ws.runs()) - known   # a run that started since: its own store keeps it
+            try:
+                self.budget.sweep(skip=began)
+            except Exception:
+                log.exception("could not apply the frame settings")
+            self._publish_usage()
+
+        if self.janitor is None:
+            job()
+        else:
+            self.janitor.submit(job, key="frame-budget")
+
+    def clear_frames(self) -> int:
+        """Delete every ordinary frame now (Clear now); the bytes freed."""
+        freed = self.budget.clear()
+        self._publish_usage()
+        return freed
+
+    def _tick(self) -> None:
+        while not self._stop_ticking.wait(SWEEP_S):
+            if self._live_runs():
+                self.sweep_frames()
 
     # -- starting -----------------------------------------------------------
 
@@ -256,6 +302,9 @@ class RunnerHost:
                 raise StoreError("the daemon is shutting down")
             self._runs[h.run] = h
             self._active[h.scenario] = h
+            if self._ticking is None:
+                self._ticking = threading.Thread(target=self._tick, name="playlikeme-frame-budget", daemon=True)
+                self._ticking.start()
         h.thread.start()
         return h.run
 
@@ -396,6 +445,7 @@ class RunnerHost:
                 self._set(h, *final)
                 if release is not None:   # not a second `run`: the scenario may have a new one by now
                     self.bus.publish({"type": "written", "scenario": h.scenario, "run": h.run})
+                self.sweep_frames()
             h.free.set()
             h.done.set()
 
@@ -479,6 +529,7 @@ class RunnerHost:
         self.auth.removing.close()
         with self._lock:
             self._closed = True
+            self._stop_ticking.set()
             hosted = [(h, h.runner, h.status) for h in self._runs.values()]
         going = []
         for h, runner, status in hosted:
@@ -501,6 +552,7 @@ class RunnerHost:
         self.auth.removing.close()
         with self._lock:
             self._closed = True
+            self._stop_ticking.set()
             hosted = [(h, h.runner) for h in self._runs.values()]
         for h, runner in hosted:
             if runner is not None:

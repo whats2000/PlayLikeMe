@@ -129,8 +129,8 @@ def test_a_run_in_progress_is_never_among_the_runs_cleaned(tmp_path, monkeypatch
     monkeypatch.setattr(auth.ws, "finish_runs",
                         lambda scenario=None, skip=(): (seen.append(set(skip)), real(scenario, skip))[1])
     host._finish_old("toy")
-    host.shutdown()
     assert seen == [{rid}]
+    host.shutdown()   # once it has ended, the frame sweep may finalize it
 
 
 def test_verify_still_finds_recent_frames_of_every_state_after_cleanup(tmp_path):
