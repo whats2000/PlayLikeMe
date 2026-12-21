@@ -472,7 +472,8 @@ export const useRun = defineStore('run', () => {
   }
   function show(a: StepsAnswer, ask: Ask): void {
     const d = doc.value!
-    const run: UiRunInfo = { ...d.run!, steps: a.steps, frame_ranges: a.frame_ranges, stretch: a.stretch!, before: a.before! }
+    const run: UiRunInfo = { ...d.run!, steps: a.steps, frame_ranges: a.frame_ranges, stretch: a.stretch!, before: a.before!,
+      limit_cut: a.limit_cut ?? d.run!.limit_cut }
     const t = tailNow(d.run!)
     // it ran to the newest step: those that came since it was read go after it
     if (a.stretch!.to! >= a.wall_end) for (const s of arrived) if (s.seq > run.steps.at(-1)!.seq) push(run, s)

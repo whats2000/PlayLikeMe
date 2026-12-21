@@ -11,6 +11,8 @@ import { useRun } from '../stores/run'
 import { boxTarget, hitTest, rectOf, seenOf } from '../domain/markTarget'
 import FrameViewer from './FrameViewer.vue'
 import type { BoxTone } from '../domain/inspect'
+import type { UiRun } from '../api/contract'
+import toy from '../api/__fixtures__/toy-run.json'
 
 const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', tone: 'ok' as BoxTone, index: 0 }]
 const mounted: { unmount(): void }[] = []
@@ -182,6 +184,17 @@ describe('FrameViewer', () => {
     const w = make({ frameRef: null, frameState: 'cleared' })
     expect(w.find('img').exists()).toBe(false)
     expect(w.find('.fv-note').text()).toBe('Cleared')
+  })
+
+  it('cleared by the storage limit says so, and where to change it', async () => {
+    const w = make({ frameRef: null, frameState: 'cleared' })
+    const run = useRun()
+    const doc = structuredClone(toy) as unknown as UiRun
+    doc.run!.limit_cut = true
+    run.doc = doc
+    await flushPromises()
+    expect(w.find('.fv-note').text()).toBe('Cleared · storage limit')
+    expect(w.find('.fv-note').attributes('aria-description')).toBe('The storage limit cleared these frames. Change it in Settings > Advanced')
   })
 
   it('full size loads only after a settle, and only when zoomed past fit', async () => {

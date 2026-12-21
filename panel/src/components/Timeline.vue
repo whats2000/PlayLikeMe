@@ -145,7 +145,7 @@ function stepText(j: number, bare = false): string {
   }
   else if (lv === 'warn') parts.push(t('timeline.warning'))
   const f = frameStateAt(ranges.value, j)
-  if (f !== 'kept') parts.push(t(f === 'cleared' ? 'timeline.cleared' : 'timeline.none'))
+  if (f !== 'kept') parts.push(t(f === 'cleared' ? (run.doc?.run?.limit_cut ? 'timeline.clearedLimit' : 'timeline.cleared') : 'timeline.none'))
   if (props.match && !bare) parts.push(t(props.match(j) ? 'timeline.match' : 'timeline.noMatch'))
   return parts.join(' · ')
 }

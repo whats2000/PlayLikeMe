@@ -65,7 +65,8 @@ test('the menu: header, each language in its own script, the current checked, fo
   await expect(gear(page)).toHaveAttribute('aria-expanded', 'true')
   await expect(menu(page).getByRole('menu')).toHaveAccessibleName('Settings')
   await expect(menu(page).locator('.sm-head')).toHaveText(['Theme', 'Language'])
-  await expect(menu(page).locator('.sm-label')).toHaveText(['English', '繁體中文', '简体中文', '日本語', '한국어'])
+  // the languages, then (after a line) Advanced…
+  await expect(menu(page).locator('.sm-label')).toHaveText(['English', '繁體中文', '简体中文', '日本語', '한국어', 'Advanced…'])
   await expect(option(page, 'English')).toHaveAttribute('aria-checked', 'true')
   await expect(option(page, '日本語')).toHaveAttribute('aria-checked', 'false')
   await expect(option(page, '日本語')).toHaveAttribute('lang', 'ja')
@@ -169,6 +170,9 @@ test('keyboard: ↓ on the gear opens on the current option; ↑ ↓ Home End mo
   const id = async (name: string) => (await option(page, name).getAttribute('id'))!
   await expect(list).toHaveAttribute('aria-activedescendant', await id('English'))
   await page.keyboard.press('End')
+  // Advanced… is last
+  await expect(list).toHaveAttribute('aria-activedescendant', (await menu(page).locator('li[aria-haspopup="dialog"]').getAttribute('id'))!)
+  await page.keyboard.press('ArrowUp')
   await expect(list).toHaveAttribute('aria-activedescendant', await id('한국어'))
   await page.keyboard.press('Home')
   // the theme row comes first, then the languages

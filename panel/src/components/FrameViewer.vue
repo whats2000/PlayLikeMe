@@ -150,16 +150,18 @@ const stage = computed(() => ({
   transform: `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.scale})`,
 }))
 
+/** the run's cleared frames went to the storage limit: the note says so, and where to change it */
+const cutByLimit = computed(() => !!run.doc?.run?.limit_cut)
 /** the reason in the lower left: the frame state's own, else the caller's */
 const noteText = computed(() =>
   broken.value
     ? t('fv.failed')
-    : props.frameState === 'none' ? t('fv.noFrame') : props.frameState === 'cleared' ? t('fv.cleared') : (props.note ?? (!url.value ? t('fv.noFrame') : null)),
+    : props.frameState === 'none' ? t('fv.noFrame') : props.frameState === 'cleared' ? t(cutByLimit.value ? 'fv.clearedLimit' : 'fv.cleared') : (props.note ?? (!url.value ? t('fv.noFrame') : null)),
 )
 const noteTipText = computed(() =>
   broken.value
     ? t('fv.failedTip')
-    : props.frameState === 'none' ? t('fv.noneTip') : props.frameState === 'cleared' ? t('fv.clearedTip') : (props.noteTip ?? (!url.value ? props.emptyTip : null)),
+    : props.frameState === 'none' ? t('fv.noneTip') : props.frameState === 'cleared' ? t(cutByLimit.value ? 'fv.clearedLimitTip' : 'fv.clearedTip') : (props.noteTip ?? (!url.value ? props.emptyTip : null)),
 )
 
 // ---- labels: in screen space by their box, so they stay readable at any zoom; each where it covers

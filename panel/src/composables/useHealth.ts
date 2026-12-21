@@ -5,27 +5,32 @@
 //   - the daemon's program is older than the disk: 重新啟動
 //   - the viewed run is hosted by another daemon and still on an older scenario version: stop it
 //     there, then ▶ starts on the live one
+//   - the recorded frames fill the disk (under 10 % free) or near the storage limit (90 % of it): 整理
+//     opens Settings > Advanced
 //   - the connection is lost
 // A run that ended on an older version, or one this daemon still runs and swaps at its next safe
 // point, needs nothing from the author: no row, and the dot stays calm (the dot's tip, and the
-// version chip's, say it). The two yellow rows can be folded into the dot (`fold`); the dot stays
+// version chip's, say it). The yellow rows can be folded into the dot (`fold`); the dot stays
 // yellow and opens the row again (`unfold`). A lost connection cannot be folded.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDuration } from '../domain/timelineBands'
 import { NOT_HERE } from '../domain/statusWords'
 import { useConnection } from '../stores/connection'
+import { gb, useFrameKeep } from '../stores/frameKeep'
 import { HOSTED, useRun } from '../stores/run'
 import { useVersions } from '../stores/versions'
 
-/** what the row is about: a lost connection, an older program than the disk, another daemon's older run */
-export type HealthKind = 'off' | 'prog' | 'oth'
+/** what the row is about: a lost connection, an older program than the disk, another daemon's older
+ * run, the frames filling the disk or near the storage limit */
+export type HealthKind = 'off' | 'prog' | 'oth' | 'disk'
 
 export function useHealth() {
   const { t, locale } = useI18n()
   const conn = useConnection()
   const run = useRun()
   const versions = useVersions()
+  const keep = useFrameKeep()
 
   const now = ref(Date.now())
   let timer: ReturnType<typeof setInterval> | undefined
@@ -60,16 +65,21 @@ export function useHealth() {
   })
 
   /** the case the author could act on, whether or not its row is folded away */
-  const caseNow = computed<'prog' | 'oth' | ''>(() => (conn.mismatch ? 'prog' : old.value && host.value === 'other' ? 'oth' : ''))
+  const caseNow = computed<'prog' | 'oth' | 'disk' | ''>(() =>
+    conn.mismatch ? 'prog' : old.value && host.value === 'other' ? 'oth' : keep.warn ? 'disk' : '')
   const runId = computed(() => run.doc?.run?.id ?? '')
   const folded = computed(() =>
-    caseNow.value === 'prog' ? conn.foldedProg === conn.disk : caseNow.value === 'oth' ? conn.foldedOth.includes(runId.value) : false)
+    caseNow.value === 'prog' ? conn.foldedProg === conn.disk
+      : caseNow.value === 'oth' ? conn.foldedOth.includes(runId.value)
+        : caseNow.value === 'disk' ? keep.folded : false)
   function fold(): void {
     if (caseNow.value === 'prog') conn.foldedProg = conn.disk
+    else if (caseNow.value === 'disk') keep.folded = true
     else if (caseNow.value === 'oth' && !conn.foldedOth.includes(runId.value)) conn.foldedOth = [...conn.foldedOth, runId.value]
   }
   function unfold(): void {
     if (caseNow.value === 'prog') conn.foldedProg = null
+    else if (caseNow.value === 'disk') keep.folded = false
     else if (caseNow.value === 'oth') conn.foldedOth = conn.foldedOth.filter((x) => x !== runId.value)
   }
 
@@ -90,6 +100,10 @@ export function useHealth() {
       const v = { daemon: conn.versions.daemon, disk: conn.versions.disk }
       return { full: t('health.bannerProg', v), short: t('health.bannerProgShort', v) }
     }
+    if (k === 'disk') {
+      const v = { g: gb(keep.usage?.used ?? 0), p: keep.freePct }
+      return { full: t(keep.diskLow ? 'health.bannerDisk' : 'health.bannerLimit', v), short: t('health.bannerDiskShort', v) }
+    }
     return { full: t('health.bannerOther', old.value ?? {}), short: t('health.bannerOtherShort', old.value ?? {}) }
   }
   let lastWords = { full: '', short: '' }
@@ -108,7 +122,8 @@ export function useHealth() {
     // a run that is over: nothing to do about it, but ▶ will not use its version
     if (old.value && host.value === 'none') lines.push(t('health.oldRun', old.value))
     // the row is folded: its sentence is here, and the way to open it again
-    if (folded.value && caseNow.value) lines.push(words(caseNow.value).full, t(caseNow.value === 'prog' ? 'health.reopenRestart' : 'health.reopen'))
+    if (folded.value && caseNow.value) lines.push(words(caseNow.value).full,
+      t(caseNow.value === 'prog' ? 'health.reopenRestart' : caseNow.value === 'disk' ? 'health.reopenDisk' : 'health.reopen'))
     return lines.join('\n')
   })
   // One stable announcement per state change; the ticking text is never in a live region.

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
 import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
+import { DEFAULTS, useFrameKeep } from '../stores/frameKeep'
 import { useToasts } from '../stores/toasts'
 import HealthDot from './HealthDot.vue'
 import HealthStrip from './HealthStrip.vue'
@@ -616,5 +617,45 @@ describe('health words in every language', () => {
       expect(Object.values(words.health).filter((v) => /mismatch|版本不符|バージョン不一致|버전 불일치/i.test(v)), name).toEqual([])
       for (const gone of ['bannerMismatch', 'bannerOld', 'old']) expect(words.health, name).not.toHaveProperty(gone)
     }
+  })
+})
+
+describe('HealthStrip: the frames fill the disk', () => {
+  const GB = 1e9
+  const usage = (u: Partial<{ used: number; protected: number; free: number; total: number; rate: number }> = {}) =>
+    ({ used: 48.2 * GB, protected: 16.7 * GB, free: 45 * GB, total: 500 * GB, rate: 1, ...u })
+  const online = { state: 'online', lastUpdateAt: Date.now(), lastStepAt: Date.now() }
+
+  it('under 10 % free: a row says what the frames take and how much is left, and 整理 opens Advanced', async () => {
+    const { w } = make(online, { run: { doc: liveDoc('running') }, frameKeep: { usage: usage() } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.find('.hs-ban').classes()).toContain('on')
+    expect(w.find('.hs-l').text()).toBe('Recorded frames use 48.2 GB and the disk has 9% left')
+    expect(w.find('.hs-s').text()).toBe('Frames 48.2 GB · disk 9% left')
+    const keep = useFrameKeep()
+    await w.find('[data-a="tidy"]').trigger('click')
+    expect(keep.openAsked).toBe(1)
+  })
+
+  it('near the storage limit (90 % of it): the limit wording', async () => {
+    const { w } = make(online, { run: { doc: liveDoc('running') }, frameKeep: { usage: usage({ free: 300 * GB }), settings: { ...DEFAULTS, limit_gb: 50 } } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.find('.hs-l').text()).toBe('Recorded frames use 48.2 GB, near your storage limit')
+  })
+
+  it('room enough: no row', async () => {
+    const { w } = make(online, { run: { doc: liveDoc('running') }, frameKeep: { usage: usage({ free: 300 * GB }) } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.find('.hs-ban').classes()).not.toContain('on')
+    expect(w.find('[data-a="tidy"]').exists()).toBe(false)
+  })
+
+  it('× folds it into the dot, whose tip then says how to open it again', async () => {
+    const { w } = make(online, { run: { doc: liveDoc('running') }, frameKeep: { usage: usage() } })
+    await vi.advanceTimersByTimeAsync(0)
+    await w.find('.hs-fold').trigger('click')
+    expect(useFrameKeep().folded).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.find('.hs-ban').classes()).not.toContain('on')
   })
 })

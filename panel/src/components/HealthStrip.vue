@@ -3,7 +3,8 @@
 // all is well); when the author has something to do, or the connection is lost, a 30 px row grows
 // leftwards out of the dot and the rows above move up with it; when it is over it shrinks back into
 // the dot. A program older than the disk also offers 重新啟動: the daemon restarts on the version on
-// disk and the run goes on from the next step. The two yellow rows end in a ×: it folds the row
+// disk and the run goes on from the next step. Frames filling the disk offer 整理: Settings > Advanced
+// opens from the gear. The yellow rows end in a ×: it folds the row
 // into the dot (still yellow), and the dot opens it again (HealthDot). Which cases get a row is
 // `useHealth`'s.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -12,6 +13,7 @@ import { api } from '../api/client'
 import { useHealth } from '../composables/useHealth'
 import { vTooltip } from '../directives/tooltip'
 import { useConnection } from '../stores/connection'
+import { useFrameKeep } from '../stores/frameKeep'
 import { useToasts } from '../stores/toasts'
 import LoadingSpin from './LoadingSpin.vue'
 
@@ -22,6 +24,7 @@ const { t } = useI18n()
 const { offline, full, kind, banner, announce, tone, fold } = useHealth()
 const conn = useConnection()
 const toasts = useToasts()
+const keep = useFrameKeep()
 
 /** a panel this narrow shows the short wording; the full sentence is the row's tip */
 const NARROW = '(max-width: 480px)'
@@ -95,6 +98,16 @@ onBeforeUnmount(() => clearTimeout(wait))
           <LoadingSpin v-if="restarting" :delay="0" />
           <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
           <span>{{ t('health.restart') }}</span>
+        </button>
+        <button
+          v-if="kind === 'disk'"
+          v-tooltip.top="t('health.tidyTip')"
+          type="button"
+          class="hs-acc"
+          data-a="tidy"
+          @click="keep.openAsked++"
+        >
+          <span>{{ t('health.tidy') }}</span>
         </button>
         <button
           v-if="kind !== 'off'"

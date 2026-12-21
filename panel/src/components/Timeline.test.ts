@@ -231,6 +231,13 @@ describe('Timeline', () => {
     expect(track.attributes('aria-valuetext')).toBe(`#2 · ${timeOf(2)} · result · cleared`)
   })
 
+  it('a step the storage limit cleared says so', () => {
+    const doc = withRanges([[0, 1, null], [2, 3, false], [4, 7, true]])
+    doc.run!.limit_cut = true
+    const { w } = make({ doc, index: 2, follow: false })
+    expect(w.get('.tl-track').attributes('aria-valuetext')).toBe(`#2 · ${timeOf(2)} · result · frame cleared by the storage limit`)
+  })
+
   it('⏭ is dimmed while live, in its place; looking back it returns to live', async () => {
     const { w, r } = make({ doc: withRanges([[0, 7, true]]), index: 3, follow: false })
     const live = w.get('.tl-live')
