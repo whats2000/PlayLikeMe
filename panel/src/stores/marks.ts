@@ -7,6 +7,7 @@
 // takes its mark with it, and taking a mark out renumbers the others in both.
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { api } from '../api/client'
 import { frameThumb, imageThumb, thumbOf } from '../composables/markShot'
 import { History } from '../domain/history'
 import { addLine, moveToken, noteOf, reconcile, removeToken, setNote as setLineNote, tokenSpans } from '../domain/markText'
@@ -14,6 +15,7 @@ import { loadSession } from '../domain/session'
 import { domOf, imageOf, pictureRect, rectOf, sameTarget, seenOf, targetKey, type MarkTarget, type Rect } from '../domain/markTarget'
 import { t } from '../i18n'
 import { useAgent } from './agent'
+import { useConnection } from './connection'
 import { useToasts } from './toasts'
 import { levelKey, useCanvas, type Level } from './canvas'
 import { useInspector } from './inspector'
@@ -60,6 +62,16 @@ interface Composer {
 const WAIT_MS = 900
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null
+/** a run frame's ref, as the daemon writes it */
+const RUN_REF = /^run\/[^\W_][\w.-]*\/[0-9a-f]{16}$/
+/** the run frames a mark's target names (its frame, a span's head, …) */
+export function frameRefs(x: unknown, out: Set<string> = new Set()): Set<string> {
+  if (typeof x === 'string') {
+    if (RUN_REF.test(x)) out.add(x)
+  } else if (Array.isArray(x)) for (const v of x) frameRefs(v, out)
+  else if (isObj(x)) for (const v of Object.values(x)) frameRefs(v, out)
+  return out
+}
 /** marks saved in this tab (a reload): the well formed ones */
 function restored(): Kept[] {
   const saved = loadSession('compose', (x): x is { marks: unknown[] } => isObj(x) && Array.isArray(x.marks))
@@ -253,8 +265,31 @@ export const useMarks = defineStore('marks', () => {
     agent().open = true
     void revealer.value?.(target)
     void cut(target)
+    keep(target)
     return marks.value[n - 1]
   }
+
+  // ---- the frames a draft references stay as long as their run (an ordinary frame would be
+  // cleared as the run goes on); what could not be told for a lost connection is told again
+  const conn = useConnection()
+  const untold = new Set<string>()
+  function keep(target: MarkTarget): void {
+    const refs = [...frameRefs(target)]
+    if (refs.length) tell(refs)
+  }
+  function tell(refs: string[]): void {
+    for (const r of refs) untold.add(r)
+    api.keepFrames(refs).then(
+      () => refs.forEach((r) => untold.delete(r)),
+      () => {}, // offline: told again once the connection is back
+    )
+  }
+  watch(
+    () => conn.state,
+    (s) => {
+      if (s === 'online' && untold.size) tell([...untold])
+    },
+  )
 
   // ---- each mark's own picture: the thing alone (a canvas item from the canvas, a frame mark from
   // the frame, a part of the panel by that element), never the whole panel ---------------------
@@ -297,7 +332,10 @@ export const useMarks = defineStore('marks', () => {
   /** what a mark points at, told better (an incident's span once its story comes): the same mark,
    * its number and its note kept; nothing when no mark points at `was` */
   function retarget(was: MarkTarget, now: MarkTarget): void {
-    if (kept.value.some((m) => sameTarget(m.target, was))) kept.value = kept.value.map((m) => (sameTarget(m.target, was) ? { ...m, target: now } : m))
+    if (kept.value.some((m) => sameTarget(m.target, was))) {
+      kept.value = kept.value.map((m) => (sameTarget(m.target, was) ? { ...m, target: now } : m))
+      keep(now)
+    }
   }
   /** Alt+click: one mark, without entering marking (the page and the composer stay as they are) */
   function markOnce(target: MarkTarget): void {
@@ -345,6 +383,17 @@ export const useMarks = defineStore('marks', () => {
   }
   function put(was: Kept[]): void {
     kept.value = was.map((m) => ({ ...m }))
+  }
+  /** Another run's draft in the composer: its marks, with `text` its words, and the history
+   * starts again from it (an undo never reaches into the draft of another run). */
+  function swap(text: string, list: Kept[]): void {
+    kept.value = list.map((m) => ({ ...m }))
+    started = true
+    mine = text
+    history.reset({ text, kept: kept.value, caret: text.length })
+    lost.value = null
+    picking.value = false
+    drawing.value = false
   }
 
   // Text written from outside (a send clears it, 復原 or Debug with agent writes it): a mark whose
@@ -540,7 +589,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, retarget, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, retarget, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, swap, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

@@ -21,7 +21,7 @@ import { loadSession, saveSession } from '../domain/session'
 import { t } from '../i18n'
 import { useCanvas } from './canvas'
 import { useConnection } from './connection'
-import { useMarks } from './marks'
+import { useMarks, type Kept } from './marks'
 import { useReview } from './review'
 import { useRun } from './run'
 import { refKey, useSelection, type Ref } from './selection'
@@ -33,11 +33,42 @@ function plain(tg: MarkTarget): MarkTarget {
   return tg.kind === 'box' ? { kind: 'box', rect: { x: tg.rect.x, y: tg.rect.y, width: tg.rect.width, height: tg.rect.height } } : tg
 }
 
-/** what a tab keeps of the composer across a reload */
+/** a run's unsent draft: its words, the incident it is about and its marks */
+interface Draft {
+  text: string
+  incident: string | null
+  marks: Kept[]
+}
+/** what a tab keeps of the composer across a reload: the draft in it (`key`: the run it belongs
+ * to; none in a tab saved before drafts were kept per run), and every other run's */
 interface Saved {
   text: string
   incident?: string | null
   marks?: unknown[]
+  key?: string | null
+  others?: Record<string, Draft>
+}
+/** Each run keeps its own draft, keyed by its scenario and run ('' for a scenario with no run). */
+const keyOf = (scenario: string, run: string | null | undefined) => `${scenario}\n${run ?? ''}`
+const split = (key: string): [string, string] => {
+  const i = key.indexOf('\n')
+  return [key.slice(0, i), key.slice(i + 1)]
+}
+const isDraft = (x: unknown): x is Draft =>
+  typeof x === 'object' && x !== null && typeof (x as Draft).text === 'string' && Array.isArray((x as Draft).marks)
+/** the well formed drafts of a saved tab */
+function draftsOf(x: unknown): Record<string, Draft> {
+  if (typeof x !== 'object' || x === null) return {}
+  return Object.fromEntries(Object.entries(x).filter(([k, v]) => k.includes('\n') && isDraft(v))) as Record<string, Draft>
+}
+/** words, incident and marks put back on top of a draft (復原): the marks count on after its own,
+ * and its own words, if any, follow the ones brought back */
+function merged(cur: Draft, back: Draft): Draft {
+  const since = cur.marks.length
+  const marks = [...cur.marks, ...back.marks.map((m) => ({ ...m, n: m.n + since }))]
+  const old = since ? back.text.replace(/@(圖片|图片|画像|image)(\d+)(?!\d)/g, (_a, w: string, d: string) => `@${w}${Number(d) + since}`) : back.text
+  const now = cur.text.trim()
+  return { text: now && now !== back.text.trim() ? `${old}\n${cur.text}` : old, incident: back.incident ?? cur.incident, marks }
 }
 const tr = t as unknown as (k: string, a?: Record<string, unknown>) => string
 
@@ -80,6 +111,73 @@ export const useAgent = defineStore('agent', () => {
   const sending = ref(false)
   /** the mark the composer is open beside (a badge's goTo), null in its usual place */
   const beside = ref<number | null>(null)
+
+  // ---- each run keeps its own draft ----------------------------------------------------------
+  /** the run the composer's draft belongs to; null until a run is on screen (a draft from a tab
+   * saved before drafts were kept per run belongs to the first one shown) */
+  let held: string | null = typeof saved?.key === 'string' ? saved.key : null
+  /** the other runs' unsent drafts, by key */
+  const others = shallowRef<Record<string, Draft>>(draftsOf(saved?.others))
+  const here = (): Draft => ({ text: text.value, incident: incident.value, marks: marks.kept.map((m) => ({ ...m })) })
+  const blank = (d: Draft) => !d.text && !d.incident && !d.marks.length
+  watch(
+    () => (run.doc ? keyOf(run.doc.scenario.id, run.doc.run?.id) : null),
+    (k) => {
+      if (k === null || k === held) return
+      if (held === null) {
+        held = k
+        // a draft from an older tab: its incident only if it is one of this run's
+        const inc = incident.value
+        if (inc && !run.doc?.run?.incidents.some((x) => x.id === inc)) incident.value = null
+        return
+      }
+      const all = { ...others.value }
+      const now = here()
+      if (blank(now)) delete all[held]
+      else all[held] = now
+      // a scenario's draft from before it had a run goes on into the run shown first
+      const [scn, rid] = split(k)
+      const first = keyOf(scn, null)
+      let next = all[k]
+      delete all[k]
+      if (!next && rid && all[first]) {
+        next = all[first]
+        delete all[first]
+      }
+      held = k
+      others.value = all
+      marks.swap(next?.text ?? '', next?.marks ?? [])
+      text.value = next?.text ?? ''
+      incident.value = next?.incident ?? null
+      beside.value = null
+    },
+    { immediate: true, flush: 'sync' },
+  )
+  /** drafts whose run or scenario is gone go with it */
+  function prune(keep: (scenario: string, run: string) => boolean): void {
+    const all = others.value
+    const left = Object.fromEntries(Object.entries(all).filter(([k]) => keep(...split(k))))
+    if (Object.keys(left).length !== Object.keys(all).length) others.value = left
+  }
+  // a run of the scenario shown that is no longer kept
+  watch(
+    () => run.doc && ([run.doc.scenario.id, run.doc.runs, run.doc.run?.id ?? ''] as const),
+    (x) => {
+      if (!x) return
+      const [scn, runs, on] = x
+      prune((s, r) => s !== scn || r === '' || r === on || runs.includes(r))
+    },
+    { immediate: true, flush: 'sync' },
+  )
+  // a scenario no longer in the workspace (each status the daemon sends lists them all)
+  watch(
+    () => conn.status,
+    (st) => {
+      const ids = new Set(st.map((e) => e.id))
+      prune((s) => ids.has(s))
+    },
+    { flush: 'sync' },
+  )
   /** where the caret goes next: the end of mark n's line, or of the text when `n` is null; `k` tells
    * repeats apart */
   const caret = shallowRef<{ n: number | null; k: number } | null>(null)
@@ -171,8 +269,8 @@ export const useAgent = defineStore('agent', () => {
   /** the grey "where you are" line above the text: step, state, selection, level, review, incident */
   const where = computed(() => {
     const s = step.value
-    if (!s) return t('ag.noRun')
-    const bits = [`#${s.seq}`, s.state ?? t('ho.unknown')]
+    // with no run as well, everything <where> names is here: nothing goes that the author cannot see
+    const bits = s ? [`#${s.seq}`, s.state ?? t('ho.unknown')] : [t('ag.noRun')]
     const p = sel.primary
     if (p) bits.push(t('ag.sel', { x: nameOf(p) }))
     if (canvas.level.kind === 'state') bits.push(t('ag.level', { s: canvas.level.id }))
@@ -183,7 +281,7 @@ export const useAgent = defineStore('agent', () => {
           : t('ag.review', { d: review.number }),
       )
     if (incident.value) bits.push(t('ag.incident', { i: incident.value }))
-    if (!run.past) bits.push(t('ag.live'))
+    if (s && !run.past) bits.push(t('ag.live'))
     return bits.join(' · ')
   })
 
@@ -191,10 +289,10 @@ export const useAgent = defineStore('agent', () => {
   const canSend = computed(() => hasSomething.value && !conn.offline && !sending.value && !!run.doc)
 
   watch(
-    [text, incident, () => marks.kept],
+    [text, incident, () => marks.kept, others],
     () => {
-      const empty = !text.value && !incident.value && !marks.kept.length
-      saveSession('compose', empty ? null : { text: text.value, incident: incident.value, marks: marks.kept })
+      const empty = !text.value && !incident.value && !marks.kept.length && !Object.keys(others.value).length
+      saveSession('compose', empty ? null : { text: text.value, incident: incident.value, marks: marks.kept, key: held, others: others.value })
     },
     { deep: true, flush: 'sync' },
   )
@@ -205,6 +303,8 @@ export const useAgent = defineStore('agent', () => {
     text: string
     incident: string | null
     marks: ReturnType<typeof marks.clear>
+    /** the run whose draft it was */
+    key: string | null
   } | null = null
 
   async function send(): Promise<void> {
@@ -248,7 +348,7 @@ export const useAgent = defineStore('agent', () => {
     } finally {
       sending.value = false
     }
-    last = { id, ...was, marks: marks.clear() }
+    last = { id, ...was, marks: marks.clear(), key: held }
     text.value = ''
     incident.value = null
     open.value = false
@@ -268,15 +368,21 @@ export const useAgent = defineStore('agent', () => {
       return
     }
     last = null
+    const back: Draft = { text: l.text, incident: l.incident, marks: l.marks }
+    // another run is on screen: the handoff goes back into its own run's draft
+    if (l.key !== null && l.key !== held) {
+      const all = { ...others.value }
+      all[l.key] = all[l.key] ? merged(all[l.key], back) : back
+      others.value = all
+      toasts.show(t('ag.withdrawn'))
+      return
+    }
     // the marks first: their tokens come back with the words; marks made since keep their numbers
     // and the ones brought back count on after them
-    const since = marks.kept.length
-    const back = l.marks.map((m) => ({ ...m, n: m.n + since }))
-    const oldText = since ? l.text.replace(/@(圖片|图片|画像|image)(\d+)(?!\d)/g, (_a, w: string, d: string) => `@${w}${Number(d) + since}`) : l.text
-    marks.put([...marks.kept, ...back])
-    const now = text.value.trim()
-    text.value = now && now !== l.text.trim() ? `${oldText}\n${text.value}` : oldText
-    incident.value = l.incident ?? incident.value
+    const m = merged(here(), back)
+    marks.put(m.marks)
+    text.value = m.text
+    incident.value = m.incident
     open.value = true
     toasts.show(t('ag.withdrawn'))
   }

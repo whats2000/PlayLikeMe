@@ -7,12 +7,13 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore
+from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore, hold
 from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
@@ -157,6 +158,22 @@ class Workspace:
         else:
             raise ValueError(f"not a frame ref: {ref!r}")
         return read_image(path) if path.is_file() else None
+
+    def hold_frames(self, refs: Iterable[str]) -> int:
+        """Keep the run frames `refs` name (`run/<run>/<frame id>`) as long as their run: an
+        unsent draft in the panel references them, and an ordinary frame would otherwise be
+        cleared. Other refs, frames already gone and runs not kept are left out. Returns how
+        many frames are held."""
+        by_run: dict[str, set[str]] = {}
+        for ref in refs:
+            if isinstance(ref, str) and (m := RUN_REF.fullmatch(ref)):
+                by_run.setdefault(m["run"], set()).add(m["fid"])
+        n = 0
+        for rid, ids in by_run.items():
+            d = self.runs_dir / rid / "frames"
+            if d.is_dir():
+                n += hold(d, ids)
+        return n
 
     def run_frame_path(self, ref: str) -> Path | None:
         """The file of the run frame `ref` names (run/<run>/<frame id>); None for another ref."""

@@ -1124,6 +1124,26 @@ only writes in the handoff's id, which the panel cannot know yet.
   step stopped, or what it decided, through the mark's address
   (`get_step`), the way it reads anything else the author points at.
 
+- **Each run keeps its own draft, and the draft lives as long as the run.**
+  What the composer holds unsent (the words, the incident a Debug with
+  agent attached, the marks) belongs to the run on screen. Another run or
+  another scenario opens its own draft; coming back brings the first one
+  back, and 復原 puts a withdrawn handoff back into its own run's draft. A
+  scenario with no run yet has a draft of its own, which goes on into its
+  first run. When a run is no longer kept, or its scenario is deleted, its
+  draft goes too. Nothing of one run's draft is handed over with another's:
+  the daemon refuses an incident of another scenario, and the panel never
+  sends one, since the header line (and `<where>`) shows the incident even
+  with no run.
+- **A frame a draft references is kept as long as its run.** Ordinary
+  frames are cleared as a run goes on (the newest 50 stay, with a warning's
+  and an error's); a frame an unsent mark points at is kept like a warning's,
+  never deleted by the rolling window, the byte budget or the run's end
+  cleanup. The panel tells the daemon when a mark is made (`POST
+  /api/frames/keep`, told again after a lost connection), and the daemon
+  records it beside the run's frames (`held.json`). It goes with the run. A
+  sent handoff copies the frames it names into the queue, so it never
+  depends on them.
 - **Each mention says where the agent's tools find the thing.** In the
   author's words each @圖片N becomes its kind and its name as the panel
   shows them, then ` · ` and an address the MCP tools take, never

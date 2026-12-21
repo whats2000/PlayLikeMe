@@ -279,6 +279,14 @@ Pinned frames (a warning's, those around an error) are never deleted, not even b
 the 200 MB byte budget, which only trims ordinary frames. A step whose frame was
 deleted reads as cleared in `run.frame_ranges`.
 
+- **Held by a draft**: an ordinary frame an unsent mark in the composer points at is
+  kept like a pinned one, for as long as its run. The panel sends the frame refs when
+  the mark is made: `POST /api/frames/keep` `{refs: ["run/<run>/<frame>", …]}` answers
+  `{kept: n}` (refs of another kind, frames already gone and runs not kept are left out;
+  `refs` that is not a list of strings is a 400). The daemon adds them to `held.json`
+  beside the run's frames, which the run reads before it deletes anything. Nothing
+  releases them: they go with the run.
+
 A run's steps are kept in `run.db` beside its frames. Steps more than 48 hours older than
 the newest are thinned: one in which nothing happened (no input, nothing fired or refused,
 no change of state, no frame) is only counted, and another keeps its row without decisions

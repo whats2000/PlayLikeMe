@@ -129,6 +129,8 @@ export const api = {
   resume: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/resume`),
   handoff: (body: HandoffBody) => post<{ id: number }>('/api/handoffs', body),
   withdrawHandoff: (id: number) => post<{ ok: true }>(`/api/handoffs/${id}/withdraw`),
+  /** run frames an unsent draft references: the daemon keeps them as long as their run */
+  keepFrames: (refs: string[]) => post<{ kept: number }>('/api/frames/keep', { refs }),
   health: () => get<Health>('/api/health'),
   /** restart the daemon on the version on disk; it answers at once and the socket then drops and returns */
   restart: () => post<RestartAnswer>('/api/restart'),

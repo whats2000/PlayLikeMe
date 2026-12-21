@@ -19,6 +19,7 @@ from playlikeme.clock import FakeClock
 from playlikeme.daemon.app import create_app
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
+from playlikeme.frame import Frame
 from playlikeme.imageio import write_image
 
 from test_authoring_drafts import yaml_with
@@ -492,3 +493,16 @@ def test_health_disk_version_is_null_when_unreadable(api, tmp_path, monkeypatch)
 
 def test_health_needs_the_token(api):
     assert api.client.get("/api/health").status_code == 401
+
+
+def test_frames_a_draft_references_are_kept_with_their_run(api):
+    run = api.auth.ws.new_run("toy")
+    fid = run.frames.put(Frame(image=render("list"), t_ms=0, seq=1))
+    run.log.close()
+    r = api.post("/api/frames/keep", {"refs": [f"run/{run.id}/{fid}", "incident/b1/3", f"run/{run.id}/{'0' * 16}"]})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"kept": 1}
+    held = json.loads((run.dir / "frames" / "held.json").read_text(encoding="utf-8"))["held"]
+    assert held == [fid]
+    assert api.post("/api/frames/keep", {"refs": "run/x"}).status_code == 400
+    assert api.post("/api/frames/keep", {"refs": [3]}).status_code == 400

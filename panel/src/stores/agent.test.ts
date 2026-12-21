@@ -630,3 +630,151 @@ describe('useAgent', () => {
     expect(agent.text).toBe('old\n@image2 \n@image1 ')
   })
 })
+
+describe('each run keeps its own draft: words, incident and marks', () => {
+  /** the doc of run `id` of the toy scenario, or of scenario `scn` with no run */
+  const runDoc = (id: string, runs = ['toy-0001', 'toy-0002']) => {
+    const d = structuredClone(toy) as unknown as UiRun
+    return { ...d, run: { ...d.run!, id }, runs } as UiRun
+  }
+  const noRunDoc = (scn: string) => {
+    const d = structuredClone(toy) as unknown as UiRun
+    return { ...d, scenario: { ...d.scenario, id: scn }, run: null, runs: [] } as unknown as UiRun
+  }
+
+  it('another run of the scenario opens its own (empty) draft; coming back brings the first one back', () => {
+    const { run, agent } = setup()
+    agent.debug('toy-000006-unknown_state', 'The screen is unknown.')
+    agent.text += ' more'
+    const words = agent.text
+    expect(useMarks().marks).toHaveLength(1)
+    run.doc = runDoc('toy-0002')
+    expect(agent.text).toBe('')
+    expect(agent.incident).toBeNull()
+    expect(useMarks().marks).toHaveLength(0)
+    run.doc = runDoc('toy-0001')
+    expect(agent.text).toBe(words)
+    expect(agent.incident).toBe('toy-000006-unknown_state')
+    expect(useMarks().marks).toHaveLength(1)
+  })
+
+  it("an incident left unsent in one scenario is not handed over with another scenario's words", async () => {
+    const { run, agent, sent } = setup()
+    agent.debug('toy-000006-unknown_state', 'The screen is unknown.')
+    agent.text = ''
+    useMarks().remove(1)
+    run.doc = noRunDoc('other')
+    agent.text = 'Build this scenario'
+    await agent.send()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].scenario).toBe('other')
+    expect(sent[0].incident).toBeUndefined()
+    expect(sent[0].prompt).not.toContain('toy-000006')
+  })
+
+  it('a send empties only the draft it sent; the other runs keep theirs', async () => {
+    const { run, agent } = setup()
+    agent.text = 'for the first run'
+    run.doc = runDoc('toy-0002')
+    agent.text = 'for the second run'
+    await agent.send()
+    expect(agent.text).toBe('')
+    run.doc = runDoc('toy-0001')
+    expect(agent.text).toBe('for the first run')
+  })
+
+  it('words written before the scenario had a run go on into its first run', () => {
+    const { run, agent } = setup()
+    run.doc = noRunDoc('fresh')
+    agent.text = 'Build it'
+    const d = runDoc('fresh-0001', ['fresh-0001'])
+    run.doc = { ...d, scenario: { ...d.scenario, id: 'fresh' } } as UiRun
+    expect(agent.text).toBe('Build it')
+  })
+
+  it('a deleted run takes its draft with it', () => {
+    const { run, agent } = setup()
+    run.doc = runDoc('toy-0002')
+    agent.text = 'about the second run'
+    run.doc = runDoc('toy-0001')
+    // toy-0002 is no longer kept
+    run.doc = runDoc('toy-0001', ['toy-0001'])
+    run.doc = runDoc('toy-0002', ['toy-0002'])
+    expect(agent.text).toBe('')
+  })
+
+  it("a deleted scenario takes its runs' drafts with it", () => {
+    const { run, agent } = setup()
+    agent.text = 'about toy'
+    run.doc = noRunDoc('other')
+    useConnection().status = [{ id: 'other' }] as never
+    run.doc = runDoc('toy-0001')
+    expect(agent.text).toBe('')
+  })
+
+  it('a reload brings back every run\'s draft, each to its own run', () => {
+    const { run, agent } = setup()
+    agent.text = 'first'
+    run.doc = runDoc('toy-0002')
+    agent.text = 'second'
+    setActivePinia(createPinia())
+    const r2 = useRun()
+    r2.doc = runDoc('toy-0002')
+    const a2 = useAgent()
+    expect(a2.text).toBe('second')
+    r2.doc = runDoc('toy-0001')
+    expect(a2.text).toBe('first')
+  })
+
+  it('the grey header line names the incident with no run as well, as <where> does', () => {
+    const { run, agent } = setup()
+    run.doc = noRunDoc('other')
+    agent.incident = 'x-000001-unknown_state'
+    expect(agent.where).toContain('x-000001-unknown_state')
+    expect(agent.preview).toContain('x-000001-unknown_state')
+  })
+})
+
+describe('a frame a draft references stays as long as its run', () => {
+  it('marking a frame tells the daemon to keep it', async () => {
+    const { run, agent } = setup()
+    const kept = vi.spyOn(api, 'keepFrames').mockResolvedValue({ kept: 1 })
+    run.select(1)
+    agent.judge('result')
+    await flushPromises()
+    expect(kept).toHaveBeenCalledWith([run.steps[1].frame])
+  })
+
+  it('told again once a lost connection is back', async () => {
+    const { run, agent } = setup()
+    const kept = vi.spyOn(api, 'keepFrames').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ kept: 1 })
+    useConnection().state = 'offline'
+    run.select(1)
+    agent.judge('result')
+    await flushPromises()
+    expect(kept).toHaveBeenCalledTimes(1)
+    useConnection().state = 'online'
+    await flushPromises()
+    expect(kept).toHaveBeenCalledTimes(2)
+    expect(kept).toHaveBeenLastCalledWith([run.steps[1].frame])
+  })
+})
+
+describe('a draft saved by a tab from before drafts were kept per run', () => {
+  const saveOld = (incident: string) =>
+    sessionStorage.setItem('plm.compose', JSON.stringify({ text: 'words', incident, marks: [] }))
+
+  it('goes to the run shown first, with its incident when the incident is of that run', () => {
+    saveOld('toy-000006-unknown_state')
+    const { agent } = setup()
+    expect(agent.text).toBe('words')
+    expect(agent.incident).toBe('toy-000006-unknown_state')
+  })
+
+  it('leaves out an incident of another run: it would be handed over with words about this one', () => {
+    saveOld('other-000092-unknown_state')
+    const { agent } = setup()
+    expect(agent.text).toBe('words')
+    expect(agent.incident).toBeNull()
+  })
+})

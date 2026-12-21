@@ -565,6 +565,16 @@ async def handoff(request):
     return {"id": hid}
 
 
+async def keep_frames(request):
+    """Run frames an unsent draft in the panel references: kept as long as their run, as a
+    warning's frames are (ordinary frames are otherwise cleared as the run goes on). `refs` are
+    frame refs; any other ref, or a frame already gone, is left out. Answers how many are kept."""
+    refs = _field(await _body(request), "refs", list)
+    if not all(isinstance(r, str) for r in refs):
+        raise ApiError(400, "refs must be a list of frame refs")
+    return {"kept": await run_in_threadpool(request.app.state.auth.ws.hold_frames, refs)}
+
+
 def _pictures(body: dict) -> dict[int, bytes]:
     """Each mark's own picture: `pictures` is [{n, png}], png base64 (the store checks it is a
     PNG and its size). A malformed one refuses the whole handoff."""
@@ -787,6 +797,7 @@ def routes() -> list[Route]:
         _route("/api/handoffs", handoff, post),
         _route("/api/handoffs/{id:int}/withdraw", withdraw_handoff, post),
         _route("/api/marks", mark, post),
+        _route("/api/frames/keep", keep_frames, post),
         _route("/api/targets", targets),
         _route("/api/chrome-port", chrome_port),
         _route("/api/chrome-port", set_chrome_port, ("PUT",)),

@@ -14,7 +14,9 @@ before and after (default 0: only that frame). Both counts are scenario settings
 A byte budget remains as a final backstop. When a run ends, only the pinned frames,
 the latest ten of each state and the run's newest `keep_recent` frames stay.
 Pinned frames (a warning's frame, the frames around an error) are never deleted,
-not even by the byte budget."""
+not even by the byte budget. Neither are held frames: the ones an unsent draft in the
+panel references, which the daemon records in HELD_FILE beside the frames (`hold`) while
+the run may still be writing its own record; they go with the run."""
 import hashlib
 import json
 import os
@@ -29,6 +31,7 @@ from playlikeme.frame import Frame
 from playlikeme.imageio import read_image
 
 PINS_FILE = "pins.json"
+HELD_FILE = "held.json"   # frames an unsent draft references (`hold`): kept as pinned ones
 _OLD_INDEX = "ranges.json"   # an older version kept which steps still show a frame here
 _AROUND = 10   # frames pinned before and after an anomaly, unless the caller says otherwise
 _PER_STATE = 10   # latest frames kept per state
@@ -44,6 +47,39 @@ STREAK_MS = 5000
 # to new runs only, so a finished run is never re-finalized and none of its kept
 # frames are deleted.
 RULE_VERSION = 2
+
+
+_held_lock = threading.Lock()
+
+
+def hold(dir: Path, ids: Iterable[str]) -> int:
+    """Keep frames `ids` of the frame folder `dir` as long as the run: an unsent draft in the
+    panel references them. Added to what is held there already; a frame no longer on disk is
+    left out. The run's own store (it may be running) reads the file before it deletes
+    anything. Returns how many of `ids` are held now."""
+    dir = Path(dir)
+    there = {i for i in ids if (dir / f"{i}.png").is_file()}
+    if not there:
+        return 0
+    with _held_lock:
+        held = _read_held(dir) or set()
+        if not there <= held:
+            tmp = dir / f"{HELD_FILE}.tmp"
+            try:
+                tmp.write_text(json.dumps({"held": sorted(held | there)}), encoding="utf-8")
+                os.replace(tmp, dir / HELD_FILE)
+            except OSError:
+                tmp.unlink(missing_ok=True)
+                raise
+    return len(there)
+
+
+def _read_held(dir: Path) -> set[str] | None:
+    try:
+        raw = json.loads((dir / HELD_FILE).read_text(encoding="utf-8"))
+        return {str(i) for i in raw["held"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 class FrameStore:
@@ -62,6 +98,9 @@ class FrameStore:
         self._unlinking: set[str] = set()
         self._sweep: set[str] | None = None   # a finished run: delete every frame but these
         self.has_record = self._load()
+        self._held: set[str] = set()   # frames a draft references (HELD_FILE), never deleted
+        self._held_stamp: tuple[int, int] | None = None
+        self._take_held()
         self._count = 0                   # frames put this session
         self._seqno: dict[str, int] = {}  # frame id -> the count at its latest put
         self._after = 0   # frames still to pin after the latest anomaly
@@ -97,6 +136,19 @@ class FrameStore:
             self.has_record, self.version = True, RULE_VERSION
         except OSError:
             tmp.unlink(missing_ok=True)   # keeping frames is best effort; the run goes on
+
+    def _take_held(self) -> None:
+        """Read HELD_FILE again if the daemon has written it since (one stat when it has not)."""
+        try:
+            st = (self.dir / HELD_FILE).stat()
+        except OSError:
+            return
+        stamp = (st.st_mtime_ns, st.st_size)
+        if stamp == self._held_stamp:
+            return
+        held = _read_held(self.dir)
+        if held is not None:
+            self._held, self._held_stamp = held, stamp
 
     # -- putting and pinning -------------------------------------------------
 
@@ -243,7 +295,8 @@ class FrameStore:
         tail = self._order[-self.keep_recent:] if self.keep_recent > 0 else []
         self.pinned |= set(pinned) | set(tail)
         self._save()
-        keep = self.pinned | self._recent_ids()
+        self._take_held()
+        keep = self.pinned | self._recent_ids() | self._held
         self._sizes = {f: n for f, n in self._sizes.items() if f in keep}
         self._order = [f for f in self._order if f in keep]
         self._after = 0
@@ -264,8 +317,9 @@ class FrameStore:
     # -- pruning -------------------------------------------------------------
 
     def _prune(self) -> None:
+        self._take_held()
         recent = set(self._order[-self.keep_recent:]) if self.keep_recent > 0 else set()
-        spared = recent | self.pinned | self._recent_ids()
+        spared = recent | self.pinned | self._recent_ids() | self._held
         if self.keep_recent > 0:   # the rolling window: older ordinary frames go at once
             for fid in [f for f in self._order if f not in spared]:
                 self._drop(fid)
@@ -274,12 +328,13 @@ class FrameStore:
         if total <= self.max_bytes:
             return
         # The byte budget is a backstop for ordinary frames only, oldest first, never
-        # the recent window: a warning's or an error's pinned frames always stay.
+        # the recent window: a warning's or an error's pinned frames, and held ones, always stay.
         tracked = set(self._order)
-        keepers = self.pinned | self._recent_ids()
-        order = [f for f in self._sizes if f not in tracked and f not in self.pinned] \
+        never = self.pinned | self._held
+        keepers = never | self._recent_ids()
+        order = [f for f in self._sizes if f not in tracked and f not in never] \
             + [f for f in self._order if f not in keepers] \
-            + [f for f in self._order if f in keepers and f not in self.pinned]
+            + [f for f in self._order if f in keepers and f not in never]
         for fid in order:
             if total <= self.max_bytes:
                 break
