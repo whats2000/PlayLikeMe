@@ -266,7 +266,7 @@ function running(): UiRun {
   d.run!.reason = null
   return d
 }
-const snapshot = { type: 'snapshot', status: [], pending: 0, live: {} }
+const snapshot = { type: 'snapshot', status: [{ id: 'toy', run: null, run_status: null }], pending: 0, live: {} }
 
 describe('run store re-sync (reconnect, gap)', () => {
   beforeEach(() => {
@@ -545,7 +545,7 @@ describe('the scenario the health tooltip names', () => {
     const r = useRun()
     const conn = useConnection()
     const lv = (live: number) => ({ live, going_live: null, pinned: null })
-    conn.receive({ type: 'snapshot', status: [], pending: 0, live: { first: lv(9), toy: lv(3) } })
+    conn.receive({ type: 'snapshot', status: [{ id: 'first' }, { id: 'toy' }], pending: 0, live: { first: lv(9), toy: lv(3) } })
     expect(conn.versions.scenario).toBeNull()
     vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
     await r.load('toy', 'toy-0001')
@@ -607,5 +607,45 @@ describe('frames the daemon thinned', () => {
     r.writtenItem({ type: 'written', scenario: 'toy', run: 'toy-0001' })
     await vi.waitFor(() => expect(r.doc!.run!.frame_ranges).toEqual([[0, 6, false], [7, 7, true]]))
     expect(uiRun).toHaveBeenCalledTimes(before + 1)
+  })
+})
+
+describe('the viewed scenario leaves the list (moved out of the folder by hand)', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'health').mockResolvedValue({ version: '0.1.0', disk_version: '0.1.0' } as never)
+  })
+  const list = (...ids: string[]) => ({ type: 'scenarios', status: ids.map((id) => ({ id, run: null, run_status: null })), live: {} }) as never
+
+  it('views the first one left', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const other = doc()
+    other.scenario.id = 'other'
+    uiRun.mockResolvedValue(other)
+    useConnection().receive(list('other'))
+    await vi.waitFor(() => expect(r.doc?.scenario.id).toBe('other'))
+    expect(uiRun).toHaveBeenLastCalledWith('other', 'latest', expect.any(Number))
+  })
+
+  it('shows nothing when none is left, as on a first start', async () => {
+    vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    useConnection().receive(list())
+    await nextTick()
+    expect(r.doc).toBeNull()
+    expect(r.steps).toEqual([])
+  })
+
+  it('a list that still has it changes nothing', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    uiRun.mockClear()
+    useConnection().receive(list('toy', 'other'))
+    await nextTick()
+    expect(r.doc?.scenario.id).toBe('toy')
+    expect(uiRun).not.toHaveBeenCalled()
   })
 })

@@ -164,7 +164,7 @@ describe('RunControls', () => {
     const { w } = make(docWith('running'))
     await w.find('[data-a="hold"]').trigger('click')
     await flushPromises()
-    useConnection().receive({ type: 'snapshot', status: [], live: {}, pending: 0 })
+    useConnection().receive({ type: 'snapshot', status: [{ id: 'toy' }], live: {}, pending: 0 })
     await flushPromises()
     expect(w.find('[data-a="hold"]').attributes('aria-busy')).toBeUndefined()
   })

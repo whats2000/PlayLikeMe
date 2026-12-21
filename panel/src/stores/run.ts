@@ -336,8 +336,36 @@ export const useRun = defineStore('run', () => {
     if (!d || !v || d.run?.status !== 'stopped') return false
     return v.live === d.versions.live && v.going_live === d.versions.going_live && v.pinned === d.versions.pinned
   }
+  /** The list no longer has the scenario viewed (or loading): its folder was moved out, or another
+   * panel deleted it. The first one left is viewed, or none, as on a first start. True when it left. */
+  function left(item: WsItem): boolean {
+    const on = wanted.value ?? doc.value?.scenario.id
+    const all = item.status as { id: string }[] | undefined
+    if (!on || !Array.isArray(all) || all.some((e) => e.id === on)) return false
+    const first = all.find((e) => e.id === safeGet(SCN_KEY)) ?? all[0]
+    if (first) {
+      pickScenario(first.id)
+      return true
+    }
+    ++loadSeq
+    loading = false
+    resyncAfter = false
+    retry = null
+    switching.value = null
+    wanted.value = null
+    error.value = null
+    toasts.clear(failNotice)
+    doc.value = null
+    index.value = 0
+    follow.value = true
+    return true
+  }
   let snapshots = 0
-  conn.on('snapshot', (item) => resync(snapshots++ ? null : ((item.live as LiveStates | undefined) ?? null)))
+  conn.on('snapshot', (item) => {
+    const first = snapshots++ === 0
+    if (!left(item)) resync(first ? ((item.live as LiveStates | undefined) ?? null) : null)
+  })
+  conn.on('scenarios', (item) => void left(item))
   conn.on('gap', () => resync())
 
   /** The run named by `?scenario=&run=`, else the first scenario's latest run. */
