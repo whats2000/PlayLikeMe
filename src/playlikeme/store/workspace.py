@@ -15,11 +15,11 @@ import numpy as np
 
 from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore, Keep, hold
 from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
+from playlikeme.store.frame_settings import FrameSettings, read_settings
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
 from playlikeme.imageio import read_image
 
-RUNS_KEEP = 3   # default: runs kept per scenario (workspace.json, "runs_keep")
 _RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
 RUN_ID = re.compile(r"[^\W_][\w.-]*")   # of a run or an incident: it begins with its scenario's name
 RUN_REF = re.compile(r"run/(?P<run>[^\W_][\w.-]*)/(?P<fid>[0-9a-f]{16})")
@@ -67,14 +67,17 @@ class Workspace:
     @property
     def runs_keep(self) -> int:
         """How many runs of each scenario are kept: `runs_keep` in workspace.json at the
-        workspace root. Missing or not a whole number: 5. Below 1: clamped to 1."""
-        try:
-            v = json.loads((self.root / "workspace.json").read_text(encoding="utf-8"))["runs_keep"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return RUNS_KEEP
-        if isinstance(v, bool) or not isinstance(v, int):
-            return RUNS_KEEP
-        return max(1, v)
+        workspace root. Missing or not a whole number: 3. Below 1: clamped to 1."""
+        return self.frame_settings.runs_keep
+
+    @property
+    def settings_file(self) -> Path:
+        return self.root / "workspace.json"
+
+    @property
+    def frame_settings(self) -> FrameSettings:
+        """What is kept of the recorded frames (store/frame_settings.py)."""
+        return read_settings(self.settings_file)
 
     @property
     def chrome_port(self) -> int | None:
@@ -188,7 +191,8 @@ class Workspace:
         d = self.runs_dir / rid
         d.mkdir(parents=True)
         return Run(rid, d, RunDb(d / DB_FILE),
-                   FrameStore(d / "frames", max_bytes, keep or Keep(), self.janitor))
+                   FrameStore(d / "frames", max_bytes, keep or self.frame_settings.keep, self.janitor,
+                              settings=None if keep else self.settings_file))
 
     def read_run(self, rid: str) -> RunReader | None:
         """To ask about run `rid` (close it again); None: there is no such run, or it left nothing."""
@@ -210,7 +214,7 @@ class Workspace:
         d = self.runs_dir / rid
         if not (d / "frames").is_dir():
             return
-        store = FrameStore(d / "frames")   # runs on whatever thread the caller chose (the host: the janitor)
+        store = FrameStore(d / "frames", keep=self.frame_settings.keep)   # runs on whatever thread the caller chose (the host: the janitor)
         db = self.read_run(rid)
         lines = []
         if db is not None:

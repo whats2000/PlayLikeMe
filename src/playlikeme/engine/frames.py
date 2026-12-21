@@ -101,11 +101,15 @@ def _read_held(dir: Path) -> set[str] | None:
 
 class FrameStore:
     def __init__(self, dir: Path, max_bytes: int | None = None, keep: Keep = Keep(),
-                 janitor=None):
+                 janitor=None, settings: Path | None = None):
         self.dir = Path(dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.max_bytes = max_bytes   # None: no budget of the run's own (the daemon's limit is for all runs)
         self.keep = keep
+        # workspace.json: a change to what is kept reaches the run on its next put
+        self.settings = Path(settings) if settings is not None else None
+        self._settings_stamp: tuple[int, int] | None = None
+        self._take_settings()
         self._time: dict[str, int] = {}   # frame id -> engine time of its latest put
         self._newest: int | None = None   # the newest of those times
         self._window_rec: dict[str, int] | None = None   # the window recorded at the run's end
@@ -182,6 +186,24 @@ class FrameStore:
         if held is not None:
             self._held, self._held_stamp = held, stamp
 
+    def _take_settings(self) -> None:
+        """Read the settings again if workspace.json has changed since (one stat when it has
+        not). A file gone, unreadable or half-written leaves the last good settings."""
+        if self.settings is None:
+            return
+        try:
+            st = self.settings.stat()
+        except OSError:
+            return
+        stamp = (st.st_mtime_ns, st.st_size)
+        if stamp == self._settings_stamp:
+            return
+        self._settings_stamp = stamp
+        from playlikeme.store.frame_settings import load
+        got = load(self.settings)
+        if got is not None:
+            self.keep = got.keep
+
     # -- putting and pinning -------------------------------------------------
 
     def put(self, frame: Frame, state: str | None = None) -> str:
@@ -199,6 +221,7 @@ class FrameStore:
             tmp = self.dir / f"{fid}.png.tmp"
             tmp.write_bytes(data)
             os.replace(tmp, target)
+        self._take_settings()
         if fid in self._order:
             self._order.remove(fid)
         self._order.append(fid)

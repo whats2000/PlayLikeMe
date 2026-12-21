@@ -48,6 +48,7 @@ class RunSpec:
     backend: Callable[[], object]       # makes the backend, in the process
     continues: str | None = None
     scenario: str | None = None         # what the scenario goes by here (its folder's name)
+    settings: Path | None = None        # workspace.json: what of the frames is kept, read on each put
 
 
 def activity_of(backend):
@@ -84,7 +85,7 @@ def main(conn, spec: RunSpec, target: str) -> None:
         title = getattr(backend, "title", None)
         run_log = RunDb(spec.log_file)
         run_log.continues = spec.continues
-        frames = FrameStore(spec.frames_dir, janitor=cleaner)
+        frames = FrameStore(spec.frames_dir, janitor=cleaner, settings=spec.settings)
         runner = Runner(load_scenario(spec.scenario_file, spec.scenario), backend, SystemClock(), mode=Mode(spec.mode),
                         incidents_dir=spec.incidents_dir, run_log=run_log, frame_store=frames,
                         activity=activity_of(backend), writer=writer)

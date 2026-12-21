@@ -188,7 +188,8 @@ class RunnerHost:
                 run = self.auth.ws.new_run(scenario)
                 run.log.close()          # the process writes it
                 runner = RunProcess(loaded, RunSpec(loaded.file, str(mode), run.log.path, run.frames.dir,
-                                                    self.auth.ws.incidents_dir, isolated(), continues, scenario))
+                                                    self.auth.ws.incidents_dir, isolated(), continues, scenario,
+                                                    self.auth.ws.settings_file))
                 h = _Hosted(run.id, scenario, "live", str(mode), runner, runner, run.log, None, target=target)
                 return self._launch(h, target)
             clock = self.clock_factory()
