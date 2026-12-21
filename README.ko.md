@@ -41,15 +41,15 @@ PlayLikeMe는 화면을 통해 게임을 자동화하는 도구입니다. 플레
 
 ## 🖥️ 로컬 데몬
 
-`playlikeme serve`는 패널과 에이전트가 함께 쓰는 로컬 데몬 하나를 시작합니다. `127.0.0.1`에서만 수신하며(기본 포트 47615, `--port`로 변경), 상태는 작업 공간 폴더(`--workspace`)에 보관합니다. 시나리오는 작업 공간의 `scenarios/`에서 읽으며, `--scenarios`로 다른 폴더를 지정할 수 있습니다. 세션 토큰이 담긴 패널 URL(토큰은 쿠키로 교환되며, 같은 토큰이 MCP bearer로도 쓰입니다)과 MCP 주소를 출력합니다. 토큰은 작업 공간의 `token` 파일에 저장되어 다시 시작해도 그대로이므로, 에이전트의 MCP 설정은 계속 동작합니다(파일을 지우면 다음에 시작할 때 새 토큰이 만들어집니다). 같은 작업 공간에서 `serve`를 한 번 더 실행하면 거부하고 실행 중인 주소를 알려 줍니다. Ctrl+C로 종료합니다. git 2.40 이상이 필요합니다.
+`playlikeme serve`는 패널과 에이전트가 함께 쓰는 로컬 데몬 하나를 시작합니다. `127.0.0.1`에서만 수신하며(기본 포트 47615, `--port`로 변경), 상태는 작업 공간 폴더(`--workspace`)에 보관합니다. 이 저장소의 클론에서 실행하면 클론의 `scenarios/`를 읽고 `panel/dist`에 빌드된 패널을 제공합니다. 그 밖에는 시나리오를 작업 공간의 `scenarios/`에서 읽습니다. `--scenarios`와 `--ui-dir`로 다른 폴더를 지정할 수 있습니다. 세션 토큰이 담긴 패널 URL(토큰은 쿠키로 교환되며, 같은 토큰이 MCP bearer로도 쓰입니다)과 MCP 주소를 출력합니다. 토큰은 작업 공간의 `token` 파일에 저장되어 다시 시작해도 그대로이므로, 에이전트의 MCP 설정은 계속 동작합니다(파일을 지우면 다음에 시작할 때 새 토큰이 만들어집니다). 같은 작업 공간에서 `serve`를 한 번 더 실행하면 거부하고 실행 중인 주소를 알려 줍니다. Ctrl+C로 종료합니다. git 2.40 이상이 필요합니다.
 
 ## 👥 누구를 위한 것인가
 
 | | 하는 일 | 필요한 것 |
 | :--- | :--- | :--- |
 | 🎮 **플레이어** | 시나리오를 가져와 그래프를 살펴보고 실행 | 앱 |
-| ✍️ **시나리오 작성자** | 자신의 코딩 에이전트와 함께 시나리오를 녹화, 제작, 공유 | 이 저장소의 클론과 [uv](https://docs.astral.sh/uv/) |
-| 🛠️ **플랫폼 개발자** | PlayLikeMe를 개발하고 노드를 기여 | 이 저장소의 클론과 uv |
+| ✍️ **시나리오 작성자** | 자신의 코딩 에이전트와 함께 시나리오를 녹화, 제작, 공유 | 이 저장소의 클론, [git](https://git-scm.com/) 2.40 이상, [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) 20.19 이상 또는 22.12 이상, [pnpm](https://pnpm.io/) 9 이상, Chrome |
+| 🛠️ **플랫폼 개발자** | PlayLikeMe를 개발하고 노드를 기여 | 위와 같음. 패널 테스트에는 Node.js 22.22 이상 또는 24.15 이상 |
 
 ---
 
@@ -71,19 +71,23 @@ PlayLikeMe는 화면을 통해 게임을 자동화하는 도구입니다. 플레
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
 uv sync
-uv run playlikeme author
+pnpm -C panel install
+pnpm -C panel build
+uv run playlikeme serve
 ```
 
-마지막 명령은 데몬을 시작하고, 시나리오 작성용 작업 공간을 준비한 뒤 패널 URL을 출력합니다. VS Code에서 작업 공간을 열고, VS Code의 내장 브라우저로 URL을 연 다음, 코딩 에이전트의 채팅을 그 옆에 두세요.
+마지막 명령은 데몬을 시작하고 패널 URL을 출력합니다. VS Code에서 클론을 열고, VS Code의 내장 브라우저로 URL을 연 다음, 코딩 에이전트의 채팅을 그 옆에 두세요. 시나리오는 클론의 `scenarios/` 폴더에 있으며, 각각이 별도의 git 저장소입니다. `serve`는 Claude Code, VS Code, Codex, Gemini CLI, Cursor의 MCP 설정도 클론에 써 두므로 에이전트가 바로 패널을 쓸 수 있습니다. 처음에는 서버 승인을 요청합니다.
 
 ### 🛠️ 플랫폼 개발하기
 
 ```bash
 uv sync
 uv run pytest
+pnpm -C panel install
+pnpm -C panel test
 ```
 
-기여하기 전에 [CLAUDE.md](CLAUDE.md)를 읽어 주세요.
+기여하기 전에 [AGENTS.md](AGENTS.md)를 읽어 주세요.
 
 ---
 

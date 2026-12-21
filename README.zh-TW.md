@@ -41,15 +41,15 @@ PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作
 
 ## 🖥️ 本機 daemon
 
-`playlikeme serve` 會啟動一個本機 daemon，面板和 agent 共用它。它只在 `127.0.0.1` 監聽（預設埠 47615，用 `--port` 更改），狀態存在工作區資料夾（`--workspace`）。腳本從工作區的 `scenarios/` 讀取，或用 `--scenarios` 指定別的資料夾。啟動後會印出帶有 session token 的面板網址（token 會換成 cookie，同一個 token 也是 MCP 的 bearer）和 MCP 位址。token 存在工作區的 `token` 檔，重新啟動也不會變，所以 agent 的 MCP 設定可以一直用（刪掉這個檔，下次啟動就會產生新的 token）。在同一個工作區再執行一次 `serve` 會被拒絕，並告訴你正在執行的位址。按 Ctrl+C 停止。需要先安裝 git 2.40 或更新版本。
+`playlikeme serve` 會啟動一個本機 daemon，面板和 agent 共用它。它只在 `127.0.0.1` 監聽（預設埠 47615，用 `--port` 更改），狀態存在工作區資料夾（`--workspace`）。從這個 repo 的 clone 執行時，它讀取 clone 的 `scenarios/`，並提供 `panel/dist` 裡建置好的面板；否則腳本從工作區的 `scenarios/` 讀取。`--scenarios` 和 `--ui-dir` 可以指定別的資料夾。啟動後會印出帶有 session token 的面板網址（token 會換成 cookie，同一個 token 也是 MCP 的 bearer）和 MCP 位址。token 存在工作區的 `token` 檔，重新啟動也不會變，所以 agent 的 MCP 設定可以一直用（刪掉這個檔，下次啟動就會產生新的 token）。在同一個工作區再執行一次 `serve` 會被拒絕，並告訴你正在執行的位址。按 Ctrl+C 停止。需要先安裝 git 2.40 或更新版本。
 
 ## 👥 適合誰
 
 | | 做什麼 | 需要什麼 |
 | :--- | :--- | :--- |
 | 🎮 **玩家** | 匯入腳本、看一下圖譜、執行 | App |
-| ✍️ **腳本作者** | 和自己的 coding agent 一起錄製、搭建、分享腳本 | clone 這個 repo 並安裝 [uv](https://docs.astral.sh/uv/) |
-| 🛠️ **平台開發者** | 開發 PlayLikeMe、貢獻節點 | clone 這個 repo 並安裝 uv |
+| ✍️ **腳本作者** | 和自己的 coding agent 一起錄製、搭建、分享腳本 | clone 這個 repo，並安裝 [git](https://git-scm.com/) 2.40+、[uv](https://docs.astral.sh/uv/)、[Node.js](https://nodejs.org/) 20.19+ 或 22.12+、[pnpm](https://pnpm.io/) 9+、Chrome |
+| 🛠️ **平台開發者** | 開發 PlayLikeMe、貢獻節點 | 同上；跑面板測試需要 Node.js 22.22+ 或 24.15+ |
 
 ---
 
@@ -71,19 +71,23 @@ PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
 uv sync
-uv run playlikeme author
+pnpm -C panel install
+pnpm -C panel build
+uv run playlikeme serve
 ```
 
-最後一行會啟動 daemon、建立作者工作區並印出面板網址。用 VS Code 開啟工作區，在 VS Code 內建瀏覽器打開網址，旁邊放你的 coding agent 對話視窗。
+最後一行會啟動 daemon 並印出面板網址。用 VS Code 開啟這個 clone，在 VS Code 內建瀏覽器打開網址，旁邊放你的 coding agent 對話視窗。你的腳本放在 clone 的 `scenarios/` 資料夾，每個都是自己的 git repo。`serve` 也會把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 設定寫進 clone，agent 馬上就能操作面板；第一次使用時會請你核准這個伺服器。
 
 ### 🛠️ 開發平台
 
 ```bash
 uv sync
 uv run pytest
+pnpm -C panel install
+pnpm -C panel test
 ```
 
-貢獻前請先讀 [CLAUDE.md](CLAUDE.md)。
+貢獻前請先讀 [AGENTS.md](AGENTS.md)。
 
 ---
 

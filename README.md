@@ -41,15 +41,15 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 
 ## 🖥️ Local daemon
 
-`playlikeme serve` starts one local daemon that the panel and an agent share. It listens on `127.0.0.1` only (default port 47615, `--port` to change) and keeps its state in a workspace folder (`--workspace`). Scenarios are read from `scenarios/` in the workspace, or from the folder given with `--scenarios`. It prints a panel URL that carries a session token (exchanged for a cookie; the same token is the MCP bearer) and the MCP address; the token is kept in `token` in the workspace and stays the same across starts, so an agent's MCP config keeps working (delete the file to get a new token on the next start). A second `serve` on the same workspace refuses and names the running address. Stop it with Ctrl+C. It needs git 2.40 or newer.
+`playlikeme serve` starts one local daemon that the panel and an agent share. It listens on `127.0.0.1` only (default port 47615, `--port` to change) and keeps its state in a workspace folder (`--workspace`). Run from a clone of this repo, it reads the clone's `scenarios/` and serves the panel built in `panel/dist`; otherwise scenarios are read from `scenarios/` in the workspace. `--scenarios` and `--ui-dir` name other folders. It prints a panel URL that carries a session token (exchanged for a cookie; the same token is the MCP bearer) and the MCP address; the token is kept in `token` in the workspace and stays the same across starts, so an agent's MCP config keeps working (delete the file to get a new token on the next start). A second `serve` on the same workspace refuses and names the running address. Stop it with Ctrl+C. It needs git 2.40 or newer.
 
 ## 👥 Who it's for
 
 | | What you do | What you need |
 | :--- | :--- | :--- |
 | 🎮 **Players** | Import a scenario, look over its graph, run it | The app |
-| ✍️ **Scenario authors** | Record, build and share scenarios, working with your own coding agent | A clone of this repo and [uv](https://docs.astral.sh/uv/) |
-| 🛠️ **Platform developers** | Work on PlayLikeMe and contribute nodes | A clone of this repo and uv |
+| ✍️ **Scenario authors** | Record, build and share scenarios, working with your own coding agent | A clone of this repo, [git](https://git-scm.com/) 2.40+, [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) 20.19+ or 22.12+, [pnpm](https://pnpm.io/) 9+, Chrome |
+| 🛠️ **Platform developers** | Work on PlayLikeMe and contribute nodes | The same, with Node.js 22.22+ or 24.15+ to run the panel's tests |
 
 ---
 
@@ -71,19 +71,23 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
 uv sync
-uv run playlikeme author
+pnpm -C panel install
+pnpm -C panel build
+uv run playlikeme serve
 ```
 
-The last command starts the daemon, sets up your authoring workspace and prints the panel URL. Open the workspace in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it.
+The last command starts the daemon and prints the panel URL. Open the clone in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it. Your scenarios live in the clone's `scenarios/` folder, each its own git repository. `serve` also writes the MCP config for Claude Code, VS Code, Codex, Gemini CLI and Cursor into the clone, so your agent can use the panel right away; it asks you to approve the server the first time.
 
 ### 🛠️ Work on the platform
 
 ```bash
 uv sync
 uv run pytest
+pnpm -C panel install
+pnpm -C panel test
 ```
 
-Read [CLAUDE.md](CLAUDE.md) before contributing.
+Read [AGENTS.md](AGENTS.md) before contributing.
 
 ---
 

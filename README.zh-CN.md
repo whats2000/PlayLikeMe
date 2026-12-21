@@ -41,15 +41,15 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 
 ## 🖥️ 本地 daemon
 
-`playlikeme serve` 会启动一个本地 daemon，面板和 agent 共用它。它只在 `127.0.0.1` 监听（默认端口 47615，用 `--port` 更改），状态保存在工作区文件夹（`--workspace`）。脚本从工作区的 `scenarios/` 读取，或用 `--scenarios` 指定别的文件夹。启动后会打印带有 session token 的面板网址（token 会换成 cookie，同一个 token 也是 MCP 的 bearer）和 MCP 地址。token 保存在工作区的 `token` 文件，重新启动也不会变，所以 agent 的 MCP 配置可以一直用（删掉这个文件，下次启动就会生成新的 token）。在同一个工作区再运行一次 `serve` 会被拒绝，并告诉你正在运行的地址。按 Ctrl+C 停止。需要先安装 git 2.40 或更新版本。
+`playlikeme serve` 会启动一个本地 daemon，面板和 agent 共用它。它只在 `127.0.0.1` 监听（默认端口 47615，用 `--port` 更改），状态保存在工作区文件夹（`--workspace`）。从本仓库的 clone 运行时，它读取 clone 的 `scenarios/`，并提供 `panel/dist` 里构建好的面板；否则脚本从工作区的 `scenarios/` 读取。`--scenarios` 和 `--ui-dir` 可以指定别的文件夹。启动后会打印带有 session token 的面板网址（token 会换成 cookie，同一个 token 也是 MCP 的 bearer）和 MCP 地址。token 保存在工作区的 `token` 文件，重新启动也不会变，所以 agent 的 MCP 配置可以一直用（删掉这个文件，下次启动就会生成新的 token）。在同一个工作区再运行一次 `serve` 会被拒绝，并告诉你正在运行的地址。按 Ctrl+C 停止。需要先安装 git 2.40 或更新版本。
 
 ## 👥 适合谁
 
 | | 做什么 | 需要什么 |
 | :--- | :--- | :--- |
 | 🎮 **玩家** | 导入脚本、看一下图谱、运行 | App |
-| ✍️ **脚本作者** | 和自己的 coding agent 一起录制、搭建、分享脚本 | clone 本仓库并安装 [uv](https://docs.astral.sh/uv/) |
-| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | clone 本仓库并安装 uv |
+| ✍️ **脚本作者** | 和自己的 coding agent 一起录制、搭建、分享脚本 | clone 本仓库，并安装 [git](https://git-scm.com/) 2.40+、[uv](https://docs.astral.sh/uv/)、[Node.js](https://nodejs.org/) 20.19+ 或 22.12+、[pnpm](https://pnpm.io/) 9+、Chrome |
+| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | 同上；运行面板测试需要 Node.js 22.22+ 或 24.15+ |
 
 ---
 
@@ -71,19 +71,23 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
 uv sync
-uv run playlikeme author
+pnpm -C panel install
+pnpm -C panel build
+uv run playlikeme serve
 ```
 
-最后一行会启动 daemon、创建作者工作区并打印面板地址。用 VS Code 打开工作区，在 VS Code 内置浏览器打开地址，旁边放你的 coding agent 对话窗口。
+最后一行会启动 daemon 并打印面板地址。用 VS Code 打开这个 clone，在 VS Code 内置浏览器打开地址，旁边放你的 coding agent 对话窗口。你的脚本放在 clone 的 `scenarios/` 文件夹，每个都是独立的 git 仓库。`serve` 也会把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 配置写进 clone，agent 马上就能操作面板；第一次使用时会请你批准这个服务器。
 
 ### 🛠️ 开发平台
 
 ```bash
 uv sync
 uv run pytest
+pnpm -C panel install
+pnpm -C panel test
 ```
 
-贡献前请先阅读 [CLAUDE.md](CLAUDE.md)。
+贡献前请先阅读 [AGENTS.md](AGENTS.md)。
 
 ---
 
