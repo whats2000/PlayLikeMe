@@ -17,7 +17,7 @@ from playlikeme.clock import FakeClock
 from playlikeme.daemon import uidata
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
-from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.frames import FrameStore, Keep
 from playlikeme.frame import Frame
 from playlikeme.store.workspace import Workspace
 from test_daemon_host import endless_backend, ended, frames, make, wait_for
@@ -34,7 +34,7 @@ def _png_count(ws, rid):
 
 def _legacy_run(ws, rid, states, anomalies=()):
     """A run from before pinning: a log and frames, and no record of what to keep."""
-    run = ws.new_run(rid.rsplit("-", 1)[0], keep_recent=0)
+    run = ws.new_run(rid.rsplit("-", 1)[0])
     assert run.id == rid
     store = run.frames
     run.log.close()
@@ -52,8 +52,8 @@ def test_finish_runs_shrinks_an_older_run_to_recent_frames_per_state(tmp_path):
     states = ["a"] * 80 + ["b"] * 80
     _legacy_run(ws, "toy-0001", states)
     ws.finish_runs("toy")
-    # no anomaly: the newest 50 (all b) and the latest ten of a
-    assert _png_count(ws, "toy-0001") == 60
+    # no anomaly: the newest 50 (all b) and the latest twenty of a (per_screen, default 20)
+    assert _png_count(ws, "toy-0001") == 70
 
 
 def test_finish_runs_pins_around_a_logged_pause_of_an_older_run(tmp_path):
@@ -145,7 +145,7 @@ def test_verify_still_finds_recent_frames_of_every_state_after_cleanup(tmp_path)
     for rec in read_run(ws.runs_dir / "toy-0001"):
         if f"run/toy-0001/{rec['frame']}" in refs:
             by_state.setdefault(rec["state"], []).append(rec["frame"])
-    assert {s: len(v) for s, v in by_state.items()} == {"menu": 10, "list": 10, "result": 50}
+    assert {s: len(v) for s, v in by_state.items()} == {"menu": 20, "list": 12, "result": 50}
 
 
 def test_routes_degrade_to_no_frame_when_a_frame_was_cleaned(tmp_path):
@@ -169,7 +169,7 @@ def test_routes_degrade_to_no_frame_when_a_frame_was_cleaned(tmp_path):
 
 def _log_run(ws, name, rows):
     """rows: (t_ms, state, refused, status). Every row keeps a frame."""
-    run = ws.new_run(name, keep_recent=0)
+    run = ws.new_run(name)
     run.log.close()
     write_run(run.dir, ({"t_ms": t, "seq": i, "state": state, "fired": [], "refused": refused,
                          "status": status, "pause": None, "frame": run.frames.put(_frame(i + 5000))}
@@ -259,7 +259,7 @@ def test_a_run_finalized_under_the_current_rule_loses_nothing_the_rule_keeps(tmp
     rows = [(i * 100, "a", [], "running") for i in range(120)]
     run = _log_run(ws, "toy", rows)
     ids = [ln["frame"] for ln in read_run(run.dir)]
-    store = FrameStore(run.dir / "frames", keep_recent=0)
+    store = FrameStore(run.dir / "frames")
     store.pinned = {ids[5]}
     store._save()
     for fid in reversed(ids):                           # mtimes in the opposite order to the log
@@ -313,13 +313,14 @@ def test_a_run_ends_without_waiting_for_its_frames_to_be_deleted(tmp_path):
     root = toy_workspace(tmp_path)
     auth = Authoring(root, FakeClock())
     host = RunnerHost(auth, Bus(), FakeClock, lambda t: None, janitor=jan)
-    run = auth.ws.new_run("toy", keep_recent=0)
+    run = auth.ws.new_run("toy")
     assert run.frames.janitor is jan
     ids = []
     for i in range(20):
         ids.append(run.frames.put(_frame(i)))
     gate = threading.Event()
     jan.submit(gate.wait)
+    run.frames.keep = Keep(by="count", count=0)   # nothing of the window stays
     run.frames.finalize()                                  # returns while the deletion is still queued
     assert _png_count(auth.ws, run.id) == 20
     gate.set()

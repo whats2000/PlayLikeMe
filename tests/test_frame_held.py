@@ -5,7 +5,7 @@
 import numpy as np
 
 from fixtures.runs import write_run
-from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.frames import FrameStore, Keep
 from playlikeme.frame import Frame
 from playlikeme.store.workspace import Workspace
 
@@ -25,7 +25,7 @@ def _ref(rid: str, fid: str) -> str:
 
 def test_a_held_frame_outlives_the_rolling_window_of_the_run_that_keeps_going(tmp_path):
     ws = Workspace(tmp_path)
-    run = ws.new_run("toy", keep_recent=5)
+    run = ws.new_run("toy", keep=Keep(by="count", count=5, per_screen=10))
     ids = [run.frames.put(_frame(i)) for i in range(5)]
     # the author marks ids[0] while the run goes on: the daemon is told, not the run's own store
     assert ws.hold_frames([_ref(run.id, ids[0])]) == 1
@@ -37,7 +37,7 @@ def test_a_held_frame_outlives_the_rolling_window_of_the_run_that_keeps_going(tm
 
 def test_a_held_frame_outlives_the_end_of_its_run(tmp_path):
     ws = Workspace(tmp_path)
-    run = ws.new_run("toy", keep_recent=3)
+    run = ws.new_run("toy", keep=Keep(by="count", count=3, per_screen=10))
     ids = [run.frames.put(_frame(i)) for i in range(3)]
     ws.hold_frames([_ref(run.id, ids[0])])
     ids += [run.frames.put(_frame(i)) for i in range(3, 20)]
@@ -49,7 +49,7 @@ def test_the_byte_budget_never_deletes_a_held_frame(tmp_path):
     probe = FrameStore(tmp_path / "probe")
     size = probe.path(probe.put(_frame(0))).stat().st_size
     ws = Workspace(tmp_path / "ws")
-    run = ws.new_run("toy", max_bytes=4 * size, keep_recent=50)
+    run = ws.new_run("toy", max_bytes=4 * size, keep=Keep(by="count", count=50, per_screen=10))
     first = run.frames.put(_frame(1))
     ws.hold_frames([_ref(run.id, first)])
     for i in range(2, 30):
@@ -59,7 +59,7 @@ def test_the_byte_budget_never_deletes_a_held_frame(tmp_path):
 
 def test_a_held_frame_outlives_the_cleanup_of_an_older_run_read_from_its_log(tmp_path):
     ws = Workspace(tmp_path)
-    run = ws.new_run("toy", keep_recent=0)
+    run = ws.new_run("toy")
     store = run.frames
     run.log.close()
     ids = [store.put(_frame(i)) for i in range(80)]
@@ -77,11 +77,11 @@ def test_a_held_frame_outlives_the_cleanup_of_an_older_run_read_from_its_log(tmp
 
 def test_holding_again_adds_to_what_is_held_and_survives_a_restart(tmp_path):
     ws = Workspace(tmp_path)
-    run = ws.new_run("toy", keep_recent=2)
+    run = ws.new_run("toy", keep=Keep(by="count", count=2, per_screen=10))
     a, b = run.frames.put(_frame(1)), run.frames.put(_frame(2))
     ws.hold_frames([_ref(run.id, a)])
     ws.hold_frames([_ref(run.id, b), _ref(run.id, a)])
-    again = FrameStore(run.dir / "frames", keep_recent=2)
+    again = FrameStore(run.dir / "frames", keep=Keep(by="count", count=2, per_screen=10))
     for i in range(3, 20):
         again.put(_frame(i))
     assert {a, b} <= _kept(again)

@@ -10,7 +10,7 @@ import time
 
 import numpy as np
 
-from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.frames import FrameStore, Keep
 from playlikeme.engine.ranges import frame_ranges
 from playlikeme.frame import Frame
 from playlikeme.store.janitor import Janitor
@@ -53,7 +53,7 @@ def test_twenty_thousand_steps_with_few_frames_make_few_ranges():
 
 def test_the_step_loop_does_not_wait_for_frames_to_be_deleted(tmp_path):
     jan = Janitor()
-    store = FrameStore(tmp_path, keep_recent=1, janitor=jan)
+    store = FrameStore(tmp_path, keep=Keep(by="count", count=1, per_screen=10), janitor=jan)
     release = threading.Event()
     real = store._unlink
     store._unlink = lambda fid: (release.wait(5), real(fid))
@@ -68,7 +68,7 @@ def test_the_step_loop_does_not_wait_for_frames_to_be_deleted(tmp_path):
 
 def test_a_frame_put_again_while_its_deletion_is_pending_stays(tmp_path):
     jan = Janitor()
-    store = FrameStore(tmp_path, keep_recent=1, janitor=jan)
+    store = FrameStore(tmp_path, keep=Keep(by="count", count=1, per_screen=10), janitor=jan)
     gate = threading.Event()
     jan.submit(gate.wait)                       # holds the worker: nothing is deleted yet
     a = store.put(_frame(1))

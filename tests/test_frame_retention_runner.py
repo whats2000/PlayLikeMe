@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.activity import FakeActivity
-from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.frames import FrameStore, Keep
 from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.frames import STREAK_MS
 from playlikeme.engine.runner import Mode, Runner, RunStatus, StepReport
@@ -202,11 +202,11 @@ def _frames(n, start=0):
 
 def _flag_at_25th_frame(runner, store, report):
     """Twenty-five frames kept, the report arrives on the last one, then twenty-five more."""
-    store.keep_recent = 50   # nothing pruned yet; the window narrows after the flag
+    store.keep = Keep(by="count", count=50, per_screen=10)   # nothing pruned yet; the window narrows after the flag
     ids = [store.put(f) for f in _frames(25)]
     runner._this_frame, runner._step_fid = object(), ids[-1]
     runner._flag_anomaly(report)
-    store.keep_recent = 3
+    store.keep = Keep(by="count", count=3, per_screen=10)
     ids += [store.put(f) for f in _frames(25, 25)]
     return ids
 

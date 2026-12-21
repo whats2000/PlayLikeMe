@@ -3,6 +3,8 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 import numpy as np
+
+from playlikeme.engine.frames import Keep
 import pytest
 
 from fixtures.toy import BUTTONS, render
@@ -65,7 +67,7 @@ def test_same_mark_twice_is_one_sample(tmp_path):
 
 
 def test_mark_on_pruned_frame_writes_nothing(tmp_path):
-    a, run = _setup(tmp_path, max_bytes=1, keep_recent=1)
+    a, run = _setup(tmp_path, max_bytes=1, keep=Keep(by="count", count=1, per_screen=10))
     first = _put(run, render("list"), 0)
     _put(run, render("menu"), 1)
     assert run.frames.get(first) is None

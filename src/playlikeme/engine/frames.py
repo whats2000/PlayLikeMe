@@ -4,15 +4,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Step frames kept on disk by content id.
 
-Ordinary frames form a rolling window (the newest `keep_recent`); older ones are
-deleted at once. Frames around an anomaly are pinned and kept, as are the
-latest ten seen in each state. Anomalies are of two classes. One that held up the
+Ordinary frames form a rolling window (`Keep`): those of the last N minutes, counted back
+from the run's newest saved frame's engine time (never the wall clock, so a paused run deletes
+nothing), or the newest N frames; older ones are deleted at once. Frames with no known time
+(a run recorded before times were kept) go by the newest 50. Frames around an anomaly are
+pinned and kept, as are the latest `per_screen` seen in each state. Anomalies are of two classes. One that held up the
 run (a pause, an incident, an unknown or unsettled screen that outlasts STREAK_MS)
 pins its step's frame plus `around_blocking` frames before and after (default 10).
 A warning that did not hold up the run pins its step's frame plus `around_warning`
 before and after (default 0: only that frame). Both counts are scenario settings.
-A byte budget remains as a final backstop. When a run ends, only the pinned frames,
-the latest ten of each state and the run's newest `keep_recent` frames stay.
+An optional byte budget remains as a final backstop. When a run ends, only the pinned frames,
+the latest of each state and the run's window stay; the window is recorded in PINS_FILE
+(`window`, frame id -> engine time) as ordinary frames, so a later cleanup applies the window
+the author has chosen by then. The settings may change while the run goes on: with `settings`
+(workspace.json) the store looks at that file's stamp on each put and takes a change.
 Pinned frames (a warning's frame, the frames around an error) are never deleted,
 not even by the byte budget. Neither are held frames: the ones an unsent draft in the
 panel references, which the daemon records in HELD_FILE beside the frames (`hold`) while
@@ -22,7 +27,9 @@ import json
 import os
 import threading
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -34,7 +41,17 @@ PINS_FILE = "pins.json"
 HELD_FILE = "held.json"   # frames an unsent draft references (`hold`): kept as pinned ones
 _OLD_INDEX = "ranges.json"   # an older version kept which steps still show a frame here
 _AROUND = 10   # frames pinned before and after an anomaly, unless the caller says otherwise
-_PER_STATE = 10   # latest frames kept per state
+_UNTIMED = 50   # frames with no known time (an older run) are kept by this count
+
+
+@dataclass(frozen=True)
+class Keep:
+    """What of the ordinary frames is kept: the last `minutes` (by="time") or the newest `count`
+    (by="count"), plus the latest `per_screen` frames of each state."""
+    by: Literal["time", "count"] = "time"
+    minutes: int = 5
+    count: int = 300
+    per_screen: int = 20
 
 # An unknown screen, or an event that does not settle, is an anomaly only once the
 # streak lasts longer than this. Measured on a real run: normal transitions peaked
@@ -83,12 +100,15 @@ def _read_held(dir: Path) -> set[str] | None:
 
 
 class FrameStore:
-    def __init__(self, dir: Path, max_bytes: int = 200_000_000,
-                 keep_recent: int = 50, janitor=None):
+    def __init__(self, dir: Path, max_bytes: int | None = None, keep: Keep = Keep(),
+                 janitor=None):
         self.dir = Path(dir)
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.max_bytes = max_bytes
-        self.keep_recent = keep_recent
+        self.max_bytes = max_bytes   # None: no budget of the run's own (the daemon's limit is for all runs)
+        self.keep = keep
+        self._time: dict[str, int] = {}   # frame id -> engine time of its latest put
+        self._newest: int | None = None   # the newest of those times
+        self._window_rec: dict[str, int] | None = None   # the window recorded at the run's end
         self.pinned: set[str] = set()
         self.state_recent: dict[str, list[str]] = {}
         self.version = 0
@@ -97,6 +117,9 @@ class FrameStore:
         self._doomed: set[str] = set()      # frames to delete
         self._unlinking: set[str] = set()
         self._sweep: set[str] | None = None   # a finished run: delete every frame but these
+        # whether this run's frames have their times: a store begun on an empty folder (a new
+        # run) does; a run recorded before times were kept goes by its newest 50
+        self.timed = not any(self.dir.glob("*.png"))
         self.has_record = self._load()
         self._held: set[str] = set()   # frames a draft references (HELD_FILE), never deleted
         self._held_stamp: tuple[int, int] | None = None
@@ -123,15 +146,24 @@ class FrameStore:
         self.pinned, self.state_recent = pinned, last
         v = raw.get("version", 1)
         self.version = v if isinstance(v, int) else 1
+        self.timed = raw.get("timed") is True
+        window = raw.get("window")
+        if isinstance(window, dict):   # a finished run's window: ordinary frames with their times
+            for fid, t in window.items():
+                if isinstance(t, int) and not isinstance(t, bool):
+                    self._time[str(fid)] = t
+            self._newest = max(self._time.values(), default=None)
+            self._window_rec = dict(self._time)
         return True
 
     def _save(self) -> None:
         tmp = self.dir / f"{PINS_FILE}.tmp"
+        record = {"pinned": sorted(self.pinned), "state_recent": self.state_recent,
+                  "version": RULE_VERSION, "timed": self.timed}
+        if self._window_rec is not None:
+            record["window"] = self._window_rec
         try:
-            tmp.write_text(json.dumps({"pinned": sorted(self.pinned),
-                                       "state_recent": self.state_recent,
-                                       "version": RULE_VERSION}, ensure_ascii=False),
-                           encoding="utf-8")
+            tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.dir / PINS_FILE)
             self.has_record, self.version = True, RULE_VERSION
         except OSError:
@@ -170,6 +202,9 @@ class FrameStore:
         if fid in self._order:
             self._order.remove(fid)
         self._order.append(fid)
+        self._time[fid] = frame.t_ms   # a repeated frame: its latest put
+        if self._newest is None or frame.t_ms > self._newest:
+            self._newest = frame.t_ms
         self._sizes[fid] = len(data)
         self._count += 1
         self._seqno[fid] = self._count
@@ -180,7 +215,7 @@ class FrameStore:
                 if fid in seen:
                     seen.remove(fid)
                 seen.append(fid)
-                del seen[:-_PER_STATE]
+                del seen[:-self.keep.per_screen]
                 changed = True
         if self._after > 0:
             self._after -= 1
@@ -272,31 +307,38 @@ class FrameStore:
             self.pinned |= new
             self._save()
 
-    def adopt_order(self, ids: Iterable[str]) -> None:
+    def adopt_order(self, ids: Iterable[str], times: Mapping[str, int] | None = None) -> None:
         """Take the order a run log gives (oldest first, a repeated frame counts at its
         latest use) as the frames' order, for the frames of an earlier session: their
-        file times are no record of it. Files the log does not name stay before them."""
+        file times are no record of it. Files the log does not name stay before them.
+        `times` (frame id -> engine time of its latest step) lets the time window apply."""
         last = {fid: n for n, fid in enumerate(ids)}
         named = sorted(last, key=last.__getitem__)
         self._order = [f for f in self._order if f not in last] + named
+        if times:
+            self._time.update(times)
+            self._newest = max(self._time.values())
 
     def _recent_ids(self) -> set[str]:
         return {f for ids in self.state_recent.values() for f in ids}
 
     def finalize(self, state_recent: Mapping[str, list[str]] | None = None,
                  pinned: Iterable[str] = ()) -> None:
-        """The run is over: delete every frame but the pinned ones and the last
-        of each state. `state_recent` and `pinned` add what a run that kept no
-        record of its own (an older one) is known by from elsewhere."""
+        """The run is over: delete every frame but the pinned ones, the latest of each
+        state and the window. The window is recorded with its times as ordinary frames, so
+        finalizing the run again later (a restart, a changed setting) applies the window
+        chosen then. `state_recent` and `pinned` add what a run that kept no record of its
+        own (an older one) is known by from elsewhere."""
+        per = self.keep.per_screen
         for s, ids in (state_recent or {}).items():
-            self.state_recent.setdefault(s, list(ids)[-_PER_STATE:])
-        # the newest `keep_recent` frames (the screens right before the run ended) stay:
-        # pinned, so finalizing the run again later (a restart) keeps them too
-        tail = self._order[-self.keep_recent:] if self.keep_recent > 0 else []
-        self.pinned |= set(pinned) | set(tail)
+            self.state_recent.setdefault(s, list(ids)[-per:])
+        self.state_recent = {s: ids[-per:] for s, ids in self.state_recent.items()}
+        self.pinned |= set(pinned)
+        window = self._window()
+        self._window_rec = {f: self._time[f] for f in self._order if f in window and f in self._time}
         self._save()
         self._take_held()
-        keep = self.pinned | self._recent_ids() | self._held
+        keep = self.pinned | self._recent_ids() | self._held | window
         self._sizes = {f: n for f, n in self._sizes.items() if f in keep}
         self._order = [f for f in self._order if f in keep]
         self._after = 0
@@ -316,14 +358,31 @@ class FrameStore:
 
     # -- pruning -------------------------------------------------------------
 
+    def _window(self) -> set[str]:
+        """The ordinary frames the rule keeps: those of the last `minutes` before the newest
+        frame's time (frames with no known time: the newest 50 of them), or the newest `count`."""
+        k = self.keep
+        if k.by == "count":
+            return set(self._order[-k.count:]) if k.count > 0 else set()
+        untimed = [f for f in self._order if f not in self._time]
+        window = set(untimed[-_UNTIMED:])
+        if self._newest is not None:
+            edge = self._newest - k.minutes * 60_000
+            window |= {f for f in self._order if self._time.get(f, edge - 1) >= edge}
+        return window
+
     def _prune(self) -> None:
         self._take_held()
-        recent = set(self._order[-self.keep_recent:]) if self.keep_recent > 0 else set()
+        recent = self._window()
         spared = recent | self.pinned | self._recent_ids() | self._held
-        if self.keep_recent > 0:   # the rolling window: older ordinary frames go at once
-            for fid in [f for f in self._order if f not in spared]:
+        gone = [f for f in self._order if f not in spared]
+        if gone:   # the rolling window: older ordinary frames go at once
+            for fid in gone:
                 self._drop(fid)
-                self._order.remove(fid)
+                self._time.pop(fid, None)
+            self._order = [f for f in self._order if f in spared]
+        if self.max_bytes is None:
+            return
         total = sum(self._sizes.values())
         if total <= self.max_bytes:
             return

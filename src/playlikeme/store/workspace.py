@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore, hold
+from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore, Keep, hold
 from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
@@ -180,15 +180,15 @@ class Workspace:
         m = RUN_REF.fullmatch(ref)
         return self.runs_dir / m["run"] / "frames" / f"{m['fid']}.png" if m else None
 
-    def new_run(self, scenario: str, max_bytes: int = 200_000_000,
-                keep_recent: int = 50) -> Run:
+    def new_run(self, scenario: str, max_bytes: int | None = None,
+                keep: Keep | None = None) -> Run:
         pat = re.compile(re.escape(scenario) + r"-(\d+)")
         used = [int(m.group(1)) for n in self.runs(scenario) if (m := pat.fullmatch(n))]
         rid = f"{scenario}-{max(used, default=0) + 1:04d}"
         d = self.runs_dir / rid
         d.mkdir(parents=True)
         return Run(rid, d, RunDb(d / DB_FILE),
-                   FrameStore(d / "frames", max_bytes, keep_recent, self.janitor))
+                   FrameStore(d / "frames", max_bytes, keep or Keep(), self.janitor))
 
     def read_run(self, rid: str) -> RunReader | None:
         """To ask about run `rid` (close it again); None: there is no such run, or it left nothing."""
@@ -197,7 +197,8 @@ class Workspace:
     def finish_runs(self, scenario: str | None = None, skip=()) -> None:
         """End-of-run cleanup for every run of `scenario` (all runs when None) except
         those in `skip` (runs in progress): only pinned frames (a warning's, the ones around
-        an error), the latest frames of each state and the newest 50 stay. A run that never recorded its pins is read from its log."""
+        an error), the latest frames of each state and the window (the last minutes, or the newest
+        frames) stay. A run that never recorded its pins is read from its log."""
         for rid in self.runs(scenario):
             if rid not in skip:
                 try:
@@ -217,7 +218,11 @@ class Workspace:
                 lines = list(db.lines())
         on_disk = {p.stem for p in (d / "frames").glob("*.png")}
         # "the newest frames" is the log's order, not the files' mtimes (which can tie or lie)
-        store.adopt_order([ln["frame"] for ln in lines if ln.get("frame") in on_disk])
+        named = [ln for ln in lines if ln.get("frame") in on_disk]
+        # a run recorded since frames have times is kept by the time window: the log has them;
+        # an older one keeps its newest 50, as it did
+        times = {ln["frame"]: ln["t_ms"] for ln in named if isinstance(ln.get("t_ms"), int)} if store.timed else None
+        store.adopt_order([ln["frame"] for ln in named], times)
         if store.has_record and (store.version >= RULE_VERSION or not lines):
             store.finalize()
             return

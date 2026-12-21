@@ -10,6 +10,7 @@ from fixtures.toy import BUTTONS, render
 from fixtures.workspace import toy_workspace
 from playlikeme.authoring import Authoring
 from playlikeme.authoring.drafts import Author
+from playlikeme.engine.frames import Keep
 from playlikeme.clock import FakeClock
 from playlikeme.frame import Frame
 from playlikeme.imageio import write_image
@@ -67,7 +68,7 @@ def test_propose_answers_the_handoff(tmp_path):
 
 def test_handoff_with_gone_frame_writes_nothing(tmp_path):
     a = _a(tmp_path)
-    run = a.ws.new_run("toy", max_bytes=1, keep_recent=1)
+    run = a.ws.new_run("toy", max_bytes=1, keep=Keep(by="count", count=1, per_screen=10))
     first = run.frames.put(Frame(render("list"), 0, 0))
     run.frames.put(Frame(render("menu"), 0, 1))
     assert run.frames.get(first) is None
