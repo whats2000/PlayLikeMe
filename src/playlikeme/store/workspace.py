@@ -18,6 +18,7 @@ from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
 from playlikeme.store.frame_settings import FrameSettings, read_settings
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
+from playlikeme.store.records import INCIDENT_OWNER, INCIDENTS, PLM, RUN_OWNER, RUNS, ensure_excluded
 from playlikeme.imageio import read_image
 
 _RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
@@ -40,13 +41,64 @@ class Workspace:
         self.scenarios_dir = Path(scenarios) if scenarios is not None else self.root / "scenarios"
         self.janitor = janitor   # a store.janitor.Janitor: frame cleanup then runs off the caller's thread
 
-    @property
-    def incidents_dir(self) -> Path:
-        return self.root / "incidents"
+    # -- what a scenario recorded: in its own folder (store/records.py) -----------------------
+    # A run is `<scenario>-NNNN`, an incident `<scenario>-<seq>-<kind>`: the id names its scenario,
+    # so these turn an id into a path, and nothing else builds one. A record whose scenario is not
+    # in the folder (gone, or never moved in) is read where a workspace laid out the old way kept it.
 
     @property
-    def runs_dir(self) -> Path:
-        return self.root / "runs"
+    def old_runs_dir(self) -> Path:
+        """Where the runs were before they lived in their scenario: only read, never written."""
+        return self.root / RUNS
+
+    @property
+    def old_incidents_dir(self) -> Path:
+        return self.root / INCIDENTS
+
+    def scenario_dir(self, scenario: str) -> Path:
+        return self.scenarios_dir / scenario
+
+    def _records(self, scenario: str, kind: str) -> Path:
+        folder = self.scenario_dir(scenario)
+        ensure_excluded(folder)   # before the first run, incident or .plm/ goes in
+        return folder / kind
+
+    def runs_folder(self, scenario: str) -> Path:
+        return self._records(scenario, RUNS)
+
+    def incidents_folder(self, scenario: str) -> Path:
+        """Where the engine writes `scenario`'s incident bundles."""
+        return self._records(scenario, INCIDENTS)
+
+    def _record(self, rid: str, owner: re.Pattern, kind: str, old: Path) -> Path:
+        m = owner.fullmatch(rid) if RUN_ID.fullmatch(rid) else None   # never a path of another folder
+        if m and self.scenario_dir(m["scenario"]).is_dir():
+            here = self.scenario_dir(m["scenario"]) / kind / rid
+            if here.exists() or not (old / rid).exists():
+                return here
+        return old / rid
+
+    def run_dir(self, rid: str) -> Path:
+        """The folder of run `rid`."""
+        return self._record(rid, RUN_OWNER, RUNS, self.old_runs_dir)
+
+    def incident_dir(self, iid: str) -> Path:
+        """The folder of incident bundle `iid`."""
+        return self._record(iid, INCIDENT_OWNER, INCIDENTS, self.old_incidents_dir)
+
+    def incidents(self, scenario: str | None = None) -> list[str]:
+        """The incident bundles kept (of `scenario` only, when given): in their scenarios' folders,
+        then any left in the old folder."""
+        names: set[str] = set()
+        for s in [scenario] if scenario is not None else self.scenario_ids():
+            d = self.scenario_dir(s) / INCIDENTS
+            if d.is_dir():
+                names |= {p.name for p in d.iterdir() if p.is_dir() and
+                          (m := INCIDENT_OWNER.fullmatch(p.name)) and m["scenario"] == s}
+        if self.old_incidents_dir.is_dir():
+            names |= {p.name for p in self.old_incidents_dir.iterdir() if p.is_dir() and (
+                scenario is None or ((m := INCIDENT_OWNER.fullmatch(p.name)) and m["scenario"] == scenario))}
+        return sorted(names)
 
     @property
     def queue_file(self) -> Path:
@@ -56,13 +108,14 @@ class Workspace:
         return self.root / "samples" / scenario
 
     def drafts_dir(self, scenario: str) -> Path:
-        return self.root / "drafts" / scenario
+        """Draft trial results: what this computer keeps for the scenario (`.plm/`)."""
+        return self._records(scenario, PLM) / "drafts"
 
     def state_file(self, scenario: str) -> Path:
-        return self.root / "state" / f"{scenario}.json"
+        return self._records(scenario, PLM) / "state.json"
 
     def cache_dir(self, scenario: str) -> Path:
-        return self.root / "cache" / scenario
+        return self._records(scenario, PLM) / "cache"
 
     @property
     def runs_keep(self) -> int:
@@ -141,23 +194,31 @@ class Workspace:
         return sorted(p.name for p in self.scenarios_dir.iterdir() if p.is_dir() and not p.name.startswith("."))
 
     def runs(self, scenario: str | None = None) -> list[str]:
-        if not self.runs_dir.is_dir():
-            return []
-        names = sorted(p.name for p in self.runs_dir.iterdir() if p.is_dir())
-        if scenario is None:
-            return names
-        pat = re.compile(re.escape(scenario) + r"-\d{4,}")
-        return [n for n in names if pat.fullmatch(n)]
+        """The runs kept (of `scenario` only, when given): in their scenarios' folders, then any
+        left in the old folder."""
+        names: set[str] = set()
+        for s in [scenario] if scenario is not None else self.scenario_ids():
+            d = self.scenario_dir(s) / RUNS
+            if d.is_dir():
+                names |= {p.name for p in d.iterdir() if p.is_dir() and
+                          (m := RUN_OWNER.fullmatch(p.name)) and m["scenario"] == s}
+        if self.old_runs_dir.is_dir():
+            old = (p.name for p in self.old_runs_dir.iterdir() if p.is_dir())
+            if scenario is not None:
+                pat = re.compile(re.escape(scenario) + r"-\d{4,}")
+                old = (n for n in old if pat.fullmatch(n))
+            names |= set(old)
+        return sorted(names)
 
     def frame(self, ref: str) -> np.ndarray | None:
         """The frame a ref names (`run/<run>/<frame id>` or `incident/<bundle>/<seq>`).
         A malformed ref is a ValueError; a frame that is gone is None."""
         if m := RUN_REF.fullmatch(ref):
-            path = self.runs_dir / m["run"] / "frames" / f"{m['fid']}.png"
+            path = self.run_dir(m["run"]) / "frames" / f"{m['fid']}.png"
             if not path.is_file():   # the run is deleted (or the frame cleared): a handoff's copy
                 path = HandoffQueue(self.queue_file).find_frame(ref) or path
         elif m := _INCIDENT_REF.fullmatch(ref):
-            path = self.incidents_dir / m["bundle"] / "frames" / f"{int(m['seq']):06d}.png"
+            path = self.incident_dir(m["bundle"]) / "frames" / f"{int(m['seq']):06d}.png"
         else:
             raise ValueError(f"not a frame ref: {ref!r}")
         return read_image(path) if path.is_file() else None
@@ -173,7 +234,7 @@ class Workspace:
                 by_run.setdefault(m["run"], set()).add(m["fid"])
         n = 0
         for rid, ids in by_run.items():
-            d = self.runs_dir / rid / "frames"
+            d = self.run_dir(rid) / "frames"
             if d.is_dir():
                 n += hold(d, ids)
         return n
@@ -181,14 +242,14 @@ class Workspace:
     def run_frame_path(self, ref: str) -> Path | None:
         """The file of the run frame `ref` names (run/<run>/<frame id>); None for another ref."""
         m = RUN_REF.fullmatch(ref)
-        return self.runs_dir / m["run"] / "frames" / f"{m['fid']}.png" if m else None
+        return self.run_dir(m["run"]) / "frames" / f"{m['fid']}.png" if m else None
 
     def new_run(self, scenario: str, max_bytes: int | None = None,
                 keep: Keep | None = None) -> Run:
         pat = re.compile(re.escape(scenario) + r"-(\d+)")
         used = [int(m.group(1)) for n in self.runs(scenario) if (m := pat.fullmatch(n))]
         rid = f"{scenario}-{max(used, default=0) + 1:04d}"
-        d = self.runs_dir / rid
+        d = self.runs_folder(scenario) / rid
         d.mkdir(parents=True)
         return Run(rid, d, RunDb(d / DB_FILE),
                    FrameStore(d / "frames", max_bytes, keep or self.frame_settings.keep, self.janitor,
@@ -196,7 +257,7 @@ class Workspace:
 
     def read_run(self, rid: str) -> RunReader | None:
         """To ask about run `rid` (close it again); None: there is no such run, or it left nothing."""
-        return open_run(self.runs_dir / rid)
+        return open_run(self.run_dir(rid))
 
     def finish_runs(self, scenario: str | None = None, skip=()) -> None:
         """End-of-run cleanup for every run of `scenario` (all runs when None) except
@@ -211,7 +272,7 @@ class Workspace:
                     pass   # a file in use stays; the next cleanup gets it
 
     def _finish_run(self, rid: str) -> None:
-        d = self.runs_dir / rid
+        d = self.run_dir(rid)
         if not (d / "frames").is_dir():
             return
         store = FrameStore(d / "frames", keep=self.frame_settings.keep)   # runs on whatever thread the caller chose (the host: the janitor)
@@ -294,4 +355,4 @@ class Workspace:
             runs.sort()
             for _, rid in runs[:max(0, len(runs) - keep)]:
                 if rid not in protected:
-                    shutil.rmtree(self.runs_dir / rid, ignore_errors=True)
+                    shutil.rmtree(self.run_dir(rid), ignore_errors=True)

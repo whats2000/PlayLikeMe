@@ -66,7 +66,7 @@ def test_a_frame_mark_is_cut_from_the_frame_itself(auth):
 
 def test_a_frame_mark_whose_frame_is_gone_falls_back_to_the_panels_picture(auth):
     # gone before it was sent, so the handoff has no copy of it either
-    (auth.ws.runs_dir / RID / "frames" / f"{FID}.png").unlink()
+    (auth.ws.run_dir(RID) / "frames" / f"{FID}.png").unlink()
     auth.handoff(None, "look", [], _marks(), PROMPT, "toy", pictures={2: _pic(7, 9)})
     [img] = _imgs(tools.get_handoff_image(auth, 1, "mark 2"))
     assert img.shape[:2] == (9, 7)
@@ -164,7 +164,7 @@ def test_a_whole_frame_mark_is_the_whole_frame(auth):
 
 def test_a_whole_frame_mark_whose_frame_is_gone_falls_back_to_the_panels_picture(auth):
     # gone before it was sent, so the handoff has no copy of it either
-    (auth.ws.runs_dir / RID / "frames" / f"{FID}.png").unlink()
+    (auth.ws.run_dir(RID) / "frames" / f"{FID}.png").unlink()
     auth.handoff(None, "look", [], _whole(), PROMPT, "toy", pictures={1: _pic(7, 9)})
     [img] = _imgs(tools.get_handoff_image(auth, 1, "mark 1"))
     assert img.shape[:2] == (9, 7)

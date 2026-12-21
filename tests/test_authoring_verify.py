@@ -28,14 +28,14 @@ def _box(r):
 
 def _incident_json(a, bundle, scenario):
     import json
-    d = a.ws.incidents_dir / bundle
+    d = a.ws.incident_dir(bundle)
     d.mkdir(parents=True, exist_ok=True)
     (d / "incident.json").write_text(json.dumps({"scenario_id": scenario}), encoding="utf-8")
 
 
 def _setup(tmp_path, samples=True, look_alike=True):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
-    frames = a.ws.incidents_dir / BUNDLE / "frames"
+    frames = a.ws.incident_dir(BUNDLE) / "frames"
     _incident_json(a, BUNDLE, "toy")
     write_image(frames / "000003.png", render("list"))
     write_image(frames / "000004.png", render("result"))
@@ -259,7 +259,7 @@ def test_frames_of_a_scenario_sharing_the_prefix_are_not_replayed(tmp_path):
     a = _setup(tmp_path)
     other = "toy-2-000001-y"
     _incident_json(a, other, "toy-2")
-    write_image(a.ws.incidents_dir / other / "frames" / "000001.png", render("menu"))
+    write_image(a.ws.incident_dir(other) / "frames" / "000001.png", render("menu"))
     r = a.verify("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT))
     assert r.frames_checked == 2 and r.proven
 

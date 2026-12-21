@@ -65,7 +65,7 @@ class FrameBudget:
         self._lock = threading.Lock()
 
     def _folders(self) -> list[tuple[str, Path]]:
-        return [(rid, d) for rid in self.ws.runs() if (d := self.ws.runs_dir / rid / "frames").is_dir()]
+        return [(rid, d) for rid in self.ws.runs() if (d := self.ws.run_dir(rid) / "frames").is_dir()]
 
     def _scan(self) -> dict[str, list[_File]]:
         out: dict[str, list[_File]] = {}
@@ -90,7 +90,8 @@ class FrameBudget:
     def _usage(self, scan: dict[str, list[_File]]) -> Usage:
         files = [f for fs in scan.values() for f in fs]
         try:
-            disk = shutil.disk_usage(self.ws.root)
+            # the frames are in the scenarios' folders: that disk's room
+            disk = shutil.disk_usage(self.ws.scenarios_dir if self.ws.scenarios_dir.is_dir() else self.ws.root)
             free, total = disk.free, disk.total
         except OSError:
             free = total = 0
@@ -144,7 +145,7 @@ class FrameBudget:
             at = int(time.time() * 1000)
             for rid in cut:
                 try:
-                    (self.ws.runs_dir / rid / "frames" / CUT_FILE).write_text(json.dumps({"at": at}), encoding="utf-8")
+                    (self.ws.run_dir(rid) / "frames" / CUT_FILE).write_text(json.dumps({"at": at}), encoding="utf-8")
                 except OSError:
                     pass
             return freed

@@ -38,7 +38,7 @@ def test_propose_makes_a_pending_draft(tmp_path):
 
 
 def _cache_entries(tmp_path):
-    d = tmp_path / "ws" / "cache" / "toy"
+    d = tmp_path / "ws" / "scenarios" / "toy" / ".plm" / "cache"
     return sorted(p.name for p in d.iterdir()) if d.is_dir() else []
 
 

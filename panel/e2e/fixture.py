@@ -165,7 +165,7 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
         host.shutdown()
         _rmtree(scratch)
     if two is not None:
-        _age(workspace / "runs" / two)
+        _age(auth.ws.run_dir(two))
 
 
 def _age(run_dir: Path) -> None:

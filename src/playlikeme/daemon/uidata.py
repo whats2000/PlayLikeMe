@@ -98,12 +98,9 @@ def _incidents(auth: Authoring, sid: str, rid: str, db: RunReader) -> list[dict]
     """The kept bundles this run wrote. A bundle records its run id; an older one does
     not, and is matched on its pause line: same seq and kind, logged 0 to 10 s after
     the bundle's pause (which another replay paused on the same step also matches)."""
-    d = auth.ws.incidents_dir
-    if not d.is_dir():
-        return []
     name = re.compile(re.escape(sid) + r"-(\d{6,})-[a-z_]+(-\d+)?")
     out = []
-    for path in sorted((p for p in d.iterdir() if p.is_dir()), key=lambda p: p.name):
+    for path in (auth.ws.incident_dir(i) for i in auth.ws.incidents(sid)):
         m = name.fullmatch(path.name)
         info = _bundle(path) if m else None
         if info is None or ("run" in info and info["run"] != rid):
@@ -128,7 +125,7 @@ def _frame_ranges(auth: Authoring, rid: str, lines: list[dict]) -> list[list]:
     """`[first step, last step, state]` over these steps, state true (kept), false (cleared) or
     null (never had a frame), from the frames still on disk."""
     try:
-        on_disk = {f[:-4] for f in os.listdir(auth.ws.runs_dir / rid / "frames") if f.endswith(".png")}
+        on_disk = {f[:-4] for f in os.listdir(auth.ws.run_dir(rid) / "frames") if f.endswith(".png")}
     except OSError:
         on_disk = set()
     return frame_ranges(lines, on_disk)
@@ -224,7 +221,7 @@ def _run(auth: Authoring, sid: str, rid: str, db: RunReader | None, hosted: dict
     kind = hosted["kind"] if hosted else None
     # Not hosted here: how it ended as recorded, or (an older run) its logged stop; anything else
     # is not running now.
-    status, reason = read_end(auth.ws.runs_dir / rid) or (
+    status, reason = read_end(auth.ws.run_dir(rid)) or (
         ("stopped", last.get("stop")) if last.get("status") == "stopped" else (None, NOT_HERE))
     return {
         "id": rid, "scenario": sid, "kind": kind, "mode": hosted["mode"] if hosted else last.get("mode"),
@@ -267,7 +264,7 @@ def state_frames(auth: Authoring, sid: str, max_runs: int = 20) -> dict[str, dic
         for ln in frames:
             state, fid = ln["state"], ln["frame"]
             if (state and state not in found
-                    and (auth.ws.runs_dir / rid / "frames" / f"{fid}.png").is_file()):
+                    and (auth.ws.run_dir(rid) / "frames" / f"{fid}.png").is_file()):
                 found[state] = {"frame": f"run/{rid}/{fid}", "run": rid, "seq": ln.get("seq")}
     return found
 

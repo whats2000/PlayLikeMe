@@ -13,7 +13,7 @@ GB = 1_000_000_000
 
 
 def _frames(ws: Workspace, rid: str):
-    d = ws.runs_dir / rid / "frames"
+    d = ws.run_dir(rid) / "frames"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

@@ -16,7 +16,7 @@ from test_handoff_pictures import PROMPT, _marks, _pic
 
 
 def _gone(auth):
-    shutil.rmtree(auth.ws.runs_dir / RID)
+    shutil.rmtree(auth.ws.run_dir(RID))
 
 
 def test_a_frame_mark_still_reads_after_its_run_is_deleted(auth):
@@ -35,7 +35,7 @@ def test_a_frame_ref_in_the_words_reads_with_get_frame_after_the_run_is_deleted(
 
 
 def test_a_frame_already_gone_when_sent_is_simply_not_copied(auth):
-    (auth.ws.runs_dir / RID / "frames" / f"{FID}.png").unlink()
+    (auth.ws.run_dir(RID) / "frames" / f"{FID}.png").unlink()
     hid = auth.handoff(None, f"see run/{RID}/{FID}", [], None, None, "toy")
     assert not any(HandoffQueue(auth.ws.queue_file).frames_dir(hid).glob("*.png"))
 

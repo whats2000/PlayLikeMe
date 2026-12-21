@@ -55,7 +55,7 @@ class Api:
         return r.json()["ref"]
 
     def bundle(self, name="b1"):
-        d = self.auth.ws.incidents_dir / name
+        d = self.auth.ws.incident_dir(name)
         d.mkdir(parents=True)
         (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
         write_image(d / "frames" / "000003.png", render("list"))

@@ -49,7 +49,7 @@ def test_mark_from_run_frame(tmp_path):
 
 def test_mark_from_incident_frame(tmp_path):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
-    write_image(a.ws.incidents_dir / "b1" / "frames" / "000003.png", render("list"))
+    write_image(a.ws.incident_dir("b1") / "frames" / "000003.png", render("list"))
     s = a.mark("toy", Mark("incident/b1/3", BOX, "look_alike", "go"))
     assert s.origin == "incident/b1/3" and s.label == "look_alike"
     assert s.crop_file.is_file() and s.frame_file.is_file()

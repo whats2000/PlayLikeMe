@@ -29,7 +29,7 @@ def test_the_newest_three_runs_by_number_are_kept(tmp_path):
     _runs(ws, "toy", 12)                      # toy-0001 .. toy-0012
     ws.prune_runs("toy")
     assert _left(ws) == [f"toy-{i:04d}" for i in range(10, 13)]
-    assert not (ws.runs_dir / "toy-0001").exists()
+    assert not (ws.run_dir("toy-0001")).exists()
 
 
 def test_other_scenarios_are_counted_apart(tmp_path):

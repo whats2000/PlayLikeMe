@@ -327,7 +327,7 @@ AGENT = Author("agent", "bot")
 
 
 def _run_log(a, run, lines):
-    d = a.ws.runs_dir / run
+    d = a.ws.run_dir(run)
     write_run(d, lines)
 
 

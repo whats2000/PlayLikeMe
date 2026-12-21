@@ -21,6 +21,7 @@ import yaml
 
 from playlikeme.scenario.load import load_scenario
 from playlikeme.store.git import Git, StoreBroken, StoreError
+from playlikeme.store.records import ensure_excluded
 
 TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident", "Same-As")
 # the reason a rollback written before Same-As existed gave
@@ -103,6 +104,7 @@ class ScenarioRepo:
         repo = cls(dir, git)
         if not (repo.dir / ".git").exists():
             repo._g("init", "-b", "main")
+        ensure_excluded(repo.dir)   # what the engine records there is never part of a version
         repo._configure()
         repo._read_config()
         if not repo._s("rev-parse", "-q", "--verify", repo.main, ok=(0, 1)):

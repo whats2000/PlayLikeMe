@@ -32,7 +32,7 @@ MCP_ACCEPT = {"Accept": "application/json, text/event-stream"}
 @pytest.fixture
 def app(tmp_path):
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    write_image(auth.ws.incidents_dir / "b1" / "frames" / "000003.png", render("list"))
+    write_image(auth.ws.incident_dir("b1") / "frames" / "000003.png", render("list"))
     return create_app(auth, TOKEN, PORT)
 
 

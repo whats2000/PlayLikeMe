@@ -95,7 +95,7 @@ def test_step_items_carry_the_logged_time_and_frame(tmp_path):
     rid = host.replay("toy", frames(tmp_path, 6))
     _, seen = wait_for(sub, ended(rid))
     items = {it["seq"]: it for it in seen if it["type"] == "step" and it["run"] == rid}
-    lines = read_run(auth.ws.runs_dir / rid)
+    lines = read_run(auth.ws.run_dir(rid))
     by_seq = {}
     for ln in lines:
         by_seq.setdefault(ln["seq"], ln)

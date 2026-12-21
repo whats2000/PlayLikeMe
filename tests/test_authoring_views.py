@@ -27,7 +27,7 @@ def _run(tmp_path, steps=12, start="menu", dead=(), attach=True, mode=Mode.LIVE,
     run = a.ws.new_run("toy")
     runner = Runner(a.load_live("toy"), ToyBackend(clock, start=start, dead=dead), clock,
                     mode=mode, seed=1, run_log=run.log, frame_store=run.frames,
-                    incidents_dir=a.ws.incidents_dir)
+                    incidents_dir=a.ws.incidents_folder("toy"))
     if attach:
         a.attach("toy", runner, run.id)
     reports = [runner.step() for _ in range(steps)]
@@ -74,7 +74,7 @@ def test_status_without_a_run(tmp_path):
 def _incident(tmp_path, resume_steps=0):
     a, run, runner, reports = _run(tmp_path, steps=30, dead=("start",), resume_steps=resume_steps)
     assert resume_steps or runner.status.value == "paused"
-    bundle = next(a.ws.incidents_dir.iterdir())
+    bundle = a.ws.incident_dir(a.ws.incidents()[0])
     return a, run, bundle
 
 
@@ -135,7 +135,7 @@ def test_scenario_view_edges(tmp_path):
 def test_samples_view_scores(tmp_path):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
     from playlikeme.imageio import write_image
-    write_image(a.ws.incidents_dir / "b1" / "frames" / "000003.png", render("list"))
+    write_image(a.ws.incident_dir("b1") / "frames" / "000003.png", render("list"))
     a.mark("toy", Mark("incident/b1/3", BOX, "should_match", "go"))
     a.mark("toy", Mark("incident/b1/3", BOX, "should_match", "nosuch"))
     [sv] = a.samples("toy", "go")
@@ -159,7 +159,7 @@ def test_pending_lists_drafts_not_rejected(tmp_path):
 
 def _decoy(a, run, shift, name="toy-0099", scenario="toy"):
     """A run log with the same seqs and pause kind as `run`, at other times."""
-    d = a.ws.runs_dir / name
+    d = a.ws.run_dir(name)
     write_run(d, [{**ln, "t_ms": ln["t_ms"] + shift, "frame": "ab" * 8 if ln["frame"] else None}
                   for ln in read_run(run.dir)])
     a._runtime(scenario).run_id = name
@@ -191,7 +191,7 @@ def test_frames_after_ignores_other_scenarios_runs(tmp_path):
 def _marked(tmp_path):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
     from playlikeme.imageio import write_image
-    write_image(a.ws.incidents_dir / "b1" / "frames" / "000003.png", render("list"))
+    write_image(a.ws.incident_dir("b1") / "frames" / "000003.png", render("list"))
     a.mark("toy", Mark("incident/b1/3", BOX, "should_match", "go"))
     return a
 
@@ -210,7 +210,7 @@ def test_samples_scores_none_when_the_scenario_will_not_load(tmp_path, monkeypat
 def test_samples_one_unreadable_frame_scores_none_only_for_its_row(tmp_path):
     a = _marked(tmp_path)
     from playlikeme.imageio import write_image
-    write_image(a.ws.incidents_dir / "b1" / "frames" / "000004.png", render("list", row_values=(1, 2, 3)))
+    write_image(a.ws.incident_dir("b1") / "frames" / "000004.png", render("list", row_values=(1, 2, 3)))
     a.mark("toy", Mark("incident/b1/4", BOX, "look_alike", "go"))
     first, second = a.samples("toy", "go")
     second.sample.frame_file.write_bytes(b"not a png")

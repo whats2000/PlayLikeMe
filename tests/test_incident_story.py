@@ -62,14 +62,14 @@ def test_the_incident_view_carries_the_story(tmp_path):
     run = a.ws.new_run("toy")
     backend = ToyBackend(clock, start="menu")
     runner = Runner(a.load_live("toy"), backend, clock, mode=Mode.OBSERVE, seed=1, run_log=run.log,
-                    frame_store=run.frames, incidents_dir=a.ws.incidents_dir)
+                    frame_store=run.frames, incidents_dir=a.ws.incidents_folder("toy"))
     runner.step(), runner.step()
     backend.screen = "blank"
     for _ in range(60):
         if runner.step().pause:
             break
     run.log.close()
-    bundle = next(a.ws.incidents_dir.iterdir())
+    bundle = a.ws.incident_dir(a.ws.incidents()[0])
     story = a.incident(bundle.name).story
     assert story[0]["state"] == "menu" and story[-1]["state"] is None
     assert story[0]["frame"] and a.ws.frame(story[0]["frame"]) is not None

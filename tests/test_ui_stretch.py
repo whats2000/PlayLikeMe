@@ -27,7 +27,7 @@ def _step(i):
 @pytest.fixture
 def api(tmp_path):
     a = Api(tmp_path)
-    d = a.auth.ws.runs_dir / "toy-0001"
+    d = a.auth.ws.run_dir("toy-0001")
     steps = [_step(i) for i in range(N)]
     steps[1000] = {**steps[1000], "refused": [["go", "busy"]]}
     steps[2010] = {**steps[2010], "state": None, "status": "paused", "pause": {"kind": "stuck", "reason": "x"}}
@@ -35,7 +35,7 @@ def api(tmp_path):
     (d / "frames").mkdir()
     for i in (3000, 3050, 3950):
         (d / "frames" / f"{i:016x}.png").write_bytes(b"x")
-    b = a.auth.ws.incidents_dir / "toy-002010-stuck"
+    b = a.auth.ws.incident_dir("toy-002010-stuck")
     b.mkdir(parents=True)
     (b / "incident.json").write_text(json.dumps({"kind": "stuck", "reason": "x", "run": "toy-0001", "trace": []}))
     yield a
@@ -153,7 +153,7 @@ def test_a_stretch_that_begins_while_the_run_stood_still_has_the_step_it_waited_
     steps[299] = {**steps[299], "status": "paused", "fired": [], "pause": {"kind": "stuck", "reason": "x"}}
     for i in range(300, 600):
         steps[i]["t_ms"] += late
-    write_run(a.auth.ws.runs_dir / "toy-0001", steps)
+    write_run(a.auth.ws.run_dir("toy-0001"), steps)
     try:
         at = run_of(a)["wall_start"]
         r = steps_of(a, f"from={at + 300 * S + late - 60 * S}&to={at + 310 * S + late}")
@@ -169,7 +169,7 @@ def test_only_a_whole_run_has_its_rules_inline(tmp_path):
     a = Api(tmp_path)
     steps = [_step(i) for i in range(1000)]
     steps[949] = {**steps[949], "fired": []}        # an Observe run: it would have fired
-    write_run(a.auth.ws.runs_dir / "toy-0001", steps)
+    write_run(a.auth.ws.run_dir("toy-0001"), steps)
     try:
         assert any(s["rules"] for s in run_of(a)["steps"])
         part = {s["seq"]: s for s in run_of(a, "&range_ms=100000")["steps"]}

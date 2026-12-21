@@ -29,7 +29,7 @@ def _frame(seed):
 
 
 def _png_count(ws, rid):
-    return len(list((ws.runs_dir / rid / "frames").glob("*.png")))
+    return len(list((ws.run_dir(rid) / "frames").glob("*.png")))
 
 
 def _legacy_run(ws, rid, states, anomalies=()):
@@ -84,7 +84,7 @@ def test_a_gone_frame_reads_as_none(tmp_path):
     ws = Workspace(tmp_path)
     _legacy_run(ws, "toy-0001", ["a"] * 80)
     ws.finish_runs()
-    log = read_run(ws.runs_dir / "toy-0001")
+    log = read_run(ws.run_dir("toy-0001"))
     assert ws.frame(f"run/toy-0001/{log[0]['frame']}") is None
     assert ws.frame(f"run/toy-0001/{log[-1]['frame']}") is not None
 
@@ -95,7 +95,7 @@ def test_a_finished_host_run_keeps_only_pins_and_recent_frames(tmp_path):
     rid = host.replay("toy", frames(tmp_path, 40))
     wait_for(sub, ended(rid))
     host.shutdown()
-    d = auth.ws.runs_dir / rid / "frames"
+    d = auth.ws.run_dir(rid) / "frames"
     assert (d / "pins.json").is_file()
     got = uidata.state_frames(auth, "toy")
     assert set(got) >= {"menu", "list", "result"}
@@ -142,7 +142,7 @@ def test_verify_still_finds_recent_frames_of_every_state_after_cleanup(tmp_path)
     auth = Authoring(root, FakeClock())
     refs = _frame_refs(auth, "toy", 200)
     by_state = {}
-    for rec in read_run(ws.runs_dir / "toy-0001"):
+    for rec in read_run(ws.run_dir("toy-0001")):
         if f"run/toy-0001/{rec['frame']}" in refs:
             by_state.setdefault(rec["state"], []).append(rec["frame"])
     assert {s: len(v) for s, v in by_state.items()} == {"menu": 20, "list": 12, "result": 50}
@@ -154,7 +154,7 @@ def test_routes_degrade_to_no_frame_when_a_frame_was_cleaned(tmp_path):
     try:
         ws = api.auth.ws
         _legacy_run(ws, "toy-0001", ["menu"] * 80)
-        gone = read_run(ws.runs_dir / "toy-0001")[0]
+        gone = read_run(ws.run_dir("toy-0001"))[0]
         ws.finish_runs("toy")
         ref = f"run/toy-0001/{gone['frame']}"
         step = api.get("/api/runs/toy-0001/steps/0")

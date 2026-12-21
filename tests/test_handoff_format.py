@@ -37,7 +37,7 @@ def _png(img) -> bytes:
 
 
 def _run(auth):
-    d = auth.ws.runs_dir / RID
+    d = auth.ws.run_dir(RID)
     (d / "frames").mkdir(parents=True)
     write_image(d / "frames" / "aaaaaaaaaaaaaaa1.png", render("menu"))
     write_image(d / "frames" / f"{FID}.png", render("list"))

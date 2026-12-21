@@ -67,7 +67,7 @@ def step(it):
 
 
 def lines(auth, rid):
-    return read_run(auth.ws.runs_dir / rid)
+    return read_run(auth.ws.run_dir(rid))
 
 
 def finished(host, rid, sub):
