@@ -2,6 +2,10 @@
 
 Status: planned, not approved for building. Part of [the design](../design.md).
 
+To settle before it is built: "built in, not a setting" below contradicts the
+owner's later rule that every cleanup limit can be changed in the panel under
+Settings > Advanced (`../superpowers/specs/2026-12-22-probe-and-frame-retention.md`).
+
 A run's whole record has a limit in time, its newest 7 days.
 People ask whether it is stuck now and what went wrong while they were away, a
 weekend at most; an error from weeks ago is hardly ever opened. So it is built

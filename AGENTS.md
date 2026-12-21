@@ -8,11 +8,31 @@ scenario: read `.agents/skills/plm-authoring/SKILL.md` first.** Players use
 the released app only. Before adding a feature, name whom it is for ("Who it
 is for" in [docs/design.md](docs/design.md)).
 
+A rule or decision that holds for everyone who works here goes in this file or
+in design.md, never only in one agent's private memory: the next developer's
+agent would not have it.
+
 ## Requirements
 
-[docs/vision.md](docs/vision.md), [docs/design.md](docs/design.md) and
-`docs/superpowers/specs/` are the requirements; everything serves the goal in
-vision.md. Check a screen against the SRS lines it implements; where a demo
+**[docs/design.md](docs/design.md) is the one spec, by chapter**; it serves
+the goal in [docs/vision.md](docs/vision.md). Specs in
+`docs/superpowers/specs/` are the working papers for one change and stay as
+its record, but they drifted apart and contradicted each other, so:
+
+- **Before writing a spec**, read the design.md chapters it touches and the
+  ones that name the same files, settings or screens. A spec that contradicts a
+  chapter says so in its first lines, and the owner settles it before any code.
+- **Before implementing**, read those chapters and the spec, and check the code
+  against every line of both, not only the new ones. Where they disagree, stop
+  and say which.
+- **Before a pull request is merged**, every decision its specs made is written
+  into its chapter of design.md, replacing what it changes, and each spec it
+  covered gets a first line naming the chapters that now hold it. After that,
+  design.md wins where the two differ.
+- [docs/ui-data-contract.md](docs/ui-data-contract.md) is the panel's data
+  contract, referenced from design.md.
+
+Check a screen against the SRS lines it implements; where a demo
 leaves out or contradicts the SRS, the gap goes back to the board as a demo
 built to the SRS, never into code as a silent simplification. The owner's
 method suggestions are input, not spec; their UI/UX feedback names a real
@@ -96,6 +116,13 @@ plain browser tab, and that host is the standard. It differs from a web page:
     `panel/src/i18n/locales/*.json` and the daemon's through
     `src/playlikeme/i18n.py`. A key is added, reworded or removed in all five;
     an English text never stands in for a missing translation.
+- **User-facing text is everyday words**, read as an author reads it: no
+  jargon, no stiff formal style, nothing guessed stated as fact. Few
+  semicolons: two things are two sentences, an aside goes in brackets. A
+  tooltip is one short phrase saying what happens, with nothing the author
+  can see for themselves. Users see "engine", never "daemon": Engine / 引擎 /
+  引擎 / エンジン / 엔진; code, API, design.md and protocol strings keep
+  "daemon".
 - Commits: Conventional Commits, `type(scope): summary`, lower-case
   imperative; types `init feat fix docs refactor test chore spike`.
 
