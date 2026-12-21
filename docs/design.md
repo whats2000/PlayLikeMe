@@ -1264,6 +1264,12 @@ is planned. Each part that changes the panel is a demo on the board first.
    - An installed scenario starts untrusted (see Importing): it can only be
      observed until the person allows it to act. The two ship together, never
      the install alone.
+   - With no scenario at all, the canvas says so and offers both, each
+     opening its field in that same list (where the next one is made). The
+     title has no status to tell and ▶ has nothing to run. The first scenario
+     to appear, made here or put in the folder by hand, is viewed; one the
+     viewed scenario's folder leaves, the panel moves to the next, or to
+     nothing.
 3. **Push and update.** A scenario with versions its remote lacks says how
    many, beside the button that pushes them. Signing in is git's own: the
    panel never asks for or keeps a password. Templates are cut from
