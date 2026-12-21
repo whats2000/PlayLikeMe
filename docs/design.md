@@ -40,9 +40,9 @@ the author's control, then the platform developer's convenience.
 | Goal | Run a scenario someone else made | Build, test and share scenarios | Build PlayLikeMe itself |
 | Installs | The latest release of the app | A clone of the repo, uv, VS Code, and their own coding agent | A clone of the repo and uv |
 | Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in VS Code's built-in browser in author mode: graphs, detectors, scores, hypotheses, incidents, versions, all editable by hand; their agent's chat beside it | Code, tests, fixtures, design docs |
-| Works with the agent | No (optional live correction with their own key) | Yes: any coding agent, through MCP and the authoring workspace's instructions | Yes, through the repo's CLAUDE.md |
+| Works with the agent | No (optional live correction with their own key) | Yes: any coding agent, through MCP and the authoring skill | Yes, through the repo's AGENTS.md (CLAUDE.md imports it) |
 | When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
-| Docs | User guide | Authoring guide | Design docs, CLAUDE.md, contributing guide |
+| Docs | User guide | Authoring guide | Design docs, AGENTS.md, contributing guide |
 
 Consequences that run through the rest of this document:
 
@@ -60,10 +60,11 @@ Consequences that run through the rest of this document:
   players.** A player's run never calls an AI service unless the player
   turned live correction on with their own key. An agent may start runs of
   a scenario only within the permissions its author set (see Agent runs).
-- **Two sets of agent instructions.** The repo's CLAUDE.md is for the agent
-  developing the platform. Authors also clone the repo, but their agent works
-  in a separate authoring workspace with its own instructions (see Author
-  setup), so platform rules and authoring rules never mix.
+- **One workspace, rules on demand.** Authors and platform developers are
+  in practice one person, in one clone. The repo's AGENTS.md (which its
+  CLAUDE.md imports, for Claude Code) holds the platform rules and is always
+  loaded; the authoring rules are a skill, read when a scenario is built or
+  changed (see Author setup).
 - **Backward compatible by default.** Scenarios, packages and the MCP tool
   surface outlive any one release (see Compatibility).
 
@@ -84,22 +85,38 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 ### Author setup
 
 1. Clone the repo and run `uv sync`.
-2. `uv run playlikeme author` starts the daemon, prepares the authoring
-   workspace and prints the panel URL.
-3. Open the workspace in VS Code, open the panel URL in VS Code's built-in
+2. `uv run playlikeme serve` starts the daemon and prints the panel URL.
+3. Open the clone in VS Code, open the panel URL in VS Code's built-in
    browser, and dock their own coding agent's chat beside it.
 
-The authoring workspace is a folder in the user's data directory, outside the
-clone (for the scenarios, see Where scenarios live). The command writes into it:
+The clone is the only workspace: the scenarios are in its `scenarios/` (see
+Where scenarios live), and whoever works there may change the platform and a
+scenario in one session. What a clone gives the agents:
 
-| File | For |
-|---|---|
-| `AGENTS.md` | Authoring rules for any coding agent (evidence before thresholds, hypotheses need confirmation, never drive the game to debug) |
-| `CLAUDE.md` | Imports `AGENTS.md`, for Claude Code |
-| `.mcp.json`, `.vscode/mcp.json` | The MCP endpoint, for agents that read either |
+| File | Committed | Read by | For |
+|---|---|---|---|
+| `AGENTS.md` | yes | Codex, VS Code, Cursor; Claude Code through `CLAUDE.md` | The platform rules, and one line sending scenario work to the authoring skill |
+| `CLAUDE.md` | yes | Claude Code | `@AGENTS.md`: Claude Code reads `AGENTS.md` on its own only when there is no `CLAUDE.md` |
+| `.agents/skills/plm-authoring/SKILL.md` | yes | Codex, Gemini, VS Code | The authoring rules: act only on confident detections, a hypothesis needs confirmation, thresholds only from both kinds of samples, change through drafts, never drive the game to debug, a scenario's repository is named `plm-<scenario>` |
+| `.claude/skills/plm-authoring/SKILL.md` | yes | Claude Code | The same skill's name and description, sending it to the file above (Claude Code reads only `.claude/skills/`); a test keeps the two alike |
+| `.mcp.json` | no | Claude Code, VS Code | The daemon's MCP endpoint and token |
+| `.codex/config.toml` | no | Codex | The same, `[mcp_servers.playlikeme]` with `http_headers` |
+| `.gemini/settings.json` | no | Gemini CLI | The same, `httpUrl` with `headers`; `context.fileName` adds `AGENTS.md` |
+| `.cursor/mcp.json` | no | Cursor | The same, `url` with `headers` |
 
-The templates for these files live in the repo and are updated by the same
-command, so authoring rules ship with the platform version.
+- **The MCP config is written by `serve`, never committed.** Run from a
+  clone, it writes the `playlikeme` entry of each file (and Gemini's
+  `context.fileName`), keeping whatever else the file holds; a file that
+  does not parse is left alone and said in the log. The token is made once
+  and kept in the workspace, so the files are written on the first start
+  and again only when the port or the token changes. `.gitignore` lists
+  them: the token is this machine's secret. Each client still asks before it
+  first uses a project's MCP server (or trusts the folder). The released app
+  has no clone and writes none.
+- **The MCP server's instructions** point every agent that connects to the
+  authoring skill, with its three hardest rules in one sentence.
+- **Later:** a plugin (Claude Code, Codex, Gemini) bundling the MCP entry and
+  the skill, for anyone who builds without a clone.
 
 ## Phases
 
@@ -285,7 +302,7 @@ agent never drives the game to debug, it reads bundles and replays.
 | Backends | Phase 1: browser games over CDP. Later: native windows. See Backend interface. |
 | Authoring tools | Capture, cut, test, suggest threshold, verify, replay: deterministic code shared by the panel and the MCP server (see Editing by hand) |
 | MCP server | The authoring tools, plus incident and hypothesis queries, for the agent |
-| Authoring workspace | MCP config + agent instructions that carry the authoring rules, for any coding agent |
+| Agent setup | The MCP config each coding agent reads, written by `serve`, and the authoring rules as a skill (see Author setup) |
 | App | Local web app: scenarios, graph view, recording timeline, hypothesis queue, incident review |
 
 The App and the agent share one graph state and one edit API: the agent
@@ -594,7 +611,7 @@ launch:
 | Audience | Gets |
 |---|---|
 | Players | A packaged desktop app (installer or single executable) with its own runtime. They import shared scenarios and run them; no Python or uv. |
-| Scenario authors | A clone of the repo, run from source with uv. The authoring workspace gives their agent the MCP config and instructions. |
+| Scenario authors | A clone of the repo, run from source with uv. The clone gives their agent the MCP config and the authoring skill. |
 | Platform developers | The source, with uv. |
 
 ## Editing by hand
@@ -931,8 +948,7 @@ and their composition, and none from a node written for that one game.
 
 What is ruled out is code that bypasses nodes: a node that re-implements
 anchoring, cropping, thresholds or evidence saving instead of using the
-existing nodes for them. The authoring workspace's agent instructions hold
-the agent to this: before writing a local node it states which existing
+existing nodes for them. The authoring skill holds the agent to this: before writing a local node it states which existing
 nodes it tried and what new decision the node adds.
 
 What makes this possible is that the things bespoke code used to hard-wire
@@ -1040,7 +1056,7 @@ Rules every node follows:
 3. Review checks the contract, the effects, and that the node is general
    rather than tied to one game.
 4. On merge it gets a core id and version 1.0.0. Scenarios that used the
-   local id are migrated to the core id by `playlikeme author`, and become
+   local id are migrated to the core id by a migration of the platform, and become
    shareable.
 
 From then on the node is a compatibility contract (see Compatibility).
@@ -1258,6 +1274,10 @@ is planned. Each part that changes the panel is a demo on the board first.
 2. **New and installed scenarios**, from the scenario list of the run picker:
    - *New* takes a name and makes an empty scenario, already a git repository,
      for the agent to build in.
+   - A scenario's first commit, new or put in the folder by hand, brings the
+     files of `src/playlikeme/store/scenario_template/` it lacks: a README
+     saying what the repository is and linking back to PlayLikeMe. An
+     installed one arrives with its own history and gets nothing added.
    - *Install* takes a git address and clones it into `scenarios/`. Only
      `https` and `ssh` addresses are accepted, and nothing in the repository
      is executed. The main branch may have any name.
@@ -1320,7 +1340,7 @@ ported to Python and reused as far as it fits:
 | `core/smart/debugging` (debug engine, recorders, report model) | The basis of incident bundles and run records |
 | `core/smart/detection` (template, colour and text matching, scaling) | Reference for the detection primitives, extended with look-alike ranking |
 
-Ported files carry an attribution header (see CLAUDE.md and NOTICE.md).
+Ported files carry an attribution header (see AGENTS.md and NOTICE.md).
 Mobile games come later through an Android emulator backend over ADB, and
 importing Klick'r scenario backups is a later feature on top of that backend.
 
@@ -1388,7 +1408,7 @@ older or newer releases, so the platform treats these as public contracts:
 | Backend interface | Versioned; capabilities are added, never repurposed. |
 | Node protocol | Versioned. A node written for an older protocol keeps running. |
 | Core nodes | Semver per node. Within a major version: parameters may be added with defaults, never removed or changed in meaning; outputs keep their type. A breaking change is a new major version of the node, and the old one stays available until a migration moves scenarios over. |
-| Authoring workspace files | Regenerated by `playlikeme author`; user edits live in a separate file that is never overwritten. |
+| Agent setup files | The MCP config files are rewritten by `serve` in their `playlikeme` entry only; the skill ships with the platform version. |
 
 The app follows semantic versioning. A release that breaks any contract
 above is a major version, says so in its notes, and ships the migration.
