@@ -209,8 +209,9 @@ def main() -> int:
              "playlikeme.__version__ = api.disk_version(); "
              f"{NO_CHROME}; "
              "from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))")
+    # run from the clone, serve would take the clone's own scenarios/: the toy ones are here
     cmd = [sys.executable, "-c", entry, "serve", "--workspace", str(workspace),
-           "--ui-dir", str(PANEL / os.environ.get("PLM_E2E_DIST", "dist")), "--port", str(args.port),
+           "--scenarios", str(workspace / "scenarios"), "--ui-dir", str(PANEL / os.environ.get("PLM_E2E_DIST", "dist")), "--port", str(args.port),
            "--chrome-port", str(CHROME_PORT)]
     child = subprocess.Popen(cmd, cwd=REPO)
     try:
