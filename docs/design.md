@@ -1251,6 +1251,13 @@ installed from others, side by side. Each is a git repository of its own, so
 an author commits and pushes a scenario to a repository of theirs, and another
 author clones it into their `scenarios/` and carries on from there.
 
+A version is by the person git knows: their `user.name` and `user.email`,
+from the scenario's own config or else their global one, so a scenario they
+share is credited to them (a GitHub noreply address keeps their email
+private). When git knows no one, it is by `PlayLikeMe <playlikeme@localhost>`,
+so saving a version never fails for want of an identity. Whether the author
+or an agent made it stays in the commit's trailers.
+
 The folder is `scenarios/` in the workspace, or the one
 `playlikeme serve --scenarios DIR` names; the token, runs and drafts' results
 stay in the workspace. In a clone of PlayLikeMe, `scenarios/` at its root is

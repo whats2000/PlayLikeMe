@@ -11,10 +11,14 @@ import sys
 import threading
 from pathlib import Path
 
+# Who a version is by when git knows no one: a person's own `user.name` and `user.email` (the
+# scenario's config, else their global one) come first, so a scenario they share is theirs.
 IDENTITY = {
     "GIT_AUTHOR_NAME": "PlayLikeMe", "GIT_AUTHOR_EMAIL": "playlikeme@localhost",
     "GIT_COMMITTER_NAME": "PlayLikeMe", "GIT_COMMITTER_EMAIL": "playlikeme@localhost",
 }
+# the commands that make a commit, and so need someone to be by
+_COMMITS = {"commit-tree"}
 
 
 # Inherited from a hook or another tool, these would point git at a different repo.
@@ -93,8 +97,9 @@ class Git:
     def run(self, repo: Path, *args: str, input: bytes | None = None,
             env: dict | None = None, ok: tuple[int, ...] = (0,)) -> bytes:
         full = {k: v for k, v in os.environ.items() if k not in _STRAY}
-        full.update(IDENTITY)
         full["GIT_CONFIG_NOSYSTEM"] = "1"
+        if args and args[0] in _COMMITS and not self._known(repo, full):
+            full.update(IDENTITY)
         full.update(env or {})
         try:
             p = subprocess.run([self.exe, *args], cwd=str(repo), input=input,
@@ -105,6 +110,14 @@ class Git:
             msg = p.stderr.decode("utf-8", "replace").strip()
             raise StoreBroken(f"git {args[0]} failed: {msg}")
         return p.stdout
+
+    def _known(self, repo: Path, env: dict) -> bool:
+        """Whether git has a name and an email for the person, in the repository's config or theirs."""
+        for key in ("user.name", "user.email"):
+            p = subprocess.run([self.exe, "config", "--get", key], cwd=str(repo), capture_output=True, env=env)
+            if p.returncode != 0 or not p.stdout.strip():
+                return False
+        return True
 
     def clone(self, address: str, dest: Path, cancel: threading.Event) -> None:
         """Clone `address` into the new folder `dest` until done or `cancel` is set. Signing in is
