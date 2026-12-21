@@ -208,6 +208,8 @@ def main() -> int:
              f"api.VERSION_FILE = pathlib.Path(os.environ[{VERSION_FILE_ENV!r}]); "
              "playlikeme.__version__ = api.disk_version(); "
              f"{NO_CHROME}; "
+             # not the clone's daemon: the coding agents' MCP config there stays the author's
+             "import playlikeme.daemon.agent_config as agent_config; agent_config.clone_root = lambda: None; "
              "from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))")
     # run from the clone, serve would take the clone's own scenarios/: the toy ones are here
     cmd = [sys.executable, "-c", entry, "serve", "--workspace", str(workspace),
