@@ -123,11 +123,28 @@ def test_a_name_in_use_is_refused_whatever_its_case(api):
     assert (r.status_code, r.json()["code"], r.json()["scenario"]) == (409, "taken", "toy")
 
 
-def test_an_empty_scenario_does_not_run(api):
+@pytest.mark.parametrize("mode", ["safe", "live"])
+def test_an_empty_scenario_does_not_act(api, mode):
     api.post("/api/scenarios", {"name": "coins"})
-    r = api.post("/api/runs", {"scenario": "coins", "target": "tab", "mode": "observe"})
+    r = api.post("/api/runs", {"scenario": "coins", "target": "tab", "mode": mode})
     assert (r.status_code, r.json()["code"]) == (400, "nothing")
     assert api.auth.ws.runs("coins") == []
+
+
+def test_an_empty_scenario_observes(api):
+    # it records the real app, for the first template to be cut from
+    api.post("/api/scenarios", {"name": "coins"})
+    r = api.post("/api/runs", {"scenario": "coins", "target": "tab", "mode": "observe"})
+    assert r.status_code == 200, r.text
+    rid = r.json()["run"]
+    assert api.auth.ws.runs("coins") == [rid]
+    assert api.post(f"/api/runs/{rid}/stop").status_code == 200
+
+
+def test_an_empty_scenario_replays(api, tmp_path):
+    api.post("/api/scenarios", {"name": "coins"})
+    r = api.post("/api/runs/replay", {"scenario": "coins", "frames_dir": str(frames(tmp_path, 2))})
+    assert r.status_code == 200, r.text
 
 
 def test_a_name_in_any_script_works_to_the_frames_of_its_runs(api, tmp_path):

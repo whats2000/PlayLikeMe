@@ -132,7 +132,7 @@ class Scenario(_Strict):
     counters: list[Counter] = []
     collections: list[CollectionDecl] = []
     flags: list[FlagDecl] = []
-    states: dict[str, State]           # none yet: a new scenario, which loads but does not run
+    states: dict[str, State]           # none yet: a new scenario, which can only observe
     global_events: list[Event] = []
     on_unknown: list[Event] = []   # reversible recovery tried on screens no state matches
     limits: Limits = Limits()

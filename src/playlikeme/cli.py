@@ -255,7 +255,7 @@ def _run(args) -> int:
     except ScenarioError as e:
         print(f"error: {e}")
         return 1
-    if not loaded.scenario.states:
+    if not loaded.scenario.states and args.mode != "observe":   # with no states it can only observe
         print(f"error: {loaded.scenario.id} has nothing to run yet")
         return 1
     clock = SystemClock()

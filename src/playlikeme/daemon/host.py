@@ -40,8 +40,10 @@ class Refused(StoreError):
         super().__init__(message)
 
 
-def _something_in(loaded) -> None:
-    if not loaded.scenario.states:
+def _something_in(loaded, mode: Mode) -> None:
+    """A scenario with no states yet can observe (to record the real app for its first
+    template); it has nothing to act on, so the other modes are refused."""
+    if not loaded.scenario.states and mode is not Mode.OBSERVE:
         raise Refused(400, "nothing", f"{loaded.scenario.id} has nothing to run yet")
 
 
@@ -179,7 +181,7 @@ class RunnerHost:
         self._reserve(scenario)
         try:
             loaded = self.auth.load_live(scenario)
-            _something_in(loaded)
+            _something_in(loaded, mode)
             isolated = getattr(self.backend_factory, "isolated", None)
             if isolated is not None:
                 self._finish_old(scenario, leaving=1)
@@ -228,7 +230,7 @@ class RunnerHost:
         try:
             files = self._png_files(frames_dir)
             loaded = self.auth.load_live(scenario)
-            _something_in(loaded)
+            _something_in(loaded, Mode.OBSERVE)
             clock = FakeClock()
             backend = ReplayBackend(_PngFrames(files), clock, interval_ms)
             self._finish_old(scenario, leaving=1)

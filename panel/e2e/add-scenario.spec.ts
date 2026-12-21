@@ -10,7 +10,7 @@ const picker = (p: Page) => p.locator('[data-region="titlebar"] button.scn')
 const list = (p: Page) => p.locator('.rpk')
 const auth = () => ({ headers: { Authorization: `Bearer ${token()}` } })
 
-test('a new scenario opens empty, cannot start, and is handed to the agent', async ({ page }, info) => {
+test('a new scenario opens empty, can only observe, and is handed to the agent', async ({ page }, info) => {
   const name = `zz-made-${info.workerIndex}-${info.repeatEachIndex}`
   await openPanel(page, { width: 1200, theme: 'light', scenario: 'toy' })
   await picker(page).click()
@@ -26,7 +26,19 @@ test('a new scenario opens empty, cannot start, and is handed to the agent', asy
   await expect(list(page)).toHaveCount(0)
   await expect(picker(page)).toContainText(name)
   await expect(page.locator('[data-testid="canvas-empty"]')).toBeVisible()
-  await expect(page.locator('.rc [data-a="start"]')).toHaveAttribute('aria-disabled', 'true')
+  // with no states it can still observe, to record the real app for its first template
+  const play = page.locator('.rc [data-a="start"]')
+  await expect(play).not.toHaveAttribute('aria-disabled', 'true')
+  await play.click()
+  const box = page.locator('.rsp')
+  await expect(box.locator('[data-mode="observe"]')).toHaveAttribute('aria-checked', 'true')
+  for (const m of ['safe', 'live']) {
+    const mode = box.locator(`[data-mode="${m}"]`)
+    await expect(mode).toHaveAttribute('aria-disabled', 'true')
+    await expect(mode).toHaveAttribute('aria-description', 'No states yet: it can only observe')
+  }
+  await page.keyboard.press('Escape')
+  await expect(box).toBeHidden()
   const all = (await (await page.request.get(`${BASE}/api/status`, auth())).json()) as { id: string; source: string | null; trusted: boolean }[]
   expect(all.find((s) => s.id === name)).toMatchObject({ source: null, trusted: true })
   await page.locator('[data-a="build"]').click()

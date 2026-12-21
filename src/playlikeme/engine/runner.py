@@ -406,7 +406,8 @@ class Runner:
         marks = []
         new_unknown = False
         if seen:
-            unknown = report.state is None
+            # with no states yet an unknown screen is expected, no anomaly
+            unknown = report.state is None and bool(self.scenario.states)
             # the first step on an unidentified screen is the one the log warns on (未知畫面);
             # a step waiting for the screen its event expects is not unidentified
             new_unknown = unknown and report.status is RunStatus.RUNNING and "unknown" not in self._streaks
@@ -666,7 +667,9 @@ class Runner:
             if self._unknown_since is None:
                 self._unknown_since = now
             self.trace.add(now, frame.seq, None, "unknown", why=key)
-            if now - self._unknown_since >= self.scenario.limits.unknown_grace_ms:
+            # with no states yet every screen is unknown, and that is expected: it only watches
+            if (self.scenario.states
+                    and now - self._unknown_since >= self.scenario.limits.unknown_grace_ms):
                 if self._recoveries:
                     key, args = "pause.unknown_after_recovery", {"count": self._recoveries}
                 return self._pause(report, IncidentKind.UNKNOWN_STATE, key, **args)
