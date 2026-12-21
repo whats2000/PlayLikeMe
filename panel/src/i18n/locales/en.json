@@ -658,6 +658,7 @@
     "unallow": "Only observe again",
     "unallowTip": "Later runs can only observe",
     "barred": "Press Allow to act first",
+    "barredEmpty": "No states yet: it can only observe",
     "trustFailed": "Not changed: {e}"
   },
   "runs": {

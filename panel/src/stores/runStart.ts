@@ -105,8 +105,10 @@ export const useRunStart = defineStore('runStart', () => {
   const chosen = computed(() => targets.value.find((x) => x.id === target.value) ?? null)
   /** installed and not allowed to act yet: only observing can be started (the daemon holds it to that) */
   const locked = computed(() => conn.status.find((e) => e.id === scenario.value)?.trusted === false)
-  const barred = (m: RunMode): boolean => locked.value && m !== 'observe'
-  watch(locked, () => void (mode.value && barred(mode.value) && (mode.value = 'observe')))
+  /** a scenario with no states yet: it can only observe (every screen is unknown, and that is expected) */
+  const empty = computed(() => !!run.doc && !run.doc.scenario.states.length)
+  const barred = (m: RunMode): boolean => (locked.value || empty.value) && m !== 'observe'
+  watch([locked, empty], () => void (mode.value && barred(mode.value) && (mode.value = 'observe')))
   /** a start request is out (its answer not back yet) */
   const inFlight = ref(false)
   const canStart = computed(
@@ -603,7 +605,7 @@ export const useRunStart = defineStore('runStart', () => {
   })
 
   return {
-    isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen, locked, barred,
+    isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen, locked, empty, barred,
     port, portRemembered, finding, portEditing, portMsg, findPort, editPort, restorePort, clearPortMsg,
     plan, planMsg, savePlan, clearPlanMsg, looked, launching, launched, landed, canLaunch, waitingForPage, launch,
     rememberedMode, refreshTargets, open, close, pickTarget, pickMode, start,

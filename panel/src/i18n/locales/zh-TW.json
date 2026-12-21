@@ -658,6 +658,7 @@
     "unallow": "改回只觀察",
     "unallowTip": "之後的執行只能觀察",
     "barred": "先按「允許操作」",
+    "barredEmpty": "還沒有狀態，只能觀察",
     "trustFailed": "沒有更改：{e}"
   },
   "runs": {

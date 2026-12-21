@@ -658,6 +658,7 @@
     "unallow": "改回只观察",
     "unallowTip": "之后的运行只能观察",
     "barred": "先按“允许操作”",
+    "barredEmpty": "还没有状态，只能观察",
     "trustFailed": "没有更改：{e}"
   },
   "runs": {

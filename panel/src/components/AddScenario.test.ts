@@ -198,15 +198,67 @@ describe('starting an installed scenario', () => {
 })
 
 describe('a scenario with nothing in it yet', () => {
-  it('▶ says so and opens nothing', async () => {
+  function empty() {
     const s = setup()
     s.run.doc = { ...s.run.doc!, run: null, scenario: { ...s.run.doc!.scenario, states: [] } } as UiRun
+    return s
+  }
+
+  it('▶ can be pressed: it opens the start box', async () => {
+    const w = empty().show(RunControls)
+    const b = w.find('[data-a="start"]')
+    expect(b.attributes('aria-disabled')).toBeUndefined()
+    expect(b.attributes('aria-label')).toBe(i18n.global.t('ctl.start'))
+    await b.trigger('click')
+    expect(w.emitted('open-run-start')).toHaveLength(1)
+  })
+
+  it('with no scenario at all, ▶ says so and opens nothing', async () => {
+    const s = setup()
+    s.run.doc = null
+    vi.spyOn(api, 'status').mockResolvedValue([])
+    await s.run.start('')
+    expect(s.run.none).toBe(true)
     const w = s.show(RunControls)
     const b = w.find('[data-a="start"]')
     expect(b.attributes('aria-disabled')).toBe('true')
     expect(b.attributes('aria-label')).toBe(i18n.global.t('ctl.nothing'))
     await b.trigger('click')
-    expect(useRunStart().isOpen).toBe(false)
+    expect(w.emitted('open-run-start')).toBeUndefined()
+  })
+
+  it('the start box offers only observe, whatever mode was used last, and says why', async () => {
+    localStorage.setItem('plm.runStart.mode', JSON.stringify('safe'))
+    const s = empty()
+    const rs = useRunStart()
+    rs.open()
+    rs.openedAt = 0
+    const w = s.show(RunStartPopover)
+    await flushPromises()
+    expect(rs.empty).toBe(true)
+    expect(rs.mode).toBe('observe')
+    for (const m of ['safe', 'live']) {
+      const b = w.find(`[data-mode="${m}"]`)
+      expect(b.attributes('aria-disabled')).toBe('true')
+      expect(b.attributes('aria-description')).toBe(i18n.global.t('start.barredEmpty'))
+      await b.trigger('click')
+      expect(rs.mode).toBe('observe')
+    }
+    expect(w.find('[data-mode="observe"]').attributes('aria-disabled')).toBeUndefined()
+    expect(JSON.parse(localStorage.getItem('plm.runStart.mode')!)).toBe('safe')
+  })
+
+  it('once it has a state, every mode can be picked again', async () => {
+    const s = empty()
+    const rs = useRunStart()
+    rs.open()
+    rs.mode = 'observe'
+    expect(rs.barred('safe')).toBe(true)
+    s.run.doc = structuredClone(toy) as unknown as UiRun
+    await flushPromises()
+    expect(rs.barred('safe')).toBe(false)
+    rs.pickMode('safe')
+    expect(rs.mode).toBe('safe')
   })
 
   it('the canvas hands it to the agent with the request begun, and keeps words already there', async () => {

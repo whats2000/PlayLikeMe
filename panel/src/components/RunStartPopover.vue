@@ -69,7 +69,8 @@ async function fieldDone(): Promise<void> {
   await nextTick()
   focusIn()
 }
-const modeTip = (m: RunMode) => t(rs.barred(m) ? 'start.barred' : `start.modeTip.${m}`)
+/** a mode that cannot be picked says why: no states yet, or not allowed to act yet */
+const modeTip = (m: RunMode) => t(rs.barred(m) ? (rs.empty ? 'start.barredEmpty' : 'start.barred') : `start.modeTip.${m}`)
 /** where an installed scenario came from (its row lets it act, or takes that back); null: made here */
 const source = computed(() => conn.status.find((e) => e.id === run.doc?.scenario.id)?.source ?? null)
 const trusting = ref(false)
