@@ -119,6 +119,7 @@ stays with the user.
 | Milestone | Delivers | For |
 |---|---|---|
 | **1. Trustworthy engine** | Node protocol, core and pattern nodes, CDP backend, state-machine runner, incident bundles, author web panel with live status, evidence and in-place adjustments (redraw a box on the frame, change a value, turn a rule on or off, test one node), MCP for the author's agent, one scenario per window. The reference scenario runs. | Authors |
+| **1b. Capture and input modules** | A target, its capture and its input as separate modules that register themselves, so a new device is added as a module; OS window capture for frames fast enough for real-time games, checked pixel for pixel before it is trusted; pointer moves without a click and held keys. Planned: [capture-input-modules](planned/capture-input-modules.md). | Authors, players |
 | **2. Recording-assisted authoring** | Recorder, segmentation into states, action alignment, the agent's draft scenario and hypotheses, confirmation in the panel. | Authors |
 | **2b. Inputs, outputs and agent runs** | Typed inputs and data tables with per-row state and resume, a type-text action, secret inputs kept out of logs and frames, declared outputs and a run result, an Ask AI node with a checked output schema and a per-run budget, `run_scenario` and `get_run_output` for the agent under per-scenario permissions, the data-entry reference scenario. | Authors, teams automating business software |
 | **3. Many scenarios** | Scheduler with priorities, preemption and resume across scenarios and windows. | Authors, players |
