@@ -102,7 +102,7 @@ export function useEventStep(state: () => string, id: () => string) {
   const run = useRun()
   const canvas = useCanvas()
   const recorded = useRecordedFrames()
-  const steps = computed(() => run.doc?.run?.steps ?? [])
+  const steps = computed(() => run.steps)
   const sid = computed(() => state() || (canvas.level.kind === 'state' ? canvas.level.id : '') || null)
   const def = computed<UiEvent | null>(() => {
     const sc = run.doc?.scenario

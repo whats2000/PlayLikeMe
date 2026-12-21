@@ -26,7 +26,7 @@ const run = useRun()
 const ins = useInspector()
 const recorded = useRecordedFrames()
 
-const steps = computed(() => run.doc?.run?.steps ?? [])
+const steps = computed(() => run.steps)
 const st = computed(() => run.doc?.scenario.states.find((x) => x.id === props.sid) ?? null)
 const now = computed(() => lastIn(steps.value, props.sid, run.index))
 /** the step shown: the latest one once its record is here */

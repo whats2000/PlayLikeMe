@@ -41,7 +41,7 @@ const alertH = ref(0)
 useResizeObserver(alertEl, () => (alertH.value = alertEl.value ? alertEl.value.offsetHeight + 6 : 0))
 provide('inspectorBodyHeight', computed(() => bodyH.value - (alertEl.value ? alertH.value : 0)))
 
-const steps = computed(() => run.doc?.run?.steps ?? [])
+const steps = computed(() => run.steps)
 const now = computed(() => (steps.value.length ? Math.min(run.index, steps.value.length - 1) : -1))
 /** the step shown: the current one once its record is here */
 const { at: i, rules, pending } = useStepRules(now)

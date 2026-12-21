@@ -18,7 +18,7 @@ const run = useRun()
 const ins = useInspector()
 const sel = useSelection()
 
-const steps = computed(() => run.doc?.run?.steps ?? [])
+const steps = computed(() => run.steps)
 const k = computed(() => lastIn(steps.value, props.state, run.index))
 const { rules } = useStepRules(k)
 const short = (n: string) => n.replace(/^[\w-]+\./, '')
