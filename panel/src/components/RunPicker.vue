@@ -36,7 +36,7 @@ const viewed = computed(() => (run.switching ? run.switching.run : (run.doc?.run
 const label = (id: string) => (scenario.value ? runLabel(scenario.value, id) : id)
 const name = computed(() => {
   const s = scenario.value
-  if (!s) return '—'
+  if (!s) return run.none ? t('runs.scenarios') : '—'
   return viewed.value ? `${s} ${label(viewed.value)}` : s
 })
 const tip = computed(() =>
@@ -71,6 +71,15 @@ const rows = computed(() => {
   })
 })
 
+// A form asked for from elsewhere: the list opens on it, at this button. Popover takes the press
+// that asked for its opener (`currentTarget`), so the same press is not a click outside it.
+watch(() => add.asked, (a) => {
+  if (!a) return
+  add.asked = null
+  if (open.value) void nextTick(() => document.querySelector<HTMLElement>('.rpk form input')?.focus({ preventScroll: true }))
+  else pop.value?.show({ currentTarget: a.from } as unknown as Event, btn.value ?? undefined)
+})
+
 function toggle(e: Event): void {
   pop.value?.toggle(e, btn.value ?? undefined)
 }
@@ -79,7 +88,7 @@ function onShow(): void {
   void folder.reread(true)
   void nextTick(() => {
     // a scenario without runs, or one still loading, has no run row to start from
-    const at = ['[data-run][aria-current="true"]', '[data-run]', '[data-scenario][aria-current="true"]', '[data-scenario]', '[data-add]']
+    const at = ['form input', '[data-run][aria-current="true"]', '[data-run]', '[data-scenario][aria-current="true"]', '[data-scenario]', '[data-add]']
     for (const q of at) {
       const el = document.querySelector<HTMLElement>(`.rpk ${q}`)
       if (el) return el.focus({ preventScroll: true })
@@ -222,7 +231,7 @@ onBeforeUnmount(offEsc)
         </div>
       </TransitionGroup>
       <AddScenario @leave="close(true)" />
-      <div class="rpk-sec">{{ t('runs.list') }} <span>{{ rows.length }}</span></div>
+      <div v-if="!run.none" class="rpk-sec" data-list>{{ t('runs.list') }} <span>{{ rows.length }}</span></div>
       <button
         v-for="(r, i) in rows"
         :key="r.id"

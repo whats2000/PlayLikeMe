@@ -673,6 +673,8 @@
     "tipScenario": "{s} 보는 중 · 클릭: 시나리오 전환",
     "ariaScenario": "{s}, 시나리오나 실행 전환",
     "ariaNone": "시나리오 전환",
+    "none": "시나리오 없음",
+    "noneYet": "아직 시나리오가 없습니다",
     "retrying": "다시 시도하는 중…",
     "untrusted": "신뢰 안 함",
     "untrustedTip": "관찰만 합니다. ▶에서 조작을 허용할 수 있습니다",

@@ -85,5 +85,14 @@ export const useAddScenario = defineStore('addScenario', () => {
     await api.cancelInstall(address).catch(() => {}) // not told: the install goes on, and still shows
   }
 
-  return { kind, texts, busy, problem, canAdd, done, failed, open, close, typed, submit, cancel }
+  /** A form asked for from outside the list (the empty canvas): the list opens on it. `from` is
+   * what was pressed, so that press is not taken for a click outside the list. */
+  const asked = shallowRef<{ kind: AddKind; from: HTMLElement } | null>(null)
+  function ask(k: AddKind, from: HTMLElement): void {
+    if (busy.value) return
+    open(k)
+    asked.value = { kind: k, from }
+  }
+
+  return { kind, texts, busy, problem, canAdd, done, failed, asked, open, ask, close, typed, submit, cancel }
 })

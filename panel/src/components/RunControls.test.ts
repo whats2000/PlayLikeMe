@@ -190,4 +190,15 @@ describe('RunControls', () => {
     expect(resume.element).toBe(hold.element)
     expect(document.activeElement).toBe(resume.element)
   })
+
+  it('with no scenario at all there is nothing to run: play is disabled', async () => {
+    const { w } = make(null)
+    vi.spyOn(api, 'status').mockResolvedValue([])
+    await useRun().start('')
+    await flushPromises()
+    const b = w.find('[data-a="start"]')
+    expect(b.attributes('aria-disabled')).toBe('true')
+    await b.trigger('click')
+    expect(w.emitted('open-run-start')).toBeUndefined()
+  })
 })

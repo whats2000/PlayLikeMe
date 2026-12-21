@@ -673,6 +673,8 @@
     "tipScenario": "{s} を表示中 · クリック: シナリオを切り替え",
     "ariaScenario": "{s}、シナリオや実行を切り替え",
     "ariaNone": "シナリオを切り替え",
+    "none": "シナリオなし",
+    "noneYet": "シナリオがまだありません",
     "retrying": "再試行中…",
     "untrusted": "未信頼",
     "untrustedTip": "観察だけします。▶ から操作を許可できます",

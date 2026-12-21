@@ -7,6 +7,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { UiRun } from '../api/contract'
 import { i18n } from '../i18n'
+import { useAddScenario } from '../stores/addScenario'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
 import RunPicker from './RunPicker.vue'
@@ -147,5 +148,48 @@ describe('RunPicker', () => {
     mounted.push(w)
     expect(w.find('.scn-name').text()).toBe('toy')
     expect(w.find('button.scn').attributes('aria-label')).toBe('toy, switch scenario or run')
+  })
+
+  it('with no scenario at all the button says Scenarios, and the list has no empty heading', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    vi.spyOn(api, 'status').mockResolvedValue([])
+    vi.spyOn(api, 'rereadScenarios').mockResolvedValue({ ok: true })
+    const conn = useConnection()
+    conn.state = 'online'
+    await useRun().start('')
+    const w = mount(RunPicker, { attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
+    mounted.push(w)
+    expect(w.find('.scn-name').text()).toBe('Scenarios')
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('.rpk [data-add="new"]')).not.toBeNull()
+    expect(document.querySelector('.rpk .rpk-sec[data-list]')).toBeNull()
+  })
+
+  it('a form asked for from elsewhere opens the list on it, with the keyboard in its field', async () => {
+    const { w } = await make()
+    vi.spyOn(api, 'rereadScenarios').mockResolvedValue({ ok: true })
+    const from = document.createElement('button')
+    document.body.append(from)
+    useAddScenario().ask('install', from)
+    await flushPromises()
+    expect((w.findComponent(Popover).vm as unknown as { visible: boolean }).visible).toBe(true)
+    w.findComponent(Popover).vm.$emit('show')
+    await flushPromises()
+    expect(document.activeElement?.closest('form')?.dataset.form).toBe('install')
+    // the press that asked is the opener's own: it does not count as a click outside
+    expect((w.findComponent(Popover).vm as unknown as { isTargetClicked(e: { target: Node }): boolean }).isTargetClicked({ target: from })).toBe(true)
+  })
+
+  it('asked while the list is open, the field takes the keyboard', async () => {
+    const { w } = await make()
+    vi.spyOn(api, 'rereadScenarios').mockResolvedValue({ ok: true })
+    await w.find('button.scn').trigger('click')
+    w.findComponent(Popover).vm.$emit('show')
+    await flushPromises()
+    useAddScenario().ask('new', document.body)
+    await flushPromises()
+    expect(document.activeElement?.closest('form')?.dataset.form).toBe('new')
   })
 })

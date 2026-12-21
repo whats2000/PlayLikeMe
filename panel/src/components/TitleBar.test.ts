@@ -1,10 +1,11 @@
 import { createTestingPinia } from '@pinia/testing'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { RunStatus, UiRun, UiStep } from '../api/contract'
+import { api } from '../api/client'
 import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
@@ -193,5 +194,15 @@ describe('TitleBar', () => {
     const w = make(doc('stopped'))
     await w.find('.st').trigger('mouseenter')
     expect(w.find('[role="tooltip"]').text()).toContain('toy-0001 · 8 steps')
+  })
+
+  it('with no scenario at all there is no status to tell: only the scenario button stays', async () => {
+    vi.useRealTimers()
+    const w = make(null)
+    vi.spyOn(api, 'status').mockResolvedValue([])
+    await useRun().start('')
+    await flushPromises()
+    expect(w.find('.scn-name').text()).toBe('Scenarios')
+    expect(w.findComponent({ name: 'StatusSentence' }).exists()).toBe(false)
   })
 })

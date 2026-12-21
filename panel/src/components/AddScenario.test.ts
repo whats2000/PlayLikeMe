@@ -10,6 +10,7 @@ import { api, ApiError } from '../api/client'
 import type { UiRun } from '../api/contract'
 import CanvasEmpty from '../canvas/CanvasEmpty.vue'
 import { i18n } from '../i18n'
+import { useAddScenario } from '../stores/addScenario'
 import { useAgent } from '../stores/agent'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
@@ -216,5 +217,19 @@ describe('a scenario with nothing in it yet', () => {
     agent.text = 'mine'
     await w.find('[data-a="build"]').trigger('click')
     expect(agent.text).toBe('mine')
+  })
+
+  it('with no scenario at all, the canvas says so and asks for a new or an installed one, at the list', async () => {
+    const { run } = setup()
+    run.doc = null
+    const w = setup().show(CanvasEmpty, { scenario: null })
+    expect(w.text()).toContain('No scenarios yet')
+    expect(w.find('[data-a="build"]').exists()).toBe(false)
+    const add = useAddScenario()
+    await w.find('[data-a="first-install"]').trigger('click')
+    expect(add.kind).toBe('install')
+    expect(add.asked?.from).toBe(w.find('[data-a="first-install"]').element)
+    await w.find('[data-a="first-new"]').trigger('click')
+    expect(add.kind).toBe('new')
   })
 })

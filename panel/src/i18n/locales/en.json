@@ -673,6 +673,8 @@
     "tipScenario": "Viewing {s} · click: switch scenario",
     "ariaScenario": "{s}, switch scenario or run",
     "ariaNone": "Switch scenario",
+    "none": "No scenario",
+    "noneYet": "No scenarios yet",
     "retrying": "Retrying…",
     "untrusted": "Untrusted",
     "untrustedTip": "It only observes; ▶ lets you allow it to act",

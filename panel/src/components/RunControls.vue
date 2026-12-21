@@ -63,8 +63,8 @@ async function act(a: Act): Promise<void> {
     toasts.show(e instanceof ApiError ? t(`ctl.refused.${a}`, { e: e.message }) : t('ctl.unsure'))
   }
 }
-/** a scenario with nothing in it yet has nothing to run */
-const nothing = computed(() => main.value === 'start' && !!run.doc && !run.doc.scenario.states.length)
+/** no scenario at all, or one with nothing in it yet: nothing to run */
+const nothing = computed(() => main.value === 'start' && (run.none || (!!run.doc && !run.doc.scenario.states.length)))
 function onMain(e: Event): void {
   if (nothing.value) return
   if (main.value === 'start') emit('open-run-start', e)

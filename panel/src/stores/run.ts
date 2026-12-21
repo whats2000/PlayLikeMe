@@ -128,6 +128,10 @@ export const useRun = defineStore('run', () => {
     return tail?.of === run.moves ? tail : (tail = tailOf(run))
   }
   let loadSeq = 0
+  /** The daemon has no scenario at all, as far as this page knows: said by the start, or by a list
+   * the last one left. The first one to appear then is viewed. */
+  const empty = ref(false)
+  const none = computed(() => empty.value && !doc.value)
   /** the first load, failed: asked again on the next snapshot (the daemon may be back) */
   let retry: (() => Promise<void>) | null = null
   const toasts = useToasts()
@@ -155,6 +159,7 @@ export const useRun = defineStore('run', () => {
   async function load(scenario: string, run?: string): Promise<void> {
     const seq = ++loadSeq
     wanted.value = scenario
+    empty.value = false
     loading = true
     const on = doc.value
     const other = on?.run?.id !== run
@@ -336,13 +341,19 @@ export const useRun = defineStore('run', () => {
     if (!d || !v || d.run?.status !== 'stopped') return false
     return v.live === d.versions.live && v.going_live === d.versions.going_live && v.pinned === d.versions.pinned
   }
-  /** The list no longer has the scenario viewed (or loading): its folder was moved out, or another
-   * panel deleted it. The first one left is viewed, or none, as on a first start. True when it left. */
-  function left(item: WsItem): boolean {
-    const on = wanted.value ?? doc.value?.scenario.id
+  /** A new list of scenarios. With none on screen, the first one to appear is viewed. One no longer
+   * in it while viewed (or loading): its folder was moved out, or another panel deleted it; the
+   * first one left is viewed, or none, as on a first start. True when what is viewed changed. */
+  function listed(item: WsItem): boolean {
     const all = item.status as { id: string }[] | undefined
-    if (!on || !Array.isArray(all) || all.some((e) => e.id === on)) return false
+    if (!Array.isArray(all)) return false
     const first = all.find((e) => e.id === safeGet(SCN_KEY)) ?? all[0]
+    if (empty.value) {
+      if (first) pickScenario(first.id)
+      return !!first
+    }
+    const on = wanted.value ?? doc.value?.scenario.id
+    if (!on || all.some((e) => e.id === on)) return false
     if (first) {
       pickScenario(first.id)
       return true
@@ -358,14 +369,15 @@ export const useRun = defineStore('run', () => {
     doc.value = null
     index.value = 0
     follow.value = true
+    empty.value = true
     return true
   }
   let snapshots = 0
   conn.on('snapshot', (item) => {
     const first = snapshots++ === 0
-    if (!left(item)) resync(first ? ((item.live as LiveStates | undefined) ?? null) : null)
+    if (!listed(item)) resync(first ? ((item.live as LiveStates | undefined) ?? null) : null)
   })
-  conn.on('scenarios', (item) => void left(item))
+  conn.on('scenarios', (item) => void listed(item))
   conn.on('gap', () => resync())
 
   /** The run named by `?scenario=&run=`, else the first scenario's latest run. */
@@ -382,6 +394,7 @@ export const useRun = defineStore('run', () => {
       const kept = safeGet(SCN_KEY)
       const first = all.find((x) => x.id === kept) ?? all[0]
       if (first) await load(first.id, 'latest')
+      else empty.value = !wanted.value
     } catch (e) {
       failed(e, () => start(search))
     }
@@ -803,7 +816,7 @@ export const useRun = defineStore('run', () => {
   }
 
   return {
-    doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, writtenItem, frameGone,
+    none, doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, writtenItem, frameGone,
     range, rangeMs, full, back, bounds, span, window, aim, aimAt, still, first, overview, bar, bars, odd, seekOdd, goTime, goSpan, goUsual, goSeq, shift, setRange,
     /** a stretch is being read */
     reading: computed(() => aim.value !== null),

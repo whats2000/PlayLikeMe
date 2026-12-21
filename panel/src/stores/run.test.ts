@@ -649,3 +649,61 @@ describe('the viewed scenario leaves the list (moved out of the folder by hand)'
     expect(uiRun).not.toHaveBeenCalled()
   })
 })
+
+describe('no scenario at all', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'health').mockResolvedValue({ version: '0.1.0', disk_version: '0.1.0' } as never)
+  })
+  const list = (...ids: string[]) => ({ type: 'scenarios', status: ids.map((id) => ({ id, run: null, run_status: null })), live: {} }) as never
+
+  it('is said when the daemon has none at the start', async () => {
+    vi.spyOn(api, 'status').mockResolvedValue([])
+    const r = useRun()
+    expect(r.none).toBe(false)
+    await r.start('')
+    expect(r.none).toBe(true)
+  })
+
+  it('is not said while the first one loads, nor when the list could not be read', async () => {
+    const r = useRun()
+    vi.spyOn(api, 'status').mockRejectedValue(new Error('down'))
+    await r.start('')
+    expect(r.none).toBe(false)
+    vi.spyOn(api, 'status').mockResolvedValue([{ id: 'toy' }] as never)
+    vi.spyOn(api, 'uiRun').mockImplementation(() => new Promise(() => {}))
+    void r.start('')
+    await nextTick()
+    expect(r.none).toBe(false)
+  })
+
+  it('is said when the last one leaves the list', async () => {
+    vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    useConnection().receive(list())
+    expect(r.none).toBe(true)
+  })
+
+  it('the first one to appear is viewed', async () => {
+    vi.spyOn(api, 'status').mockResolvedValue([])
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.start('')
+    useConnection().receive(list('toy'))
+    await vi.waitFor(() => expect(r.doc?.scenario.id).toBe('toy'))
+    expect(uiRun).toHaveBeenCalledWith('toy', 'latest', expect.any(Number))
+    expect(r.none).toBe(false)
+  })
+
+  it('a list arriving while the start still decides does not load a second time', async () => {
+    let answer!: (v: never) => void
+    vi.spyOn(api, 'status').mockImplementation(() => new Promise((res) => { answer = res }))
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    const s = r.start('')
+    useConnection().receive(list('toy'))
+    answer([{ id: 'toy' }] as never)
+    await s
+    expect(uiRun).toHaveBeenCalledTimes(1)
+  })
+})

@@ -3393,8 +3393,10 @@ function testHook() {
         <span>{{ t('canvas.errShort') }}</span>
       </span>
     </div>
-    <Transition name="gc-empty">
-      <CanvasEmpty v-if="run.doc && !run.doc.scenario.states.length && !run.switching" :scenario="run.doc.scenario.id" />
+    <!-- keyed: no scenario at all and the first one still empty are two states; one fades out, then the other in -->
+    <Transition name="gc-empty" mode="out-in">
+      <CanvasEmpty v-if="run.doc && !run.doc.scenario.states.length && !run.switching" key="empty" :scenario="run.doc.scenario.id" />
+      <CanvasEmpty v-else-if="run.none" key="none" :scenario="null" />
     </Transition>
     <Breadcrumb
       v-if="run.doc"

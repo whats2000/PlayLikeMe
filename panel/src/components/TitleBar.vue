@@ -89,7 +89,7 @@ onBeforeUnmount(offEsc)
 <template>
   <div ref="bar" class="region tb" data-region="titlebar" :aria-label="t('region.titlebar')">
     <RunPicker :kind="status.kind" />
-    <StatusSentence :status="status" />
+    <StatusSentence v-if="!run.none" :status="status" />
     <span v-if="tag" v-tooltip.bottom="tag.tip" class="mt" :data-mode="tag.mode" tabindex="0">{{ tag.text }}</span>
     <span class="tb-gap" />
     <VersionChip />

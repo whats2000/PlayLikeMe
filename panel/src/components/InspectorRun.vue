@@ -88,9 +88,9 @@ const expectOf = computed(() => (run.doc ? expectsIn(run.doc) : () => null))
 watchEffect(() => {
   const x = s.value
   if (!run.doc) {
-    // no scenario: loading says so; one that cannot load leaves the inspector empty (the canvas
-    // and the title say why, once)
-    ins.head = run.error ? { title: '' } : { icon: 'alert', title: t('status.loading') }
+    // no scenario: loading says so; none at all says that; one that cannot load leaves the
+    // inspector empty (the canvas and the title say why, once)
+    ins.head = run.none ? { title: t('runs.none') } : run.error ? { title: '' } : { icon: 'alert', title: t('status.loading') }
     return
   }
   if (!run.doc.run || !x) {

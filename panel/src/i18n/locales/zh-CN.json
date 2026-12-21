@@ -673,6 +673,8 @@
     "tipScenario": "正在看 {s} · 点开：切换情境",
     "ariaScenario": "{s}，切换情境或运行",
     "ariaNone": "切换情境",
+    "none": "没有情境",
+    "noneYet": "还没有情境",
     "retrying": "重试中…",
     "untrusted": "未信任",
     "untrustedTip": "只会观察；按 ▶ 可以允许它操作",
