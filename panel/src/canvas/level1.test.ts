@@ -86,7 +86,8 @@ describe('level 1', () => {
   it('an incident reads open on its own step and recovered from the step the run went on at', () => {
     const d = doc()
     d.run!.steps.forEach((s, k) => Object.assign(s, { seq: k, state: k < 7 ? null : 'list', status: k === 3 ? 'paused' : 'running' }))
-    Object.assign(d.run!.incidents[0], { seq: 3, recovered: true })
+    // (the daemon names no state it was near: none was recognised before it)
+    Object.assign(d.run!.incidents[0], { seq: 3, recovered: true, near: null })
     const g = build(d, {}, prefs)
     // nothing was recognised before it: it is on the first screen recognised after it
     const list = statesOf(g).find((n) => n.sid === 'list')!
@@ -97,6 +98,17 @@ describe('level 1', () => {
     expect(list.incidents[0]).toMatchObject({ seq: 3, back: 4 })
     update(g, d, 4, {})
     expect(list.badge).toBe('ok')
+  })
+
+  it('a part of the run that recognised nothing before the incident keeps it on the state the daemon names', () => {
+    const d = doc()
+    // the part held starts after the run last recognised a screen: every step in it is unknown
+    d.run!.steps.forEach((s) => (s.state = null))
+    Object.assign(d.run!.incidents[0], { near: 'list' })
+    const g = build(d, {}, prefs)
+    update(g, d, 6, {})
+    expect(statesOf(g).find((n) => n.sid === 'list')!.badge).toBe('bad')
+    expect(statesOf(g).find((n) => n.sid === 'list')!.incidents.map((x) => x.seq)).toEqual([6])
   })
 
   it('a state lists the incidents that followed it, newest first, for its ❗ to open', () => {

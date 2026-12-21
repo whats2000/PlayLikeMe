@@ -528,8 +528,11 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     if (j === undefined) return i >= 0 && seq < steps[i].seq ? (incidents.find((x) => x.seq === seq)?.near ?? null) : null
     if (j > i) return null
     for (let k = j; k >= 0; k--) if (steps[k].state) return steps[k].state
-    // nothing recognised before it: the first screen recognised after it, already on the incident's
-    // own step (no other node can say it happened)
+    // nothing recognised before it in the part held: the daemon says what the run last recognised
+    const near = incidents.find((x) => x.seq === seq)?.near
+    if (near) return near
+    // nothing recognised before it at all: the first screen recognised after it, already on the
+    // incident's own step (no other node can say it happened)
     for (let k = j + 1; k < steps.length; k++) if (steps[k].state) return steps[k].state
     return null
   }
