@@ -11,9 +11,13 @@ import shutil
 import tarfile
 import tempfile
 import uuid
+from importlib import resources
+from string import Template
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import yaml
 
 from playlikeme.scenario.load import load_scenario
 from playlikeme.store.git import Git, StoreBroken, StoreError
@@ -133,12 +137,33 @@ class ScenarioRepo:
             trailers["Load-Version"] = load_scenario(self.dir / self.scenario_file()).version
         except Exception:
             pass  # import never validates
+        self._from_template()
         self._g("add", "-A")
         tree = self._s("write-tree")
         commit = self._s("commit-tree", tree, "-F", "-",
                          input=_message("Import scenario" if reason == "imported" else "New scenario", trailers))
         self._g("update-ref", self.main, commit)
         self._g("reset", "--hard", self.main)
+
+    def _from_template(self) -> None:
+        """The files every scenario repository starts with (`scenario_template/`), each one the
+        folder does not have yet: what a reader of the repository needs to know it is a scenario
+        and where to run it. `$name`, `$id` and `$file` in them are this scenario's."""
+        try:
+            file = self.scenario_file()
+        except StoreError:
+            file = "scenario.yaml"
+        name = self.id
+        try:
+            name = str((yaml.safe_load((self.dir / file).read_text(encoding="utf-8")) or {}).get("name") or name)
+        except Exception:
+            pass  # import never validates: the folder's name will do
+        values = {"name": name, "id": self.id, "file": file}
+        for t in resources.files("playlikeme.store").joinpath("scenario_template").iterdir():
+            if not t.is_file() or any(p.name.casefold() == t.name.casefold() for p in self.dir.iterdir()):
+                continue
+            text = Template(t.read_text(encoding="utf-8")).safe_substitute(values)
+            (self.dir / t.name).write_text(text, encoding="utf-8", newline="\n")
 
     def scenario_file(self) -> str:
         found = sorted(p.name for p in self.dir.glob("*.yaml") if p.is_file())

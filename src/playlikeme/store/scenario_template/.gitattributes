@@ -1,0 +1,3 @@
+# A scenario is kept byte for byte: git never converts its line endings, whatever
+# the cloner's core.autocrlf, so a clone on any system matches the versions.
+* -text

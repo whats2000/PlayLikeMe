@@ -193,3 +193,32 @@ def test_concurrent_export_same_commit(tmp_path):
             partial.append(i)
     assert errors == [] and partial == []
     assert not [p for p in (tmp_path / "race").iterdir() if ".tmp" in p.name]
+
+
+def test_the_first_commit_brings_a_readme_saying_what_the_scenario_is(tmp_path):
+    repo = _repo(tmp_path)
+    readme = (repo.dir / "README.md").read_text(encoding="utf-8")
+    assert readme.startswith("# ")
+    assert "PlayLikeMe" in readme and "https://github.com/whats2000/PlayLikeMe" in readme
+    assert "$" not in readme   # every placeholder filled
+    files = repo._s("ls-tree", "--name-only", repo.head()).split()
+    assert {"README.md", ".gitattributes"} <= set(files)
+    # never converted: a clone with Git for Windows' autocrlf matches the versions
+    assert "* -text" in (repo.dir / ".gitattributes").read_text(encoding="utf-8")
+    assert repo.dirty() == []
+
+
+def test_a_readme_already_there_is_kept_as_it_is(tmp_path):
+    folder = toy_workspace(tmp_path) / "scenarios/toy"
+    (folder / "README.md").write_text("mine\n", encoding="utf-8", newline="\n")
+    repo = ScenarioRepo.open(folder, Git())
+    assert (repo.dir / "README.md").read_text(encoding="utf-8") == "mine\n"
+
+
+def test_a_repository_with_history_gets_nothing_added(tmp_path):
+    repo = _repo(tmp_path)
+    (repo.dir / "README.md").unlink()
+    repo._g("rm", "-q", "--cached", "README.md")
+    repo._g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "no readme")
+    again = ScenarioRepo.open(repo.dir, Git())
+    assert not (again.dir / "README.md").exists()

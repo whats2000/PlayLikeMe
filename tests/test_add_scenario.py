@@ -98,6 +98,8 @@ def test_a_new_scenario_is_empty_a_repository_and_listed(api):
     assert item["live"]["Coins"]["live"] == 1
     doc = api.get("/api/ui/run?scenario=Coins").json()
     assert doc["scenario"]["id"] == "Coins" and doc["scenario"]["states"] == []
+    readme = (api.auth.ws.scenarios_dir / "Coins" / "README.md").read_text(encoding="utf-8")
+    assert readme.startswith("# Coins\n") and "`scenario.yaml`" in readme
 
 
 def test_the_agent_builds_in_it(api):
