@@ -35,6 +35,7 @@ from playlikeme.daemon.restart import AlreadyRestarting
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.runner import Mode
 from playlikeme.scenario.launch import choice_error, resolve, with_choice
+from playlikeme.store.frame_settings import write_settings
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.samples import Mark
 
@@ -575,6 +576,41 @@ async def keep_frames(request):
     return {"kept": await run_in_threadpool(request.app.state.auth.ws.hold_frames, refs)}
 
 
+# -- what is kept of the recorded frames (Settings > Advanced) -----------------------------------
+
+async def frame_settings(request):
+    """What is kept of the recorded frames, for the whole workspace (store/frame_settings.py)."""
+    return (await run_in_threadpool(lambda: _auth(request).ws.frame_settings)).as_json()
+
+
+async def set_frame_settings(request):
+    """Change any of the frame settings; the others stay. A value out of range changes nothing
+    (400, code `range`). The new settings reach a running run on its next frame, and the
+    finished runs and the storage limit at once."""
+    body = await _body(request)
+    try:
+        s = await run_in_threadpool(write_settings, _auth(request).ws, body)
+    except ValueError as e:
+        raise ApiError(400, _one_line(e), "range") from None
+    except StoreBroken as e:   # nothing changed: the file is the author's to fix
+        raise ApiError(500, _one_line(e)) from None
+    host = request.app.state.host_runner
+    if host is not None:
+        await run_in_threadpool(host.sweep_frames)
+    return s.as_json()
+
+
+async def frame_usage(request):
+    """Bytes all recorded frames take (`protected`: of which pinned or held, never cleared), the
+    disk's `free` and `total` bytes, and the frames saved a second lately (`rate`)."""
+    return (await run_in_threadpool(_host(request).budget.usage)).as_json()
+
+
+async def clear_frames(request):
+    """Delete every ordinary frame of every run now; answers the bytes freed."""
+    return {"freed": await run_in_threadpool(_host(request).clear_frames)}
+
+
 def _pictures(body: dict) -> dict[int, bytes]:
     """Each mark's own picture: `pictures` is [{n, png}], png base64 (the store checks it is a
     PNG and its size). A malformed one refuses the whole handoff."""
@@ -798,6 +834,10 @@ def routes() -> list[Route]:
         _route("/api/handoffs/{id:int}/withdraw", withdraw_handoff, post),
         _route("/api/marks", mark, post),
         _route("/api/frames/keep", keep_frames, post),
+        _route("/api/frames/usage", frame_usage),
+        _route("/api/frames/clear", clear_frames, post),
+        _route("/api/settings/frames", frame_settings),
+        _route("/api/settings/frames", set_frame_settings, ("PUT",)),
         _route("/api/targets", targets),
         _route("/api/chrome-port", chrome_port),
         _route("/api/chrome-port", set_chrome_port, ("PUT",)),

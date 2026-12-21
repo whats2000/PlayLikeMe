@@ -166,6 +166,7 @@ to one and not the other fails the build.
 | `run.reason` | string or null | why the run stopped, paused or failed, while hosted; for an unhosted run the reason recorded when it ended (`end.json` beside its log), else the stop reason its log recorded (null for logs written before it was recorded); `not running in this daemon` when `status` is null |
 | `run.reasons{}` | map of string to string, or null | `run.reason` in every panel language (`en`, `zh-TW`, `zh-CN`, `ja`), while a hosted run waits (yielded or paused); null otherwise, and from an older daemon. `run.reason` stays the English sentence; a panel shows `reasons[its language]`, else `run.reason`. The same map is `reasons` on `/ws` items `run` and on `GET /api/status` entries |
 | `run.frame_ranges[]` | list of [int, int, bool or null] | `[first step, last step, state]` ranges, in order, covering every step of `run.steps` (positions in that list, inclusive). A step shows its own frame, else the nearest earlier step's. `state` is `true` (kept: that frame's file exists), `false` (cleared: the frame existed and was deleted) or `null` (never had a frame: the step comes before the run's first saved frame, so nothing was cleared; a run that saved no frame at all is `null` throughout). A reader that only tests truthiness, as the field was read before `null` existed, sees `null` as not kept, which is what steps before the first frame always were. It is worked out from the files as the document is read. The panel finds a step's range by binary search and never asks `/frames` for a step in a `false` or `null` range |
+| `run.limit_cut` | bool | true when the storage limit (Settings > Advanced) deleted some of this run's frames: its cleared ranges were cleared by the limit, not by the time or count rule. Also at the top of `/api/ui/steps`. See Frame retention |
 | `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs one line when its wait begins (a run from an older daemon may repeat that line while it waits); the next line ends the wait |
 | `run.steps[].seq` | int | the step number |
 | `run.steps[].t_ms` | int | engine time of the step, see [Times](#times) |
@@ -270,14 +271,47 @@ A run keeps its frames by one rule, applied while it runs and again when it ends
 - **Error** (a warning the run could not recover from: a pause, an incident, an
   unknown or unsettled screen that outlasts 5 s): the frames `around_blocking`
   (default 10) before and after are always kept, and every frame in between.
-- **Neither**: only the newest 50 frames stay, also when the run ends. The latest
-  ten frames of each state stay as well. A near miss (a score just under its bar)
+- **Neither** (an ordinary frame): those of the last `frames_keep_minutes` (default 5)
+  stay, counted back from the run's newest saved frame's engine time, not the wall clock
+  (a paused or stopped run deletes nothing); or, with `frames_keep_by: "count"`, the
+  newest `frames_keep_count` (default 300). A run recorded before frames had times keeps
+  its newest 50. The latest `frames_per_screen` (default 20) frames of each state stay
+  as well. A near miss (a score just under its bar)
   is neither: its crop is kept as a sample, not the step's frame. The newest
   `settings.samples.keep` crops stay.
 
 Pinned frames (a warning's, those around an error) are never deleted, not even by
-the 200 MB byte budget, which only trims ordinary frames. A step whose frame was
-deleted reads as cleared in `run.frame_ranges`.
+the storage limit or Clear now, which only delete ordinary frames. A step whose frame was
+deleted reads as cleared in `run.frame_ranges`; `run.limit_cut` (bool, also in
+`/api/ui/steps`) is true when the storage limit deleted some of the run's frames
+(`limit_cut.json` beside them), so the panel says the limit cleared them.
+
+The settings are workspace.json keys beside `runs_keep`, all optional (a missing or
+unusable value reads as its default, one out of range is clamped):
+
+| Key | Range | Default |
+|---|---|---|
+| `frames_keep_by` | `"time"` or `"count"` | `"time"` |
+| `frames_keep_minutes` | 1–120 | 5 |
+| `frames_keep_count` | 50–5000 | 300 |
+| `frames_per_screen` | 5–100 | 20 |
+| `frames_limit_gb` | 1–500; absent: no limit | absent |
+| `runs_keep` | 1–20 (a larger one written by hand is read as it is) | 3 |
+
+A change reaches a running run on its next saved frame and finished runs on the next sweep.
+With a limit, once all runs' frames together pass it, the oldest ordinary frames (by file
+time, of any run, live ones included) go first until they are under it. The daemon sweeps
+after each run ends, every 30 s while a run is live, and after a settings change.
+
+| Request | Answer |
+|---|---|
+| `GET /api/settings/frames` | `{keep_by, keep_minutes, keep_count, limit_gb, per_screen, runs_keep}` (`limit_gb` null: no limit) |
+| `PUT /api/settings/frames` | any of those keys; the full object back. A value out of range or an unknown key: 400, `code: "range"`, nothing changed |
+| `GET /api/frames/usage` | `{used, protected, free, total, rate}`: bytes all runs' frames take, of which pinned or held (never cleared), the disk's free and total bytes, and frames saved a second over the last minute |
+| `POST /api/frames/clear` | deletes every ordinary frame of every run now: `{freed: bytes}` |
+
+`frames.usage` on `/ws` carries the same body as `GET /api/frames/usage`, after each sweep
+and each Clear now.
 
 - **Held by a draft**: an ordinary frame an unsent mark in the composer points at is
   kept like a pinned one, for as long as its run. The panel sends the frame refs when

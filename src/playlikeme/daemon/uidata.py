@@ -12,6 +12,7 @@ import re
 from playlikeme.authoring.core import Authoring
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.ranges import frame_ranges
+from playlikeme.store.frame_budget import CUT_FILE
 from playlikeme.engine.rundb import RunReader, nothing
 from playlikeme.engine.runlog import read_end
 from playlikeme.i18n import LANGS, t
@@ -239,7 +240,13 @@ def _run(auth: Authoring, sid: str, rid: str, db: RunReader | None, hosted: dict
         "dwell_ms": {**{s["id"]: 0 for s in scenario["states"]}, **n["dwell_ms"]},
         "unknown_ms": n["unknown_ms"], "waiting_ms": n["waiting_ms"], "moves": n["moves"], "landed": n["landed"],
         "incidents": _incidents(auth, sid, rid, db) if db is not None else [],
+        "limit_cut": _limit_cut(auth, rid),
     }
+
+
+def _limit_cut(auth: Authoring, rid: str) -> bool:
+    """The storage limit deleted some of this run's frames: its cleared steps say so."""
+    return (auth.ws.runs_dir / rid / "frames" / CUT_FILE).is_file()
 
 
 def _all(auth: Authoring, rid: str, db: RunReader, numbers: dict[str, int]) -> dict:
@@ -310,9 +317,9 @@ def ui_steps(auth: Authoring, sid: str, run: str, *, span: tuple[int, int] | Non
             first = min(first, last)
         if first > last:      # nothing since
             return {"stretch": None, "before": None, "steps": [], "frame_ranges": [], "more": False,
-                    "steps_total": n["steps"], "wall_end": n["wall_end"]}
+                    "steps_total": n["steps"], "wall_end": n["wall_end"], "limit_cut": _limit_cut(auth, run)}
         return {**_stretch(auth, run, db, numbers, first, last, lead), "more": more,
-                "steps_total": n["steps"], "wall_end": n["wall_end"]}
+                "steps_total": n["steps"], "wall_end": n["wall_end"], "limit_cut": _limit_cut(auth, run)}
 
 
 def ui_overview(auth: Authoring, sid: str, run: str, bucket_ms: int, midnight: int = 0) -> dict:
