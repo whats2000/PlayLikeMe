@@ -7,6 +7,7 @@ import { api } from '../api/client'
 import type { TemplateMark, UiRun } from '../api/contract'
 import { handleEscape } from '../domain/escStack'
 import { i18n } from '../i18n'
+import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
 import { useTemplateMarks } from '../stores/templateMarks'
 import TemplateMarks from './TemplateMarks.vue'
@@ -117,5 +118,33 @@ describe('TemplateMarks', () => {
     await flushPromises()
     await w.find('[data-a="delete-a"]').trigger('click')
     expect(store.list('go')).toEqual([])
+  })
+  it('the dot\'s tip says only whether the template gets the box right', async () => {
+    const { w } = await make([mark('a'), mark('b', { score: 0.5 }), mark('c', { score: null })])
+    const tipOf = async (i: number) => {
+      w.findAll('.tm-list .tm-score')[i]!.element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 500))
+      const tip = document.querySelector('[role="tooltip"]')?.textContent ?? ''
+      w.findAll('.tm-list .tm-score')[i]!.element.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 300))
+      return tip
+    }
+    expect(await tipOf(0)).toBe('The template gets this one right')
+    expect(await tipOf(1)).toBe('The template gets this one wrong')
+    expect(await tipOf(2)).toBe('This box could not be scored')
+  })
+
+  it('an archived box marked again comes back into the list by itself, with its new label and source', async () => {
+    const { w } = await make([mark('a'), mark('b', { archived: true, archived_at: 'x' })])
+    expect(w.findAll('.tm-list .tm-row')).toHaveLength(1)
+    vi.mocked(api.marks).mockResolvedValue([mark('a'),
+      mark('b', { label: 'look_alike', from: { kind: 'sent_back', handoff: null, draft: 4 } })])
+    useConnection().receive({ type: 'marks', scenario: 'toy', template: 'go' })
+    await flushPromises()
+    const rows = w.findAll('.tm-list .tm-row')
+    expect(rows).toHaveLength(2)
+    expect(rows[1]!.text()).toContain('Look-alike')
+    expect(rows[1]!.text()).toContain('Sent back · draft 4')
+    expect(w.findAll('.tm-ab .tm-row')).toHaveLength(0)
   })
 })

@@ -66,7 +66,7 @@ const holding = (m: TemplateMark) => holds(m, barOf(m))
 function scoreTip(m: TemplateMark): string {
   const h = holding(m)
   if (h === null) return t('tm.scoreNone')
-  return t(h ? 'tm.scoreHolds' : 'tm.scoreFails', { s: m.score!.toFixed(3), b: barOf(m) })
+  return t(h ? 'tm.scoreHolds' : 'tm.scoreFails')
 }
 const dotClass = (m: TemplateMark) => {
   const h = holding(m)

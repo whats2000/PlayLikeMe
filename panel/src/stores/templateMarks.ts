@@ -3,12 +3,14 @@
 // sent at once, with no save. Archive answers with a toast that takes it back; delete (only from the
 // archive) hides the mark at once and is sent to the engine only when its toast has gone without
 // its undo, so a panel closed before that deletes nothing. A change the engine refuses is put back
-// and said in a toast.
+// and said in a toast. When the engine says a template's marks changed (a mark made, an archived
+// box marked again, the agent's change), a list already read is read again.
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api } from '../api/client'
 import type { TemplateMark } from '../api/contract'
 import { t } from '../i18n'
+import { useConnection } from './connection'
 import { useRun } from './run'
 import { useToasts } from './toasts'
 
@@ -128,6 +130,15 @@ export const useTemplateMarks = defineStore('templateMarks', () => {
       },
     })
   }
+
+  // the engine changed this template's marks: a list already read is read again, so a mark made
+  // or marked again shows (an archived box marked again comes back into the list by itself)
+  useConnection().on('marks', (item) => {
+    const scenario = item.scenario
+    const template = item.template
+    if (typeof template !== 'string' || scenario !== sid()) return
+    if (byKey.value[keyOf(scenario, template)]) void load(template)
+  })
 
   /** show a mark's frame in the viewer; the same one again, or null, goes back to the step */
   function pick(template: string, id: string | null): void {

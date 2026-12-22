@@ -4,6 +4,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { TemplateMark, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
+import { useConnection } from './connection'
 import { useRun } from './run'
 import { TOAST_MS, useToasts } from './toasts'
 import { holds, useTemplateMarks } from './templateMarks'
@@ -65,6 +66,22 @@ describe('template marks', () => {
     engine = [mark('a')]
     await s.load('go')
     expect(ids(s)).toEqual(['a'])
+    expect(calls).toEqual(['marks toy go', 'marks toy go'])
+  })
+
+  it('reads a loaded list again when the engine says its marks changed, and no other', async () => {
+    const s = useTemplateMarks()
+    await s.load('go')
+    engine = [mark('a'), mark('b', { label: 'look_alike', score: 0.5 }),
+      mark('c', { label: 'look_alike', from: { kind: 'sent_back', handoff: null, draft: 7 } })]
+    const conn = useConnection()
+    conn.receive({ type: 'marks', scenario: 'toy', template: 'go' })
+    await vi.runAllTimersAsync()
+    expect(ids(s)).toEqual(['a', 'b', 'c'])
+    expect(s.find('go', 'c')).toMatchObject({ label: 'look_alike', from: { kind: 'sent_back', draft: 7 } })
+    conn.receive({ type: 'marks', scenario: 'other', template: 'go' })
+    conn.receive({ type: 'marks', scenario: 'toy', template: 'never-read' })
+    await vi.runAllTimersAsync()
     expect(calls).toEqual(['marks toy go', 'marks toy go'])
   })
 
