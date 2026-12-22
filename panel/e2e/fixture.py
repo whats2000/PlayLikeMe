@@ -35,6 +35,13 @@ Scenario `toy-archive` (the draft archive e2e sends back, takes back and deletes
   draft 1  raises the `menu` identify bar to 0.9; replaced by draft 2, so in the archive.
   draft 2  raises it to 0.95: the one waiting.
   draft 3  gives `start` 3 s; sent back with the reason "it waits too long", so in the archive.
+
+Scenario `toy-marks` (the template marks e2e relabels, archives and deletes; nothing else reads it):
+  run 1  menu, list, result, menu.
+  marks  made the way the panel makes them: a handoff marks `go` on the list's first row
+         (should match) and `start` on the menu; draft 1, sent back, marks `go` on the second
+         row (should match) and the result's ok button (a look-alike) and the third row (should
+         match), which is then archived. `ok` has none.
 """
 import argparse
 import json
@@ -90,6 +97,7 @@ def _rmtree(path: Path) -> None:
 
 VERSIONS = "toy-versions"
 ARCHIVE = "toy-archive"
+MARKS = "toy-marks"
 
 
 def _doc(scenario: str = "toy") -> dict:
@@ -115,6 +123,7 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
     write_toy_scenario(workspace / "scenarios" / "toy", _doc())
     write_toy_scenario(workspace / "scenarios" / VERSIONS, _doc(VERSIONS))
     write_toy_scenario(workspace / "scenarios" / ARCHIVE, _doc(ARCHIVE))
+    write_toy_scenario(workspace / "scenarios" / MARKS, _doc(MARKS))
     root = workspace
     auth = Authoring(root, FakeClock())
     bus = Bus()
@@ -184,6 +193,8 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
         r = client.post(f"/api/scenarios/{ARCHIVE}/drafts/3/reject", headers=headers, json={"note": "it waits too long"})
         assert r.status_code == 200, r.text
 
+        _marks(client, headers, replay(frames(scratch, 4, "run5", ("menu", "list", "result", "menu")), MARKS), sub, ended, propose)
+
         if dump is not None:
             r = client.get("/api/ui/run", headers=headers, params={"scenario": "toy", "run": one})
             assert r.status_code == 200, r.text
@@ -195,6 +206,41 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
         _rmtree(scratch)
     if two is not None:
         _age(auth.ws.run_dir(two))
+
+
+def _marks(client, headers, rid, sub, ended, propose) -> None:
+    """Scenario `toy-marks`' marks, through a handoff and a draft sent back (see the module doc)."""
+    from fixtures.toy import BUTTONS
+    _wait(sub, ended(rid))
+    r = client.get("/api/ui/run", headers=headers, params={"scenario": MARKS, "run": rid})
+    assert r.status_code == 200, r.text
+    frame = {}
+    for st in r.json()["run"]["steps"]:
+        if st.get("frame") and st.get("state") and st["state"] not in frame:
+            frame[st["state"]] = st["frame"]
+    assert {"menu", "list", "result"} <= set(frame), frame
+
+    def box(r):
+        return [r.x, r.y, r.w, r.h]
+
+    def mark(state, rect, label, template):
+        return {"frame": frame[state], "box": box(rect), "label": label, "template": template}
+    go = BUTTONS["list"]
+    r = client.post("/api/handoffs", headers=headers, json={
+        "note": "the go button and the start button", "scenario": MARKS,
+        "marks": [mark("list", go["go0"], "should_match", "go"), mark("menu", BUTTONS["menu"]["start"], "should_match", "start")]})
+    assert r.status_code == 200, r.text
+    slow = _doc(MARKS)
+    slow["states"]["menu"]["events"][0]["expect"]["timeout_ms"] = 3000
+    propose(MARKS, slow, "give start 3 s")
+    r = client.post(f"/api/scenarios/{MARKS}/drafts/1/reject", headers=headers, json={
+        "note": "not this", "marks": [mark("list", go["go1"], "should_match", "go"),
+                                      mark("result", BUTTONS["result"]["ok"], "look_alike", "go"),
+                                      mark("list", go["go2"], "should_match", "go")]})
+    assert r.status_code == 200, r.text
+    third = client.get(f"/api/scenarios/{MARKS}/marks/go", headers=headers).json()[-1]
+    r = client.put(f"/api/scenarios/{MARKS}/marks", headers=headers, json={"template": "go", "mark": third["id"], "archived": True})
+    assert r.status_code == 200, r.text
 
 
 def _age(run_dir: Path) -> None:
