@@ -590,10 +590,21 @@ the order they were made:
 
 The panel shows the list in a match node's details. Whether the live version does what a mark
 says is worked out there: a `should_match` mark holds when its score reaches the node's own bar
-(the engine's `bar` when the node sets none), a `look_alike` one when it stays under. The panel
-reads the list again each time a node's details open, so a change the agent made shows then.
-MCP does the same through `get_marks`, `relabel_mark`, `archive_mark`, `restore_mark` and
-`delete_mark`.
+(the engine's `bar` when the node sets none), a `look_alike` one when it stays under. The dot's
+tip says only that: the template gets this box right, or gets it wrong.
+
+A mark made on a box already kept (`POST /api/marks`, a handoff's or a sent-back draft's `marks`)
+makes no second mark. The same box is the same frame picture (the frame id is its hash) and
+exactly the same `box`. Not archived, with the same label, it is the mark already kept, as it
+was. Archived, it comes back by itself: `archived` false, and the new `label`, `source`, `from`,
+`origin` and `at` (one with the same label first, when the box has two in the archive).
+
+After each change to a template's marks (one made or made again, relabelled, archived, taken
+back or deleted, through a route or an MCP tool), `/ws` sends
+`{"type": "marks", "scenario", "template"}`. The panel reads that template's list again when it
+has read it already, so a mark that came back folds into the list. It also reads the list again
+each time a node's details open. MCP does the same through `get_marks`, `relabel_mark`,
+`archive_mark`, `restore_mark` and `delete_mark`.
 
 ## Health
 
