@@ -63,12 +63,12 @@ const pct = (f: number) => `${f * 100}%`
           :y="b.frame === 'kept' ? KEPT.y : THIN.y"
           :height="b.frame === 'kept' ? KEPT.h : THIN.h"
           :style="{
-            // a wait grey, transit the grey nearest the page, an unknown screen amber, a state its own hue
+            // a wait grey, transit faint, an unknown screen amber, a state its own hue
             fill:
               b.kind === 'wait'
                 ? 'var(--border-strong)'
                 : b.kind === 'transit'
-                  ? 'var(--border)'
+                  ? 'var(--faint)'
                   : b.state == null
                     ? 'var(--warn)'
                     : hues.has(b.state)
@@ -162,10 +162,8 @@ rect.tl-band[data-hit]:not([data-frame='kept']) {
 .tl-band[data-hit] line:last-child {
   transform: translateY(2px);
 }
-/* a seam in the page's own colour: it parts two stretches without reading as a mark or as the
-   cursor (which is the text colour) */
 .tl-change {
-  fill: var(--bg);
+  fill: var(--fg);
   transition: opacity var(--motion) var(--ease);
 }
 .tl-svg.filtering .tl-change {
