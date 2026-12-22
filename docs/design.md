@@ -349,37 +349,40 @@ its user can write in.
 are always the ones in the app's folder.
 
 **One rule for cleaning up.** Each thing the engine writes has one parent,
-and goes when its parent goes. Only the top of each line (a run, a draft, a
-handoff, a sample set, the debug Chrome's profile) has a limit of its own,
-and every such limit is in Settings > Advanced (`workspace.json`), never in
-a scenario file. So nothing can outlive what it belongs to, and the author
-sees every limit in one place.
+and goes when its parent goes. What has no parent to follow is either cleaned
+by a limit, and every such limit is in Settings > Advanced (`workspace.json`),
+never in a scenario file; or it is the author's or the agent's to clean, and
+then both can see it and clean it, in the panel and through MCP, like every
+other operation. So nothing can outlive what it belongs to, and nothing piles
+up where nobody can see it.
+
+**Each row is decided by what the author expects**, not by what is easy to
+keep: what they think happens when they press the button, and what they need
+when they come back to look.
 
 **A new kind of file is a new row here** before it is written: its place,
 its parent, how it goes, its limit. Its tests show that removing the parent
 removes it. A write with no row is a storage leak, and a review sends it
 back. (Incidents were added with no parent, so they outlived their runs.)
 
-Status: **built**; **to build**, decided and not built yet; **decide**, for
-the owner to settle.
+Status: **built**, or **to build** (decided, not built yet).
 
 | What | Where | Parent | How it goes | Limit | Status |
 |---|---|---|---|---|---|
-| A run: its log (`run.db`) and frames | `scenarios/<s>/runs/<run>/` | the scenario | The oldest runs of each scenario beyond the limit, at start and when a run starts; never a live one | Runs kept per scenario, 3 (1–20) | built |
-| A run's step detail | `run.db` in the run | the run | Older than 48 h: quiet steps are only counted. Detail around errors and warnings shares 200 MB, warnings first | 48 h, 200 MB | built. The file keeps its largest size (no VACUUM): decide |
-| Ordinary frames | `frames/` in the run | the run | By time back from the newest frame, or by count; the storage limit takes the oldest first across all runs | 5 min (1–120) or 300 (50–5000); 20 per screen; storage limit off (1–500 GB) | built |
-| Protected frames: warnings, errors and the 10 around a blocking step; frames an unsent draft uses (`held.json`) | `frames/` in the run | the run | Only with the run. Neither the time window nor the storage limit takes them, so a long run on a screen it does not know keeps every frame of it | none | decide |
-| Incidents (evidence bundles) | `scenarios/<s>/runs/<run>/incidents/<id>/` | the run | With the run. The id stays `<scenario>-<seq>-<kind>`: it is written unique among the scenario's runs, and found by looking in them | Per run: decide (it was 30, shared by all scenarios) | to build |
-| The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario: to the system's recycle bin after 60 s | — | built |
-| Removed scenarios where the disk has no recycle bin | `scenarios/.deleted-*` | — | Never | none | decide |
-| Draft branches and unused git objects | `scenarios/<s>/.git` | a draft | Never: a rejected or replaced draft keeps its branch, and git never collects | none | decide |
-| A draft's trial results | `scenarios/<s>/.plm/drafts/<n>.json` | a draft | Never | none | decide (with the branch) |
-| Exports of versions | `scenarios/<s>/.plm/cache/<commit>/` | the scenario | A version nothing uses any more, at start and when a run starts. One left half-written by a crash (`*.tmp-*`) never goes | — | built; the half-written ones: to build |
+| A run: its log (`run.db`), frames and incidents | `scenarios/<s>/runs/<run>/` | the scenario | The oldest runs of each scenario beyond the limit, at start and when a run starts; never a live one | Runs kept per scenario, 3 (1–20) | built |
+| A run's step detail | `run.db` in the run | the run | Older than 48 h: quiet steps, and steps with only a near miss, are only counted per minute. Detail around errors and warnings shares 200 MB, warnings first. The file keeps the size it reached, for the run's later steps to reuse | 48 h, 200 MB | built |
+| A run's whole record, protected frames and incidents included | the run | the run | Older than the limit, counted back from the run's newest step | 7 days by default, in Settings > Advanced | planned (`planned/run-record-limit.md`) |
+| Ordinary frames, near-miss ones included | `frames/` in the run | the run | By time back from the newest frame, or by count, as Settings > Advanced says; the storage limit takes the oldest first across all runs | 5 min (1–120) or 300 (50–5000); 20 per screen; storage limit off (1–500 GB) | built |
+| Protected frames: warnings, errors and the 10 around a blocking step; frames an unsent draft uses (`held.json`) | `frames/` in the run | the run | With the run, or by the run-record limit. The author comes back to see what went wrong, a weekend later at most, so nothing smaller takes them | none of their own | built |
+| Incidents (evidence bundles) | `scenarios/<s>/runs/<run>/incidents/<id>/` | the run | With the run. They are the run's evidence, and nothing else uses them. The id stays `<scenario>-<seq>-<kind>`: it is written unique among the scenario's runs, and found by looking in them | none of their own | to build |
+| Near misses: a condition scored just under its bar | a mark on the step in `run.db`; the frame is an ordinary one | the run | The frame goes by the ordinary frames' rule; after 48 h the step keeps only the per-minute count. A near miss is not a warning: it protects no frame and is not counted as one. It shows on the timeline and in the log, where a filter shows or hides it | as ordinary frames | to build (demo first). The near-miss crop folder (`settings.samples.dir`) goes: nobody could see it. A scenario that names one still loads |
+| The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back. Where the disk has no recycle bin, a second confirm says the device has none and the deletion cannot be undone, and then it is deleted for good | — | built; the second confirm: to build (demo first) |
+| Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back, or replacing it with a newer one, archives it; only deleting it from the archive deletes its branch and trial results, then `git gc --auto`. A draft sent back is an event in the agent's inbox: the agent edits and proposes again, restores it, or deletes it, and asks the author why when the author gave no reason. The author can do the same in the panel | none: archived until deleted | to build (demo first) |
+| Marks: the author's boxes, "should match" or "a look-alike", each with its frame | `scenarios/<s>/.plm/marks/<template>/` | the scenario | Saved by the engine whenever the author marks a box (a handoff, a draft sent back); every draft is checked against them, so what the author taught is never undone. They hold whole frames, so they stay on this computer: never versioned, never shared. The author and the agent can see them, relabel them, archive them (left out of the checks) and delete them from the archive | none | to build (demo first). They were in `workspace/samples/<s>/`, where nobody could see them and nothing deleted them |
+| Exports of versions | `scenarios/<s>/.plm/cache/<commit>/` | the scenario | A version nothing uses any more, at start and when a run starts; one a crash left half-written (`*.tmp-*`) at start | — | built; half-written ones: to build |
 | The pin, and what a run last used | `scenarios/<s>/.plm/state.json` | the scenario | Rewritten in place | — | built |
-| Near-miss crops a node saves | the scenario's `samples.dir` | the scenario | The oldest beyond the limit | 500, off by default | built. A `samples.dir` outside the scenario: decide |
-| Labelled samples (the author's and the agent's marks) | `workspace/samples/<s>/` | the scenario (it is about one) | Never, also not when the scenario is removed | none | decide: into `scenarios/<s>/`, and a limit per template |
-| Handoffs: the queue, the pictures of the marks, copies of the frames they name | `workspace/queue/` | the scenario (it is about one) | The newest 20 stay, at start and when a run starts; one the agent has not read stays however old. Files of a handoff a crash cut short never go | 20, all scenarios together | decide: into `scenarios/<s>/.plm/handoffs/`, a limit per scenario, an age for unread ones |
-| The debug Chrome's profile | `%LOCALAPPDATA%\PlayLikeMe\chrome-profile` | — | Never; Chrome bounds only its own caches | none | to build: into `workspace/chrome-profile/`. Its limit: decide |
+| The agent's inbox: handoffs (the queue, the pictures of the marks, copies of the frames they name) and drafts sent back | `workspace/queue/` | none: an item lives until the agent has dealt with it | The agent reads it with `/plm-inbox`, or hears of it through a mailbox the author agreed to start (Claude Code: Monitor); a pile of unread items is a problem to show, never hidden by expiring them. Of the items dealt with, the newest 20 stay. A handoff's files go with it; files a crash left without their handoff go at start | 20 dealt with | built: the queue and its 20. To build: `/plm-inbox`, the mailbox, drafts sent back (spec first) |
+| The debug Chrome's profile | `workspace/chrome-profile/` | the app | Never: clearing it would sign the author out of the game | none | to build: it is in `%LOCALAPPDATA%\PlayLikeMe\chrome-profile` |
 | Token, `workspace.json`, `daemon.json`, `daemon.lock`, `restart.json` | `workspace/` | the app | Rewritten in place, or removed on exit | — | built |
 | The log | `workspace/daemon.log` | the app | Rotated | 4 × 5 MB | built |
 | The agents' MCP config | `.mcp.json` and the like at the folder's root | the app | Rewritten in place | — | built |
