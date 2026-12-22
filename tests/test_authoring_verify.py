@@ -317,3 +317,14 @@ def test_inserting_before_a_counting_node_is_not_a_removal(tmp_path):
     r = a.verify("toy", a.propose("toy", {"toy.yaml": _doc_yaml(lambda d: _count_go(d, before=1))},
                                   "r", AGENT), since=2)
     assert "removed" not in r.why_not
+
+
+def test_archived_marks_are_not_checked(tmp_path):
+    a = _setup(tmp_path)
+    [_, alike] = [v.sample for v in a.marks("toy", "go")]
+    a.archive_mark("toy", "go", alike.id, True)
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT))
+    assert r.samples_checked == 1 * 3 and r.samples_passed == 3   # only the should-match one, on each go node
+    a.archive_mark("toy", "go", alike.id, False)
+    r = a.verify("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.84)}, "r", AGENT))
+    assert r.samples_checked == 2 * 3

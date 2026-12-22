@@ -20,7 +20,7 @@ from playlikeme.authoring.adding import Adding
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
 from playlikeme.authoring.removing import Removing
 from playlikeme.authoring.live import LiveState, _Pending, _Runtime
-from playlikeme.authoring.verify import VerifyResult, to_json
+from playlikeme.authoring.verify import VerifyResult, _matches, to_json
 from playlikeme.authoring.verify import verify as run_verify
 from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, MarkView, ScenarioStatus,
                                         ScenarioView, StepView)
@@ -383,9 +383,7 @@ class Authoring:
         """The frame the mark names, once the mark is known to be sound. Touches no disk."""
         if mark.label not in LABELS:
             raise ValueError(f"unknown label {mark.label!r}")
-        root = self.ws.root / "marks"   # only to check the name stays one folder deep
-        if not mark.template or TemplateStore(root).inside(mark.template).resolve() == root.resolve():
-            raise ValueError(f"not a template name: {mark.template!r}")
+        self._check_template(mark.template)
         image = self.ws.frame(mark.frame)
         if image is None:
             raise FrameGone(f"{mark.frame} is no longer kept")
@@ -395,9 +393,36 @@ class Authoring:
             raise ValueError(f"box {tuple(mark.box)} does not fit the {iw}x{ih} frame")
         return image
 
-    def _store_mark(self, scenario: str, mark: Mark, image: np.ndarray, source: str) -> KeptMark:
+    def _check_template(self, template: str) -> None:
+        root = self.ws.root / "marks"   # only to check the name stays inside the marks folder
+        if not template or TemplateStore(root).inside(template).resolve() == root.resolve():
+            raise ValueError(f"not a template name: {template!r}")
+
+    def _store_mark(self, scenario: str, mark: Mark, image: np.ndarray, source: str,
+                    via: dict | None = None) -> KeptMark:
         added = self.clock.local_now().isoformat(timespec="seconds")
-        return MarkSet(self.ws.marks_dir(scenario) / mark.template).add(image, mark, source, added)
+        return MarkSet(self.ws.marks_dir(scenario) / mark.template).add(image, mark, source, added, via)
+
+    def _mark_set(self, scenario: str, template: str) -> MarkSet:
+        self._check_scenario(scenario)
+        self._check_template(template)
+        return MarkSet(self.ws.marks_dir(scenario) / template)
+
+    def relabel_mark(self, scenario: str, template: str, id: str, label: str) -> KeptMark:
+        """Mark `id` of `template` now says `label`. A KeyError names no such mark."""
+        with self._lock:
+            return self._mark_set(scenario, template).relabel(id, label, self._now())
+
+    def archive_mark(self, scenario: str, template: str, id: str, archived: bool = True) -> KeptMark:
+        """Archive a mark (verify leaves it out), or take it back (`archived` False)."""
+        with self._lock:
+            return self._mark_set(scenario, template).set_archived(id, bool(archived), self._now())
+
+    def delete_mark(self, scenario: str, template: str, id: str) -> None:
+        """Delete an archived mark for good, with its crop and, when no other mark is on it, its
+        frame. A StoreError when it is not archived."""
+        with self._lock:
+            self._mark_set(scenario, template).delete(id)
 
     def mark(self, scenario: str, mark: Mark, source: str = "author") -> KeptMark:
         with self._lock:
@@ -414,7 +439,7 @@ class Authoring:
                 raise StoreError(f"{ref} is {d.state}, not pending")
             checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
             for m, image in checked:
-                self._store_mark(scenario, m, image, "author")
+                self._store_mark(scenario, m, image, "author", {"kind": "sent_back", "draft": d.n})
             at = self._now()
             _write_json(self._draft_file(scenario, d.n),
                         {**self._draft_meta(scenario, d.n), "state": "rejected",
@@ -503,14 +528,14 @@ class Authoring:
                 if marks and scenario not in self.ws.scenario_ids():
                     raise StoreError(f"incident {incident} names no scenario of this workspace")
             checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
-            for m, image in checked:
-                self._store_mark(scenario, m, image, "author")
-            added = self.clock.local_now().isoformat(timespec="seconds")
             queue = HandoffQueue(self.ws.queue_file)
             # All or nothing: the note on the incident and the screenshot are written first, under
             # the id the handoff will get (the lock is held), and the queue entry last; a failure
             # takes back what was written, so the author's retry is never a duplicate.
             hid = queue.next_id()
+            for m, image in checked:
+                self._store_mark(scenario, m, image, "author", {"kind": "handoff", "handoff": hid})
+            added = self.clock.local_now().isoformat(timespec="seconds")
             bundle = self.ws.incident_dir(incident) if incident is not None else None
             shot = queue.shot_path(hid) if screenshot is not None else None
             pics = queue.pic_dir(hid) if pictures else None
@@ -902,8 +927,12 @@ class Authoring:
             found = MarkSet(self.ws.marks_dir(scenario) / template).list()
             if not found:
                 return []
+            bar = None
             try:
-                templates = self.load_live(scenario).templates.get(template)
+                loaded = self.load_live(scenario)
+                templates = loaded.templates.get(template)
+                # the bar of the first match node on this template (each node shows its own)
+                bar = next((p.threshold for _, _, p in _matches(loaded) if p.template == template), None)
             except (StoreError, ScenarioError, OSError):  # live will not load: no scores, marks still listed
                 templates = None
             out = []
@@ -918,7 +947,7 @@ class Authoring:
                         score = None if isinstance(best, str) else best[0]
                     except (OSError, ValueError, cv2.error):  # an unreadable or odd frame costs only its own score
                         score = None
-                out.append(MarkView(s, score))
+                out.append(MarkView(s, score, bar))
             return out
 
     def pending(self) -> list[PendingItem]:

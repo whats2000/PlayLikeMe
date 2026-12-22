@@ -152,7 +152,9 @@ def _check_samples(auth, scenario, loaded):
             skipped.append(where)  # needs its preprocess result; cannot run alone
             continue
         if params.template not in cache:
-            cache[params.template] = MarkSet(auth.ws.marks_dir(scenario) / params.template).list()
+            # an archived mark is left out: the author set it aside
+            cache[params.template] = [s for s in MarkSet(auth.ws.marks_dir(scenario) / params.template).list()
+                                      if not s.archived]
         for s in cache[params.template]:
             image = read_image(s.frame_file)
             res = _run_sample(loaded, params, image, s.box)

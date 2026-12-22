@@ -76,6 +76,7 @@ class ScenarioView:
 class MarkView:
     sample: KeptMark
     score: float | None
+    bar: float | None = None   # the live version's bar on this template (its first match node)
 
 
 @dataclass(frozen=True)

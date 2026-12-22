@@ -26,6 +26,8 @@ _RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
 RUN_ID = re.compile(r"[^\W_][\w.-]*")   # of a run or an incident: it begins with its scenario's name
 RUN_REF = re.compile(r"run/(?P<run>[^\W_][\w.-]*)/(?P<fid>[0-9a-f]{16})")
 _INCIDENT_REF = re.compile(r"incident/(?P<bundle>[^\W_][\w.-]*)/(?P<seq>\d{1,9})")
+# a mark's own frame, kept with the marks of its template (store/marks.py)
+MARK_REF = re.compile(r"mark/(?P<scenario>[^/\\]+)/(?P<template>[^\\]+)/(?P<fid>[0-9a-f]{16})")
 
 
 @dataclass
@@ -211,7 +213,8 @@ class Workspace:
         return sorted(names)
 
     def frame(self, ref: str) -> np.ndarray | None:
-        """The frame a ref names (`run/<run>/<frame id>` or `incident/<bundle>/<seq>`).
+        """The frame a ref names (`run/<run>/<frame id>`, `incident/<bundle>/<seq>`, or a mark's
+        own frame `mark/<scenario>/<template>/<frame id>`).
         A malformed ref is a ValueError; a frame that is gone is None."""
         if m := RUN_REF.fullmatch(ref):
             path = self.run_dir(m["run"]) / "frames" / f"{m['fid']}.png"
@@ -222,6 +225,11 @@ class Workspace:
             if bundle is None:
                 return None
             path = bundle / "frames" / f"{int(m['seq']):06d}.png"
+        elif (m := MARK_REF.fullmatch(ref)) and not any(
+                part in ("", ".", "..") for part in [m["scenario"], *m["template"].split("/")]):
+            if m["scenario"] not in self.scenario_ids():
+                return None
+            path = self.marks_dir(m["scenario"]) / m["template"] / f"{m['fid']}.png"
         else:
             raise ValueError(f"not a frame ref: {ref!r}")
         return read_image(path) if path.is_file() else None

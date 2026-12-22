@@ -225,3 +225,57 @@ def test_marking_an_archived_box_again_takes_it_back(tmp_path):
     ms.set_archived(s0.id, True, "t")
     again = a.mark("toy", Mark(s0.origin, BOX, "should_match", "go"))
     assert again.id == s0.id and not again.archived
+
+
+def test_a_handoffs_marks_say_which_handoff(tmp_path):
+    a, run = _setup(tmp_path)
+    fid = _put(run, render("list"))
+    hid = a.handoff(None, "look", [Mark(f"run/{run.id}/{fid}", BOX, "should_match", "go")], scenario="toy")
+    [m] = a.marks("toy", "go")
+    assert m.sample.via == {"kind": "handoff", "handoff": hid, "draft": None}
+
+
+def test_a_sent_back_drafts_marks_say_which_draft(tmp_path):
+    a, run = _setup(tmp_path)
+    fid = _put(run, render("list"))
+    ref = a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "r", Author("agent", "Claude"))
+    a.reject("toy", ref, "no", marks=[Mark(f"run/{run.id}/{fid}", BOX, "look_alike", "go")])
+    [m] = a.marks("toy", "go")
+    assert m.sample.via == {"kind": "sent_back", "handoff": None, "draft": int(ref.split("/")[1])}
+
+
+def test_authoring_relabels_archives_and_deletes(tmp_path):
+    a, run = _setup(tmp_path)
+    fid = _put(run, render("list"))
+    s = a.mark("toy", Mark(f"run/{run.id}/{fid}", BOX, "should_match", "go"))
+    a.relabel_mark("toy", "go", s.id, "look_alike")
+    [v] = a.marks("toy", "go")
+    assert v.sample.label == "look_alike" and v.sample.relabelled_at == a.clock.local_now().isoformat(timespec="seconds")
+    assert v.bar == 0.9   # the live go nodes' bar
+    with pytest.raises(StoreError):
+        a.delete_mark("toy", "go", s.id)
+    a.archive_mark("toy", "go", s.id, True)
+    assert a.marks("toy", "go")[0].sample.archived
+    a.archive_mark("toy", "go", s.id, False)
+    assert not a.marks("toy", "go")[0].sample.archived
+    a.archive_mark("toy", "go", s.id, True)
+    a.delete_mark("toy", "go", s.id)
+    assert a.marks("toy", "go") == [] and not s.frame_file.exists()
+    with pytest.raises(KeyError):
+        a.archive_mark("toy", "go", s.id, True)
+    with pytest.raises(ValueError):
+        a.relabel_mark("toy", "../go", s.id, "look_alike")
+
+
+def test_a_marks_own_frame_has_a_ref(tmp_path):
+    a, run = _setup(tmp_path)
+    img = render("list")
+    fid = _put(run, img)
+    s = a.mark("toy", Mark(f"run/{run.id}/{fid}", BOX, "should_match", "go"))
+    ref = f"mark/toy/go/{s.frame_id}"
+    assert np.array_equal(a.ws.frame(ref), read_image(s.frame_file))
+    assert a.ws.frame("mark/toy/go/0123456789abcdef") is None
+    assert a.ws.frame(f"mark/nope/go/{s.frame_id}") is None
+    for bad in [f"mark/toy/../go/{s.frame_id}", f"mark/toy/{s.frame_id}", "mark/toy/go/xyz", f"mark/../go/{s.frame_id}"]:
+        with pytest.raises(ValueError):
+            a.ws.frame(bad)

@@ -292,3 +292,19 @@ def test_a_scenario_that_is_a_link_loses_only_the_link(api, bin, monkeypatch, tm
     api.auth.removing._settle()
     assert list(api.auth.ws.scenarios_dir.iterdir()) == [] and bin == []
     assert (real / "scenario.json").is_file() or any(real.iterdir())
+
+
+def test_removing_the_scenario_removes_its_marks(api, bin, monkeypatch):
+    from fixtures.toy import BUTTONS, render
+    from playlikeme.frame import Frame
+    from playlikeme.store.marks import Mark
+    monkeypatch.setattr(removing, "has_bin", lambda _p: False)
+    run = api.auth.ws.new_run("toy")
+    fid = run.frames.put(Frame(render("list"), 0, 0))
+    go = BUTTONS["list"]["go0"]
+    m = api.auth.mark("toy", Mark(f"run/{run.id}/{fid}", (go.x, go.y, go.w, go.h), "should_match", "go"))
+    run.log.close()
+    marks = api.auth.ws.marks_dir("toy")
+    assert m.frame_file.is_file() and marks.is_dir()
+    assert api.post("/api/scenarios/toy/delete", {"forGood": True}).json() == {"ok": True, "bin": False}
+    assert not marks.exists() and not m.frame_file.exists()
