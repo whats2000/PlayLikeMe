@@ -206,7 +206,7 @@ describe('Timeline', () => {
     const kinds = w.findAll('rect.tl-band').map((b) => b.attributes('data-kind'))
     expect(kinds).toEqual(expect.arrayContaining(['state', 'transit', 'unknown', 'wait']))
     expect(w.get('rect.tl-band[data-kind="wait"]').attributes('style')).toContain('var(--border-strong)')
-    expect(w.get('rect.tl-band[data-kind="transit"]').attributes('style')).toContain('var(--faint)')
+    expect(w.get('rect.tl-band[data-kind="transit"]').attributes('style')).toContain('var(--border)')
     expect(w.get('rect.tl-band[data-kind="unknown"]').attributes('style')).toContain('var(--warn)')
     expect(w.get('.tl-track').attributes('aria-valuetext')).toBe(`#4 · ${timeOf(4)} · transit · waiting for list 0.1s / 2.0s`)
     expect(w.get('.tl-tick').attributes('data-ok')).toBe('true')

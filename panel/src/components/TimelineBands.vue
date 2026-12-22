@@ -63,12 +63,12 @@ const pct = (f: number) => `${f * 100}%`
           :y="b.frame === 'kept' ? KEPT.y : THIN.y"
           :height="b.frame === 'kept' ? KEPT.h : THIN.h"
           :style="{
-            // a wait grey, transit faint, an unknown screen amber, a state its own hue
+            // a wait grey, transit the grey nearest the page, an unknown screen amber, a state its own hue
             fill:
               b.kind === 'wait'
                 ? 'var(--border-strong)'
                 : b.kind === 'transit'
-                  ? 'var(--faint)'
+                  ? 'var(--border)'
                   : b.state == null
                     ? 'var(--warn)'
                     : hues.has(b.state)
