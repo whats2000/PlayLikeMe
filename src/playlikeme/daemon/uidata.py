@@ -243,7 +243,7 @@ def _run(auth: Authoring, sid: str, rid: str, db: RunReader | None, hosted: dict
 
 def _limit_cut(auth: Authoring, rid: str) -> bool:
     """The storage limit deleted some of this run's frames: its cleared steps say so."""
-    return (auth.ws.runs_dir / rid / "frames" / CUT_FILE).is_file()
+    return (auth.ws.run_dir(rid) / "frames" / CUT_FILE).is_file()
 
 
 def _all(auth: Authoring, rid: str, db: RunReader, numbers: dict[str, int]) -> dict:

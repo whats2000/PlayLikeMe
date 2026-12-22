@@ -28,7 +28,7 @@ def _alternating(target):
 
 
 def _frames(api, rid):
-    return {p.stem for p in (api.auth.ws.runs_dir / rid / "frames").glob("*.png")}
+    return {p.stem for p in (api.auth.ws.run_dir(rid) / "frames").glob("*.png")}
 
 
 def _wait(cond, timeout=10.0):
@@ -112,7 +112,7 @@ def test_a_run_the_limit_cut_says_so(tmp_path):
         _wait(lambda: len(_frames(api, rid)) == 2)
         api.post(f"/api/runs/{rid}/stop")
         wait_for(sub, ended(rid))
-        (api.auth.ws.runs_dir / rid / "frames" / CUT_FILE).write_text(json.dumps({"at": 1}), encoding="utf-8")
+        (api.auth.ws.run_dir(rid) / "frames" / CUT_FILE).write_text(json.dumps({"at": 1}), encoding="utf-8")
         assert api.get(f"/api/ui/run?scenario=toy&run={rid}").json()["run"]["limit_cut"] is True
         steps = api.get(f"/api/ui/steps?scenario=toy&run={rid}&seq=0&range_ms=1000").json()
         assert steps["limit_cut"] is True
