@@ -73,14 +73,11 @@ signatures.
   `uv run pyflakes src tests`; panel: `pnpm -C panel test`, `pnpm -C panel typecheck`,
   `pnpm -C panel build`, `pnpm -C panel e2e`.
 
-## Open for the owner (stop before the task that needs it)
+## Owner decisions (2026-12-23)
 
-From the spec's "Owner questions":
-
-1. **20 in all, or 20 dealt with?** Default: every waiting item stays and shows; the rest fill to
-   20 in all. Task 1 Step 3 waits for the answer (only `keep_newest` and its test change).
-2. **Only the agent ends an item** (no author's Done). Default: as the demo. If the owner wants
-   a Done back, it is a new demo first; no task here waits.
+1. Every waiting item stays and shows; the items dealt with fill up to 20 in all, the oldest
+   dropped first (Task 1 Step 3).
+2. No author's Done: the author's end is a withdraw, as in the demo.
 
 ## Review Focus
 
@@ -154,7 +151,7 @@ ignored except the `made` move above; `seen` only moves `new` → `read`.
     `frames/`, `shots/` gone, the kept ones' remain.
   - `test_withdrawn_keeps_its_files_until_dropped`.
 - [ ] **Step 2:** `UV_NO_SYNC=1 PYTHONPATH=src uv run pytest tests/test_inbox_store.py -q` → FAIL.
-- [ ] **Step 3:** Implement in `store/handoffs.py` (keep rule per owner question 1); update the
+- [ ] **Step 3:** Implement in `store/handoffs.py` (keep rule per owner decision 1); update the
   module docstring to the new cleanup rule.
 - [ ] **Step 4:** Same command → PASS; then the whole suite. Update `tests/test_store_handoffs.py`
   and `tests/test_handoff_storage.py` where they assert `"seen"`/`"answered"` or "withdrawn

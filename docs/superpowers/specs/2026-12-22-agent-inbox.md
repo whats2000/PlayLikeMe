@@ -15,8 +15,8 @@ version of this spec:
   op, `compose`, `edited_at`, 更新, the "read meanwhile" line). Instead
   **重新編寫** copies any item into the composer, and sending makes a new
   item, which replaces the original while it still waits, or follows it.
-- **20 kept in all**, not 20 dealt with on top of every open one (see
-  Owner questions).
+- **20 kept in all**, never counting a waiting item out: every waiting item
+  stays and shows (see Owner decisions).
 
 Touches design.md: What the engine stores (the inbox and drafts rows), The
 agent's roles > Handing over from the panel (new: The agent's inbox), Author
@@ -361,17 +361,13 @@ agent's end), the author's Done, and editing an unread handoff.
 chat; 重新編寫 makes a new item that replaces a waiting original or follows
 another; withdraw only in the open item; 20 kept.
 
-## Owner questions
+## Owner decisions (2026-12-23)
 
-1. **20 in all, or 20 dealt with?** The demo keeps "what still waits, then
-   the newest of the rest", 20 in all, and its list cuts at 20, which would
-   hide waiting items past 20 (against decision 4). This spec keeps every
-   waiting item and shows it, and keeps the rest only up to 20 in all.
-   Confirm, or keep the old rule (20 dealt with on top of every waiting
-   one).
-2. **The author cannot end an item.** The earlier spec promised "whatever
-   the agent does to an item, they can do in the panel too", and AGENTS.md
-   says no operation is only the agent's. The demo removed the author's
-   Done: the author withdraws instead. design.md (One write path) now says
-   an end is the agent's report and a withdraw is the author's end.
-   Confirm.
+1. **Every waiting item stays and shows; the rest fill up to 20 in all.**
+   The demo's list cut at 20, which would hide waiting items past 20
+   (against decision 4). The owner chose to keep and show every waiting
+   item; only items dealt with (drafted, ended, withdrawn) are dropped, the
+   oldest first, once there are more than 20 items in all.
+2. **The author ends an item by withdrawing it.** The approved demo has no
+   author's Done: an end is the agent's report, a withdraw is the author's
+   end, so no operation on an item is only the agent's.
