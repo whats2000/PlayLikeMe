@@ -12,6 +12,7 @@ import functools
 import json
 import logging
 import re
+import threading
 from pathlib import Path
 
 import anyio
@@ -201,14 +202,55 @@ async def _publish_live(request, sid: str) -> None:
         log.exception("could not publish the live state of %s", sid)
 
 
+class Lists:
+    """Lists of scenarios are read in worker threads, so a read begun later can end first. Each
+    read is numbered when it begins; a list is sent only if no later read went out before it, and
+    a panel is not sent one older than its own snapshot. Sent out of order, an older list would
+    undo a scenario just added (or bring back one just deleted) on every open panel."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._begun = 0
+        self._sent = 0
+
+    def begin(self) -> int:
+        with self._lock:
+            self._begun += 1
+            return self._begun
+
+    def newest(self, n: int) -> bool:
+        """True, and `n` counts as sent, unless a read begun after it was sent already."""
+        with self._lock:
+            if n <= self._sent:
+                return False
+            self._sent = n
+            return True
+
+
+def lists(app) -> Lists:
+    """The app's numbering of list reads, made on first use (the event loop is one thread)."""
+    found = getattr(app.state, "lists", None)
+    if found is None:
+        found = app.state.lists = Lists()
+    return found
+
+
+LISTED = "_listed"   # a scenarios item's read number: the daemon's own, never sent to a panel
+
+
+def scenarios_item(app, n: int, entries: list[dict]) -> dict:
+    return {"type": "scenarios", "status": entries, "live": {e["id"]: e["live"] for e in entries}, LISTED: n}
+
+
 async def _publish_scenarios(request) -> None:
     """The list of scenarios changed: what a snapshot says of them, for every open panel."""
     bus = request.app.state.bus
     if bus is None:
         return
     try:
+        n = lists(request.app).begin()
         entries = await status(request)
-        bus.publish({"type": "scenarios", "status": entries, "live": {e["id"]: e["live"] for e in entries}})
+        if lists(request.app).newest(n):   # else a later read went out: it has this change too
+            bus.publish(scenarios_item(request.app, n, entries))
     except Exception:
         log.exception("could not publish the scenarios")
 
