@@ -4,8 +4,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Taking a scenario out of the folder of scenarios. Its folder goes whole, with its git history, so
 nothing in it is lost: it is set aside under a name nothing lists while the panel offers to undo,
-and then goes to the system's recycle bin, from where it was. What cannot go to a bin (a drive
-without one) stays set aside: it is never deleted for good here."""
+and then goes to the system's recycle bin, from where it was. A drive with no recycle bin (a network
+or removable one) has nothing to undo it from: there it is deleted for good at once, which the panel
+asks about first. What the bin refuses stays set aside."""
 import logging
 import os
 import re
@@ -14,12 +15,13 @@ import threading
 import time
 from pathlib import Path
 
-from playlikeme.authoring.adding import AddError, move_folder
+from playlikeme.authoring.adding import AddError, _remove, move_folder
 
 log = logging.getLogger(__name__)
 
 HOLD_S = 60.0      # set aside this long: longer than the panel offers to undo
 _ASIDE = re.compile(r"\.deleted-(?P<at>\d+)-(?P<name>.+)")
+_GONE = re.compile(r"\.gone-\d+-.+")   # deleted for good, but a file in it was held open
 
 
 def has_bin(path: Path) -> bool:
@@ -35,14 +37,19 @@ def to_bin(path: Path) -> None:
     send2trash(str(path))
 
 
+def delete_for_good(path: Path) -> None:
+    """What it cannot delete (a file held open) stays, for a later try."""
+    _remove(path)
+
+
 class Removing:
     def __init__(self, auth):
         self._auth = auth
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
         self._closed = False
-        if self._aside():          # a daemon that ended meanwhile left these
-            self._later()
+        self._sweep()              # a daemon that ended meanwhile left these
+        self._later()
 
     def _aside(self) -> list[tuple[int, str, Path]]:
         """What is set aside, oldest first: when (ms), the scenario's name, its folder."""
@@ -50,22 +57,48 @@ class Removing:
         found = [(m, p) for p in (d.iterdir() if d.is_dir() else []) if (m := _ASIDE.fullmatch(p.name))]
         return sorted((int(m["at"]), m["name"], p) for m, p in found)
 
-    def remove(self, scenario: str) -> None:
+    @staticmethod
+    def has_bin(folder: Path) -> bool:
+        """Whether deleting what is in `folder` can be undone: its disk has a recycle bin."""
+        return has_bin(folder)
+
+    def remove(self, scenario: str) -> bool:
+        """Out of the list. True: it can be undone, and then goes to the recycle bin. False: its disk
+        has none, so it is deleted for good now."""
         with self._auth._lock:
             folder = self._auth._repo(scenario).dir
+            binned = has_bin(folder)
+            kind = "deleted" if binned else "gone"
             try:
-                move_folder(folder, folder.parent / f".deleted-{time.time_ns() // 1_000_000}-{scenario}")
+                move_folder(folder, folder.parent / f".{kind}-{time.time_ns() // 1_000_000}-{scenario}")
             except OSError:
                 raise AddError("inUse", f"a program is using the folder of {scenario}", scenario) from None
             self._auth._repos.pop(scenario, None)
+        if not binned:
+            self._sweep()
         self._later()
+        return binned
+
+    def _gone(self) -> list[Path]:
+        d = self._auth.ws.scenarios_dir
+        return [p for p in (d.iterdir() if d.is_dir() else []) if _GONE.fullmatch(p.name)]
+
+    def _sweep(self) -> bool:
+        """Delete for good what was deleted with no recycle bin; True when some of it is still held."""
+        for p in self._gone():
+            try:
+                delete_for_good(p)
+            except OSError:
+                log.exception("%s could not be deleted yet", p.name)
+        return bool(self._gone())
 
     def restore(self, scenario: str) -> None:
         """Undo the last `remove` of it."""
         with self._auth._lock:
             mine = [p for _, name, p in self._aside() if name == scenario]
             if not mine:
-                raise AddError("gone", f"{scenario} is not set aside any more: it is in the recycle bin")
+                where = "it is in the recycle bin" if has_bin(self._auth.ws.scenarios_dir) else "it was deleted for good"
+                raise AddError("gone", f"{scenario} is not set aside any more: {where}")
             if there := self._auth.adding.named(scenario):
                 raise AddError("taken", f"there is already a scenario {there}", there)
             try:
@@ -74,6 +107,8 @@ class Removing:
                 raise AddError("inUse", f"a program is using the folder of {scenario}", scenario) from None
 
     def _later(self) -> None:
+        if not self._aside() and not self._gone():
+            return
         with self._lock:
             if self._closed or self._timer is not None:
                 return
@@ -85,7 +120,7 @@ class Removing:
         with self._lock:
             self._timer = None
         due = time.time() * 1000 - HOLD_S * 1000
-        waiting = False
+        waiting = self._sweep()
         for at, name, _ in self._aside():
             if at > due:
                 waiting = True

@@ -458,16 +458,17 @@ async def open_scenarios(request):
 
 
 async def delete_scenario(request):
-    """Out of the list at once; `undelete_scenario` brings it back for a while, the recycle bin after."""
+    """Out of the list at once. `bin` true: `undelete_scenario` brings it back for a while, the
+    recycle bin after. False: its disk has no recycle bin, so it is deleted for good."""
     sid = await _scenario(request)
     auth, host = _auth(request), request.app.state.host_runner
 
     def remove():
         with host.set_aside(sid) if host is not None else contextlib.nullcontext():
-            auth.removing.remove(sid)
-    await run_in_threadpool(remove)
+            return auth.removing.remove(sid)
+    binned = await run_in_threadpool(remove)
     await _publish_scenarios(request)
-    return {"ok": True}
+    return {"ok": True, "bin": binned}
 
 
 async def undelete_scenario(request):

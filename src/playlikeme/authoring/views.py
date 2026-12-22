@@ -28,6 +28,7 @@ class ScenarioStatus:
     summary: RunSummary | None
     source: str | None = None   # the address it was installed from; None: made here
     trusted: bool = True        # False: it only observes until the person allows it to act
+    bin: bool = True            # False: its disk has no recycle bin, so deleting it cannot be undone
 
 
 @dataclass(frozen=True)
