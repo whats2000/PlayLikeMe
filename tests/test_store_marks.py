@@ -14,6 +14,7 @@ from playlikeme.authoring.drafts import Author
 from playlikeme.clock import FakeClock
 from playlikeme.frame import Frame
 from playlikeme.imageio import read_image, write_image
+from playlikeme.store.git import StoreError
 from playlikeme.store.marks import FrameGone, Mark, MarkSet
 
 from test_authoring_drafts import yaml_with
@@ -131,3 +132,96 @@ def test_marks_are_kept_in_the_scenario_never_in_the_workspace(tmp_path):
     assert a.ws.marks_dir("toy") / "go" == folder
     assert s.crop_file.parent.parent == folder and (folder / "labels.json").is_file()
     assert not (a.ws.root / "samples").exists()
+
+
+# -- seeing and managing marks (plm2-marks) -----------------------------------
+
+GO1 = BUTTONS["list"]["go1"]
+BOX1 = (GO1.x, GO1.y, GO1.w, GO1.h)
+
+
+def _two_on_one_frame(tmp_path):
+    a, run = _setup(tmp_path)
+    fid = _put(run, render("list"))
+    ref = f"run/{run.id}/{fid}"
+    s0 = a.mark("toy", Mark(ref, BOX, "should_match", "go"))
+    s1 = a.mark("toy", Mark(ref, BOX1, "should_match", "go"))
+    return a, MarkSet(a.ws.marks_dir("toy") / "go"), s0, s1
+
+
+def test_old_rows_load_with_defaults(tmp_path):
+    folder = tmp_path / "go"
+    folder.mkdir()
+    (folder / "labels.json").write_text(
+        '[{"id": "abc-0", "frame": "abc.png", "crop": "crops/abc-0.png", "label": "should_match",'
+        ' "box": [1, 2, 3, 4], "source": "author", "added": "2026-01-01T00:00:00", "origin": "run/r/abc"}]',
+        encoding="utf-8")
+    [m] = MarkSet(folder).list()
+    assert m.via == {"kind": "author", "handoff": None, "draft": None}
+    assert m.archived is False and m.archived_at is None and m.relabelled_at is None
+    assert m.frame_id == "abc"
+
+
+def test_a_new_mark_keeps_where_it_came_from(tmp_path):
+    a, run = _setup(tmp_path)
+    fid = _put(run, render("list"))
+    ms = MarkSet(a.ws.marks_dir("toy") / "go")
+    m = ms.add(render("list"), Mark(f"run/{run.id}/{fid}", BOX, "look_alike", "go"), "author", "t0",
+               via={"kind": "sent_back", "draft": 4})
+    assert m.via == {"kind": "sent_back", "handoff": None, "draft": 4}
+    assert ms.get(m.id).via == m.via
+
+
+def test_relabel_archive_and_take_back(tmp_path):
+    a, ms, s0, _ = _two_on_one_frame(tmp_path)
+    ms.relabel(s0.id, "look_alike", "t1")
+    assert ms.get(s0.id).label == "look_alike" and ms.get(s0.id).relabelled_at == "t1"
+    ms.set_archived(s0.id, True, "t2")
+    got = ms.get(s0.id)
+    assert got.archived and got.archived_at == "t2"
+    ms.set_archived(s0.id, False, "t3")
+    got = ms.get(s0.id)
+    assert not got.archived and got.archived_at is None
+    with pytest.raises(ValueError):
+        ms.relabel(s0.id, "maybe", "t4")
+    with pytest.raises(KeyError):
+        ms.get("nope-0")
+
+
+def test_delete_needs_the_archive_and_removes_crop_and_frame(tmp_path):
+    a, run = _setup(tmp_path)
+    fid = _put(run, render("list"))
+    s = a.mark("toy", Mark(f"run/{run.id}/{fid}", BOX, "should_match", "go"))
+    ms = MarkSet(a.ws.marks_dir("toy") / "go")
+    with pytest.raises(StoreError):
+        ms.delete(s.id)
+    assert s.frame_file.is_file()
+    ms.set_archived(s.id, True, "t")
+    ms.delete(s.id)
+    assert ms.list() == [] and not s.crop_file.exists() and not s.frame_file.exists()
+
+
+def test_delete_keeps_a_frame_another_mark_uses(tmp_path):
+    a, ms, s0, s1 = _two_on_one_frame(tmp_path)
+    assert s0.frame_file == s1.frame_file
+    ms.set_archived(s0.id, True, "t")
+    ms.delete(s0.id)
+    assert [m.id for m in ms.list()] == [s1.id]
+    assert s1.frame_file.is_file() and s1.crop_file.is_file() and not s0.crop_file.exists()
+
+
+def test_ids_are_not_reused_after_a_delete(tmp_path):
+    a, ms, s0, s1 = _two_on_one_frame(tmp_path)
+    ms.set_archived(s0.id, True, "t")
+    ms.delete(s0.id)
+    image = read_image(s1.frame_file)
+    s2 = ms.add(image, Mark("run/x/0000000000000000", (0, 0, 10, 10), "look_alike", "go"), "author", "t")
+    assert s2.id not in (s1.id,) and len({m.id for m in ms.list()}) == 2
+    assert read_image(s1.crop_file).shape[:2] == (BOX1[3], BOX1[2])   # s1's crop not overwritten
+
+
+def test_marking_an_archived_box_again_takes_it_back(tmp_path):
+    a, ms, s0, _ = _two_on_one_frame(tmp_path)
+    ms.set_archived(s0.id, True, "t")
+    again = a.mark("toy", Mark(s0.origin, BOX, "should_match", "go"))
+    assert again.id == s0.id and not again.archived
