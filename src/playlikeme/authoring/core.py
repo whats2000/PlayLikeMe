@@ -281,16 +281,24 @@ class Authoring:
         return self._repo(scenario).draft_numbers()
 
     def propose(self, scenario: str, patch: Patch, reason: str, author: Author,
-                incident: str | None = None) -> str:
+                incident: str | None = None, replaces: int | None = None) -> str:
+        """A new draft. `replaces` names a waiting draft this one replaces: that one goes to the
+        archive, marked replaced by the new one."""
         with self._lock:
             repo = self._repo(scenario)
+            if replaces is not None:
+                if repo.draft_commit(replaces) is None:
+                    raise ProposeError(f"{scenario} has no draft/{replaces} to replace")
+                if (old := self.draft(scenario, f"draft/{replaces}").state) != "pending":
+                    raise ProposeError(f"draft/{replaces} is {old}: only a waiting draft can be replaced")
             files: dict[str, bytes | None] = {}
             for raw, content in patch.items():
                 files[_check_path(raw)] = content.encode("utf-8") if isinstance(content, str) else content
             if not files:
                 raise ProposeError("the change changes nothing")
             base = repo.head()
-            n = max(self._draft_numbers(scenario), default=0) + 1
+            # a deleted draft's number is never given again: a reason or an inbox item may name it
+            n = max(max(self._draft_numbers(scenario), default=0), self._state(scenario).get("last_draft", 0)) + 1
             # a commit trailer is one line: a line break travels as ⏎ and comes back in draft()
             trailers = {"Author-Kind": author.kind, "Author-Name": author.name,
                         "Reason": _one_line(reason)}
@@ -316,6 +324,11 @@ class Authoring:
                 shutil.rmtree(dest, ignore_errors=True)
             repo.set_draft(n, final)
             _write_json(self._draft_file(scenario, n), {"state": "pending", "verify": None, "reject": None})
+            _write_json(self.ws.state_file(scenario), {**self._state(scenario), "last_draft": n})
+            if replaces is not None:
+                _write_json(self._draft_file(scenario, replaces),
+                            {"verify": None, "reject": None, **self._draft_meta(scenario, replaces),
+                             "state": "superseded", "replaced_by": n, "archived_at": self._now()})
             if incident:
                 queue = HandoffQueue(self.ws.queue_file)
                 open_ = [h for h in queue.items() if h.incident == incident and h.state in ("new", "seen")]
@@ -352,9 +365,13 @@ class Authoring:
             ran_on = meta.get("verified_on") or (repo.tree(made_on) if made_on else None)
             if vs and ran_on != repo.tree(vs[-1].commit):
                 meta["verify"] = None
+        state = meta.get("state", "pending")
+        replaced_by = meta.get("replaced_by") if state == "superseded" else None
+        archived = state == "rejected" or replaced_by is not None
         return Draft(n, f"draft/{n}", Author(t.get("Author-Kind", "agent"), t.get("Author-Name", "")),
                      _unflatten(t.get("Reason", "")), t.get("Incident"), base,
-                     meta.get("state", "pending"), meta.get("verify"), meta.get("reject"))
+                     state, meta.get("verify"), meta.get("reject"),
+                     replaced_by, meta.get("archived_at") if archived else None, archived)
 
     def drafts(self, scenario: str) -> list[Draft]:
         vs = self.versions(scenario)
@@ -398,18 +415,39 @@ class Authoring:
             checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
             for m, image in checked:
                 self._store_mark(scenario, m, image, "author")
+            at = self._now()
             _write_json(self._draft_file(scenario, d.n),
-                        {**self._draft_meta(scenario, d.n), "state": "rejected", "reject": {"note": note}})
+                        {**self._draft_meta(scenario, d.n), "state": "rejected",
+                         "reject": {"note": note, "at": at}, "archived_at": at})
+
+    def _now(self) -> str:
+        return self.clock.local_now().isoformat(timespec="seconds")
 
     def restore(self, scenario: str, ref: str) -> None:
-        """Take a rejected or superseded draft back to pending (the undo of a reject or of a
-        go-live). History only grows: a go-live stays in the version list."""
+        """Take a draft back to pending: one in the archive (sent back or replaced), or one that
+        went live and was replaced (the undo of a go-live). History only grows: a go-live stays
+        in the version list."""
         with self._lock:
             d = self.draft(scenario, ref)
             if d.state not in ("rejected", "superseded"):
                 raise StoreError(f"{ref} is {d.state}, not rejected or superseded")
-            _write_json(self._draft_file(scenario, d.n),
-                        {"verify": None, **self._draft_meta(scenario, d.n), "state": "pending", "reject": None})
+            meta = {k: v for k, v in self._draft_meta(scenario, d.n).items() if k not in ("replaced_by", "archived_at")}
+            _write_json(self._draft_file(scenario, d.n), {"verify": None, **meta, "state": "pending", "reject": None})
+
+    def delete_draft(self, scenario: str, ref: str) -> None:
+        """Delete an archived draft for good: its branch and its trial results, then let git
+        drop what nothing else holds (`git gc --auto`). Nothing else is touched."""
+        with self._lock:
+            d = self.draft(scenario, ref)
+            if not d.archived:
+                raise StoreError(f"{ref} is {d.state}, not in the archive: only an archived draft can be deleted")
+            repo = self._repo(scenario)
+            repo.delete_draft(d.n)
+            self._draft_file(scenario, d.n).unlink(missing_ok=True)
+            try:
+                repo.gc_auto()
+            except StoreError:   # the draft is gone; tidying git's objects can wait for the next one
+                log.warning("git gc --auto failed in %s", scenario, exc_info=True)
 
     def draft_changes(self, scenario: str, ref: str, lang: str = "en") -> dict:
         """What `ref` changes against the live version: docs/ui-data-contract.md, Draft changes."""
@@ -660,9 +698,12 @@ class Authoring:
         repo = self._repo(scenario)
         if m := _DRAFT_REF.fullmatch(ref):
             n = int(m.group(1))
-            state = self.draft(scenario, ref).state
+            d = self.draft(scenario, ref)
+            state = d.state
             if state == "rejected":
                 raise StoreError(f"{ref} was rejected")
+            if d.archived:
+                raise StoreError(f"{ref} is in the archive: restore it first")
             if state == "going_live":
                 raise StoreError(f"{ref} is going live")
             if (vs := repo.versions()) and vs[-1].draft == n:

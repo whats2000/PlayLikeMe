@@ -335,6 +335,13 @@ class ScenarioRepo:
         return dict(sorted((int(name[len(prefix):]), sha) for name, sha in self.refs(prefix).items()
                            if name[len(prefix):].isdigit()))
 
+    def delete_draft(self, n: int) -> None:
+        self._g("update-ref", "-d", f"refs/heads/draft/{n}")
+
+    def gc_auto(self) -> None:
+        """Let git pack and prune what no ref holds any more, when it judges it worth it."""
+        self._g("gc", "--auto", "--quiet")
+
     def draft_numbers(self) -> list[int]:
         return list(self.draft_commits())
 
