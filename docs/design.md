@@ -1160,6 +1160,40 @@ Reads the incident bundle, proposes a fix as a new draft version, verifies
 it on the recordings and past incidents, and waits for approval
 (see Alerts).
 
+### Searching a run (through MCP)
+
+`get_step` reads one step; a question about a whole run ("where did this
+condition come close to its bar", "every warning in this state") needs a
+search. `find_steps` is that search. It only reads.
+
+```
+find_steps(run, text?, state?, event?, condition?, level?,
+           score_below_bar?, score_above_bar?,
+           from_seq?, to_seq?, limit? = 50, cursor?)
+```
+
+- **`text` is the panel's log filter**, with the same rules: words split by
+  commas, `!word` excludes. The agent and the author asking with the same
+  words get the same steps.
+- **`score_below_bar` and `score_above_bar` filter by a condition's score
+  against its bar**: under the bar by at most the given amount, or over it
+  by at most that much. This is how a near miss is found; the panel has no
+  near-miss notes (What the engine stores).
+- **Each match** gives seq, time, state, event, condition, score / bar and
+  level. The answer ends with the number of matches, the steps searched, how
+  many of them kept no scores, and a cursor for the next page.
+- **What was not kept is said, never taken as a no.** Quiet steps keep no
+  scores, and older than 48 h they are only counted (What the engine
+  stores). A search by score says how many steps it could not look at.
+- **Speed is measured before it is built.** A 10-hour run has over 100,000
+  steps. A probe in `spike/` times the search on such a run; if it is too
+  slow, the engine indexes scores as it writes the run, and that index gets
+  its row in What the engine stores before it is written.
+- **The panel's filter does not search by score yet.** Whether it should is a
+  panel change: demo first, on its own ticket.
+
+Status: to build.
+
 ### Handing over from the panel
 
 The author writes to the agent in the panel's composer and may point at
