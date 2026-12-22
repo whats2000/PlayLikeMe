@@ -15,7 +15,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from fixtures.toy import CLOSE, MARKER, toy_doc
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.cli import build_parser
 from playlikeme.clock import FakeClock
@@ -235,6 +235,10 @@ def test_incidents_match_their_own_run(tmp_path):
         second = a.get(f"/api/ui/run?scenario=toy&run={two}").json()["run"]["incidents"]
         assert len(first) == 1 and len(second) == 1 and first[0]["id"] != second[0]["id"]
         assert first[0]["seq"] == second[0]["seq"] and first[0]["kind"] == second[0]["kind"]
+        # each run keeps its own in its folder, under an id unique among the scenario's runs
+        assert a.auth.ws.incident_dir(first[0]["id"]).parent == a.auth.ws.run_dir(one) / "incidents"
+        assert a.auth.ws.incident_dir(second[0]["id"]).parent == a.auth.ws.run_dir(two) / "incidents"
+        assert not (a.auth.ws.scenario_dir("toy") / "incidents").exists()
         info = a.auth.ws.incident_dir(second[0]["id"]) / "incident.json"
         assert json.loads(info.read_text(encoding="utf-8"))["run"] == two
         # A bundle written before runs were recorded still matches by its pause line.
@@ -268,8 +272,7 @@ def _long_run(auth: Authoring) -> str:
                    "status": "running", "pause": None, "frame": None, "decisions": decisions,
                    "swapped": False, "values": {}, "version": None} for i in range(N_STEPS)))
     for k in range(30):   # a full incidents folder, none of them this run's
-        b = auth.ws.incident_dir(f"toy-{k:06d}-stuck")
-        b.mkdir(parents=True)
+        b = incident_folder(auth.ws, f"toy-{k:06d}-stuck", run="toy-0099")
         (b / "incident.json").write_text(json.dumps({
             "kind": "stuck", "reason": "r", "mode": "observe", "scenario_id": "toy", "run": "toy-0099",
             "trace": [{"t_ms": 0, "seq": k, "kind": "pause"}]}), encoding="utf-8")

@@ -8,7 +8,7 @@ import os
 from dataclasses import asdict
 from pathlib import Path
 
-from playlikeme.store.samples import Mark
+from playlikeme.store.marks import Mark
 
 
 def read_feedback(bundle: Path) -> list[dict]:

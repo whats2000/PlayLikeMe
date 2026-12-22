@@ -17,7 +17,7 @@ from typing import Literal
 
 from playlikeme.engine.runlog import RunLog
 from playlikeme.store.git import StoreError
-from playlikeme.store.samples import Mark
+from playlikeme.store.marks import Mark
 
 
 HANDOFFS_KEEP = 20   # the newest handoffs that keep their files and entries
@@ -144,6 +144,28 @@ class HandoffQueue:
         shutil.rmtree(self.frames_dir(id), ignore_errors=True)
         shutil.rmtree(self.pic_dir(id), ignore_errors=True)
         self.shot_path(id).unlink(missing_ok=True)
+
+    def drop_strays(self) -> list[Path]:
+        """Delete the files (frame copies, pictures, screenshots) of handoffs the queue does not
+        have: a crash between writing them and adding the handoff left them. Only at start,
+        when no handoff is being made. Returns what went."""
+        ids = {str(o["id"]) for o in self._ops() if o.get("op") == "add"}
+        root, gone = self.path.parent, []
+        for kind in ("frames", "pics", "shots"):
+            d = root / kind
+            if not d.is_dir():
+                continue
+            for p in d.iterdir():
+                hid = p.stem if kind == "shots" else p.name
+                if hid in ids:
+                    continue
+                if p.is_dir():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    p.unlink(missing_ok=True)
+                if not p.exists():
+                    gone.append(p)
+        return gone
 
     def keep_newest(self, keep: int = HANDOFFS_KEEP) -> list[int]:
         """Drop every handoff but the newest `keep`: its files, and its lines in the queue

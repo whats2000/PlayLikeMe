@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from playlikeme.authoring.drafts import Draft
 from playlikeme.authoring.live import LiveState
-from playlikeme.store.samples import Sample
+from playlikeme.store.marks import KeptMark
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,8 @@ class ScenarioView:
 
 
 @dataclass(frozen=True)
-class SampleView:
-    sample: Sample
+class MarkView:
+    sample: KeptMark
     score: float | None
 
 

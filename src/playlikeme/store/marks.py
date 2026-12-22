@@ -2,7 +2,9 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Labelled samples: crops the author marked, kept with a copy of their frame."""
+"""Marks: the boxes the author marked on a frame, "should match" or "a look-alike", each kept
+with a copy of its frame in `scenarios/<s>/.plm/marks/<template>/`. Every draft is checked
+against them (authoring/verify.py)."""
 import hashlib
 import json
 import os
@@ -32,7 +34,7 @@ class Mark:
 
 
 @dataclass(frozen=True)
-class Sample:
+class KeptMark:
     id: str  # "<frame id>-<i>"
     frame_file: Path
     crop_file: Path
@@ -43,8 +45,8 @@ class Sample:
     origin: str  # the frame ref
 
 
-class SampleSet:
-    """The samples of one template: <dir>/<frame id>.png, crops/<frame id>-<i>.png, labels.json."""
+class MarkSet:
+    """The marks of one template: <dir>/<frame id>.png, crops/<frame id>-<i>.png, labels.json."""
 
     def __init__(self, dir: Path):
         self.dir = Path(dir)
@@ -58,14 +60,14 @@ class SampleSet:
             return []
         return json.loads(self._labels.read_text(encoding="utf-8"))
 
-    def _sample(self, row: dict) -> Sample:
-        return Sample(row["id"], self.dir / row["frame"], self.dir / row["crop"], row["label"],
+    def _sample(self, row: dict) -> KeptMark:
+        return KeptMark(row["id"], self.dir / row["frame"], self.dir / row["crop"], row["label"],
                       tuple(row["box"]), row["source"], row["added"], row["origin"])
 
-    def list(self) -> list[Sample]:
+    def list(self) -> list[KeptMark]:
         return [self._sample(r) for r in self._rows()]
 
-    def add(self, image: np.ndarray, mark: Mark, source: str, added: str) -> Sample:
+    def add(self, image: np.ndarray, mark: Mark, source: str, added: str) -> KeptMark:
         ok, buf = cv2.imencode(".png", image)
         if not ok:
             raise ValueError("could not encode frame")

@@ -300,21 +300,45 @@ def _log_to(workspace: Path) -> Callable[[], None]:
     return undo
 
 
+def _held_elsewhere(folder: Path) -> bool:
+    """An engine is running on the workspace `folder` (its daemon.json names a live one)."""
+    try:
+        held = json.loads((Path(folder) / LOCK_NAME).read_text(encoding="utf-8"))
+        return _pid_alive(held["pid"]) and _listening(held["port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _records_in_place(workspace: Path, scenarios: Path | None, before: Path | None,
-                      out: Callable[[str], None]) -> None:
-    """Before anything reads them: the old layout's records into their scenarios (once; a second
-    start finds nothing to move), and a word on what an earlier default workspace still holds."""
+                      out: Callable[[str], None], before_profile: Path | None = None) -> None:
+    """Before anything reads them: a workspace an earlier version kept in the user data folder
+    (`before`) and its Chrome profile (`before_profile`) into this one, then the old layout's
+    records into their scenarios and runs (once; a second start finds nothing to move), then
+    what a crash left half-written swept (store/records.py)."""
+    from playlikeme.backends.cdp.launch import profile_in_use
     from playlikeme.store import records
     from playlikeme.store.workspace import Workspace
-    moved = records.migrate(Workspace(workspace, scenarios=scenarios))
-    if moved.moved:
-        out(f"moved {len(moved.moved)} runs, incidents and caches into their scenarios' folders")
-    if moved.failed:
-        out(f"{len(moved.failed)} could not move and stay in {workspace} (see the log)")
-    if before is not None and Path(before).resolve() != workspace.resolve():
-        if said := records.left_behind(before):
-            logging.getLogger(__name__).info(said)
-            out(said)
+    ws = Workspace(workspace, scenarios=scenarios)
+    moved = records.Moved()
+    if before is not None and Path(before).is_dir() and Path(before).resolve() != Path(workspace).resolve():
+        if _held_elsewhere(before):
+            out(f"an engine is running on {before}: it moves into {workspace} at a start when none is")
+        else:
+            moved = records.move_workspace(before, workspace, ws.scenarios_dir, profile_in_use)
+            if moved.moved:
+                out(f"moved the workspace {before} into {workspace}")
+    if before_profile is not None:
+        moved.failed += records.move_profile(before_profile, workspace, profile_in_use).failed
+    found = records.migrate(ws)
+    if found.moved:
+        out(f"moved {len(found.moved)} runs, incidents, marks and caches into their scenarios' folders")
+    if found.deleted:
+        out(f"deleted {len(found.deleted)} incidents whose run was gone (see the log)")
+    if found.orphans:
+        out(f"{len(found.orphans)} records name no scenario or run and are not read (see the log)")
+    if moved.failed or found.failed:
+        out(f"{len(moved.failed) + len(found.failed)} could not move and stay where they were (see the log)")
+    records.sweep(ws)
 
 
 def resolve_chrome_port(flag: int | None, workspace) -> int:
@@ -341,14 +365,15 @@ def _cdp_backend(port: int):
 
 def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str], None] = print,
         started: Callable[[object], None] | None = None, ui_dir: Path | None = None,
-        scenarios: Path | None = None, agent_root: Path | None = None, before: Path | None = None) -> int:
+        scenarios: Path | None = None, agent_root: Path | None = None, before: Path | None = None,
+        before_profile: Path | None = None) -> int:
     """Serve until Ctrl+C or ``server.should_exit``. `agent_root`, the clone it runs from, gets
     each coding agent's MCP config (`agent_config`); None writes none. `started` receives the uvicorn
     server once it exists. `ui_dir` (a dev option) is served at / in place of the
     placeholder page. `scenarios` is the folder of scenarios; None takes the one in the
-    workspace. A workspace laid out the old way has its runs and incidents moved into their
-    scenarios' folders first (store/records.py); `before`, a workspace no longer used by default,
-    is only named if it holds any. `chrome_port` is the debug Chrome's port; None takes the workspace's
+    workspace. `before` and `before_profile`, where an earlier version kept the workspace and the
+    debug Chrome's profile, are moved into `workspace` first, and a workspace laid out the old way
+    has its records moved into their scenarios (store/records.py). `chrome_port` is the debug Chrome's port; None takes the workspace's
     saved one, else the default. Returns the exit status."""
     import uvicorn
     from playlikeme.authoring.core import Authoring
@@ -380,7 +405,7 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
     rc = 0
     try:
         undo_log = _log_to(workspace)
-        _records_in_place(workspace, scenarios, before, out)
+        _records_in_place(workspace, scenarios, before, out, before_profile)
         auth = Authoring(workspace, SystemClock(), scenarios=scenarios)
         chrome = ChromePort(resolve_chrome_port(chrome_port, auth.ws))
         bus = Bus()

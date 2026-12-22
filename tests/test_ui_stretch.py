@@ -6,6 +6,7 @@ import json
 
 import pytest
 from fixtures.runs import write_run
+from fixtures.workspace import incident_folder
 
 from playlikeme.daemon import uidata
 from playlikeme.engine.rundb import RunReader
@@ -35,8 +36,7 @@ def api(tmp_path):
     (d / "frames").mkdir()
     for i in (3000, 3050, 3950):
         (d / "frames" / f"{i:016x}.png").write_bytes(b"x")
-    b = a.auth.ws.incident_dir("toy-002010-stuck")
-    b.mkdir(parents=True)
+    b = incident_folder(a.auth.ws, "toy-002010-stuck")
     (b / "incident.json").write_text(json.dumps({"kind": "stuck", "reason": "x", "run": "toy-0001", "trace": []}))
     yield a
     a.host.shutdown()

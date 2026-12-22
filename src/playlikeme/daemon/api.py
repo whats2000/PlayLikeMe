@@ -37,7 +37,7 @@ from playlikeme.engine.runner import Mode
 from playlikeme.scenario.launch import choice_error, resolve, with_choice
 from playlikeme.store.frame_settings import write_settings
 from playlikeme.store.git import StoreBroken
-from playlikeme.store.samples import Mark
+from playlikeme.store.marks import Mark
 
 log = logging.getLogger(__name__)
 
@@ -310,11 +310,12 @@ async def incident(request):
     return to_json(await run_in_threadpool(_auth(request).incident, request.path_params["id"]))
 
 
-async def samples(request):
+async def marks(request):
+    """A template's marks with their scores (the route still says samples: its old name)."""
     sid, template = await _scenario(request), request.path_params["template"]
     if "\\" in template or any(p in ("", ".", "..") for p in template.split("/")):
         raise ApiError(404, f"no template {template}")
-    return to_json(await run_in_threadpool(_auth(request).samples, sid, template))
+    return to_json(await run_in_threadpool(_auth(request).marks, sid, template))
 
 
 async def ui_run(request):
@@ -756,7 +757,7 @@ async def launch_chrome(request):
     plan = with_choice(resolve(loaded.scenario), _auth(request).ws.launch_choice(sid))
 
     def work() -> dict:
-        opened = launch.open_chrome(plan.url, plan.window, port)
+        opened = launch.open_chrome(plan.url, plan.window, port, request.app.state.auth.ws.chrome_profile)
         found = _page_tabs(opened.port)
         try:
             request.app.state.auth.ws.save_chrome_port(opened.port)
@@ -821,7 +822,7 @@ def routes() -> list[Route]:
         _route("/api/scenarios/{id}/identify", identify_frame, post),
         _route("/api/scenarios/{id}/test", test_node, post),
         _route("/api/scenarios/{id}/cut", cut_template, post),
-        _route("/api/scenarios/{id}/samples/{template:path}", samples),
+        _route("/api/scenarios/{id}/samples/{template:path}", marks),
         _route("/api/runs/{run}/steps/{seq:int}", step),
         _route("/api/incidents/{id}", incident),
         _route("/api/ui/run", ui_run),

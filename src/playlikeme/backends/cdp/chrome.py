@@ -50,6 +50,8 @@ def find_chrome() -> Path:
 
 
 def user_data_dir() -> Path:
+    """The user data folder. The engine writes nothing there: only where an earlier version
+    kept its workspace (`PlayLikeMe/`), moved into the app's folder once (store/records.py)."""
     if sys.platform == "win32":
         return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
     if sys.platform == "darwin":
@@ -57,9 +59,18 @@ def user_data_dir() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
 
 
-def default_profile() -> Path:
-    """Chrome's profile is large cache data: on Windows it goes under the
-    local (not roaming) app data, so managed machines do not sync it."""
+PROFILE = "chrome-profile"
+
+
+def profile_in(workspace: Path) -> Path:
+    """The debug Chrome's profile: `chrome-profile/` in the workspace, never cleared (clearing it
+    would sign the author out of the game)."""
+    return Path(workspace) / PROFILE
+
+
+def old_profile() -> Path:
+    """Where an earlier version kept the profile (on Windows the local app data); only read, to
+    move it into the workspace once."""
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
         return base / "PlayLikeMe" / "chrome-profile"
@@ -116,9 +127,9 @@ def spawn_chrome(url: str | None, port: int, profile: Path, headless: bool = Fal
     return subprocess.Popen(argv, creationflags=_DETACHED, close_fds=True, **kw)
 
 
-def launch_chrome(url: str | None = None, port: int = DEFAULT_PORT, profile: Path | None = None,
+def launch_chrome(url: str | None, port: int, profile: Path,
                   headless: bool = False, wait_s: float = 15) -> subprocess.Popen:
-    profile = Path(profile or default_profile())
+    profile = Path(profile)
     proc = spawn_chrome(url, port, profile, headless)
     deadline = time.monotonic() + wait_s
     while True:

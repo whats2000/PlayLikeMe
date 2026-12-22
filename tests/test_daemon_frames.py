@@ -9,7 +9,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from fixtures.toy import render
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.clock import FakeClock
 from playlikeme.daemon import frames as frames_mod
@@ -30,7 +30,7 @@ def env(tmp_path):
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
     run = auth.ws.new_run("toy")
     fid = run.frames.put(Frame(IMG, 0, 0))
-    d = auth.ws.incident_dir("b1") / "frames"
+    d = incident_folder(auth.ws, "toy-000001-stuck") / "frames"
     write_image(d / "000003.png", IMG)
     client = TestClient(create_app(auth, TOKEN, PORT), base_url=BASE)
     return client, f"run/{run.id}/{fid}"
@@ -51,7 +51,7 @@ def test_run_frame_png(env):
 
 def test_incident_frame_png(env):
     client, _ = env
-    r = client.get("/frames/incident/b1/3", headers=AUTH)
+    r = client.get("/frames/incident/toy-000001-stuck/3", headers=AUTH)
     assert r.status_code == 200 and np.array_equal(_png(r), IMG)
 
 
@@ -80,14 +80,14 @@ def test_max_downscale(env):
 
 def test_gone_frame_404(env):
     client, _ = env
-    for ref in ("run/toy-0001/0123456789abcdef", "incident/b1/9"):
+    for ref in ("run/toy-0001/0123456789abcdef", "incident/toy-000001-stuck/9"):
         r = client.get("/frames/" + ref, headers=AUTH)
         assert r.status_code == 404 and r.json() == {"error": "that frame is no longer kept"}
 
 
 def test_malformed_ref_400(env):
     client, ref = env
-    for bad in ("nonsense", "run/toy-0001", "incident/b1/x"):
+    for bad in ("nonsense", "run/toy-0001", "incident/toy-000001-stuck/x"):
         r = client.get("/frames/" + bad, headers=AUTH)
         assert r.status_code == 400 and set(r.json()) == {"error"}, bad
     for q in ("box=1,2,3", "box=a,b,c,d", "box=1,2,0,5", "max=0", "max=x"):
@@ -107,7 +107,7 @@ def test_traversal_refused(env):
 
 def test_query_token_serves_frames(env):
     client, _ = env
-    assert client.get("/frames/incident/b1/3?token=" + TOKEN).status_code == 200
+    assert client.get("/frames/incident/toy-000001-stuck/3?token=" + TOKEN).status_code == 200
 
 
 def test_encode_helper():
@@ -121,12 +121,12 @@ def test_encode_helper():
 
 def test_incident_ref_is_not_immutable(env):
     client, ref = env
-    r = client.get("/frames/incident/b1/3", headers=AUTH)
+    r = client.get("/frames/incident/toy-000001-stuck/3", headers=AUTH)
     assert r.headers["cache-control"] == "private, no-cache"
     assert client.get("/frames/" + ref, headers=AUTH).headers["cache-control"].endswith("immutable")
 
 
-@pytest.mark.parametrize("path", ["incident/b1/3", None])
+@pytest.mark.parametrize("path", ["incident/toy-000001-stuck/3", None])
 def test_if_none_match_gives_304(env, path):
     client, ref = env
     url = "/frames/" + (path or ref)
@@ -154,12 +154,12 @@ def test_encode_rejects_bad_numbers():
 
 def test_bad_token_on_real_frame_route(env):
     client, _ = env
-    assert client.get("/frames/incident/b1/3?token=bad").status_code == 401
+    assert client.get("/frames/incident/toy-000001-stuck/3?token=bad").status_code == 401
 
 
 def test_unreadable_frame_is_a_sentence(env):
     client, _ = env
-    bad = client.app.state.auth.ws.incident_dir("b1") / "frames" / "000004.png"
+    bad = incident_folder(client.app.state.auth.ws, "toy-000001-stuck") / "frames" / "000004.png"
     bad.write_bytes(b"not a png")
-    r = client.get("/frames/incident/b1/4", headers=AUTH)
+    r = client.get("/frames/incident/toy-000001-stuck/4", headers=AUTH)
     assert r.status_code == 500 and r.json() == {"error": "that frame could not be read"}

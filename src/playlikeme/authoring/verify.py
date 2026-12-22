@@ -22,7 +22,7 @@ from playlikeme.geometry import Rect
 from playlikeme.imageio import read_image
 from playlikeme.nodes.protocol import Verdict
 from playlikeme.scenario.schema import NodeRef
-from playlikeme.store.samples import SampleSet
+from playlikeme.store.marks import MarkSet
 
 
 @dataclass(frozen=True)
@@ -152,7 +152,7 @@ def _check_samples(auth, scenario, loaded):
             skipped.append(where)  # needs its preprocess result; cannot run alone
             continue
         if params.template not in cache:
-            cache[params.template] = SampleSet(auth.ws.samples_dir(scenario) / params.template).list()
+            cache[params.template] = MarkSet(auth.ws.marks_dir(scenario) / params.template).list()
         for s in cache[params.template]:
             image = read_image(s.frame_file)
             res = _run_sample(loaded, params, image, s.box)
@@ -176,9 +176,9 @@ def _incident_scenario(bundle) -> str | None:
 def _frame_refs(auth, scenario, limit):
     """The newest `limit` frames: this scenario's incident frames and the run-log frames still kept."""
     found: dict[str, float] = {}
-    for name in auth.ws.incidents():
+    for name in auth.ws.incidents(scenario):
         b = auth.ws.incident_dir(name)
-        if _incident_scenario(b) == scenario and (b / "frames").is_dir():
+        if b is not None and _incident_scenario(b) == scenario and (b / "frames").is_dir():
             for p in (b / "frames").glob("*.png"):
                 if p.stem.isdigit():
                     found[f"incident/{b.name}/{int(p.stem)}"] = p.stat().st_mtime

@@ -105,9 +105,15 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
         return await call(tools.get_frame, ref, box)
 
     @tool
+    async def get_marks(scenario: str, template: str, limit: int | str = 8):
+        """The author's marks on a template (should match, or a look-alike) with their scores, and
+        up to `limit` crops (at most 16)."""
+        return await call(tools.get_marks, scenario, template, limit)
+
+    @tool
     async def get_samples(scenario: str, template: str, limit: int | str = 8):
-        """A template's labelled samples with their scores, and up to `limit` crops (at most 16)."""
-        return await call(tools.get_samples, scenario, template, limit)
+        """Deprecated: get_marks."""
+        return await call(tools.get_marks, scenario, template, limit)
 
     @tool
     async def get_handoffs(include_answered: bool = False):
@@ -137,7 +143,7 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
 
     @tool
     async def verify(scenario: str, draft: str):
-        """Replay the author's samples and recorded frames through a draft (draft/<n>)."""
+        """Replay the author's marks and recorded frames through a draft (draft/<n>)."""
         out = await call(tools.verify, scenario, draft)
         await publish_pending()
         return out

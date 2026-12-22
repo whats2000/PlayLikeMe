@@ -31,10 +31,10 @@ MAX_SIDE = 1280        # the long side of a crop handed to an agent
 WHOLE_SIDE = 960       # the long side of a whole frame (no crop): smaller, as it is mostly context
 MAX_IMAGES = 3         # images in one incident result; the other frames are listed by ref
 MARK_PAD = 32          # context kept around a marked or evidence box
-THUMB_SIDE = 256       # the long side of a sample thumbnail
+THUMB_SIDE = 256       # the long side of a mark's thumbnail
 TRACE_LINES = 10       # trace entries shown before an incident's pause
 MAX_HANDOFFS = 20      # handoffs shown at once, newest first
-MAX_SAMPLES = 16       # sample crops in one get_samples result
+MAX_MARKS = 16         # mark crops in one get_marks result
 CONTEXT_TEXT = 4096    # bytes of a handoff's context shown; the rest is cut
 
 
@@ -305,9 +305,9 @@ def get_frame(auth: Authoring, ref: str, box=None) -> list[dict]:
 
 
 @_errors
-def get_samples(auth: Authoring, scenario: str, template: str, limit: int | str = 8) -> list[dict]:
-    limit = min(_whole(limit, "limit"), MAX_SAMPLES)
-    views = auth.samples(scenario, template)
+def get_marks(auth: Authoring, scenario: str, template: str, limit: int | str = 8) -> list[dict]:
+    limit = min(_whole(limit, "limit"), MAX_MARKS)
+    views = auth.marks(scenario, template)
     lines, images = [], []
     for v in views:
         s = v.sample
@@ -316,7 +316,10 @@ def get_samples(auth: Authoring, scenario: str, template: str, limit: int | str 
             crop = read_image(s.crop_file) if s.crop_file.is_file() else None
             if crop is not None:
                 images.append(_image(_encode(crop, max_side=THUMB_SIDE)))
-    return [_text("\n".join(lines) or f"no samples for {template}"), *images]
+    return [_text("\n".join(lines) or f"no marks for {template}"), *images]
+
+
+get_samples = get_marks   # its old name: agents that still call it keep working
 
 
 @_errors

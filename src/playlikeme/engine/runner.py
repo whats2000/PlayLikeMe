@@ -21,7 +21,6 @@ from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.activity import NoActivity
 from playlikeme.engine.decisions import Check, ConditionRecord, EventRecord
 from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
-from playlikeme.engine.samples import CropFolder, prune_bundles, save_near_misses
 from playlikeme.engine.trace import Trace
 from playlikeme.nodes.core.actions import StopRequest
 from playlikeme.engine.values import Values
@@ -87,7 +86,6 @@ class _Record:
     loaded: object
     state: str | None              # the state the run was in, for trace entries
     values: dict
-    evidence: list
     warnings: int                  # the trace's count when the step ended
     listeners: list
 
@@ -125,7 +123,7 @@ class Runner:
                  incidents_dir: Path | None = None, seed: int = 0, activity=None,
                  run_log=None, frame_store=None, writer=None):
         """`writer` (a store.janitor.Janitor) takes everything a step leaves to be kept or told
-        (frames, near-miss crops, the log, the listeners), in order, on its own thread, so the
+        (frames, the log, the listeners), in order, on its own thread, so the
         loop never waits for a disk or a reader. None: all of it is done within the step."""
         self.loaded = loaded
         self.scenario = loaded.scenario
@@ -150,11 +148,7 @@ class Runner:
         self._step_frame: Frame | None = None
         self._hold_until = 0  # no input before this time (an event's delay_after_ms)
         self._recoveries = 0  # on_unknown events run during this unknown spell
-        self._samples_saved = 0
-        self._crops: dict[Path, CropFolder] = {}
-        self._sampled_seq: int | None = None   # a step that ran nothing still holds the last one's evidence
         self._needs_fit = True        # lock the tab to the recorded view first
-        self._sample_times: dict[str, int] = {}
         self.activity = activity or NoActivity()
         self._warned_no_activity = False
         self._resumed_ms: int | None = None   # when the user last pressed continue
@@ -301,7 +295,7 @@ class Runner:
             report.stop_reason = self.stop_reason      # stopped from outside while this step ran
         rec = _Record(report, self.clock.now_ms(), self._this_frame,
                       self.processor.previous_frame if self._this_frame is not None else None,
-                      self.loaded, self.state, self.values.snapshot(), self.processor.evidence,
+                      self.loaded, self.state, self.values.snapshot(),
                       self.trace.warnings, listeners)
         if self.writer is None:
             self._keep(rec)
@@ -323,7 +317,7 @@ class Runner:
 
     def _shed(self, rec: _Record) -> int:
         """The bytes of frame `rec` has the writer hold. When the writer is too far behind, the
-        step goes without its near-miss crops, and a quiet one without decisions and frame too:
+        quiet step goes without its decisions and frame:
         never an input, a refusal, a pause, a stop, a change of state or an unknown screen."""
         r, was = rec.report, self._last_state
         self._last_state = r.state
@@ -331,7 +325,6 @@ class Runner:
         steps, held = self._behind
         if steps < QUEUE_STEPS and held + size <= QUEUE_BYTES:
             return size
-        rec.evidence = []
         if (r.state is None or r.state != was or r.status is not RunStatus.RUNNING or r.fired or r.refused
                 or r.pause or r.acts or r.swapped or r.incident):
             return size
@@ -348,7 +341,6 @@ class Runner:
             self._step_mark = self.frame_store.mark()
         if rec.frame is not None:
             report.changed = _differs(rec.previous, rec.frame)
-        self._keep_samples(rec)
         if self.run_log is not None:
             self._log(rec)
         if report.state is not None:
@@ -567,21 +559,6 @@ class Runner:
                                node=e.node_id, error=str(e.error))
         finally:
             report.decisions = list(self.processor.decisions)
-
-    def _keep_samples(self, rec: _Record) -> None:
-        s = rec.loaded.scenario.settings.samples
-        if s.dir is None or not rec.evidence or rec.report.seq == self._sampled_seq:
-            return
-        self._sampled_seq = rec.report.seq
-        folder = Path(s.dir) if Path(s.dir).is_absolute() else rec.loaded.root / s.dir
-        try:
-            saved = save_near_misses(rec.evidence, folder, s.near_miss, rec.now, self._samples_saved,
-                                     last=self._sample_times, per_node_ms=s.per_node_ms)
-            if saved:
-                self._samples_saved += len(saved)
-                self._crops.setdefault(folder, CropFolder(folder)).added(saved, s.keep)
-        except OSError as e:
-            self._failed(rec, "samples_failed", e, str(e))
 
     # -- one step -----------------------------------------------------------
 
@@ -855,6 +832,18 @@ class Runner:
         path = getattr(self.run_log, "path", None)
         return Path(path).parent.name if path is not None else None
 
+    def _incident_taken(self, iid: str) -> bool:
+        """Whether another run of the scenario keeps an incident `iid`: a run's incidents are in
+        its folder (`runs/<run>/incidents/`), and their ids are unique among the scenario's runs."""
+        path = getattr(self.run_log, "path", None)
+        if path is None:
+            return False
+        runs = Path(path).parent.parent
+        try:
+            return any((r / "incidents" / iid).exists() for r in runs.iterdir())
+        except OSError:
+            return False
+
     def _pause(self, report: StepReport, kind: IncidentKind, key: str, **args) -> StepReport:
         with self._control:
             if self.status is RunStatus.STOPPED:
@@ -872,8 +861,7 @@ class Runner:
                     state=self.state, expected=self._expect[0] if self._expect else None,
                     frames=list(self.frames), trace=self.trace.entries(),
                     evidence=self.processor.evidence, values=self.values.snapshot(),
-                    run=self._run_id())
-                prune_bundles(self.incidents_dir, self.scenario.settings.incidents_keep)
+                    run=self._run_id(), taken=self._incident_taken)
             except OSError as e:
                 # The pause stands even when its bundle cannot be written.
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "incident_failed",

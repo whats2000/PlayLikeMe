@@ -60,10 +60,13 @@ class Humanize(_Strict):
 
 
 class Samples(_Strict):
-    dir: str | None = None          # where near-miss crops go (relative to the scenario); None = off
+    """Near misses: a condition scored within `near_miss` under its bar. `dir`, `keep` and
+    `per_node_ms` named a folder of near-miss crops nobody could see; it went (docs/design.md,
+    What the engine stores). Deprecated: still read, they do nothing."""
+    dir: str | None = None
     near_miss: float = Field(0.15, gt=0, le=1)
     keep: int = Field(500, ge=1)
-    per_node_ms: int = Field(1000, ge=0)   # at most one sample per node this often
+    per_node_ms: int = Field(1000, ge=0)
 
 
 class FrameKeep(_Strict):
@@ -76,7 +79,7 @@ class Settings(_Strict):
     resume_after_idle_ms: int = Field(60000, ge=0)   # the user's own setting
     max_recovery_attempts: int = Field(3, ge=0)      # on_unknown events per unknown spell
     samples: Samples = Samples()
-    incidents_keep: int = Field(30, ge=1)
+    incidents_keep: int = Field(30, ge=1)   # deprecated, does nothing: incidents go with their run
     frames: FrameKeep = FrameKeep()
 
 

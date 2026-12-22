@@ -236,11 +236,11 @@ def _settle(port: int, url: str | None, window: tuple[int, int], tab: str | None
     return Opened(port, tab)
 
 
-def open_chrome(url: str | None, window: tuple[int, int], port: int, profile: Path | None = None,
+def open_chrome(url: str | None, window: tuple[int, int], port: int, profile: Path,
                 headless: bool = False, wait_s: float = 15) -> Opened:
     """Open `url` (a blank tab when None) in a debug Chrome with a page area of `window` CSS px,
     starting one on `port` when none is there. Raises LaunchError with a code from CODES."""
-    profile = Path(profile or chrome.default_profile())
+    profile = Path(profile)
     if answers(port):
         return _settle(port, url, window, _new_window(port, url, window))
     other = other_port(profile, port)

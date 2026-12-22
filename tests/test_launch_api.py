@@ -111,7 +111,7 @@ def test_a_launch_opens_the_declared_page_and_answers_the_port_the_tabs_and_the_
                         "targets": [{"id": "T1", "title": "Example", "url": "https://example.test/play"}]}
     (call,) = fake.calls
     assert (call["url"], tuple(call["window"]), call["port"]) == ("https://example.test/play", (540, 830), 9555)
-    assert call["profile"] is None and call["headless"] is False   # PlayLikeMe's own profile, a visible window
+    assert call["profile"] == ws / "chrome-profile" and call["headless"] is False   # PlayLikeMe's own profile, a visible window
     assert Workspace(ws).chrome_port == 9555
     assert c.get("/api/chrome-port", headers=AUTH).json() == {"port": 9555, "remembered": True}
 
@@ -214,3 +214,10 @@ def test_the_launcher_is_free_again_after_a_failure(tmp_path, fake):
     fake.answer = None
     assert post(c, {"scenario": "toy", "port": 9555}).status_code == 200
     assert len(fake.calls) == 2
+
+
+def test_the_panel_opens_chrome_on_the_workspaces_own_profile(tmp_path, fake):
+    ws, client = make(tmp_path)
+    r = post(client, {"scenario": "toy", "port": 9444})
+    assert r.status_code == 200, r.text
+    assert fake.calls[-1]["profile"] == ws / "chrome-profile"

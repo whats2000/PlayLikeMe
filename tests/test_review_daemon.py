@@ -19,7 +19,7 @@ from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
 from fixtures.toy import ToyBackend, render
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.authoring.drafts import Author
 from playlikeme.backends.replay import ReplayBackend
@@ -143,7 +143,7 @@ def test_handle_exit_stops_runs_at_once():
 def _toy_runner(auth, backend, clock, mode=Mode.OBSERVE, activity=None):
     run = auth.ws.new_run("toy")
     runner = Runner(auth.load_live("toy"), backend, clock, mode=mode,
-                    incidents_dir=auth.ws.incidents_folder("toy"), run_log=run.log, frame_store=run.frames,
+                    incidents_dir=auth.ws.run_incidents_dir(run.id), run_log=run.log, frame_store=run.frames,
                     activity=activity)
     return run, runner
 
@@ -407,20 +407,23 @@ def test_mode_sentence_lists_every_mode(tmp_path):
 
 # -- 9. MCP answers stay small ----------------------------------------------------
 
-def test_get_samples_returns_at_most_16_crops(tmp_path):
-    from playlikeme.store.samples import Mark
+def test_get_marks_returns_at_most_16_crops(tmp_path):
+    from playlikeme.store.marks import Mark
     from fixtures.toy import BUTTONS
     from playlikeme.imageio import write_image
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.incident_dir("b1")
+    d = incident_folder(auth.ws, "toy-000001-stuck")
     (d / "frames").mkdir(parents=True)
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
     write_image(d / "frames" / "000001.png", render("list"))
     go = BUTTONS["list"]["go0"]
     for i in range(20):
-        auth.mark("toy", Mark("incident/b1/1", (go.x + i % 5, go.y + i // 5, go.w, go.h), "should_match", "go"))
-    items = tools.get_samples(auth, "toy", "go", 100)
+        auth.mark("toy", Mark("incident/toy-000001-stuck/1", (go.x + i % 5, go.y + i // 5, go.w, go.h), "should_match", "go"))
+    items = tools.get_marks(auth, "toy", "go", 100)
     assert sum(1 for i in items if i["type"] == "image") == 16
+    # get_samples, its old name, still answers the same
+    assert tools.get_samples(auth, "toy", "go", 100) == items
+    assert (auth.ws.scenario_dir("toy") / ".plm" / "marks" / "go" / "labels.json").is_file()
 
 
 def test_get_handoffs_cuts_a_long_context(tmp_path):
@@ -477,27 +480,25 @@ def test_withdrawn_handoff_stays_withdrawn_when_seen(tmp_path):
 def test_withdrawing_an_incident_handoff_takes_its_note_off_the_incident(tmp_path):
     from playlikeme.store.feedback import read_feedback
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.incident_dir("b1")
-    d.mkdir(parents=True)
+    d = incident_folder(auth.ws, "toy-000001-stuck")
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
-    keep = auth.handoff("b1", "keep this", [])
-    hid = auth.handoff("b1", "take this back", [])
+    keep = auth.handoff("toy-000001-stuck", "keep this", [])
+    hid = auth.handoff("toy-000001-stuck", "take this back", [])
     assert [r["note"] for r in read_feedback(d)] == ["keep this", "take this back"]
     auth.withdraw_handoff(hid)
     # a withdrawn handoff leaves nothing behind on the incident; the other stays
     assert [r["note"] for r in read_feedback(d)] == ["keep this"]
-    assert "take this back" not in "".join(r["note"] for r in auth.incident("b1").feedback)
+    assert "take this back" not in "".join(r["note"] for r in auth.incident("toy-000001-stuck").feedback)
     assert {h.id: h.state for h in auth.handoffs(mark_seen=False)} == {hid: "withdrawn", keep: "new"}
 
 
 def test_feedback_written_before_handoffs_were_linked_is_kept_on_withdraw(tmp_path):
     from playlikeme.store.feedback import add_feedback, read_feedback
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.incident_dir("b2")
-    d.mkdir(parents=True)
+    d = incident_folder(auth.ws, "toy-000002-stuck")
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
     add_feedback(d, "an older note", [], "author", "2026-01-01T00:00:00")
-    hid = auth.handoff("b2", "newer", [])
+    hid = auth.handoff("toy-000002-stuck", "newer", [])
     auth.withdraw_handoff(hid)
     assert [r["note"] for r in read_feedback(d)] == ["an older note"]
 

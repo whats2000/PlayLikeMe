@@ -12,3 +12,16 @@ def toy_workspace(tmp_path, doc: dict | None = None) -> Path:
     root = Path(tmp_path) / "ws"
     write_toy_scenario(root / "scenarios" / "toy", doc)
     return root
+
+
+def incident_folder(ws, iid: str, run: str | None = None) -> Path:
+    """Where a test puts incident bundle `iid`: in `run`'s folder, else in its scenario's first
+    run (made when it has none), as the engine keeps them. The folder is made."""
+    from playlikeme.store.records import INCIDENT_OWNER
+    if run is None:
+        scenario = INCIDENT_OWNER.fullmatch(iid)["scenario"]
+        runs = ws.runs(scenario)
+        run = runs[0] if runs else f"{scenario}-0001"
+    d = ws.run_incidents_dir(run) / iid
+    d.mkdir(parents=True, exist_ok=True)
+    return d

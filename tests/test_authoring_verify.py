@@ -6,12 +6,12 @@ import cv2
 import yaml
 
 from fixtures.toy import BUTTONS, render, toy_doc
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring import Authoring
 from playlikeme.authoring.drafts import Author
 from playlikeme.clock import FakeClock
 from playlikeme.imageio import write_image
-from playlikeme.store.samples import Mark
+from playlikeme.store.marks import Mark
 
 from test_authoring_drafts import yaml_with
 
@@ -28,14 +28,13 @@ def _box(r):
 
 def _incident_json(a, bundle, scenario):
     import json
-    d = a.ws.incident_dir(bundle)
-    d.mkdir(parents=True, exist_ok=True)
+    d = incident_folder(a.ws, bundle)
     (d / "incident.json").write_text(json.dumps({"scenario_id": scenario}), encoding="utf-8")
 
 
 def _setup(tmp_path, samples=True, look_alike=True):
     a = Authoring(toy_workspace(tmp_path), FakeClock())
-    frames = a.ws.incident_dir(BUNDLE) / "frames"
+    frames = incident_folder(a.ws, BUNDLE) / "frames"
     _incident_json(a, BUNDLE, "toy")
     write_image(frames / "000003.png", render("list"))
     write_image(frames / "000004.png", render("result"))
@@ -259,7 +258,7 @@ def test_frames_of_a_scenario_sharing_the_prefix_are_not_replayed(tmp_path):
     a = _setup(tmp_path)
     other = "toy-2-000001-y"
     _incident_json(a, other, "toy-2")
-    write_image(a.ws.incident_dir(other) / "frames" / "000001.png", render("menu"))
+    write_image(incident_folder(a.ws, other) / "frames" / "000001.png", render("menu"))
     r = a.verify("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "r", AGENT))
     assert r.frames_checked == 2 and r.proven
 

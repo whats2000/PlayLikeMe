@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from playlikeme import __version__
+from playlikeme.folder import default_scenarios, default_workspace
 
 DEFAULT_PORT = 9333  # the debug Chrome's port; see backends/cdp/chrome.py
 _sleep = time.sleep  # the CLI waits between polls while a run yields; the engine never sleeps
@@ -33,7 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
     chrome = sub.add_parser("chrome", help="start the debug Chrome that 'run' attaches to")
     chrome.add_argument("url", nargs="?", default=None)
     chrome.add_argument("--port", type=int, default=DEFAULT_PORT)
-    chrome.add_argument("--profile", type=Path, default=None)
+    chrome.add_argument("--profile", type=Path, default=None,
+                        help="default: chrome-profile in the workspace of the app's folder")
     chrome.add_argument("--scenario", type=Path, default=None,
                         help="open the page and window size this scenario declares (a given url wins)")
 
@@ -58,9 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="start the local daemon for the panel and the agent")
     serve.add_argument("--workspace", type=Path, default=None,
-                       help="default: workspace in the clone run from, else PlayLikeMe in the user data folder")
+                       help="default: workspace in the app's folder (the clone run from, or where the app is)")
     serve.add_argument("--scenarios", type=Path, default=None,
-                       help="the folder of scenarios (default: scenarios in the clone run from, else in the workspace)")
+                       help="the folder of scenarios (default: scenarios in the app's folder)")
     serve.add_argument("--port", type=int, default=47615)
     serve.add_argument("--chrome-port", type=int, default=None,
                        help="the debug Chrome that runs attach to (default: the one the panel last "
@@ -219,7 +221,7 @@ def _chrome(args) -> int:
         return 0
     except CdpError:
         pass
-    profile = args.profile or chrome.default_profile()
+    profile = args.profile or chrome.profile_in(default_workspace())
     try:
         chrome.launch_chrome(args.url, port=args.port, profile=profile)
     except CdpError as e:
@@ -235,7 +237,7 @@ def _chrome_for(args) -> int:
     from playlikeme.scenario.load import ScenarioError, load_scenario
     try:
         plan = resolve(load_scenario(args.scenario).scenario)
-        profile = args.profile or chrome.default_profile()
+        profile = args.profile or chrome.profile_in(default_workspace())
         opened = launch.open_chrome(args.url or plan.url, plan.window, args.port, profile)
     except (ScenarioError, OSError, launch.LaunchError, launch.CdpError) as e:
         print(f"error: {e}")
@@ -299,35 +301,23 @@ def _serve(args) -> int:
     from playlikeme.daemon import serve
     from playlikeme.daemon.agent_config import clone_root
     root = clone_root()
-    workspace = default_workspace(root, args.workspace)
+    workspace = default_workspace(args.workspace)
     ui_dir, scenarios = clone_defaults(root, args.ui_dir, args.scenarios)
-    # run from a clone, the user data folder is no longer the workspace: what it holds is named
-    before = chrome.user_data_dir() / "PlayLikeMe" if root is not None and args.workspace is None else None
+    # an earlier version kept the workspace in the user data folder: moved into this one once
+    before = chrome.user_data_dir() / "PlayLikeMe" if args.workspace is None else None
+    before_profile = chrome.old_profile() if args.workspace is None else None
     return serve.run(workspace, args.port, args.chrome_port, ui_dir=ui_dir,
-                     scenarios=scenarios, agent_root=root, before=before)
-
-
-def default_workspace(root: Path | None, workspace: Path | None) -> Path:
-    """The workspace `serve` keeps its state in: `--workspace` when given; run from a clone,
-    `workspace/` in it (in the clone's .gitignore); otherwise PlayLikeMe in the user data folder."""
-    if workspace is not None:
-        return workspace
-    if root is not None:
-        return root / "workspace"
-    from playlikeme.backends.cdp import chrome
-    return chrome.user_data_dir() / "PlayLikeMe"
+                     scenarios=scenarios, agent_root=root, before=before, before_profile=before_profile)
 
 
 def clone_defaults(root: Path | None, ui_dir: Path | None,
-                   scenarios: Path | None) -> tuple[Path | None, Path | None]:
-    """What `serve` run from a clone of PlayLikeMe serves when no option says: the clone is
-    the workspace, so its `scenarios/` (made if missing: it is gitignored) and the panel built
-    in `panel/dist`. Options given always win; outside a clone the workspace decides."""
-    if root is None:
-        return ui_dir, scenarios
-    if ui_dir is None and (root / "panel" / "dist" / "index.html").is_file():
+                   scenarios: Path | None) -> tuple[Path | None, Path]:
+    """What `serve` serves when no option says: `scenarios/` in the app's folder (made if
+    missing: in a clone it is gitignored), and run from a clone the panel built in
+    `panel/dist`. Options given always win."""
+    if root is not None and ui_dir is None and (root / "panel" / "dist" / "index.html").is_file():
         ui_dir = root / "panel" / "dist"
     if scenarios is None:
-        scenarios = root / "scenarios"
-        scenarios.mkdir(exist_ok=True)
+        scenarios = default_scenarios()
+        scenarios.mkdir(parents=True, exist_ok=True)
     return ui_dir, scenarios
