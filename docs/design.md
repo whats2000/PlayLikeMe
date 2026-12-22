@@ -345,8 +345,8 @@ its user can write in.
   Where scenarios live), with what this computer recorded for it.
 - `workspace/`: what is about no one scenario.
 
-`--workspace` and `--scenarios` exist for tests, which need throwaway
-folders; they are not for users and the docs do not offer them.
+`--workspace` and `--scenarios` may name other folders. Without them, both
+are always the ones in the app's folder.
 
 **One rule for cleaning up.** Each thing the engine writes has one parent,
 and goes when its parent goes. Only the top of each line (a run, a draft, a
