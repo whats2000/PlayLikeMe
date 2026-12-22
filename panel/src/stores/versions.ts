@@ -196,9 +196,11 @@ export const useVersions = defineStore('versions', () => {
       else moved()
     }
   })
-  // a draft changed (a new one, one verified, one decided elsewhere): its changes are read again
+  // a draft changed (a new one, one verified, one decided elsewhere): its changes are read again.
+  // What is shown stays until the new words arrive, so a card never loses its lines and snaps
+  // shorter while it is read again (or while it leaves the list).
   conn.on('pending', () => {
-    forget()
+    for (const k of Object.keys(detail)) void loadDetail(Number(k), true)
     void refresh()
   })
   // a reconnect re-reads what happened meanwhile (an action in flight is never sent again)

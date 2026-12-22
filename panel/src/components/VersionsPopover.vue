@@ -27,7 +27,7 @@ const conn = useConnection()
 const offline = computed(() => conn.offline)
 
 // what each waiting draft changes, read when the list opens (in the panel's language; the store
-// forgets them when the language changes or a draft changes on the daemon)
+// forgets them when the language changes, and reads them again when a draft changes on the daemon)
 const detail = versions.detail
 watch(
   () => [versions.drafts.map((d) => d.n).join(','), versions.drafts.filter((d) => !detail[d.n]).length],
@@ -656,10 +656,13 @@ const note = (reason: string) => (reason === 'imported' || reason === 'created' 
     opacity var(--motion) var(--ease),
     transform var(--motion) var(--ease),
     max-height var(--motion) var(--ease),
-    margin var(--motion) var(--ease);
+    margin var(--motion) var(--ease),
+    padding var(--motion) var(--ease),
+    border-width var(--motion) var(--ease);
   overflow: hidden;
   max-height: 260px;
 }
+/* folded to nothing: its padding and border go too, so nothing is left to snap away */
 .vpl-enter-from,
 .vpl-leave-to {
   opacity: 0;
@@ -667,6 +670,10 @@ const note = (reason: string) => (reason === 'imported' || reason === 'created' 
   max-height: 0;
   margin-top: 0;
   margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+  border-bottom-width: 0;
 }
 .vpl-move {
   transition: transform var(--motion) var(--ease);

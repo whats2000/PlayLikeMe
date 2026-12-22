@@ -269,6 +269,19 @@ describe('versions store', () => {
     expect(calls).toContain('drafts toy')
   })
 
+  it('a pending item reads the shown changes again, keeping them on screen until the new ones arrive', async () => {
+    const { versions, conn } = await setup()
+    await versions.loadDetail(1)
+    let answer: (d: DraftChanges) => void = () => {}
+    vi.mocked(api.draftChanges).mockImplementation(() => new Promise((r) => (answer = r)))
+    conn.receive({ type: 'pending', count: 1 })
+    await flush()
+    expect(versions.detail[1]?.title).toBe('t')
+    answer({ ...changesOf(1, false), title: 'reworded' })
+    await flush()
+    expect(versions.detail[1]?.title).toBe('reworded')
+  })
+
   it('an undo pressed offline sends nothing and says plainly that it did not happen', async () => {
     const { versions, calls, toasts, conn } = await setup()
     await versions.goLive(1)
