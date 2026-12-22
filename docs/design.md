@@ -338,9 +338,8 @@ layout plus a launcher (`.exe` / `.sh`). Many programs keep their runtime
 data inside their install folder; this one does too, so an agent confined to
 the folder reads all of it, and removing the folder removes all of it. There
 is no second place: nothing goes to the user data folder, and the layout is
-the same for a clone and an install. The installer therefore puts the app
-where its user can write (their own programs folder, or one they choose),
-never in a folder only an administrator may change.
+the same for a clone and an install. The installer's default folder is one
+its user can write in.
 
 - `scenarios/`: one folder per scenario, a git repository of its own (see
   Where scenarios live), with what this computer recorded for it.
