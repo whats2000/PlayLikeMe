@@ -89,8 +89,8 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 2. `uv run playlikeme serve` starts the daemon and prints the panel URL. Run
    from a clone, it serves the panel built in `panel/dist`, reads the
    clone's `scenarios/` (made when missing) and keeps its own state in the
-   clone's `workspace/` (in `.gitignore`) unless `--ui-dir`, `--scenarios` or
-   `--workspace` says otherwise.
+   clone's `workspace/` (in `.gitignore`); `--ui-dir` names another panel
+   build. Where everything goes: What the engine stores.
 3. Open the clone in VS Code, open the panel URL in VS Code's built-in
    browser, and dock their own coding agent's chat beside it.
 
@@ -329,6 +329,68 @@ looks, decides and acts; a writer thread saves what each step leaves and then
 reports it to the daemon, which follows the run and never holds it up. Looking is
 most of a step, so a scenario searches for a screen's mark where that mark is
 drawn, not over the whole frame.
+
+## What the engine stores
+
+Everything the engine writes is in one folder, the app's own: a clone of the
+repo, or the folder the released app is installed in, which has the same
+layout plus a launcher (`.exe` / `.sh`). Many programs keep their runtime
+data inside their install folder; this one does too, so an agent confined to
+the folder reads all of it, and removing the folder removes all of it. There
+is no second place: nothing goes to the user data folder, and the layout is
+the same for a clone and an install. The installer therefore puts the app
+where its user can write (their own programs folder, or one they choose),
+never in a folder only an administrator may change.
+
+- `scenarios/`: one folder per scenario, a git repository of its own (see
+  Where scenarios live), with what this computer recorded for it.
+- `workspace/`: what is about no one scenario.
+
+`--workspace` and `--scenarios` exist for tests, which need throwaway
+folders; they are not for users and the docs do not offer them.
+
+**One rule for cleaning up.** Each thing the engine writes has one parent,
+and goes when its parent goes. Only the top of each line (a run, a draft, a
+handoff, a sample set, the debug Chrome's profile) has a limit of its own,
+and every such limit is in Settings > Advanced (`workspace.json`), never in
+a scenario file. So nothing can outlive what it belongs to, and the author
+sees every limit in one place.
+
+**A new kind of file is a new row here** before it is written: its place,
+its parent, how it goes, its limit. Its tests show that removing the parent
+removes it. A write with no row is a storage leak, and a review sends it
+back. (Incidents were added with no parent, so they outlived their runs.)
+
+Status: **built**; **to build**, decided and not built yet; **decide**, for
+the owner to settle.
+
+| What | Where | Parent | How it goes | Limit | Status |
+|---|---|---|---|---|---|
+| A run: its log (`run.db`) and frames | `scenarios/<s>/runs/<run>/` | the scenario | The oldest runs of each scenario beyond the limit, at start and when a run starts; never a live one | Runs kept per scenario, 3 (1–20) | built |
+| A run's step detail | `run.db` in the run | the run | Older than 48 h: quiet steps are only counted. Detail around errors and warnings shares 200 MB, warnings first | 48 h, 200 MB | built. The file keeps its largest size (no VACUUM): decide |
+| Ordinary frames | `frames/` in the run | the run | By time back from the newest frame, or by count; the storage limit takes the oldest first across all runs | 5 min (1–120) or 300 (50–5000); 20 per screen; storage limit off (1–500 GB) | built |
+| Protected frames: warnings, errors and the 10 around a blocking step; frames an unsent draft uses (`held.json`) | `frames/` in the run | the run | Only with the run. Neither the time window nor the storage limit takes them, so a long run on a screen it does not know keeps every frame of it | none | decide |
+| Incidents (evidence bundles) | `scenarios/<s>/runs/<run>/incidents/<id>/` | the run | With the run. The id stays `<scenario>-<seq>-<kind>`: it is written unique among the scenario's runs, and found by looking in them | Per run: decide (it was 30, shared by all scenarios) | to build |
+| The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario: to the system's recycle bin after 60 s | — | built |
+| Removed scenarios where the disk has no recycle bin | `scenarios/.deleted-*` | — | Never | none | decide |
+| Draft branches and unused git objects | `scenarios/<s>/.git` | a draft | Never: a rejected or replaced draft keeps its branch, and git never collects | none | decide |
+| A draft's trial results | `scenarios/<s>/.plm/drafts/<n>.json` | a draft | Never | none | decide (with the branch) |
+| Exports of versions | `scenarios/<s>/.plm/cache/<commit>/` | the scenario | A version nothing uses any more, at start and when a run starts. One left half-written by a crash (`*.tmp-*`) never goes | — | built; the half-written ones: to build |
+| The pin, and what a run last used | `scenarios/<s>/.plm/state.json` | the scenario | Rewritten in place | — | built |
+| Near-miss crops a node saves | the scenario's `samples.dir` | the scenario | The oldest beyond the limit | 500, off by default | built. A `samples.dir` outside the scenario: decide |
+| Labelled samples (the author's and the agent's marks) | `workspace/samples/<s>/` | the scenario (it is about one) | Never, also not when the scenario is removed | none | decide: into `scenarios/<s>/`, and a limit per template |
+| Handoffs: the queue, the pictures of the marks, copies of the frames they name | `workspace/queue/` | the scenario (it is about one) | The newest 20 stay, at start and when a run starts; one the agent has not read stays however old. Files of a handoff a crash cut short never go | 20, all scenarios together | decide: into `scenarios/<s>/.plm/handoffs/`, a limit per scenario, an age for unread ones |
+| The debug Chrome's profile | `%LOCALAPPDATA%\PlayLikeMe\chrome-profile` | — | Never; Chrome bounds only its own caches | none | to build: into `workspace/chrome-profile/`. Its limit: decide |
+| Token, `workspace.json`, `daemon.json`, `daemon.lock`, `restart.json` | `workspace/` | the app | Rewritten in place, or removed on exit | — | built |
+| The log | `workspace/daemon.log` | the app | Rotated | 4 × 5 MB | built |
+| The agents' MCP config | `.mcp.json` and the like at the folder's root | the app | Rewritten in place | — | built |
+
+A folder laid out the old way (runs, incidents, cache, state and drafts at the
+workspace's root, or a workspace in the user data folder) is moved into this
+layout once, when `serve` starts, and from then on only this layout is read.
+What cannot move (it names no scenario, or the move fails) is named in the log
+for the author to move or delete; the engine does not read it from the old
+place.
 
 ## Running many scenarios
 
@@ -1286,14 +1348,13 @@ private). When git knows no one, it is by `PlayLikeMe <playlikeme@localhost>`,
 so saving a version never fails for want of an identity. Whether the author
 or an agent made it stays in the commit's trailers.
 
-The folder is the one `playlikeme serve --scenarios DIR` names; without it,
-`scenarios/` at the root of the clone `serve` runs from, and outside a clone
-`scenarios/` in the workspace.
+The folder is `scenarios/` in the app's folder (see What the engine stores).
 
 What a scenario recorded is in its own folder, beside the rules it recorded:
-`runs/<run>/` (the log and frames), `incidents/<incident>/`, and `.plm/` for
-what this computer keeps for it (the export cache, `state.json` with its pin,
-`drafts/` with the drafts' trial results). A new scenario's `.gitignore`
+`runs/<run>/` (the log, frames and incidents), and `.plm/` for what this
+computer keeps for it (the export cache, `state.json` with its pin, `drafts/`
+with the drafts' trial results). Where each goes and how it is cleaned up:
+What the engine stores. A new scenario's `.gitignore`
 (from `store/scenario_template/`) lists the three folders, and before the
 engine first writes one of them it adds them to the repository's own
 `.git/info/exclude` when missing, so nothing recorded is ever versioned,
@@ -1302,19 +1363,14 @@ whatever the scenario's history; the engine never edits the author's
 the id names the scenario folder, so `run_dir` and `incident_dir` of the
 workspace turn an id into a path, and nothing else builds one. Deleting a
 scenario deletes its records with it. What is not about one scenario (the
-token, `workspace.json`, the handoff queue with its frame copies, the log)
-stays in the workspace: in a clone `workspace/` at its root, else the user
-data folder.
+token, `workspace.json`, the log) is in `workspace/` in the app's folder.
 
 A workspace laid out the old way (`runs/`, `incidents/`, `cache/`, `state/`,
 `drafts/` at its root) has them moved into their scenarios once, when `serve`
 starts: by exact name, so `plm-space` and `plm-space-ship` never take each
 other's; a rename within a disk, across disks a copy checked by size before
 the original goes. What names no scenario there, or fails to move, stays
-where it was, readable, and is named in the log; a second start moves
-nothing. Run from a clone without `--workspace`, `serve` names the user data
-folder's runs and incidents from before if it holds any, and never moves
-them (they may be another clone's). Spec:
+where it was and is named in the log; a second start moves nothing. Spec:
 `docs/superpowers/specs/2026-12-22-records-in-the-scenario.md`.
 
 In a clone, `scenarios/` at its root is the place for it: the folder is in `.gitignore`, so a scenario there is never
