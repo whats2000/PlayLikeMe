@@ -14,7 +14,7 @@ from playlikeme.engine.frames import STREAK_MS
 from playlikeme.engine.runner import Mode, Runner, RunStatus, StepReport
 from playlikeme.scenario.load import load_scenario
 from playlikeme.scenario.schema import FrameKeep, Settings
-from test_samples import make as make_sampling, sample_doc
+from test_near_miss_settings import make as make_near_miss, near_miss_doc
 
 
 class Spy(FrameStore):
@@ -151,14 +151,14 @@ def test_a_yielded_step_is_not_an_anomaly(build):
     assert report.status is RunStatus.YIELDED and store.flags == []
 
 
-def test_a_saved_near_miss_keeps_its_crop_but_not_the_step_frame(tmp_path):
+def test_a_near_miss_keeps_no_crop_and_not_the_step_frame(tmp_path):
     # a screen that looks like another one misses narrowly on every step of a normal run: that is
     # no warning (the log shows none), and must not keep every step's frame
-    runner = make_sampling(tmp_path, sample_doc(tmp_path / "samples"))
+    runner = make_near_miss(tmp_path, near_miss_doc(tmp_path / "samples"))
     runner.run_log = RunLog(tmp_path / "run.jsonl")
     runner.frame_store = store = Spy(tmp_path / "frames")
     runner.step()
-    assert list((tmp_path / "samples").glob("*.png"))
+    assert not (tmp_path / "samples").exists()
     assert store.flags == [] and store.pinned == set()
 
 

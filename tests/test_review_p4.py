@@ -12,9 +12,7 @@ from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.activity import FakeActivity, NoActivity
 from playlikeme.engine.runner import Mode, Runner, RunStatus
-from playlikeme.engine.samples import CropFolder, prune_bundles
 from playlikeme.geometry import Point, Rect
-from playlikeme.imageio import write_image
 from playlikeme.nodes.items import Item
 from playlikeme.nodes.protocol import Evidence, NodeContext, Result, Verdict
 from playlikeme.nodes.registry import resolve
@@ -31,30 +29,6 @@ def runner_for(tmp_path, doc=None, backend_cls=ToyBackend, mode=Mode.LIVE, activ
                     activity=activity or NoActivity())
     backend.runner = runner
     return runner, backend, clock
-
-
-# --- C1: pruning touches only what PlayLikeMe wrote -------------------------
-
-def test_prune_keeps_foreign_folders(tmp_path):
-    for name in (".git", "templates", "my_notes"):
-        (tmp_path / name).mkdir()
-    for seq in (1, 2, 3):
-        d = tmp_path / f"toy-{seq:06d}-unknown_state"
-        d.mkdir()
-        (d / "incident.json").write_text("{}", encoding="utf-8")
-    prune_bundles(tmp_path, 1)
-    names = sorted(p.name for p in tmp_path.iterdir())
-    assert names == [".git", "my_notes", "templates", "toy-000003-unknown_state"]
-
-
-def test_prune_keeps_foreign_files(tmp_path):
-    for name in ("go.png", "start.png"):
-        write_image(tmp_path / name, np.zeros((4, 4, 3), np.uint8))
-    for i in range(3):
-        write_image(tmp_path / f"core.match_0.850_{i:010d}_{i:04d}.png", np.zeros((4, 4, 3), np.uint8))
-    CropFolder(tmp_path).added(["core.match_0.850_0000000002_0002.png"], keep=1)
-    names = sorted(p.name for p in tmp_path.iterdir())
-    assert names[:2] == ["core.match_0.850_0000000002_0002.png", "go.png"] and "start.png" in names
 
 
 # --- C2: stop and hold are honoured in the middle of an event ---------------
@@ -249,14 +223,6 @@ def test_settle_loop_ends_with_a_frozen_clock(tmp_path):
     runner, backend, _ = runner_for(tmp_path, doc, backend_cls=FrozenClockBackend, row1_from=(3, 30))
     runner.run(3)                                    # must return at all
     assert backend.chosen_row is None
-
-
-def test_near_miss_samples_rate_limited(tmp_path):
-    from test_samples import make, sample_doc
-    runner = make(tmp_path, sample_doc(tmp_path / "samples"))
-    for _ in range(5):
-        runner.step()                                # 500 ms: one sample per node per second
-    assert len(list((tmp_path / "samples").glob("core.match_*.png"))) == 1
 
 
 def test_drag_labels_use_the_yaml_key():
