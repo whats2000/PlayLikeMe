@@ -29,13 +29,15 @@ its record, but they drifted apart and contradicted each other, so:
   into its chapter of design.md, replacing what it changes, and each spec it
   covered gets a first line naming the chapters that now hold it. After that,
   design.md wins where the two differ.
-- **Before a pull request is merged, think the storage lifecycle through.**
-  Every row of design.md's "What the engine stores" says how its thing goes
-  and when. A row the pull request touched is built or planned, never left
-  to build. What an upgrade cannot move (a record whose scenario is gone, a
-  file of an old layout) has a row too, saying who sees it and who can clean
-  it. Something with no parent left is a storage leak, even if nobody hits
-  it in development.
+- **A storage lifecycle is thought through when it is designed; the merge
+  only checks it.** A spec or demo that makes the engine keep something
+  writes its row of design.md's "What the engine stores" first: where it
+  lives, its parent, how it goes and when, its limit. That includes what an
+  upgrade cannot move (a record whose scenario is gone, a file of an old
+  layout): who sees it and who can clean it. Something with no parent left
+  is a storage leak, even if nobody hits it in development. Before a pull
+  request is merged, check that every row it touched is built or planned,
+  never left to build.
 - [docs/ui-data-contract.md](docs/ui-data-contract.md) is the panel's data
   contract, referenced from design.md.
 
