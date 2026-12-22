@@ -86,6 +86,10 @@ plain browser tab, and that host is the standard. It differs from a web page:
   tested migration, or a deprecation that keeps the old form working. A
   change that can alter detection scores must pass the reference-scenario
   corpus unchanged. Reasons: [docs/lessons.md](docs/lessons.md).
+- Everything the engine writes stays in the app's folder and has a row in
+  design.md's "What the engine stores" before it is written: its place, its
+  parent, how it goes, its limit. Its tests show that removing the parent
+  removes it. A write with no row is a storage leak.
 - Composition over code: routine needs compose nodes and parameters; a new
   kind of decision is a new node. Never a special case for one screen or game.
 - Hand editing is first-class: the panel and MCP share one edit API and the

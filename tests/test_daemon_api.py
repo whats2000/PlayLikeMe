@@ -13,7 +13,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from fixtures.toy import BUTTONS, render
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.app import create_app
@@ -54,9 +54,8 @@ class Api:
         assert r.status_code == 200, r.text
         return r.json()["ref"]
 
-    def bundle(self, name="b1"):
-        d = self.auth.ws.incident_dir(name)
-        d.mkdir(parents=True)
+    def bundle(self, name="toy-000001-stuck"):
+        d = incident_folder(self.auth.ws, name)
         (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
         write_image(d / "frames" / "000003.png", render("list"))
         return f"incident/{name}/3"
@@ -255,7 +254,7 @@ def test_no_commit_ids_in_api(api):
                                             "reason": "tune"}),
              ("/api/marks", {"scenario": "toy", "frame": frame, "box": BOX,
                              "label": "should_match", "template": "go"}),
-             ("/api/handoffs", {"incident": "b1", "note": "n", "marks": []})]
+             ("/api/handoffs", {"incident": "toy-000001-stuck", "note": "n", "marks": []})]
     for path, body in posts:
         r = api.post(path, body)
         assert r.status_code == 200, (path, r.text)
@@ -268,7 +267,7 @@ def test_no_commit_ids_in_api(api):
         _clean(json.dumps(item), item)
     paths = ["/api/status", "/api/scenarios/toy?ref=live", "/api/scenarios/toy?ref=v1",
              "/api/scenarios/toy?ref=draft/2", "/api/scenarios/toy/versions", "/api/scenarios/toy/drafts",
-             f"/api/runs/{rid}/steps/0", "/api/incidents/b1", "/api/scenarios/toy/samples/go",
+             f"/api/runs/{rid}/steps/0", "/api/incidents/toy-000001-stuck", "/api/scenarios/toy/samples/go",
              "/api/pending", "/api/handoffs", "/api/ui/run?scenario=toy"]
     for path in paths:
         r = api.get(path)
@@ -326,8 +325,8 @@ def test_handoff_route_records_scenario_and_bounds_context(api):
     assert h["marks"] == [mark] and h["state"] == "new"
     r = api.post("/api/handoffs", {"note": "n", "marks": [], "context": {"blob": "x" * (256 * 1024)}})
     assert r.status_code == 400 and r.json() == {"error": "the context is over 256 KB"}
-    r = api.post("/api/handoffs", {"incident": "b1", "note": "n", "marks": [], "scenario": "other"})
-    assert r.status_code == 400 and r.json() == {"error": "incident b1 is about toy, not other"}
+    r = api.post("/api/handoffs", {"incident": "toy-000001-stuck", "note": "n", "marks": [], "scenario": "other"})
+    assert r.status_code == 400 and r.json() == {"error": "incident toy-000001-stuck is about toy, not other"}
     r = api.post("/api/handoffs", {"note": "n", "marks": [{**mark, "label": "maybe"}], "scenario": "toy"})
     assert r.status_code == 400 and set(r.json()) == {"error"}
 
@@ -499,7 +498,7 @@ def test_frames_a_draft_references_are_kept_with_their_run(api):
     run = api.auth.ws.new_run("toy")
     fid = run.frames.put(Frame(image=render("list"), t_ms=0, seq=1))
     run.log.close()
-    r = api.post("/api/frames/keep", {"refs": [f"run/{run.id}/{fid}", "incident/b1/3", f"run/{run.id}/{'0' * 16}"]})
+    r = api.post("/api/frames/keep", {"refs": [f"run/{run.id}/{fid}", "incident/toy-000001-stuck/3", f"run/{run.id}/{'0' * 16}"]})
     assert r.status_code == 200, r.text
     assert r.json() == {"kept": 1}
     held = json.loads((run.dir / "frames" / "held.json").read_text(encoding="utf-8"))["held"]

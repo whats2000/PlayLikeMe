@@ -14,7 +14,7 @@ import pytest
 from mcp.server.fastmcp.exceptions import ToolError
 
 from fixtures.toy import BUTTONS, render
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.authoring.drafts import Author
 from playlikeme.clock import FakeClock
@@ -23,12 +23,12 @@ from playlikeme.mcp import tools
 from playlikeme.mcp.server import build_mcp
 from playlikeme.store.feedback import add_feedback
 from playlikeme.store.git import StoreBroken
-from playlikeme.store.samples import Mark
+from playlikeme.store.marks import Mark
 
 from test_authoring_drafts import yaml_with
 
 TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
-         "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
+         "get_marks", "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
          "identify_frame", "test_node", "cut_template", "get_handoff_image", "get_draft_changes"}
 
 
@@ -46,9 +46,8 @@ def _images(items) -> list[np.ndarray]:
             for i in items if i["type"] == "image"]
 
 
-def _bundle(auth, name="b1", frames=1, size=None, info=None):
-    d = auth.ws.incident_dir(name)
-    d.mkdir(parents=True)
+def _bundle(auth, name="toy-000001-stuck", frames=1, size=None, info=None):
+    d = incident_folder(auth.ws, name)
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy", **(info or {})}), encoding="utf-8")
     shots = []
     for seq in range(1, frames + 1):
@@ -64,9 +63,9 @@ def test_incident_images_are_capped(auth):
     d, shots = _bundle(auth, frames=6, size=(3840, 2160),
                        info={"reason": "the list never showed", "expected": "result"})
     box = (1000, 500, 200, 100)
-    add_feedback(d, "the go button is here", [Mark("incident/b1/3", box, "should_match", "go")],
+    add_feedback(d, "the go button is here", [Mark("incident/toy-000001-stuck/3", box, "should_match", "go")],
                  "author", "2026-12-08T10:00:00")
-    items = tools.get_incident(auth, "b1")
+    items = tools.get_incident(auth, "toy-000001-stuck")
     images = _images(items)
     assert 1 <= len(images) <= 3
     assert all(max(img.shape[:2]) <= 1280 for img in images)
@@ -74,14 +73,14 @@ def test_incident_images_are_capped(auth):
     assert np.array_equal(images[0], shots[2][y - 32:y + h + 32, x - 32:x + w + 32])
     text = _text(items)
     for seq in range(1, 7):
-        assert f"incident/b1/{seq}" in text
+        assert f"incident/toy-000001-stuck/{seq}" in text
     assert "the list never showed" in text and "the go button is here" in text
-    assert "[1000, 500, 200, 100] on incident/b1/3" in text
+    assert "[1000, 500, 200, 100] on incident/toy-000001-stuck/3" in text
 
 
 def test_incident_without_marks_shows_whole_frames_newest_first(auth):
     _, shots = _bundle(auth, frames=2, size=(3840, 2160))
-    images = _images(tools.get_incident(auth, "b1"))
+    images = _images(tools.get_incident(auth, "toy-000001-stuck"))
     assert [img.shape[:2] for img in images] == [(540, 960), (540, 960)]
     newest = cv2.resize(shots[1], (960, 540), interpolation=cv2.INTER_AREA)
     assert np.array_equal(images[0], newest)
@@ -89,14 +88,14 @@ def test_incident_without_marks_shows_whole_frames_newest_first(auth):
 
 def test_get_frame_is_capped_and_cropped(auth):
     _bundle(auth, frames=1, size=(3840, 2160))
-    [item] = tools.get_frame(auth, "incident/b1/1")
+    [item] = tools.get_frame(auth, "incident/toy-000001-stuck/1")
     assert max(_images([item])[0].shape[:2]) == 960
-    [crop] = _images(tools.get_frame(auth, "incident/b1/1", [10, 20, 30, 40]))
+    [crop] = _images(tools.get_frame(auth, "incident/toy-000001-stuck/1", [10, 20, 30, 40]))
     assert crop.shape[:2] == (40, 30)
     with pytest.raises(ToolError, match="that frame is no longer kept"):
-        tools.get_frame(auth, "incident/b1/9")
+        tools.get_frame(auth, "incident/toy-000001-stuck/9")
     with pytest.raises(ToolError, match="box must be four whole numbers"):
-        tools.get_frame(auth, "incident/b1/1", [1, 2])
+        tools.get_frame(auth, "incident/toy-000001-stuck/1", [1, 2])
 
 
 def test_get_handoffs_marks_seen_and_shows_prompt(auth):
@@ -112,9 +111,9 @@ def test_get_handoffs_marks_seen_and_shows_prompt(auth):
 def test_get_handoffs_lists_marks_as_boxes(auth):
     _bundle(auth)
     go = BUTTONS["list"]["go0"]
-    auth.handoff("b1", "see the button", [Mark("incident/b1/1", (go.x, go.y, go.w, go.h), "should_match", "go")])
+    auth.handoff("toy-000001-stuck", "see the button", [Mark("incident/toy-000001-stuck/1", (go.x, go.y, go.w, go.h), "should_match", "go")])
     text = _text(tools.get_handoffs(auth))
-    assert f"[{go.x}, {go.y}, {go.w}, {go.h}] on incident/b1/1" in text and "incident b1" in text
+    assert f"[{go.x}, {go.y}, {go.w}, {go.h}] on incident/toy-000001-stuck/1" in text and "incident toy-000001-stuck" in text
 
 
 def test_propose_change_runs_verify_and_names_agent(auth):
@@ -187,7 +186,7 @@ def test_incident_from_a_real_pause_shows_bars_nodes_trace_and_mode(tmp_path):
 def test_incident_text_omits_empty_fields_and_caps_the_trace(auth):
     trace = [{"t_ms": i * 100, "seq": i, "state": "list", "kind": "step", "detail": {}} for i in range(15)]
     _bundle(auth, frames=1, info={"reason": "stuck", "trace": trace})
-    text = _text(tools.get_incident(auth, "b1"))
+    text = _text(tools.get_incident(auth, "toy-000001-stuck"))
     assert "None" not in text and "(load )" not in text and "expected" not in text
     tail = text.split("trace:")[1]
     assert "step 14," in tail and "step 5," in tail and "step 4," not in tail
@@ -195,11 +194,11 @@ def test_incident_text_omits_empty_fields_and_caps_the_trace(auth):
 
 def test_whole_frames_are_960_and_crops_1280(auth):
     _bundle(auth, frames=1, size=(3840, 2160))
-    [whole] = _images(tools.get_frame(auth, "incident/b1/1"))
+    [whole] = _images(tools.get_frame(auth, "incident/toy-000001-stuck/1"))
     assert whole.shape[:2] == (540, 960)
-    [big] = _images(tools.get_frame(auth, "incident/b1/1", [0, 0, 3840, 2160]))
+    [big] = _images(tools.get_frame(auth, "incident/toy-000001-stuck/1", [0, 0, 3840, 2160]))
     assert big.shape[:2] == (720, 1280)
-    [inc] = _images(tools.get_incident(auth, "b1"))
+    [inc] = _images(tools.get_incident(auth, "toy-000001-stuck"))
     assert inc.shape[:2] == (540, 960)
 
 
@@ -207,7 +206,7 @@ def test_loose_arguments_fail_in_one_sentence(auth):
     _bundle(auth)
     mcp = build_mcp(auth)
     with pytest.raises(ToolError) as e:
-        anyio.run(mcp.call_tool, "get_frame", {"ref": "incident/b1/1", "box": ["a"]})
+        anyio.run(mcp.call_tool, "get_frame", {"ref": "incident/toy-000001-stuck/1", "box": ["a"]})
     assert "\n" not in str(e.value) and str(e.value).endswith("box must be four whole numbers")
     with pytest.raises(ToolError) as e:
         anyio.run(mcp.call_tool, "get_step", {"run": "toy-0001", "seq": "x"})
@@ -228,7 +227,7 @@ def test_handoffs_hide_answered_and_cap_at_twenty(auth):
 
 def test_identify_test_and_cut_answer_as_the_run_scores(auth):
     _bundle(auth)
-    frame = "incident/b1/1"
+    frame = "incident/toy-000001-stuck/1"
     ident = _text(tools.identify_frame(auth, "toy", frame))
     assert "list: true" in ident and "states.list.identify[0]" in ident
     tested = _text(tools.test_node(auth, "toy", frame, "states.list.identify[0]"))
@@ -241,7 +240,7 @@ def test_identify_test_and_cut_answer_as_the_run_scores(auth):
     assert list(patch) == ["templates/go.v2.png"]
     assert "proposed draft/" in _text(tools.propose_change(auth, "toy", patch, "re-cut go"))
     with pytest.raises(ToolError, match="is no longer kept$"):
-        tools.identify_frame(auth, "toy", "incident/b1/9")
+        tools.identify_frame(auth, "toy", "incident/toy-000001-stuck/9")
 
 
 def test_get_draft_changes_reads_the_list_the_author_sees(auth):
@@ -304,7 +303,7 @@ def test_an_incident_handoff_is_all_or_nothing_when_the_note_cannot_be_written(a
         raise OSError("disk full")
     monkeypatch.setattr(core, "add_feedback", fail)
     with pytest.raises(OSError):
-        auth.handoff("b1", "see the button", [])
+        auth.handoff("toy-000001-stuck", "see the button", [])
     assert auth.handoffs(mark_seen=False) == []
 
 
@@ -317,7 +316,7 @@ def test_an_incident_handoff_that_cannot_be_queued_leaves_no_note(auth, monkeypa
         raise OSError("disk full")
     monkeypatch.setattr(HandoffQueue, "add", fail)
     with pytest.raises(OSError):
-        auth.handoff("b1", "see the button", [], screenshot=b"\x89PNG\r\n\x1a\n" + b"x" * 10)
+        auth.handoff("toy-000001-stuck", "see the button", [], screenshot=b"\x89PNG\r\n\x1a\n" + b"x" * 10)
     assert read_feedback(d) == []
     shots = auth.ws.queue_file.parent / "shots"
     assert not shots.is_dir() or not any(shots.iterdir())

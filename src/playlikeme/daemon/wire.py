@@ -8,7 +8,7 @@ from dataclasses import fields, is_dataclass
 from enum import Enum
 
 from playlikeme.store.repo import Version
-from playlikeme.store.samples import Sample
+from playlikeme.store.marks import KeptMark
 
 
 def _version(v: Version) -> dict:
@@ -16,7 +16,7 @@ def _version(v: Version) -> dict:
             "reason": v.reason, "draft": v.draft, "at": v.at, "same_as": v.same_as}
 
 
-def _sample(s: Sample) -> dict:
+def _sample(s: KeptMark) -> dict:
     # The crop and frame files stay on disk; `origin` is the frame's ref.
     return {"id": s.id, "label": s.label, "box": list(s.box), "source": s.source,
             "added": s.added, "origin": s.origin}
@@ -28,7 +28,7 @@ def to_json(obj):
         return obj
     if isinstance(obj, Version):
         return _version(obj)
-    if isinstance(obj, Sample):
+    if isinstance(obj, KeptMark):
         return _sample(obj)
     if isinstance(obj, Enum):
         return to_json(obj.value)

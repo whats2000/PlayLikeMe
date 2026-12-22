@@ -41,7 +41,7 @@ PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作
 
 ## 🖥️ 本機引擎
 
-`playlikeme serve` 會啟動一個本機引擎，面板和 agent 共用它。它只在 `127.0.0.1` 監聽（預設埠 47615，用 `--port` 更改），狀態（token、設定、交辦佇列和日誌）存在工作區資料夾（`--workspace`）。從這個 repo 的 clone 執行時，工作區是 clone 裡的 `workspace/`（git 不追蹤），它讀取 clone 的 `scenarios/`，並提供 `panel/dist` 裡建置好的面板；否則工作區是使用者資料夾裡的 `PlayLikeMe`，腳本從其中的 `scenarios/` 讀取。每個腳本的執行紀錄和事故都放在它自己的資料夾裡（`runs/`、`incidents/`，以及存放這台電腦為它保留的東西的 `.plm/`），它的 git 不會把這些納入版本；舊版配置的工作區會在第一次啟動時把它們搬過去。`--scenarios` 和 `--ui-dir` 可以指定別的資料夾。啟動後會印出帶有 session token 的面板網址（token 會換成 cookie，同一個 token 也是 MCP 的 bearer）和 MCP 位址。token 存在工作區的 `token` 檔，重新啟動也不會變，所以 agent 的 MCP 設定可以一直用（刪掉這個檔，下次啟動就會產生新的 token）。在同一個工作區再執行一次 `serve` 會被拒絕，並告訴你正在執行的位址。按 Ctrl+C 停止。需要先安裝 git 2.40 或更新版本。
+`playlikeme serve` 會啟動一個本機引擎，面板和 agent 共用它。它只在 `127.0.0.1` 監聽（預設埠 47615，用 `--port` 更改），狀態（token、設定、交辦佇列和日誌）存在工作區資料夾（`--workspace`）。引擎寫下的所有東西都留在 app 自己的資料夾：從這個 repo 的 clone 執行時就是 clone（它的 `workspace/` 和 `scenarios/`，git 都不追蹤；它也提供 `panel/dist` 裡建置好的面板），正式版則是它安裝的資料夾。不會寫到使用者資料夾，偵錯用 Chrome 的設定檔在 `workspace/chrome-profile/`。每個腳本的執行紀錄放在它自己的資料夾（`runs/<run>/`，各自有日誌、畫面和事故），這台電腦為它保留的東西放在 `.plm/`（包括你的標記），它的 git 不會把這些納入版本。舊版配置的資料夾，或舊版放在使用者資料夾的工作區，會在第一次啟動時搬進這個配置。`--workspace`、`--scenarios` 和 `--ui-dir` 可以指定別的資料夾。啟動後會印出帶有 session token 的面板網址（token 會換成 cookie，同一個 token 也是 MCP 的 bearer）和 MCP 位址。token 存在工作區的 `token` 檔，重新啟動也不會變，所以 agent 的 MCP 設定可以一直用（刪掉這個檔，下次啟動就會產生新的 token）。在同一個工作區再執行一次 `serve` 會被拒絕，並告訴你正在執行的位址。按 Ctrl+C 停止。需要先安裝 git 2.40 或更新版本。
 
 ## 👥 適合誰
 

@@ -10,7 +10,7 @@ from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
 from playlikeme.store.handoffs import HandoffQueue
-from playlikeme.store.samples import Mark
+from playlikeme.store.marks import Mark
 from playlikeme.store.workspace import Workspace
 from test_daemon_host import endless_backend, ended, frames, make, wait_for
 
@@ -106,3 +106,70 @@ def test_a_new_run_leaves_room_for_itself(tmp_path):
     wait_for(sub, ended(rid))
     host.shutdown()
     assert len(_left(auth.ws)) == 3 and rid in _left(auth.ws)
+
+
+# -- an incident is kept in its run's folder, and goes with it ---------------------------------
+
+def _scenario_ws(tmp_path):
+    ws = Workspace(tmp_path)
+    ws.scenario_dir("toy").mkdir(parents=True)
+    return ws
+
+
+def _incident(folder, name, run=None):
+    d = folder / name
+    d.mkdir(parents=True)
+    data = {"bundle_schema": 1, "kind": "unknown_state"}
+    if run is not None:
+        data["run"] = run
+    (d / "incident.json").write_text(json.dumps(data), encoding="utf-8")
+    return name
+
+
+def test_an_incident_is_written_in_its_runs_folder_and_found_by_id(tmp_path):
+    ws = _scenario_ws(tmp_path)
+    _runs(ws, "toy", 1)
+    folder = ws.run_incidents_dir("toy-0001")
+    assert folder == ws.run_dir("toy-0001") / "incidents"
+    iid = _incident(folder, "toy-000012-unknown_state", run="toy-0001")
+    assert ws.incident_dir(iid) == folder / iid
+    assert ws.incidents("toy") == [iid] and ws.incidents() == [iid]
+
+
+def test_a_runs_incidents_go_with_it(tmp_path):
+    ws = _scenario_ws(tmp_path)
+    _runs(ws, "toy", 5)                                    # toy-0003..toy-0005 stay
+    _incident(ws.run_incidents_dir("toy-0001"), "toy-000010-unknown_state")
+    kept = _incident(ws.run_incidents_dir("toy-0004"), "toy-000011-unknown_state")
+    ws.prune_runs("toy")
+    assert ws.incidents("toy") == [kept]
+
+
+def test_an_incident_id_is_unique_among_the_scenarios_runs(tmp_path):
+    # two runs pausing at the same step for the same reason: the second gets its own id
+    from fixtures.toy import ToyBackend
+    from playlikeme.clock import FakeClock
+    from playlikeme.engine.runner import Mode, Runner
+    ws = Workspace(toy_workspace(tmp_path))
+    auth = Authoring(ws.root, FakeClock())
+    ids = []
+    for _ in range(2):
+        run = auth.ws.new_run("toy")
+        clock = FakeClock()
+        runner = Runner(auth.load_live("toy"), ToyBackend(clock, start="blank"), clock, mode=Mode.LIVE,
+                        incidents_dir=auth.ws.run_incidents_dir(run.id), run_log=run.log, frame_store=run.frames)
+        report = runner.run(100)[-1]
+        run.log.close()
+        assert report.incident.parent == run.dir / "incidents"
+        ids.append(report.incident.name)
+    assert ids[0] != ids[1] and ids[1] == ids[0] + "-2"
+    assert sorted(auth.ws.incidents("toy")) == sorted(ids)
+    assert {auth.ws.incident_dir(i).parent.parent.name for i in ids} == {"toy-0001", "toy-0002"}
+
+
+def test_an_incident_not_kept_has_no_folder(tmp_path):
+    ws = _scenario_ws(tmp_path)
+    _runs(ws, "toy", 1)
+    assert ws.incident_dir("toy-000012-unknown_state") is None
+    assert ws.incident_dir("b1") is None and ws.incident_dir("../x") is None
+

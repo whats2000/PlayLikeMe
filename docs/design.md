@@ -89,8 +89,8 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 2. `uv run playlikeme serve` starts the daemon and prints the panel URL. Run
    from a clone, it serves the panel built in `panel/dist`, reads the
    clone's `scenarios/` (made when missing) and keeps its own state in the
-   clone's `workspace/` (in `.gitignore`) unless `--ui-dir`, `--scenarios` or
-   `--workspace` says otherwise.
+   clone's `workspace/` (in `.gitignore`); `--ui-dir` names another panel
+   build. Where everything goes: What the engine stores.
 3. Open the clone in VS Code, open the panel URL in VS Code's built-in
    browser, and dock their own coding agent's chat beside it.
 
@@ -105,7 +105,7 @@ session. What a clone gives the agents:
 |---|---|---|---|
 | `AGENTS.md` | yes | Codex, VS Code, Cursor; Claude Code through `CLAUDE.md` | The platform rules, and one line sending scenario work to the authoring skill |
 | `CLAUDE.md` | yes | Claude Code | `@AGENTS.md`: Claude Code reads `AGENTS.md` on its own only when there is no `CLAUDE.md` |
-| `.agents/skills/plm-authoring/SKILL.md` | yes | Codex, Gemini, VS Code | The authoring rules: act only on confident detections, a hypothesis needs confirmation, thresholds only from both kinds of samples, change through drafts, never drive the game to debug, a scenario's repository is named `plm-<scenario>` |
+| `.agents/skills/plm-authoring/SKILL.md` | yes | Codex, Gemini, VS Code | The authoring rules: act only on confident detections, a hypothesis needs confirmation, thresholds only from both kinds of marks, change through drafts, never drive the game to debug, a scenario's repository is named `plm-<scenario>` |
 | `.claude/skills/plm-authoring/SKILL.md` | yes | Claude Code | The same skill's name and description, sending it to the file above (Claude Code reads only `.claude/skills/`); a test keeps the two alike |
 | `.mcp.json` | no | Claude Code, VS Code | The daemon's MCP endpoint and token |
 | `.codex/config.toml` | no | Codex | The same, `[mcp_servers.playlikeme]` with `http_headers` |
@@ -329,6 +329,76 @@ looks, decides and acts; a writer thread saves what each step leaves and then
 reports it to the daemon, which follows the run and never holds it up. Looking is
 most of a step, so a scenario searches for a screen's mark where that mark is
 drawn, not over the whole frame.
+
+## What the engine stores
+
+Everything the engine writes is in one folder, the app's own: a clone of the
+repo, or the folder the released app is installed in, which has the same
+layout plus a launcher (`.exe` / `.sh`). Many programs keep their runtime
+data inside their install folder; this one does too, so an agent confined to
+the folder reads all of it, and removing the folder removes all of it. There
+is no second place: nothing goes to the user data folder, and the layout is
+the same for a clone and an install. The installer's default folder is one
+its user can write in.
+
+- `scenarios/`: one folder per scenario, a git repository of its own (see
+  Where scenarios live), with what this computer recorded for it.
+- `workspace/`: what is about no one scenario.
+
+`--workspace` and `--scenarios` may name other folders. Without them, both
+are always the ones in the app's folder.
+
+**One rule for cleaning up.** Each thing the engine writes has one parent,
+and goes when its parent goes. What has no parent to follow is either cleaned
+by a limit, and every such limit is in Settings > Advanced (`workspace.json`),
+never in a scenario file; or it is the author's or the agent's to clean, and
+then both can see it and clean it, in the panel and through MCP, like every
+other operation. So nothing can outlive what it belongs to, and nothing piles
+up where nobody can see it.
+
+**Each row is decided by what the author expects**, not by what is easy to
+keep: what they think happens when they press the button, and what they need
+when they come back to look.
+
+**A new kind of file is a new row here** before it is written: its place,
+its parent, how it goes, its limit. Its tests show that removing the parent
+removes it. A write with no row is a storage leak, and a review sends it
+back. (Incidents were added with no parent, so they outlived their runs.)
+
+Status: **built**, or **to build** (decided, not built yet).
+
+| What | Where | Parent | How it goes | Limit | Status |
+|---|---|---|---|---|---|
+| A run: its log (`run.db`), frames and incidents | `scenarios/<s>/runs/<run>/` | the scenario | The oldest runs of each scenario beyond the limit, at start and when a run starts; never a live one | Runs kept per scenario, 3 (1–20) | built |
+| A run's step detail | `run.db` in the run | the run | Older than 48 h: quiet steps, and steps with only a near miss, are only counted per minute. Detail around errors and warnings shares 200 MB, warnings first. The file keeps the size it reached, for the run's later steps to reuse | 48 h, 200 MB | built |
+| A run's whole record, protected frames and incidents included | the run | the run | Older than the limit, counted back from the run's newest step | 7 days by default, in Settings > Advanced | planned (`planned/run-record-limit.md`) |
+| Ordinary frames, near-miss ones included | `frames/` in the run | the run | By time back from the newest frame, or by count, as Settings > Advanced says; the storage limit takes the oldest first across all runs | 5 min (1–120) or 300 (50–5000); 20 per screen; storage limit off (1–500 GB) | built |
+| Protected frames: warnings, errors and the 10 around a blocking step; frames an unsent draft uses (`held.json`) | `frames/` in the run | the run | With the run, or by the run-record limit. The author comes back to see what went wrong, a weekend later at most, so nothing smaller takes them | none of their own | built |
+| Incidents (evidence bundles) | `scenarios/<s>/runs/<run>/incidents/<id>/` | the run | With the run. They are the run's evidence, and nothing else uses them. The id stays `<scenario>-<seq>-<kind>`: it is written unique among the scenario's runs, and found by looking in them | none of their own | built |
+| Near misses: a condition scored just under its bar | a mark on the step in `run.db`; the frame is an ordinary one | the run | The frame goes by the ordinary frames' rule; after 48 h the step keeps only the per-minute count. A near miss is not a warning: it protects no frame and is not counted as one. It shows on the timeline and in the log, where a filter shows or hides it | as ordinary frames | to build (demo first). The near-miss crop folder (`settings.samples.dir`) is gone: nobody could see it. A scenario that names one still loads (built) |
+| The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back. Where the disk has no recycle bin, a second confirm says the device has none and the deletion cannot be undone, and then it is deleted for good | — | built; the second confirm: to build (demo first) |
+| Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back, or replacing it with a newer one, archives it; only deleting it from the archive deletes its branch and trial results, then `git gc --auto`. A draft sent back is an event in the agent's inbox: the agent edits and proposes again, restores it, or deletes it, and asks the author why when the author gave no reason. The author can do the same in the panel | none: archived until deleted | to build (demo first) |
+| Marks: the author's boxes, "should match" or "a look-alike", each with its frame | `scenarios/<s>/.plm/marks/<template>/` | the scenario | Saved by the engine whenever the author marks a box (a handoff, a draft sent back); every draft is checked against them, so what the author taught is never undone. They hold whole frames, so they stay on this computer: never versioned, never shared. The author and the agent can see them, relabel them, archive them (left out of the checks) and delete them from the archive | none | built: kept here, saved on a handoff, checked by every draft, read through MCP (`get_marks`). They were in `workspace/samples/<s>/`, where nobody could see them and nothing deleted them, and are moved at start. To build (demo first): seeing, relabelling, archiving and deleting them in the panel and through MCP |
+| Exports of versions | `scenarios/<s>/.plm/cache/<commit>/` | the scenario | A version nothing uses any more, at start and when a run starts; one a crash left half-written (`*.tmp-*`) at start | — | built |
+| The pin, and what a run last used | `scenarios/<s>/.plm/state.json` | the scenario | Rewritten in place | — | built |
+| The agent's inbox: handoffs (the queue, the pictures of the marks, copies of the frames they name) and drafts sent back | `workspace/queue/` | none: an item lives until the agent has dealt with it | The agent reads it with `/plm-inbox`, or hears of it through a mailbox the author agreed to start (Claude Code: Monitor); a pile of unread items is a problem to show, never hidden by expiring them. Of the items dealt with, the newest 20 stay. A handoff's files go with it; files a crash left without their handoff go at start | 20 dealt with | built: the queue and the files a crash left. To build: keeping a listed but unanswered handoff out of the 20 (today it can be dropped), `/plm-inbox`, the mailbox, drafts sent back (spec first) |
+| The debug Chrome's profile | `workspace/chrome-profile/` | the app | Never: clearing it would sign the author out of the game | none | built. It was in `%LOCALAPPDATA%\PlayLikeMe\chrome-profile` (Windows), and is moved at start when no Chrome has it open |
+| Token, `workspace.json`, `daemon.json`, `daemon.lock`, `restart.json` | `workspace/` | the app | Rewritten in place, or removed on exit | — | built |
+| The log | `workspace/daemon.log` | the app | Rotated | 4 × 5 MB | built |
+| The agents' MCP config | `.mcp.json` and the like at the folder's root | the app | Rewritten in place | — | built |
+
+A folder laid out the old way (runs, incidents, cache, state, drafts and
+samples at the workspace's root, incidents in a scenario's `incidents/`, or a
+workspace in the user data folder) is moved into this layout once, when
+`serve` starts, and from then on only this layout is read. An incident moves
+into the run its `incident.json` names, and when that run is gone it goes
+with it. What cannot move (it names no scenario or no run, the app's folder
+already has one of its name, a Chrome holds the profile, or the move fails) is
+named in the log for the author to move or delete; the engine does not read it
+from the old place. Of a workspace in the user data folder, the old engine's
+own files (its token, lock and log) are deleted once the rest has moved, and
+then the folder; an engine still running there keeps it until a start when
+none is.
 
 ## Running many scenarios
 
@@ -1286,14 +1356,13 @@ private). When git knows no one, it is by `PlayLikeMe <playlikeme@localhost>`,
 so saving a version never fails for want of an identity. Whether the author
 or an agent made it stays in the commit's trailers.
 
-The folder is the one `playlikeme serve --scenarios DIR` names; without it,
-`scenarios/` at the root of the clone `serve` runs from, and outside a clone
-`scenarios/` in the workspace.
+The folder is `scenarios/` in the app's folder (see What the engine stores).
 
 What a scenario recorded is in its own folder, beside the rules it recorded:
-`runs/<run>/` (the log and frames), `incidents/<incident>/`, and `.plm/` for
-what this computer keeps for it (the export cache, `state.json` with its pin,
-`drafts/` with the drafts' trial results). A new scenario's `.gitignore`
+`runs/<run>/` (the log, frames and incidents), and `.plm/` for what this
+computer keeps for it (the export cache, `state.json` with its pin, `drafts/`
+with the drafts' trial results). Where each goes and how it is cleaned up:
+What the engine stores. A new scenario's `.gitignore`
 (from `store/scenario_template/`) lists the three folders, and before the
 engine first writes one of them it adds them to the repository's own
 `.git/info/exclude` when missing, so nothing recorded is ever versioned,
@@ -1302,19 +1371,16 @@ whatever the scenario's history; the engine never edits the author's
 the id names the scenario folder, so `run_dir` and `incident_dir` of the
 workspace turn an id into a path, and nothing else builds one. Deleting a
 scenario deletes its records with it. What is not about one scenario (the
-token, `workspace.json`, the handoff queue with its frame copies, the log)
-stays in the workspace: in a clone `workspace/` at its root, else the user
-data folder.
+token, `workspace.json`, the log) is in `workspace/` in the app's folder.
 
 A workspace laid out the old way (`runs/`, `incidents/`, `cache/`, `state/`,
-`drafts/` at its root) has them moved into their scenarios once, when `serve`
-starts: by exact name, so `plm-space` and `plm-space-ship` never take each
-other's; a rename within a disk, across disks a copy checked by size before
-the original goes. What names no scenario there, or fails to move, stays
-where it was, readable, and is named in the log; a second start moves
-nothing. Run from a clone without `--workspace`, `serve` names the user data
-folder's runs and incidents from before if it holds any, and never moves
-them (they may be another clone's). Spec:
+`drafts/`, `samples/` at its root, or incidents in a scenario's `incidents/`)
+has them moved into their scenarios once, when `serve` starts: by exact name,
+so `plm-space` and `plm-space-ship` never take each other's, and an incident
+into the run it names (deleted when that run is gone); a rename within a
+disk, across disks a copy checked by size before the original goes. What
+names no scenario or run there, or fails to move, stays where it was, is not
+read, and is named in the log; a second start moves nothing. Spec:
 `docs/superpowers/specs/2026-12-22-records-in-the-scenario.md`.
 
 In a clone, `scenarios/` at its root is the place for it: the folder is in `.gitignore`, so a scenario there is never

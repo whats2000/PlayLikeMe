@@ -21,7 +21,7 @@ CROP_SIDE = 640    # the long side of a mark's crop
 CROP_PAD = 16
 _CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 _RULES = ("Fix only through propose_change (a draft); the author decides go-live.\n"
-          "Sample labels only as a proposal for the author to confirm.\n"
+          "Label marks only as a proposal for the author to confirm.\n"
           "Never drive the game; work from frames and replays.\n"
           "If it is unclear which thing the author means or what change they want, ask them in this chat "
           "before proposing.")

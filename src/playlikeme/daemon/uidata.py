@@ -96,12 +96,17 @@ def _bundle(path) -> dict | None:
 
 
 def _incidents(auth: Authoring, sid: str, rid: str, db: RunReader) -> list[dict]:
-    """The kept bundles this run wrote. A bundle records its run id; an older one does
-    not, and is matched on its pause line: same seq and kind, logged 0 to 10 s after
-    the bundle's pause (which another replay paused on the same step also matches)."""
+    """The kept bundles this run wrote: those in its folder. A bundle records its run id; an
+    older one does not, and is matched on its pause line: same seq and kind, logged 0 to 10 s
+    after the bundle's pause."""
     name = re.compile(re.escape(sid) + r"-(\d{6,})-[a-z_]+(-\d+)?")
     out = []
-    for path in (auth.ws.incident_dir(i) for i in auth.ws.incidents(sid)):
+    folder = auth.ws.run_incidents_dir(rid)
+    try:
+        paths = sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
+    except OSError:
+        paths = []
+    for path in paths:
         m = name.fullmatch(path.name)
         info = _bundle(path) if m else None
         if info is None or ("run" in info and info["run"] != rid):

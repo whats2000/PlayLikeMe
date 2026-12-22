@@ -22,7 +22,7 @@ from playlikeme.authoring.removing import Removing
 from playlikeme.authoring.live import LiveState, _Pending, _Runtime
 from playlikeme.authoring.verify import VerifyResult, to_json
 from playlikeme.authoring.verify import verify as run_verify
-from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, SampleView, ScenarioStatus,
+from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, MarkView, ScenarioStatus,
                                         ScenarioView, StepView)
 from playlikeme.engine.story import incident_story
 from playlikeme.imageio import read_image
@@ -33,7 +33,7 @@ from playlikeme.store.git import DirtyRepo, DraftConflict, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.feedback import add_feedback, read_feedback, remove_feedback
 from playlikeme.store.handoffs import HANDOFFS_KEEP, Handoff, HandoffQueue, UnknownIncident
-from playlikeme.store.samples import LABELS, FrameGone, Mark, Sample, SampleSet
+from playlikeme.store.marks import LABELS, FrameGone, Mark, KeptMark, MarkSet
 from playlikeme.store.workspace import RUN_ID, RUN_REF, Workspace
 
 _DRAFT_REF = re.compile(r"draft/(\d+)")
@@ -366,7 +366,7 @@ class Authoring:
         """The frame the mark names, once the mark is known to be sound. Touches no disk."""
         if mark.label not in LABELS:
             raise ValueError(f"unknown label {mark.label!r}")
-        root = self.ws.root / "samples"
+        root = self.ws.root / "marks"   # only to check the name stays one folder deep
         if not mark.template or TemplateStore(root).inside(mark.template).resolve() == root.resolve():
             raise ValueError(f"not a template name: {mark.template!r}")
         image = self.ws.frame(mark.frame)
@@ -378,11 +378,11 @@ class Authoring:
             raise ValueError(f"box {tuple(mark.box)} does not fit the {iw}x{ih} frame")
         return image
 
-    def _store_mark(self, scenario: str, mark: Mark, image: np.ndarray, source: str) -> Sample:
+    def _store_mark(self, scenario: str, mark: Mark, image: np.ndarray, source: str) -> KeptMark:
         added = self.clock.local_now().isoformat(timespec="seconds")
-        return SampleSet(self.ws.samples_dir(scenario) / mark.template).add(image, mark, source, added)
+        return MarkSet(self.ws.marks_dir(scenario) / mark.template).add(image, mark, source, added)
 
-    def mark(self, scenario: str, mark: Mark, source: str = "author") -> Sample:
+    def mark(self, scenario: str, mark: Mark, source: str = "author") -> KeptMark:
         with self._lock:
             self._check_scenario(scenario)
             if source not in _SOURCES:
@@ -454,8 +454,9 @@ class Authoring:
                 if scenario is not None:
                     self._check_scenario(scenario)
             else:
-                info = self.ws.incident_dir(incident) / "incident.json"
-                if not info.is_file():
+                bundle = self.ws.incident_dir(incident)
+                info = bundle / "incident.json" if bundle is not None else None
+                if info is None or not info.is_file():
                     raise UnknownIncident(f"no incident {incident}")
                 about = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
                 if scenario is not None and scenario != about:
@@ -570,7 +571,7 @@ class Authoring:
             queue.drop_files(id)   # a withdrawn handoff is never read again
             if item.incident is not None:  # a withdrawn handoff leaves nothing on the incident
                 bundle = self.ws.incident_dir(item.incident)
-                if bundle.is_dir():
+                if bundle is not None:
                     remove_feedback(bundle, id)
 
     # -- pinning ----------------------------------------------------------
@@ -811,7 +812,7 @@ class Authoring:
     def incident(self, id: str) -> IncidentView:
         with self._lock:
             d = self.ws.incident_dir(id)
-            if not RUN_ID.fullmatch(id) or not (d / "incident.json").is_file():
+            if d is None or not (d / "incident.json").is_file():
                 raise UnknownIncident(f"no incident {id}")
             info = json.loads((d / "incident.json").read_text(encoding="utf-8"))
             ev = d / "evidence.json"
@@ -853,15 +854,15 @@ class Authoring:
             text, graph, edges = read
             return ScenarioView(id, ref, text, copy.deepcopy(graph), list(edges))
 
-    def samples(self, scenario: str, template: str) -> list[SampleView]:
+    def marks(self, scenario: str, template: str) -> list[MarkView]:
         with self._lock:
             self._check_scenario(scenario)
-            found = SampleSet(self.ws.samples_dir(scenario) / template).list()
+            found = MarkSet(self.ws.marks_dir(scenario) / template).list()
             if not found:
                 return []
             try:
                 templates = self.load_live(scenario).templates.get(template)
-            except (StoreError, ScenarioError, OSError):  # live will not load: no scores, samples still listed
+            except (StoreError, ScenarioError, OSError):  # live will not load: no scores, marks still listed
                 templates = None
             out = []
             for s in found:
@@ -875,7 +876,7 @@ class Authoring:
                         score = None if isinstance(best, str) else best[0]
                     except (OSError, ValueError, cv2.error):  # an unreadable or odd frame costs only its own score
                         score = None
-                out.append(SampleView(s, score))
+                out.append(MarkView(s, score))
             return out
 
     def pending(self) -> list[PendingItem]:
@@ -886,7 +887,7 @@ class Authoring:
 
     # -- verify -------------------------------------------------------------
     def verify(self, scenario: str, ref: str, since: int | None = None, max_frames: int = 200) -> VerifyResult:
-        """Replay the author's samples and the recorded frames through `ref` and the live
+        """Replay the author's marks and the recorded frames through `ref` and the live
         version. Stores the result on the draft; never runs a game, never goes live."""
         with self._lock:
             n = self.draft(scenario, ref).n

@@ -162,10 +162,12 @@ def test_run_yields_only_to_the_user_in_the_target_window(toy_path, monkeypatch)
     assert seen["activity"] is marker
 
 
-def test_serve_from_a_clone_uses_its_scenarios_and_built_panel(tmp_path):
+def test_serve_from_a_clone_uses_its_scenarios_and_built_panel(tmp_path, monkeypatch):
+    from playlikeme import folder
     from playlikeme.cli import clone_defaults
     clone = tmp_path / "PlayLikeMe"
     clone.mkdir()
+    monkeypatch.setattr(folder, "app_folder", lambda: clone)
     assert clone_defaults(clone, None, None) == (None, clone / "scenarios")
     assert (clone / "scenarios").is_dir()  # a fresh clone has none: gitignored
     dist = clone / "panel" / "dist"
@@ -174,9 +176,13 @@ def test_serve_from_a_clone_uses_its_scenarios_and_built_panel(tmp_path):
     assert clone_defaults(clone, None, None) == (dist, clone / "scenarios")
 
 
-def test_serve_options_win_over_the_clone(tmp_path):
+def test_serve_options_win_over_the_clone(tmp_path, monkeypatch):
+    from playlikeme import folder
     from playlikeme.cli import clone_defaults
     ui, sc = tmp_path / "ui", tmp_path / "sc"
     assert clone_defaults(tmp_path / "PlayLikeMe", ui, sc) == (ui, sc)
     assert not (tmp_path / "PlayLikeMe").exists()
-    assert clone_defaults(None, None, None) == (None, None)  # not a clone: the workspace decides
+    app = tmp_path / "app"
+    monkeypatch.setattr(folder, "app_folder", lambda: app)
+    # not a clone (the released app): no panel build to find, the scenarios in the app's folder
+    assert clone_defaults(None, None, None) == (None, app / "scenarios")

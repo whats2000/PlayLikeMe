@@ -107,7 +107,7 @@ def incident(tmp_path):
     run = a.ws.new_run("toy")
     backend = ToyBackend(clock, start="menu")
     runner = Runner(a.load_live("toy"), backend, clock, mode=Mode.LIVE, seed=1, run_log=run.log,
-                    frame_store=run.frames, incidents_dir=a.ws.incidents_folder("toy"))
+                    frame_store=run.frames, incidents_dir=a.ws.run_incidents_dir(run.id))
     runner.step(), runner.step()
     backend.screen = "blank"
     for i in range(60):
