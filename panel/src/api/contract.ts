@@ -308,7 +308,14 @@ export interface DraftSummary {
   base_version: number
   state: 'pending' | 'going_live' | 'live' | 'superseded' | 'rejected'
   verify: Record<string, unknown> | null
-  reject: Record<string, unknown> | null
+  /** once sent back: the author's reason (may be empty) and when (`at` is missing on older drafts) */
+  reject: { note?: string; at?: string } | null
+  /** in the archive: sent back, or replaced by a newer draft while it waited (an older engine sends none) */
+  archived?: boolean
+  /** when it went to the archive; null on drafts sent back before the archive existed */
+  archived_at?: string | null
+  /** the newer draft that replaced it */
+  replaced_by?: number | null
 }
 
 export type ChangeLang = 'en' | 'zh-TW' | 'zh-CN' | 'ja' | 'ko'

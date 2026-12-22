@@ -223,3 +223,52 @@ describe('ReviewBar', () => {
     expect(review.at).toBe(1)
   })
 })
+
+describe('ReviewBar: sending back asks why first', () => {
+  it('the trash opens a line under the bar with the caret in it; once it is closed, the next Esc leaves the review', async () => {
+    vi.spyOn(api, 'reject').mockResolvedValue({ ok: true })
+    const { w, review } = await make()
+    await flushPromises()
+    const trash = w.find('[data-a="reject"]')
+    await trash.trigger('click')
+    await flushPromises()
+    expect(w.find('.rvb-w').classes()).toContain('ask')
+    expect(trash.attributes('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(w.find('.rvb-why').element)
+    // Esc in the line is the line's
+    await w.find('.rvb-why').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(handleEscape()).toBe(true)   // the field no longer has the focus: Esc now leaves the review
+    expect(review.active).toBe(false)
+    expect(api.reject).not.toHaveBeenCalled()
+  })
+
+  it('Esc in the line closes only the line and puts the keyboard on the trash', async () => {
+    const { w, review } = await make()
+    await flushPromises()
+    await w.find('[data-a="reject"]').trigger('click')
+    await flushPromises()
+    await w.find('.rvb-why').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(w.find('.rvb-w').classes()).not.toContain('ask')
+    expect(document.activeElement).toBe(w.find('[data-a="reject"]').element)
+    expect(review.active).toBe(true)
+  })
+
+  it('Enter sends the draft back with the reason; a conflict row stays in view above the line', async () => {
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, conflict: { files: ['toy.yaml'], text: 'x' } })
+    vi.spyOn(api, 'reject').mockResolvedValue({ ok: true })
+    const { w } = await make()
+    await flushPromises()
+    await w.find('[data-a="reject"]').trigger('click')
+    await flushPromises()
+    const kids = [...w.find('.rvb-w').element.children].map((e) => e.className)
+    expect(kids.indexOf('rvb-conflict')).toBeLessThan(kids.indexOf('rvb-ask'))
+    expect(w.find('.rvb-w').classes()).toEqual(expect.arrayContaining(['ask', 'conflict']))
+    await w.find('.rvb-why').setValue('wrong button')
+    await w.find('.rvb-why').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(vi.mocked(api.reject).mock.calls[0]).toEqual(['toy', 1, 'wrong button'])
+    expect(w.find('.rvb-w').classes()).not.toContain('ask')
+  })
+})

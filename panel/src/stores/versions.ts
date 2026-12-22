@@ -1,7 +1,9 @@
 // The scenario's versions and the drafts waiting for the author: what the title bar's chip counts
 // and its list shows. Going live and sending a draft back do not ask first; each says what it did
 // in a toast whose action undoes it (the undo of a go-live is a rollback version plus restoring
-// the draft: versions are never removed). A draft goes live on top of the live version, so it never
+// the draft: versions are never removed). A draft sent back, with the author's reason or none, or
+// replaced by a newer one goes to the archive; from there it is taken back, or deleted for good once
+// the toast that can undo the delete has gone. A draft goes live on top of the live version, so it never
 // undoes what a newer one changed; one that conflicts with it cannot go live, and says so.
 //
 // An action shows on its button from the press (`pend`: spinner and "…ing") until its result is
@@ -83,6 +85,15 @@ export const useVersions = defineStore('versions', () => {
   const listed = computed(() => history.value.filter((x) => x.same_as == null && !repeats.has(x.n)).sort((a, b) => b.n - a.n))
   /** the drafts the list shows, newest first: waiting for a decision, or going live at a safe point */
   const drafts = computed(() => all.value.filter((d) => d.state === 'pending' || d.state === 'going_live').sort((a, b) => b.n - a.n))
+  /** drafts being deleted for good: gone from the list at once, deleted when their toast goes */
+  const deleting = ref(new Set<number>())
+  /** the archive, newest first: drafts sent back or replaced by a newer one (an older engine marks
+   * none, and then a draft sent back is all it has) */
+  const archived = computed(() =>
+    all.value
+      .filter((d) => (d.archived ?? d.state === 'rejected') && !deleting.value.has(d.n))
+      .sort((a, b) => (b.archived_at ?? '').localeCompare(a.archived_at ?? '') || b.n - a.n),
+  )
   /** how many wait for a decision */
   const pending = computed(() => all.value.filter((d) => d.state === 'pending').length)
   /** an action is in flight: the controls wait for its answer */
@@ -321,12 +332,50 @@ export const useVersions = defineStore('versions', () => {
     })
   }
 
-  /** Draft `n` is sent back with no question; the toast restores it. True when it was. */
-  async function reject(n: number): Promise<boolean> {
-    const ok = await act((id) => api.reject(id, n, ''), { a: 'drop', n, want: () => !isPending(n) })
+  /** Draft `n` is sent back with the author's reason (empty when none: the agent asks) and goes to
+   * the archive; the toast restores it. True when it was. */
+  async function reject(n: number, note = ''): Promise<boolean> {
+    const ok = await act((id) => api.reject(id, n, note.trim()), { a: 'drop', n, want: () => !isPending(n) })
     if (!ok) return false
-    toasts.show(t('ver.rejected'), { label: t('ver.restoreAct'), undo: () => restore(n, true), busy: t('ver.restoring') })
+    toasts.show(t('ver.rejectedArch', { n }), { label: t('ver.restoreAct'), undo: () => restore(n, true), busy: t('ver.restoring') })
     return true
+  }
+  /** An archived draft waits for the author again. */
+  async function unarchive(n: number): Promise<void> {
+    const ok = await act((id) => api.restore(id, n), { a: 'undo', n, want: () => isPending(n) })
+    if (ok) toasts.show(t('ver.unarchived', { n }))
+  }
+  const hide = (n: number, on: boolean) => {
+    const s = new Set(deleting.value)
+    if (on) s.add(n)
+    else s.delete(n)
+    deleting.value = s
+  }
+  /** An archived draft is deleted for good (its branch and trial results). It leaves the list at
+   * once; the engine is told only when the toast has gone without its undo, so a panel closed
+   * before that deletes nothing. */
+  function remove(n: number): void {
+    const id = scenario.value
+    if (!id || deleting.value.has(n)) return
+    hide(n, true)
+    let undone = false
+    toasts.show(t('ver.deletedDraft', { n }), {
+      label: t('ver.undoDelete'),
+      undo: () => {
+        undone = true
+        hide(n, false)
+      },
+      gone: async () => {
+        if (undone) return
+        try {
+          await api.deleteDraft(id, n)
+        } catch (e) {
+          toasts.show(t('ver.failed', { e: e instanceof Error ? e.message : String(e) }))
+        }
+        if (id === scenario.value) await refresh()
+        hide(n, false)
+      },
+    })
   }
   async function restore(n: number, say = false): Promise<void> {
     const why = say ? blocked() : null
@@ -368,6 +417,6 @@ export const useVersions = defineStore('versions', () => {
   return {
     scenario, live, goingLive, pinned, history, historyNow, listed, all, drafts, pending, busy, canAct, nextVersion, pend,
     detail, loadDetail, verifying, verify,
-    refresh, goLive, rollBack, reject, restore, pin, unpin,
+    refresh, goLive, rollBack, reject, restore, pin, unpin, archived, deleting, unarchive, remove,
   }
 })

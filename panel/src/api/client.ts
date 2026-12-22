@@ -109,6 +109,8 @@ export const api = {
   /** replay the kept frames against draft `n` (only recorded frames: the game is never touched) */
   verify: (id: string, n: number) => post<unknown>(`${scn(id)}/drafts/${n}/verify`),
   restore: (id: string, n: number) => post<{ ok: true }>(`${scn(id)}/drafts/${n}/restore`),
+  /** delete an archived draft for good: its branch and trial results */
+  deleteDraft: (id: string, n: number) => post<{ ok: true }>(`${scn(id)}/drafts/${n}/delete`),
   pin: (id: string, version: number) => post<LiveState>(`${scn(id)}/pin`, { version }),
   unpin: (id: string) => post<LiveState>(`${scn(id)}/unpin`),
   targets: () => get<Target[]>('/api/targets'),
