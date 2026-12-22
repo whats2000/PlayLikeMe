@@ -140,3 +140,25 @@ test('a node on a template with no marks says how they come', async ({ page }) =
   await expect(tm(page).locator('.tm-empty')).toHaveClass(/\bon\b/)
   await expect(tm(page).locator('.tm-empty')).toContainText('Mark a box when you hand a step to the agent or send a draft back')
 })
+
+test('an archived box marked again comes back into the open list with its new label and source', async ({ page }) => {
+  await open(page)
+  await enter(page, 'list')
+  await node(page, 'n:pick_row_0:conditions:2')
+  const m = (await marks(page))[0]! as M & { box: number[] }
+  await tm(page).locator(`[data-a="archive-${m.id}"]`).click()
+  await expect(tm(page).locator(`.tm-list [data-mark-id="${m.id}"]`)).toHaveCount(0)
+  await expect.poll(async () => (await marks(page)).find((x) => x.id === m.id)!.archived).toBe(true)
+  // the same box marked again (here as a handoff to the agent would), while the list is open
+  const r = await page.request.post(`${BASE}/api/handoffs`, {
+    ...auth(), data: { note: 'again', scenario: SCN, marks: [{ frame: m.frame, box: m.box, label: 'look_alike', template: 'go' }] },
+  })
+  expect(r.ok()).toBe(true)
+  const row = tm(page).locator(`.tm-list [data-mark-id="${m.id}"]`)
+  await expect(row).toHaveCount(1)
+  await expect(row.locator('.tm-lab')).toHaveText('Look-alike')
+  await expect(row.locator('.tm-from')).toHaveText(/^Handoff · /)
+  const after = await marks(page)
+  expect(after.filter((x) => x.id === m.id)).toHaveLength(1)
+  expect(after.find((x) => x.id === m.id)).toMatchObject({ archived: false, label: 'look_alike', from: { kind: 'handoff' } })
+})
