@@ -222,7 +222,7 @@ describe('deleting a scenario', () => {
     const del = vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: true })
     trash('daily').click()
     await flushPromises()
-    expect(del).toHaveBeenCalledWith('daily')
+    expect(del).toHaveBeenCalledWith('daily', false)
     expect(line('daily').querySelector('.rpk-ask')).toBeNull()
   })
 
@@ -268,7 +268,7 @@ describe('deleting a scenario', () => {
     expect(document.activeElement).toBe(yes('usb'))
     yes('usb').click()
     await flushPromises()
-    expect(del).toHaveBeenCalledWith('usb')
+    expect(del).toHaveBeenCalledWith('usb', true)
     expect(document.activeElement).toBe(row('daily'))
   })
 

@@ -203,7 +203,7 @@ def test_with_no_bin_it_is_deleted_for_good_at_once(api, bin, monkeypatch):
     monkeypatch.setattr(removing, "has_bin", lambda _p: False)
     folder = api.auth.ws.scenarios_dir / "toy"
     sub = api.bus.subscribe()
-    assert api.post("/api/scenarios/toy/delete").json() == {"ok": True, "bin": False}
+    assert api.post("/api/scenarios/toy/delete", {"forGood": True}).json() == {"ok": True, "bin": False}
     assert not folder.exists() and aside(api) == [] and bin == []
     assert [p.name for p in api.auth.ws.scenarios_dir.iterdir()] == []
     item, _ = wait_for(sub, lambda m: m["type"] == "scenarios")
@@ -216,7 +216,7 @@ def test_with_no_bin_it_is_deleted_for_good_at_once(api, bin, monkeypatch):
 def test_with_no_bin_a_folder_in_use_stays_and_says_so(api, monkeypatch):
     monkeypatch.setattr(removing, "has_bin", lambda _p: False)
     monkeypatch.setattr(removing, "move_folder", lambda _a, _b: (_ for _ in ()).throw(PermissionError("in use")))
-    r = api.post("/api/scenarios/toy/delete")
+    r = api.post("/api/scenarios/toy/delete", {"forGood": True})
     assert (r.status_code, r.json()["code"]) == (409, "inUse")
     assert ids(api) == ["toy"]
 
@@ -225,7 +225,7 @@ def test_with_no_bin_what_could_not_be_deleted_yet_goes_later(api, bin, monkeypa
     monkeypatch.setattr(removing, "has_bin", lambda _p: False)
     real = removing.delete_for_good
     monkeypatch.setattr(removing, "delete_for_good", lambda _p: None)   # a file held open
-    api.post("/api/scenarios/toy/delete")
+    api.post("/api/scenarios/toy/delete", {"forGood": True})
     left = [p.name for p in api.auth.ws.scenarios_dir.iterdir()]
     assert ids(api) == [] and aside(api) == [] and len(left) == 1 and left[0].startswith(".gone-")
     r = api.post("/api/scenarios/toy/undelete")
@@ -240,9 +240,55 @@ def test_a_daemon_that_ended_before_deleting_for_good_leaves_it_to_the_next_one(
     monkeypatch.setattr(removing, "has_bin", lambda _p: False)
     real = removing.delete_for_good
     monkeypatch.setattr(removing, "delete_for_good", lambda _p: None)
-    api.post("/api/scenarios/toy/delete")
+    api.post("/api/scenarios/toy/delete", {"forGood": True})
     api.auth.removing.close()
     monkeypatch.setattr(removing, "delete_for_good", real)
     again = Authoring(api.auth.ws.root, FakeClock())
     again.removing.close()
     assert list(api.auth.ws.scenarios_dir.iterdir()) == []
+
+
+def test_with_no_bin_deleting_for_good_must_be_asked_for(api, bin, monkeypatch):
+    """The panel asks the author first; a call that did not ask is refused, so nothing is lost by it."""
+    monkeypatch.setattr(removing, "has_bin", lambda _p: False)
+    folder = api.auth.ws.scenarios_dir / "toy"
+    for body in (None, {"forGood": False}, {"forGood": "yes"}):
+        r = api.post("/api/scenarios/toy/delete", body)
+        assert (r.status_code, r.json()["code"]) == (409, "forGood")
+        assert folder.is_dir() and ids(api) == ["toy"]
+    assert api.post("/api/scenarios/toy/delete", {"forGood": True}).json() == {"ok": True, "bin": False}
+    assert not folder.exists()
+
+
+def test_with_a_bin_asking_for_good_changes_nothing(api, bin):
+    assert api.post("/api/scenarios/toy/delete", {"forGood": True}).json() == {"ok": True, "bin": True}
+    assert aside(api) != []
+
+
+def _link(target, at):
+    """A folder link: a symbolic link where allowed, else (Windows without the right) a junction."""
+    import os
+    import sys
+    try:
+        os.symlink(target, at, target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        import _winapi
+        _winapi.CreateJunction(str(target), str(at))
+
+
+@pytest.mark.parametrize("has", [True, False])
+def test_a_scenario_that_is_a_link_loses_only_the_link(api, bin, monkeypatch, tmp_path, has):
+    """Its folder lives elsewhere: deleting the scenario takes it off the list and never empties that folder."""
+    monkeypatch.setattr(removing, "has_bin", lambda _p: has)
+    here = api.auth.ws.scenarios_dir / "toy"
+    real = tmp_path / "elsewhere" / "toy"
+    real.parent.mkdir()
+    shutil.move(here, real)
+    _link(real, here)
+    api.post("/api/scenarios/toy/delete", {"forGood": True})
+    monkeypatch.setattr(removing, "HOLD_S", 0.0)
+    api.auth.removing._settle()
+    assert list(api.auth.ws.scenarios_dir.iterdir()) == [] and bin == []
+    assert (real / "scenario.json").is_file() or any(real.iterdir())

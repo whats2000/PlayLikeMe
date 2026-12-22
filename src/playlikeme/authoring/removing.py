@@ -6,7 +6,8 @@
 nothing in it is lost: it is set aside under a name nothing lists while the panel offers to undo,
 and then goes to the system's recycle bin, from where it was. A drive with no recycle bin (a network
 or removable one) has nothing to undo it from: there it is deleted for good at once, which the panel
-asks about first. What the bin refuses stays set aside."""
+asks about first. What the bin refuses stays set aside. A scenario that is a link to a folder
+elsewhere loses only the link: that folder is never emptied."""
 import logging
 import os
 import re
@@ -24,12 +25,21 @@ _ASIDE = re.compile(r"\.deleted-(?P<at>\d+)-(?P<name>.+)")
 _GONE = re.compile(r"\.gone-\d+-.+")   # deleted for good, but a file in it was held open
 
 
+def is_link(path: Path) -> bool:
+    """A symbolic link or (Windows) a junction to a folder elsewhere."""
+    p = Path(path)
+    return p.is_symlink() or p.is_junction()
+
+
 def has_bin(path: Path) -> bool:
-    """Windows empties what it "recycles" on a network or removable drive."""
+    """Windows empties what it "recycles" on a network or removable drive. A link is judged where it
+    is, not where it points: only the link goes."""
     if sys.platform != "win32":
         return True
     import ctypes
-    return ctypes.windll.kernel32.GetDriveTypeW(Path(path).resolve().anchor) == 3   # DRIVE_FIXED
+    p = Path(path)
+    where = p.parent.resolve() / p.name if is_link(p) else p.resolve()
+    return ctypes.windll.kernel32.GetDriveTypeW(where.anchor) == 3   # DRIVE_FIXED
 
 
 def to_bin(path: Path) -> None:
@@ -38,7 +48,9 @@ def to_bin(path: Path) -> None:
 
 
 def delete_for_good(path: Path) -> None:
-    """What it cannot delete (a file held open) stays, for a later try."""
+    """What it cannot delete (a file held open) stays, for a later try. A link goes alone."""
+    if is_link(path):
+        return os.rmdir(path) if sys.platform == "win32" else os.unlink(path)
     _remove(path)
 
 
@@ -135,6 +147,8 @@ class Removing:
     def _recycle(self, at: int, name: str) -> None:
         with self._auth._lock:   # an undo or a new scenario of that name waits
             aside = self._auth.ws.scenarios_dir / f".deleted-{at}-{name}"
+            if is_link(aside):       # what it points at stays: the link needs no bin
+                return delete_for_good(aside)
             if not aside.is_dir() or not has_bin(aside):
                 return
             place = self._auth.ws.scenarios_dir / name

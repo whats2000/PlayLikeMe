@@ -4,7 +4,7 @@
 // toast only says it is deleted. The daemon has the last word; what is judged here keeps a control
 // from being pressed in vain.
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { api, ApiError } from '../api/client'
 import { i18n } from '../i18n'
 import { useConnection } from './connection'
@@ -12,7 +12,7 @@ import { HOSTED } from './run'
 import { useToasts } from './toasts'
 
 /** the daemon's codes the panel has words for (`runs.keep.err`) */
-const WORDED = ['inUse', 'running', 'taken', 'gone']
+const WORDED = ['inUse', 'running', 'taken', 'gone', 'forGood']
 
 export const useScenarioFolder = defineStore('scenarioFolder', () => {
   const conn = useConnection()
@@ -49,16 +49,20 @@ export const useScenarioFolder = defineStore('scenarioFolder', () => {
     if (HOSTED.includes(conn.status.find((e) => e.id === id)?.run_status ?? '')) return 'delRunning'
     return id === viewed ? 'delViewed' : null
   }
+  /** scenarios the engine said have no recycle bin, when the list did not know yet */
+  const found = reactive(new Set<string>())
   /** its disk has no recycle bin: deleting it cannot be undone */
-  const noBin = (id: string) => conn.status.find((e) => e.id === id)?.bin === false
+  const noBin = (id: string) => found.has(id) || conn.status.find((e) => e.id === id)?.bin === false
   /** Delete it, and offer to undo that where it can be undone; false when it stays. */
   async function remove(id: string, viewed: string | null): Promise<boolean> {
     if (deleting.value || conn.offline || kept(id, viewed)) return false
     deleting.value = id
     let undoable = !noBin(id)
     try {
-      undoable = (await api.deleteScenario(id)).bin ?? undoable
+      undoable = (await api.deleteScenario(id, !undoable)).bin ?? undoable
     } catch (e) {
+      // the list said it had a bin, the engine found none: the next delete asks first
+      if (e instanceof ApiError && e.code === 'forGood') found.add(id)
       say(e)
       return false
     } finally {

@@ -459,9 +459,15 @@ async def open_scenarios(request):
 
 async def delete_scenario(request):
     """Out of the list at once. `bin` true: `undelete_scenario` brings it back for a while, the
-    recycle bin after. False: its disk has no recycle bin, so it is deleted for good."""
+    recycle bin after. False: its disk has no recycle bin, so it is deleted for good, and only when
+    the body says `"forGood": true` (the panel asks the author first; a caller that did not ask
+    loses nothing)."""
     sid = await _scenario(request)
     auth, host = _auth(request), request.app.state.host_runner
+    for_good = (await _body(request)).get("forGood") is True
+    if not for_good and not auth.removing.has_bin(auth._repo(sid).dir):
+        raise ApiError(409, f"{sid} is on a disk with no recycle bin: deleting it cannot be undone. "
+                            'Send {"forGood": true} to delete it for good', "forGood")
 
     def remove():
         with host.set_aside(sid) if host is not None else contextlib.nullcontext():

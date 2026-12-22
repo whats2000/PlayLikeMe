@@ -466,7 +466,7 @@ with a dot is not one, and one git cannot read is left out.
 | `POST /api/scenarios` | `{"name"}` | `{"id"}`: a new one, with no states yet |
 | `POST /api/scenarios/install` | `{"address"}`, https or ssh | `{"id"}`, once the clone is whole and loads |
 | `POST /api/scenarios/install/cancel` | `{"address"}` | `{"ok": true}`; the install itself then answers `cancelled` |
-| `POST /api/scenarios/{id}/delete` | none | `{"ok": true, "bin"}`: `bin` false when it was deleted for good (its disk has no recycle bin); 409 `running`, or `inUse` when a program holds its folder |
+| `POST /api/scenarios/{id}/delete` | `{"forGood": true}` or none | `{"ok": true, "bin"}`: `bin` false when it was deleted for good (its disk has no recycle bin); 409 `forGood` when its disk has no recycle bin and the body did not say `"forGood": true` (nothing is deleted), `running`, or `inUse` when a program holds its folder |
 | `POST /api/scenarios/{id}/undelete` | none | `{"ok": true}`; 404 `gone` once it is in the recycle bin or was deleted for good, 409 `taken` when another one has its name |
 | `POST /api/scenarios/reread` | none | `{"ok": true}`: the folder may have changed by hand |
 | `POST /api/scenarios/open` | none | `{"ok": true}`: the folder shows in this computer's file manager |
@@ -486,7 +486,8 @@ states is refused with 400 `nothing`.
 A deleted scenario leaves the list at once. Its folder is set aside whole, history and all,
 for a minute (`undelete` puts it back, also after a restart) and then goes to the system's
 recycle bin, from where it was. On a drive without a recycle bin nothing could undo it, so it is
-deleted for good at once; the panel asks first (one confirm, under the scenario's line). A file
+deleted for good at once, and only when the request says `"forGood": true`; the panel asks
+first (one confirm, under the scenario's line). A scenario that is a link loses only the link. A file
 held open keeps what is left of it as `.gone-<when>-<name>`, deleted at the next try (a minute
 later, or the next start). Its runs stay.
 
