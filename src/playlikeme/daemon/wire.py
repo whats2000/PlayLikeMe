@@ -22,6 +22,16 @@ def _sample(s: KeptMark) -> dict:
             "added": s.added, "origin": s.origin}
 
 
+def mark_entry(scenario: str, template: str, view) -> dict:
+    """One mark of a template as the panel lists it (docs/ui-data-contract.md, A template's marks):
+    `frame` is the mark's own kept frame, `origin` the frame it was marked on."""
+    s = view.sample
+    return {"id": s.id, "label": s.label, "frame": f"mark/{scenario}/{template}/{s.frame_id}",
+            "origin": s.origin, "box": list(s.box), "source": s.source, "from": dict(s.via),
+            "at": s.added, "score": view.score, "bar": view.bar, "archived": s.archived,
+            "archived_at": s.archived_at, "relabelled_at": s.relabelled_at}
+
+
 def to_json(obj):
     """A view, record or list of them as plain JSON values."""
     if obj is None or isinstance(obj, (bool, int, float, str)):

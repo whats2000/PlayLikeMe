@@ -305,13 +305,18 @@ def get_frame(auth: Authoring, ref: str, box=None) -> list[dict]:
 
 
 @_errors
-def get_marks(auth: Authoring, scenario: str, template: str, limit: int | str = 8) -> list[dict]:
+def get_marks(auth: Authoring, scenario: str, template: str, limit: int | str = 8,
+              include_archived: bool = True) -> list[dict]:
     limit = min(_whole(limit, "limit"), MAX_MARKS)
-    views = auth.marks(scenario, template)
+    views = [v for v in auth.marks(scenario, template) if include_archived or not v.sample.archived]
     lines, images = [], []
     for v in views:
         s = v.sample
-        lines.append(f"{s.id}: {s.label} by {s.source}, score {v.score}, box {list(s.box)} on {s.origin}")
+        came = s.via["kind"] + (f" {s.via['handoff']}" if s.via.get("handoff") is not None else "") + \
+            (f" draft {s.via['draft']}" if s.via.get("draft") is not None else "")
+        lines.append(f"{s.id}: {s.label} by {s.source}, score {v.score} (bar {v.bar}), box {list(s.box)} on {s.origin}, "
+                     f"from {came}, at {s.added}, frame mark/{scenario}/{template}/{s.frame_id}"
+                     + (f", archived (left out of verify) at {s.archived_at}" if s.archived else ""))
         if len(images) < max(0, limit):
             crop = read_image(s.crop_file) if s.crop_file.is_file() else None
             if crop is not None:
@@ -320,6 +325,38 @@ def get_marks(auth: Authoring, scenario: str, template: str, limit: int | str = 
 
 
 get_samples = get_marks   # its old name: agents that still call it keep working
+
+
+def _on_mark(fn, scenario: str, template: str, mark: str, *args):
+    try:
+        return fn(scenario, template, mark, *args)
+    except KeyError:
+        raise ToolError(f"no mark {mark} on {template}") from None
+
+
+@_errors
+def relabel_mark(auth: Authoring, scenario: str, template: str, mark: str, label: str) -> list[dict]:
+    """As the panel's label menu: should_match or look_alike."""
+    _on_mark(auth.relabel_mark, scenario, template, mark, label)
+    return [_text(f"{mark} on {template} is now {label}")]
+
+
+@_errors
+def archive_mark(auth: Authoring, scenario: str, template: str, mark: str) -> list[dict]:
+    _on_mark(auth.archive_mark, scenario, template, mark, True)
+    return [_text(f"{mark} on {template} is archived: verify leaves it out until it is taken back")]
+
+
+@_errors
+def restore_mark(auth: Authoring, scenario: str, template: str, mark: str) -> list[dict]:
+    _on_mark(auth.archive_mark, scenario, template, mark, False)
+    return [_text(f"{mark} on {template} is taken back: every draft is checked against it again")]
+
+
+@_errors
+def delete_mark(auth: Authoring, scenario: str, template: str, mark: str) -> list[dict]:
+    _on_mark(auth.delete_mark, scenario, template, mark)
+    return [_text(f"deleted {mark} on {template} for good, with its frame when no other mark is on it")]
 
 
 @_errors

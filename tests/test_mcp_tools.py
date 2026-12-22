@@ -30,7 +30,7 @@ from test_authoring_drafts import yaml_with
 TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
          "get_marks", "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
          "identify_frame", "test_node", "cut_template", "get_handoff_image", "get_draft_changes",
-         "restore_draft", "delete_draft"}
+         "restore_draft", "delete_draft", "relabel_mark", "archive_mark", "restore_mark", "delete_mark"}
 
 
 @pytest.fixture
@@ -321,3 +321,39 @@ def test_an_incident_handoff_that_cannot_be_queued_leaves_no_note(auth, monkeypa
     assert read_feedback(d) == []
     shots = auth.ws.queue_file.parent / "shots"
     assert not shots.is_dir() or not any(shots.iterdir())
+
+
+def _go_mark(auth):
+    _bundle(auth)
+    go = BUTTONS["list"]["go0"]
+    return auth.mark("toy", Mark("incident/toy-000001-stuck/1", (go.x, go.y, go.w, go.h), "should_match", "go"))
+
+
+def test_get_marks_says_where_each_came_from_and_which_are_archived(auth):
+    m = _go_mark(auth)
+    text = _text(tools.get_marks(auth, "toy", "go"))
+    assert f"{m.id}: should_match by author" in text and "from author" in text and f"at {m.added}" in text
+    assert "archived" not in text and f"frame mark/toy/go/{m.frame_id}" in text
+    auth.archive_mark("toy", "go", m.id, True)
+    assert f"{m.id}: should_match by author" in _text(tools.get_marks(auth, "toy", "go")) and \
+        "archived (left out of verify)" in _text(tools.get_marks(auth, "toy", "go"))
+    assert _text(tools.get_marks(auth, "toy", "go", include_archived=False)) == "no marks for go"
+
+
+def test_the_agent_relabels_archives_takes_back_and_deletes(auth):
+    m = _go_mark(auth)
+    assert "look_alike" in _text(tools.relabel_mark(auth, "toy", "go", m.id, "look_alike"))
+    assert auth.marks("toy", "go")[0].sample.label == "look_alike"
+    with pytest.raises(ToolError, match="archived"):
+        tools.delete_mark(auth, "toy", "go", m.id)
+    tools.archive_mark(auth, "toy", "go", m.id)
+    assert auth.marks("toy", "go")[0].sample.archived
+    tools.restore_mark(auth, "toy", "go", m.id)
+    assert not auth.marks("toy", "go")[0].sample.archived
+    tools.archive_mark(auth, "toy", "go", m.id)
+    assert "deleted" in _text(tools.delete_mark(auth, "toy", "go", m.id))
+    assert auth.marks("toy", "go") == [] and not m.frame_file.exists()
+    with pytest.raises(ToolError, match="no mark"):
+        tools.archive_mark(auth, "toy", "go", m.id)
+    with pytest.raises(ToolError):
+        tools.relabel_mark(auth, "toy", "go", m.id, "maybe")

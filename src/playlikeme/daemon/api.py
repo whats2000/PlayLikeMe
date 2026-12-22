@@ -33,7 +33,7 @@ from playlikeme.daemon.launcher import Busy
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.folder import show_folder
 from playlikeme.daemon.restart import AlreadyRestarting
-from playlikeme.daemon.wire import to_json
+from playlikeme.daemon.wire import mark_entry, to_json
 from playlikeme.engine.runner import Mode
 from playlikeme.scenario.launch import choice_error, resolve, with_choice
 from playlikeme.store.frame_settings import write_settings
@@ -358,6 +358,50 @@ async def marks(request):
     if "\\" in template or any(p in ("", ".", "..") for p in template.split("/")):
         raise ApiError(404, f"no template {template}")
     return to_json(await run_in_threadpool(_auth(request).marks, sid, template))
+
+
+def _template(raw: str) -> str:
+    if "\\" in raw or any(p in ("", ".", "..") for p in raw.split("/")):
+        raise ApiError(404, f"no template {raw}")
+    return raw
+
+
+async def template_marks(request):
+    """A template's marks, archived ones too, each with the live version's score: docs/ui-data-contract.md,
+    A template's marks."""
+    sid, template = await _scenario(request), _template(request.path_params["template"])
+    views = await run_in_threadpool(_auth(request).marks, sid, template)
+    return [mark_entry(sid, template, v) for v in views]
+
+
+async def _mark_call(request, fn, *args):
+    try:
+        await _checked(fn, *args)
+    except KeyError as e:
+        raise ApiError(404, f"no mark {e.args[0]}") from None
+    return {"ok": True}
+
+
+async def change_mark(request):
+    """Relabel a mark (`label`) and/or archive it or take it back (`archived`)."""
+    sid, body = await _scenario(request), await _body(request)
+    template, mark = _field(body, "template", str), _field(body, "mark", str)
+    label, archived = _field(body, "label", str, None), _field(body, "archived", bool, None)
+    if label is None and archived is None:
+        raise ApiError(400, "nothing to change: give label or archived")
+    auth = _auth(request)
+    if label is not None:
+        await _mark_call(request, auth.relabel_mark, sid, template, mark, label)
+    if archived is not None:
+        await _mark_call(request, auth.archive_mark, sid, template, mark, archived)
+    return {"ok": True}
+
+
+async def delete_mark(request):
+    """Delete an archived mark for good, with its frame when no other mark is on it."""
+    sid, body = await _scenario(request), await _body(request)
+    return await _mark_call(request, _auth(request).delete_mark, sid,
+                            _field(body, "template", str), _field(body, "mark", str))
 
 
 async def ui_run(request):
@@ -882,6 +926,9 @@ def routes() -> list[Route]:
         _route("/api/scenarios/{id}/test", test_node, post),
         _route("/api/scenarios/{id}/cut", cut_template, post),
         _route("/api/scenarios/{id}/samples/{template:path}", marks),
+        _route("/api/scenarios/{id}/marks", change_mark, ("PUT",)),
+        _route("/api/scenarios/{id}/marks/delete", delete_mark, post),
+        _route("/api/scenarios/{id}/marks/{template:path}", template_marks),
         _route("/api/runs/{run}/steps/{seq:int}", step),
         _route("/api/incidents/{id}", incident),
         _route("/api/ui/run", ui_run),

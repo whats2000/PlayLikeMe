@@ -105,10 +105,33 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
         return await call(tools.get_frame, ref, box)
 
     @tool
-    async def get_marks(scenario: str, template: str, limit: int | str = 8):
-        """The author's marks on a template (should match, or a look-alike) with their scores, and
-        up to `limit` crops (at most 16)."""
-        return await call(tools.get_marks, scenario, template, limit)
+    async def get_marks(scenario: str, template: str, limit: int | str = 8, include_archived: bool = True):
+        """The author's marks on a template (should match, or a look-alike): each with its score
+        and bar, where it came from (a handoff, a draft sent back), when, its own frame ref, and
+        whether it is archived (verify leaves those out); then up to `limit` crops (at most 16)."""
+        return await call(tools.get_marks, scenario, template, limit, include_archived)
+
+    @tool
+    async def relabel_mark(scenario: str, template: str, mark: str, label: str):
+        """Change a mark's label to should_match or look_alike, as the author's label menu does.
+        Relabel only what the author confirmed, or what is plainly wrong."""
+        return await call(tools.relabel_mark, scenario, template, mark, label)
+
+    @tool
+    async def archive_mark(scenario: str, template: str, mark: str):
+        """Archive a mark: verify leaves it out, and it can be taken back."""
+        return await call(tools.archive_mark, scenario, template, mark)
+
+    @tool
+    async def restore_mark(scenario: str, template: str, mark: str):
+        """Take an archived mark back: every draft is checked against it again."""
+        return await call(tools.restore_mark, scenario, template, mark)
+
+    @tool
+    async def delete_mark(scenario: str, template: str, mark: str):
+        """Delete an archived mark for good, with its frame. Refuses a mark that is not archived.
+        Ask the author first unless it is clearly of no use."""
+        return await call(tools.delete_mark, scenario, template, mark)
 
     @tool
     async def get_samples(scenario: str, template: str, limit: int | str = 8):

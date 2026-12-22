@@ -48,6 +48,9 @@ class Api:
     def post(self, path, body=None):
         return self.client.post(path, headers=AUTH, json={} if body is None else body)
 
+    def put(self, path, body):
+        return self.client.put(path, headers=AUTH, json=body)
+
     def propose(self, threshold=0.85):
         r = self.post("/api/scenarios/toy/drafts",
                       {"patch": {"toy.yaml": {"text": yaml_with(go_threshold=threshold)}}, "reason": "tune"})
@@ -505,3 +508,55 @@ def test_frames_a_draft_references_are_kept_with_their_run(api):
     assert held == [fid]
     assert api.post("/api/frames/keep", {"refs": "run/x"}).status_code == 400
     assert api.post("/api/frames/keep", {"refs": [3]}).status_code == 400
+
+
+def _a_mark(api, frame=None, label="should_match"):
+    frame = frame or api.bundle()
+    r = api.post("/api/marks", {"scenario": "toy", "frame": frame, "box": BOX, "label": label, "template": "go"})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_marks_route_lists_a_templates_marks_flat(api):
+    mid = _a_mark(api)
+    [m] = api.get("/api/scenarios/toy/marks/go").json()
+    assert set(m) == {"id", "label", "frame", "origin", "box", "source", "from", "at", "score", "bar",
+                      "archived", "archived_at", "relabelled_at"}
+    assert m["id"] == mid and m["from"] == {"kind": "author", "handoff": None, "draft": None}
+    assert m["frame"] == f"mark/toy/go/{mid.rpartition('-')[0]}" and m["bar"] == 0.9 and m["score"] > 0.5
+    assert m["archived"] is False
+    png = api.get("/frames/" + m["frame"])
+    assert png.status_code == 200 and png.headers["content-type"] == "image/png"
+    assert api.get("/api/scenarios/toy/marks/ok").json() == []
+    assert api.get("/api/scenarios/toy/marks/..%2F..").status_code == 404
+
+
+def test_marks_relabel_archive_take_back_and_delete(api):
+    mid = _a_mark(api)
+    one = lambda: api.get("/api/scenarios/toy/marks/go").json()[0]  # noqa: E731
+    assert api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "label": "look_alike"}).json() == {"ok": True}
+    assert one()["label"] == "look_alike" and one()["relabelled_at"]
+    r = api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": mid})
+    assert r.status_code == 400 and "not archived" in r.json()["error"]
+    assert api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True}).json() == {"ok": True}
+    assert one()["archived"] is True and one()["archived_at"]
+    assert api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": False}).json() == {"ok": True}
+    assert one()["archived"] is False
+    api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True})
+    frame = one()["frame"]
+    assert api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": mid}).json() == {"ok": True}
+    assert api.get("/api/scenarios/toy/marks/go").json() == []
+    assert api.get("/frames/" + frame).status_code == 404
+
+
+def test_marks_routes_refuse_what_is_not_there(api):
+    mid = _a_mark(api)
+    for body, code in [({"template": "go", "mark": "nope-0", "archived": True}, 404),
+                       ({"template": "go", "mark": mid, "label": "maybe"}, 400),
+                       ({"template": "../go", "mark": mid, "archived": True}, 400),
+                       ({"template": "go", "mark": mid}, 400),
+                       ({"template": "go", "mark": mid, "archived": "yes"}, 400)]:
+        r = api.put("/api/scenarios/toy/marks", body)
+        assert r.status_code == code and set(r.json()) == {"error"}, body
+    assert api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": "nope-0"}).status_code == 404
+    assert api.put("/api/scenarios/nope/marks", {"template": "go", "mark": mid, "archived": True}).status_code == 404
