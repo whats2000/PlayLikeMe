@@ -704,6 +704,8 @@ test.describe('Live and honest', () => {
       await page.setViewportSize({ width: w, height: 800 })
       await expect(dot, `${w} px`).toBeInViewport()
     }
+    // the first snapshot has come (it sets the last update): a busy engine may still be sending it
+    await expect(page.locator('[data-region="health"]')).not.toHaveAttribute('data-tone', 'wait', { timeout: 10_000 })
     blocked = true
     for (const s of socks.splice(0)) void s.close()
     await expect(page.locator('html')).toHaveClass(/is-offline/, { timeout: 4000 })
