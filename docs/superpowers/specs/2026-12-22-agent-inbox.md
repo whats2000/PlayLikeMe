@@ -85,6 +85,30 @@ files. If that draft or its scenario is deleted by other means, the item
 closes itself with a reply saying so: its subject is gone, and nothing else
 could close it.
 
+### The author's own changes to an item
+
+The demos (plm2-inbox-list, plm2-inbox-waiting, plm2-handoff-edit) let the
+author edit, withdraw and close items, each with an undo. What the agent
+gets from that (decided for the agent side, 2026-12-22; the owner reviews
+the panel side on the board):
+
+- **Edit only while `new`.** Fetching the whole item is what makes it
+  `read`; a listing does not. The engine replaces the item's words, marks
+  and frames in one step that refuses if the item is no longer `new`, so
+  the agent never works from words that changed after it read them. The
+  agent sees only the current content: an edit before reading is no change
+  to it. The item keeps `edited_at` for the panel ("已編輯"), not for the
+  agent.
+- **Withdraw works on `new` and `read`, and at once.** An agent that has
+  started should stop as soon as it can: `get_inbox` and the mailbox say
+  `withdrawn`, and `reply_item`, `close_item` and `propose_change(item=)` on
+  it are refused with "the author withdrew it". Undo puts it back to the
+  state it had (`unwithdraw`), and the mailbox tells the agent again.
+- **The author's Done waits for its toast.** Closing by the author is
+  applied when the toast is gone (as deleting a draft for good is), so its
+  undo needs no reopen and the agent never sees an item close and open
+  again. The agent's own `close_item` is final.
+
 ## Pull: `/plm-inbox`
 
 Every agent has it, and it is how the inbox works without a mailbox. The
