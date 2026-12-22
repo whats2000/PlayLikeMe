@@ -162,8 +162,10 @@ rect.tl-band[data-hit]:not([data-frame='kept']) {
 .tl-band[data-hit] line:last-child {
   transform: translateY(2px);
 }
+/* a seam in the page's own colour: it parts two stretches without reading as a mark or as the
+   cursor (which is the text colour) */
 .tl-change {
-  fill: var(--fg);
+  fill: var(--bg);
   transition: opacity var(--motion) var(--ease);
 }
 .tl-svg.filtering .tl-change {
