@@ -16,6 +16,8 @@ import FrameViewer from './FrameViewer.vue'
 import InspectorScroll from './InspectorScroll.vue'
 import LockedPen from './LockedPen.vue'
 import RuleConditions from './RuleConditions.vue'
+import TemplateMarks from './TemplateMarks.vue'
+import { holds, useTemplateMarks } from '../stores/templateMarks'
 
 const props = defineProps<{ state: string; event: string; list: string; index: number }>()
 const { t } = useI18n()
@@ -80,6 +82,23 @@ const focus = computed<FrameBox['rect'] | null>(() => {
   return [x0, y0, Math.max(...rs.map((r) => r[0] + r[2])) - x0, Math.max(...rs.map((r) => r[1] + r[3])) - y0]
 })
 const note = computed(() => frameNote(shown.value, t))
+
+// a match node lists its template's marks; a mark picked there shows its own frame and box in the
+// viewer instead of the step's, until it is picked again (or Esc)
+const tm = useTemplateMarks()
+const markTemplate = computed(() =>
+  props.list === 'conditions' && spec.value?.node === 'core.match' && spec.value.template ? spec.value.template : null,
+)
+const nodeBar = computed(() => (typeof spec.value?.params.threshold === 'number' ? spec.value.params.threshold : null))
+const picked = computed(() =>
+  markTemplate.value && tm.picked?.template === markTemplate.value ? tm.find(markTemplate.value, tm.picked.id) : null,
+)
+const markBoxes = computed<FrameBox[]>(() => {
+  const m = picked.value
+  if (!m) return []
+  const h = holds(m, nodeBar.value ?? m.bar)
+  return [{ rect: m.box, label: t(`tm.label_${m.label}`), tone: h === null ? 'unk' : h ? 'ok' : 'no', index: -1 }]
+})
 const paramRows = computed(() => {
   const p: Record<string, unknown> = spec.value?.params ?? (props.list === 'expect' && def.value?.expect ? { ...def.value.expect } : {})
   return Object.entries(p).map(([key, v]) => ({ key, v: typeof v === 'object' ? JSON.stringify(v) : String(v) }))
@@ -107,15 +126,15 @@ watchEffect(() => {
 <template>
   <div class="iv">
     <FrameViewer
-      :frame-ref="shown.ref"
-      :frame-state="shown.state"
-      :boxes="boxes"
-      v-bind="marks"
+      :frame-ref="picked ? picked.frame : shown.ref"
+      :frame-state="picked ? 'kept' : shown.state"
+      :boxes="picked ? markBoxes : boxes"
+      v-bind="picked ? {} : marks"
       :viewport="run.doc?.scenario.viewport"
-      :faint="!shown.own"
-      :note="note?.text"
-      :note-tip="note?.tip"
-      :focus="focus"
+      :faint="picked ? false : !shown.own"
+      :note="picked ? t('tm.frameNote') : note?.text"
+      :note-tip="picked ? t('tm.frameNoteTip') : note?.tip"
+      :focus="picked ? null : focus"
       :empty-tip="t('fv.notMet')"
     />
     <InspectorScroll>
@@ -143,6 +162,7 @@ watchEffect(() => {
           <template v-for="r in paramRows" :key="r.key"><span>{{ r.key }}</span><span>{{ r.v }}</span></template>
         </div>
       </template>
+      <TemplateMarks v-if="markTemplate" :template="markTemplate" :bar="nodeBar" />
     </InspectorScroll>
   </div>
 </template>

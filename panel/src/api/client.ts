@@ -2,7 +2,7 @@
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
   ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, FrameSettings, FrameUsage, GoLiveBody, HandoffBody, Health, Incident, Launched, LaunchChoice, LaunchPlan,
-  LiveState, Mark, OddAnswer, Overview, RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, UiRule, UiRun, VersionEntry,
+  LiveState, Mark, OddAnswer, Overview, RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, TemplateMark, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
 import { parseOdd, parseOverview, parseSteps, parseUiRun } from './parse'
@@ -143,6 +143,13 @@ export const api = {
   frameUsage: () => get<FrameUsage>('/api/frames/usage'),
   /** delete every ordinary frame of every run now: the bytes freed */
   clearFrames: () => post<{ freed: number }>('/api/frames/clear'),
+  /** a template's marks, archived ones too */
+  marks: (id: string, template: string) => get<TemplateMark[]>(`${scn(id)}/marks/${template.split('/').map(enc).join('/')}`),
+  /** relabel a mark, or archive it / take it back */
+  changeMark: (id: string, template: string, mark: string, change: { label?: TemplateMark['label']; archived?: boolean }) =>
+    put<{ ok: true }>(`${scn(id)}/marks`, { template, mark, ...change }),
+  /** delete an archived mark for good, with its frame */
+  deleteMark: (id: string, template: string, mark: string) => post<{ ok: true }>(`${scn(id)}/marks/delete`, { template, mark }),
   health: () => get<Health>('/api/health'),
   /** restart the daemon on the version on disk; it answers at once and the socket then drops and returns */
   restart: () => post<RestartAnswer>('/api/restart'),

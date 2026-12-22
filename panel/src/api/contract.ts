@@ -302,6 +302,29 @@ export interface Mark {
   template: string
 }
 
+/** One mark of a template (docs/ui-data-contract.md, A template's marks): a box the author marked
+ * "should match" or "a look-alike" on a frame, kept on this computer only. Every draft is checked
+ * against the ones not archived. */
+export interface TemplateMark {
+  id: string
+  label: 'should_match' | 'look_alike'
+  /** the mark's own kept frame (`mark/<scenario>/<template>/<frame id>`) and the frame it was marked on */
+  frame: string
+  origin: string
+  box: [number, number, number, number]
+  source: string
+  /** how it came: a handoff (its id), a draft sent back (its number), or, for an older mark, its source */
+  from: { kind: 'handoff' | 'sent_back' | 'author' | 'agent' | 'auto'; handoff: number | null; draft: number | null }
+  /** when it was marked (local ISO time) */
+  at: string
+  /** the live version's score on the box, and the bar of the first match node on the template */
+  score: number | null
+  bar: number | null
+  archived: boolean
+  archived_at: string | null
+  relabelled_at: string | null
+}
+
 export interface DraftSummary {
   n: number
   ref: string
