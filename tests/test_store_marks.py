@@ -227,6 +227,33 @@ def test_marking_an_archived_box_again_takes_it_back(tmp_path):
     assert again.id == s0.id and not again.archived
 
 
+def test_an_archived_box_marked_again_comes_back_with_the_new_label_and_source(tmp_path):
+    a, ms, s0, s1 = _two_on_one_frame(tmp_path)
+    ms.set_archived(s0.id, True, "t")
+    a.clock.advance(60_000)
+    hid = a.handoff(None, "look", [Mark(s0.origin, BOX, "look_alike", "go")], scenario="toy")
+    back = ms.get(s0.id)
+    assert [m.id for m in ms.list()] == [s0.id, s1.id]   # no second mark on the same box
+    assert not back.archived and back.archived_at is None and back.label == "look_alike"
+    assert back.via == {"kind": "handoff", "handoff": hid, "draft": None} and back.source == "author"
+    assert back.added == a.clock.local_now().isoformat(timespec="seconds") != s0.added
+    assert back.crop_file == s0.crop_file and back.frame_file == s0.frame_file
+    # marked again by the agent: its source, and no handoff left on it
+    ms.set_archived(s0.id, True, "t")
+    again = a.mark("toy", Mark(s0.origin, BOX, "should_match", "go"), source="agent")
+    assert again.id == s0.id and again.label == "should_match" and not again.archived
+    assert again.source == "agent" and again.via == {"kind": "agent", "handoff": None, "draft": None}
+
+
+def test_a_box_not_archived_marked_again_keeps_its_mark(tmp_path):
+    a, ms, s0, _ = _two_on_one_frame(tmp_path)
+    a.clock.advance(60_000)
+    same = a.mark("toy", Mark(s0.origin, BOX, "should_match", "go"), source="agent")
+    assert same == s0   # the same mark, as it was
+    other = a.mark("toy", Mark(s0.origin, BOX, "look_alike", "go"))
+    assert other.id != s0.id and ms.get(s0.id).label == "should_match"
+
+
 def test_a_handoffs_marks_say_which_handoff(tmp_path):
     a, run = _setup(tmp_path)
     fid = _put(run, render("list"))

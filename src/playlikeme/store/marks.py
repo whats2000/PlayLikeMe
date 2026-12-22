@@ -138,17 +138,31 @@ class MarkSet:
             (self.dir / row["frame"]).unlink(missing_ok=True)
 
     def add(self, image: np.ndarray, mark: Mark, source: str, added: str, via: dict | None = None) -> KeptMark:
-        """Keep a mark; the same box on the same frame with the same label is the one already
-        kept (taken back from the archive when it was there)."""
+        """Keep a mark. A box is the same when its frame is the same picture (the frame id is
+        its hash) and its x, y, w, h are exactly the same. The same box with the same label, not
+        archived, is the mark already kept, as it was. The same box archived comes back by
+        itself (one with the same label first): out of the archive, with this label, source,
+        where it came from and time, instead of a second mark on it."""
         ok, buf = cv2.imencode(".png", image)
         if not ok:
             raise ValueError("could not encode frame")
         fid = hashlib.sha1(buf.tobytes()).hexdigest()[:16]
         box = tuple(int(v) for v in mark.box)
         rows = self._rows()
-        for r in rows:
-            if r["id"].rpartition("-")[0] == fid and tuple(r["box"]) == box and r["label"] == mark.label:
-                return self.set_archived(r["id"], False, added) if r.get("archived") else self._sample(r)
+        same = [r for r in rows if r["id"].rpartition("-")[0] == fid and tuple(r["box"]) == box]
+        for r in same:
+            if not r.get("archived") and r["label"] == mark.label:
+                return self._sample(r)
+        archived = sorted((r for r in same if r.get("archived")), key=lambda r: r["label"] != mark.label)
+        if archived:
+            def back(r):
+                r = {**r, "label": mark.label, "source": source, "added": added, "origin": mark.frame,
+                     "archived": False, "archived_at": None}
+                r.pop("via", None)
+                if via:
+                    r["via"] = {k: v for k, v in via.items() if k in ("kind", "handoff", "draft")}
+                return r
+            return self._change(archived[0]["id"], back)
         frame_rel = f"{fid}.png"
         if not (self.dir / frame_rel).is_file():
             self.dir.mkdir(parents=True, exist_ok=True)
