@@ -369,3 +369,9 @@ another; withdraw only in the open item; 20 kept.
    waiting item and shows it, and keeps the rest only up to 20 in all.
    Confirm, or keep the old rule (20 dealt with on top of every waiting
    one).
+2. **The author cannot end an item.** The earlier spec promised "whatever
+   the agent does to an item, they can do in the panel too", and AGENTS.md
+   says no operation is only the agent's. The demo removed the author's
+   Done: the author withdraws instead. design.md (One write path) now says
+   an end is the agent's report and a withdraw is the author's end.
+   Confirm.
