@@ -52,20 +52,22 @@ old lines reads as `read`; `answered` as `done`.
 
 | How | Through MCP | In the panel |
 |---|---|---|
-| An answer in words | `reply_item(id, text)` | a reply box on the item |
+| An answer in words, then closed | `reply_item(id, text)`, then `close_item(id)` | a reply box on the item, then Close |
 | A draft | `propose_change(..., item=id)` | not by hand today: a hand edit is a draft (One write path), so it takes `item` too |
 | A sent-back draft restored | `restore_draft(scenario, draft, item=id)` | the archive's Restore |
 | A sent-back draft deleted | `delete_draft(scenario, draft, item=id)` | the archive's Delete |
 | The author withdrew it | none (the author's) | 復原, as today |
-| Done, nothing to change | `reply_item(id, text)`: the text says why | Done on the item, with an optional line |
+| Closed, nothing to change | `close_item(id, why)` | Close on the item, with an optional line |
 
 Reasons:
 
 - Reading is not dealing. `get_handoffs` marks items seen today, so an agent
   that listed and then stopped leaves nothing open. Here the panel shows
   `read` items as waiting too, and they are never dropped.
-- An explicit done is a reply, not a separate flag. Every closed item then
-  says in words why it closed, and the author reads one thing, not a state.
+- Closing is its own step (owner's decision). A reply answers and leaves the
+  item open: the agent may answer a question and still have work to do.
+  `close_item` ends it, with a line saying why when no draft or archive
+  action ended it.
 - A draft made for an item closes it. `propose_change` already closes the
   open handoff of the same incident; `item` makes that explicit for every
   kind.
@@ -145,7 +147,8 @@ lives at most 30 minutes, so the skill says to re-arm it on expiry until
 `stop`. Other agents with a background shell run `inbox wait` and run it
 again after each line. An agent with neither has only `/plm-inbox`.
 
-On a line, the agent tells the author and runs the `/plm-inbox` procedure.
+On a line, the agent runs the `/plm-inbox` procedure at once (owner's
+decision): it deals with what is clear, and asks the author where it is not.
 
 Why not the existing `/ws`: it carries every step of every run, which
 Monitor would stop as a firehose, and other vendors cannot open a websocket.
@@ -159,16 +162,18 @@ New, additive (Compatibility: MCP tools):
 | Tool | Does |
 |---|---|
 | `get_inbox(id=None, include_done=False)` | Without `id`: one line per open item, oldest first, each with its id, kind, state, age and subject. With `id`: the item whole (a handoff as `get_handoffs` writes it; a returned draft as its scenario, draft, reason and what it changed), then marked `read`. Text only: images by `get_handoff_image(id, which)`, which takes any item id |
-| `reply_item(id, text)` | Answers any item and closes it |
+| `reply_item(id, text)` | Answers any item; it stays open |
+| `close_item(id, why=None)` | Closes an item that no draft or archive action closed |
 | `restore_draft(scenario, draft, item=None)` | Takes an archived draft back to pending (the panel's restore); closes `item` |
-| `delete_draft(scenario, draft, item=None)` | Deletes an archived draft (branch, trial results, then `git gc --auto`); refuses a pending one; closes `item` |
+| `delete_draft(scenario, draft, item=None)` | Deletes an archived draft (branch, trial results, then `git gc --auto`); refuses a pending one; closes `item`. The agent deletes when it is clear the draft is of no use (replaced, out of date) and asks the author when it is not |
 | `propose_change(..., item=None)` | New optional argument: the draft closes that item |
 
 Kept working, deprecated, removed only in a major version:
 
 - `get_handoffs`: lists only `handoff` items, as now. Its description
   starts "Deprecated: use get_inbox". It no longer counts as dealing.
-- `reply_handoff`: same as `reply_item` on a handoff.
+- `reply_handoff`: as today, it answers and closes a handoff (`reply_item`
+  then `close_item`).
 
 The queue file is a workspace file, a public contract. New lines are
 additive: a `returned` item's `add` line also carries `incident: null`,
@@ -190,9 +195,12 @@ reading a queue written today and an older release's read of a new one.
 
 1. **The inbox list**: every item with kind, state, age, and how it ended
    (the reply, the draft, restored, deleted). Reply and Done on an open item.
-2. **The waiting count**: "the agent has not read N items" and "N read, not
-   dealt with", somewhere seen without opening the list. Stronger when an
-   item has waited long (how long: open question).
+2. **What is waiting, and what to do about it**: the list of what the
+   author handed to the agent, with the items still waiting on top, and a
+   hint saying how to get them dealt with (type `/plm-inbox` in the agent's
+   chat, or start the mailbox) and that an item handed over by mistake can
+   be withdrawn there. No age or count threshold: the author expects to see
+   what is waiting and how to move it, not a stronger alarm at some number.
 3. **A reason when sending a draft back**: an optional line in the review
    bar. The `reject` API already takes `note`.
 4. **The draft archive**: drafts sent back or replaced, with Restore (exists
@@ -217,20 +225,19 @@ reading a queue written today and an older release's read of a new one.
   closed in the panel. Then `/plm-inbox watch`, send another, and see the
   agent pick it up within seconds, and again after Monitor is re-armed.
 
-## Open questions for the owner
+## Owner's decisions (2026-12-22)
 
-1. **On a mailbox line, act or only tell?** This spec acts (runs the
-   procedure), since the author agreed to the mailbox. The other choice is
-   only telling the author and waiting for `/plm-inbox`.
-2. **Should the agent offer the mailbox?** This spec lets it offer once in
-   words. The other choice: only `/plm-inbox watch` starts it.
-3. **Explicit done as a reply.** One tool (`reply_item`) both answers and
-   closes. A separate `close_item` would let the agent answer and keep the
-   item open, at the cost of a second state to show.
-4. **May the agent delete an archived draft?** The drafts row says yes. It
-   is the one destructive inbox action; it could ask the author first.
-5. **When is a pile a problem?** Any open item is counted. Should the panel
-   warn more strongly past an age (a day?) or a count?
-6. **A replaced draft as an item.** The drafts row archives a draft replaced
-   by a newer one. This spec adds a `returned` item only when the author
-   sends one back, not when the agent's own newer draft replaces it.
+1. **On a mailbox line the agent acts**: it deals with what is clear and
+   asks the author where it is not.
+2. **The agent may offer the mailbox**, and it starts only when the author
+   agrees.
+3. **Closing is its own step**: `close_item`, apart from `reply_item`.
+4. **The agent may delete an archived draft** when it is clearly of no use
+   (replaced, out of date), and asks the author when that is not clear.
+5. **A pile is shown, not alarmed**: the panel lists what the author handed
+   over, the waiting items on top, with a hint on how to get the agent to
+   take them (`/plm-inbox`, or the mailbox) and how to withdraw one handed
+   over by mistake.
+6. **A draft the agent's own newer draft replaced is not an item**: the
+   agent telling itself about its own draft is not something the author
+   handed over.
