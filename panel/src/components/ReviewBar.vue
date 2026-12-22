@@ -194,7 +194,7 @@ watch(
       <span v-tooltip.bottom="t('ver.conflict')">{{ t('ver.conflict') }}</span>
     </div>
     <!-- after the conflict row, so that row stays in view while the line is closed -->
-    <div class="rvb-ask" :inert="!asking || undefined">
+    <div v-if="review.draft" class="rvb-ask" :inert="!asking || undefined">
       <input
         v-model="why"
         class="rvb-why"
