@@ -215,11 +215,11 @@ export const useReview = defineStore('review', () => {
   // ---- going live and sending back from the review: the review stays until the action is done ----
   /** the draft whose go-live or send-back this review started: its leaving the list is no news */
   let acting: number | null = null
-  async function decide(how: 'live' | 'drop', n: number | null = number.value): Promise<void> {
+  async function decide(how: 'live' | 'drop', n: number | null = number.value, note = ''): Promise<void> {
     if (n === null) return
     acting = n
     try {
-      const ok = how === 'live' ? await versions.goLive(n) : await versions.reject(n)
+      const ok = how === 'live' ? await versions.goLive(n) : await versions.reject(n, note)
       if (ok && number.value === n) leave()
     } finally {
       acting = null

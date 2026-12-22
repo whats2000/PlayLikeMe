@@ -12,6 +12,7 @@ import { useRun } from '../stores/run'
 import { useVersions } from '../stores/versions'
 import VersionChip from './VersionChip.vue'
 import { useAgent } from '../stores/agent'
+import { useToasts } from '../stores/toasts'
 import VersionsPopover from './VersionsPopover.vue'
 
 const summary = (n: number, state: DraftSummary['state'] = 'pending'): DraftSummary => ({
@@ -75,7 +76,7 @@ describe('the versions list', () => {
     expect(first.find('.vp-check').text()).toBe('Recognised 40/40 screens · 2 decisions change')
     expect(first.find('.vp-check').classes()).toContain('chg')
     expect(rows[1].find('.vp-check').classes()).not.toContain('chg')
-    expect(first.findAll('button').map((b) => b.attributes('data-a'))).toEqual(['review', 'go-live', 'reject'])
+    expect(first.findAll('.vp-keys button').map((b) => b.attributes('data-a'))).toEqual(['review', 'go-live', 'reject'])
     expect(first.find('[data-a="go-live"]').classes()).toContain('vp-accent')
     // then the versions, newest first, the live one tagged
     expect(w.findAll('.vp-ver').map((r) => r.find('b').text())).toEqual(['v2', 'v1'])
@@ -238,5 +239,79 @@ describe('the version chip', () => {
     await flushPromises()
     expect(w.find('[data-version-chip]').attributes('aria-expanded')).toBe('false')
     vi.unstubAllGlobals()
+  })
+})
+
+describe('sending back with a reason, and the archive', () => {
+  const card = (w: Awaited<ReturnType<typeof make>>['w'], n: number) => w.find(`.vp-draft[data-n="${n}"]`)
+
+  it('the trash opens the reason line with the caret in it; Esc closes it, sends nothing, and goes back to the trash', async () => {
+    const { w } = await make()
+    const trash = card(w, 3).find('[data-a="reject"]')
+    expect(trash.attributes('aria-expanded')).toBe('false')
+    expect(card(w, 3).find('.vp-ask').attributes('data-on')).toBeUndefined()
+    await trash.trigger('click')
+    await flushPromises()
+    expect(trash.attributes('aria-expanded')).toBe('true')
+    expect(card(w, 3).find('.vp-ask').attributes('data-on')).toBeDefined()
+    expect(card(w, 1).find('.vp-ask').attributes('data-on')).toBeUndefined()
+    const input = card(w, 3).find('.vp-why')
+    expect(document.activeElement).toBe(input.element)
+    expect(input.attributes('placeholder')).toBe('Why? (optional, the agent reads it)')
+    await input.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(card(w, 3).find('.vp-ask').attributes('data-on')).toBeUndefined()
+    expect(document.activeElement).toBe(trash.element)
+    expect(api.reject).not.toHaveBeenCalled()
+  })
+
+  it('Enter sends it back with the reason (the store sends an empty one as it is)', async () => {
+    const { w } = await make()
+    await card(w, 3).find('[data-a="reject"]').trigger('click')
+    await card(w, 3).find('.vp-why').setValue('  the button moved ')
+    await card(w, 3).find('.vp-why').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(vi.mocked(api.reject).mock.calls[0]).toEqual(['toy', 3, 'the button moved'])
+  })
+
+  it('the archive is one folded line under the drafts; open, it shows each card and why it is there', async () => {
+    vi.mocked(api.drafts).mockResolvedValue([
+      summary(1),
+      { ...summary(2, 'rejected'), archived: true, archived_at: '2026-12-20T09:30:00', reject: { note: 'it clicks the ad', at: '2026-12-20T09:30:00' } },
+      { ...summary(4, 'superseded'), archived: true, archived_at: '2026-12-21T09:30:00', replaced_by: 1 },
+      { ...summary(5, 'superseded'), archived: false },
+    ])
+    const { w } = await make()
+    const head = w.find('[data-a="archive"]')
+    expect(head.text()).toBe('Archive 2')
+    expect(head.attributes('aria-expanded')).toBe('false')
+    expect(w.find('.vp-archw').attributes('data-on')).toBeUndefined()
+    expect(w.find('.vp-sec').text()).toBe('Drafts waiting 1')
+    await head.trigger('click')
+    expect(w.find('.vp-archw').attributes('data-on')).toBeDefined()
+    const cards = w.findAll('.vp-old')
+    expect(cards.map((c) => c.attributes('data-n'))).toEqual(['4', '2'])
+    expect(cards[0].find('.vp-dt').text()).toContain('replaced by draft 1')
+    expect(cards[1].find('.vp-dt').text()).toContain('sent back')
+    expect(cards[1].find('.vp-note').text()).toBe('“it clicks the ad”')
+    expect(cards[0].find('.vp-note').exists()).toBe(false)
+  })
+
+  it('take back restores it; delete for good takes the card away at once with an undo', async () => {
+    vi.spyOn(api, 'restore').mockResolvedValue({ ok: true })
+    vi.spyOn(api, 'deleteDraft').mockResolvedValue({ ok: true })
+    const { w } = await make()
+    await w.find('[data-a="archive"]').trigger('click')
+    await w.find('.vp-old[data-n="2"] [data-a="delete-draft"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.vp-old')).toHaveLength(0)
+    expect(w.find('[data-a="archive"]').text()).toBe('Archive 0')
+    expect(useToasts().latest).toMatchObject({ text: 'Draft 2 deleted for good', label: 'Undo' })
+    expect(api.deleteDraft).not.toHaveBeenCalled()
+    useToasts().act(useToasts().latest!.n)
+    await flushPromises()
+    expect(w.findAll('.vp-old')).toHaveLength(1)
+    await w.find('.vp-old[data-n="2"] [data-a="unarchive"]').trigger('click')
+    expect(vi.mocked(api.restore).mock.calls[0]).toEqual(['toy', 2])
   })
 })

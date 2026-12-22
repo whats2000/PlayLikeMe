@@ -2,13 +2,16 @@
 // What the version chip opens: first the drafts waiting for the author, then the versions. A draft
 // shows its title, where it changes things, and how its check went (yellow when decisions change);
 // its keys are 審閱 (a text button: reviewing is optional), 上線 (the accent: it goes live at once,
-// the toast withdraws it) and 退回草稿 (the trash: the toast restores it). Every version but the
+// the toast withdraws it) and 退回草稿 (the trash: a line opens under the keys for why, which may stay
+// empty; Enter sends it back, Esc closes the line and the keyboard goes back to the trash). A draft
+// sent back, or replaced by a newer one, goes to 封存, folded under the drafts to one line: each
+// card can be taken back, or deleted for good (the toast undoes that until it goes). Every version but the
 // live one has 退回, which makes it live again. Offline nothing can go live or be sent back.
 // A draft that conflicts with the live version says so in its card and cannot go live. A draft never verified has 驗證. The button pressed shows its spinner and
 // "…中" until the list shows the result; the others wait. A draft going live at a safe point stays
 // listed with a tag.
 import Button from 'primevue/button'
-import { computed, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DraftSummary } from '../api/contract'
 import { vTooltip } from '../directives/tooltip'
@@ -24,7 +27,7 @@ const conn = useConnection()
 const offline = computed(() => conn.offline)
 
 // what each waiting draft changes, read when the list opens (in the panel's language; the store
-// forgets them when the language changes or a draft changes on the daemon)
+// forgets them when the language changes, and reads them again when a draft changes on the daemon)
 const detail = versions.detail
 watch(
   () => [versions.drafts.map((d) => d.n).join(','), versions.drafts.filter((d) => !detail[d.n]).length],
@@ -73,10 +76,34 @@ function goLive(n: number): void {
   if (review.number === n) void review.decide('live', n)
   else void versions.goLive(n)
 }
-function reject(n: number): void {
-  if (review.number === n) void review.decide('drop', n)
-  else void versions.reject(n)
+// the reason line of one draft at a time: the trash opens it, a second press closes it
+const asking = ref<number | null>(null)
+const why = ref('')
+const card = (n: number) => document.querySelector<HTMLElement>(`.vp-draft[data-n="${n}"]`)
+function ask(n: number): void {
+  if (asking.value === n) return unask()
+  asking.value = n
+  why.value = ''
+  void nextTick(() => card(n)?.querySelector<HTMLInputElement>('.vp-why')?.focus({ preventScroll: true }))
 }
+function unask(): void {
+  const n = asking.value
+  asking.value = null
+  if (n !== null) void nextTick(() => card(n)?.querySelector<HTMLElement>('[data-a="reject"]')?.focus({ preventScroll: true }))
+}
+function reject(n: number): void {
+  if (held.value) return
+  const note = why.value
+  asking.value = null
+  // the card leaves: the keyboard waits on the archive, where the draft went
+  void nextTick(() => document.querySelector<HTMLElement>('.vp [data-a="archive"]')?.focus({ preventScroll: true }))
+  if (review.number === n) void review.decide('drop', n, note)
+  else void versions.reject(n, note)
+}
+// the archive: folded to one line until opened (it stays as left while the list is open)
+const archOpen = ref(false)
+const archWhy = (d: DraftSummary) => (d.replaced_by != null ? t('ver.replacedBy', { n: d.replaced_by }) : t('ver.sentBack'))
+const noteOf = (d: DraftSummary) => String(d.reject?.note ?? '').trim()
 /** a version's note: the first one, made from the file, in words */
 const note = (reason: string) => (reason === 'imported' || reason === 'created' ? t(`ver.${reason}`) : reason)
 </script>
@@ -87,8 +114,9 @@ const note = (reason: string) => (reason === 'imported' || reason === 'created' 
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
       <span>{{ t('ver.offline') }}</span>
     </div>
-    <template v-if="versions.drafts.length">
-      <div class="vp-sec">{{ t('ver.drafts') }} <span>{{ versions.drafts.length }}</span></div>
+    <div v-if="versions.drafts.length" class="vp-sec">{{ t('ver.drafts') }} <span>{{ versions.drafts.length }}</span></div>
+    <!-- always mounted, so the last draft sent back leaves with the same motion as the others -->
+    <TransitionGroup tag="div" name="vpl" class="vp-list">
       <div v-for="d in versions.drafts" :key="d.n" class="vp-draft" :data-n="d.n">
         <div class="vp-dt">
           <i class="vp-dot" aria-hidden="true" />
@@ -152,23 +180,97 @@ const note = (reason: string) => (reason === 'imported' || reason === 'created' 
             </Button>
             <Button
               v-else
-              v-tooltip.bottom="held ? undefined : t('ver.rejectTip')"
+              v-tooltip.bottom="held ? undefined : t('ver.rejectAskTip')"
               class="vp-ib"
               variant="text"
               severity="secondary"
               size="small"
               data-a="reject"
               :aria-label="t('ver.reject')"
+              :aria-expanded="asking === d.n"
               :disabled="!!held || d.state === 'going_live'"
-              @click="reject(d.n)"
+              @click="ask(d.n)"
             >
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
             </Button>
           </span>
         </div>
+        <!-- why it goes back, optional: the agent reads it (and asks when there is none) -->
+        <div class="vp-fold vp-ask" :data-on="asking === d.n || undefined" :inert="asking !== d.n || undefined">
+          <div class="vp-foldi">
+            <div class="vp-askc">
+              <input
+                v-model="why"
+                class="vp-why"
+                type="text"
+                :placeholder="t('ver.whyPh')"
+                :aria-label="t('ver.whyPh')"
+                @keydown.enter.prevent="reject(d.n)"
+                @keydown.esc.prevent.stop="unask"
+              />
+              <Button v-tooltip.bottom="t('ver.sendBackTip')" class="vp-text" size="small" data-a="reject-yes" :disabled="!!held" @click="reject(d.n)">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
+                <span>{{ t('ver.sendBack') }}</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </TransitionGroup>
+    <div v-if="!versions.drafts.length" class="vp-empty vp-mu">{{ t('ver.none') }}</div>
+    <!-- the archive: drafts sent back or replaced, folded under the waiting ones -->
+    <template v-if="versions.archived.length || archOpen">
+      <button type="button" class="vp-sec vp-arch" data-a="archive" :aria-expanded="archOpen" @click="archOpen = !archOpen">
+        <svg class="vp-chev" :class="{ on: archOpen }" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>
+        {{ t('ver.archive') }} <span>{{ versions.archived.length }}</span>
+      </button>
+      <div class="vp-fold vp-archw" :data-on="archOpen || undefined" :inert="!archOpen || undefined">
+        <div class="vp-foldi">
+          <TransitionGroup tag="div" name="vpl" class="vp-list">
+            <div v-for="d in versions.archived" :key="d.n" class="vp-old" :data-n="d.n">
+              <div class="vp-dt">
+                <b class="vp-dn">{{ t('ver.draft', { n: d.n }) }}</b>
+                <span class="vp-mu">· {{ by(d.author.kind) }} · {{ archWhy(d) }}<template v-if="when(d.archived_at ?? null)"> · {{ when(d.archived_at ?? null) }}</template></span>
+              </div>
+              <div class="vp-title">{{ titleOf(d) }}</div>
+              <div v-if="noteOf(d)" class="vp-mu vp-note">“{{ noteOf(d) }}”</div>
+              <div class="vp-keys">
+                <span v-tooltip.bottom="held && !doing('undo', d.n) ? t(held === 'offline' ? 'ver.offlineLive' : 'ver.busy') : undefined" :tabindex="held && !doing('undo', d.n) ? 0 : undefined" class="vp-w">
+                  <Button
+                    v-tooltip.bottom="held ? undefined : t('ver.unarchiveTip')"
+                    class="vp-text"
+                    size="small"
+                    data-a="unarchive"
+                    :disabled="!!held"
+                    :aria-busy="doing('undo', d.n) || undefined"
+                    @click="versions.unarchive(d.n)"
+                  >
+                    <i v-if="doing('undo', d.n)" class="vp-spin" aria-hidden="true" />
+                    <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+                    <span>{{ doing('undo', d.n) ? t('ver.restoring') : t('ver.unarchive') }}</span>
+                  </Button>
+                </span>
+                <span class="vp-gap" />
+                <Button
+                  v-tooltip.bottom="t('ver.deleteDraftTip')"
+                  class="vp-ib"
+                  variant="text"
+                  severity="secondary"
+                  size="small"
+                  data-a="delete-draft"
+                  :aria-label="t('ver.deleteDraft')"
+                  :disabled="!!held"
+                  @click="versions.remove(d.n)"
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4" /></svg>
+                </Button>
+              </div>
+            </div>
+          </TransitionGroup>
+          <div v-if="!versions.archived.length" class="vp-empty vp-mu">{{ t('ver.archiveNone') }}</div>
+        </div>
       </div>
     </template>
-    <div v-else class="vp-empty vp-mu">{{ t('ver.none') }}</div>
     <div class="vp-sec">{{ t('ver.versions') }} <span>{{ versions.listed.length }}</span></div>
     <!-- one grid: the number, the who-and-when and the action slot line up row to row -->
     <div class="vp-vers">
@@ -468,6 +570,122 @@ const note = (reason: string) => (reason === 'imported' || reason === 'created' 
   width: 16px;
   height: 16px;
   stroke-width: 1.6;
+}
+/* a part that unfolds: its height from 0 to its content, fading in with it */
+.vp-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
+}
+.vp-fold[data-on] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.vp-foldi {
+  min-height: 0;
+  overflow: hidden;
+}
+.vp-askc {
+  display: flex;
+  gap: 6px;
+  padding-top: 4px;
+}
+.vp-why {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+.vp-why:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+.vp-arch {
+  width: 100%;
+  border: 0;
+  padding: 2px 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 4px;
+  font-family: inherit;
+  text-align: left;
+}
+.vp-arch:hover {
+  color: var(--fg);
+}
+.vp-arch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.vp-chev {
+  transition: transform var(--motion) var(--ease);
+}
+.vp-chev.on {
+  transform: rotate(90deg);
+}
+.vp-old {
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 4px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vp-old .vp-title {
+  color: var(--muted);
+}
+.vp-note {
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+/* a card that leaves fades and folds, the ones below close up */
+.vpl-enter-active,
+.vpl-leave-active {
+  transition:
+    opacity var(--motion) var(--ease),
+    transform var(--motion) var(--ease),
+    max-height var(--motion) var(--ease),
+    margin var(--motion) var(--ease),
+    padding var(--motion) var(--ease),
+    border-width var(--motion) var(--ease);
+  overflow: hidden;
+  max-height: 260px;
+}
+/* folded to nothing: its padding and border go too, so nothing is left to snap away */
+.vpl-enter-from,
+.vpl-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+  max-height: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+  border-bottom-width: 0;
+}
+.vpl-move {
+  transition: transform var(--motion) var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-fold,
+  .vp-chev,
+  .vpl-enter-active,
+  .vpl-leave-active,
+  .vpl-move {
+    transition: none;
+  }
 }
 @media (max-width: 480px) {
   .vp-vw {

@@ -2,7 +2,9 @@
 // The review bar: 36 px under the title bar while a draft is reviewed (it slides down out of the
 // title bar). Left, the draft; then ▴ n/N ▾ (F7 / Shift+F7 from anywhere; ← → stay the timeline's),
 // a cell per change that lights once seen and goes to it on a click, 上線 (a text button until every change was seen, then the
-// accent: always clickable, reviewing never holds going live back), 退回草稿 and ×. Offline the
+// accent: always clickable, reviewing never holds going live back), 退回草稿 and ×. 退回草稿 opens a
+// 34 px line under the bar for why (optional, the agent reads it): Enter sends it back into the
+// archive, Esc closes the line and the keyboard goes back to the trash. Offline the
 // review still reads, but going live and sending back wait for the reconnect; while an action is in
 // flight they wait for its answer, the pressed one with its spinner and "…中". Going live or sending
 // back keeps the review until it is done; a failure leaves the author reviewing. A draft that
@@ -10,7 +12,7 @@
 // F7 yields to a menu, dialog or popover that has the focus, and to marking.
 import Button from 'primevue/button'
 import { onKeyStroke } from '@vueuse/core'
-import { computed, nextTick, onMounted, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn } from '../domain/escStack'
@@ -58,9 +60,25 @@ async function goLive(): Promise<void> {
   if (review.number === null || held.value || conflict.value) return
   await review.decide('live')
 }
+// the reason line: the trash opens it (a second press closes it); another draft closes it
+const asking = ref(false)
+const why = ref('')
+function ask(): void {
+  if (asking.value) return unask()
+  asking.value = true
+  why.value = ''
+  void nextTick(() => document.querySelector<HTMLInputElement>('.rvb-why')?.focus({ preventScroll: true }))
+}
+function unask(): void {
+  asking.value = false
+  void nextTick(() => document.querySelector<HTMLElement>('.rvb [data-a="reject"]')?.focus({ preventScroll: true }))
+}
+watch(() => review.number, () => (asking.value = false))
 async function reject(): Promise<void> {
   if (review.number === null || held.value) return
-  await review.decide('drop')
+  const note = why.value
+  asking.value = false
+  await review.decide('drop', review.number, note)
 }
 
 /** A menu, a dialog or a popover that has the focus keeps its keys to itself. Only the focus
@@ -95,7 +113,7 @@ watch(
 </script>
 
 <template>
-  <div class="rvb-w" :class="{ on: review.active, conflict: review.active && conflict }" :inert="!review.active || undefined">
+  <div class="rvb-w" :class="{ on: review.active, conflict: review.active && conflict, ask: review.active && asking }" :inert="!review.active || undefined">
     <div v-if="review.draft" class="rvb" role="region" :aria-label="t('rv.region')">
       <span class="rvb-l">
         <svg class="rvb-eye" viewBox="0 0 24 24" aria-hidden="true">
@@ -153,15 +171,16 @@ watch(
         </Button>
         <Button
           v-else
-          v-tooltip.bottom="held ? undefined : t('ver.rejectTip')"
+          v-tooltip.bottom="held ? undefined : t('ver.rejectAskTip')"
           class="rvb-ib"
           variant="text"
           severity="secondary"
           size="small"
           data-a="reject"
           :aria-label="t('ver.reject')"
+          :aria-expanded="asking"
           :disabled="!!held"
-          @click="reject"
+          @click="ask"
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
         </Button>
@@ -173,6 +192,22 @@ watch(
     <div v-if="conflict" class="rvb-conflict" role="note" data-a="conflict">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3" /><path d="M12 9v4M12 17h.01" /></svg>
       <span v-tooltip.bottom="t('ver.conflict')">{{ t('ver.conflict') }}</span>
+    </div>
+    <!-- after the conflict row, so that row stays in view while the line is closed -->
+    <div v-if="review.draft" class="rvb-ask" :inert="!asking || undefined">
+      <input
+        v-model="why"
+        class="rvb-why"
+        type="text"
+        :placeholder="t('ver.whyPh')"
+        :aria-label="t('ver.whyPh')"
+        @keydown.enter.prevent="reject"
+        @keydown.esc.prevent.stop="unask"
+      />
+      <Button v-tooltip.bottom="t('ver.sendBackTip')" class="rvb-live rvb-text" size="small" data-a="reject-yes" :disabled="!!held" @click="reject">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
+        <span>{{ t('ver.sendBack') }}</span>
+      </Button>
     </div>
   </div>
 </template>
@@ -192,6 +227,46 @@ watch(
 /* a draft in conflict: a 30 px warning row under the bar */
 .rvb-w.on.conflict {
   height: 66px;
+}
+/* the reason line: 34 px under the bar while the trash asks why; it fades in as the bar grows */
+.rvb-w.on.ask {
+  height: 70px;
+}
+.rvb-w.on.ask.conflict {
+  height: 100px;
+}
+.rvb-ask {
+  height: 34px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 32px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--review) 5%, var(--side));
+  opacity: 0;
+  transition: opacity var(--motion) var(--ease);
+}
+.rvb-w.ask .rvb-ask {
+  opacity: 1;
+}
+.rvb-why {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+}
+.rvb-why:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
 }
 .rvb-conflict {
   height: 30px;
@@ -398,6 +473,7 @@ watch(
 @media (prefers-reduced-motion: reduce) {
   .rvb-w,
   .rvb,
+  .rvb-ask,
   .rvb-cell::before {
     transition: none;
   }

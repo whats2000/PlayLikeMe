@@ -528,6 +528,32 @@ that read the file), `glyph`, and `hits` (null = never verified; `[]` = none dif
 `pending` (the undo of a reject or of a go-live; versions are never removed, so the undo of a
 go-live is a rollback version plus this). It publishes the `pending` bus item.
 
+## The draft archive
+
+`GET /api/scenarios/{id}/drafts` gives each draft `n`, `ref`, `author{kind,name}`, `reason`,
+`incident`, `base_version`, `state` (`pending|going_live|live|superseded|rejected`), `verify`,
+`reject`, and:
+
+| field | meaning |
+|---|---|
+| `archived` | in the archive: sent back (`rejected`), or replaced by a newer draft while it waited (`superseded` with `replaced_by`). A draft that went live and was later replaced reads `superseded` with no `replaced_by`, and is not archived |
+| `archived_at` | when it went to the archive (local time, seconds); null on a draft sent back before the archive existed, and on any draft not archived |
+| `replaced_by` | the draft that replaced it, or null |
+| `reject` | null, or `{note, at}`: the author's reason (may be empty) and when; `at` is missing on older drafts |
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /api/scenarios/{id}/drafts/{n}/reject` | `{"note", "marks"?}` | `{"ok": true}`; the draft goes to the archive |
+| `POST /api/scenarios/{id}/drafts` | `{"patch", "reason", "incident"?, "replaces"?}` | `{"ref"}`; `replaces` (a waiting draft's number) archives that draft, replaced by this one; 400 when it is not waiting |
+| `POST /api/scenarios/{id}/drafts/{n}/restore` | none | `{"ok": true}`: back to `pending`, out of the archive |
+| `POST /api/scenarios/{id}/drafts/{n}/delete` | none | `{"ok": true}`: its branch and record go, then `git gc --auto`; 400 when it is not archived, 404 when there is no such draft |
+
+Each publishes the `pending` bus item. A deleted draft's number is never given again. The
+panel counts only `pending` drafts on the version chip; the archive is folded under them.
+MCP: `restore_draft(scenario, draft, item=None)` and `delete_draft(scenario, draft, item=None)`
+do the same with the same checks (`item`, a handoff, is closed with a reply saying what was
+done), and `propose_change(..., replaces=None)` replaces as the route does.
+
 The panel also puts `review` in a handoff's `context` while a draft is reviewed (`draft`,
 `at`, `total`); the handoff text then has one line in `<where>`, "Draft #9 · 2/5". The
 context carries nothing of the step beyond `step{seq,state}`: no stop reason, decision or

@@ -29,6 +29,12 @@ Scenario `toy-versions` (the versions e2e takes drafts live and back; `toy` stay
   draft 2  raises it to 0.95, gives `start` 3 s to reach `list`, adds an event `later` to
            `menu` and makes `list` / `pick_row_1` ask 60 of its row (a node with another under
            it); made from v1 like draft 1 and raising the same bar, so once one is live the other conflicts.
+
+Scenario `toy-archive` (the draft archive e2e sends back, takes back and deletes; nothing else reads it):
+  run 1  menu, list, result, menu.
+  draft 1  raises the `menu` identify bar to 0.9; replaced by draft 2, so in the archive.
+  draft 2  raises it to 0.95: the one waiting.
+  draft 3  gives `start` 3 s; sent back with the reason "it waits too long", so in the archive.
 """
 import argparse
 import json
@@ -83,6 +89,7 @@ def _rmtree(path: Path) -> None:
 
 
 VERSIONS = "toy-versions"
+ARCHIVE = "toy-archive"
 
 
 def _doc(scenario: str = "toy") -> dict:
@@ -107,6 +114,7 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
     scratch = Path(tempfile.mkdtemp(prefix="plm-e2e-"))   # frames only; outside the repo
     write_toy_scenario(workspace / "scenarios" / "toy", _doc())
     write_toy_scenario(workspace / "scenarios" / VERSIONS, _doc(VERSIONS))
+    write_toy_scenario(workspace / "scenarios" / ARCHIVE, _doc(ARCHIVE))
     root = workspace
     auth = Authoring(root, FakeClock())
     bus = Bus()
@@ -158,6 +166,23 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
             r = client.post(f"/api/scenarios/{VERSIONS}/drafts", headers=headers, json={
                 "patch": {"toy.yaml": {"text": yaml.safe_dump(doc, sort_keys=False)}}, "reason": reason})
             assert r.status_code == 200, r.text
+
+        def propose(scenario, doc, reason, **more):
+            r = client.post(f"/api/scenarios/{scenario}/drafts", headers=headers, json={
+                "patch": {"toy.yaml": {"text": yaml.safe_dump(doc, sort_keys=False)}}, "reason": reason, **more})
+            assert r.status_code == 200, r.text
+
+        four = replay(frames(scratch, 4, "run4", ("menu", "list", "result", "menu")), ARCHIVE)
+        _wait(sub, ended(four))
+        for bar, more in ((0.9, {}), (0.95, {"replaces": 1})):
+            doc = _doc(ARCHIVE)
+            doc["states"]["menu"]["identify"][0]["params"]["threshold"] = bar
+            propose(ARCHIVE, doc, f"raise the menu identify bar to {bar}", **more)
+        slow = _doc(ARCHIVE)
+        slow["states"]["menu"]["events"][0]["expect"]["timeout_ms"] = 3000
+        propose(ARCHIVE, slow, "give start 3 s")
+        r = client.post(f"/api/scenarios/{ARCHIVE}/drafts/3/reject", headers=headers, json={"note": "it waits too long"})
+        assert r.status_code == 200, r.text
 
         if dump is not None:
             r = client.get("/api/ui/run", headers=headers, params={"scenario": "toy", "run": one})

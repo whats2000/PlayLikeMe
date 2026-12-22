@@ -6,7 +6,7 @@ import type { DraftChanges, DraftSummary, LiveState, UiRun, VersionEntry } from 
 import { i18n } from '../i18n'
 import { useConnection } from './connection'
 import { useRun } from './run'
-import { useToasts } from './toasts'
+import { TOAST_MS, useToasts } from './toasts'
 import { PEND_SLOW_MS, useVersions } from './versions'
 
 const v = (n: number): VersionEntry => ({ n, author: { kind: 'author', name: '' }, reason: `v${n}`, draft: null, at: null })
@@ -36,7 +36,13 @@ function stubApi() {
   const answer = (): LiveState => ({ live: state.live, going_live: state.going_live, pinned: state.pinned })
   vi.spyOn(api, 'drafts').mockImplementation(async (id) => {
     calls.push(`drafts ${id}`)
-    return Object.entries(drafts).map(([n, st]) => draft(Number(n), st))
+    // as the engine says them: sent back, or replaced (by draft 1 here) while it waited, is archived
+    return Object.entries(drafts).map(([n, st]) => ({
+      ...draft(Number(n), st),
+      archived: st === 'rejected' || (st === 'superseded' && Number(n) === 3),
+      archived_at: st === 'rejected' ? '2026-12-20T10:00:00' : st === 'superseded' ? '2026-12-21T10:00:00' : null,
+      replaced_by: st === 'superseded' && Number(n) === 3 ? 1 : null,
+    }))
   })
   vi.spyOn(api, 'versions').mockImplementation(async (id) => {
     calls.push(`versions ${id}`)
@@ -70,6 +76,11 @@ function stubApi() {
   vi.spyOn(api, 'restore').mockImplementation(async (id, n) => {
     calls.push(`restore ${id} ${n}`)
     drafts[n] = 'pending'
+    return { ok: true }
+  })
+  vi.spyOn(api, 'deleteDraft').mockImplementation(async (id, n) => {
+    calls.push(`deleteDraft ${id} ${n}`)
+    delete drafts[n]
     return { ok: true }
   })
   vi.spyOn(api, 'uiRun').mockImplementation(async (id, r) => {
@@ -150,16 +161,63 @@ describe('versions store', () => {
     expect(versions.pinned).toBeNull()
   })
 
-  it('reject sends the draft back with no question; its undo restores it', async () => {
+  it('reject sends the draft back with its reason (trimmed, may be empty) into the archive; its undo restores it', async () => {
     const { versions, calls, toasts } = await setup()
     calls.length = 0
-    await versions.reject(1)
-    expect(calls[0]).toBe('reject toy 1 ""')
-    expect(toasts.latest).toMatchObject({ text: 'Draft sent back', label: 'Restore' })
+    await versions.reject(1, '  too loose ')
+    expect(calls[0]).toBe('reject toy 1 "too loose"')
+    expect(toasts.latest).toMatchObject({ text: 'Draft 1 sent back · in the archive', label: 'Restore' })
+    expect(versions.archived.map((d) => d.n)).toEqual([2, 1])
+    expect(versions.pending).toBe(0)
     calls.length = 0
     toasts.latest!.undo!()
     await flush()
     expect(calls[0]).toBe('restore toy 1')
+  })
+
+  it('the archive: sent back and replaced drafts, newest first; the count of drafts to review leaves them out', async () => {
+    const { versions, drafts } = await setup()
+    drafts[3] = 'superseded'
+    drafts[4] = 'live'
+    await versions.refresh()
+    expect(versions.archived.map((d) => [d.n, d.replaced_by ?? null])).toEqual([[3, 1], [2, null]])
+    expect(versions.pending).toBe(1)
+    expect(versions.drafts.map((d) => d.n)).toEqual([1])
+  })
+
+  it('take back puts an archived draft back to review', async () => {
+    const { versions, calls, toasts } = await setup()
+    calls.length = 0
+    await versions.unarchive(2)
+    expect(calls[0]).toBe('restore toy 2')
+    expect(versions.drafts.map((d) => d.n)).toEqual([2, 1])
+    expect(versions.archived).toEqual([])
+    expect(toasts.latest?.text).toBe('Draft 2 is waiting again')
+  })
+
+  it('delete for good hides the draft at once and deletes it only when its toast is gone; undo keeps it', async () => {
+    vi.useFakeTimers()
+    try {
+      const { versions, calls, toasts } = await setup()
+      calls.length = 0
+      versions.remove(2)
+      expect(versions.archived).toEqual([])
+      expect(toasts.latest).toMatchObject({ text: 'Draft 2 deleted for good', label: 'Undo' })
+      toasts.act(toasts.latest!.n)
+      expect(versions.archived.map((d) => d.n)).toEqual([2])
+      await vi.advanceTimersByTimeAsync(TOAST_MS * 2)
+      expect(calls.filter((c) => c.startsWith('deleteDraft'))).toEqual([])
+
+      versions.remove(2)
+      await vi.advanceTimersByTimeAsync(TOAST_MS - 10)
+      expect(calls.filter((c) => c.startsWith('deleteDraft'))).toEqual([])
+      await vi.advanceTimersByTimeAsync(20)
+      expect(calls.filter((c) => c.startsWith('deleteDraft'))).toEqual(['deleteDraft toy 2'])
+      expect(versions.all.map((d) => d.n)).toEqual([1])
+      expect(versions.archived).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('offline sends nothing', async () => {
@@ -209,6 +267,19 @@ describe('versions store', () => {
     conn.receive({ type: 'pending', count: 0 })
     await flush()
     expect(calls).toContain('drafts toy')
+  })
+
+  it('a pending item reads the shown changes again, keeping them on screen until the new ones arrive', async () => {
+    const { versions, conn } = await setup()
+    await versions.loadDetail(1)
+    let answer: (d: DraftChanges) => void = () => {}
+    vi.mocked(api.draftChanges).mockImplementation(() => new Promise((r) => (answer = r)))
+    conn.receive({ type: 'pending', count: 1 })
+    await flush()
+    expect(versions.detail[1]?.title).toBe('t')
+    answer({ ...changesOf(1, false), title: 'reworded' })
+    await flush()
+    expect(versions.detail[1]?.title).toBe('reworded')
   })
 
   it('an undo pressed offline sends nothing and says plainly that it did not happen', async () => {

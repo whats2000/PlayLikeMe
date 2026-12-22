@@ -75,3 +75,25 @@ describe('a toast the author must act on', () => {
     expect(toasts.items.map((x) => x.text)).toEqual(['Draft sent back'])
   })
 })
+
+describe('a toast whose going does something', () => {
+  it('gone runs when the toast leaves on its own or by ×, never after its action', async () => {
+    const toasts = useToasts()
+    const gone = vi.fn()
+    toasts.show('Draft 3 deleted for good', { undo: () => {}, label: 'Undo', gone })
+    vi.advanceTimersByTime(TOAST_MS - 1)
+    expect(gone).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(gone).toHaveBeenCalledTimes(1)
+
+    const byX = vi.fn()
+    toasts.clear(toasts.show('Draft 4 deleted for good', { undo: () => {}, label: 'Undo', gone: byX }))
+    expect(byX).toHaveBeenCalledTimes(1)
+
+    const undone = vi.fn()
+    toasts.act(toasts.show('Draft 5 deleted for good', { undo: () => {}, label: 'Undo', gone: undone }))
+    await vi.runAllTimersAsync()
+    expect(undone).not.toHaveBeenCalled()
+    expect(toasts.items).toEqual([])
+  })
+})
