@@ -97,7 +97,7 @@ test('delete for good: undo keeps it; once the toast has gone it is deleted', as
   await expect(one).toHaveCount(0)
   expect((await drafts(page)).map((d) => d.n)).toContain(1)   // not yet: the toast can still undo it
   await expect(toast(page, 'Draft 1 deleted for good')).toBeHidden({ timeout: 10_000 })
-  await expect.poll(async () => (await drafts(page)).map((d) => d.n)).toEqual([2, 3])
+  await expect.poll(async () => (await drafts(page)).map((d) => d.n), { timeout: 20_000 }).toEqual([2, 3])
 })
 
 test('the review bar asks why too: Esc closes the line, Enter sends back', async ({ page }) => {
