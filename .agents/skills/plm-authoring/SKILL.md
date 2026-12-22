@@ -36,6 +36,12 @@ author checks every change in the panel. These rules hold for any agent.
 
 - Every change is a draft made with `propose_change`. The author decides
   when it goes live; never go live on your own.
+- A new version of a draft still waiting replaces it: pass `replaces` to
+  `propose_change`, and the old one goes to the archive. A draft the author
+  sent back is in the archive with their reason (`get_draft_changes` shows
+  it); with no reason, ask them why before changing it again.
+  `restore_draft` takes an archived draft back; `delete_draft` deletes it for
+  good, only when it is clearly of no use (ask the author when it is not).
 - Compose existing nodes. Before writing a node of the scenario's own, say
   which existing nodes you tried and what new decision it adds.
 - If it is unclear which thing the author means or what change they want,
