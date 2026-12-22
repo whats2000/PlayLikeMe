@@ -90,3 +90,60 @@ test('a failure to delete is said, and the scenario stays', async ({ page }) => 
   await expect(page.getByText('A program is using the folder of zz-held')).toBeVisible()
   await expect(row(page, 'zz-held')).toBeVisible()
 })
+
+// A `zz-nobin` scenario stands for one on a disk with no recycle bin (e2e/fixture.py): deleting it
+// cannot be undone, so the list asks once, under its line, and the toast offers no undo.
+for (const [width, theme] of [[1200, 'light'], [400, 'dark']] as const) {
+  test(`with no recycle bin the list asks once, and every way out folds the question (${width} px, ${theme})`, async ({ page }) => {
+    const name = `zz-nobin-${width}`
+    await made(page, name)
+    await openPanel(page, { width, theme, scenario: 'toy' })
+    await picker(page).click()
+    const ask = list(page).locator('.rpk-ln').filter({ has: page.locator(`[data-scenario="${name}"]`) }).locator('.rpk-ask')
+    const yes = ask.locator('[data-a="delete-yes"]')
+    await row(page, name).hover()
+    await expect(bin(page, name)).toHaveAttribute('aria-label', 'Delete for good')
+    await bin(page, name).hover()
+    await expect(page.getByRole('tooltip')).toContainText('no recycle bin')
+    await expect(page.getByRole('tooltip')).not.toContainText('Move to')
+    const shut = async () => {
+      await expect(ask).toHaveAttribute('data-on', 'false')
+      await expect(ask).toHaveCSS('opacity', '0')
+      await expect(row(page, name)).toBeFocused()
+      await expect(list(page)).toBeVisible()
+    }
+    // the trash asks, the keyboard on Delete; Esc, Cancel and the trash again each fold it
+    for (const out of ['Escape', 'Cancel', 'trash'] as const) {
+      await bin(page, name).click()
+      await expect(ask).toHaveAttribute('data-on', 'true')
+      await expect(ask).toHaveCSS('opacity', '1')
+      await expect(ask).toContainText(`Deleting ${name} cannot be undone`)
+      await expect(yes).toBeFocused()
+      // solid red, as Settings > Advanced's "clear now"
+      const red = await yes.evaluate((e) => {
+        const probe = document.createElement('i')
+        probe.style.color = 'var(--danger)'
+        e.append(probe)
+        const c = getComputedStyle(probe).color
+        probe.remove()
+        return c
+      })
+      await expect(yes).toHaveCSS('background-color', red)
+      if (out === 'Escape') await page.keyboard.press('Escape')
+      else if (out === 'Cancel') await ask.locator('[data-a="delete-no"]').click()
+      else await bin(page, name).click()
+      await shut()
+    }
+    // the Delete key asks too, and Enter deletes it: no undo, nothing about a recycle bin
+    await page.keyboard.press('Delete')
+    await expect(yes).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(row(page, name)).toHaveCount(0)
+    const toast = page.getByText(`${name} deleted`)
+    await expect(toast).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+    await expect(page.locator('body')).not.toContainText(/in the recycle bin/i)
+    await expect(list(page).locator('[data-scenario]:focus')).toHaveCount(1)
+    await expect.poll(async () => ((await (await page.request.get(`${BASE}/api/status`, auth())).json()) as { id: string }[]).some((s) => s.id === name)).toBe(false)
+  })
+}

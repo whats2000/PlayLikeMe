@@ -67,6 +67,10 @@ VERSION_FILE_ENV = "PLM_E2E_VERSION_FILE"
 # reaches the daemon is answered 503 `no_chrome`. (`throw` raises from an expression.)
 NO_CHROME = ("from playlikeme.backends.cdp import chrome; "
              "chrome.find_chrome = lambda: (_ for _ in ()).throw(chrome.CdpError('e2e: no Chrome is ever started here'))")
+# A scenario whose name starts with `zz-nobin` stands for one on a disk with no recycle bin (a network
+# or removable drive), so the e2e sees that case on any machine; deleting it deletes it for good.
+NO_BIN = ("import playlikeme.authoring.removing as removing; _has_bin = removing.has_bin; "
+          "removing.has_bin = lambda p: not pathlib.Path(p).name.startswith('zz-nobin') and _has_bin(p)")
 WAIT_S = 20
 
 
@@ -207,7 +211,7 @@ def main() -> int:
     entry = ("import os, sys, pathlib, playlikeme, playlikeme.daemon.api as api; "
              f"api.VERSION_FILE = pathlib.Path(os.environ[{VERSION_FILE_ENV!r}]); "
              "playlikeme.__version__ = api.disk_version(); "
-             f"{NO_CHROME}; "
+             f"{NO_CHROME}; {NO_BIN}; "
              # not the clone's daemon: the coding agents' MCP config there stays the author's
              "import playlikeme.daemon.agent_config as agent_config; agent_config.clone_root = lambda: None; "
              "from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))")

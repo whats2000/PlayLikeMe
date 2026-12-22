@@ -726,9 +726,15 @@
         "inUse": "A program is using the folder of {s}, close it first",
         "running": "{s} is running, stop it first",
         "taken": "There is already a scenario {s}",
-        "gone": "It is in the Recycle Bin now"
+        "gone": "It is in the Recycle Bin now",
+        "forGood": "This disk has no recycle bin, so nothing was deleted. Delete it again to be asked first"
       },
-      "delTip": "Move to the Recycle Bin · Delete"
+      "delTip": "Move to the Recycle Bin · Delete",
+      "delNoBin": "Delete for good",
+      "delTipNoBin": "Delete for good. This disk has no recycle bin · Delete",
+      "askNoBin": "This disk has no recycle bin. Deleting {s} cannot be undone.",
+      "yes": "Delete",
+      "no": "Cancel"
     }
   },
   "ho": {

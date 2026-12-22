@@ -4,8 +4,9 @@ import PrimeVue from 'primevue/config'
 import Popover from 'primevue/popover'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type { UiRun } from '../api/contract'
+import { handleEscape } from '../domain/escStack'
 import { i18n } from '../i18n'
 import { useAddScenario } from '../stores/addScenario'
 import { useConnection } from '../stores/connection'
@@ -191,5 +192,103 @@ describe('RunPicker', () => {
     useAddScenario().ask('new', document.body)
     await flushPromises()
     expect(document.activeElement?.closest('form')?.dataset.form).toBe('new')
+  })
+})
+
+describe('deleting a scenario', () => {
+  async function opened() {
+    const made = await make()
+    useConnection().status = [
+      { id: 'toy', run: 'toy-0003', run_status: 'running', mode: 'safe' } as never,
+      { id: 'daily', run: null, run_status: null } as never,
+      { id: 'usb', run: null, run_status: null, bin: false } as never,
+    ]
+    vi.spyOn(api, 'rereadScenarios').mockResolvedValue({ ok: true })
+    await made.w.find('button.scn').trigger('click')
+    made.w.findComponent(Popover).vm.$emit('show')
+    await flushPromises()
+    return made
+  }
+  const row = (s: string) => document.querySelector<HTMLElement>(`.rpk [data-scenario="${s}"]`)!
+  const line = (s: string) => row(s).closest<HTMLElement>('.rpk-ln')!
+  const trash = (s: string) => line(s).querySelector<HTMLElement>('[data-a="delete"]')!
+  const ask = (s: string) => line(s).querySelector<HTMLElement>('.rpk-ask')!
+  const yes = (s: string) => ask(s).querySelector<HTMLButtonElement>('[data-a="delete-yes"]')!
+  const no = (s: string) => ask(s).querySelector<HTMLButtonElement>('[data-a="delete-no"]')!
+  const isOpen = (s: string) => ask(s).dataset.on === 'true'
+
+  it('on a disk with a recycle bin it deletes at once, as before, and asks nothing', async () => {
+    await opened()
+    const del = vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: true })
+    trash('daily').click()
+    await flushPromises()
+    expect(del).toHaveBeenCalledWith('daily', false)
+    expect(line('daily').querySelector('.rpk-ask')).toBeNull()
+  })
+
+  it('on a disk with no recycle bin the trash asks first, under its line, with the keyboard on Delete', async () => {
+    await opened()
+    const del = vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: false })
+    expect(trash('usb').getAttribute('aria-label')).toBe(i18n.global.t('runs.keep.delNoBin'))
+    expect(isOpen('usb')).toBe(false)
+    expect(ask('usb').hasAttribute('inert')).toBe(true)
+    trash('usb').click()
+    await flushPromises()
+    expect(del).not.toHaveBeenCalled()
+    expect(isOpen('usb')).toBe(true)
+    expect(ask('usb').hasAttribute('inert')).toBe(false)
+    expect(trash('usb').getAttribute('aria-expanded')).toBe('true')
+    expect(ask('usb').textContent).toContain(i18n.global.t('runs.keep.askNoBin', { s: 'usb' }))
+    expect(document.activeElement).toBe(yes('usb'))
+    expect(yes('usb').className).toContain('solid')
+  })
+
+  it.each(['Esc', 'Cancel', 'the trash again'])('%s folds the question and gives the keyboard back to the line', async (how) => {
+    await opened()
+    const del = vi.spyOn(api, 'deleteScenario')
+    trash('usb').click()
+    await flushPromises()
+    if (how === 'Esc') expect(handleEscape()).toBe(true)
+    else if (how === 'Cancel') no('usb').click()
+    else trash('usb').click()
+    await flushPromises()
+    expect(isOpen('usb')).toBe(false)
+    expect(document.activeElement).toBe(row('usb'))
+    expect(document.querySelector('.rpk')).not.toBeNull() // the list stays open
+    expect(del).not.toHaveBeenCalled()
+  })
+
+  it('the Delete key asks too; Delete in the question deletes it, and the keyboard goes on to the next line', async () => {
+    await opened()
+    const del = vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: false })
+    row('usb').focus()
+    row('usb').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
+    await flushPromises()
+    expect(del).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(yes('usb'))
+    yes('usb').click()
+    await flushPromises()
+    expect(del).toHaveBeenCalledWith('usb', true)
+    expect(document.activeElement).toBe(row('daily'))
+  })
+
+  it('nothing says Recycle Bin where there is none', async () => {
+    await opened()
+    vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: false })
+    trash('usb').click()
+    await flushPromises()
+    const said = [line('usb').textContent, trash('usb').getAttribute('aria-label'), i18n.global.t('runs.keep.delTipNoBin')].join(' ')
+    expect(said).not.toMatch(/in the recycle bin|to the recycle bin/i)
+  })
+
+  it('a failed delete folds the question, says why and gives the keyboard back to the line', async () => {
+    await opened()
+    vi.spyOn(api, 'deleteScenario').mockRejectedValue(new ApiError(409, 'x', 'inUse', 'usb'))
+    trash('usb').click()
+    await flushPromises()
+    yes('usb').click()
+    await flushPromises()
+    expect(isOpen('usb')).toBe(false)
+    expect(document.activeElement).toBe(row('usb'))
   })
 })

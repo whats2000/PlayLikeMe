@@ -290,6 +290,9 @@ export interface ScenarioStatus {
   source?: string | null
   /** false: installed, and the daemon only lets it observe until the person allows it to act */
   trusted?: boolean
+  /** false: the disk its folder is on has no recycle bin, so deleting it cannot be undone (an older
+   * daemon leaves it out: read as true) */
+  bin?: boolean
 }
 
 export interface Mark {

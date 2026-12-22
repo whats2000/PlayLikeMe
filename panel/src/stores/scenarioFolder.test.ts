@@ -49,6 +49,29 @@ describe('the folder of scenarios', () => {
     expect(folder.deleting).toBeNull()
   })
 
+  it('asks the engine to delete for good only where the disk has no recycle bin', async () => {
+    const { conn, folder } = make()
+    conn.status = [{ id: 'other', bin: false }, { id: 'toy' }] as never
+    const del = vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: false })
+    await folder.remove('other', 'toy')
+    expect(del).toHaveBeenLastCalledWith('other', true)
+    conn.status = [{ id: 'other' }, { id: 'toy' }] as never
+    await folder.remove('other', 'toy')
+    expect(del).toHaveBeenLastCalledWith('other', false)
+  })
+
+  it('when the engine finds no recycle bin the list missed, nothing goes and the next delete counts as asked', async () => {
+    const { folder, toasts } = make()
+    const del = vi.spyOn(api, 'deleteScenario').mockRejectedValueOnce(new ApiError(409, 'x', 'forGood'))
+    expect(folder.noBin('other')).toBe(false)
+    expect(await folder.remove('other', 'toy')).toBe(false)
+    expect(toasts.latest!.text).toBe(t('runs.keep.err.forGood', { s: '' }))
+    expect(folder.noBin('other')).toBe(true)
+    del.mockResolvedValue({ ok: true, bin: false })
+    await folder.remove('other', 'toy')
+    expect(del).toHaveBeenLastCalledWith('other', true)
+  })
+
   it('a reading nobody asked for fails quietly; one asked for says so', async () => {
     const { folder, toasts } = make()
     vi.spyOn(api, 'rereadScenarios').mockRejectedValue(new Error('gone'))
@@ -67,5 +90,23 @@ describe('the folder of scenarios', () => {
     await folder.show()
     await folder.remove('other', 'toy')
     for (const c of calls) expect(c).not.toHaveBeenCalled()
+  })
+
+  it('on a disk with no recycle bin the toast only says it is deleted: nothing could undo it', async () => {
+    const { conn, folder, toasts } = make()
+    conn.status = [{ id: 'toy' }, { id: 'usb', bin: false }] as never
+    expect([folder.noBin('usb'), folder.noBin('toy')]).toEqual([true, false])
+    vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: false })
+    expect(await folder.remove('usb', 'toy')).toBe(true)
+    expect(toasts.latest).toMatchObject({ text: t('runs.keep.deleted', { s: 'usb' }) })
+    expect([toasts.latest!.label, toasts.latest!.undo]).toEqual(['', null])
+    expect(toasts.latest!.text).not.toMatch(/bin/i)
+  })
+
+  it('the daemon has the last word on whether it can be undone', async () => {
+    const { folder, toasts } = make()
+    vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: false })
+    await folder.remove('other', 'toy')
+    expect([toasts.latest!.label, toasts.latest!.undo]).toEqual(['', null])
   })
 })

@@ -761,7 +761,8 @@ class Authoring:
                     sid, self.live_state(sid), rt.run_id or None,
                     last.get("status") if last else None, last.get("state") if last else None,
                     list(decided["decisions"]) if decided else [], summary,
-                    self._repo(sid).source, self._repo(sid).trusted))
+                    self._repo(sid).source, self._repo(sid).trusted,
+                    self.removing.has_bin(self._repo(sid).dir)))
             return out
 
     def step(self, run: str, seq: int) -> StepView | None:
