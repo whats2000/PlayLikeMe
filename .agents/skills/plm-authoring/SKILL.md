@@ -20,7 +20,10 @@ author checks every change in the panel. These rules hold for any agent.
   the boxes the author marked "should match" and the look-alikes that must
   not. A bar that looks safe
   because only one side was measured is the usual way a scenario breaks.
-- A label you give a mark is a proposal for the author to confirm.
+- A label you give a mark is a proposal for the author to confirm. Archived
+  marks (`get_marks` says which) are left out of verify; `relabel_mark`,
+  `archive_mark`, `restore_mark` and `delete_mark` change them as the author
+  can in the panel. Delete only what is clearly of no use.
 
 ## See the real app in the engine's own frames
 

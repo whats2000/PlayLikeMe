@@ -398,7 +398,8 @@ and changes nothing.
 
 Deterministic tools the panel and the agent share; they run the run's own node
 code, so a score they report is the score a run gets. Each takes a `frame` ref
-(`run/<run>/<frame>` or `incident/<bundle>/<seq>`); a frame no longer kept is 404.
+(`run/<run>/<frame>`, `incident/<bundle>/<seq>`, or a mark's own frame
+`mark/<scenario>/<template>/<frame id>`); a frame no longer kept is 404.
 
 - `POST /api/scenarios/{id}/identify` `{frame}`: one entry per state, `state`,
   `check` and its identify `conditions`.
@@ -451,7 +452,7 @@ document, served by another route, or a gap.
 | items waiting for review | `GET /api/pending` |
 | take back a note handed to the agent (the undo beside "handed to the agent") | `POST /api/handoffs/{id}/withdraw`: the handoff's state becomes `withdrawn` (`GET /api/handoffs`), the agent no longer sees it, and `/ws` sends `pending`. An answered handoff cannot be withdrawn |
 | which tab a live run drives | `title` on `/ws` items `run` and on `GET /api/status` entries: the attached tab's title (null for a replay or a run not hosted here) |
-| the author's marks on a template (the path keeps its old name) | `GET /api/scenarios/{id}/samples/{template}` |
+| the author's marks on a template | `GET /api/scenarios/{id}/marks/{template}` (A template's marks); the older `GET /api/scenarios/{id}/samples/{template}` still answers in its own shape |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
 | live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `refused`, `pause` (worded as in `run.steps[]`), `swapped`, `acts`, `would` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
 
@@ -562,6 +563,37 @@ frame (the panel sends no `stop`, `judgements` or `review` details any more).
 Gaps: a hit means the frame, replayed alone, decides differently; effects that need earlier
 steps (counters, cooldowns, expects) are not attributed, and only frames still kept are
 checked.
+
+## A template's marks
+
+`GET /api/scenarios/{id}/marks/{template}` lists every mark of a template, archived ones too, in
+the order they were made:
+
+| field | meaning |
+|---|---|
+| `id` | `<frame id>-<i>`, unique within the template |
+| `label` | `should_match` or `look_alike` |
+| `frame` | the mark's own kept frame, `mark/<scenario>/<template>/<frame id>`, read through `GET /frames/<ref>` like any frame |
+| `origin` | the frame it was marked on (`run/…` or `incident/…`), which may be gone |
+| `box` | `[x, y, w, h]` in frame pixels |
+| `source` | `author`, `agent` or `auto` |
+| `from` | `{kind, handoff, draft}`: `kind` `handoff` (with its id), `sent_back` (with the draft's number), or, for a mark saved before this was kept, its source |
+| `at` | when it was marked (local time, seconds) |
+| `score`, `bar` | the live version's best score on the box (grown by 8 px) and the bar of the first match node on the template; null when it cannot be scored, or no node uses it |
+| `archived`, `archived_at` | archived (verify leaves it out) and when; null when not archived |
+| `relabelled_at` | when its label was last changed, or null |
+
+| Route | Body | Answer |
+|---|---|---|
+| `PUT /api/scenarios/{id}/marks` | `{template, mark, label?, archived?}` (one of the two at least) | `{"ok": true}`; 400 for a bad label or template, 404 for no such mark |
+| `POST /api/scenarios/{id}/marks/delete` | `{template, mark}` | `{"ok": true}`: its row and crop go, and its frame when no other mark of the template is on it; 400 when it is not archived, 404 for no such mark |
+
+The panel shows the list in a match node's details. Whether the live version does what a mark
+says is worked out there: a `should_match` mark holds when its score reaches the node's own bar
+(the engine's `bar` when the node sets none), a `look_alike` one when it stays under. The panel
+reads the list again each time a node's details open, so a change the agent made shows then.
+MCP does the same through `get_marks`, `relabel_mark`, `archive_mark`, `restore_mark` and
+`delete_mark`.
 
 ## Health
 
