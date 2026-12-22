@@ -210,7 +210,7 @@ to one and not the other fails the build.
 | `run.dwell_ms{}` | int | time spent in each state: every scenario state (0 if never reached), plus any other state the steps name. Time on step *i* counts from its `t_ms` to the next step's. Waiting steps do not count here |
 | `run.unknown_ms` | int | time on steps whose state is null and that were not waiting (an unknown screen) |
 | `run.waiting_ms` | int | time on `held`, `paused` and `yielded` steps, whatever their state. `sum(dwell_ms) + unknown_ms + waiting_ms == duration_ms` |
-| `run.incidents[]` | list | incident bundles this run wrote that are still kept: those that record this run's id; a bundle from before runs were recorded is matched on its pause line (see [Gaps](#gaps)) |
+| `run.incidents[]` | list | incident bundles this run wrote: those kept in its folder; a bundle from before runs were recorded is matched on its pause line (see [Gaps](#gaps)) |
 | `run.incidents[].id` | string | the bundle id, for `GET /api/incidents/{id}` |
 | `run.incidents[].seq` | int | the step it paused on |
 | `run.incidents[].kind` | string | the incident kind |
@@ -276,9 +276,8 @@ A run keeps its frames by one rule, applied while it runs and again when it ends
   (a paused or stopped run deletes nothing); or, with `frames_keep_by: "count"`, the
   newest `frames_keep_count` (default 300). A run recorded before frames had times keeps
   its newest 50. The latest `frames_per_screen` (default 20) frames of each state stay
-  as well. A near miss (a score just under its bar)
-  is neither: its crop is kept as a sample, not the step's frame. The newest
-  `settings.samples.keep` crops stay.
+  as well. A near miss (a score just under its bar) is neither: it keeps no crop and
+  does not keep the step's frame.
 
 Pinned frames (a warning's, those around an error) are never deleted, not even by
 the storage limit or Clear now, which only delete ordinary frames. A step whose frame was
@@ -377,7 +376,8 @@ null, or the default itself, goes back to the default. A page that is not http o
 either way nothing is kept.
 
 `POST /api/launch` with `{"scenario": "<id>", "port": <1024-65535>}` opens it in the debug
-Chrome on `port`, starting Chrome (on PlayLikeMe's own profile, detached from the daemon)
+Chrome on `port`, starting Chrome (on PlayLikeMe's own profile, `chrome-profile/` in the
+workspace, detached from the daemon)
 when none is there, and sizes the window until the page area measured over CDP is `window`.
 It starts no run and sends no input. It answers
 
@@ -451,7 +451,7 @@ document, served by another route, or a gap.
 | items waiting for review | `GET /api/pending` |
 | take back a note handed to the agent (the undo beside "handed to the agent") | `POST /api/handoffs/{id}/withdraw`: the handoff's state becomes `withdrawn` (`GET /api/handoffs`), the agent no longer sees it, and `/ws` sends `pending`. An answered handoff cannot be withdrawn |
 | which tab a live run drives | `title` on `/ws` items `run` and on `GET /api/status` entries: the attached tab's title (null for a replay or a run not hosted here) |
-| samples marked on a template | `GET /api/scenarios/{id}/samples/{template}` |
+| the author's marks on a template (the path keeps its old name) | `GET /api/scenarios/{id}/samples/{template}` |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
 | live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `refused`, `pause` (worded as in `run.steps[]`), `swapped`, `acts`, `would` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
 
@@ -578,8 +578,7 @@ treats each as a deviation from the demo, not as data to fake.
 - `run.steps[].frame`: kept only on steps that fired, refused, paused or
   changed state, and pruned with the run's frame store; `run.frame_ranges` says
   which steps still show a frame (their own or the nearest earlier one).
-- `run.incidents[]`: a bundle records the id of the run that wrote it, and is
-  listed for that run only. A bundle written before runs were recorded has no
-  id; it is matched on its step, kind and pause time (its log line within 10 s
-  after), which can attach it to another replay that paused on the same step
-  (every replay's clock starts at 0). Bundles pruned by `incidents_keep` are gone.
+- `run.incidents[]`: a bundle is kept in the folder of the run that wrote it
+  (`runs/<run>/incidents/`), goes with that run, and is listed for that run only.
+  A bundle written before runs were recorded has no run id; it is matched on its
+  step, kind and pause time (its log line within 10 s after).

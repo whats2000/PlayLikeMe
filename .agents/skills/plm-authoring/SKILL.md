@@ -16,10 +16,11 @@ author checks every change in the panel. These rules hold for any agent.
 - Every branch condition is a **hypothesis** with its evidence: supporting
   cases, counterexamples, the alternatives considered. Unconfirmed, it is not
   settled logic: the author confirms it.
-- Choose a threshold only after scoring **both kinds of samples**, the ones
-  that must match and the look-alikes that must not. A bar that looks safe
+- Choose a threshold only after scoring **both kinds of marks** (`get_marks`):
+  the boxes the author marked "should match" and the look-alikes that must
+  not. A bar that looks safe
   because only one side was measured is the usual way a scenario breaks.
-- Labels on samples are a proposal for the author to confirm.
+- A label you give a mark is a proposal for the author to confirm.
 
 ## See the real app in the engine's own frames
 
@@ -45,9 +46,10 @@ author checks every change in the panel. These rules hold for any agent.
 Never drive the game to debug: the author is often watching it for the very
 failure, and a run scrolls and refreshes it out from under them. Work from
 recorded frames, replays and incident bundles; run the game only when the
-author asks. A scenario's runs and incidents are in its own folder,
-`scenarios/<scenario>/runs/<run>/` and `incidents/<incident>/` (git never
-versions them, nor `.plm/`).
+author asks. What a scenario recorded is in its own folder: each run in
+`scenarios/<scenario>/runs/<run>/`, with its incidents in that run's
+`incidents/<incident>/`, and the author's marks in `.plm/marks/<template>/`
+(git never versions `runs/` or `.plm/`).
 
 ## The scenario's repository
 
