@@ -336,10 +336,13 @@ Runs go by count alone: the newest `runs_keep` (default 3) of a scenario, plus a
 in progress. A handoff protects no run. When it is sent it copies every run frame it
 names (its marks' frames and any `run/<run>/<frame>` in its words or context) into its
 own storage beside the queue (`queue/frames/<id>/`), and a frame ref whose run is gone
-reads from that copy (tools, `get_handoff_image`, `get_frame`). Handoffs clean up after
-themselves: a withdrawn one loses its files at once, and only the newest 20 keep their
-files and their queue entries, plus any the agent has not read yet (the daemon tidies them when it
-cleans up runs).
+reads from that copy (tools, `get_handoff_image`, `get_frame`). Inbox items clean up after
+themselves (design.md, What the engine stores): every waiting item (`new`, `read`) stays, and
+the rest fill up to 20 in all, newest first, each going with its files and queue entries; a
+withdrawn one keeps its files until then (the daemon tidies them when it cleans up runs). To
+build: the inbox routes (`GET /api/inbox`, `GET /api/inbox/{id}`, its pictures, withdraw,
+unwithdraw, the long-poll `GET /api/inbox/wait`) and the bus item `inbox`, as the plan
+`2026-12-22-agent-inbox.md` names them.
 
 ## State frames
 
@@ -450,7 +453,7 @@ document, served by another route, or a gap.
 | version history | `versions.history[]` |
 | per-version change lines (each history entry's diff lines) and before/after pictures | gap here: `versions.history[]` has only `reason`; a draft's verify result (`GET /api/scenarios/{id}/drafts`) holds the replay comparison |
 | items waiting for review | `GET /api/pending` |
-| take back a note handed to the agent (the undo beside "handed to the agent") | `POST /api/handoffs/{id}/withdraw`: the handoff's state becomes `withdrawn` (`GET /api/handoffs`), the agent no longer sees it, and `/ws` sends `pending`. An answered handoff cannot be withdrawn |
+| take back a note handed to the agent (the undo beside "handed to the agent") | `POST /api/handoffs/{id}/withdraw`: the handoff's state becomes `withdrawn` (`GET /api/handoffs`), the agent no longer sees it, and `/ws` sends `pending`. Only a waiting item can be withdrawn; it keeps its files, and the inbox's unwithdraw (to build) puts it back |
 | which tab a live run drives | `title` on `/ws` items `run` and on `GET /api/status` entries: the attached tab's title (null for a replay or a run not hosted here) |
 | the author's marks on a template | `GET /api/scenarios/{id}/marks/{template}` (A template's marks); the older `GET /api/scenarios/{id}/samples/{template}` still answers in its own shape |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
@@ -552,8 +555,8 @@ go-live is a rollback version plus this). It publishes the `pending` bus item.
 Each publishes the `pending` bus item. A deleted draft's number is never given again. The
 panel counts only `pending` drafts on the version chip; the archive is folded under them.
 MCP: `restore_draft(scenario, draft, item=None)` and `delete_draft(scenario, draft, item=None)`
-do the same with the same checks (`item`, a handoff, is closed with a reply saying what was
-done), and `propose_change(..., replaces=None)` replaces as the route does.
+do the same with the same checks (`item`, an inbox item, was closed with a reply saying what was
+done; to build: restore makes it `drafted`, delete makes it `ended`, with no words), and `propose_change(..., replaces=None)` replaces as the route does.
 
 The panel also puts `review` in a handoff's `context` while a draft is reviewed (`draft`,
 `at`, `total`); the handoff text then has one line in `<where>`, "Draft #9 · 2/5". The
