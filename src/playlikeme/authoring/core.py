@@ -454,7 +454,7 @@ class Authoring:
                 if scenario is not None:
                     self._check_scenario(scenario)
             else:
-                info = self.ws.incidents_dir / incident / "incident.json"
+                info = self.ws.incident_dir(incident) / "incident.json"
                 if not info.is_file():
                     raise UnknownIncident(f"no incident {incident}")
                 about = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
@@ -472,7 +472,7 @@ class Authoring:
             # the id the handoff will get (the lock is held), and the queue entry last; a failure
             # takes back what was written, so the author's retry is never a duplicate.
             hid = queue.next_id()
-            bundle = self.ws.incidents_dir / incident if incident is not None else None
+            bundle = self.ws.incident_dir(incident) if incident is not None else None
             shot = queue.shot_path(hid) if screenshot is not None else None
             pics = queue.pic_dir(hid) if pictures else None
             copies = queue.frames_dir(hid)
@@ -569,7 +569,7 @@ class Authoring:
             queue.withdraw(id)
             queue.drop_files(id)   # a withdrawn handoff is never read again
             if item.incident is not None:  # a withdrawn handoff leaves nothing on the incident
-                bundle = self.ws.incidents_dir / item.incident
+                bundle = self.ws.incident_dir(item.incident)
                 if bundle.is_dir():
                     remove_feedback(bundle, id)
 
@@ -810,7 +810,7 @@ class Authoring:
 
     def incident(self, id: str) -> IncidentView:
         with self._lock:
-            d = self.ws.incidents_dir / id
+            d = self.ws.incident_dir(id)
             if not RUN_ID.fullmatch(id) or not (d / "incident.json").is_file():
                 raise UnknownIncident(f"no incident {id}")
             info = json.loads((d / "incident.json").read_text(encoding="utf-8"))

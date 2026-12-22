@@ -47,7 +47,7 @@ def _images(items) -> list[np.ndarray]:
 
 
 def _bundle(auth, name="b1", frames=1, size=None, info=None):
-    d = auth.ws.incidents_dir / name
+    d = auth.ws.incident_dir(name)
     d.mkdir(parents=True)
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy", **(info or {})}), encoding="utf-8")
     shots = []

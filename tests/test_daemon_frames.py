@@ -30,7 +30,7 @@ def env(tmp_path):
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
     run = auth.ws.new_run("toy")
     fid = run.frames.put(Frame(IMG, 0, 0))
-    d = auth.ws.incidents_dir / "b1" / "frames"
+    d = auth.ws.incident_dir("b1") / "frames"
     write_image(d / "000003.png", IMG)
     client = TestClient(create_app(auth, TOKEN, PORT), base_url=BASE)
     return client, f"run/{run.id}/{fid}"
@@ -159,7 +159,7 @@ def test_bad_token_on_real_frame_route(env):
 
 def test_unreadable_frame_is_a_sentence(env):
     client, _ = env
-    bad = client.app.state.auth.ws.incidents_dir / "b1" / "frames" / "000004.png"
+    bad = client.app.state.auth.ws.incident_dir("b1") / "frames" / "000004.png"
     bad.write_bytes(b"not a png")
     r = client.get("/frames/incident/b1/4", headers=AUTH)
     assert r.status_code == 500 and r.json() == {"error": "that frame could not be read"}

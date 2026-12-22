@@ -26,7 +26,7 @@ AGENT = Author("agent", "bot")
 
 
 def _bundle(a, name="b1", seqs=(3,)):
-    d = a.ws.incidents_dir / name
+    d = a.ws.incident_dir(name)
     (d).mkdir(parents=True, exist_ok=True)
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
     for s in seqs:
@@ -74,7 +74,7 @@ def test_handoff_with_gone_frame_writes_nothing(tmp_path):
     assert run.frames.get(first) is None
     with pytest.raises(FrameGone):
         a.handoff("b1", "n", [_mark(), Mark(f"run/{run.id}/{first}", BOX, "should_match", "go")])
-    assert not (a.ws.incidents_dir / "b1" / "feedback.json").exists()
+    assert not (a.ws.incident_dir("b1") / "feedback.json").exists()
     assert not a.ws.queue_file.exists()
     assert not a.ws.samples_dir("toy").exists()
 
@@ -99,7 +99,7 @@ def test_queue_survives_partial_line(tmp_path):
 
 def test_feedback_keeps_marks_as_boxes(tmp_path):
     a = _a(tmp_path)
-    b = a.ws.incidents_dir / "b1"
+    b = a.ws.incident_dir("b1")
     before = (b / "frames" / "000003.png").read_bytes()
     a.handoff("b1", "note", [_mark()])
     items = read_feedback(b)

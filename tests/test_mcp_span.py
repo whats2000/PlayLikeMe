@@ -107,7 +107,7 @@ def incident(tmp_path):
     run = a.ws.new_run("toy")
     backend = ToyBackend(clock, start="menu")
     runner = Runner(a.load_live("toy"), backend, clock, mode=Mode.LIVE, seed=1, run_log=run.log,
-                    frame_store=run.frames, incidents_dir=a.ws.incidents_dir)
+                    frame_store=run.frames, incidents_dir=a.ws.incidents_folder("toy"))
     runner.step(), runner.step()
     backend.screen = "blank"
     for i in range(60):
@@ -115,7 +115,7 @@ def incident(tmp_path):
         if runner.step().pause:
             break
     run.log.close()
-    return a, next(a.ws.incidents_dir.iterdir()).name
+    return a, a.ws.incidents()[0]
 
 
 def test_get_incident_keeps_what_it_said_and_adds_the_span(incident):

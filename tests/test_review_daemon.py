@@ -143,13 +143,13 @@ def test_handle_exit_stops_runs_at_once():
 def _toy_runner(auth, backend, clock, mode=Mode.OBSERVE, activity=None):
     run = auth.ws.new_run("toy")
     runner = Runner(auth.load_live("toy"), backend, clock, mode=mode,
-                    incidents_dir=auth.ws.incidents_dir, run_log=run.log, frame_store=run.frames,
+                    incidents_dir=auth.ws.incidents_folder("toy"), run_log=run.log, frame_store=run.frames,
                     activity=activity)
     return run, runner
 
 
 def _lines(auth, rid):
-    return read_run(auth.ws.runs_dir / rid)
+    return read_run(auth.ws.run_dir(rid))
 
 
 def _ui(auth, rid):
@@ -227,7 +227,7 @@ def test_a_yielded_run_logs_its_wait_once(tmp_path):
 
 def test_ui_run_reads_an_older_log_that_repeated_waiting_lines(tmp_path):
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.runs_dir / "toy-0001"
+    d = auth.ws.run_dir("toy-0001")
     d.mkdir(parents=True)
     rows = [(0, "menu", "running"), (100, None, "held"), (350, None, "held"), (600, None, "held"),
             (1100, "menu", "running"), (1200, None, "running"), (1300, "menu", "stopped")]
@@ -412,7 +412,7 @@ def test_get_samples_returns_at_most_16_crops(tmp_path):
     from fixtures.toy import BUTTONS
     from playlikeme.imageio import write_image
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.incidents_dir / "b1"
+    d = auth.ws.incident_dir("b1")
     (d / "frames").mkdir(parents=True)
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
     write_image(d / "frames" / "000001.png", render("list"))
@@ -477,7 +477,7 @@ def test_withdrawn_handoff_stays_withdrawn_when_seen(tmp_path):
 def test_withdrawing_an_incident_handoff_takes_its_note_off_the_incident(tmp_path):
     from playlikeme.store.feedback import read_feedback
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.incidents_dir / "b1"
+    d = auth.ws.incident_dir("b1")
     d.mkdir(parents=True)
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
     keep = auth.handoff("b1", "keep this", [])
@@ -493,7 +493,7 @@ def test_withdrawing_an_incident_handoff_takes_its_note_off_the_incident(tmp_pat
 def test_feedback_written_before_handoffs_were_linked_is_kept_on_withdraw(tmp_path):
     from playlikeme.store.feedback import add_feedback, read_feedback
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.incidents_dir / "b2"
+    d = auth.ws.incident_dir("b2")
     d.mkdir(parents=True)
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
     add_feedback(d, "an older note", [], "author", "2026-01-01T00:00:00")
@@ -559,7 +559,7 @@ def test_incident_of_an_earlier_run_has_frames_after(tmp_path):
     wait_for(sub, ended(first))
     second = host.replay("toy", frames(tmp_path, 3, "f2"))
     wait_for(sub, ended(second))
-    [bundle] = [p.name for p in auth.ws.incidents_dir.iterdir()]
+    [bundle] = auth.ws.incidents()
     view = auth.incident(bundle)
     assert view.frames_after and all(f.startswith(f"run/{first}/") for f in view.frames_after)
     host.shutdown()

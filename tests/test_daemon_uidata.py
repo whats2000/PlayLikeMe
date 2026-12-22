@@ -235,7 +235,7 @@ def test_incidents_match_their_own_run(tmp_path):
         second = a.get(f"/api/ui/run?scenario=toy&run={two}").json()["run"]["incidents"]
         assert len(first) == 1 and len(second) == 1 and first[0]["id"] != second[0]["id"]
         assert first[0]["seq"] == second[0]["seq"] and first[0]["kind"] == second[0]["kind"]
-        info = a.auth.ws.incidents_dir / second[0]["id"] / "incident.json"
+        info = a.auth.ws.incident_dir(second[0]["id"]) / "incident.json"
         assert json.loads(info.read_text(encoding="utf-8"))["run"] == two
         # A bundle written before runs were recorded still matches by its pause line.
         old = json.loads(info.read_text(encoding="utf-8"))
@@ -260,7 +260,7 @@ def _decisions() -> list[dict]:
 def _long_run(auth: Authoring) -> str:
     """A 9000-step log, as a long real run writes it: mostly steps where nothing happens."""
     rid = "toy-0001"
-    d = auth.ws.runs_dir / rid
+    d = auth.ws.run_dir(rid)
     decisions = _decisions()
     states = ("menu", "list", "result")
     write_run(d, ({"t_ms": 100 * i, "seq": i, "state": states[(i // 100) % 3],
@@ -268,7 +268,7 @@ def _long_run(auth: Authoring) -> str:
                    "status": "running", "pause": None, "frame": None, "decisions": decisions,
                    "swapped": False, "values": {}, "version": None} for i in range(N_STEPS)))
     for k in range(30):   # a full incidents folder, none of them this run's
-        b = auth.ws.incidents_dir / f"toy-{k:06d}-stuck"
+        b = auth.ws.incident_dir(f"toy-{k:06d}-stuck")
         b.mkdir(parents=True)
         (b / "incident.json").write_text(json.dumps({
             "kind": "stuck", "reason": "r", "mode": "observe", "scenario_id": "toy", "run": "toy-0099",
@@ -278,7 +278,7 @@ def _long_run(auth: Authoring) -> str:
 
 def test_long_run_is_compact_and_read_once(api, monkeypatch):
     rid = _long_run(api.auth)
-    convert(api.auth.ws.runs_dir / rid)      # an older log, converted once
+    convert(api.auth.ws.run_dir(rid))      # an older log, converted once
     reads = []
     real = RunReader.lines
     monkeypatch.setattr(RunReader, "lines", lambda self, *a, **k: reads.append(1) or real(self, *a, **k))
@@ -310,7 +310,7 @@ def _run_with(auth: Authoring, rid: str, steps: list[tuple[str | None, str | Non
     """A run log of (state, frame id, keep the frame file) steps."""
     from fixtures.toy import render
     from playlikeme.imageio import write_image
-    d = auth.ws.runs_dir / rid
+    d = auth.ws.run_dir(rid)
     (d / "frames").mkdir(parents=True)
     write_run(d, ({"t_ms": 100 * i, "seq": i, "state": state, "fired": [], "refused": [],
                    "status": "running", "pause": None, "frame": fid, "decisions": [],
@@ -344,7 +344,7 @@ def test_state_frames_empty_without_runs(api):
 
 def test_a_logged_stop_shows_its_reason_without_the_host(api):
     _run_with(api.auth, "toy-0001", [("menu", None, False)])
-    d = api.auth.ws.runs_dir / "toy-0001"
+    d = api.auth.ws.run_dir("toy-0001")
     lines = read_run(d)
     write_run(d, [*lines, {**lines[-1], "seq": 1, "status": "stopped", "stop": "the daily count is used up"}])
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
@@ -418,7 +418,7 @@ def test_a_long_run_is_served_without_a_stat_per_step(api, monkeypatch):
 
 def _paused_line(auth: Authoring, rid: str, pause: dict) -> None:
     _run_with(auth, rid, [("menu", None, False)])
-    d = auth.ws.runs_dir / rid
+    d = auth.ws.run_dir(rid)
     lines = read_run(d)
     write_run(d, [*lines, {**lines[-1], "seq": 1, "status": "paused", "pause": pause}])
 
@@ -465,7 +465,7 @@ def test_the_run_document_reads_the_store_a_fixed_number_of_times(api, monkeypat
 
 def test_a_step_serves_the_inputs_it_sent_and_null_when_the_log_is_older(api):
     _run_with(api.auth, "toy-0001", [("menu", None, False)] * 3)
-    d = api.auth.ws.runs_dir / "toy-0001"
+    d = api.auth.ws.run_dir("toy-0001")
     lines = read_run(d)
     act = {"event": "go", "index": 0, "kind": "drag", "at": [10, 20], "to": [110, 25]}
     lines[1]["acts"], lines[2]["acts"] = [act], []
@@ -480,7 +480,7 @@ def test_a_run_no_longer_hosted_keeps_the_mode_its_log_recorded(api):
     _run_with(api.auth, "toy-0001", [("menu", None, False)] * 2)
     get = lambda: api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["mode"]   # noqa: E731
     assert get() is None          # an older log
-    d = api.auth.ws.runs_dir / "toy-0001"
+    d = api.auth.ws.run_dir("toy-0001")
     lines = [{**x, "mode": "observe"} for x in read_run(d)]
     write_run(d, lines)
     assert get() == "observe"

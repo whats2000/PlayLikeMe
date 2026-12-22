@@ -1,6 +1,7 @@
 # Runs and incidents live in their scenario's folder
 
-Status: draft for the owner's review, 2026-12-22. Nothing here is built.
+Status: built (branch feat/records-in-scenario). It now lives in design.md: Author setup, and
+Version history > Where scenarios live; this file keeps the reasons and the checks.
 
 Contradicts design.md, Version history > Where scenarios live (line 1287: "The token,
 runs and drafts' results stay in the workspace"): runs, incidents and draft results

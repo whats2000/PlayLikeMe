@@ -176,13 +176,12 @@ def _incident_scenario(bundle) -> str | None:
 def _frame_refs(auth, scenario, limit):
     """The newest `limit` frames: this scenario's incident frames and the run-log frames still kept."""
     found: dict[str, float] = {}
-    inc = auth.ws.incidents_dir
-    if inc.is_dir():
-        for b in inc.iterdir():
-            if b.is_dir() and _incident_scenario(b) == scenario and (b / "frames").is_dir():
-                for p in (b / "frames").glob("*.png"):
-                    if p.stem.isdigit():
-                        found[f"incident/{b.name}/{int(p.stem)}"] = p.stat().st_mtime
+    for name in auth.ws.incidents():
+        b = auth.ws.incident_dir(name)
+        if _incident_scenario(b) == scenario and (b / "frames").is_dir():
+            for p in (b / "frames").glob("*.png"):
+                if p.stem.isdigit():
+                    found[f"incident/{b.name}/{int(p.stem)}"] = p.stat().st_mtime
     for run in auth.ws.runs(scenario):
         db = auth.ws.read_run(run)
         if db is None:
@@ -190,7 +189,7 @@ def _frame_refs(auth, scenario, limit):
         with db:
             kept = {x["frame"] for x in db.frames()}
         for fid in kept:
-            p = auth.ws.runs_dir / run / "frames" / f"{fid}.png"
+            p = auth.ws.run_dir(run) / "frames" / f"{fid}.png"
             if p.is_file():
                 found[f"run/{run}/{fid}"] = p.stat().st_mtime
     return [r for r, _ in sorted(found.items(), key=lambda kv: (kv[1], kv[0]), reverse=True)[:limit]]

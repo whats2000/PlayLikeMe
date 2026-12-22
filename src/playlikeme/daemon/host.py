@@ -234,7 +234,7 @@ class RunnerHost:
                 run = self.auth.ws.new_run(scenario)
                 run.log.close()          # the process writes it
                 runner = RunProcess(loaded, RunSpec(loaded.file, str(mode), run.log.path, run.frames.dir,
-                                                    self.auth.ws.incidents_dir, isolated(), continues, scenario,
+                                                    self.auth.ws.incidents_folder(scenario), isolated(), continues, scenario,
                                                     self.auth.ws.settings_file))
                 h = _Hosted(run.id, scenario, "live", str(mode), runner, runner, run.log, None, target=target)
                 return self._launch(h, target)
@@ -243,7 +243,7 @@ class RunnerHost:
             self._finish_old(scenario, leaving=1)
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=mode,
-                            incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
+                            incidents_dir=self.auth.ws.incidents_folder(scenario), run_log=run.log,
                             frame_store=run.frames, activity=activity_of(backend))
             run.log.continues = continues
             h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None, target=target)
@@ -283,7 +283,7 @@ class RunnerHost:
             self._finish_old(scenario, leaving=1)
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=Mode.OBSERVE,
-                            incidents_dir=self.auth.ws.incidents_dir, run_log=run.log,
+                            incidents_dir=self.auth.ws.incidents_folder(scenario), run_log=run.log,
                             frame_store=run.frames)
             h = _Hosted(run.id, scenario, "replay", str(Mode.OBSERVE), runner, backend, run.log,
                         len(files))

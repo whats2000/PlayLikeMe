@@ -300,6 +300,23 @@ def _log_to(workspace: Path) -> Callable[[], None]:
     return undo
 
 
+def _records_in_place(workspace: Path, scenarios: Path | None, before: Path | None,
+                      out: Callable[[str], None]) -> None:
+    """Before anything reads them: the old layout's records into their scenarios (once; a second
+    start finds nothing to move), and a word on what an earlier default workspace still holds."""
+    from playlikeme.store import records
+    from playlikeme.store.workspace import Workspace
+    moved = records.migrate(Workspace(workspace, scenarios=scenarios))
+    if moved.moved:
+        out(f"moved {len(moved.moved)} runs, incidents and caches into their scenarios' folders")
+    if moved.failed:
+        out(f"{len(moved.failed)} could not move and stay in {workspace} (see the log)")
+    if before is not None and Path(before).resolve() != workspace.resolve():
+        if said := records.left_behind(before):
+            logging.getLogger(__name__).info(said)
+            out(said)
+
+
 def resolve_chrome_port(flag: int | None, workspace) -> int:
     """The debug Chrome port at start: --chrome-port wins, then the one the workspace
     remembers, then the default. The flag is for this start only and is not saved."""
@@ -324,12 +341,14 @@ def _cdp_backend(port: int):
 
 def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str], None] = print,
         started: Callable[[object], None] | None = None, ui_dir: Path | None = None,
-        scenarios: Path | None = None, agent_root: Path | None = None) -> int:
+        scenarios: Path | None = None, agent_root: Path | None = None, before: Path | None = None) -> int:
     """Serve until Ctrl+C or ``server.should_exit``. `agent_root`, the clone it runs from, gets
     each coding agent's MCP config (`agent_config`); None writes none. `started` receives the uvicorn
     server once it exists. `ui_dir` (a dev option) is served at / in place of the
     placeholder page. `scenarios` is the folder of scenarios; None takes the one in the
-    workspace. `chrome_port` is the debug Chrome's port; None takes the workspace's
+    workspace. A workspace laid out the old way has its runs and incidents moved into their
+    scenarios' folders first (store/records.py); `before`, a workspace no longer used by default,
+    is only named if it holds any. `chrome_port` is the debug Chrome's port; None takes the workspace's
     saved one, else the default. Returns the exit status."""
     import uvicorn
     from playlikeme.authoring.core import Authoring
@@ -361,6 +380,7 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
     rc = 0
     try:
         undo_log = _log_to(workspace)
+        _records_in_place(workspace, scenarios, before, out)
         auth = Authoring(workspace, SystemClock(), scenarios=scenarios)
         chrome = ChromePort(resolve_chrome_port(chrome_port, auth.ws))
         bus = Bus()

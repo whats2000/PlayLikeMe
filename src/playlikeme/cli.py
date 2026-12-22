@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="start the local daemon for the panel and the agent")
     serve.add_argument("--workspace", type=Path, default=None,
-                       help="default: PlayLikeMe in the user data folder")
+                       help="default: workspace in the clone run from, else PlayLikeMe in the user data folder")
     serve.add_argument("--scenarios", type=Path, default=None,
                        help="the folder of scenarios (default: scenarios in the clone run from, else in the workspace)")
     serve.add_argument("--port", type=int, default=47615)
@@ -298,11 +298,24 @@ def _serve(args) -> int:
     from playlikeme.backends.cdp import chrome
     from playlikeme.daemon import serve
     from playlikeme.daemon.agent_config import clone_root
-    workspace = args.workspace or chrome.user_data_dir() / "PlayLikeMe"
     root = clone_root()
+    workspace = default_workspace(root, args.workspace)
     ui_dir, scenarios = clone_defaults(root, args.ui_dir, args.scenarios)
+    # run from a clone, the user data folder is no longer the workspace: what it holds is named
+    before = chrome.user_data_dir() / "PlayLikeMe" if root is not None and args.workspace is None else None
     return serve.run(workspace, args.port, args.chrome_port, ui_dir=ui_dir,
-                     scenarios=scenarios, agent_root=root)
+                     scenarios=scenarios, agent_root=root, before=before)
+
+
+def default_workspace(root: Path | None, workspace: Path | None) -> Path:
+    """The workspace `serve` keeps its state in: `--workspace` when given; run from a clone,
+    `workspace/` in it (in the clone's .gitignore); otherwise PlayLikeMe in the user data folder."""
+    if workspace is not None:
+        return workspace
+    if root is not None:
+        return root / "workspace"
+    from playlikeme.backends.cdp import chrome
+    return chrome.user_data_dir() / "PlayLikeMe"
 
 
 def clone_defaults(root: Path | None, ui_dir: Path | None,

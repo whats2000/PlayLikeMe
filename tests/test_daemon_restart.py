@@ -25,6 +25,7 @@ from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.chrome_port import ChromePort
 from playlikeme.daemon.host import RunnerHost
 from playlikeme.store.git import StoreError
+from playlikeme.store.workspace import Workspace
 
 from test_daemon_host import WAIT_S, endless_backend, ended, frames, make, wait_for
 from test_daemon_serve import free_port, run_serve
@@ -88,10 +89,10 @@ def test_a_run_started_as_a_continuation_names_the_one_it_continues(tmp_path):
     stepping(bus2.subscribe(), rid)
     host2.stop(rid)
     host2.shutdown()
-    lines = read_run(host2.auth.ws.runs_dir / rid)
+    lines = read_run(host2.auth.ws.run_dir(rid))
     assert lines[0]["continues"] == "toy-0007"
     assert all("continues" not in ln for ln in lines[1:])
-    assert all("continues" not in ln for ln in read_run(auth.ws.runs_dir / first))
+    assert all("continues" not in ln for ln in read_run(auth.ws.run_dir(first)))
 
 
 # -- the controller ----------------------------------------------------------------
@@ -285,7 +286,7 @@ def test_start_up_with_restart_json_deletes_it_and_continues_the_run(tmp_path, m
                 break
             assert time.monotonic() < deadline
             time.sleep(0.05)
-        while not (lines := read_run(ws / "runs" / st["run"])):
+        while not (lines := read_run(Workspace(ws).run_dir(st["run"]))):
             assert time.monotonic() < deadline
             time.sleep(0.05)
         assert lines[0]["continues"] == "toy-0007"
@@ -317,7 +318,7 @@ def test_start_up_without_restart_json_starts_nothing(tmp_path, monkeypatch):
         token = json.loads((ws / "daemon.json").read_text())["token"]
         st = {s["id"]: s for s in wait_url(port, token, "/api/status").json()}["toy"]
         assert st["run"] is None
-        assert not (ws / "runs").exists() or not list((ws / "runs").iterdir())
+        assert Workspace(ws).runs() == []
     finally:
         stop_serve(t, box)
 

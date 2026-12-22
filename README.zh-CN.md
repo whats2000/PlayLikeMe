@@ -41,7 +41,7 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 
 ## 🖥️ 本地引擎
 
-`playlikeme serve` 会启动一个本地引擎，面板和 agent 共用它。它只在 `127.0.0.1` 监听（默认端口 47615，用 `--port` 更改），状态保存在工作区文件夹（`--workspace`）。从本仓库的 clone 运行时，它读取 clone 的 `scenarios/`，并提供 `panel/dist` 里构建好的面板；否则脚本从工作区的 `scenarios/` 读取。`--scenarios` 和 `--ui-dir` 可以指定别的文件夹。启动后会打印带有 session token 的面板网址（token 会换成 cookie，同一个 token 也是 MCP 的 bearer）和 MCP 地址。token 保存在工作区的 `token` 文件，重新启动也不会变，所以 agent 的 MCP 配置可以一直用（删掉这个文件，下次启动就会生成新的 token）。在同一个工作区再运行一次 `serve` 会被拒绝，并告诉你正在运行的地址。按 Ctrl+C 停止。需要先安装 git 2.40 或更新版本。
+`playlikeme serve` 会启动一个本地引擎，面板和 agent 共用它。它只在 `127.0.0.1` 监听（默认端口 47615，用 `--port` 更改），状态（token、设置、交办队列和日志）保存在工作区文件夹（`--workspace`）。从本仓库的 clone 运行时，工作区是 clone 里的 `workspace/`（git 不跟踪），它读取 clone 的 `scenarios/`，并提供 `panel/dist` 里构建好的面板；否则工作区是用户数据文件夹里的 `PlayLikeMe`，脚本从其中的 `scenarios/` 读取。每个脚本的运行记录和事故都放在它自己的文件夹里（`runs/`、`incidents/`，以及存放这台电脑为它保留的内容的 `.plm/`），它的 git 不会把这些纳入版本；旧布局的工作区会在第一次启动时把它们移过去。`--scenarios` 和 `--ui-dir` 可以指定别的文件夹。启动后会打印带有 session token 的面板网址（token 会换成 cookie，同一个 token 也是 MCP 的 bearer）和 MCP 地址。token 保存在工作区的 `token` 文件，重新启动也不会变，所以 agent 的 MCP 配置可以一直用（删掉这个文件，下次启动就会生成新的 token）。在同一个工作区再运行一次 `serve` 会被拒绝，并告诉你正在运行的地址。按 Ctrl+C 停止。需要先安装 git 2.40 或更新版本。
 
 ## 👥 适合谁
 
