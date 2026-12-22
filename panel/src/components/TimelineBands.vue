@@ -163,7 +163,7 @@ rect.tl-band[data-hit]:not([data-frame='kept']) {
   transform: translateY(2px);
 }
 .tl-change {
-  fill: var(--fg);
+  fill: var(--border-strong);
   transition: opacity var(--motion) var(--ease);
 }
 .tl-svg.filtering .tl-change {
