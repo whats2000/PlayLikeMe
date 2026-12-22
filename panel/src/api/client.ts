@@ -85,7 +85,8 @@ export const api = {
   openScenarios: () => post<{ ok: true }>('/api/scenarios/open'),
   /** read the folder again: the list comes over the socket */
   rereadScenarios: () => post<{ ok: true }>('/api/scenarios/reread'),
-  deleteScenario: (id: string) => post<{ ok: true }>(`${scn(id)}/delete`),
+  /** `bin` false: it was deleted for good, its disk has no recycle bin (an older daemon leaves it out) */
+  deleteScenario: (id: string) => post<{ ok: true; bin?: boolean }>(`${scn(id)}/delete`),
   /** bring a deleted one back, before it goes to the recycle bin */
   undeleteScenario: (id: string) => post<{ ok: true }>(`${scn(id)}/undelete`),
   /** allow an installed scenario to act, or keep it to observing again */

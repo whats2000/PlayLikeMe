@@ -1,7 +1,8 @@
 // The folder of scenarios, from the scenario list: shown in the file manager, read again, and a
 // scenario deleted from it. Deleting asks nothing: a toast undoes it, and the recycle bin has it
-// after that. The daemon has the last word; what is judged here keeps a control from being pressed
-// in vain.
+// after that. On a disk with no recycle bin nothing could undo it: the list asks once first, and the
+// toast only says it is deleted. The daemon has the last word; what is judged here keeps a control
+// from being pressed in vain.
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, ApiError } from '../api/client'
@@ -48,17 +49,24 @@ export const useScenarioFolder = defineStore('scenarioFolder', () => {
     if (HOSTED.includes(conn.status.find((e) => e.id === id)?.run_status ?? '')) return 'delRunning'
     return id === viewed ? 'delViewed' : null
   }
-  /** Delete it, and offer to undo that; false when it stays. */
+  /** its disk has no recycle bin: deleting it cannot be undone */
+  const noBin = (id: string) => conn.status.find((e) => e.id === id)?.bin === false
+  /** Delete it, and offer to undo that where it can be undone; false when it stays. */
   async function remove(id: string, viewed: string | null): Promise<boolean> {
     if (deleting.value || conn.offline || kept(id, viewed)) return false
     deleting.value = id
+    let undoable = !noBin(id)
     try {
-      await api.deleteScenario(id)
+      undoable = (await api.deleteScenario(id)).bin ?? undoable
     } catch (e) {
       say(e)
       return false
     } finally {
       deleting.value = null
+    }
+    if (!undoable) {
+      toasts.show(t('runs.keep.deleted', { s: id }))
+      return true
     }
     toasts.show(t('runs.keep.deleted', { s: id }), {
       label: t('runs.keep.undo'),
@@ -68,5 +76,5 @@ export const useScenarioFolder = defineStore('scenarioFolder', () => {
     return true
   }
 
-  return { rereading, deleting, reread, show, kept, remove }
+  return { rereading, deleting, reread, show, kept, noBin, remove }
 })

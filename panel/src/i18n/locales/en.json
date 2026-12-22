@@ -728,7 +728,12 @@
         "taken": "There is already a scenario {s}",
         "gone": "It is in the Recycle Bin now"
       },
-      "delTip": "Move to the Recycle Bin · Delete"
+      "delTip": "Move to the Recycle Bin · Delete",
+      "delNoBin": "Delete for good",
+      "delTipNoBin": "Delete for good. This disk has no recycle bin · Delete",
+      "askNoBin": "This disk has no recycle bin. Deleting {s} cannot be undone.",
+      "yes": "Delete",
+      "no": "Cancel"
     }
   },
   "ho": {

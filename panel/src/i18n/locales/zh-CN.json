@@ -728,7 +728,12 @@
         "taken": "已经有叫 {s} 的情境",
         "gone": "已经在回收站了"
       },
-      "delTip": "移到回收站 · Delete"
+      "delTip": "移到回收站 · Delete",
+      "delNoBin": "永久删除",
+      "delTipNoBin": "永久删除（这个磁盘没有回收站）· Delete",
+      "askNoBin": "这个磁盘没有回收站。删掉 {s} 就找不回来了。",
+      "yes": "删除",
+      "no": "取消"
     }
   },
   "ho": {

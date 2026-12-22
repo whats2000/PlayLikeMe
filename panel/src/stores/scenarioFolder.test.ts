@@ -68,4 +68,22 @@ describe('the folder of scenarios', () => {
     await folder.remove('other', 'toy')
     for (const c of calls) expect(c).not.toHaveBeenCalled()
   })
+
+  it('on a disk with no recycle bin the toast only says it is deleted: nothing could undo it', async () => {
+    const { conn, folder, toasts } = make()
+    conn.status = [{ id: 'toy' }, { id: 'usb', bin: false }] as never
+    expect([folder.noBin('usb'), folder.noBin('toy')]).toEqual([true, false])
+    vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: false })
+    expect(await folder.remove('usb', 'toy')).toBe(true)
+    expect(toasts.latest).toMatchObject({ text: t('runs.keep.deleted', { s: 'usb' }) })
+    expect([toasts.latest!.label, toasts.latest!.undo]).toEqual(['', null])
+    expect(toasts.latest!.text).not.toMatch(/bin/i)
+  })
+
+  it('the daemon has the last word on whether it can be undone', async () => {
+    const { folder, toasts } = make()
+    vi.spyOn(api, 'deleteScenario').mockResolvedValue({ ok: true, bin: false })
+    await folder.remove('other', 'toy')
+    expect([toasts.latest!.label, toasts.latest!.undo]).toEqual(['', null])
+  })
 })

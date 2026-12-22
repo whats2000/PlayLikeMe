@@ -728,7 +728,12 @@
         "taken": "已經有叫 {s} 的情境",
         "gone": "已經在資源回收筒了"
       },
-      "delTip": "移到資源回收筒 · Delete"
+      "delTip": "移到資源回收筒 · Delete",
+      "delNoBin": "永久刪除",
+      "delTipNoBin": "永久刪除（這個磁碟沒有資源回收筒）· Delete",
+      "askNoBin": "這個磁碟沒有資源回收筒。刪掉 {s} 就救不回來了。",
+      "yes": "刪除",
+      "no": "取消"
     }
   },
   "ho": {

@@ -123,6 +123,7 @@ function onKey(e: KeyboardEvent): void {
 const untrusted = (id: string) => conn.status.find((e) => e.id === id)?.trusted === false
 function onHide(): void {
   open.value = false
+  asking.value = null
   add.close()
 }
 watch(() => add.done, (d) => {
@@ -136,10 +137,29 @@ watch(() => add.failed, () => {
 
 // something may have been put in the folder by hand meanwhile
 useEventListener(window, 'focus', () => void (open.value && folder.reread(true)))
-/** Delete a scenario; the keyboard goes on to the one that takes its place. */
-async function del(id: string): Promise<void> {
+const rowOf = (id: string) => document.querySelector<HTMLElement>(`.rpk [data-scenario="${CSS.escape(id)}"]`)
+/** the scenario asked about before it is deleted: its disk has no recycle bin, so nothing could undo it */
+const asking = ref<string | null>(null)
+/** Fold the question; the keyboard goes back to its line. */
+function unask(): void {
+  const id = asking.value
+  asking.value = null
+  if (id) void nextTick(() => rowOf(id)?.focus({ preventScroll: true }))
+}
+/** Delete a scenario; the keyboard goes on to the one that takes its place. Where nothing could undo
+ * it, the first press unfolds a question under its line (a second one folds it), and `sure` deletes. */
+async function del(id: string, sure = false): Promise<void> {
+  if (!sure && folder.noBin(id)) {
+    if (asking.value === id) return unask()
+    if (folder.deleting || folder.kept(id, scenario.value)) return
+    asking.value = id
+    await nextTick()
+    return rowOf(id)?.closest('.rpk-ln')?.querySelector<HTMLElement>('[data-a="delete-yes"]')?.focus({ preventScroll: true })
+  }
   const i = scenarios.value.indexOf(id)
-  if (!(await folder.remove(id, scenario.value)) || !open.value) return
+  if (!(await folder.remove(id, scenario.value))) return void (asking.value === id && unask())
+  if (asking.value === id) asking.value = null
+  if (!open.value) return
   const left = scenarios.value.filter((s) => s !== id)
   const next = left[Math.min(i, left.length - 1)]
   await nextTick()
@@ -147,7 +167,7 @@ async function del(id: string): Promise<void> {
   all.find((e) => e.dataset.scenario === next)?.focus({ preventScroll: true })
 }
 
-const offEsc = register('popover', () => open.value, () => close(true))
+const offEsc = register('popover', () => open.value, () => (asking.value ? unask() : close(true)))
 onBeforeUnmount(offEsc)
 </script>
 
@@ -216,17 +236,41 @@ onBeforeUnmount(offEsc)
               <i v-else class="rpk-ck" aria-hidden="true" />
             </button>
             <button
-              v-tooltip.bottom="t(`runs.keep.${folder.kept(s, scenario) ?? 'delTip'}`)"
+              v-tooltip.bottom="t(`runs.keep.${folder.kept(s, scenario) ?? (folder.noBin(s) ? 'delTipNoBin' : 'delTip')}`)"
               type="button"
               class="rpk-ib rpk-del"
               data-a="delete"
               tabindex="-1"
-              :aria-label="t('runs.keep.del')"
+              :aria-label="t(folder.noBin(s) ? 'runs.keep.delNoBin' : 'runs.keep.del')"
+              :aria-expanded="folder.noBin(s) ? asking === s : undefined"
               :aria-disabled="!!folder.kept(s, scenario) || undefined"
               @click.stop="del(s)"
             >
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4" /></svg>
             </button>
+            <!-- no recycle bin on its disk: the one question, folded under the line it is about -->
+            <div v-if="folder.noBin(s)" class="rpk-ask" :data-on="asking === s" :inert="asking !== s || undefined">
+              <div class="rpk-aski">
+                <div class="rpk-askc" role="group" :aria-labelledby="`rpk-ask-${s}`">
+                  <span :id="`rpk-ask-${s}`" class="rpk-askt">{{ t('runs.keep.askNoBin', { s }) }}</span>
+                  <span class="rpk-askb">
+                    <button
+                      type="button"
+                      class="rpk-danger solid"
+                      data-a="delete-yes"
+                      :aria-disabled="folder.deleting === s || undefined"
+                      @click="del(s, true)"
+                    >
+                      <LoadingSpin v-if="folder.deleting === s" :delay="0" :size="10" />
+                      <span>{{ t('runs.keep.yes') }}</span>
+                    </button>
+                    <button type="button" class="rpk-plain" data-a="delete-no" :aria-disabled="folder.deleting === s || undefined" @click="folder.deleting !== s && unask()">
+                      {{ t('runs.keep.no') }}
+                    </button>
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </TransitionGroup>
@@ -422,6 +466,83 @@ onBeforeUnmount(offEsc)
 .rpk-ln[data-going] {
   opacity: 0.5;
 }
+/* the question unfolds under its line and folds away again the same way, however it is closed; it is
+   inside the line, so a deleted line folds with its question as one */
+.rpk-ask {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
+}
+.rpk-ask[data-on='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.rpk-aski {
+  min-height: 0;
+  overflow: hidden;
+}
+.rpk-askc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0 6px 20px;
+}
+.rpk-askt {
+  flex: 1 1 160px;
+  line-height: 16px;
+}
+/* the two buttons stay together at the end, on the question's line or under it */
+.rpk-askb {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.rpk-ln:has(.rpk-ask[data-on='true']) .rpk-del {
+  opacity: 1;
+  color: var(--danger);
+}
+.rpk-ln:has(.rpk-ask[data-on='true']) .rpk-ck {
+  opacity: 0;
+}
+/* the buttons of Settings > Advanced's "clear now" question: solid red, and a plain one */
+.rpk-danger,
+.rpk-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: none;
+  color: var(--danger);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rpk-danger.solid {
+  background: var(--danger);
+  color: var(--bg);
+}
+.rpk-plain {
+  border-color: var(--border);
+  color: var(--fg);
+  font-weight: 400;
+}
+.rpk-danger[aria-disabled='true'],
+.rpk-plain[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.rpk-danger:focus-visible,
+.rpk-plain:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .rpk-ln-enter-active,
 .rpk-ln-leave-active {
   transition:
@@ -445,6 +566,7 @@ onBeforeUnmount(offEsc)
   .rpk-ln-enter-active,
   .rpk-ln-leave-active,
   .rpk-del,
+  .rpk-ask,
   .rpk-lni .rpk-ck {
     transition: none;
   }
