@@ -265,6 +265,18 @@ async def _publish_pending(request) -> None:
         log.exception("could not publish the pending count")
 
 
+def _publish_marks(request, sid: str | None, templates) -> None:
+    """The marks of these templates changed: every open panel reads them again."""
+    bus = request.app.state.bus
+    if bus is None or sid is None:
+        return
+    try:
+        for template in dict.fromkeys(templates):
+            bus.publish({"type": "marks", "scenario": sid, "template": template})
+    except Exception:
+        log.exception("could not publish the marks of %s", sid)
+
+
 async def _draft(request, sid: str) -> str:
     """The draft ref the path names, or 404."""
     n = request.path_params["n"]
@@ -394,14 +406,17 @@ async def change_mark(request):
         await _mark_call(request, auth.relabel_mark, sid, template, mark, label)
     if archived is not None:
         await _mark_call(request, auth.archive_mark, sid, template, mark, archived)
+    _publish_marks(request, sid, [template])
     return {"ok": True}
 
 
 async def delete_mark(request):
     """Delete an archived mark for good, with its frame when no other mark is on it."""
     sid, body = await _scenario(request), await _body(request)
-    return await _mark_call(request, _auth(request).delete_mark, sid,
-                            _field(body, "template", str), _field(body, "mark", str))
+    template = _field(body, "template", str)
+    out = await _mark_call(request, _auth(request).delete_mark, sid, template, _field(body, "mark", str))
+    _publish_marks(request, sid, [template])
+    return out
 
 
 async def ui_run(request):
@@ -613,6 +628,7 @@ async def reject(request):
     ref = await _draft(request, sid)
     note, marks = _field(body, "note", str), _marks(body)
     await _checked(_auth(request).reject, sid, ref, note, marks)
+    _publish_marks(request, sid, [m.template for m in marks])
     await _publish_pending(request)
     return {"ok": True}
 
@@ -650,7 +666,10 @@ async def unpin(request):
 async def mark(request):
     body = await _body(request)
     sid = await _scenario(request, _field(body, "scenario", str))
-    return to_json(await _checked(_auth(request).mark, sid, _mark(body)))
+    one = _mark(body)
+    kept = await _checked(_auth(request).mark, sid, one)
+    _publish_marks(request, sid, [one.template])
+    return to_json(kept)
 
 
 async def handoff(request):
@@ -666,6 +685,9 @@ async def handoff(request):
                          _field(body, "note", str), _marks(body), context,
                          _field(body, "prompt", str, None), _field(body, "scenario", str, None),
                          screenshot=shot, pictures=_pictures(body))
+    if given := _marks(body):   # kept under the handoff's scenario (an incident's, when it names one)
+        hs = await run_in_threadpool(_auth(request).handoffs, mark_seen=False)
+        _publish_marks(request, next((h.scenario for h in hs if h.id == hid), None), [m.template for m in given])
     return {"id": hid}
 
 

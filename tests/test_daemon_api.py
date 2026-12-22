@@ -560,3 +560,39 @@ def test_marks_routes_refuse_what_is_not_there(api):
         assert r.status_code == code and set(r.json()) == {"error"}, body
     assert api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": "nope-0"}).status_code == 404
     assert api.put("/api/scenarios/nope/marks", {"template": "go", "mark": mid, "archived": True}).status_code == 404
+
+
+def test_a_box_marked_again_comes_back_from_the_archive(api):
+    frame = api.bundle()
+    mid = _a_mark(api, frame)
+    api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True})
+    r = api.post("/api/handoffs", {"note": "look", "scenario": "toy", "marks": [
+        {"frame": frame, "box": BOX, "label": "look_alike", "template": "go"}]})
+    assert r.status_code == 200, r.text
+    [m] = api.get("/api/scenarios/toy/marks/go").json()
+    assert m["id"] == mid and m["archived"] is False and m["archived_at"] is None
+    assert m["label"] == "look_alike" and m["from"] == {"kind": "handoff", "handoff": r.json()["id"], "draft": None}
+
+
+def test_each_change_to_a_templates_marks_is_told_to_every_panel(api):
+    sub = api.bus.subscribe()
+    told = {"type": "marks", "scenario": "toy", "template": "go"}
+    is_marks = lambda it: it["type"] == "marks"  # noqa: E731
+    frame = api.bundle()
+    mid = _a_mark(api, frame)
+    assert wait_for(sub, is_marks)[0] == told
+    api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True})
+    assert wait_for(sub, is_marks)[0] == told
+    api.post("/api/handoffs", {"note": "look", "scenario": "toy", "marks": [
+        {"frame": frame, "box": BOX, "label": "look_alike", "template": "go"}]})
+    assert wait_for(sub, is_marks)[0] == told
+    api.post("/api/handoffs", {"note": "no marks", "scenario": "toy"})
+    api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True})
+    item, seen = wait_for(sub, is_marks)
+    assert item == told and sum(map(is_marks, seen)) == 1   # a handoff without marks tells nothing
+    api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": mid})
+    assert wait_for(sub, is_marks)[0] == told
+    api.propose()
+    api.post("/api/scenarios/toy/drafts/1/reject", {"note": "no", "marks": [
+        {"frame": frame, "box": BOX, "label": "look_alike", "template": "go"}]})
+    assert wait_for(sub, is_marks)[0] == told

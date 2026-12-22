@@ -46,7 +46,8 @@ def _agent_name(ctx: Context) -> str:
 
 
 def build_mcp(auth: Authoring, bus=None) -> FastMCP:
-    """`bus`, when given, hears the pending count after the agent proposes or verifies."""
+    """`bus`, when given, hears the pending count after the agent proposes or verifies, and
+    which template's marks changed after the agent changes one."""
     mcp = FastMCP("playlikeme", instructions=INSTRUCTIONS, transport_security=_LOOPBACK)
 
     async def call(fn, *args) -> list:
@@ -60,6 +61,15 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
             bus.publish({"type": "pending", "count": len(await anyio.to_thread.run_sync(auth.pending))})
         except Exception:
             log.exception("could not publish the pending count")
+
+    def publish_marks(scenario: str, template: str) -> None:
+        """The marks of `template` changed: every open panel reads them again."""
+        if bus is None:
+            return
+        try:  # the change is made: a failure here is logged, never the tool's answer
+            bus.publish({"type": "marks", "scenario": scenario, "template": template})
+        except Exception:
+            log.exception("could not publish the marks of %s", template)
 
     tool = mcp.tool(structured_output=False)
     # Arguments are typed loosely (a list, an int or its text) and checked in `tools`, so a
@@ -115,23 +125,31 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
     async def relabel_mark(scenario: str, template: str, mark: str, label: str):
         """Change a mark's label to should_match or look_alike, as the author's label menu does.
         Relabel only what the author confirmed, or what is plainly wrong."""
-        return await call(tools.relabel_mark, scenario, template, mark, label)
+        out = await call(tools.relabel_mark, scenario, template, mark, label)
+        publish_marks(scenario, template)
+        return out
 
     @tool
     async def archive_mark(scenario: str, template: str, mark: str):
         """Archive a mark: verify leaves it out, and it can be taken back."""
-        return await call(tools.archive_mark, scenario, template, mark)
+        out = await call(tools.archive_mark, scenario, template, mark)
+        publish_marks(scenario, template)
+        return out
 
     @tool
     async def restore_mark(scenario: str, template: str, mark: str):
         """Take an archived mark back: every draft is checked against it again."""
-        return await call(tools.restore_mark, scenario, template, mark)
+        out = await call(tools.restore_mark, scenario, template, mark)
+        publish_marks(scenario, template)
+        return out
 
     @tool
     async def delete_mark(scenario: str, template: str, mark: str):
         """Delete an archived mark for good, with its frame. Refuses a mark that is not archived.
         Ask the author first unless it is clearly of no use."""
-        return await call(tools.delete_mark, scenario, template, mark)
+        out = await call(tools.delete_mark, scenario, template, mark)
+        publish_marks(scenario, template)
+        return out
 
     @tool
     async def get_samples(scenario: str, template: str, limit: int | str = 8):

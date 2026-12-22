@@ -357,3 +357,25 @@ def test_the_agent_relabels_archives_takes_back_and_deletes(auth):
         tools.archive_mark(auth, "toy", "go", m.id)
     with pytest.raises(ToolError):
         tools.relabel_mark(auth, "toy", "go", m.id, "maybe")
+
+
+def test_get_marks_shows_an_archived_box_marked_again_back_with_its_new_label(auth):
+    m = _go_mark(auth)
+    tools.archive_mark(auth, "toy", "go", m.id)
+    hid = auth.handoff(None, "look", [Mark(m.origin, m.box, "look_alike", "go")], scenario="toy")
+    text = _text(tools.get_marks(auth, "toy", "go"))
+    assert f"{m.id}: look_alike by author" in text and f"from handoff {hid}" in text
+    assert "archived" not in text and text.count("\n") == 0   # still one mark
+
+
+def test_the_agents_changes_to_marks_are_told_to_every_panel(auth):
+    from playlikeme.daemon.bus import Bus
+    bus = Bus()
+    sub = bus.subscribe()
+    mcp = build_mcp(auth, bus)
+    m = _go_mark(auth)
+    told = {"type": "marks", "scenario": "toy", "template": "go"}
+    for name in ("relabel_mark", "archive_mark", "restore_mark", "archive_mark", "delete_mark"):
+        args = {"scenario": "toy", "template": "go", "mark": m.id}
+        anyio.run(mcp.call_tool, name, {**args, "label": "look_alike"} if name == "relabel_mark" else args)
+        assert sub.get(timeout=1) == told, name
