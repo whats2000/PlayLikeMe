@@ -16,9 +16,11 @@ Contradictions found, for the owner to settle:
 - **Handing over from the panel** says `get_handoffs` gives the agent the
   prompt. It still does, but it is deprecated here in favour of `get_inbox`.
 - **One write path**: today the agent can answer a handoff and the panel
-  cannot even list handoffs (it only adds and withdraws them). Nothing deletes
-  an archived draft, from either side. This spec lists the panel parts that
-  close those gaps as demo work.
+  cannot even list handoffs (it only adds and withdraws them). This spec lists
+  the panel parts that close that gap as demo work. The draft archive is
+  built since (plm2-draft-archive): both sides restore and delete archived
+  drafts, and `restore_draft` / `delete_draft` exist, their `item` closing a
+  handoff until the inbox makes it any item.
 
 ## What the author expects
 
