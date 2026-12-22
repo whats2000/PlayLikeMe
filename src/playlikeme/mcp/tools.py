@@ -438,15 +438,61 @@ def _verify_text(result) -> str:
     return "\n".join(lines)
 
 
+def _draft_ref(draft) -> str:
+    """A draft as `draft/<n>`, from n, "n" or "draft/<n>"."""
+    text = str(draft).strip()
+    n = text.removeprefix("draft/")
+    if isinstance(draft, bool) or not n.isdigit():
+        raise ToolError(f"draft must be a number or draft/<n>, not {draft!r}")
+    return f"draft/{int(n)}"
+
+
 @_errors
 def propose_change(auth: Authoring, scenario: str, patch: dict, reason: str,
-                   incident: str | None = None, agent_name: str = "agent") -> list[dict]:
-    ref = auth.propose(scenario, _patch(patch), reason, Author("agent", agent_name or "agent"), incident)
+                   incident: str | None = None, agent_name: str = "agent", replaces=None) -> list[dict]:
+    old = None if replaces is None else int(_draft_ref(replaces).split("/")[1])
+    ref = auth.propose(scenario, _patch(patch), reason, Author("agent", agent_name or "agent"), incident, old)
     try:
         summary = verify(auth, scenario, ref)[0]["text"]
     except ToolError as e:  # the draft is made: say so, and why it is unverified
         summary = f"verify failed: {e}"
-    return [_text(f"proposed {ref}; the author decides whether it goes live\n{summary}")]
+    moved = "" if old is None else f"; draft/{old} is in the archive, replaced by it"
+    return [_text(f"proposed {ref}{moved}; the author decides whether it goes live\n{summary}")]
+
+
+def _close_item(auth: Authoring, item, text: str) -> str:
+    if item is None:
+        return ""
+    auth.reply_handoff(_whole(item, "item"), text)
+    return f"; item {item} closed"
+
+
+@_errors
+def restore_draft(auth: Authoring, scenario: str, draft, item=None) -> list[dict]:
+    """Take an archived draft back to waiting for the author, as the panel's Take back."""
+    ref = _draft_ref(draft)
+    auth.restore(scenario, ref)
+    return [_text(f"{ref} is waiting for the author again{_close_item(auth, item, f'restored {ref}')}")]
+
+
+@_errors
+def delete_draft(auth: Authoring, scenario: str, draft, item=None) -> list[dict]:
+    """Delete an archived draft for good, as the panel's Delete for good."""
+    ref = _draft_ref(draft)
+    auth.delete_draft(scenario, ref)
+    return [_text(f"deleted {ref} for good: its branch and trial results are gone"
+                  f"{_close_item(auth, item, f'deleted {ref}')}")]
+
+
+def _archive_line(d) -> str | None:
+    """Where an archived draft is, and why, for the agent."""
+    if not d.archived:
+        return None
+    if d.replaced_by is not None:
+        return f"in the archive: replaced by draft/{d.replaced_by} (restore_draft takes it back, delete_draft deletes it)"
+    note = str((d.reject or {}).get("note") or "").strip()
+    said = f'"{note}"' if note else "no reason given (ask the author why before changing it again)"
+    return f"in the archive: sent back by the author: {said} (restore_draft takes it back, delete_draft deletes it)"
 
 
 @_errors
@@ -464,6 +510,8 @@ def get_draft_changes(auth: Authoring, scenario: str, draft: str) -> list[dict]:
                                                        if doc["stale"] else "")),
            *([f"it cannot go live: {doc['conflict']['text']}"] if doc["conflict"] else []),
            f"title: {doc['title']}"]
+    if line := _archive_line(auth.draft(scenario, doc["ref"])):
+        out.insert(1, line)
     if doc["why"]:
         out.append(f"why: {doc['why']}")
     v = doc["verify"]

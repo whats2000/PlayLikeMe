@@ -29,7 +29,8 @@ from test_authoring_drafts import yaml_with
 
 TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
          "get_marks", "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
-         "identify_frame", "test_node", "cut_template", "get_handoff_image", "get_draft_changes"}
+         "identify_frame", "test_node", "cut_template", "get_handoff_image", "get_draft_changes",
+         "restore_draft", "delete_draft"}
 
 
 @pytest.fixture

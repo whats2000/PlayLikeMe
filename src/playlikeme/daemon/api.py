@@ -494,7 +494,8 @@ async def propose(request):
     patch = _patch(_field(body, "patch", dict))
     reason = _field(body, "reason", str)
     incident = _field(body, "incident", str, None)
-    ref = await run_in_threadpool(_auth(request).propose, sid, patch, reason, PANEL, incident)
+    replaces = _field(body, "replaces", int, None)   # a waiting draft this one replaces: it is archived
+    ref = await run_in_threadpool(_auth(request).propose, sid, patch, reason, PANEL, incident, replaces)
     await _publish_pending(request)
     return {"ref": ref}
 
@@ -527,6 +528,14 @@ async def restore(request):
     """Take a rejected or superseded draft back to pending (the undo of a reject or a go-live)."""
     sid = await _scenario(request)
     await run_in_threadpool(_auth(request).restore, sid, await _draft(request, sid))
+    await _publish_pending(request)
+    return {"ok": True}
+
+
+async def delete_draft(request):
+    """Delete an archived draft for good: its branch and trial results, then `git gc --auto`."""
+    sid = await _scenario(request)
+    await run_in_threadpool(_auth(request).delete_draft, sid, await _draft(request, sid))
     await _publish_pending(request)
     return {"ok": True}
 
@@ -815,6 +824,7 @@ def routes() -> list[Route]:
         _route("/api/scenarios/{id}/drafts/{n:int}/changes", draft_changes),
         _route("/api/scenarios/{id}/drafts/{n:int}/reject", reject, post),
         _route("/api/scenarios/{id}/drafts/{n:int}/restore", restore, post),
+        _route("/api/scenarios/{id}/drafts/{n:int}/delete", delete_draft, post),
         _route("/api/scenarios/{id}/go-live", go_live, post),
         _route("/api/scenarios/{id}/pin", pin, post),
         _route("/api/scenarios/{id}/unpin", unpin, post),

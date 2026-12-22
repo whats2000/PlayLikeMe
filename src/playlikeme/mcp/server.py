@@ -133,11 +133,31 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
 
     @tool
     async def propose_change(scenario: str, patch: dict, reason: str,
-                             ctx: Context, incident: str | None = None):
+                             ctx: Context, incident: str | None = None, replaces: int | str | None = None):
         """Propose a draft: patch maps a scenario file path to its new text, {"base64": ...}
         for binary content, or null to delete it. Verify runs right after. The author decides
-        whether a draft goes live."""
-        out = await call(tools.propose_change, scenario, patch, reason, incident, _agent_name(ctx))
+        whether a draft goes live. replaces (a waiting draft, n or draft/<n>) puts that draft
+        in the archive, marked replaced by this one."""
+        out = await call(tools.propose_change, scenario, patch, reason, incident, _agent_name(ctx), replaces)
+        await publish_pending()
+        return out
+
+    @tool
+    async def restore_draft(scenario: str, draft: int | str, item: int | str | None = None):
+        """Take a draft in the archive (sent back by the author, or replaced by a newer draft)
+        back to waiting for the author, as the panel's Take back. item: the handoff this deals
+        with, which it closes."""
+        out = await call(tools.restore_draft, scenario, draft, item)
+        await publish_pending()
+        return out
+
+    @tool
+    async def delete_draft(scenario: str, draft: int | str, item: int | str | None = None):
+        """Delete a draft in the archive for good: its branch and trial results go. Refuses a
+        draft that is not in the archive. Delete when it is clearly of no use (replaced, out of
+        date); ask the author when that is not clear. item: the handoff this deals with, which
+        it closes."""
+        out = await call(tools.delete_draft, scenario, draft, item)
         await publish_pending()
         return out
 
