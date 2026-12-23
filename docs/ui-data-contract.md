@@ -296,7 +296,7 @@ unusable value reads as its default, one out of range is clamped):
 | `frames_per_screen` | 5–100 | 20 |
 | `frames_limit_gb` | 1–500; absent: no limit | absent |
 | `runs_keep` | 1–20 (a larger one written by hand is read as it is) | 3 |
-| `inbox_keep_days` (planned) | 1–90 | 7 |
+| `inbox_keep_days` (its row in the panel is planned) | 1–90 | 7 |
 
 A change reaches a running run on its next saved frame and finished runs on the next sweep.
 With a limit, once all runs' frames together pass it, the oldest ordinary frames (by file
@@ -305,7 +305,7 @@ after each run ends, every 30 s while a run is live, and after a settings change
 
 | Request | Answer |
 |---|---|
-| `GET /api/settings/frames` | `{keep_by, keep_minutes, keep_count, limit_gb, per_screen, runs_keep}` (`limit_gb` null: no limit) |
+| `GET /api/settings/frames` | `{keep_by, keep_minutes, keep_count, limit_gb, per_screen, runs_keep, inbox_keep_days}` (`limit_gb` null: no limit) |
 | `PUT /api/settings/frames` | any of those keys; the full object back. A value out of range or an unknown key: 400, `code: "range"`, nothing changed |
 | `GET /api/frames/usage` | `{used, protected, free, total, rate}`: bytes all runs' frames take, of which pinned or held (never cleared), the disk's free and total bytes, and frames saved a second over the last minute |
 | `POST /api/frames/clear` | deletes every ordinary frame of every run now: `{freed: bytes}` |
@@ -340,8 +340,9 @@ own storage beside the queue (`queue/frames/<id>/`), and a frame ref whose run i
 reads from that copy (tools, `get_handoff_image`, `get_frame`). Inbox items clean up after
 themselves (design.md, What the engine stores): every waiting item (`new`, `read`) stays, and
 the rest go `inbox_keep_days` (default 7) after they were dealt with, each with its files and
-queue entries; a withdrawn one keeps its files until then (planned, spec
-`2026-12-23-inbox-time-limit.md`; today the rest fill up to 20 in all). The
+queue entries; a withdrawn one keeps its files until then (spec
+`2026-12-23-inbox-time-limit.md`). The daemon tidies them at start, after each inbox change
+and after a settings change. The
 routes are in The agent's inbox.
 
 ## The agent's inbox
@@ -378,7 +379,7 @@ nobody).
 | `POST /api/inbox/{id}/withdraw` | `{"ok": true}`: the item is `withdrawn` and the agent is refused on it; a replacing item gives its original back as it was. 409 `not_waiting` when it does not wait |
 | `POST /api/inbox/{id}/unwithdraw` | `{"ok": true}`: back as it was (`new` or `read`); a rewrite whose original still waits replaces it again, else follows it. 409 `not_waiting` on an item not withdrawn by the author (a replaced one comes back only through its replacement) |
 | `POST /api/inbox/{id}/undo` | the send toast's 復原: as withdraw |
-| `GET /api/inbox/wait?after=<id>&timeout=<s>` | the mailbox's long-poll: `{items: [{id, kind, subject, replaces}], top}`, the waiting items with a higher id at once, else held until one is added, `timeout` seconds pass (default and most 60) or the caller goes away; `top` is the highest id given, or `after`. A mailbox listens while one is held and 5 s after |
+| `GET /api/inbox/wait?after=<id>&timeout=<s>&known=<ids>` | the mailbox's long-poll: `{items: [{id, kind, subject, replaces}], top, withdrawn: [{id, replaced_by}], open}`, at once when there is something to tell, else held until there is, `timeout` seconds pass (default and most 60) or the caller goes away. `items`: the waiting items with a higher id, and any that waits again (restored). `withdrawn`: of the waiting items the mailbox knows of (`known`, comma-separated ids; without it, those up to `after` that wait when the request comes), each one withdrawn, or replaced (`replaced_by`). `open`: every waiting item, for the next request's `known`. `top` is the highest id given, or `after`. A mailbox listens while one is held and 5 s after |
 
 `POST /api/handoffs` takes `rewrites` (the item rewritten, from 重新編寫) and answers `{id}`,
 with `replaces` when the original still waited and was replaced; 404 when no such item is kept.
