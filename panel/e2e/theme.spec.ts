@@ -6,6 +6,7 @@ import { expect, openPanel, test } from './helpers'
 interface Hook {
   level(): string
   enterPoint(sid: string): [number, number] | null
+  nodeRect(key: string): object | null
   busy(): boolean
 }
 type W = { __plm: { canvas: Hook } }
@@ -17,7 +18,8 @@ const DARK_BG = [0x16, 0x18, 0x1d]
 async function open(page: Page, width = 1200, scheme: 'light' | 'dark' = 'light') {
   await openPanel(page, { width, theme: scheme, e2e: true })
   await expect(page.locator('.work.ready')).toBeVisible()
-  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas)
+  // the scenario is read and drawn: beside other tests that takes seconds, and the minimap is blank until then
+  await page.waitForFunction(() => !!(window as unknown as W).__plm?.canvas?.nodeRect('s:menu'), null, { timeout: 30_000 })
   await settle(page)
 }
 

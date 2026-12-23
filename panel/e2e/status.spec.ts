@@ -8,7 +8,9 @@ for (const theme of ['light', 'dark'] as const) {
     test(`title bar never wraps and the status has a tooltip at ${width} px, ${theme}`, async ({ page }) => {
       await openPanel(page, { width, theme })
       const st = bar(page).locator('.st')
-      await expect(st.locator('.st-tx').last()).not.toHaveText('')
+      // the run is read (its reason is there, shown or not): beside other tests that takes seconds,
+      // and the bar says something shorter until then
+      await expect(st.locator('.st-why')).toHaveCount(1, { timeout: 30_000 })
       const { sh, ch, h } = await bar(page).evaluate((el) => ({
         sh: el.scrollHeight,
         ch: el.clientHeight,

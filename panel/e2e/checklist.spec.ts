@@ -437,6 +437,7 @@ test.describe('Inspector and split', () => {
     await open(page, 1200)
     const sash = page.locator('.work [role="separator"]').first()
     const w0 = (await box(page, '[data-region="inspector"]')).width
+    const rest = (await sash.getAttribute('aria-valuenow'))!
     const s = await box(page, '.work [role="separator"]')
     await dragBy(page, { x: s.x + s.width / 2, y: s.y + s.height / 2 }, -80, 0)
     const w1 = (await box(page, '[data-region="inspector"]')).width
@@ -446,6 +447,8 @@ test.describe('Inspector and split', () => {
     await expect.poll(async () => Math.round((await box(page, '[data-region="inspector"]')).width)).toBe(Math.round(w1))
     await sash.dblclick()
     await expect.poll(async () => Math.abs((await box(page, '[data-region="inspector"]')).width - w0)).toBeLessThanOrEqual(1)
+    // the glide back is over: a key pressed in its last pixel stops it there, and moves on from there
+    await expect(sash).toHaveAttribute('aria-valuenow', rest)
     await sash.focus()
     await page.keyboard.press('ArrowLeft')
     await expect.poll(async () => Math.round((await box(page, '[data-region="inspector"]')).width - w0)).toBe(10)
