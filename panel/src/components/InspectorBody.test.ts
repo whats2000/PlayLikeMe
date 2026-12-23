@@ -40,8 +40,8 @@ const openRule = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('.ru.op
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
-  // lists (the drafts, the versions) answer empty lists; the rest an empty object
-  vi.stubGlobal('fetch', vi.fn(async (u: unknown) => new Response(/\/(drafts|versions)\b/.test(String(u)) ? '[]' : '{}', { status: 200 })))
+  // lists (the drafts, the versions, a template's marks) answer empty lists; the rest an empty object
+  vi.stubGlobal('fetch', vi.fn(async (u: unknown) => new Response(/\/(drafts|versions|marks)\b/.test(String(u)) ? '[]' : '{}', { status: 200 })))
   // jsdom lays nothing out: give the frame viewer a size, so it asks a frame
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
 })

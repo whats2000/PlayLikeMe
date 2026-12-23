@@ -154,7 +154,8 @@ def test_a_stop_is_told_before_what_is_still_to_be_written(hosted):
     # told again once all is written and the frames are swept: the panel reads the run then
     assert end["written"] is False
     assert not [it for it in rest if it["type"] == "run"]     # a new run may have begun by now
-    assert rest[-1] == {"type": "written", "scenario": "toy", "run": rid}
+    # nothing of this run follows it (the usage of every run's frames, `frames.usage`, may)
+    assert [it for it in rest if it.get("run") == rid][-1] == {"type": "written", "scenario": "toy", "run": rid}
     log = lines(auth, rid)
     assert len(late) > 3 and late == sorted(late)        # the panel still gets the last steps
     assert (log[-1]["status"], log[-1]["stop"]) == ("stopped", "stopped by the author")
