@@ -296,6 +296,7 @@ unusable value reads as its default, one out of range is clamped):
 | `frames_per_screen` | 5–100 | 20 |
 | `frames_limit_gb` | 1–500; absent: no limit | absent |
 | `runs_keep` | 1–20 (a larger one written by hand is read as it is) | 3 |
+| `inbox_keep_days` (planned) | 1–90 | 7 |
 
 A change reaches a running run on its next saved frame and finished runs on the next sweep.
 With a limit, once all runs' frames together pass it, the oldest ordinary frames (by file
@@ -338,8 +339,9 @@ names (its marks' frames and any `run/<run>/<frame>` in its words or context) in
 own storage beside the queue (`queue/frames/<id>/`), and a frame ref whose run is gone
 reads from that copy (tools, `get_handoff_image`, `get_frame`). Inbox items clean up after
 themselves (design.md, What the engine stores): every waiting item (`new`, `read`) stays, and
-the rest fill up to 20 in all, newest first, each going with its files and queue entries; a
-withdrawn one keeps its files until then (the daemon tidies them when it cleans up runs). The
+the rest go `inbox_keep_days` (default 7) after they were dealt with, each with its files and
+queue entries; a withdrawn one keeps its files until then (planned, spec
+`2026-12-23-inbox-time-limit.md`; today the rest fill up to 20 in all). The
 routes are in The agent's inbox.
 
 ## The agent's inbox

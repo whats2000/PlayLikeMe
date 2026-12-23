@@ -366,6 +366,8 @@ another; withdraw only in the open item; 20 kept.
 ## Owner decisions (2026-12-23)
 
 1. **Every waiting item stays and shows; the rest fill up to 20 in all.**
+   (Replaced 2026-12-23: the rest go 7 days after they were dealt with,
+   spec `2026-12-23-inbox-time-limit.md`.)
    The demo's list cut at 20, which would hide waiting items past 20
    (against decision 4). The owner chose to keep and show every waiting
    item; only items dealt with (drafted, ended, withdrawn) are dropped, the
