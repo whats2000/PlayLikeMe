@@ -57,5 +57,6 @@ say so in the chat. A restore wakes it too, as a new waiting item.
 ## The panel
 
 One row in Settings > Advanced, below the run limit: "Inbox: keep items the
-agent dealt with" N days. Demo first (`plm2-inbox-keep`). The list itself does
+agent dealt with" N days. Demo first (`plm2-inbox-keep`). Built: the row is
+in 更多 under the runs kept, 1–90 days, a slider and a box like the runs row. The list itself does
 not change; an item simply stops showing once it goes.
