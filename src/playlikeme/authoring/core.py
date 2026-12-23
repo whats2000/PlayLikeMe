@@ -1195,9 +1195,11 @@ class Authoring:
                 out.append(MarkView(s, score, bar))
             return out
 
-    def pending(self) -> list[PendingItem]:
+    def pending(self, scenario: str | None = None) -> list[PendingItem]:
+        """The drafts waiting for the author, of every scenario or of one (which reads no other)."""
         with self._lock:
-            items = [PendingItem(sid, d) for sid in self._readable() for d in self.drafts(sid)
+            items = [PendingItem(sid, d) for sid in (self._readable() if scenario is None else [scenario])
+                     for d in self.drafts(sid)
                      if d.state in ("pending", "going_live")]
             return sorted(items, key=lambda i: i.draft.n, reverse=True)
 

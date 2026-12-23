@@ -339,7 +339,7 @@ def render(auth, h) -> str:
     run_line = f"run {run}" + (f" (stopped: {stop})" if stop else "")
     if sid:
         live = auth.live_state(sid)
-        pending = sum(1 for p in auth.pending() if p.scenario == sid)
+        pending = len(auth.pending(sid))
         run_line += f" · scenario {sid} v{live.live}" + (f" · {pending} pending draft(s)" if pending else "")
     out = [f'<handoff id="{_attr(h.id)}" scenario="{_attr(sid or "-")}" at="{_attr(h.added)}">', "<context>"]
     out += _section("where", [where or "(not recorded)", run_line])

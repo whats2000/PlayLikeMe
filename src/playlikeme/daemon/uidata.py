@@ -374,7 +374,7 @@ def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict], range_m
         "run": shown,
         "runs": runs,
         "versions": {"live": live.live, "going_live": live.going_live, "pinned": live.pinned,
-                     "pending": sum(1 for p in auth.pending() if p.scenario == sid),
+                     "pending": len(auth.pending(sid)),
                      "history": to_json(versions)},
         "memory_names": _memory_names(scenario),
     }

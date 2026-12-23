@@ -11,6 +11,7 @@ import shutil
 import tarfile
 import tempfile
 import uuid
+from collections.abc import Iterable
 from fnmatch import fnmatchcase
 from importlib import resources
 from string import Template
@@ -212,6 +213,7 @@ class ScenarioRepo:
     def versions(self) -> list[Version]:
         out = []
         commits = self._s("rev-list", "--first-parent", "--reverse", self.main).split()
+        self._read_commits(commits)
         for n, c in enumerate(commits, 1):
             header, _, message = self._commit(c).partition("\n\n")
             t = _parse_trailers("\n\n" + message)
@@ -301,6 +303,25 @@ class ScenarioRepo:
                 self._commits[commit] = raw
         return raw
 
+    def _read_commits(self, commits: Iterable[str]) -> None:
+        """Read the commit objects `commits` (full ids) not read yet, with one git process for all
+        of them: a process each made the first look at a scenario with many versions slow."""
+        want = [c for c in dict.fromkeys(commits) if c not in self._commits and _OBJECT_ID.fullmatch(c)]
+        if len(want) < 2:
+            return   # `_commit` reads one
+        out = self._g("cat-file", "--batch", input="".join(f"{c}\n" for c in want).encode())
+        at = 0
+        while at < len(out):   # "<id> commit <size>\n<object>\n"
+            end = out.index(b"\n", at)
+            head = out[at:end].split()
+            at = end + 1
+            if len(head) != 3:   # "<id> missing": `_commit` says what is wrong with it
+                continue
+            size = int(head[2])
+            if head[1] == b"commit":
+                self._commits[head[0].decode()] = out[at:at + size].decode("utf-8")
+            at += size + 1
+
     def _commit_message(self, commit: str) -> str:
         return self._commit(commit).partition("\n\n")[2]
 
@@ -364,8 +385,10 @@ class ScenarioRepo:
     def draft_commits(self) -> dict[int, str]:
         """Every draft's commit, by its number, in order."""
         prefix = "refs/heads/draft/"
-        return dict(sorted((int(name[len(prefix):]), sha) for name, sha in self.refs(prefix).items()
-                           if name[len(prefix):].isdigit()))
+        found = dict(sorted((int(name[len(prefix):]), sha) for name, sha in self.refs(prefix).items()
+                            if name[len(prefix):].isdigit()))
+        self._read_commits(found.values())
+        return found
 
     def delete_draft(self, n: int) -> None:
         self._g("update-ref", "-d", f"refs/heads/draft/{n}")

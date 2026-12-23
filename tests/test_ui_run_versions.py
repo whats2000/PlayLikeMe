@@ -5,6 +5,7 @@
 """GET /api/ui/run reads every version of the scenario once per call: its work grows
 with the version count, not with its square (a scenario taken live many times)."""
 import json
+import shutil
 from collections import Counter
 
 import yaml
@@ -24,9 +25,11 @@ class CountingGit(Git):
     def __init__(self):
         super().__init__()
         self.calls: Counter[str] = Counter()
+        self.repos: set[str] = set()   # the folders it ran in
 
     def run(self, repo, *args, **kw):
         self.calls[args[0]] += 1
+        self.repos.add(repo.name)
         return super().run(repo, *args, **kw)
 
 
@@ -62,3 +65,32 @@ def test_ui_run_work_grows_linearly_with_versions(tmp_path):
     big, b_by = git_calls(tmp_path / "b", 16)
     # four times the versions (and drafts): at most four times the git calls, plus a little.
     assert big <= 4 * small + 8, (small, s_by, big, b_by)
+
+
+def test_ui_run_reads_no_other_scenario(tmp_path):
+    root = toy_workspace(tmp_path)
+    shutil.copytree(root / "scenarios" / "toy", root / "scenarios" / "other")
+    git = CountingGit()
+    a = Authoring(root, FakeClock(), git)
+    for sid in ("toy", "other"):   # each has a draft waiting
+        a.propose(sid, {"toy.yaml": yaml.safe_dump(toy_doc(), sort_keys=False)}, "again", AGENT)
+    cold = Authoring(root, FakeClock(), git)
+    git.repos.clear()
+    assert uidata.ui_run(cold, "toy", "latest", [])["versions"]["pending"] == 1
+    assert git.repos == {"toy"}   # opening one scenario costs the same however many there are
+    assert [i.scenario for i in cold.pending("other")] == ["other"]
+    assert {i.scenario for i in cold.pending()} == {"toy", "other"}
+
+
+def test_a_first_read_of_versions_and_drafts_does_not_grow_with_them(tmp_path):
+    """One git process a commit made the first opening of the panel take seconds (a process is
+    tens of milliseconds on Windows)."""
+    def cold(name: str, versions: int) -> int:
+        a, _ = scenario_with(tmp_path / name, versions)
+        git = CountingGit()
+        fresh = Authoring(a.ws.root, FakeClock(), git)
+        fresh.scenario_ids()
+        got = fresh.versions("toy"), fresh.drafts("toy")
+        assert got == (a.versions("toy"), a.drafts("toy"))
+        return sum(git.calls.values())
+    assert cold("s", 3) == cold("b", 9)
