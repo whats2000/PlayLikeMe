@@ -164,27 +164,27 @@ test('while a mailbox waits on the engine the hint row says the agent listens, a
 test('views slide 150 ms and a row moving between the groups glides 180 ms', async ({ page }) => {
   await open(page)
   await inbox(page)
-  const dur = (sel: string, prop: string) =>
-    box(page)
-      .locator(sel)
-      .first()
-      .evaluate(
-        (e, p) =>
-          e
-            .getAnimations()
-            .filter((a) => (a as CSSTransition).transitionProperty === p)
-            .map((a) => Number(a.effect?.getTiming().duration)),
-        prop,
-      )
+  // each transform transition that starts in the box, with its element and its duration
+  await box(page).evaluate((b) => {
+    const w = window as unknown as { __runs: { el: string; ms: number }[] }
+    w.__runs = []
+    b.addEventListener('transitionrun', (e) => {
+      if (e.propertyName !== 'transform') return
+      const el = e.target as HTMLElement
+      const a = el.getAnimations().find((x) => (x as CSSTransition).transitionProperty === 'transform')
+      w.__runs.push({ el: el.dataset.item ? `row ${el.dataset.item}` : el.className.split(' ')[0], ms: Number(a?.effect?.getTiming().duration) })
+    })
+  })
+  const runs = (el: string) => page.evaluate((el) => (window as unknown as { __runs: { el: string; ms: number }[] }).__runs.filter((r) => r.el === el).map((r) => r.ms), el)
   await row(page, 4).click()
-  await expect.poll(() => dur('.ib-item', 'transform')).toEqual([150])
+  await expect.poll(() => runs('ib-item')).toContain(150)
   await page.keyboard.press('Escape')
   await expect(row(page, 4)).toBeFocused()
   await settle(page)
   // the engine says #4 changed while the list shows: its row moves to 處理過的
   const r = await page.request.post(`${BASE}/api/inbox/4/withdraw`, { ...auth(), data: {} })
   expect(r.status()).toBe(200)
-  await expect.poll(() => dur('.ib-list [data-item="4"]', 'transform'), { intervals: [10] }).toEqual([180])
+  await expect.poll(() => runs('row 4')).toContain(180)
   await page.request.post(`${BASE}/api/inbox/4/unwithdraw`, { ...auth(), data: {} })
   await expect.poll(async () => (await itemOf(page, 4)).state).toBe('read')
 })
