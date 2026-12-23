@@ -586,6 +586,8 @@ export interface FrameSettings {
   per_screen: number
   /** 1-20 */
   runs_keep: number
+  /** 1-90 days: the agent's inbox keeps an item this long after it was dealt with (waiting ones always stay) */
+  inbox_keep_days: number
 }
 
 /** `GET /api/frames/usage` and the `frames.usage` socket item: bytes, and frames saved a second */

@@ -3,7 +3,8 @@
 // groups as the settings menu has them, a small muted header each and a line between:
 //   保留 (keep): the frames of the last N minutes, or the newest N frames, one slider and one box
 //     for both units (switching slides the handle to the other value); 更多 folds out the frames
-//     kept of each screen and the runs kept of each scenario.
+//     kept of each screen, the runs kept of each scenario, and how many days the agent's inbox keeps
+//     what was dealt with.
 //   磁碟空間 (disk space): what all recorded frames take now, 立刻清除 (asks once on the same line:
 //     what it deletes cannot come back), and the storage limit, folded out by its switch.
 // Every change applies at once (the store writes it); there is no Apply.
@@ -55,6 +56,7 @@ const approx = computed(() => {
 
 const perScreen = computed({ get: () => keep.settings.per_screen, set: (v: number) => save({ per_screen: v }) })
 const runs = computed({ get: () => keep.settings.runs_keep, set: (v: number) => save({ runs_keep: v }) })
+const inboxDays = computed({ get: () => keep.settings.inbox_keep_days, set: (v: number) => save({ inbox_keep_days: v }) })
 const limitOn = computed({ get: () => keep.limitOn, set: (on: boolean) => void keep.setLimitOn(on).catch(failed) })
 const limit = computed({ get: () => keep.settings.limit_gb ?? keep.lastLimit, set: (v: number) => save({ limit_gb: v }) })
 const more = ref(false)
@@ -122,6 +124,13 @@ async function clearNow(): Promise<void> {
           <div class="adv-row adv-val">
             <Slider v-model="runs" :min="1" :max="20" class="adv-sl" :aria-label="t('adv.runs')" />
             <UnitNumber v-model="runs" :min="1" :max="20" :unit="t('adv.runsU')" :label="t('adv.runs')" />
+          </div>
+          <div class="adv-row">
+            <span v-tooltip.top="t('adv.inboxTip')" class="adv-l" data-a="inbox-keep">{{ t('adv.inbox') }}</span>
+          </div>
+          <div class="adv-row adv-val">
+            <Slider v-model="inboxDays" :min="1" :max="90" class="adv-sl" :aria-label="t('adv.inbox')" />
+            <UnitNumber v-model="inboxDays" :min="1" :max="90" :unit="t('adv.inboxU')" :label="t('adv.inbox')" />
           </div>
         </div>
       </div>

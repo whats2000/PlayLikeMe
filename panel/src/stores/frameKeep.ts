@@ -14,7 +14,7 @@ export const SAVE_MS = 300
 /** the limit a switched-on storage limit starts at, before the author has set one */
 export const LIMIT_START_GB = 100
 
-export const DEFAULTS: FrameSettings = { keep_by: 'time', keep_minutes: 5, keep_count: 300, limit_gb: null, per_screen: 20, runs_keep: 3 }
+export const DEFAULTS: FrameSettings = { keep_by: 'time', keep_minutes: 5, keep_count: 300, limit_gb: null, per_screen: 20, runs_keep: 3, inbox_keep_days: 7 }
 
 /** bytes as GB, one decimal below 100 */
 export const gb = (bytes: number): string => {

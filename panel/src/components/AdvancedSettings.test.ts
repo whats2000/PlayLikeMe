@@ -9,6 +9,7 @@ import { i18n, setLocale } from '../i18n'
 import { DEFAULTS, GB, SAVE_MS, useFrameKeep } from '../stores/frameKeep'
 import { useToasts } from '../stores/toasts'
 import AdvancedSettings from './AdvancedSettings.vue'
+import UnitNumber from './UnitNumber.vue'
 
 const usage = (u: Partial<FrameUsage> = {}): FrameUsage => ({ used: 48.2 * GB, protected: 16.7 * GB, free: 45 * GB, total: 500 * GB, rate: 1.1, ...u })
 let put: ReturnType<typeof vi.fn>
@@ -86,10 +87,13 @@ describe('Settings > Advanced', () => {
     sliders[2].vm.$emit('update:modelValue', 6)
     await settle()
     expect(put).toHaveBeenLastCalledWith({ runs_keep: 6 })
+    sliders[3].vm.$emit('update:modelValue', 30)
+    await settle()
+    expect(put).toHaveBeenLastCalledWith({ inbox_keep_days: 30 })
     await $(w, 'limit-on').find('input').trigger('change')
     await settle()
     expect(put).toHaveBeenLastCalledWith({ limit_gb: 100 })
-    w.findAllComponents(Slider)[3].vm.$emit('update:modelValue', 40)
+    w.findAllComponents(Slider)[4].vm.$emit('update:modelValue', 40)
     await settle()
     expect(put).toHaveBeenLastCalledWith({ limit_gb: 40 })
   })
@@ -134,5 +138,27 @@ describe('Settings > Advanced', () => {
     await $(w, 'more').trigger('click')
     expect($(w, 'more-fold').classes()).toContain('on')
     expect($(w, 'more-fold').attributes('inert')).toBeUndefined()
+  })
+
+  it('更多 has how many days the inbox keeps what the agent dealt with, after the runs kept', async () => {
+    const w = make()
+    await flushPromises()
+    expect(w.findAll('[data-a="more-fold"] .adv-l').map((l) => l.text())).toEqual(['每個畫面最近幾張', '每個腳本保留幾次執行', 'Agent 收件匣處理完的留幾天'])
+    const sl = w.findAllComponents(Slider)[3]
+    expect([sl.props('min'), sl.props('max'), sl.props('modelValue')]).toEqual([1, 90, 7])
+    const days = w.findAllComponents(UnitNumber)[3]
+    expect([days.props('min'), days.props('max'), days.props('modelValue'), days.props('unit')]).toEqual([1, 90, 7, '天'])
+  })
+
+  it('days typed in the box are written at once, with no Apply', async () => {
+    const w = make()
+    await flushPromises()
+    w.findAllComponents(UnitNumber)[3].vm.$emit('update:modelValue', 30)
+    await flushPromises()
+    expect(useFrameKeep().settings.inbox_keep_days).toBe(30)
+    expect(w.findAllComponents(Slider)[3].props('modelValue')).toBe(30)
+    await settle()
+    expect(put).toHaveBeenLastCalledWith({ inbox_keep_days: 30 })
+    expect(w.findAll('button').map((b) => b.text())).not.toContain('套用')
   })
 })

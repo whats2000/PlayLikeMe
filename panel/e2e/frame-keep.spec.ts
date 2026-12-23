@@ -68,3 +68,32 @@ test('Clear now asks on its line, then the usage drops to what is never cleared'
   await expect(adv(page).locator('[data-a="used"]')).toHaveText('16.7 GB')
   await expect(page.locator('.toast-tx', { hasText: '已清除 31.5 GB' })).toBeVisible()
 })
+
+test('更多 has the inbox days under the runs kept, written at once and lined up with it', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('plm.locale', JSON.stringify('zh-TW')))
+  await openPanel(page, { width: 600, theme: 'dark' })
+  await expect(page.locator('.work.ready')).toBeVisible()
+  const get = async () => (await (await page.request.get(`${BASE}/api/settings/frames`, { headers: { Authorization: `Bearer ${token()}` } })).json()) as { inbox_keep_days: number }
+  expect((await get()).inbox_keep_days).toBe(7)
+  try {
+    await openAdvanced(page)
+    await adv(page).locator('[data-a="more"]').click()
+    const fold = adv(page).locator('[data-a="more-fold"]')
+    await expect(fold.locator('.adv-l').last()).toHaveText('Agent 收件匣處理完的留幾天')
+    const days = fold.locator('.un input').last()
+    await expect(days).toHaveValue('7')
+    await expect(fold.locator('.un-u').last()).toHaveText('天')
+    // the same columns as the runs row above it
+    const vals = fold.locator('.adv-val')
+    const xs = async (i: number) => vals.nth(i).evaluate((r) => [r.querySelector('.adv-sl')!, r.querySelector('.un')!].map((e) => Math.round(e.getBoundingClientRect().left)))
+    expect(await xs(2)).toEqual(await xs(1))
+    await days.fill('30')
+    await days.press('Enter')
+    await expect.poll(async () => (await get()).inbox_keep_days).toBe(30)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    // no Apply: it is written as typed
+    await expect(adv(page).getByRole('button', { name: '套用' })).toHaveCount(0)
+  } finally {
+    await putSettings(page, { inbox_keep_days: 7 })
+  }
+})
