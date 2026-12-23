@@ -16,9 +16,9 @@ command to a machine, or simply the result returned. Between them is a graph
 that people can inspect. AI drafts and repairs it, and it decides by the same
 rules every time. None of this takes scenario-specific code:
 
-- every action is based on a confirmed detection;
-- when it cannot tell what it sees, it never guesses: it stops or raises an
-  alert, as the author chose;
+- every action the graph takes is based on a confirmed detection;
+- when the graph cannot tell what it sees, it never guesses: it stops, raises
+  an alert or hands over to live correction (below), as the author chose;
 - every stop has a reason a person can read;
 - when what it looks at changes its look, templates are re-cut; when the
   process itself changes, the agent proposes a change to the graph, and the
@@ -66,7 +66,20 @@ decides beforehand how far AI may go. That is a setting for each scenario,
 from proposing only to changing anything, and nothing is locked beyond it.
 Only a person changes that setting. It matters most on long unattended runs,
 where a problem left alone can do more harm than a correction, so the author
-also sets what happens when nobody answers.
+also sets what happens when nobody answers. It belongs to developing a
+scenario, so it is for authors: a player runs the scenario as deployed, its
+AI nodes included, and may only fit it to their own screen by hand (a
+position, a threshold).
+
+While it handles an exception, live correction falls back to computer use,
+within the limits the author set. This is the one place where an action may
+rest on AI's judgement instead of a confirmed detection. The reason is that
+**stopping is not always the safe choice**: where a process already depends
+on running, a sudden stop can do more harm than a correction. The price is a
+record: what AI saw, why it acted, what it did and what it changed, written
+so that a person can review it the next day and keep, change or undo each
+change to the graph.
+
 Each exception solved becomes part of the graph, so AI is called less and
 less.
 
@@ -156,7 +169,8 @@ should follow.
 9. With live correction on, a scenario meets an exception it does not cover,
    changes its graph, deploys the change and keeps it only if it holds. The
    same exception does not call AI again, and the number of AI calls per hour
-   falls as the scenario runs.
+   falls as the scenario runs. The next day a person can tell from the record
+   alone what was done and why, and keep, change or undo each change.
 
 ## Non-goals
 
@@ -201,7 +215,7 @@ much the author states directly.
 | **2b. Inputs and outputs** | First, what the data-entry reference scenario needs: typed inputs, data tables with per-row state and resume, a type-text action, declared outputs and a run result. Next, what the watching reference scenario needs: API-call and message actions, secret inputs kept out of logs and frames, and alerts when the source is lost or unclear. Then, each when a real scenario needs it: an Ask AI node with a checked output schema and a per-run budget, and `run_scenario` and `get_run_output` for the agent under per-scenario permissions. | Authors, teams automating business software |
 | **2c. Live correction** | First a spike on recorded incidents, touching no live run: is AI's diagnosis right, how often is its advice harmful, does its change pass replay? Then AI called on an exception, changes deployed at a safe point, a trial period with rollback, and the settings for how far it may go. | Authors |
 | **3. Many scenarios** | Scheduler with priorities, preemption and resume across scenarios and windows. | Authors, players |
-| **4. Players** | Packaged desktop app, player mode, `.plm` sharing with import checks, version history UI. | Players |
+| **4. Players** | The released app, distributed the way ComfyUI's portable release is (a clone of the repo with its own runtime, start and update scripts), player mode, `.plm` sharing with import checks, version history UI. | Players |
 | **Later** | A full node editor (adding and wiring nodes by hand, preprocessing with previews, live per-node output), only after recording is mature and only if people turn out to need it. Control nodes for real-time decisions, a live camera as a source, commands to machines (each stating what to return to when it fails or the connection drops, starting with ones that can be undone), native windows, Android emulator, a shared gallery. | |
 
 Kept from day one, so later milestones do not break earlier work: schema and
@@ -221,7 +235,9 @@ In milestone 1 there is no automatic correction at runtime. A stuck scenario:
 
 Pausing is safe when operating software. For a scenario that watches
 something, a quiet pause could hide the very thing it watches for, so from
-milestone 2b such a scenario also raises an alert when it stops.
+milestone 2b such a scenario also raises an alert when it stops. For one that
+keeps something running, the stop itself can be the harm, which is what live
+correction is for.
 
 Correcting the run automatically, while it runs, is live correction
 (milestone 2c).

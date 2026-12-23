@@ -35,12 +35,24 @@ Three kinds of people use PlayLikeMe, and every feature is designed for a
 named one of them. When their needs conflict, the player's safety wins, then
 the author's control, then the platform developer's convenience.
 
+Outside games the same split reads as **deploy** and **develop**: a player is
+whoever runs a finished scenario as it was deployed, and an author is whoever
+develops it. **Running an AI node is deploy; revising the process is
+develop.** An AI node is part of the graph: it returns a checked value and
+changes nothing in the scenario. Watching how the nodes do and correcting
+them, or changing the flow, is developing, whether a person or AI does it.
+One thing is left to players: small adjustments by hand that fit a scenario
+to their own screen (see What a player may adjust). The full set of tools is
+in author mode. The released app is itself a clone of the repo (see
+Distribution), so it can be switched to author mode too, on one condition: the
+clone is open in VS Code (see Author setup).
+
 | | Players | Scenario authors | Platform developers |
 |---|---|---|---|
 | Goal | Run a scenario someone else made | Build, test and share scenarios | Build PlayLikeMe itself |
-| Installs | The latest release of the app | A clone of the repo, uv, VS Code, and their own coding agent | A clone of the repo and uv |
+| Installs | The latest release of the app | A clone of the repo (their own with uv, or the released app's), VS Code, and their own coding agent | A clone of the repo and uv |
 | Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in VS Code's built-in browser in author mode: graphs, detectors, scores, hypotheses, incidents, versions, all editable by hand; their agent's chat beside it | Code, tests, fixtures, design docs |
-| Works with the agent | No (optional live correction with their own key) | Yes: any coding agent, through MCP and the authoring skill | Yes, through the repo's AGENTS.md (CLAUDE.md imports it) |
+| Works with the agent | No | Yes: any coding agent, through MCP and the authoring skill | Yes, through the repo's AGENTS.md (CLAUDE.md imports it) |
 | When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
 | Docs | User guide | Authoring guide | Design docs, AGENTS.md, contributing guide |
 
@@ -51,15 +63,18 @@ Consequences that run through the rest of this document:
   nothing a player does can make a scenario less safe than its author made it.
 - **No jargon in player mode.** Players can preview the graph before
   running it, with each state labelled in plain words, but never see
-  thresholds or scores unless they open author mode. Every alert has a
-  plain-language sentence written for them.
+  thresholds or scores as numbers (adjusting one, they see "stricter" and
+  "looser"). Every alert has a plain-language sentence written for them.
 - **Authors carry the responsibility for evidence.** Export requires
   confirmed hypotheses and a passing verification set, because the player
   cannot judge them.
 - **The agent works for authors and developers, never silently for
-  players.** A player's run never calls an AI service unless the player
-  turned live correction on with their own key. An agent may start runs of
-  a scenario only within the permissions its author set (see Agent runs).
+  players.** A player's run calls AI only at an AI node its author placed,
+  and only after the player agreed to it (see Importing). Live correction
+  changes the graph, so it runs only in author mode; someone who wants it for
+  a scenario they imported switches to author mode. A player gets what it
+  learned as a new version of the scenario. An agent may start runs of a
+  scenario only within the permissions its author set (see Agent runs).
 - **One workspace, rules on demand.** Authors and platform developers are
   in practice one person, in one clone. The repo's AGENTS.md (which its
   CLAUDE.md imports, for Claude Code) holds the platform rules and is always
@@ -94,6 +109,10 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 3. Open the clone in VS Code, open the panel URL in VS Code's built-in
    browser, and dock their own coding agent's chat beside it.
 
+The released app already holds a clone with the panel built and a runtime
+beside it: start it, switch to author mode, and go on from step 3. All that
+follows about a clone holds for that one too.
+
 The clone is the only workspace: the scenarios are in its `scenarios/`, each
 with its own runs and incidents (see Where scenarios live), and what is not
 about any one scenario (the token, `workspace.json`, the handoff queue, the
@@ -119,8 +138,8 @@ session. What a clone gives the agents:
   and kept in the workspace, so the files are written on the first start
   and again only when the port or the token changes. `.gitignore` lists
   them: the token is this machine's secret. Each client still asks before it
-  first uses a project's MCP server (or trusts the folder). The released app
-  has no clone and writes none.
+  first uses a project's MCP server (or trusts the folder). The released
+  app is a clone, so the same holds there.
 - **The MCP server's instructions** point every agent that connects to the
   authoring skill, with its three hardest rules in one sentence.
 - **Later:** a plugin (Claude Code, Codex, Gemini) bundling the MCP entry and
@@ -333,14 +352,14 @@ drawn, not over the whole frame.
 
 ## What the engine stores
 
-Everything the engine writes is in one folder, the app's own: a clone of the
-repo, or the folder the released app is installed in, which has the same
-layout plus a launcher (`.exe` / `.sh`). Many programs keep their runtime
+Everything the engine writes is in one folder, the app's own: the clone of the
+repo it runs from. The released app is such a clone too, with a runtime and a
+start script beside it (see Distribution). Many programs keep their runtime
 data inside their install folder; this one does too, so an agent confined to
 the folder reads all of it, and removing the folder removes all of it. There
 is no second place: nothing goes to the user data folder, and the layout is
-the same for a clone and an install. The installer's default folder is one
-its user can write in.
+the same in every clone. The released app is unpacked into a folder its user
+can write in.
 
 - `scenarios/`: one folder per scenario, a git repository of its own (see
   Where scenarios live), with what this computer recorded for it.
@@ -366,7 +385,8 @@ its parent, how it goes, its limit. Its tests show that removing the parent
 removes it. A write with no row is a storage leak, and a review sends it
 back. (Incidents were added with no parent, so they outlived their runs.)
 
-Status: **built**, or **to build** (decided, not built yet).
+Status: **built**, **to build** (decided, not built yet), or **planned** (for a
+later milestone).
 
 | What | Where | Parent | How it goes | Limit | Status |
 |---|---|---|---|---|---|
@@ -381,6 +401,8 @@ Status: **built**, or **to build** (decided, not built yet).
 | The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back: the panel deletes it at once, asking nothing, and its toast undoes it for a minute (it waits set aside as `.deleted-<when>-<s>`). Where the disk has no recycle bin (on Windows a network or removable drive) nothing could undo it, so this is the one delete the panel asks about first: one confirm unfolds under the scenario's line, saying the disk has none and it cannot be undone, with a solid red Delete (the keyboard on it) and a plain Cancel. Then it is deleted for good at once, and the toast only says it is deleted, with no undo. The scenario list carries `bin` for each scenario so the panel knows which. A file held open keeps what is left as `.gone-<when>-<s>`, deleted at the next try (a minute later, or the next start). The engine deletes for good only when asked to (`"forGood": true`, which the panel sends after that confirm); any other caller, an agent included, is refused and loses nothing. A scenario that is a link to a folder elsewhere loses only the link: that folder is never emptied. Engines before this set such a folder aside as `.deleted-<when>-<s>` and never deleted it; they are left as they are, for the author to delete by hand in the scenarios folder | — | built |
 | Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back (with the author's reason, which may be empty), or replacing it with a newer one (`propose_change(replaces=n)`), archives it: its record keeps when (`archived_at`), the reason, and the draft that replaced it. Only deleting it from the archive deletes its branch and trial results, then `git gc --auto`; in the panel the delete is sent when its undo toast has gone. A draft that went live and was later replaced is a version, not archived. A draft sent back is an event in the agent's inbox: the agent edits and proposes again, restores it, or deletes it, and asks the author why when the author gave no reason. The author can do the same in the panel | none: archived until deleted | built: the archive, the reason, restore and delete in the panel and through MCP (`restore_draft`, `delete_draft`; `get_draft_changes` says why a draft is archived). Records written before keep loading: one sent back is archived with no time. To build (the inbox): the returned draft as an inbox item |
 | Marks: the author's boxes, "should match" or "a look-alike", each with its frame | `scenarios/<s>/.plm/marks/<template>/` | the scenario | Saved by the engine whenever the author marks a box (a handoff, a draft sent back); every draft is checked against them, so what the author taught is never undone. They hold whole frames, so they stay on this computer: never versioned, never shared. The author and the agent can see them, relabel them, archive them (left out of the checks) and delete them from the archive | none | built: kept here, saved on a handoff and on a draft sent back (each records which: `labels.json` rows gain `via`, `archived`, `archived_at` and `relabelled_at`; a row saved before reads as not archived, from its source). Shown in a match node's details under its parameters, the same list in every node that uses the template: picture, label (a menu), where from and when, and the live version's score with a dot for whether it does what the mark says. A click shows the mark's own frame (`mark/<s>/<template>/<frame id>`) in the frame viewer; Esc goes back. Relabel, archive and take back take effect at once; archive and delete answer with a toast that undoes them, and the delete is sent when its toast has gone. Deleting is only from the archive and takes the crop, and the frame when no other mark of the template is on it. Verify leaves archived marks out. A box marked again is the same box when its frame is the same picture (the frame id is the picture's hash) and its x, y, w, h are exactly the same: one not archived with the same label is the mark already kept, and one in the archive comes back by itself, with the new label, source, where it came from and time, instead of a second mark on the box (one with the same label first). An open list in the panel reads its marks again when the engine says they changed (`marks` on `/ws`), so the mark folds back into the list. The score dot's tip says only whether the template gets the box right. Through MCP: `get_marks` (with `include_archived`), `relabel_mark`, `archive_mark`, `restore_mark`, `delete_mark`. They were in `workspace/samples/<s>/` and are moved at start. Not built: marks of a state's identify templates (they have no place in the details yet) |
+| A player's adjustments: moved boxes, templates cut again, thresholds | `scenarios/<s>/.plm/local/` | the scenario | One for each node adjusted, rewritten in place. Going back to the author's removes it, and so does a new version that no longer has the node | one per node | planned (milestone 4) |
+| Live corrections: one record each, with copies of the frames it names | `scenarios/<s>/.plm/corrections/<id>/` | the scenario, not the run: the runs kept are few, and a correction must still be there when a person comes to review it | One not reviewed never goes by itself; the panel shows how many wait and how big they are. Of the reviewed ones, the newest stay. The author can delete a reviewed one. The versions it made stay in the version history | Reviewed ones kept per scenario, 50 by default, in Settings > Advanced | planned (milestone 2c) |
 | Exports of versions | `scenarios/<s>/.plm/cache/<commit>/` | the scenario | A version nothing uses any more, at start and when a run starts; one a crash left half-written (`*.tmp-*`) at start | — | built |
 | The pin, what a run last used, and the last draft number given (`last_draft`, so a deleted draft's number is never given again) | `scenarios/<s>/.plm/state.json` | the scenario | Rewritten in place | — | built |
 | The agent's inbox: handoffs (the queue, the pictures of the marks, copies of the frames they name) and drafts sent back | `workspace/queue/` | none: an item lives until the agent has dealt with it | The agent reads it with `/plm-inbox`, or hears of it through a mailbox the author agreed to start (Claude Code: Monitor); a pile of unread items is a problem to show, never hidden by expiring them. Of the items dealt with, the newest 20 stay. A handoff's files go with it; files a crash left without their handoff go at start | 20 dealt with | built: the queue and the files a crash left. To build: keeping a listed but unanswered handoff out of the 20 (today it can be dropped), `/plm-inbox`, the mailbox, drafts sent back (spec first) |
@@ -565,8 +587,8 @@ three clients from the same state:
 
 | Client | Used by | Use |
 |---|---|---|
-| Desktop app | Players | A thin webview shell around the web UI, with a tray icon and notifications, in player mode. Author mode exists but is not the default. |
-| Web UI in a browser | Authors | Served by the daemon from the clone, opened in VS Code's built-in browser beside the author's coding agent. Author mode by default. |
+| Desktop app | Players | A thin webview shell around the web UI, with a tray icon and notifications, in player mode. To switch to author mode, open its clone in VS Code. |
+| Web UI in a browser | Authors | Served by the daemon from the clone (the released app's included), opened in VS Code's built-in browser beside the author's coding agent, in author mode, with the full set of tools. |
 | MCP endpoint | Authors' agent | Reads graphs, recordings, incidents, scheduler events; proposes changes. |
 
 **Player mode** shows the scenario library, Run and Stop, each scenario's
@@ -690,9 +712,23 @@ launch:
 
 | Audience | Gets |
 |---|---|
-| Players | A packaged desktop app (installer or single executable) with its own runtime. They import shared scenarios and run them; no Python or uv. |
-| Scenario authors | A clone of the repo, run from source with uv. The clone gives their agent the MCP config and the authoring skill. |
+| Players | The released app: a folder to unpack, with a clone of the repo and all it needs to run. They import shared scenarios and run them; no Python or uv to install. |
+| Scenario authors | A clone of the repo, run from source with uv, or the released app with its clone open in VS Code. Either way the clone gives their agent the MCP config and the authoring skill. |
 | Platform developers | The source, with uv. |
+
+**The released app is a clone, packaged** the way ComfyUI's portable release
+is (planned, milestone 4). The folder holds:
+
+- the clone, a real git repository at the release's tag, with the panel
+  already built;
+- a runtime beside it (Python with the packages, and git), so nothing has to
+  be installed first;
+- a start script, and an update script that moves the clone to the newest
+  release and brings the matching packages and built panel. `scenarios/` and
+  `workspace/` are not touched. When the author changed the platform's own
+  files, it stops and says which, and overwrites nothing.
+
+So there is one layout and one code path, not an app and a source version.
 
 ## Editing by hand
 
@@ -713,6 +749,31 @@ A person changes what is already there, where it is shown:
 
 Adding nodes, wiring them and changing the state graph go through the agent
 until the full editor exists.
+
+### What a player may adjust (milestone 4, with player mode)
+
+A player's screen may differ from the author's in size, language or look. So
+a player may do the simple part of the in-place adjustments, by hand and
+without an agent:
+
+- **Position**: move or redraw a node's box, and cut its template again from
+  their own screen.
+- **Threshold**: make a match stricter or looser.
+- **Test** that node on the current frame before saving.
+
+Everything else is developing: turning rules on or off, actions, nodes,
+states and the flow. Values the author exposed as parameters are set as
+parameters, as before.
+
+- **The same bar as for an author.** The box has to pass Test. A threshold is
+  tried on the package's verification set, when it has one, and on the
+  player's own frame, and a thin margin is warned about in plain words.
+- **It is tried out again.** After an adjustment the scenario goes through
+  Observe and Safe mode again, as after an import, so a match made too loose
+  does not go straight to an irreversible action.
+- **It stays local.** The adjustment is kept as a local variant beside the
+  author's scenario, not as a fork. One click goes back to the author's, and
+  the player can send it to the author.
 
 ### One write path
 
@@ -900,18 +961,24 @@ An imported scenario starts untrusted:
    which states are recognised and with what margin. Nothing is clicked.
 3. **Safe mode first**: the scenario runs with irreversible actions disabled
    until the player enables them.
+4. **AI nodes ask first**: for a scenario with AI nodes, the import says what
+   each sends out and what may cost money. They run only once the player has
+   agreed and entered their own API key; the author's key is never in the
+   package.
 
-States that fail the check are flagged; the importer can re-cut those
-templates from their own screen (with the agent's help) and the result
-stays a local variant.
+States that fail the check are flagged. The player can adjust those by hand
+(see What a player may adjust), and the result stays a local variant. For
+anything more, or for an agent's help, they open the app's clone in VS Code
+and switch to author mode (see Author setup).
 
 ### Updates and forks
 
 - An imported scenario remembers its source and version. A newer version is
   shown as a graph diff and a template diff before it is accepted; local
-  parameters and local template variants are kept.
-- Editing an imported scenario makes a fork with its own version line and a
-  link back to the original.
+  parameters and a player's local adjustments are kept, and tested again on
+  the new version.
+- Editing an imported scenario beyond those adjustments makes a fork with its
+  own version line and a link back to the original.
 - An importer can send an incident back to the author as a scrubbed bundle
   (crops only, same review screen as export), so templates for other
   clients and versions flow back into the original.
@@ -1361,6 +1428,17 @@ correction, AI may pause a run, deploy a changed graph and keep watching it,
 as far as the scenario's settings allow. Both use the same path (draft,
 verify, go live, version history); only who may go live differs.
 
+It is for authors only: a long run that needs it runs in author mode, with
+the clone open in VS Code. In player mode a scenario runs as deployed, and an
+exception stops it with a reason (see Who it is for).
+
+While it handles an exception, AI works as a computer-use agent, within the
+settings: it judges the screen, acts, and patches the graph. **Stopping is an
+action with consequences too.** Where a process already depends on running, a
+sudden stop can do more harm than a correction, so the design never assumes
+that stopping is the safe answer: it asks the author. In exchange, everything
+AI did can be reviewed afterwards.
+
 1. **Pause.** The Runner calls AI on an Unknown state, a timeout, a loop, or
    a failed outcome check, once the graph's own recovery has failed. A
    warning such as score drift may call it too. A confident wrong match
@@ -1372,8 +1450,19 @@ verify, go live, version history); only who may go live differs.
 3. **Change** the graph as a draft, and verify it on recorded frames.
 4. **Deploy** at a safe point, as a version whose author is live correction.
 5. **Watch** a trial period. The success conditions are written down before
-   the deploy and judged by the engine, not by AI. Held: the version stays.
-   Not held: it is rolled back, and AI tries again or asks a person.
+   the deploy and judged by the engine, not by AI. The author sets the least
+   they must include; AI may add conditions, never remove or loosen one.
+   Until the review they are the only check on the change. Held: the version
+   stays, marked **not reviewed**. Not held: it is rolled back, and AI tries
+   again or asks a person.
+6. **Review.** Each correction waits for a person as one item: the frame it
+   started from, AI's diagnosis and reason, each action it took with its
+   frame, what changed in the graph, the verify and trial results, and what
+   happened since. The person keeps it, changes it or rolls it back. An item
+   that changed nothing in the graph is there too, to be marked as seen.
+   A change not reviewed yet goes on running: switching it off for want of a
+   review would be the sudden stop this is meant to avoid. The panel shows
+   how many are waiting.
 
 **Everything is a setting, nothing is locked.** The author sets, for each
 scenario:
@@ -1385,7 +1474,8 @@ scenario:
 | Actions it may take on the screen | None, reversible ones, any | None |
 | Irreversible actions, by AI or on a changed path in its trial | Ask, allow | Ask |
 | When nobody answers in time | How long to wait, then: stay paused, go to a state the author named, or let AI go on | Stay paused, and alert |
-| Trial period and success conditions | Length, conditions | To be set by the spike |
+| When nobody answers about an irreversible action | Do not take it, or let AI take it | Do not take it |
+| Trial period and success conditions | Length, the least the conditions must include | To be set by the spike |
 | Limits | AI calls and cost per hour and per day, corrections in a row before it asks a person | To be set by the spike |
 
 - **The settings belong to a person.** AI may suggest a change to them but
@@ -1395,9 +1485,17 @@ scenario:
   alone can do more harm than a correction. So every question to a person has
   a time limit and a stated next step, and so does AI being unreachable, out
   of budget or out of attempts (there, letting AI go on is not a choice).
-  Turning live correction on asks the author for these.
+  Turning live correction on asks the author for these, starting with "Is it
+  safe for this to stop?"
+- **No setting widens another by itself.** "Let AI go on" does not cover
+  irreversible actions: the author allows those in their own setting, or not
+  at all.
+- **It makes stops rarer, it cannot rule them out.** When AI is unreachable,
+  the engine crashes or the power goes, the run still stops at once. A
+  machine that is dangerous when it stops needs its own controller to bring
+  it to a safe state (see the non-goals in the vision).
 - **They stay on this machine** and are not part of a shared package: an
-  importer chooses their own.
+  author who imports the scenario chooses their own.
 - **Rolling back restores the graph, not the world.** A sent message or a
   spent resource stays spent. The panel says so where irreversible actions
   are allowed.
@@ -1597,6 +1695,8 @@ its risks.
   node.
 - **Missing-node handling at load.** A scenario that names a node the app
   does not have shows exactly which ones, and which release adds them.
+- **The portable release.** The released app is a clone of the repo with its
+  own runtime, start and update scripts (see Distribution).
 
 **What we avoid:**
 
