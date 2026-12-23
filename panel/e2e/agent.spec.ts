@@ -120,7 +120,7 @@ test('the header row: where you are, and × the same as the inspector\'s; Esc an
   await icon(page).click()
   await page.keyboard.type('kept')
   await grown(page)
-  const x = box(page).locator('.ag-x')
+  const x = box(page).locator('[data-a="close"]')
   const bx = (await x.boundingBox())!
   const bb = (await box(page).boundingBox())!
   expect(Math.round(bx.width)).toBe(28)
