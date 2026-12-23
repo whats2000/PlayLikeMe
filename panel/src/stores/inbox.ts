@@ -155,10 +155,11 @@ export const useInbox = defineStore('inbox', () => {
     agent.incident = incident
   }
   /** 重新編寫: any item's words and marks copied into the composer; what it held is set aside.
-   * `typed` (the cancel toast's 復原) is what was typed in the rewrite before. */
-  async function rewrite(id: number, typed?: { text: string; kept: Kept[] }): Promise<void> {
+   * `typed` (the cancel toast's 復原, a rewrite's send taken back) is what was typed in the rewrite
+   * before. False when the item is no longer kept. */
+  async function rewrite(id: number, typed?: { text: string; kept: Kept[]; incident?: string | null }): Promise<boolean> {
     const x = items.value.find((y) => y.id === id)
-    if (!x) return
+    if (!x) return false
     const aside = rewriting.value ?? { id, ...holding() }
     const kept = typed?.kept ?? (await keptOf(x))
     // the frames its marks point at are kept while their run is, as a fresh mark's are
@@ -166,10 +167,11 @@ export const useInbox = defineStore('inbox', () => {
     if (refs.length) api.keepFrames(refs).catch(() => {})
     rewriting.value = { ...aside, id }
     // an incident goes along only on the scenario on screen (the engine refuses another's)
-    const incident = x.incident && x.scenario === useRun().doc?.scenario.id ? x.incident : null
+    const incident = typed?.incident !== undefined ? typed.incident : x.incident && x.scenario === useRun().doc?.scenario.id ? x.incident : null
     fill(typed?.text ?? x.note, kept, incident)
     useAgent().open = true
     view.value = 'compose'
+    return true
   }
   /** the set-aside words and marks back in the composer */
   function putBack(): void {

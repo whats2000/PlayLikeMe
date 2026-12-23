@@ -306,6 +306,8 @@ export const useAgent = defineStore('agent', () => {
     marks: ReturnType<typeof marks.clear>
     /** the run whose draft it was */
     key: string | null
+    /** the item it rewrote: taken back, it opens again as that rewrite */
+    rewrites?: number
   } | null = null
 
   async function send(): Promise<void> {
@@ -354,7 +356,7 @@ export const useAgent = defineStore('agent', () => {
     } finally {
       sending.value = false
     }
-    last = { id, ...was, marks: marks.clear(), key: held }
+    last = { id, ...was, marks: marks.clear(), key: held, ...(rewrites !== undefined ? { rewrites } : {}) }
     text.value = ''
     incident.value = null
     open.value = false
@@ -383,6 +385,11 @@ export const useAgent = defineStore('agent', () => {
       const all = { ...others.value }
       all[l.key] = all[l.key] ? merged(all[l.key], back) : back
       others.value = all
+      toasts.show(t('ag.withdrawn'))
+      return
+    }
+    // a rewrite comes back as that rewrite, what the composer holds now set aside again
+    if (l.rewrites !== undefined && (await useInbox().rewrite(l.rewrites, { text: l.text, kept: l.marks, incident: l.incident }))) {
       toasts.show(t('ag.withdrawn'))
       return
     }

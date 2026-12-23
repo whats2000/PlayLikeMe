@@ -145,6 +145,12 @@ describe('useInbox', () => {
     toasts.act(toasts.latest!.n)
     await flushPromises()
     expect(calls).toContain('undo 9')
+    // back as the rewrite of #3, the words set aside kept apart (not glued to it)
+    expect(ib.rewriting?.id).toBe(3)
+    expect(agent.text).toBe('better words')
+    expect(agent.open).toBe(true)
+    ib.cancelRewrite()
+    expect(agent.text).toBe('kept aside')
   })
 
   it('a rewrite of an ended item sends the usual toast', async () => {
