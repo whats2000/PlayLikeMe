@@ -63,6 +63,7 @@ class Handoff:
     follows: int | None = None   # the item this one was rewritten from, when that one no longer waited
     replaced_by: int | None = None
     before: State | None = None  # a withdrawn item's state before
+    made_in: str | None = None   # the scenario of the draft a drafted item made
 
     @property
     def made(self) -> str | None:
@@ -149,7 +150,7 @@ class HandoffQueue:
             if op == "add":
                 r = rows[o["id"]] = {**o, "kind": o.get("kind", "handoff"), "state": "new", "reply": None,
                                      "draft": None, "replaces": None, "follows": o.get("follows"),
-                                     "replaced_by": None, "before": None}
+                                     "replaced_by": None, "before": None, "made_in": None}
                 old = o.get("replaces")
                 if old is not None:   # the replace is in the add line alone: a crash before the
                     if self._replace(rows, old, o["id"]):   # courtesy withdraw changes nothing
@@ -169,10 +170,12 @@ class HandoffQueue:
                     if st in WAITING:
                         r["state"] = "drafted" if o.get("draft") is not None else "ended"
                         r["draft"] = o.get("draft")
+                        r["made_in"] = (o.get("scenario") or r.get("scenario")) if o.get("draft") else None
                         if o.get("text") is not None:
                             r["reply"] = o["text"]
                     elif st == "drafted" and o.get("draft") is not None:
                         r["draft"] = o["draft"]
+                        r["made_in"] = o.get("scenario") or r["made_in"]
                 elif op == "withdraw":
                     if o.get("by") is not None:
                         self._replace(rows, i, o["by"])
@@ -197,7 +200,8 @@ class HandoffQueue:
                        [Mark(m["frame"], tuple(m["box"]), m["label"], m["template"]) for m in r["marks"]],
                        r["state"], r["added"], r["reply"], r["draft"], r.get("context"), r.get("prompt"),
                        r.get("scenario"), self._shot(r["id"]), self._pics(r["id"]),
-                       r["kind"], r.get("returned"), r["replaces"], r["follows"], r["replaced_by"], r["before"])
+                       r["kind"], r.get("returned"), r["replaces"], r["follows"], r["replaced_by"], r["before"],
+                       r["made_in"])
 
     def items(self) -> list[Handoff]:
         """Every item kept, newest first."""
@@ -316,10 +320,13 @@ class HandoffQueue:
         """Item `id` withdrawn, and the item it replaced back to the state it had."""
         self._append({"op": "unreplace", "id": id})
 
-    def answer(self, id: int, text: str | None, draft: str | None, by: str | None = None) -> None:
-        """A waiting item dealt with: `drafted` with `draft`, else `ended`. On a drafted item a
-        newer draft moves it (the draft it made was replaced)."""
+    def answer(self, id: int, text: str | None, draft: str | None, by: str | None = None,
+               scenario: str | None = None) -> None:
+        """A waiting item dealt with: `drafted` with `draft` (of `scenario`), else `ended`. On a
+        drafted item a newer draft moves it (the draft it made was replaced)."""
         op = {"op": "answer", "id": id, "text": text, "draft": draft}
         if by is not None:
             op["by"] = by
+        if scenario is not None:
+            op["scenario"] = scenario
         self._append(op)

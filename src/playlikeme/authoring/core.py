@@ -299,10 +299,18 @@ class Authoring:
         return self._repo(scenario).draft_numbers()
 
     def propose(self, scenario: str, patch: Patch, reason: str, author: Author,
-                incident: str | None = None, replaces: int | None = None) -> str:
+                incident: str | None = None, replaces: int | None = None, item: int | None = None) -> str:
         """A new draft. `replaces` names a waiting draft this one replaces: that one goes to the
-        archive, marked replaced by the new one."""
+        archive, marked replaced by the new one, and an inbox item that had made it follows.
+        `item`: the inbox item this draft deals with (it becomes drafted); refused, before
+        anything is written, when the agent may not act on it."""
         with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            if item is not None:
+                h = self._item(queue, item)
+                if not (h.state == "drafted" and replaces is not None and h.draft == f"draft/{replaces}"
+                        and (h.made_in or scenario) == scenario):
+                    self._check_open(queue, item)
             repo = self._repo(scenario)
             if replaces is not None:
                 if repo.draft_commit(replaces) is None:
@@ -347,13 +355,23 @@ class Authoring:
                 _write_json(self._draft_file(scenario, replaces),
                             {"verify": None, "reject": None, **self._draft_meta(scenario, replaces),
                              "state": "superseded", "replaced_by": n, "archived_at": self._now()})
+            ref, changed = f"draft/{n}", False
+            if item is not None:
+                queue.answer(item, None, ref, "agent", scenario)
+                changed = True
+            if replaces is not None:   # a drafted item follows its draft's replacement
+                for h in queue.items():
+                    if h.state == "drafted" and h.id != item and h.draft == f"draft/{replaces}" \
+                            and (h.made_in or h.scenario) == scenario:
+                        queue.answer(h.id, None, ref, "agent", scenario)
             if incident:
-                queue = HandoffQueue(self.ws.queue_file)
                 open_ = [h for h in queue.items() if h.incident == incident and h.waiting]
                 if open_:
-                    queue.answer(open_[0].id, None, f"draft/{n}", "agent")
-                    self._inbox_changed()
-            return f"draft/{n}"
+                    queue.answer(open_[0].id, None, ref, "agent", scenario)
+                    changed = True
+            if changed:
+                self._inbox_changed()
+            return ref
 
     def draft(self, scenario: str, ref: str) -> Draft:
         m = _DRAFT_REF.fullmatch(ref)
@@ -463,25 +481,53 @@ class Authoring:
             _write_json(self._draft_file(scenario, d.n),
                         {**self._draft_meta(scenario, d.n), "state": "rejected",
                          "reject": {"note": note, "at": at}, "archived_at": at})
+            # the agent learns of it in its inbox; the item points at the draft and owns nothing
+            rid = HandoffQueue(self.ws.queue_file).add(None, note, [], at, scenario=scenario,
+                                                        kind="returned", returned=d.n)
+            self._inbox_changed(rid)
 
     def _now(self) -> str:
         return self.clock.local_now().isoformat(timespec="seconds")
 
-    def restore(self, scenario: str, ref: str) -> None:
+    def restore(self, scenario: str, ref: str, item: int | None = None, by: str = "author") -> None:
         """Take a draft back to pending: one in the archive (sent back or replaced), or one that
         went live and was replaced (the undo of a go-live). History only grows: a go-live stays
-        in the version list."""
+        in the version list. `item`: the inbox item this deals with (it becomes drafted with
+        `ref`). The author's restore withdraws the waiting item about that sent-back draft."""
         with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            if item is not None:
+                self._check_open(queue, item)
             d = self.draft(scenario, ref)
             if d.state not in ("rejected", "superseded"):
                 raise StoreError(f"{ref} is {d.state}, not rejected or superseded")
             meta = {k: v for k, v in self._draft_meta(scenario, d.n).items() if k not in ("replaced_by", "archived_at")}
             _write_json(self._draft_file(scenario, d.n), {"verify": None, **meta, "state": "pending", "reject": None})
+            self._settle_returned(queue, scenario, d.n, item, ref, by)
 
-    def delete_draft(self, scenario: str, ref: str) -> None:
+    def _settle_returned(self, queue: HandoffQueue, scenario: str, n: int, item: int | None,
+                         made: str | None, by: str) -> None:
+        """After a restore (`made` = the draft) or a delete (`made` None) of draft `n`: the item
+        the agent named is drafted or ended; the author's own act withdraws the waiting item
+        about that sent-back draft, which the author has settled."""
+        if item is not None:
+            queue.answer(item, None, made, "agent", scenario if made else None)
+        elif by == "author":
+            for h in queue.items():
+                if h.kind == "returned" and h.waiting and h.scenario == scenario and h.returned == n:
+                    queue.withdraw(h.id)
+        else:
+            return
+        self._inbox_changed()
+
+    def delete_draft(self, scenario: str, ref: str, item: int | None = None, by: str = "author") -> None:
         """Delete an archived draft for good: its branch and its trial results, then let git
-        drop what nothing else holds (`git gc --auto`). Nothing else is touched."""
+        drop what nothing else holds (`git gc --auto`). `item`: the inbox item this deals with
+        (it ends). The author's delete withdraws the waiting item about that sent-back draft."""
         with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            if item is not None:
+                self._check_open(queue, item)
             d = self.draft(scenario, ref)
             if not d.archived:
                 raise StoreError(f"{ref} is {d.state}, not in the archive: only an archived draft can be deleted")
@@ -492,6 +538,7 @@ class Authoring:
                 repo.gc_auto()
             except StoreError:   # the draft is gone; tidying git's objects can wait for the next one
                 log.warning("git gc --auto failed in %s", scenario, exc_info=True)
+            self._settle_returned(queue, scenario, d.n, item, None, by)
 
     def draft_changes(self, scenario: str, ref: str, lang: str = "en") -> dict:
         """What `ref` changes against the live version: docs/ui-data-contract.md, Draft changes."""
@@ -600,6 +647,7 @@ class Authoring:
     def tidy_handoffs(self, keep: int = HANDOFFS_KEEP) -> list[int]:
         """Every waiting item stays; the rest fill up to `keep` items in all, newest first."""
         with self._lock:
+            self.sweep_returned()
             return HandoffQueue(self.ws.queue_file).keep_newest(keep)
 
     def handoff_shot(self, id: int) -> bytes | None:
@@ -647,9 +695,35 @@ class Authoring:
         except Exception:
             log.exception("the inbox hook failed")
 
-    def inbox(self, include_all: bool = False) -> list[Handoff]:
-        """The waiting items, oldest first; with `include_all`, every item kept. Reads nothing."""
+    def sweep_returned(self) -> list[int]:
+        """End every waiting sent-back item whose draft or scenario is gone by other means:
+        nothing else could. Returns the ids ended."""
         with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            # a scenario set aside can still come back (its delete has an undo): not gone yet
+            ids, present = [], set(self.ws.scenario_ids()) | {name for _, name, _ in self.removing._aside()}
+            for h in queue.items():
+                if h.kind != "returned" or not h.waiting:
+                    continue
+                if h.scenario in present:
+                    if h.scenario not in self.ws.scenario_ids():
+                        continue
+                    try:
+                        if self._repo(h.scenario).draft_commit(h.returned) is not None:
+                            continue
+                    except (StoreError, OSError):   # a folder git cannot read: leave it be
+                        continue
+                queue.answer(h.id, None, None, "engine")
+                ids.append(h.id)
+            if ids:
+                self._inbox_changed()
+            return ids
+
+    def inbox(self, include_all: bool = False) -> list[Handoff]:
+        """The waiting items, oldest first; with `include_all`, every item kept. Marks nothing
+        read (a sent-back item whose draft is gone is ended first)."""
+        with self._lock:
+            self.sweep_returned()
             items = HandoffQueue(self.ws.queue_file).items()[::-1]
             return items if include_all else [h for h in items if h.waiting]
 
