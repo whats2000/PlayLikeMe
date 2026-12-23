@@ -214,7 +214,12 @@ export interface Frame {
   v: Record<string, number | null>
 }
 
-/** Read `probes` on every animation frame for `ms` (page time) while `act` runs. */
+/** Read `probes` on every animation frame for `ms` (page time) while `act` runs. A frame's values are
+ * read once every animation callback of that frame has run, and stamped with the clock they move by: the
+ * frame's own time for CSS, the time its callbacks run for the canvas (its tweens ask performance.now()).
+ * Read in a callback of our own, the canvas' values were the frame
+ * before's: no matter while frames are even, but on a loaded computer a 200 ms move measured 140 to 300.
+ * A ResizeObserver is what runs after them all in the same frame, so each frame resizes a hidden element. */
 export async function framesOf(page: Page, probes: Record<string, Probe>, act: () => Promise<unknown>, ms = 700): Promise<Frame[]> {
   await page.evaluate(() => ((window as unknown as { __frames: unknown }).__frames = null))
   await page.evaluate(
@@ -249,13 +254,30 @@ export async function framesOf(page: Page, probes: Record<string, Probe>, act: (
       }
       const out: Frame[] = []
       ;(window as unknown as { __framesLive: Frame[] }).__framesLive = out
+      const drawn = Object.values(probes).some((p) => 'view' in p || 'flash' in p || 'group' in p || 'node' in p)
       const t0 = performance.now()
-      const tick = () => {
+      const bell = document.createElement('div')
+      bell.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none;contain:strict'
+      document.body.append(bell)
+      let at: number | null = null
+      const after = new ResizeObserver(() => {
+        if (at === null) return // the first call, made by observe()
         const v: Record<string, number | null> = {}
         for (const [k, p] of Object.entries(probes)) v[k] = read(p)
-        out.push({ t: performance.now() - t0, v })
-        if (performance.now() - t0 < ms) requestAnimationFrame(tick)
-        else (window as unknown as { __frames: unknown }).__frames = out
+        out.push({ t: at - t0, v })
+        at = null
+      })
+      after.observe(bell)
+      const tick = (now: number) => {
+        if (now - t0 >= ms) {
+          after.disconnect()
+          bell.remove()
+          ;(window as unknown as { __frames: unknown }).__frames = out
+          return
+        }
+        at = drawn ? performance.now() : now
+        bell.style.width = bell.style.width === '1px' ? '2px' : '1px'
+        requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     },
