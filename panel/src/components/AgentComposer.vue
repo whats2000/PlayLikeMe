@@ -1333,7 +1333,10 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 .ag-fade-enter-active,
-.ag-fade-leave-active {
+.ag-fade-leave-active,
+.ag .p-button.ag-fade-enter-active,
+.ag .p-button.ag-fade-leave-active {
+  /* a fading button (the inbox filter) too: PrimeVue's own button transition would replace it */
   transition: opacity 150ms ease-out;
 }
 .ag-fade-enter-from,
@@ -1342,7 +1345,9 @@ onBeforeUnmount(() => {
 }
 @media (prefers-reduced-motion: reduce) {
   .ag-fade-enter-active,
-  .ag-fade-leave-active {
+  .ag-fade-leave-active,
+  .ag .p-button.ag-fade-enter-active,
+  .ag .p-button.ag-fade-leave-active {
     transition: none;
   }
 }

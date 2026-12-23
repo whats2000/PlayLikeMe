@@ -291,7 +291,8 @@ test('only this scenario: the list is filtered, what waits elsewhere is said, th
     await expect(box(page).locator('.ib-list')).toBeVisible()
     await still(page)
     const op = await page.evaluate(() => (window as unknown as { __op: number[] }).__op)
-    expect(Math.min(...op)).toBeLessThan(1)
+    // part-way at some frame (a PrimeVue button's own transition must not cut the fade short)
+    expect(op.some((o) => o > 0.05 && o < 0.95)).toBe(true)
     expect(op[op.length - 1]).toBe(1)
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
     const order = ['inbox', 'inbox-here', 'close']
