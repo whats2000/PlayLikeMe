@@ -171,3 +171,34 @@ def test_snapshot_has_inbox_counts(tmp_path):
         assert snap["inbox"] == {"waiting": 1, "unread": 1, "listening": False}
     finally:
         a.host.shutdown()
+
+
+def test_a_mailbox_that_goes_away_stops_listening(api):
+    """A watcher killed mid-wait: its long-poll ends when the engine sees the connection gone, not
+    at its timeout, so the panel stops saying "Agent 正在聽" a linger after."""
+    import anyio
+    api.client.app.state.listeners.linger_s = 0.2
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http",
+             "path": "/api/inbox/wait", "raw_path": b"/api/inbox/wait", "root_path": "", "query_string": b"after=0&timeout=20",
+             "headers": [(b"host", f"127.0.0.1:{PORT}".encode()), (b"authorization", f"Bearer {TOKEN}".encode())],
+             "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", PORT)}
+    asked = []
+
+    async def receive():
+        asked.append(1)
+        if len(asked) == 1:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await anyio.sleep(0.3)   # the client goes away a moment after asking
+        return {"type": "http.disconnect"}
+
+    async def send(_message):
+        pass
+
+    async def call():
+        with anyio.fail_after(5):
+            await api.client.app(scope, receive, send)
+    t0 = time.monotonic()
+    anyio.run(call)
+    assert time.monotonic() - t0 < 4
+    time.sleep(0.5)
+    assert api.get("/api/inbox").json()["listening"] is False

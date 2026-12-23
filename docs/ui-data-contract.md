@@ -376,7 +376,7 @@ nobody).
 | `POST /api/inbox/{id}/withdraw` | `{"ok": true}`: the item is `withdrawn` and the agent is refused on it; a replacing item gives its original back as it was. 409 `not_waiting` when it does not wait |
 | `POST /api/inbox/{id}/unwithdraw` | `{"ok": true}`: back as it was (`new` or `read`); a rewrite whose original still waits replaces it again, else follows it. 409 `not_waiting` on an item not withdrawn by the author (a replaced one comes back only through its replacement) |
 | `POST /api/inbox/{id}/undo` | the send toast's 復原: as withdraw |
-| `GET /api/inbox/wait?after=<id>&timeout=<s>` | the mailbox's long-poll: `{items: [{id, kind, subject, replaces}], top}`, the waiting items with a higher id at once, else held until one is added or `timeout` seconds pass (default and most 60); `top` is the highest id given, or `after` |
+| `GET /api/inbox/wait?after=<id>&timeout=<s>` | the mailbox's long-poll: `{items: [{id, kind, subject, replaces}], top}`, the waiting items with a higher id at once, else held until one is added, `timeout` seconds pass (default and most 60) or the caller goes away; `top` is the highest id given, or `after`. A mailbox listens while one is held and 5 s after |
 
 `POST /api/handoffs` takes `rewrites` (the item rewritten, from 重新編寫) and answers `{id}`,
 with `replaces` when the original still waited and was replaced; 404 when no such item is kept.

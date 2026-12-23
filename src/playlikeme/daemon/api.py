@@ -833,14 +833,29 @@ async def inbox_wait(request):
     auth, bus, listeners = _auth(request), request.app.state.bus, request.app.state.listeners
     sub = bus.subscribe() if bus is not None else None   # before looking, so no add is missed
     listeners.enter()
-    try:
+    items = []
+
+    async def hold():
+        nonlocal items
         end = time.monotonic() + timeout
         while True:
             items = [h for h in await run_in_threadpool(auth.inbox) if h.id > after]
             left = end - time.monotonic()
             if items or sub is None or left <= 0:
-                break
+                return
             await anyio.to_thread.run_sync(_wait_until_new, sub, left, abandon_on_cancel=True)
+
+    async def gone(scope):
+        # a mailbox killed mid-wait: its wait ends now, not at its timeout (the panel stops
+        # saying the agent listens a linger after)
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+        scope.cancel()
+    try:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(gone, tg.cancel_scope)
+            await hold()
+            tg.cancel_scope.cancel()
     finally:
         listeners.leave()
         if sub is not None:
