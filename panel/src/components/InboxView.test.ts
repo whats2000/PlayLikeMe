@@ -194,6 +194,88 @@ describe('the composer with its inbox', () => {
     expect(useAgent().open).toBe(false)
   })
 
+  async function rewriting(state: InboxItem['state']) {
+    const s = await composer([item(3, state, { note: 'old words' })])
+    vi.spyOn(api, 'handoff').mockImplementation(async (b) => (b.rewrites === 3 && state === 'new' ? { id: 9, replaces: 3 } : { id: 9 }))
+    vi.spyOn(api, 'undoSend').mockResolvedValue({ ok: true })
+    const agent = useAgent()
+    agent.text = 'my own words'
+    agent.open = true
+    await flushPromises()
+    s.ib.show(3)
+    await nextTick()
+    document.querySelector<HTMLElement>('[data-a="rewrite"]')!.click()
+    await flushPromises()
+    return { ...s, agent }
+  }
+  const tipOf = async (el: HTMLElement) => {
+    el.dispatchEvent(new Event('focus'))
+    el.focus()
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 400))
+    return document.querySelector('[role="tooltip"]')?.textContent ?? ''
+  }
+
+  it('a rewrite of a waiting item says it replaces it, and the words set aside come back after the send', async () => {
+    const { ib, agent, toasts } = await rewriting('new')
+    expect(ib.view).toBe('compose')
+    expect(agent.text).toBe('old words')
+    const title = box()!.querySelector('[data-editing]')
+    expect(title?.textContent).toBe('Rewriting #3')
+    expect(box()!.querySelector('[data-a="back"]')).not.toBeNull()
+    expect(await tipOf(box()!.querySelector<HTMLElement>('[data-a="send"]')!)).toBe('Sends a new one in place of #3')
+    agent.text = 'better words'
+    await nextTick()
+    box()!.querySelector<HTMLElement>('[data-a="send"]')!.click()
+    await flushPromises()
+    expect(api.handoff).toHaveBeenCalledWith(expect.objectContaining({ rewrites: 3 }))
+    expect(toasts.latest!.text).toBe('Handed to the agent, in place of #3')
+    expect(ib.rewriting).toBeNull()
+    expect(agent.text).toBe('my own words')
+  })
+
+  it('a rewrite of an ended item sends the usual way', async () => {
+    const { agent, toasts } = await rewriting('ended')
+    expect(await tipOf(box()!.querySelector<HTMLElement>('[data-a="send"]')!)).not.toContain('in place of')
+    agent.text = 'again'
+    await nextTick()
+    box()!.querySelector<HTMLElement>('[data-a="send"]')!.click()
+    await flushPromises()
+    expect(api.handoff).toHaveBeenCalledWith(expect.objectContaining({ rewrites: 3 }))
+    expect(toasts.latest!.text).toBe(i18n.global.t('ag.sent'))
+  })
+
+  it('← sends nothing, back on the item; the toast\'s undo reopens the rewrite as typed', async () => {
+    const { ib, agent, toasts } = await rewriting('read')
+    agent.text = 'half typed'
+    await nextTick()
+    box()!.querySelector<HTMLElement>('[data-a="back"]')!.click()
+    await flushPromises()
+    expect([ib.view, ib.openId, ib.rewriting]).toEqual(['item', 3, null])
+    expect(agent.text).toBe('my own words')
+    expect(api.handoff).not.toHaveBeenCalled()
+    const toast = toasts.latest!
+    expect(toast.text).toBe('#3 not sent again')
+    toasts.act(toast.n)
+    await flushPromises()
+    expect([ib.view, ib.rewriting?.id, agent.text]).toEqual(['compose', 3, 'half typed'])
+    key(box()!, 'Escape')
+    await flushPromises()
+    expect([ib.view, agent.text, agent.open]).toEqual(['item', 'my own words', true])
+  })
+
+  it('× keeps the rewrite, and opening again shows it', async () => {
+    const { ib, agent } = await rewriting('new')
+    box()!.querySelector<HTMLElement>('[data-a="close"]')!.click()
+    await nextTick()
+    expect(agent.open).toBe(false)
+    agent.open = true
+    await flushPromises()
+    expect(ib.rewriting?.id).toBe(3)
+    expect(box()!.querySelector('[data-editing]')?.textContent).toBe('Rewriting #3')
+    expect(agent.text).toBe('old words')
+  })
+
   it('opening again shows the words', async () => {
     const { ib } = await composer([item(7, 'new')])
     useAgent().open = true

@@ -693,6 +693,8 @@ function goBack(): boolean {
   dir.value = -1
   return ib.back()
 }
+/** the words are a rewrite of an item (sending makes a new one); ← and Esc drop it */
+const editing = computed(() => ib.view === 'compose' && !!ib.rewriting)
 /** the title bar's words for the view shown */
 const title = computed(() => {
   const x = ib.current
@@ -714,7 +716,7 @@ let refitTimer: ReturnType<typeof setTimeout> | undefined
 watch(
   () => ib.view,
   async (v, was) => {
-    if (v === 'item') dir.value = 1
+    if (v === 'item' && was === 'list') dir.value = 1
     await nextTick()
     if (v === 'compose' && was !== 'compose') field.value?.focus()
     // placed again once the view has slid in (it has its size then)
@@ -923,20 +925,21 @@ onBeforeUnmount(() => {
         <div ref="inner" class="ag-in">
         <div ref="head" class="ag-h" @dblclick="headDouble">
           <Button
-            v-if="ib.view === 'item'"
-            v-tooltip.bottom="t('ib.backTip')"
+            v-if="ib.view === 'item' || editing"
+            v-tooltip.bottom="editing ? t('ib.cancelEditTip', { id: ib.rewriting?.id }) : t('ib.backTip')"
             class="ag-x ag-back"
             variant="text"
             severity="secondary"
             size="small"
             data-a="back"
-            :aria-label="keyless(t('ib.backTip'))"
+            :aria-label="keyless(editing ? t('ib.cancelEditTip', { id: ib.rewriting?.id }) : t('ib.backTip'))"
             @click="goBack"
           >
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
           </Button>
           <svg v-else-if="ib.view === 'compose'" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-          <span v-if="ib.view === 'compose'" v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
+          <span v-if="editing" class="ag-where ag-title ag-editing" data-editing>{{ t('ib.editing', { id: ib.rewriting?.id }) }}</span>
+          <span v-else-if="ib.view === 'compose'" v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
           <span v-else class="ag-where ag-title">{{ title }}</span>
           <Button
             v-tooltip.bottom="ib.view === 'compose' ? (ib.count ? `${t('ib.openTip')}\n${t('ib.waitTip', { n: ib.count })}` : t('ib.openTip')) : t('ib.closeTip')"
@@ -1042,7 +1045,7 @@ onBeforeUnmount(() => {
           <span class="ag-sp" />
           <span v-tooltip.bottom="agent.canSend ? undefined : sendTip" class="ag-w">
             <Button
-              v-tooltip.bottom="agent.canSend ? sendTip : undefined"
+              v-tooltip.bottom="agent.canSend ? (ib.replacing !== null ? t('ib.replaceTip', { id: ib.replacing }) : sendTip) : undefined"
               class="ag-accent"
               size="small"
               data-a="send"
@@ -1229,6 +1232,9 @@ onBeforeUnmount(() => {
 }
 .ag-title {
   font-weight: 600;
+}
+.ag-editing {
+  color: var(--accent);
 }
 .ag-h .p-button.ag-back {
   margin-left: -6px;
