@@ -39,6 +39,7 @@ def test_wait_prints_waiting_items_and_exits(tmp_path):
     assert out.getvalue().splitlines() == [
         'plm-inbox: item 14, a handoff: "coins are not read". Run /plm-inbox.',
         'plm-inbox: item 15, a draft sent back: "draft 3 of toy: too loose". Run /plm-inbox.',
+        "item 12 replaced by item 16: work on item 16",   # 12 may have been said: it is up to `after`
         'plm-inbox: item 16, a handoff: "better words" in place of item 12. Run /plm-inbox.']
 
 
@@ -131,3 +132,86 @@ def test_watch_rearmed_after_the_highest_seen_says_only_what_is_new(tmp_path, mo
     monkeypatch.setattr(inbox_cli, "watch", lambda w, o, after=0: seen.setdefault("after", after) and 0)
     cli.main(["inbox", "watch", "--after", "7", "--workspace", str(ws)])
     assert seen["after"] == 7
+
+
+def _gone(id, replaced_by=None):
+    return {"id": id, "replaced_by": replaced_by}
+
+
+def test_wait_says_when_an_item_is_withdrawn_or_replaced(tmp_path):
+    out = io.StringIO()
+    body = {"items": [_item(9, "better words", replaces=4)], "top": 9,
+            "withdrawn": [_gone(3), _gone(4, 9)], "open": [5, 9]}
+    assert inbox_cli.wait(_ws(tmp_path), 8, out, get=lambda *a, **k: body) == 0
+    assert out.getvalue().splitlines() == [
+        "item 3 withdrawn by the author: stop work on it",
+        "item 4 replaced by item 9: work on item 9",
+        'plm-inbox: item 9, a handoff: "better words" in place of item 4. Run /plm-inbox.']
+
+
+def test_wait_exits_on_a_withdraw_alone(tmp_path):
+    out = io.StringIO()
+    answers = iter([{"items": [], "top": 5, "withdrawn": [], "open": [5]},
+                    {"items": [], "top": 5, "withdrawn": [_gone(5)], "open": []}])
+    assert inbox_cli.wait(_ws(tmp_path), 5, out, get=lambda *a, **k: next(answers)) == 0
+    assert out.getvalue() == "item 5 withdrawn by the author: stop work on it\n"
+
+
+def test_a_replace_told_only_by_the_new_item_is_said_too(tmp_path):
+    """The replace came between two waits: the engine gives the new item only. One the mailbox
+    had already said is told replaced; one it never said is not."""
+    out = io.StringIO()
+    body = {"items": [_item(9, "again", replaces=4), _item(10, "and again", replaces=9)], "top": 10,
+            "withdrawn": [], "open": [10]}
+    inbox_cli.wait(_ws(tmp_path), 8, out, get=lambda *a, **k: body)
+    assert out.getvalue().splitlines() == [
+        "item 4 replaced by item 9: work on item 9",
+        'plm-inbox: item 9, a handoff: "again" in place of item 4. Run /plm-inbox.',
+        'plm-inbox: item 10, a handoff: "and again" in place of item 9. Run /plm-inbox.']
+
+
+def test_watch_passes_what_it_knows_and_never_repeats_a_line(tmp_path):
+    ws = _ws(tmp_path)
+    script = [
+        {"items": [_item(1), _item(2)], "top": 2, "withdrawn": [], "open": [1, 2]},
+        {"items": [], "top": 2, "withdrawn": [_gone(1)], "open": [2]},
+        {"items": [_item(3, "new words", replaces=2)], "top": 3, "withdrawn": [_gone(2, 3)], "open": [3]},
+        {"items": [_item(1, "back")], "top": 3, "withdrawn": [], "open": [1, 3]},   # restored
+    ]
+    calls, out = [], io.StringIO()
+
+    def get(port, token, after, timeout, known=None):
+        calls.append((after, known))
+        return script.pop(0)
+    assert inbox_cli.watch(ws, out, get=get, stop=lambda: not script) == 0
+    assert calls == [(0, None), (2, [1, 2]), (2, [2]), (3, [3])]
+    assert out.getvalue().splitlines() == [
+        'plm-inbox: item 1, a handoff: "coins are not read". Run /plm-inbox.',
+        'plm-inbox: item 2, a handoff: "coins are not read". Run /plm-inbox.',
+        "item 1 withdrawn by the author: stop work on it",
+        "item 2 replaced by item 3: work on item 3",
+        'plm-inbox: item 3, a handoff: "new words" in place of item 2. Run /plm-inbox.',
+        'plm-inbox: item 1, a handoff: "back". Run /plm-inbox.']
+
+
+def test_the_query_carries_known(monkeypatch):
+    seen = {}
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b'{"items": [], "top": 0}'
+
+    def urlopen(req, timeout):
+        seen["url"] = req.full_url
+        return Answer()
+    monkeypatch.setattr(inbox_cli.urllib.request, "urlopen", urlopen)
+    inbox_cli.http_get(47777, "tok", 4, 60, known=[2, 4])
+    assert seen["url"].endswith("/api/inbox/wait?after=4&timeout=60&known=2,4")
+    inbox_cli.http_get(47777, "tok", 4, 60)
+    assert "known" not in seen["url"]

@@ -113,7 +113,8 @@ def test_wait_returns_at_once_when_waiting(api):
     t0 = time.monotonic()
     r = api.get(f"/api/inbox/wait?after={one}&timeout=5")
     assert time.monotonic() - t0 < 2
-    assert r.json() == {"items": [{"id": two, "kind": "handoff", "subject": "second", "replaces": None}], "top": two}
+    assert r.json() == {"items": [{"id": two, "kind": "handoff", "subject": "second", "replaces": None}], "top": two,
+                        "withdrawn": [], "open": [one, two]}
     assert api.get("/api/inbox/wait?after=0&timeout=1").json()["top"] == two
 
 
@@ -133,7 +134,7 @@ def test_wait_times_out_empty(api):
     t0 = time.monotonic()
     r = api.get("/api/inbox/wait?after=0&timeout=1")
     assert 0.9 < time.monotonic() - t0 < 3
-    assert r.json() == {"items": [], "top": 0}
+    assert r.json() == {"items": [], "top": 0, "withdrawn": [], "open": []}
     assert api.get("/api/inbox/wait?timeout=x").status_code == 400
 
 
@@ -202,3 +203,85 @@ def test_a_mailbox_that_goes_away_stops_listening(api):
     assert time.monotonic() - t0 < 4
     time.sleep(0.5)
     assert api.get("/api/inbox").json()["listening"] is False
+
+
+DAY_MS = 24 * 3600 * 1000
+
+
+def _later(act, after=0.3):
+    def run():
+        time.sleep(after)
+        act()
+    threading.Thread(target=run).start()
+
+
+def _held(api, url):
+    t0 = time.monotonic()
+    r = api.get(url)
+    took = time.monotonic() - t0
+    assert r.status_code == 200, r.text
+    return r.json(), took
+
+
+def test_wait_wakes_on_a_withdraw(api):
+    one = _send(api, "first")["id"]
+    _later(lambda: api.post(f"/api/inbox/{one}/withdraw"))
+    body, took = _held(api, f"/api/inbox/wait?after={one}&timeout=10")
+    assert 0.25 < took < 2, took
+    assert body == {"items": [], "top": one, "withdrawn": [{"id": one, "replaced_by": None}], "open": []}
+
+
+def test_wait_wakes_on_a_replace(api):
+    one = _send(api, "first")["id"]
+    holder = {}
+    _later(lambda: holder.setdefault("two", api.auth.handoff(None, "better words", [], scenario="toy", rewrites=one)))
+    body, took = _held(api, f"/api/inbox/wait?after={one}&timeout=10")
+    assert 0.25 < took < 2, took
+    two = holder["two"]
+    assert body["withdrawn"] == [{"id": one, "replaced_by": two}]
+    assert body["items"] == [{"id": two, "kind": "handoff", "subject": "better words", "replaces": one}]
+    assert (body["top"], body["open"]) == (two, [two])
+
+
+def test_wait_wakes_on_a_restore_as_a_waiting_item(api):
+    one = _send(api, "first")["id"]
+    api.post(f"/api/inbox/{one}/withdraw")
+    _later(lambda: api.post(f"/api/inbox/{one}/unwithdraw"))
+    body, took = _held(api, f"/api/inbox/wait?after={one}&timeout=10")
+    assert 0.25 < took < 2, took
+    assert body == {"items": [{"id": one, "kind": "handoff", "subject": "first", "replaces": None}], "top": one,
+                    "withdrawn": [], "open": [one]}
+
+
+def test_wait_with_known_items_tells_a_withdraw_that_came_between_two_waits(api):
+    a = _send(api, "a")["id"]
+    b = _send(api, "b")["id"]
+    api.post(f"/api/inbox/{a}/withdraw")               # while no wait was held
+    body, took = _held(api, f"/api/inbox/wait?after={b}&known={a},{b}&timeout=5")
+    assert took < 2
+    assert body == {"items": [], "top": b, "withdrawn": [{"id": a, "replaced_by": None}], "open": [b]}
+    body, took = _held(api, f"/api/inbox/wait?after={b}&known={b}&timeout=1")   # told once
+    assert took > 0.9 and body["withdrawn"] == [] and body["items"] == []
+    body, _ = _held(api, f"/api/inbox/wait?after={b}&timeout=1")   # without known: only what happens while held
+    assert body["withdrawn"] == []
+    assert api.get("/api/inbox/wait?known=x").status_code == 400
+
+
+def test_a_read_does_not_end_the_wait(api):
+    one = _send(api, "first")["id"]
+    _later(lambda: api.auth.read_item(one))
+    body, took = _held(api, f"/api/inbox/wait?after={one}&timeout=1")
+    assert took > 0.9 and body["items"] == [] and body["withdrawn"] == []
+
+
+def test_a_settings_change_cleans_up_the_inbox(api):
+    i = _send(api)["id"]
+    api.auth.close_item(i)
+    api.auth.clock.advance(3 * DAY_MS)
+    assert api.auth.item(i) is not None                  # 7 days by default
+    sub = api.bus.subscribe()
+    r = api.put("/api/settings/frames", {"inbox_keep_days": 3})
+    assert r.status_code == 200 and r.json()["inbox_keep_days"] == 3
+    assert api.auth.item(i) is None
+    assert [x["id"] for x in api.get("/api/inbox").json()["items"]] == []
+    assert _inbox_items(sub)                              # the panels are told the list changed

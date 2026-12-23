@@ -728,6 +728,10 @@ async def set_frame_settings(request):
     host = request.app.state.host_runner
     if host is not None:
         await run_in_threadpool(host.sweep_frames)
+    try:   # inbox_keep_days: what was dealt with long enough ago goes now
+        await run_in_threadpool(_auth(request).tidy_handoffs)
+    except Exception:
+        log.exception("could not tidy the inbox")
     return s.as_json()
 
 
@@ -816,34 +820,56 @@ def _on_item(name: str):
     return act
 
 
-def _wait_until_new(sub, seconds: float) -> None:
-    """Block until the bus says an item was added, or `seconds` pass."""
+def _wait_for_inbox(sub, seconds: float) -> None:
+    """Block until the bus says the inbox changed, or `seconds` pass."""
     end = time.monotonic() + seconds
     while (left := end - time.monotonic()) > 0:
         it = sub.get(left)
-        if it is not None and it.get("type") == "inbox" and it.get("new") is not None:
+        if it is not None and it.get("type") == "inbox":
             return
 
 
+def _known(request) -> set[int] | None:
+    """`known`: the waiting items the mailbox knows of, comma-separated ids; None when not given."""
+    raw = request.query_params.get("known")
+    if raw is None:
+        return None
+    if not re.fullmatch(r"(\d{1,15}(,\d{1,15})*)?", raw):
+        raise ApiError(400, "known must be item ids separated by commas")
+    return {int(x) for x in raw.split(",") if x}
+
+
 async def inbox_wait(request):
-    """The mailbox's long-poll: the waiting items with an id above `after`, at once if any, else
-    held on a bus subscription until one is added or `timeout` seconds (60 at most) pass."""
+    """The mailbox's long-poll. It answers at once, or once the inbox changes so that there is
+    something to tell, or after `timeout` seconds (60 at most):
+    `items`, the waiting items with an id above `after` and the ones waiting again (restored);
+    `withdrawn`, of the waiting items the mailbox knows of (`known`, else those with an id up to
+    `after` that wait when the request comes), each one withdrawn or replaced since
+    (`replaced_by`); `open`, every waiting item now, for the next request's `known`."""
     after, timeout = _number(request, "after") or 0, _number(request, "timeout")
     timeout = WAIT_MAX_S if timeout is None else max(0, min(WAIT_MAX_S, timeout))
+    known = _known(request)
     auth, bus, listeners = _auth(request), request.app.state.bus, request.app.state.listeners
-    sub = bus.subscribe() if bus is not None else None   # before looking, so no add is missed
+    sub = bus.subscribe() if bus is not None else None   # before looking, so no change is missed
     listeners.enter()
-    items = []
+    items, withdrawn, waiting = [], [], []
 
     async def hold():
-        nonlocal items
+        nonlocal items, withdrawn, waiting
         end = time.monotonic() + timeout
+        before = known
         while True:
-            items = [h for h in await run_in_threadpool(auth.inbox) if h.id > after]
+            every = await run_in_threadpool(auth.inbox, True)
+            waiting = [h for h in every if h.waiting]
+            if before is None:
+                before = {h.id for h in waiting if h.id <= after}
+            by_id = {h.id: h for h in every}
+            items = [h for h in waiting if h.id > after or h.id not in before]
+            withdrawn = [by_id[i] for i in sorted(before) if i in by_id and by_id[i].state == "withdrawn"]
             left = end - time.monotonic()
-            if items or sub is None or left <= 0:
+            if items or withdrawn or sub is None or left <= 0:
                 return
-            await anyio.to_thread.run_sync(_wait_until_new, sub, left, abandon_on_cancel=True)
+            await anyio.to_thread.run_sync(_wait_for_inbox, sub, left, abandon_on_cancel=True)
 
     async def gone(scope):
         # a mailbox killed mid-wait: its wait ends now, not at its timeout (the panel stops
@@ -861,7 +887,9 @@ async def inbox_wait(request):
         if sub is not None:
             sub.close()
     return {"items": [{"id": h.id, "kind": h.kind, "subject": subject(h), "replaces": h.replaces} for h in items],
-            "top": max((h.id for h in items), default=after)}
+            "top": max([after] + [h.id for h in items]),
+            "withdrawn": [{"id": h.id, "replaced_by": h.replaced_by} for h in withdrawn],
+            "open": sorted(h.id for h in waiting)}
 
 
 # -- runs --------------------------------------------------------------------

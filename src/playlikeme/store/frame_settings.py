@@ -12,6 +12,8 @@ default and one out of range is clamped, so an older workspace reads as before.
     frames_per_screen    5-100                   default 20
     frames_limit_gb      1-500, absent = no limit
     runs_keep            1-20 (a larger value written by hand is read as it is)   default 3
+    inbox_keep_days      1-90                    default 7 (the agent's inbox: how long an item
+                                                 the agent dealt with stays, store/handoffs.py)
 """
 import json
 from dataclasses import dataclass
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
     from playlikeme.store.workspace import Workspace
 
 RUNS_KEEP = 3
+INBOX_KEEP_DAYS = 7
 
 # the API's name -> (workspace.json key, low, high); keep_by and limit_gb are apart
 _INTS = {
@@ -31,9 +34,10 @@ _INTS = {
     "keep_count": ("frames_keep_count", 50, 5000),
     "per_screen": ("frames_per_screen", 5, 100),
     "runs_keep": ("runs_keep", 1, 20),
+    "inbox_keep_days": ("inbox_keep_days", 1, 90),
 }
 _LIMIT = ("frames_limit_gb", 1, 500)
-KEYS = ("keep_by", "keep_minutes", "keep_count", "limit_gb", "per_screen", "runs_keep")
+KEYS = ("keep_by", "keep_minutes", "keep_count", "limit_gb", "per_screen", "runs_keep", "inbox_keep_days")
 
 
 @dataclass(frozen=True)
@@ -41,11 +45,13 @@ class FrameSettings:
     keep: Keep
     limit_gb: float | None
     runs_keep: int
+    inbox_keep_days: int = INBOX_KEEP_DAYS
 
     def as_json(self) -> dict:
         return {"keep_by": self.keep.by, "keep_minutes": self.keep.minutes,
                 "keep_count": self.keep.count, "limit_gb": self.limit_gb,
-                "per_screen": self.keep.per_screen, "runs_keep": self.runs_keep}
+                "per_screen": self.keep.per_screen, "runs_keep": self.runs_keep,
+                "inbox_keep_days": self.inbox_keep_days}
 
 
 def _is_int(v) -> bool:
@@ -75,6 +81,7 @@ def parse(data: dict) -> FrameSettings:
                   per_screen=num("frames_per_screen", 5, 100, d.per_screen)),
         limit_gb=min(_LIMIT[2], max(_LIMIT[1], limit)) if _is_num(limit) else None,
         runs_keep=num("runs_keep", 1, None, RUNS_KEEP),   # as before: no upper bound when read
+        inbox_keep_days=num("inbox_keep_days", 1, 90, INBOX_KEEP_DAYS),
     )
 
 

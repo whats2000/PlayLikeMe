@@ -82,7 +82,7 @@ def test_unreplace_brings_the_original_back_as_it_was(tmp_path):
     a.read_item(m)                                            # the agent read the new one meanwhile
     before = len(_lines(a))
     a.undo_rewrite(m)
-    assert _lines(a)[before:] == ['{"op": "unreplace", "id": %d}' % m]
+    assert _lines(a)[before:] == ['{"op": "unreplace", "id": %d, "at": "2026-01-05T00:00:00"}' % m]
     assert (_q(a).item(n).state, _q(a).item(n).replaced_by) == ("read", None)
     assert _q(a).item(m).state == "withdrawn"
     assert [r["handoff"] for r in read_feedback(bundle)] == [n]

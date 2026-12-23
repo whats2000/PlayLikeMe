@@ -144,9 +144,8 @@ def test_what_an_item_owns_goes_with_it(tmp_path):
     first = a.handoff(None, "with a picture", [], scenario="toy", pictures={1: _pic(4, 4)})
     a.close_item(r.id)
     a.close_item(first)
-    for k in range(20):
-        a.close_item(a.handoff(None, f"n{k}", [], scenario="toy"))
     assert q.pic_dir(first).is_dir()
+    a.clock.advance(7 * 24 * 3600 * 1000)
     dropped = a.tidy_handoffs()
     assert dropped == [r.id, first]
     assert not q.pic_dir(first).exists()

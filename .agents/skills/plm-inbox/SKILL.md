@@ -47,8 +47,12 @@ session.
   background, and run it again after each line it prints.
 - **An agent with neither**: say so; the author uses `/plm-inbox` instead.
 
-Each `plm-inbox: item N, ...` line means a new item: run the `/plm-inbox`
-procedure above at once. "plm-inbox: the engine stopped" means the engine
+Each `plm-inbox: item N, ...` line means a new item (or one the author
+restored): run the `/plm-inbox` procedure above at once.
+`item N withdrawn by the author: stop work on it` means stop work on item N
+now and say so in the chat. `item N replaced by item M: work on item M` means
+stop work on item N, say so in the chat, and deal with item M instead.
+"plm-inbox: the engine stopped" means the engine
 is down: tell the author (the watch tries again every 5 s and says when it is
 back). "no engine runs on this folder": tell the author to start it
 (`uv run playlikeme serve`).

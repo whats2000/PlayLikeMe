@@ -111,3 +111,24 @@ def test_a_broken_file_is_not_overwritten(tmp_path):
     (tmp_path / "workspace.json").write_text("[1]", encoding="utf-8")
     with pytest.raises(StoreBroken):
         write_settings(ws, {"keep_minutes": 3})
+
+
+def test_inbox_keep_days_reads_with_a_default_and_clamps(tmp_path):
+    path = tmp_path / "workspace.json"
+    assert read_settings(path).inbox_keep_days == 7
+    for raw, read in ((3, 3), (0, 1), (-4, 1), (91, 90), (400, 90), ("ten", 7), (2.5, 7), (True, 7), (None, 7)):
+        _write(path, {"inbox_keep_days": raw})
+        assert read_settings(path).inbox_keep_days == read, raw
+    _write(path, "not json")
+    assert read_settings(path).inbox_keep_days == 7
+
+
+def test_inbox_keep_days_writes_in_range_only(tmp_path):
+    ws = Workspace(tmp_path)
+    s = write_settings(ws, {"inbox_keep_days": 30})
+    assert s.inbox_keep_days == 30 and s.as_json()["inbox_keep_days"] == 30
+    assert json.loads((tmp_path / "workspace.json").read_text())["inbox_keep_days"] == 30
+    for bad in (0, 91, 2.5, "7", True, None):
+        with pytest.raises(ValueError):
+            write_settings(ws, {"inbox_keep_days": bad})
+    assert read_settings(tmp_path / "workspace.json").inbox_keep_days == 30

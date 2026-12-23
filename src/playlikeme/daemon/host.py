@@ -141,7 +141,7 @@ class RunnerHost:
                 except Exception:
                     log.exception("could not tidy the version cache of %s", sid)
             try:
-                self.auth.tidy_handoffs()   # handoffs keep their own files: only the newest stay
+                self.auth.tidy_handoffs()   # items dealt with long enough ago go, with their own files
             except Exception:
                 log.exception("could not tidy the handoffs")
 

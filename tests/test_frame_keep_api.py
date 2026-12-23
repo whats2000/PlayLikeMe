@@ -45,7 +45,7 @@ def test_settings_round_trip_and_refuse_out_of_range(tmp_path):
     try:
         r = api.get("/api/settings/frames")
         assert r.json() == {"keep_by": "time", "keep_minutes": 5, "keep_count": 300, "limit_gb": None,
-                            "per_screen": 20, "runs_keep": 3}
+                            "per_screen": 20, "runs_keep": 3, "inbox_keep_days": 7}
         r = api.client.put("/api/settings/frames", headers={"Authorization": "Bearer t0ken-for-tests"},
                            json={"keep_by": "count", "keep_count": 120, "limit_gb": 40})
         assert r.status_code == 200 and r.json()["keep_count"] == 120 and r.json()["limit_gb"] == 40
@@ -54,6 +54,14 @@ def test_settings_round_trip_and_refuse_out_of_range(tmp_path):
                            json={"keep_minutes": 0})
         assert r.status_code == 400 and r.json()["code"] == "range"
         assert api.get("/api/settings/frames").json()["keep_minutes"] == 5
+        r = api.client.put("/api/settings/frames", headers={"Authorization": "Bearer t0ken-for-tests"},
+                           json={"inbox_keep_days": 14})
+        assert r.status_code == 200 and r.json()["inbox_keep_days"] == 14
+        for bad in (0, 91):
+            r = api.client.put("/api/settings/frames", headers={"Authorization": "Bearer t0ken-for-tests"},
+                               json={"inbox_keep_days": bad})
+            assert r.status_code == 400 and r.json()["code"] == "range"
+        assert api.get("/api/settings/frames").json()["inbox_keep_days"] == 14
     finally:
         api.host.shutdown()
 
