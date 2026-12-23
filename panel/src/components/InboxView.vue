@@ -164,7 +164,7 @@ function onListKey(e: KeyboardEvent): void {
 <template>
   <div class="ib">
     <Transition name="ibv">
-      <div v-show="ib.view === 'list'" ref="listEl" class="ib-list" role="list" :aria-label="t('ib.title')" @keydown="onListKey">
+      <div v-if="ib.view === 'list'" ref="listEl" class="ib-list" role="list" :aria-label="t('ib.title')" @keydown="onListKey">
         <TransitionGroup name="ibr">
           <template v-for="l in lines" :key="l.key">
             <div v-if="l.type === 'group'" class="ib-group" :data-group="l.key">
@@ -219,7 +219,7 @@ function onListKey(e: KeyboardEvent): void {
       </div>
     </Transition>
     <Transition name="ibv">
-      <div v-show="ib.view === 'item' && it" ref="itemEl" class="ib-item" tabindex="-1">
+      <div v-if="ib.view === 'item' && it" ref="itemEl" class="ib-item" tabindex="-1">
         <template v-if="it">
           <div class="ib-row ib-head" :class="`s-${it.state}`">
             <span v-tooltip.bottom="t(`ib.kind.${it.kind}`)" class="ib-kind" :aria-label="t(`ib.kind.${it.kind}`)">

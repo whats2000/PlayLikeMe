@@ -278,7 +278,7 @@ test('除錯 from an incident: sent with the incident, and 復原 leaves nothing
   expect(await notes()).not.toContain(words)
 })
 
-test('Tab goes round the composer (PrimeVue FocusTrap): × → text → 預覽 → 標記 → send → ×, Shift+Tab back; with 預覽 open its pictures are in the round', async ({ page }) => {
+test('Tab goes round the composer (PrimeVue FocusTrap): × → text → 預覽 → 標記 → send → inbox → ×, Shift+Tab back; with 預覽 open its pictures are in the round', async ({ page }) => {
   await open(page)
   await icon(page).click()
   await page.keyboard.type('x')
@@ -291,15 +291,17 @@ test('Tab goes round the composer (PrimeVue FocusTrap): × → text → 預覽 �
       return a.getAttribute('data-a') ?? a.className
     })
   const order: string[] = []
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     order.push(await name())
     await page.keyboard.press('Tab')
   }
-  expect(order).toEqual(['text', 'preview', 'mark', 'send', 'close', 'text'])
-  // on 預覽 now: back up through the text to ×, and from × round to send
+  expect(order).toEqual(['text', 'preview', 'mark', 'send', 'inbox', 'close', 'text'])
+  // on 預覽 now: back up through the text to ×, and from × round to the inbox and send
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Shift+Tab')
   expect(await name()).toBe('close')
+  await page.keyboard.press('Shift+Tab')
+  expect(await name()).toBe('inbox')
   await page.keyboard.press('Shift+Tab')
   expect(await name()).toBe('send')
   // 預覽 open, nothing marked: no pictures, and its scrolling box is no stop of its own
@@ -320,11 +322,11 @@ test('Tab goes round the composer (PrimeVue FocusTrap): × → text → 預覽 �
   await box(page).locator('[data-field]').focus()
   await page.keyboard.press('Tab')
   const round: string[] = []
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     round.push(await name())
     await page.keyboard.press('Tab')
   }
-  expect(round).toEqual(['picture', 'preview', 'mark', 'send', 'close', 'text'])
+  expect(round).toEqual(['picture', 'preview', 'mark', 'send', 'inbox', 'close', 'text'])
   // the focus never leaves the box
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab')
