@@ -550,12 +550,15 @@ class Authoring:
     # -- handoffs ---------------------------------------------------------
     def handoff(self, incident: str | None, note: str, marks: list[Mark], context: dict | None = None,
                 prompt: str | None = None, scenario: str | None = None,
-                screenshot: bytes | None = None, pictures: dict[int, bytes] | None = None) -> int:
+                screenshot: bytes | None = None, pictures: dict[int, bytes] | None = None,
+                rewrites: int | None = None) -> int:
         """Queue a note for the coding agent. `incident=None` is a free message; its marks are
         stored under `scenario`, which it then needs. With an incident, the incident's scenario
         is used; a `scenario` given beside it must be the same one. The handoff records it.
         `pictures`: each mark's own picture by its number, as the panel cut it (PNG, 8 MB at most
-        each); `screenshot` is what older panels sent instead, kept so it can still be given."""
+        each); `screenshot` is what older panels sent instead, kept so it can still be given.
+        `rewrites`: the item this one was rewritten from (重新編寫). One that still waits is
+        replaced (withdrawn, its note on the incident taken back); any other is followed."""
         if screenshot is not None:
             if not screenshot.startswith(_PNG):
                 raise StoreError("the screenshot is not a PNG")
@@ -595,6 +598,9 @@ class Authoring:
                     raise StoreError(f"incident {incident} names no scenario of this workspace")
             checked = [(m, self.check_mark(m)) for m in marks]  # all or nothing
             queue = HandoffQueue(self.ws.queue_file)
+            orig = self._item(queue, rewrites) if rewrites is not None else None
+            replaces = orig.id if orig is not None and orig.waiting else None
+            follows = orig.id if orig is not None and not orig.waiting else None
             # All or nothing: the note on the incident and the screenshot are written first, under
             # the id the handoff will get (the lock is held), and the queue entry last; a failure
             # takes back what was written, so the author's retry is never a duplicate.
@@ -619,7 +625,8 @@ class Authoring:
                     for n, png in pictures.items():
                         queue.pic_path(hid, n).write_bytes(png)
                 self._copy_frames(queue, hid, note, prompt, context, marks)
-                queue.add(incident, note, list(marks), added, context, prompt, scenario)
+                queue.add(incident, note, list(marks), added, context, prompt, scenario,
+                          replaces=replaces, follows=follows)
             except BaseException:
                 if noted:
                     remove_feedback(bundle, hid)
@@ -629,6 +636,9 @@ class Authoring:
                     shutil.rmtree(pics, ignore_errors=True)
                 shutil.rmtree(copies, ignore_errors=True)
                 raise
+            if replaces is not None:   # a courtesy line for older releases; the add holds the replace
+                queue.withdraw(replaces, by=hid)
+                self._note_off(orig)
             self._inbox_changed(hid)
             return hid
 
@@ -639,6 +649,8 @@ class Authoring:
                          *(m.frame for m in marks)])
         for ref in sorted({m.group(0) for m in RUN_REF.finditer(text)}):
             src = self.ws.run_frame_path(ref)
+            if src is None or not src.is_file():   # the run is gone: an earlier item's copy (a rewrite)
+                src = queue.find_frame(ref)
             if src is not None and src.is_file():
                 dst = queue.frame_copy(hid, ref)
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -814,6 +826,8 @@ class Authoring:
             self._inbox_changed()
 
     withdraw_handoff = withdraw_item
+    # the send toast's 復原: the new item withdrawn; one that replaced gives the original back
+    undo_rewrite = withdraw_item
 
     def unwithdraw_item(self, id: int) -> None:
         """Restore: a withdrawn item back as it was. One rewritten from an item that still
