@@ -1410,8 +1410,10 @@ How the panel shows it, as built:
 
 What the agent meets, as built:
 
-- Every refused action writes nothing; `reply_handoff` on an item already
-  dealt with is refused too.
+- Every refused action writes nothing. The deprecated `reply_handoff` on an
+  item already drafted or ended is taken and writes nothing (the old flow
+  ended an item with a draft, then replied); on a withdrawn or replaced
+  item it is refused like any action.
 - Restoring a withdrawn item rewritten from one that still waits replaces
   that one again; otherwise it follows it.
 - A sent-back item ends when its draft or its scenario is gone for good; a

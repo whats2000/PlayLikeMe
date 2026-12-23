@@ -801,9 +801,13 @@ class Authoring:
 
     def reply_handoff(self, id: int, text: str) -> None:
         """Deprecated: ends the item, keeping `text` on its line for older readers (the panel
-        shows it to nobody)."""
+        shows it to nobody). On an item already drafted or ended (the old flow: a draft ended it,
+        then the agent says why) it is taken and writes nothing: a deprecated tool keeps working."""
         with self._lock:
             queue = HandoffQueue(self.ws.queue_file)
+            h = self._item(queue, id)
+            if h.state in ("drafted", "ended"):
+                return
             self._check_open(queue, id)
             queue.answer(id, text, None, "agent")
             self._inbox_changed()

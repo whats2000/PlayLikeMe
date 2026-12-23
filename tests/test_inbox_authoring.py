@@ -92,7 +92,8 @@ def test_refusals_name_the_reason(tmp_path):
              (e, "dealt", f"item {e} is already ended")]
     for i, code, words in cases:
         size = _size(a)
-        for act in (a.close_item, lambda x: a.reply_handoff(x, "words")):
+        acts = [a.close_item] + ([lambda x: a.reply_handoff(x, "words")] if code != "dealt" else [])
+        for act in acts:
             with pytest.raises(ItemRefused) as err:
                 act(i)
             assert (err.value.code, str(err.value), err.value.status) == (code, words, 409)
@@ -133,6 +134,22 @@ def test_reply_handoff_still_ends(tmp_path):
     a.reply_handoff(i, "not a bug")
     [h] = a.inbox(include_all=True)
     assert (h.state, h.reply) == ("ended", "not a bug")
+
+
+def test_reply_handoff_after_a_draft_still_works_and_changes_nothing(tmp_path):
+    """The old flow: a draft for the handoff's incident ends it, then reply_handoff says why. A
+    deprecated tool keeps working: it is taken, and the item stays as it is."""
+    a = _a(tmp_path)
+    d = a.handoff(None, "drafted", [], scenario="toy")
+    HandoffQueue(a.ws.queue_file).answer(d, None, "draft/3")
+    e = a.handoff(None, "ended", [], scenario="toy")
+    a.close_item(e)
+    size = _size(a)
+    a.reply_handoff(d, "raised the bar")
+    a.reply_handoff(e, "nothing to change")
+    assert _size(a) == size
+    states = {h.id: (h.state, h.draft) for h in a.inbox(include_all=True)}
+    assert states[d] == ("drafted", "draft/3") and states[e] == ("ended", None)
 
 
 def test_a_draft_for_the_incident_drafts_its_read_handoff(tmp_path):
