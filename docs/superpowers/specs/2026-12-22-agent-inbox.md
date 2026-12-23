@@ -1,6 +1,8 @@
 # The agent's inbox
 
-Status: spec, not built. Rewritten 2026-12-23 to the approved demo plm2-inbox
+Status: built (branch port/inbox). It now lives in design.md: What the engine
+stores (the inbox and drafts rows), The agent's inbox, the agent files table and
+Compatibility; design.md wins where the two differ. Rewritten 2026-12-23 to the approved demo plm2-inbox
 (branch `demo/plm2-inbox`, 9bf5a7c..e7b076d). What changed from the earlier
 version of this spec:
 
