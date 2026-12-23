@@ -208,25 +208,32 @@ async def _publish_live(request, sid: str) -> None:
 class Lists:
     """Lists of scenarios are read in worker threads, so a read begun later can end first. Each
     read is numbered when it begins; a list is sent only if no later read went out before it, and
-    a panel is not sent one older than its own snapshot. Sent out of order, an older list would
-    undo a scenario just added (or bring back one just deleted) on every open panel."""
+    a panel is not sent one older than its own snapshot, nor a snapshot older than one sent. Sent
+    out of order, an older list would undo a scenario just added (or bring back one just deleted)
+    on every open panel."""
     def __init__(self):
         self._lock = threading.Lock()
         self._begun = 0
         self._sent = 0
+        self._entries: list[dict] = []   # the list sent last
 
     def begin(self) -> int:
         with self._lock:
             self._begun += 1
             return self._begun
 
-    def newest(self, n: int) -> bool:
+    def newest(self, n: int, entries: list[dict]) -> bool:
         """True, and `n` counts as sent, unless a read begun after it was sent already."""
         with self._lock:
             if n <= self._sent:
                 return False
-            self._sent = n
+            self._sent, self._entries = n, entries
             return True
+
+    def latest(self, n: int, entries: list[dict]) -> tuple[int, list[dict]]:
+        """Read `n` and its `entries`, or the list sent already whose read began after it."""
+        with self._lock:
+            return (self._sent, self._entries) if n < self._sent else (n, entries)
 
 
 def lists(app) -> Lists:
@@ -252,7 +259,7 @@ async def _publish_scenarios(request) -> None:
     try:
         n = lists(request.app).begin()
         entries = await status(request)
-        if lists(request.app).newest(n):   # else a later read went out: it has this change too
+        if lists(request.app).newest(n, entries):   # else a later read went out: it has this change too
             bus.publish(scenarios_item(request.app, n, entries))
     except Exception:
         log.exception("could not publish the scenarios")

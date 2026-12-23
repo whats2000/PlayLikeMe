@@ -24,12 +24,14 @@ async def _snapshot(ws: WebSocket) -> dict:
     """The panel's first item. `api.LISTED` is its read's number (see `api.Lists`): kept here."""
     auth = ws.app.state.auth
     n = api.lists(ws.app).begin()
-    live = {sid: to_json(await run_in_threadpool(auth.live_state, sid))
-            for sid in await run_in_threadpool(auth.scenario_ids)}
     waiting, unread = await run_in_threadpool(auth.inbox_counts)
     inbox = {"waiting": waiting, "unread": unread, "listening": ws.app.state.listeners.listening}
-    return {"type": "snapshot", "status": await api.status(ws),
-            "pending": len(await run_in_threadpool(auth.pending)), "live": live, "inbox": inbox, api.LISTED: n}
+    entries = await api.status(ws)
+    pending = len(await run_in_threadpool(auth.pending))
+    # a scenario added or deleted meanwhile: without it, the panel that shows it would leave it
+    n, entries = api.lists(ws.app).latest(n, entries)
+    return {"type": "snapshot", "status": entries, "pending": pending,
+            "live": {e["id"]: e["live"] for e in entries}, "inbox": inbox, api.LISTED: n}
 
 
 async def _after_swap(ws: WebSocket, scenario: str) -> bool:

@@ -330,3 +330,23 @@ def test_a_list_read_before_the_snapshot_does_not_follow_it(tmp_path, rig):
         item = next_item(ws)
         assert item["type"] == "scenarios" and [s["id"] for s in item["status"]] == ["toy"]
         assert set(item) == {"type", "status", "live"}   # the read's number stays in the daemon
+
+
+def test_a_snapshot_a_newer_list_overtook_has_that_list(rig, monkeypatch):
+    """A scenario is added while a panel's slow snapshot is being read: the panel already shows the
+    new one, and a snapshot without it would read as deleted and take the panel elsewhere."""
+    from playlikeme.daemon import api as api_mod
+    app, real = rig.client.app, api_mod.status
+
+    async def status(request):
+        entries = await real(request)
+        # read; before it is sent, the add's own list goes out
+        found = api_mod.lists(app)
+        assert found.newest(found.begin(), [*entries, {"id": "made", "live": None}])
+        return entries
+
+    monkeypatch.setattr(api_mod, "status", status)
+    with rig.client.websocket_connect(WS, headers=HOST) as ws:
+        snap = ws.receive_json()
+    assert snap["type"] == "snapshot" and [s["id"] for s in snap["status"]] == ["toy", "made"]
+    assert set(snap["live"]) == {"toy", "made"} and api_mod.LISTED not in snap
