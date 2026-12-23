@@ -1422,7 +1422,8 @@ What the agent meets, as built:
   item as it is.
 - `get_inbox(id)` on an item already drafted or ended says so instead of
   how to end it. `playlikeme inbox wait` with no engine on the folder says
-  so and exits 2; `inbox watch` says when the engine stops and comes back.
+  so and exits 2; `inbox watch` says when the engine stops and comes back,
+  and started again with `--after` it says only what is new.
 
 ### 3. Agent runs (using a finished scenario, through MCP)
 

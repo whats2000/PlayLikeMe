@@ -39,8 +39,9 @@ you offered it in words. Never start it on your own. It lasts for this chat
 session.
 
 - **Claude Code**: run `uv run playlikeme inbox watch` under the Monitor tool.
-  Monitor lives at most 30 minutes: when it ends, start it again, until the
-  author says `/plm-inbox stop`.
+  Monitor lives at most 30 minutes: when it ends, start it again with
+  `--after <highest item id seen>` (so it does not announce again what still
+  waits), until the author says `/plm-inbox stop`.
 - **Any other agent with a background shell**: run
   `uv run playlikeme inbox wait --after <highest item id seen>` in the
   background, and run it again after each line it prints.

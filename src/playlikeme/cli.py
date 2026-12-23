@@ -64,6 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
     wait = act.add_parser("wait", help="wait for a new item, print it and exit")
     wait.add_argument("--after", type=int, default=0, help="only items with a higher id")
     watch = act.add_parser("watch", help="print each item as it comes, until stopped")
+    watch.add_argument("--after", type=int, default=0, help="only items with a higher id")
     for p in (wait, watch):
         p.add_argument("--workspace", type=Path, default=None,
                        help="default: workspace in the app's folder")
@@ -112,7 +113,7 @@ def _inbox(args) -> int:
     try:
         if args.action == "wait":
             return inbox_cli.wait(workspace, args.after, sys.stdout)
-        return inbox_cli.watch(workspace, sys.stdout)
+        return inbox_cli.watch(workspace, sys.stdout, after=args.after)
     except KeyboardInterrupt:
         return 130
 

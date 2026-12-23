@@ -69,11 +69,13 @@ def wait(workspace: Path, after: int, out, get=http_get) -> int:
             return 0
 
 
-def watch(workspace: Path, out, get=http_get, retry_s: float = RETRY_S, stop=None, sleep=time.sleep) -> int:
+def watch(workspace: Path, out, get=http_get, retry_s: float = RETRY_S, stop=None, sleep=time.sleep,
+          after: int = 0) -> int:
     """`wait` without exiting: every waiting item once (first those already there), then each
     new one. While the engine is down: one line, a try every `retry_s`, one line when it is back.
+    `after`: only items with a higher id (started again, it says nothing already said).
     `stop` (for tests) ends it when it says so."""
-    after, down = 0, False
+    down = False
     while not (stop and stop()):
         engine = _engine(workspace)   # read again each time: a restarted engine may move port
         try:

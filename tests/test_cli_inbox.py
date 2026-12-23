@@ -112,3 +112,22 @@ def test_the_commands_parse():
     assert (a.command, a.action, a.after, str(a.workspace)) == ("inbox", "wait", 4, "w")
     a = build_parser().parse_args(["inbox", "watch"])
     assert (a.action, a.workspace) == ("watch", None)
+
+
+def test_watch_rearmed_after_the_highest_seen_says_only_what_is_new(tmp_path, monkeypatch):
+    """Monitor ends every 30 minutes and the skill starts the watch again: with --after it does not
+    announce again every item still waiting (which the agent may have left to ask the author)."""
+    ws = _ws(tmp_path)
+    afters, out = [], io.StringIO()
+    script = [{"items": [_item(8)], "top": 8}]
+
+    def get(port, token, after, timeout):
+        afters.append(after)
+        return script.pop(0)
+    assert inbox_cli.watch(ws, out, get=get, stop=lambda: not script, after=7) == 0
+    assert afters == [7]
+    from playlikeme import cli
+    seen = {}
+    monkeypatch.setattr(inbox_cli, "watch", lambda w, o, after=0: seen.setdefault("after", after) and 0)
+    cli.main(["inbox", "watch", "--after", "7", "--workspace", str(ws)])
+    assert seen["after"] == 7
