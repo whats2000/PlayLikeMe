@@ -1,0 +1,210 @@
+import type { Page } from '@playwright/test'
+import { settle } from './checklist-kit'
+import { BASE, expect, openPanel, test, token } from './helpers'
+
+// The composer's inbox (plm2-inbox), in the ticket's wording (zh-TW), on scenario `toy-inbox`
+// (fixture.py): #4 read, #5 drafted (draft 1), #6 ended, #7 withdrawn, #8 draft 2 sent back,
+// #9 unread. The queue is the workspace's: other specs' handoffs show too, so each test looks
+// only at its own rows. The tests change those items, so they run one after another, and each
+// puts back what it changed.
+test.describe.configure({ mode: 'serial' })
+
+const auth = () => ({ headers: { Authorization: `Bearer ${token()}` } })
+interface Item {
+  id: number
+  kind: string
+  state: string
+  note: string
+  replaces: number | null
+  follows: number | null
+  replaced_by: number | null
+}
+const items = async (p: Page) => ((await (await p.request.get(`${BASE}/api/inbox`, auth())).json()) as { items: Item[] }).items
+const itemOf = async (p: Page, id: number) => (await items(p)).find((x) => x.id === id)!
+
+async function open(page: Page, width = 1200, theme: 'light' | 'dark' = 'light') {
+  await page.addInitScript(() => localStorage.setItem('plm.locale', JSON.stringify('zh-TW')))
+  await openPanel(page, { width, theme, e2e: true, scenario: 'toy-inbox', run: 'toy-inbox-0001' })
+  await expect(page.locator('.work.ready')).toBeVisible({ timeout: 30_000 })
+  await settle(page)
+}
+const box = (p: Page) => p.locator('.ag')
+const row = (p: Page, id: number) => box(p).locator(`.ib-list [data-item="${id}"]`)
+const toast = (p: Page) => p.locator('.p-toast-message').last()
+/** the composer open, on its inbox list */
+async function inbox(page: Page) {
+  await page.locator('[data-agent]').click()
+  await expect(box(page)).toBeVisible()
+  await box(page).locator('[data-a="inbox"]').click()
+  await expect(box(page).locator('.ib-list')).toBeVisible()
+}
+async function openItem(page: Page, id: number) {
+  await row(page, id).click()
+  await expect(box(page).locator('.ag-h')).toContainText(`#${id} ·`)
+}
+/** the field holds the words: the end of them, then more typed */
+async function typeMore(page: Page, words: string) {
+  await expect(box(page).locator('[data-field]')).toBeFocused()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(words)
+}
+
+test('what waits is on top with how to get it taken; then the rest, newest first', async ({ page }) => {
+  await open(page)
+  await expect(box(page)).toHaveCount(0)
+  await page.locator('[data-agent]').click()
+  // the badge counts every waiting item of the workspace, as the engine says
+  const waiting = (await items(page)).filter((x) => x.state === 'new' || x.state === 'read').length
+  await expect(box(page).locator('[data-wait]')).toHaveText(String(waiting))
+  await box(page).locator('[data-a="inbox"]').click()
+  await expect(box(page).locator('.ag-h')).toContainText('Agent 收件匣')
+  const groups = box(page).locator('[data-group]')
+  await expect(groups.nth(0)).toHaveText(new RegExp(`還在等\\s*${waiting}`))
+  await expect(groups.nth(1)).toContainText('處理過的')
+  await expect(box(page).locator('[data-cmd="once"]')).toContainText('/plm-inbox')
+  await expect(box(page).locator('[data-cmd="watch"]')).toContainText('/plm-inbox watch')
+  const order = await box(page).locator('.ib-list [data-item]').evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset.item)))
+  const mine = order.filter((id) => id >= 4 && id <= 9)
+  expect(mine).toEqual([9, 8, 4, 7, 6, 5])
+  await expect(row(page, 9)).toContainText('the start button is greyed')
+  await expect(row(page, 9)).toContainText('未讀')
+  await expect(row(page, 8)).toContainText('退回草稿 2：too slow')
+  await expect(row(page, 4)).toContainText('已讀')
+  await expect(row(page, 7)).toContainText('已撤回')
+  await expect(row(page, 6)).toContainText('已結束')
+  await expect(row(page, 5)).toContainText('草稿 1')
+  await expect(row(page, 5)).toContainText('已提交')
+})
+
+test('withdraw, the toast undoes it; restore later from the item', async ({ page }) => {
+  await open(page)
+  await inbox(page)
+  await openItem(page, 4)
+  await box(page).locator('[data-a="withdraw-item"]').click()
+  await expect(toast(page)).toContainText('#4 撤回了')
+  await expect.poll(async () => (await itemOf(page, 4)).state).toBe('withdrawn')
+  await expect(box(page).locator('[data-a="restore"]')).toBeVisible()
+  await toast(page).getByRole('button', { name: '復原' }).click()
+  await expect.poll(async () => (await itemOf(page, 4)).state).toBe('read')
+  await expect(box(page).locator('[data-a="withdraw-item"]')).toBeVisible()
+  // withdrawn again, then restored from the item itself
+  await box(page).locator('[data-a="withdraw-item"]').click()
+  await expect.poll(async () => (await itemOf(page, 4)).state).toBe('withdrawn')
+  await box(page).locator('[data-a="restore"]').click()
+  await expect.poll(async () => (await itemOf(page, 4)).state).toBe('read')
+})
+
+test('a rewrite of a waiting item replaces it, and the toast undoes both', async ({ page }) => {
+  await open(page)
+  await inbox(page)
+  await openItem(page, 9)
+  await box(page).locator('[data-a="rewrite"]').click()
+  await expect(box(page).locator('[data-editing]')).toHaveText('重新編寫 #9')
+  await typeMore(page, ' after the update')
+  await box(page).locator('[data-a="send"]').click()
+  await expect(toast(page)).toContainText('已交給 Agent，取代 #9')
+  const made = (await items(page)).find((x) => x.note === 'the start button is greyed after the update')!
+  expect(made.replaces).toBe(9)
+  const was = await itemOf(page, 9)
+  expect([was.state, was.replaced_by]).toEqual(['withdrawn', made.id])
+  await toast(page).getByRole('button', { name: '復原' }).click()
+  await expect.poll(async () => (await itemOf(page, 9)).state).toBe('new')
+  expect((await itemOf(page, 9)).replaced_by).toBeNull()
+  expect((await itemOf(page, made.id)).state).toBe('withdrawn')
+})
+
+test('a rewrite of an ended item follows it, sent the usual way', async ({ page }) => {
+  await open(page)
+  await inbox(page)
+  await openItem(page, 6)
+  await box(page).locator('[data-a="rewrite"]').click()
+  await expect(box(page).locator('[data-editing]')).toHaveText('重新編寫 #6')
+  await typeMore(page, ' once more')
+  await box(page).locator('[data-a="send"]').click()
+  await expect(toast(page)).toContainText('已交給 Agent')
+  await expect(toast(page)).not.toContainText('取代')
+  const made = (await items(page)).find((x) => x.note === 'the result screen looks off once more')!
+  expect(made.follows).toBe(6)
+  expect((await itemOf(page, 6)).state).toBe('ended')
+  await toast(page).getByRole('button', { name: '復原' }).click()
+  await expect.poll(async () => (await itemOf(page, made.id)).state).toBe('withdrawn')
+})
+
+test('審閱草稿 opens the draft in the review and folds the composer', async ({ page }) => {
+  await open(page)
+  await inbox(page)
+  await openItem(page, 5)
+  await box(page).locator('[data-a="review"]').click()
+  await expect(box(page)).toHaveCount(0)
+  await expect(page.locator('.rvb-w')).toHaveClass(/\bon\b/)
+})
+
+test('a host that keeps the clipboard: the toast says what to type', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) } })
+  })
+  await open(page)
+  await inbox(page)
+  await box(page).locator('[data-cmd="watch"]').click()
+  await expect(toast(page)).toContainText('沒能複製：請在 VS Code 的 Agent 對話輸入 /plm-inbox watch')
+})
+
+test('while a mailbox waits on the engine the hint row says the agent listens, and after it goes back', async ({ page }) => {
+  await open(page)
+  await inbox(page)
+  await expect(box(page).locator('[data-cmd="once"]')).toBeVisible()
+  // a mailbox's long-poll held 3 s (nothing new comes), then the engine's 5 s linger
+  const held = page.request.get(`${BASE}/api/inbox/wait?after=100000&timeout=3`, auth())
+  await expect(box(page).locator('[data-listen]')).toBeVisible()
+  await expect(box(page).locator('[data-listen]')).toContainText('Agent 正在聽')
+  expect((await held).status()).toBe(200)
+  await expect(box(page).locator('[data-cmd="once"]')).toBeVisible({ timeout: 15_000 })
+})
+
+test('views slide 150 ms and a row moving between the groups glides 180 ms', async ({ page }) => {
+  await open(page)
+  await inbox(page)
+  const dur = (sel: string, prop: string) =>
+    box(page)
+      .locator(sel)
+      .first()
+      .evaluate(
+        (e, p) =>
+          e
+            .getAnimations()
+            .filter((a) => (a as CSSTransition).transitionProperty === p)
+            .map((a) => Number(a.effect?.getTiming().duration)),
+        prop,
+      )
+  await row(page, 4).click()
+  await expect.poll(() => dur('.ib-item', 'transform')).toEqual([150])
+  await page.keyboard.press('Escape')
+  await expect(row(page, 4)).toBeFocused()
+  await settle(page)
+  // the engine says #4 changed while the list shows: its row moves to 處理過的
+  const r = await page.request.post(`${BASE}/api/inbox/4/withdraw`, { ...auth(), data: {} })
+  expect(r.status()).toBe(200)
+  await expect.poll(() => dur('.ib-list [data-item="4"]', 'transform'), { intervals: [10] }).toEqual([180])
+  await page.request.post(`${BASE}/api/inbox/4/unwithdraw`, { ...auth(), data: {} })
+  await expect.poll(async () => (await itemOf(page, 4)).state).toBe('read')
+})
+
+test("in VS Code's built-in browser Esc still steps back one layer at a time", async ({ page }) => {
+  await page.addInitScript(() => {
+    const mark = Event.prototype.preventDefault
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || e.key === 'F8') mark.call(e)
+    })
+  })
+  await open(page)
+  await inbox(page)
+  await openItem(page, 7)
+  await page.keyboard.press('Escape')
+  await expect(box(page).locator('.ag-h')).toContainText('Agent 收件匣')
+  await expect(row(page, 7)).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(box(page).locator('[data-field]')).toBeVisible()
+  await expect(box(page).locator('.ib-list')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(box(page)).toHaveCount(0)
+})

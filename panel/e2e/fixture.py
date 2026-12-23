@@ -42,6 +42,15 @@ Scenario `toy-marks` (the template marks e2e relabels, archives and deletes; not
          (should match) and `start` on the menu; draft 1, sent back, marks `go` on the second
          row (should match) and the result's ok button (a look-alike) and the third row (should
          match), which is then archived. `ok` has none.
+
+Scenario `toy-inbox` (the inbox e2e withdraws, restores and rewrites its items; the queue is the
+workspace's, so the other scenarios' handoffs and drafts sent back are in the list too):
+  #a  "the menu button is slow"       read by the agent (waiting)
+  #b  "the list waits too long"       drafted: draft 1 came of it
+  #c  "the result screen looks off"   ended by the agent with no draft
+  #d  "never mind this one"           withdrawn by the author
+  #e  draft 2 sent back, "too slow"   a returned item (waiting, unread)
+  #f  "the start button is greyed"    unread (waiting), the newest
 """
 import argparse
 import json
@@ -98,6 +107,7 @@ def _rmtree(path: Path) -> None:
 VERSIONS = "toy-versions"
 ARCHIVE = "toy-archive"
 MARKS = "toy-marks"
+INBOX = "toy-inbox"
 
 
 def _doc(scenario: str = "toy") -> dict:
@@ -124,6 +134,7 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
     write_toy_scenario(workspace / "scenarios" / VERSIONS, _doc(VERSIONS))
     write_toy_scenario(workspace / "scenarios" / ARCHIVE, _doc(ARCHIVE))
     write_toy_scenario(workspace / "scenarios" / MARKS, _doc(MARKS))
+    write_toy_scenario(workspace / "scenarios" / INBOX, _doc(INBOX))
     root = workspace
     auth = Authoring(root, FakeClock())
     bus = Bus()
@@ -194,6 +205,7 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
         assert r.status_code == 200, r.text
 
         _marks(client, headers, replay(frames(scratch, 4, "run5", ("menu", "list", "result", "menu")), MARKS), sub, ended, propose)
+        _inbox(client, headers, auth, replay(frames(scratch, 4, "run6", ("menu", "list", "result", "menu")), INBOX), sub, ended)
 
         if dump is not None:
             r = client.get("/api/ui/run", headers=headers, params={"scenario": "toy", "run": one})
@@ -241,6 +253,42 @@ def _marks(client, headers, rid, sub, ended, propose) -> None:
     third = client.get(f"/api/scenarios/{MARKS}/marks/go", headers=headers).json()[-1]
     r = client.put(f"/api/scenarios/{MARKS}/marks", headers=headers, json={"template": "go", "mark": third["id"], "archived": True})
     assert r.status_code == 200, r.text
+
+
+def _inbox(client, headers, auth, rid, sub, ended) -> None:
+    """Scenario `toy-inbox`'s items, one in each place (see the module doc)."""
+    from playlikeme.authoring.drafts import Author
+    _wait(sub, ended(rid))
+
+    def handoff(note):
+        r = client.post("/api/handoffs", headers=headers, json={"note": note, "scenario": INBOX, "marks": []})
+        assert r.status_code == 200, r.text
+        return r.json()["id"]
+
+    def doc(timeout):
+        d = _doc(INBOX)
+        d["states"]["menu"]["events"][0]["expect"]["timeout_ms"] = timeout
+        return {"toy.yaml": {"text": yaml.safe_dump(d, sort_keys=False)}}
+    agent = Author("agent", "e2e")
+    a = handoff("the menu button is slow")
+    auth.read_item(a)
+    b = handoff("the list waits too long")
+    auth.propose(INBOX, _patch(doc(3000)), "give start 3 s", agent, item=b)
+    c = handoff("the result screen looks off")
+    auth.close_item(c)
+    d = handoff("never mind this one")
+    r = client.post(f"/api/inbox/{d}/withdraw", headers=headers, json={})
+    assert r.status_code == 200, r.text
+    auth.propose(INBOX, _patch(doc(4000)), "give start 4 s", agent)
+    r = client.post(f"/api/scenarios/{INBOX}/drafts/2/reject", headers=headers, json={"note": "too slow"})
+    assert r.status_code == 200, r.text
+    handoff("the start button is greyed")
+
+
+def _patch(files: dict):
+    """A draft's files as the propose API reads them."""
+    from playlikeme.daemon.api import _patch as parse
+    return parse(files)
 
 
 def _age(run_dir: Path) -> None:
