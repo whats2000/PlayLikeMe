@@ -26,8 +26,10 @@ async def _snapshot(ws: WebSocket) -> dict:
     n = api.lists(ws.app).begin()
     live = {sid: to_json(await run_in_threadpool(auth.live_state, sid))
             for sid in await run_in_threadpool(auth.scenario_ids)}
+    waiting, unread = await run_in_threadpool(auth.inbox_counts)
+    inbox = {"waiting": waiting, "unread": unread, "listening": ws.app.state.listeners.listening}
     return {"type": "snapshot", "status": await api.status(ws),
-            "pending": len(await run_in_threadpool(auth.pending)), "live": live, api.LISTED: n}
+            "pending": len(await run_in_threadpool(auth.pending)), "live": live, "inbox": inbox, api.LISTED: n}
 
 
 async def _after_swap(ws: WebSocket, scenario: str) -> bool:

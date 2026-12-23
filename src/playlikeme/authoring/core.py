@@ -707,6 +707,16 @@ class Authoring:
         except Exception:
             log.exception("the inbox hook failed")
 
+    def draft_kept(self, scenario: str | None, ref: str | None) -> bool:
+        """Whether draft `ref` of `scenario` is still kept (a drafted item's draft may be deleted)."""
+        m = _DRAFT_REF.fullmatch(ref or "")
+        if not m or scenario not in self.ws.scenario_ids():
+            return False
+        try:
+            return self._repo(scenario).draft_commit(int(m.group(1))) is not None
+        except (StoreError, OSError):
+            return False
+
     def sweep_returned(self) -> list[int]:
         """End every waiting sent-back item whose draft or scenario is gone by other means:
         nothing else could. Returns the ids ended."""
@@ -764,6 +774,11 @@ class Authoring:
         if h.state == "ended":
             raise ItemRefused(f"item {id} is already ended", "dealt")
         return h
+
+    def item(self, id: int) -> Handoff | None:
+        """Item `id` as it is, or None. Reads nothing."""
+        with self._lock:
+            return HandoffQueue(self.ws.queue_file).item(id)
 
     def read_item(self, id: int) -> Handoff:
         """Item `id` whole: a new one becomes read; any other is given as it is."""

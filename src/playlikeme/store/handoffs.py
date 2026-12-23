@@ -82,6 +82,16 @@ class Handoff:
 Item = Handoff
 
 
+def subject(h: Handoff, width: int = 80) -> str:
+    """What an item is about, on one line: a handoff's words (cut at `width`), or which draft
+    was sent back and why."""
+    if h.kind == "returned":
+        why = " ".join(h.note.split())
+        return f"draft {h.returned} of {h.scenario}" + (f": {why}" if why else ", no reason given")
+    words = " ".join(h.note.split()) or "(marks only)"
+    return words if len(words) <= width else words[:width - 1] + "…"
+
+
 class HandoffQueue:
     """Append-only op lines, folded on read: `add`, `seen` (read), `answer` (drafted with a draft,
     else ended), `withdraw` (with `by`: replaced by that item), `unwithdraw`, `unreplace`, and

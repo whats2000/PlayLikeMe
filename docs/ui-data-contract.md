@@ -339,10 +339,55 @@ own storage beside the queue (`queue/frames/<id>/`), and a frame ref whose run i
 reads from that copy (tools, `get_handoff_image`, `get_frame`). Inbox items clean up after
 themselves (design.md, What the engine stores): every waiting item (`new`, `read`) stays, and
 the rest fill up to 20 in all, newest first, each going with its files and queue entries; a
-withdrawn one keeps its files until then (the daemon tidies them when it cleans up runs). To
-build: the inbox routes (`GET /api/inbox`, `GET /api/inbox/{id}`, its pictures, withdraw,
-unwithdraw, the long-poll `GET /api/inbox/wait`) and the bus item `inbox`, as the plan
-`2026-12-22-agent-inbox.md` names them.
+withdrawn one keeps its files until then (the daemon tidies them when it cleans up runs). The
+routes are in The agent's inbox.
+
+## The agent's inbox
+
+Everything the author handed to the agent (design.md, The agent's inbox). Nothing here marks an
+item read: only the agent's `get_inbox(id)` does.
+
+`GET /api/inbox` answers `{items, waiting, unread, listening}`: the items kept, the waiting ones
+(`new`, `read`) first, then the rest newest first; how many wait and how many of those are not
+read; and whether a mailbox listens. Each item:
+
+| field | meaning |
+|---|---|
+| `id` | its number, from the one counter every kind shares |
+| `kind` | `handoff` (from the composer) or `returned` (a draft sent back) |
+| `state` | `new`, `read`, `drafted`, `ended` or `withdrawn` |
+| `added` | when it was handed over (local time, seconds) |
+| `scenario`, `incident` | the scenario it is about (or null), and the incident a handoff was about (or null) |
+| `note` | a handoff's words, or a returned draft's reason (may be empty) |
+| `returned` | a returned item's draft number, else null |
+| `marks` | the template marks it carried `{frame, box, label, template}` |
+| `context` | the context the panel sent with a handoff (its `marks` are the composer's marks, with their targets), or null |
+| `pics` | the mark numbers whose own picture came with it (`GET /api/inbox/{id}/pics/{n}`) |
+| `made`, `made_in`, `made_kept` | a drafted item's draft (`draft/<n>`), its scenario, and whether that draft is still kept (a deleted one leaves the number without a review) |
+| `replaces`, `follows`, `replaced_by` | a rewrite: the waiting item it replaced, the item it was rewritten from when that one no longer waited, and on a replaced item, the item that replaced it |
+
+The agent's words are never in it (an old `reply_handoff` text stays on its queue line, shown to
+nobody).
+
+| Route | Answer |
+|---|---|
+| `GET /api/inbox/{id}` | one item, as above; 404 when it is not kept |
+| `GET /api/inbox/{id}/pics/{n}` | mark `n`'s own picture (PNG); 404 when none came |
+| `POST /api/inbox/{id}/withdraw` | `{"ok": true}`: the item is `withdrawn` and the agent is refused on it; a replacing item gives its original back as it was. 409 `not_waiting` when it does not wait |
+| `POST /api/inbox/{id}/unwithdraw` | `{"ok": true}`: back as it was (`new` or `read`); a rewrite whose original still waits replaces it again, else follows it. 409 `not_waiting` on an item not withdrawn by the author (a replaced one comes back only through its replacement) |
+| `POST /api/inbox/{id}/undo` | the send toast's 復原: as withdraw |
+| `GET /api/inbox/wait?after=<id>&timeout=<s>` | the mailbox's long-poll: `{items: [{id, kind, subject, replaces}], top}`, the waiting items with a higher id at once, else held until one is added or `timeout` seconds pass (default and most 60); `top` is the highest id given, or `after` |
+
+`POST /api/handoffs` takes `rewrites` (the item rewritten, from 重新編寫) and answers `{id}`,
+with `replaces` when the original still waited and was replaced; 404 when no such item is kept.
+`GET /api/handoffs` and `POST /api/handoffs/{id}/withdraw` keep their older shape for older
+panels: only handoffs, their state in the old words (`read` is `seen`, `drafted` and `ended`
+are `answered`).
+
+The bus item `{"type": "inbox", "waiting", "unread", "new", "listening"}` is sent whenever an
+item is added or changes state (`new`: the added item's id, else null), and when `listening`
+changes: true while a wait request is held, and 5 s after the last ends. The `/ws` snapshot
+has `inbox: {waiting, unread, listening}`.
 
 ## State frames
 
@@ -453,7 +498,7 @@ document, served by another route, or a gap.
 | version history | `versions.history[]` |
 | per-version change lines (each history entry's diff lines) and before/after pictures | gap here: `versions.history[]` has only `reason`; a draft's verify result (`GET /api/scenarios/{id}/drafts`) holds the replay comparison |
 | items waiting for review | `GET /api/pending` |
-| take back a note handed to the agent (the undo beside "handed to the agent") | `POST /api/handoffs/{id}/withdraw`: the handoff's state becomes `withdrawn` (`GET /api/handoffs`), the agent no longer sees it, and `/ws` sends `pending`. Only a waiting item can be withdrawn; it keeps its files, and the inbox's unwithdraw (to build) puts it back |
+| take back a note handed to the agent (the undo beside "handed to the agent") | `POST /api/inbox/{id}/undo` (The agent's inbox): the item is `withdrawn`, the agent is refused on it, and a replaced original comes back. Only a waiting item can be withdrawn; it keeps its files, and `POST /api/inbox/{id}/unwithdraw` puts it back. The older `POST /api/handoffs/{id}/withdraw` still answers |
 | which tab a live run drives | `title` on `/ws` items `run` and on `GET /api/status` entries: the attached tab's title (null for a replay or a run not hosted here) |
 | the author's marks on a template | `GET /api/scenarios/{id}/marks/{template}` (A template's marks); the older `GET /api/scenarios/{id}/samples/{template}` still answers in its own shape |
 | other runs to pick from | `runs[]`, then `?run=<id>` |
@@ -555,8 +600,10 @@ go-live is a rollback version plus this). It publishes the `pending` bus item.
 Each publishes the `pending` bus item. A deleted draft's number is never given again. The
 panel counts only `pending` drafts on the version chip; the archive is folded under them.
 MCP: `restore_draft(scenario, draft, item=None)` and `delete_draft(scenario, draft, item=None)`
-do the same with the same checks (`item`, an inbox item, was closed with a reply saying what was
-done; to build: restore makes it `drafted`, delete makes it `ended`, with no words), and `propose_change(..., replaces=None)` replaces as the route does.
+do the same with the same checks (`item`, an inbox item: restore makes it `drafted` with that
+draft, delete makes it `ended`), and `propose_change(..., replaces=None, item=None)` replaces as
+the route does. Sending a draft back adds a `returned` item to the inbox; the author's restore or
+delete here withdraws the waiting item about that draft.
 
 The panel also puts `review` in a handoff's `context` while a draft is reviewed (`draft`,
 `at`, `total`); the handoff text then has one line in `<where>`, "Draft #9 · 2/5". The
