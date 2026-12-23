@@ -529,7 +529,7 @@ function onListKey(e: KeyboardEvent): void {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px 6px 2px 30px;
+  padding: 8px 10px 4px;
   font-size: 12px;
   color: var(--muted);
 }
