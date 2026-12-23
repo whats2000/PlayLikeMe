@@ -1,6 +1,6 @@
 ---
 name: plm-authoring
-description: Use when building, changing, debugging or publishing a PlayLikeMe scenario - its states, detectors, events, thresholds or templates, a handoff from the panel, an incident, or putting a scenario in scenarios/ on a git host.
+description: Use when building, changing, debugging or publishing a PlayLikeMe scenario - its states, detectors, events, thresholds or templates, an item in the inbox from the panel, an incident, or putting a scenario in scenarios/ on a git host.
 ---
 
 # Building a PlayLikeMe scenario
@@ -49,6 +49,17 @@ author checks every change in the panel. These rules hold for any agent.
   which existing nodes you tried and what new decision it adds.
 - If it is unclear which thing the author means or what change they want,
   ask them before proposing.
+
+## Items in the inbox
+
+- What the author hands over in the panel (a handoff, a draft sent back) is
+  an item in the inbox (`get_inbox`; `/plm-inbox` runs the whole procedure,
+  `.agents/skills/plm-inbox/SKILL.md`).
+- End every item you work on with `propose_change(..., item=id)` or
+  `close_item(id)` (or `restore_draft`/`delete_draft` with `item`), and say
+  in the chat what you did: the panel shows the author only where it is.
+- An item the author withdrew, or one a rewrite replaced, is not worked on:
+  its replacement is. A pile you cannot deal with is told to the author.
 
 ## Debug from what was recorded
 

@@ -76,7 +76,7 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-마지막 명령은 엔진을 시작하고 패널 URL을 출력합니다. VS Code에서 클론을 열고, VS Code의 내장 브라우저로 URL을 연 다음, 코딩 에이전트의 채팅을 그 옆에 두세요. 시나리오는 클론의 `scenarios/` 폴더에 있으며, 각각이 별도의 git 저장소입니다. `serve`는 Claude Code, VS Code, Codex, Gemini CLI, Cursor의 MCP 설정도 클론에 써 두므로 에이전트가 바로 패널을 쓸 수 있습니다. 처음에는 서버 승인을 요청합니다.
+마지막 명령은 엔진을 시작하고 패널 URL을 출력합니다. VS Code에서 클론을 열고, VS Code의 내장 브라우저로 URL을 연 다음, 코딩 에이전트의 채팅을 그 옆에 두세요. 시나리오는 클론의 `scenarios/` 폴더에 있으며, 각각이 별도의 git 저장소입니다. `serve`는 Claude Code, VS Code, Codex, Gemini CLI, Cursor의 MCP 설정도 클론에 써 두므로 에이전트가 바로 패널을 쓸 수 있습니다. 처음에는 서버 승인을 요청합니다. 패널에서 에이전트에게 넘긴 것은 에이전트의 받은편지함에 들어갑니다. 에이전트 채팅에 `/plm-inbox`를 입력하면 지금 처리하고, `/plm-inbox watch`를 입력하면 넘길 때마다 바로 받아 갑니다.
 
 ### 🛠️ 플랫폼 개발하기
 
