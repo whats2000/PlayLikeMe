@@ -185,7 +185,7 @@ describe('only the scenario on screen', () => {
     item(5, 'ended'), item(4, 'drafted', { scenario: 'other' }), item(3, 'withdrawn', { scenario: null }),
   ]
 
-  it('filters the list only: its own items and those of no scenario, the others counted when they wait', async () => {
+  it('filters the list only: its own items and those of no scenario, the others counted, and how many of them wait', async () => {
     const { ib } = setup(mixed())
     await ib.refresh()
     expect(ib.onlyHere).toBe(false)
@@ -194,7 +194,7 @@ describe('only the scenario on screen', () => {
     ib.onlyHere = true
     expect(ib.shownWaiting.map((x) => x.id)).toEqual([9, 7])
     expect(ib.shownRest.map((x) => x.id)).toEqual([5, 3])
-    expect(ib.elsewhere).toBe(2)
+    expect([ib.elsewhere, ib.elsewhereWaiting]).toEqual([3, 2])
     // nothing about the items changes, and the count is every scenario's
     expect(ib.items).toHaveLength(7)
     expect(ib.count).toBe(4)
@@ -207,7 +207,7 @@ describe('only the scenario on screen', () => {
     useRun().doc!.scenario.id = 'other'
     expect(ib.shownWaiting.map((x) => x.id)).toEqual([8, 7])
     expect(ib.shownRest.map((x) => x.id)).toEqual([4, 3])
-    expect(ib.elsewhere).toBe(2)
+    expect([ib.elsewhere, ib.elsewhereWaiting]).toEqual([3, 2])
   })
 
   it('is remembered on this computer', async () => {

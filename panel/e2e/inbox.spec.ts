@@ -259,7 +259,7 @@ test('like 預覽, a box low in the window goes up under the title bar before th
   expect(Math.abs((await box(page).boundingBox())!.y - low)).toBeLessThanOrEqual(2)
 })
 
-test('only this scenario: the list is filtered, what waits elsewhere is said, the badge counts all, and it is remembered', async ({ page }) => {
+test('only this scenario: the list is filtered, what is hidden is said, the badge counts all, and it is remembered', async ({ page }) => {
   // an item of no scenario, which always shows
   const r = await page.request.post(`${BASE}/api/handoffs`, { ...auth(), data: { note: 'about no scenario', marks: [] } })
   expect(r.status()).toBe(200)
@@ -270,6 +270,7 @@ test('only this scenario: the list is filtered, what waits elsewhere is said, th
     const waits = (x: Item) => x.state === 'new' || x.state === 'read'
     const ownWaiting = list.filter((x) => waits(x) && (x.scenario === 'toy-inbox' || x.scenario === null)).length
     const otherWaiting = list.filter((x) => waits(x) && x.scenario !== 'toy-inbox' && x.scenario !== null).length
+    const other = list.filter((x) => x.scenario !== 'toy-inbox' && x.scenario !== null).length
     expect(otherWaiting).toBeGreaterThan(0)
     await page.locator('[data-agent]').click()
     await expect(box(page)).toBeVisible()
@@ -306,7 +307,7 @@ test('only this scenario: the list is filtered, what waits elsewhere is said, th
     const shown = await box(page).locator('.ib-list [data-item]').evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset.item)))
     expect(shown.map((id) => list.find((x) => x.id === id)!.scenario).filter((s) => s !== null && s !== 'toy-inbox')).toEqual([])
     expect(shown).toContain(free)
-    await expect(box(page).locator('[data-a="elsewhere"]')).toContainText(`其他情境還有 ${otherWaiting} 個在等`)
+    await expect(box(page).locator('[data-a="elsewhere"]')).toContainText(`其他情境還有 ${other} 個（${otherWaiting} 個在等）`)
     // remembered after a reload
     await page.reload()
     await expect(page.locator('.work.ready')).toBeVisible({ timeout: 30_000 })

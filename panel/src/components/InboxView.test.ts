@@ -96,7 +96,7 @@ describe('InboxView', () => {
     expect(rows()[0].className).toContain('s-new')
   })
 
-  it('only this scenario: group counts follow the list, and what waits elsewhere is said under it', async () => {
+  it('only this scenario: group counts follow the list, and what is hidden is said under it', async () => {
     const { ib } = await view([
       item(9, 'new'), item(8, 'new', { scenario: 'other' }), item(7, 'read', { scenario: 'other' }), item(6, 'new', { scenario: null }),
       item(5, 'ended'), item(4, 'ended', { scenario: 'other' }),
@@ -108,13 +108,25 @@ describe('InboxView', () => {
     await nextTick()
     expect(rows().map((r) => r.dataset.item)).toEqual(['9', '6', '5'])
     expect(groups()).toEqual(['Waiting 2', 'Dealt with 1'])
-    expect(elsewhere()!.textContent).toContain('2 more waiting in other scenarios')
+    expect(elsewhere()!.textContent).toContain('3 more in other scenarios (2 waiting)')
     elsewhere()!.querySelector<HTMLElement>('[data-a="show-all"]')!.click()
     await flushPromises()
     expect(document.activeElement).toBe(rows()[0])
     expect(ib.onlyHere).toBe(false)
     expect(rows()).toHaveLength(6)
     expect(elsewhere()).toBeNull()
+  })
+
+  it('only this scenario with nothing of its own: what other scenarios have dealt with is still said', async () => {
+    const { ib } = await view([item(5, 'ended', { scenario: 'other' }), item(4, 'withdrawn', { scenario: 'third' })])
+    ib.onlyHere = true
+    await nextTick()
+    expect(rows()).toHaveLength(0)
+    const line = document.querySelector<HTMLElement>('[data-a="elsewhere"]')!
+    expect(line.querySelector('span')!.textContent).toBe('2 more in other scenarios')
+    line.querySelector<HTMLElement>('[data-a="show-all"]')!.click()
+    await flushPromises()
+    expect(rows()).toHaveLength(2)
   })
 
   it('the hint row copies a command, and says what to type when the host keeps the clipboard', async () => {

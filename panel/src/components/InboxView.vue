@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The composer's inbox: everything handed to the agent and where each one is. The list puts what still waits on top (with how to get the agent to take it), then the rest,
-// newest first; it may show only the scenario on screen, saying under it what waits elsewhere. One row says one thing: where the item is. An open item shows what was handed
+// newest first; it may show only the scenario on screen, saying under it how many that hides. One row says one thing: where the item is. An open item shows what was handed
 // over, with what can be done to it: review the draft that came of it, rewrite it, withdraw it or
 // restore it. The talk with the agent stays in its own chat.
 import Button from 'primevue/button'
@@ -222,7 +222,7 @@ function onListKey(e: KeyboardEvent): void {
         </TransitionGroup>
         <Transition name="ibf">
           <div v-if="ib.onlyHere && ib.elsewhere" class="ib-else" data-a="elsewhere">
-            <span>{{ t('ib.elsewhere', { n: ib.elsewhere }) }}</span>
+            <span>{{ ib.elsewhereWaiting ? t('ib.elsewhereWaiting', { n: ib.elsewhere, w: ib.elsewhereWaiting }) : t('ib.elsewhere', { n: ib.elsewhere }) }}</span>
             <button type="button" class="ib-cmd" data-a="show-all" @click="showAll">{{ t('ib.showAll') }}</button>
           </div>
         </Transition>

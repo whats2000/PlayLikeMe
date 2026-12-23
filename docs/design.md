@@ -1729,9 +1729,10 @@ How the panel shows it, as built:
   of no scenario, and the group counts follow; switching scenario filters to
   the new one. It only filters: no item changes, and the inbox button's count
   still counts every scenario, as the agent deals with all of them. Nothing
-  is hidden silently: while other scenarios have items waiting, a quiet line
-  under the list says "其他情境還有 N 個在等" with 顯示全部, which turns the
-  filter off and puts the focus on the first row. The choice is a preference
+  is hidden silently: while the filter hides any item, dealt with or
+  waiting, a quiet line under the list says "其他情境還有 N 個（M 個在等）"
+  (no brackets when none of them waits) with 顯示全部, which turns the filter
+  off and puts the focus on the first row. The choice is a preference
   of this computer (localStorage `plm.inboxOnlyHere`, as the panel's other
   preferences), never the engine's (demo `plm2-inbox-scope`).
 - An open item shows where the author was (from the context it was sent

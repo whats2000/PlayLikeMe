@@ -2,7 +2,7 @@
 // sent back) and where each one is. The engine keeps it (GET /api/inbox) and says when it changes
 // (the `inbox` socket item); nothing here marks an item read. 撤回 and 復原 go to the engine at
 // once, and 重新編寫 copies an item into the composer, where sending makes a new item. The list can
-// show only the scenario on screen (and items of none); what waits elsewhere is counted under it,
+// show only the scenario on screen (and items of none); what that hides is counted under it,
 // and the badge counts every scenario. That choice is a preference of this computer (`plm.inboxOnlyHere`).
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
@@ -57,8 +57,10 @@ export const useInbox = defineStore('inbox', () => {
   const shown = (x: InboxItem) => !onlyHere.value || x.scenario === null || x.scenario === here.value
   const shownWaiting = computed(() => waiting.value.filter(shown))
   const shownRest = computed(() => rest.value.filter(shown))
-  /** what waits in other scenarios while the list shows only this one: said under it, never hidden silently */
-  const elsewhere = computed(() => waiting.value.length - shownWaiting.value.length)
+  /** what the list hides while it shows only this scenario, and how many of those wait: said under
+   * it, so nothing is hidden silently */
+  const elsewhereWaiting = computed(() => waiting.value.length - shownWaiting.value.length)
+  const elsewhere = computed(() => elsewhereWaiting.value + rest.value.length - shownRest.value.length)
 
   let seq = 0
   /** read the list again; an answer older than one already applied is dropped */
@@ -211,7 +213,7 @@ export const useInbox = defineStore('inbox', () => {
   })
 
   return {
-    items, count, listening, view, openId, current, waiting, rest, rewriting, replacing, onlyHere, shownWaiting, shownRest, elsewhere,
+    items, count, listening, view, openId, current, waiting, rest, rewriting, replacing, onlyHere, shownWaiting, shownRest, elsewhere, elsewhereWaiting,
     refresh, start, show, back, withdraw, restore, rewrite, putBack, cancelRewrite,
   }
 })
