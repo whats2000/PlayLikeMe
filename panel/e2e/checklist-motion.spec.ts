@@ -179,19 +179,21 @@ test.describe('Motion', () => {
     expect(changeOf(fr, 'h', 0.5)!.monotonic).toBe(true)
   })
 
-  test('node collapse: a level-2 node opens and closes its preview in about 180 ms', async ({ page }) => {
+  // 200 ms ±40, not the spec's 180: the approved demo's canvas time (canvas/motion.ts DUR), which outranks
+  // the spec, as for the group above.
+  test('node collapse: a level-2 node opens and closes its preview in about 200 ms', async ({ page }) => {
     await open(page, 1400)
     await enter(page, 'list')
     // pick_row_0 stopped before its detector: that node shows one line until clicked
     const key = 'n:pick_row_0:conditions:2'
     const n = (await cv(page).nodeRect(key))!
     const grow = changeOf(await framesOf(page, { m: { node: key, part: 'm' } }, () => page.mouse.click(n.x + n.width / 2, n.y + n.height - 6)), 'm', 1e-4)
-    expectMotion(grow, 'open', CUBIC_OUT)
+    expectMotion(grow, 'open', CUBIC_OUT, 200)
     await settle(page)
     await page.waitForTimeout(450) // a second press within 400 ms of the first is ignored (no double-click flash)
     const n2 = (await cv(page).nodeRect(key))!
     const shrink = changeOf(await framesOf(page, { m: { node: key, part: 'm' } }, () => page.mouse.click(n2.x + n2.width / 2, n2.y + 20)), 'm', 1e-4)
-    expectMotion(shrink, 'close', CUBIC_OUT)
+    expectMotion(shrink, 'close', CUBIC_OUT, 200)
   })
 
   test('level enter and leave: one 300 ms camera move (zoom into the state node, then cross-fade)', async ({ page }) => {

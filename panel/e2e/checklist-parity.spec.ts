@@ -119,7 +119,7 @@ import {
 const now = async (p: Page) => Number(await slider(p).getAttribute('aria-valuenow'))
 
 test.describe('Canvas', () => {
-  test('#4: . fits everything with a 180 ms animation', async ({ page }) => {
+  test('#4: . fits everything with a 200 ms animation', async ({ page }) => {
     await open(page, 1400)
     const fit = (await pct(page).textContent())!
     await page.locator('.gc-cv').focus()
@@ -132,8 +132,8 @@ test.describe('Canvas', () => {
     const c = changeOf(fr, 's', 1e-4)!
     const f = fitCurve(c, CUBIC_OUT)
     expect(f.err).toBeLessThan(0.15)
-    expect(f.ms).toBeGreaterThan(140)
-    expect(f.ms).toBeLessThan(220)
+    expect(f.ms).toBeGreaterThan(160)
+    expect(f.ms).toBeLessThan(240)
     expect(c.between).toBeGreaterThanOrEqual(3)
     await expect(pct(page)).toHaveText(fit)
   })
@@ -159,7 +159,8 @@ test.describe('Canvas', () => {
     await expect(pct(page)).toHaveText(fit)
   })
 
-  test('#9: − and + step x1.25 in about 180 ms; a second click goes on from the end; the % goes to 100 %', async ({ page }) => {
+  // 200 ms ±40: the approved demo's canvas time (canvas/motion.ts DUR)
+  test('#9: − and + step x1.25 in about 200 ms; a second click goes on from the end; the % goes to 100 %', async ({ page }) => {
     await open(page, 1400)
     await pct(page).click()
     await settle(page)
@@ -170,8 +171,8 @@ test.describe('Canvas', () => {
     expect(c.to / c.from).toBeCloseTo(1.25, 3)
     const f = fitCurve(c, CUBIC_OUT)
     expect(f.err).toBeLessThan(0.15)
-    expect(f.ms).toBeGreaterThan(140)
-    expect(f.ms).toBeLessThan(220)
+    expect(f.ms).toBeGreaterThan(160)
+    expect(f.ms).toBeLessThan(240)
     // two quick clicks: the second goes on from where the first was going
     await plus.click()
     await plus.click()
