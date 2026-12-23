@@ -88,8 +88,7 @@ Consequences that run through the rest of this document:
   cannot judge them.
 - **The agent works for authors and developers, never silently for
   players.** A player's run calls AI only at an AI node its author placed,
-  and only after the player agreed to it (see Importing), or in a safety scan
-  they asked for (see Checking a scenario for safety). Live correction
+  and only after the player agreed to it (see Importing). Live correction
   changes the graph, so only an author can turn it on; someone who wants it
   for a scenario they imported switches to author mode. A player gets what it
   learned as a new version of the scenario. An agent may start runs of a
@@ -979,6 +978,23 @@ sees and what the agent reasons about are one and the same.
 +--------------------------------------------------------------------------+
 ```
 
+## Security goal
+
+The policy is in [SECURITY.md](../SECURITY.md) and is not repeated here: whom
+we protect, what we assume, and three promises about a scenario that uses only
+built-in nodes. It follows ComfyUI's: the tool answers for its own nodes, and
+the person for the custom nodes they chose to trust.
+
+One thing goes beyond ComfyUI, because a scenario acts and does not only
+compute: it can press "buy" in a page the person is signed in to. That is not
+a hole to close but what the tool does, so it is handled by control, not by
+blocking: Observe and Safe mode the first time, irreversible marks, and the
+settings of live correction.
+
+**A new restriction needs one of the three promises, or that last point, as
+its reason.** Without one it is not added: a tool that is hard to use protects
+nobody.
+
 ## Sharing scenarios
 
 A finished scenario can be exported as one file and imported by someone else
@@ -995,16 +1011,16 @@ A single `.plm` file (a zip) holding:
 | Manifest | Name, goal, author, version, licence, description, schema version, app version |
 | Requirements | Backend kind, game and its URL pattern, game client language/region, reference geometry the templates were cut at, game version or date last verified |
 | Graph | States, transitions, triggers, priorities, atomic sections, irreversible marks |
-| Nodes | The core nodes it uses (id + minimum version) and its composite nodes as data; never local nodes |
+| Nodes | The core nodes it uses (id + minimum version) and its composite nodes as data; the Python code of its custom nodes, when it has any |
 | Templates | All variants, each with its reference geometry |
 | Parameters | The values another user is meant to change (time windows, choice thresholds, which targets), with defaults, ranges and translated labels |
 | Hypotheses | Only confirmed ones; pending hypotheses block export, and so do live corrections not reviewed yet |
 | Verification set | Small crops used to self-test detectors (optional) |
 | Hash | Content hash of everything above |
 
-Packages are **data only**. No code runs from a package, so importing one
-cannot execute anything on the importer's machine. A scenario that uses a
-local node cannot be exported until that node is a core node (see Nodes).
+Without custom nodes a package is **data only**: nothing in it can run a
+program on the importer's machine. One with custom nodes brings Python code,
+which runs only after the importer said so (see Importing).
 
 ### Privacy
 
@@ -1022,6 +1038,22 @@ Frames contain account names, chat and IDs.
 
 ### Importing
 
+**Few questions, and only about real danger.** A tool that asks at every step
+is hard to use, and people learn to press OK. So everything is decided once,
+on one page, when a scenario is imported or installed, and a run asks nothing
+about it later. A scenario with only built-in nodes shows no warning. One
+with custom nodes shows one, the same for players and authors: "This scenario
+runs code its author wrote on your computer. It can read your files and
+secrets. Install it only from someone you trust", with *Trust and install*,
+*Only observe, without the code* (its custom nodes then answer unknown) and
+*Cancel*. The answer holds for the whole scenario. An update that changes the
+code says so in the diff the person accepts anyway, and does not ask again.
+
+Files meant for a coding agent (`CLAUDE.md`, `AGENTS.md`, `.claude/`,
+`.mcp.json` and the like) are left out of an installed scenario, and one line
+says so: a scenario needs none, and an agent working in the clone might obey
+them.
+
 An imported scenario starts untrusted:
 
 1. **Requirements check**: backend, URL, client language and geometry are
@@ -1035,8 +1067,9 @@ An imported scenario starts untrusted:
 4. **Variables and secrets are reviewed at import**, one by one, with what
    each is for, where it is sent and what may cost money (see Variables and
    secrets). AI nodes run only once the player has approved this and set a
-   key of their own; the author's key is never in the package. Nothing is
-   asked later, during a run.
+   key of their own; the author's key is never in the package. **A shared
+   secret not approved here is not available to the run**, and nothing is
+   asked later.
 
 States that fail the check are flagged. The player can adjust those by hand
 (see What a player may adjust), and the result stays a local variant. For
@@ -1054,7 +1087,7 @@ second only advises, so safety never depends on an AI scan.
    is not allowed: a name not declared, a model file in a format that can run
    code. These are the facts shown when variables and secrets are reviewed,
    and what is not allowed is refused here.
-2. **The agent's scan** (later, optional) looks for what rules cannot see, by
+2. **The agent's scan** (later, optional, author mode only) looks for what rules cannot see, by
    comparing the graph with the goal:
    - a path the goal does not explain (the goal is to collect a daily reward,
      and the graph goes to a payment page);
@@ -1075,13 +1108,16 @@ Rules for the scan:
   skips neither Observe nor Safe mode.
 - **It is made on the importer's machine**, for one exact version. A result
   that comes with a scenario is not shown: its author could have written it.
-- **It costs the person's own key**, so it runs only when they ask for it, in
-  player mode too. What it sends (the graph, the texts, the templates) is
-  said first.
+- **It is for authors.** Examining a scenario is developing, so player mode
+  does not offer it: a player has the engine's check, the review of variables
+  and secrets, and Observe and Safe mode. Someone who wants a scan of a
+  scenario they imported switches to author mode.
+- **It costs the author's own key**, so it runs only when they ask for it.
+  What it sends (the graph, the texts, the templates) is said first.
 
 | When | What is scanned |
 |---|---|
-| Importing or installing | The whole scenario; author mode suggests it |
+| Importing or installing in author mode | The whole scenario; the panel suggests it |
 | An update | What changed and the paths that lead through it |
 | Before sharing | The author's own scenario: marks that are missing, a template that shows an account name |
 
@@ -1222,6 +1258,11 @@ address, a model's name) is a **variable** or, when it must stay hidden, a
   it is approved the version before it goes on running. An auto-approved
   change cannot widen an approval: it waits for a person, and live correction
   goes on with what is already approved.
+- **A custom node gets only approved secrets too**, handed to it by the
+  engine like any node's. This binds honest code: a custom node runs with the
+  person's own rights, so a malicious one could read the file or send a key
+  elsewhere, whatever was approved. The import warning says so, and the
+  address shown for it is marked as its author's word.
 - **In the author's own scenario** setting the value on a node is the
   approval; what the agent adds is reviewed with its draft.
 
@@ -1265,9 +1306,9 @@ the form of a node. An author's options, in order:
 1. **Tune parameters** of the nodes already in the scenario.
 2. **Compose** existing nodes differently.
 3. **Use or build a composite node** from existing nodes (data, shareable).
-4. **Write a local node** when the decision is genuinely new: something
+4. **Write a custom node** when the decision is genuinely new: something
    no composition of existing nodes expresses. This is a normal, welcome
-   step. A well-designed local node is how the library grows: it can be
+   step. A well-designed custom node is how the library grows: it can be
    proposed as a core node and accepted into the platform.
 
 The bar for the node library is that a complex, real scenario can be built
@@ -1276,7 +1317,7 @@ and their composition, and none from a node written for that one game.
 
 What is ruled out is code that bypasses nodes: a node that re-implements
 anchoring, cropping, thresholds or evidence saving instead of using the
-existing nodes for them. The authoring skill holds the agent to this: before writing a local node it states which existing
+existing nodes for them. The authoring skill holds the agent to this: before writing a custom node it states which existing
 nodes it tried and what new decision the node adds.
 
 What makes this possible is that the things bespoke code used to hard-wire
@@ -1324,12 +1365,13 @@ scenarios need the same composition, it becomes a pattern node.
 |---|---|---|---|
 | **Core node** | Python in the platform, reviewed | Everywhere | Yes, by reference (id + version) |
 | **Composite node** | Existing nodes wired together, stored as data | Everywhere | Yes, as data inside the package |
-| **Local node** | Python in the author's workspace | Only on machines that run from source with local nodes enabled | No: it must become a core node first |
+| **Custom node** (`local.<name>`) | Python in the scenario's own `nodes/` folder, used by that scenario only | Wherever the person trusted the scenario (see Importing) | Yes, as code, with a warning at import |
 
-Players' apps run only core and composite nodes, so a package never brings
-code onto a player's machine (see The package). A package that needs a node
-the player's app does not have is refused at import with the release that
-added it ("needs PlayLikeMe x.y or later").
+Custom nodes are not built yet: the engine knows only core nodes today. A
+custom node may use only the packages the platform already has, so that
+scenarios do not break each other. A scenario that needs a core node the
+app does not have is refused at import with the release that added it ("needs
+PlayLikeMe x.y or later").
 
 ### The node protocol
 
@@ -1394,10 +1436,10 @@ Rules every node follows:
 - **Irreversible actions are marked**, and the runtime re-verifies their
   preconditions on the latest frame before calling them (lesson 9).
 
-### From local node to core node
+### From custom node to core node
 
-1. An author writes a local node in their workspace, usually with their
-   agent, and uses it in their own scenarios.
+1. An author writes a custom node in their scenario, usually with their
+   agent, and may share it with the scenario.
 2. When it proves useful, they open a pull request that moves it into the
    platform's node library. A node pull request includes:
    - unit tests on generic fixtures, with both matching and non-matching
@@ -1872,7 +1914,7 @@ is planned. Each part that changes the panel is a demo on the board first.
      installed one arrives with its own history and gets nothing added.
    - *Install* takes a git address and clones it into `scenarios/`. Only
      `https` and `ssh` addresses are accepted, and nothing in the repository
-     is executed. The main branch may have any name.
+     is executed by installing it (custom nodes: see Importing). The main branch may have any name.
    - An installed scenario starts untrusted (see Importing): it can only be
      observed until the person allows it to act. The two ship together, never
      the install alone.
@@ -1978,9 +2020,10 @@ its risks.
 
 - **Code from strangers.** ComfyUI custom nodes are arbitrary Python
   installed from anywhere, and a malicious one stole users' credentials
-  through its dependencies (the 2024 LLMVISION case). Our packages carry no
-  code, local nodes never leave the author's machine, and code reaches
-  players only through reviewed core nodes in a release.
+  through its dependencies (the 2024 LLMVISION case). Custom nodes are also
+  why ComfyUI is worth using, so we allow them, and avoid the silent part:
+  code runs only after one clear question, it brings no packages of its own,
+  and most scenarios need none. A good one becomes a reviewed core node.
 - **Per-node dependencies.** Custom nodes that install their own packages
   conflict with each other and break on updates. A core node may use only
   the platform's declared dependencies; adding one is a reviewed platform
@@ -2019,7 +2062,7 @@ are hard-coded.
 0. **Composition coverage**: build one complex reference scenario (list
    scanning, choosing by read values, irreversible commits, interrupts,
    stale counters, recovery) mostly from core and pattern nodes. List the
-   local nodes it needs. Success is that each one adds a genuinely new kind
+   custom nodes it needs. Success is that each one adds a genuinely new kind
    of decision, builds on existing nodes rather than re-implementing them,
    and is general enough to propose as a core node.
 1. **Guess decisions from a recording**: record a manual run of a simple
