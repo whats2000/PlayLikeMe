@@ -162,7 +162,7 @@ function onListKey(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="ib">
+  <div class="ib-views">
     <Transition name="ibv">
       <div v-if="ib.view === 'list'" ref="listEl" class="ib-list" role="list" :aria-label="t('ib.title')" @keydown="onListKey">
         <TransitionGroup name="ibr">
@@ -278,12 +278,13 @@ function onListKey(e: KeyboardEvent): void {
 </template>
 
 <style>
-/* the list and the open item share one place; the one shown slides over the other */
-.ib {
+/* the list and the open item share one place; the one shown slides over the other (not `.ib`:
+   that is the inspector's body) */
+.ib-views {
   display: grid;
   min-height: 0;
 }
-.ib > * {
+.ib-views > * {
   grid-area: 1 / 1;
   min-width: 0;
   min-height: 0;
