@@ -500,10 +500,13 @@ def get_inbox(auth: Authoring, id=None, include_all: bool = False) -> list[dict]
     h = auth.read_item(iid)
     body = _returned_block(auth, h) if h.kind == "returned" else \
         f"item {h.id}, " + _handoff_block(auth, h, legacy=False)
-    if h.replaces is not None:
-        body += f"\nit replaces item {h.replaces}, which the author rewrote"
-    elif h.follows is not None:
-        body += f"\nit follows item {h.follows}, which the author rewrote"
+    # what the original was (a rewritten draft sent back is a plain handoff; the original only
+    # points back at this one)
+    was = h.replaces if h.replaces is not None else h.follows
+    if was is not None:
+        orig = auth.item(was)
+        body += (f"\nit {'replaces' if h.replaces is not None else 'follows'} item {was}, which the author rewrote"
+                 + (f": {subject(orig)}" if orig is not None else ""))
     if h.state == "drafted":
         return [_text(body + f"\nalready drafted: {h.draft} of {h.made_in or h.scenario}")]
     if h.state == "ended":

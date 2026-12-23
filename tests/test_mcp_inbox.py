@@ -143,3 +143,15 @@ def test_no_reply_item_tool(auth):
     assert names["get_handoffs"].description.startswith("Deprecated: use get_inbox.")
     assert names["reply_handoff"].description.startswith("Deprecated: tell the author in the chat, then close_item.")
     assert "item" in names["propose_change"].inputSchema["properties"]
+
+
+def test_a_rewrite_says_what_its_original_was(auth):
+    """A rewritten draft sent back is a plain handoff: get_inbox on it names the original (which
+    draft of which scenario), since the original itself only points back at it."""
+    i = _returned(auth, "too loose")
+    m = auth.handoff(None, "too loose, raise it less", [], scenario="toy", rewrites=i)
+    whole = _text(tools.get_inbox(auth, m))
+    assert f"it replaces item {i}, which the author rewrote: draft 1 of toy: too loose" in whole
+    auth.close_item(m)
+    f = auth.handoff(None, "once more", [], scenario="toy", rewrites=m)
+    assert f"it follows item {m}, which the author rewrote: too loose, raise it less" in _text(tools.get_inbox(auth, f))
