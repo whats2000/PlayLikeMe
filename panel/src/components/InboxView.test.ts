@@ -69,6 +69,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
+  localStorage.clear()
   document.body.innerHTML = ''
   vi.restoreAllMocks()
 })
@@ -93,6 +94,27 @@ describe('InboxView', () => {
     expect(text[3]).toContain('Replaced by #7')
     expect(text[4]).toContain('Draft 3 sent back: too slow')
     expect(rows()[0].className).toContain('s-new')
+  })
+
+  it('only this scenario: group counts follow the list, and what waits elsewhere is said under it', async () => {
+    const { ib } = await view([
+      item(9, 'new'), item(8, 'new', { scenario: 'other' }), item(7, 'read', { scenario: 'other' }), item(6, 'new', { scenario: null }),
+      item(5, 'ended'), item(4, 'ended', { scenario: 'other' }),
+    ])
+    const elsewhere = () => document.querySelector<HTMLElement>('[data-a="elsewhere"]')
+    expect(groups()).toEqual(['Waiting 4', 'Dealt with 2'])
+    expect(elsewhere()).toBeNull()
+    ib.onlyHere = true
+    await nextTick()
+    expect(rows().map((r) => r.dataset.item)).toEqual(['9', '6', '5'])
+    expect(groups()).toEqual(['Waiting 2', 'Dealt with 1'])
+    expect(elsewhere()!.textContent).toContain('2 more waiting in other scenarios')
+    elsewhere()!.querySelector<HTMLElement>('[data-a="show-all"]')!.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(rows()[0])
+    expect(ib.onlyHere).toBe(false)
+    expect(rows()).toHaveLength(6)
+    expect(elsewhere()).toBeNull()
   })
 
   it('the hint row copies a command, and says what to type when the host keeps the clipboard', async () => {
@@ -289,5 +311,31 @@ describe('the composer with its inbox', () => {
     useAgent().open = true
     await nextTick()
     expect(ib.view).toBe('compose')
+  })
+
+  it('the filter button shows with the list only, pressed while on, and the inbox count stays every scenario\'s', async () => {
+    const { ib } = await composer([item(7, 'new'), item(6, 'new', { scenario: 'other' }), item(5, 'read', { scenario: null })])
+    useAgent().open = true
+    await flushPromises()
+    const here = () => box()!.querySelector<HTMLElement>('[data-a="inbox-here"]')
+    expect(here()).toBeNull()
+    box()!.querySelector<HTMLElement>('[data-a="inbox"]')!.click()
+    await nextTick()
+    const btns = [...box()!.querySelectorAll<HTMLElement>('.ag-h [data-a]')].map((b) => b.dataset.a)
+    expect(btns.slice(-3)).toEqual(['inbox', 'inbox-here', 'close'])
+    expect(here()!.classList).toContain('ag-inbox')
+    expect(here()!.getAttribute('aria-pressed')).toBe('false')
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(await tipOf(here()!)).toBe('Only toy')
+    here()!.click()
+    await nextTick()
+    expect(ib.onlyHere).toBe(true)
+    expect(here()!.getAttribute('aria-pressed')).toBe('true')
+    expect(rows().map((r) => r.dataset.item)).toEqual(['7', '5'])
+    expect(await tipOf(here()!)).toBe('Show every scenario')
+    ib.view = 'compose'
+    await flushPromises()
+    expect(box()!.querySelector('[data-wait]')?.textContent).toBe('3')
   })
 })

@@ -177,3 +177,45 @@ describe('useInbox', () => {
     expect(agent.text).toBe('half typed')
   })
 })
+
+describe('only the scenario on screen', () => {
+  afterEach(() => localStorage.clear())
+  const mixed = () => [
+    item(9, 'new'), item(8, 'new', { scenario: 'other' }), item(7, 'read', { scenario: null }), item(6, 'new', { scenario: 'third' }),
+    item(5, 'ended'), item(4, 'drafted', { scenario: 'other' }), item(3, 'withdrawn', { scenario: null }),
+  ]
+
+  it('filters the list only: its own items and those of no scenario, the others counted when they wait', async () => {
+    const { ib } = setup(mixed())
+    await ib.refresh()
+    expect(ib.onlyHere).toBe(false)
+    expect(ib.shownWaiting.map((x) => x.id)).toEqual([9, 8, 7, 6])
+    expect(ib.elsewhere).toBe(0)
+    ib.onlyHere = true
+    expect(ib.shownWaiting.map((x) => x.id)).toEqual([9, 7])
+    expect(ib.shownRest.map((x) => x.id)).toEqual([5, 3])
+    expect(ib.elsewhere).toBe(2)
+    // nothing about the items changes, and the count is every scenario's
+    expect(ib.items).toHaveLength(7)
+    expect(ib.count).toBe(4)
+  })
+
+  it('another scenario on screen filters to that one', async () => {
+    const { ib } = setup(mixed())
+    await ib.refresh()
+    ib.onlyHere = true
+    useRun().doc!.scenario.id = 'other'
+    expect(ib.shownWaiting.map((x) => x.id)).toEqual([8, 7])
+    expect(ib.shownRest.map((x) => x.id)).toEqual([4, 3])
+    expect(ib.elsewhere).toBe(2)
+  })
+
+  it('is remembered on this computer', async () => {
+    const { ib } = setup([])
+    ib.onlyHere = true
+    await flushPromises()
+    expect(localStorage.getItem('plm.inboxOnlyHere')).toBe('true')
+    setActivePinia(createPinia())
+    expect(useInbox().onlyHere).toBe(true)
+  })
+})

@@ -1,18 +1,23 @@
 // The agent's inbox as the composer shows it: everything the author handed over (handoffs, drafts
 // sent back) and where each one is. The engine keeps it (GET /api/inbox) and says when it changes
 // (the `inbox` socket item); nothing here marks an item read. 撤回 and 復原 go to the engine at
-// once, and 重新編寫 copies an item into the composer, where sending makes a new item.
+// once, and 重新編寫 copies an item into the composer, where sending makes a new item. The list can
+// show only the scenario on screen (and items of none); what waits elsewhere is counted under it,
+// and the badge counts every scenario. That choice is a preference of this computer (`plm.inboxOnlyHere`).
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
 import type { InboxItem } from '../api/contract'
 import type { MarkTarget } from '../domain/markTarget'
+import * as prefs from '../domain/prefs'
 import { t } from '../i18n'
 import { useAgent } from './agent'
 import { useConnection, type WsItem } from './connection'
 import { frameRefs, useMarks, type Kept } from './marks'
 import { useRun } from './run'
 import { useToasts } from './toasts'
+
+const ONLY_HERE = 'inboxOnlyHere'
 
 /** still waiting for the agent */
 export const waits = (x: Pick<InboxItem, 'state'>): boolean => x.state === 'new' || x.state === 'read'
@@ -45,6 +50,15 @@ export const useInbox = defineStore('inbox', () => {
   const waiting = computed(() => items.value.filter(waits))
   const rest = computed(() => items.value.filter((x) => !waits(x)))
   const rewriting = shallowRef<Rewriting | null>(null)
+  /** the list shows only the scenario on screen, and items about none (remembered on this computer) */
+  const onlyHere = ref(prefs.load<boolean>(ONLY_HERE, false, (x): x is boolean => typeof x === 'boolean'))
+  watch(onlyHere, (on) => prefs.save(ONLY_HERE, on))
+  const here = computed(() => useRun().doc?.scenario.id ?? null)
+  const shown = (x: InboxItem) => !onlyHere.value || x.scenario === null || x.scenario === here.value
+  const shownWaiting = computed(() => waiting.value.filter(shown))
+  const shownRest = computed(() => rest.value.filter(shown))
+  /** what waits in other scenarios while the list shows only this one: said under it, never hidden silently */
+  const elsewhere = computed(() => waiting.value.length - shownWaiting.value.length)
 
   let seq = 0
   /** read the list again; an answer older than one already applied is dropped */
@@ -197,7 +211,7 @@ export const useInbox = defineStore('inbox', () => {
   })
 
   return {
-    items, count, listening, view, openId, current, waiting, rest, rewriting, replacing,
+    items, count, listening, view, openId, current, waiting, rest, rewriting, replacing, onlyHere, shownWaiting, shownRest, elsewhere,
     refresh, start, show, back, withdraw, restore, rewrite, putBack, cancelRewrite,
   }
 })

@@ -28,6 +28,7 @@ import { useCanvas } from '../stores/canvas'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useMarks } from '../stores/marks'
+import { useRun } from '../stores/run'
 import { useRunStart } from '../stores/runStart'
 import { useRunStatus } from '../composables/useRunStatus'
 import PromptField from './PromptField.vue'
@@ -42,6 +43,8 @@ const ib = useInbox()
 ib.start()
 const conn = useConnection()
 const rs = useRunStart()
+/** the scenario on screen, named by the inbox's filter button */
+const scenarioId = computed(() => useRun().doc?.scenario.id ?? null)
 const marks = useMarks()
 const canvas = useCanvas()
 const ins = useInspector()
@@ -1004,6 +1007,22 @@ onBeforeUnmount(() => {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>
             <Transition name="ag-fade"><span v-if="ib.count && ib.view === 'compose'" class="ag-wait" data-wait>{{ ib.count }}</span></Transition>
           </Button>
+          <Transition name="ag-fade">
+            <Button
+              v-if="ib.view === 'list'"
+              v-tooltip.bottom="ib.onlyHere ? t('ib.showEvery') : scenarioId ? t('ib.onlyHere', { id: scenarioId }) : t('ib.onlyThis')"
+              class="ag-x ag-inbox"
+              variant="text"
+              severity="secondary"
+              size="small"
+              data-a="inbox-here"
+              :aria-pressed="ib.onlyHere"
+              :aria-label="t('ib.onlyThis')"
+              @click="ib.onlyHere = !ib.onlyHere"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54z" /></svg>
+            </Button>
+          </Transition>
           <Button
             v-tooltip.bottom="t('ag.close')"
             class="ag-x"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The composer's inbox: everything handed to the agent and where each one is. The list puts what still waits on top (with how to get the agent to take it), then the rest,
-// newest first. One row says one thing: where the item is. An open item shows what was handed
+// newest first; it may show only the scenario on screen, saying under it what waits elsewhere. One row says one thing: where the item is. An open item shows what was handed
 // over, with what can be done to it: review the draft that came of it, rewrite it, withdraw it or
 // restore it. The talk with the agent stays in its own chat.
 import Button from 'primevue/button'
@@ -30,13 +30,15 @@ type Line =
 const lines = computed<Line[]>(() => {
   const out: Line[] = []
   const row = (x: InboxItem): Line => ({ key: `i${x.id}`, type: 'row', x })
-  if (ib.waiting.length) {
-    out.push({ key: 'g-wait', type: 'group', label: t('ib.waiting'), n: ib.waiting.length }, { key: 'hint', type: 'hint' })
-    out.push(...ib.waiting.map(row))
+  const waiting = ib.shownWaiting
+  const rest = ib.shownRest
+  if (waiting.length) {
+    out.push({ key: 'g-wait', type: 'group', label: t('ib.waiting'), n: waiting.length }, { key: 'hint', type: 'hint' })
+    out.push(...waiting.map(row))
   }
-  if (ib.rest.length) {
-    if (ib.waiting.length) out.push({ key: 'g-rest', type: 'group', label: t('ib.ended'), n: ib.rest.length })
-    out.push(...ib.rest.map(row))
+  if (rest.length) {
+    if (waiting.length) out.push({ key: 'g-rest', type: 'group', label: t('ib.ended'), n: rest.length })
+    out.push(...rest.map(row))
   }
   return out
 })
@@ -148,6 +150,12 @@ watch(
     } else if (v === 'item') itemEl.value?.focus({ preventScroll: true })
   },
 )
+/** 顯示全部: the filter off; the focus, on the button that goes, moves to the first row (Esc still steps back) */
+async function showAll(): Promise<void> {
+  ib.onlyHere = false
+  await nextTick()
+  rowEls()[0]?.focus({ preventScroll: true })
+}
 /** ↑ ↓ along the rows */
 function onListKey(e: KeyboardEvent): void {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -212,6 +220,12 @@ function onListKey(e: KeyboardEvent): void {
             </div>
           </template>
         </TransitionGroup>
+        <Transition name="ibf">
+          <div v-if="ib.onlyHere && ib.elsewhere" class="ib-else" data-a="elsewhere">
+            <span>{{ t('ib.elsewhere', { n: ib.elsewhere }) }}</span>
+            <button type="button" class="ib-cmd" data-a="show-all" @click="showAll">{{ t('ib.showAll') }}</button>
+          </div>
+        </Transition>
         <div v-if="!ib.items.length" class="ib-empty">
           <span>{{ t('ib.empty') }}</span>
           <Button class="ag-text" size="small" @click="ib.view = 'compose'">{{ t('ib.write') }}</Button>
@@ -508,6 +522,16 @@ function onListKey(e: KeyboardEvent): void {
   50% {
     opacity: 0.35;
   }
+}
+/* what waits in other scenarios while the list shows only this one */
+.ib-else {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px 2px 30px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .ib-empty {
   display: flex;
