@@ -42,8 +42,9 @@ AI is the means, not the point. It turns a person's intent and a recording
 of their work into a composition of nodes, and it keeps scenarios working as
 the software changes. **The graph is what makes a process stable.** AI
 builds and repairs it, and inside it AI can be a node like any other, as in
-ComfyUI: used where a step needs judgement (reading free text, pulling fields
-out of an unstructured screen, deciding an ambiguous case). Such a node
+ComfyUI: used to detect what a template cannot (a trained model such as YOLO,
+a vision language model) and where a step needs judgement (reading free text,
+pulling fields out of an unstructured screen, deciding an ambiguous case). Such a node
 returns a typed value that is checked like every other node's; an invalid or
 unsure answer is unknown, never a guess; and the graph, not the model,
 decides what happens next. Cost and variance then sit only where the author
@@ -134,7 +135,9 @@ pass, so building one starts from a draft instead of from nothing.
 Recordings are also the evidence base: the samples thresholds are set from,
 the cases hypotheses are checked against, and the replays changes are
 verified on. The author confirms what the agent infers; nothing inferred is
-trusted until confirmed.
+trusted until confirmed. The one exception is live correction: within the
+limits the author set, a change runs first and is reviewed afterwards, and
+until then it is marked as not reviewed and is not shared.
 
 A source nobody operates, such as a camera, has no clicks to learn from. Its
 recording is footage: the author marks the moments that matter and states what
@@ -216,8 +219,8 @@ much the author states directly.
 | **1b. Sources and actions** | What a scenario sees and what it acts on become separate modules that register themselves, and one scenario may use several of each. First modules: OS window capture, for games that need a quicker reaction than Chrome's screenshot allows, checked pixel for pixel before it is trusted; pointer moves without a click and held keys; a video file as a source. Earlier plan, to be revised to this split: [capture-input-modules](planned/capture-input-modules.md). | Authors, players |
 | **2. Recording-assisted authoring** | Recorder, segmentation into states, action alignment, the agent's draft scenario and hypotheses, confirmation in the panel. | Authors |
 | **2b. Inputs and outputs** | First, what the data-entry reference scenario needs: typed inputs, data tables with per-row state and resume, a type-text action, secret inputs kept out of logs and frames, declared outputs and a run result. Then, each when a real scenario needs it: an Ask AI node with a checked output schema and a per-run budget, and `run_scenario` and `get_run_output` for the agent under per-scenario permissions. | Authors, teams automating business software |
-| **2c. Live correction** | First a spike on recorded incidents, touching no live run: is AI's diagnosis right, how often is its advice harmful, does its change pass replay? Then AI called on an exception, changes deployed at a safe point, a trial period with rollback, and the settings for how far it may go. | Authors |
-| **2d. Watching** | What the watching reference scenario needs: API-call and message actions, one message for one event however many frames show it, and alerts when the source is lost or unclear or the scenario stops. It runs on a video file. | Authors, teams that watch equipment or screens |
+| **2c. Live correction** | First a spike on recorded incidents, touching no live run: is AI's diagnosis right, how often is its advice harmful, does its change pass replay, and does a separate judge tell harmful actions from harmless ones, also when text on the screen tries to mislead it? Then AI called on an exception, changes deployed at a safe point, a trial period with rollback, the settings for how far it may go, review afterwards, and one simple way to reach a person outside the panel. | Authors |
+| **2d. Watching** | What the watching reference scenario needs: API-call and message actions as nodes, one message for one event however many frames show it, and alerts when the source is lost or unclear or the scenario stops. It runs on a video file. | Authors, teams that watch equipment or screens |
 | **3. Many scenarios** | Scheduler with priorities, preemption and resume across scenarios and windows. | Authors, players |
 | **4. Players** | The released app, distributed the way ComfyUI's portable release is (a clone of the repo with its own runtime, start and update scripts), player mode, `.plm` sharing with import checks, version history UI. | Players |
 | **Later** | A full node editor (adding and wiring nodes by hand, preprocessing with previews, live per-node output), only after recording is mature and only if people turn out to need it. Control nodes for real-time decisions, a live camera as a source, commands to machines (each stating what to return to when it fails or the connection drops, starting with ones that can be undone), native windows, Android emulator, a shared gallery. | |

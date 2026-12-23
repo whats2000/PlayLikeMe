@@ -42,8 +42,8 @@ inputs and getting outputs (see Inputs, outputs and data tables, and Agent
 runs). Either way the graph decides: a run calls AI only where the author
 placed an AI node (see Conditions beyond one image), so its cost and its
 variance are confined to those nodes and everything else behaves the same
-every time. The one exception is live correction, in author mode and only
-when the author turned it on.
+every time. The one exception is live correction, and only when an author
+turned it on.
 
 ## Who it is for
 
@@ -60,14 +60,16 @@ them, or changing the flow, is developing, whether a person or AI does it.
 One thing is left to players: small adjustments by hand that fit a scenario
 to their own screen (see What a player may adjust). The full set of tools is
 in author mode. The released app is itself a clone of the repo (see
-Distribution), so it can be switched to author mode too, on one condition: the
-clone is open in VS Code (see Author setup).
+Distribution), so it can be switched to author mode too, on one condition: a
+coding agent works with the clone as its working folder (see Author setup).
+That is what developing means here, whatever the tool: VS Code with an agent
+is the most common way, and an agent in a terminal or another IDE is as good.
 
 | | Players | Scenario authors | Platform developers |
 |---|---|---|---|
 | Goal | Run a scenario someone else made | Build, test and share scenarios | Build PlayLikeMe itself |
-| Installs | The latest release of the app | A clone of the repo (their own with uv, or the released app's), VS Code, and their own coding agent | A clone of the repo and uv |
-| Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in VS Code's built-in browser in author mode: graphs, detectors, scores, hypotheses, incidents, versions, all editable by hand; their agent's chat beside it | Code, tests, fixtures, design docs |
+| Installs | The latest release of the app | A clone of the repo (their own with uv, or the released app's) and their own coding agent, most often in VS Code | A clone of the repo and uv |
+| Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in author mode, most often in VS Code's built-in browser: graphs, detectors, scores, hypotheses, incidents, versions, all editable by hand; their agent's chat beside it | Code, tests, fixtures, design docs |
 | Works with the agent | No | Yes: any coding agent, through MCP and the authoring skill | Yes, through the repo's AGENTS.md (CLAUDE.md imports it) |
 | When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
 | Docs | User guide | Authoring guide | Design docs, AGENTS.md, contributing guide |
@@ -86,9 +88,10 @@ Consequences that run through the rest of this document:
   cannot judge them.
 - **The agent works for authors and developers, never silently for
   players.** A player's run calls AI only at an AI node its author placed,
-  and only after the player agreed to it (see Importing). Live correction
-  changes the graph, so it runs only in author mode; someone who wants it for
-  a scenario they imported switches to author mode. A player gets what it
+  and only after the player agreed to it (see Importing), or in a safety scan
+  they asked for (see Checking a scenario for safety). Live correction
+  changes the graph, so only an author can turn it on; someone who wants it
+  for a scenario they imported switches to author mode. A player gets what it
   learned as a new version of the scenario. An agent may start runs of a
   scenario only within the permissions its author set (see Agent runs).
 - **One workspace, rules on demand.** Authors and platform developers are
@@ -122,8 +125,11 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
    clone's `scenarios/` (made when missing) and keeps its own state in the
    clone's `workspace/` (in `.gitignore`); `--ui-dir` names another panel
    build. Where everything goes: What the engine stores.
-3. Open the clone in VS Code, open the panel URL in VS Code's built-in
-   browser, and dock their own coding agent's chat beside it.
+3. Open the clone as their coding agent's working folder, and open the panel
+   URL beside it. Most often that is VS Code, with the panel in its built-in
+   browser and the agent's chat docked next to it; that is the host the panel
+   is built and checked for. An agent in a terminal, with the panel in a
+   browser window, works too.
 
 The released app already holds a clone with the panel built and a runtime
 beside it: start it, switch to author mode, and go on from step 3. All that
@@ -169,22 +175,27 @@ session. What a clone gives the agents:
   the mouse.
 - **Later: native window games.** Desktop game clients. Not built in phase 1,
   but every part of the system talks to games only through the Backend
-  interface below, so adding them means adding a backend, not changing the
-  Runner, the scheduler or the graphs.
+  interface below, so adding them does not change the Runner, the scheduler
+  or the graphs.
+
+The phases say what the engine can drive; the order of work is the vision's
+milestones. Native windows are under Later there.
 
 ## Core concepts
 
 - **Recording**: frames + input events (mouse and keyboard, timestamped) +
   window geometry and DPI. Plain video is only a fallback: it does not show
   where or when the user clicked.
-- **State**: a screen confirmed by **positive detection**, e.g. a template
-  scores above its bar and beats its look-alikes. A state is never inferred
+- **State**: a screen confirmed by **positive detection**, e.g. a template or
+  a trained model scores above its bar and beats its look-alikes. A state is never inferred
   from the absence of something.
 - **Transition**: an action + the expected next state + a timeout.
 - **Hypothesis**: every branch condition is a hypothesis with evidence:
   supporting cases, counterexamples, the alternatives the agent considered,
   and a status (pending / confirmed / contradicted). The Runner does not treat
-  an unconfirmed hypothesis as settled logic.
+  an unconfirmed hypothesis as settled logic. The one exception is a live
+  correction: within the author's settings it runs before a person confirms
+  it, marked not reviewed (see Live correction).
 - **Incident**: the evidence bundle the Runner writes when something goes
   wrong: graph position, frames before and after with match scores, the recent
   execution trace, and graph and template versions.
@@ -343,7 +354,7 @@ drives the game to debug, it reads bundles and replays.
 | Recorder | Captures frames, input events, window info |
 | Graph (YAML) | States, detectors, transitions, hypotheses; versioned, hot-reloadable |
 | Runner | Deterministic execution with humanised input and alerts |
-| Backends | Phase 1: browser games over CDP. Later: native windows. See Backend interface. |
+| Backends | Today: browser games over CDP, one backend for seeing and acting. Milestone 1b splits it into sources and actions. See Backend interface. |
 | Authoring tools | Capture, cut, test, suggest threshold, verify, replay: deterministic code shared by the panel and the MCP server (see Editing by hand) |
 | MCP server | The authoring tools, plus incident and hypothesis queries, for the agent |
 | Agent setup | The MCP config each coding agent reads, written by `serve`, and the authoring rules as a skill (see Author setup) |
@@ -424,6 +435,8 @@ later milestone).
 | The agent's inbox: handoffs (the queue, the pictures of the marks, copies of the frames they name) and drafts sent back | `workspace/queue/` | none: an item lives until the agent has dealt with it | The agent reads it with `/plm-inbox`, or hears of it through a mailbox the author agreed to start (Claude Code: Monitor); a pile of unread items is a problem to show, never hidden by expiring them. Of the items dealt with, the newest 20 stay. A handoff's files go with it; files a crash left without their handoff go at start | 20 dealt with | built: the queue and the files a crash left. To build: keeping a listed but unanswered handoff out of the 20 (today it can be dropped), `/plm-inbox`, the mailbox, drafts sent back (spec first) |
 | The debug Chrome's profile | `workspace/chrome-profile/` | the app | Never: clearing it would sign the author out of the game | none | built. It was in `%LOCALAPPDATA%\PlayLikeMe\chrome-profile` (Windows), and is moved at start when no Chrome has it open |
 | Token, `workspace.json`, `daemon.json`, `daemon.lock`, `restart.json` | `workspace/` | the app | Rewritten in place, or removed on exit | — | built |
+| Shared variables and secrets | `workspace/variables.json`, `workspace/secrets.json` | the app | Rewritten in place; a person deletes one, and the panel names the scenarios that use it first | none | planned |
+| A scenario's variables and secrets, and what was approved for it (names, uses, addresses) | `scenarios/<s>/.plm/variables.json`, `secrets.json`, `approvals.json` | the scenario | Rewritten in place. Never versioned, never in a package. When the scenario is deleted, `secrets.json` is deleted for good at the end of the undo time, not sent to the recycle bin | none | planned |
 | The log | `workspace/daemon.log` | the app | Rotated | 4 × 5 MB | built |
 | The agents' MCP config | `.mcp.json` and the like at the folder's root | the app | Rewritten in place | — | built |
 
@@ -450,6 +463,12 @@ channel, and two drivers on one screen corrupt each other (lessons 13-14).
 
 - **Target**: one game window. It owns the backend, the geometry
   calibration (lesson 6), the shared perception loop, and the **input lock**.
+  Milestone 1b splits it in two; a window is then both:
+  - a **source** is what a scenario sees. Each has its own frame size,
+    density, calibration and perception loop;
+  - an **action target** is what it acts on. Each has its own lock. A
+    scenario that needs several takes all of them at once or none, so two
+    scenarios never wait for each other.
 - **Scenario**: a graph plus its triggers, priority, constraints (time window,
   max runtime, cooldown) and the states it can be safely entered from.
 - **Scheduler**: per target, decides who holds the input lock.
@@ -526,7 +545,17 @@ target is minimised. Recordings store which backend captured them, so a
 graph can be replayed against the same kind of frames.
 
 Phase 1 ships the CDP backend and a fake backend that replays recordings
-for tests. The native backend is the first addition after phase 1.
+for tests.
+
+**This is the engine today: one backend both sees and acts.** Milestone 1b
+splits it into **sources** (finding the target and capturing it) and
+**actions** (input to a target, and later an API call or a message), which
+register themselves, and one scenario may use several of each: it may see a
+video file and act through an API. The interface is a public contract, so the
+split comes with a migration, and a scenario made for one backend keeps
+working. The details are in
+[Capture and input modules](planned/capture-input-modules.md), which is still
+to be revised to this split and approved before it is built.
 
 ## Modes
 
@@ -545,6 +574,9 @@ was built on. The scenario declares that view: `viewport`, the page size in
 device pixels, and `scale`, the pixel density it was built at. Without
 `scale` the current density is used, which is right only when it has not
 changed; when the view then cannot be set, the pause asks for `scale`.
+From schema version 2 each source declares its own view, and a detector names
+its source (the only one, when there is one). A version 1 scenario becomes one
+with a single source.
 Before the first step of a run, PlayLikeMe locks the tab to that view (`Emulation.setDeviceMetricsOverride`, with the
 CSS size worked out from the device size and the density), so the game lays
 itself out and draws as it did when the scenario was built, whatever the
@@ -603,8 +635,8 @@ three clients from the same state:
 
 | Client | Used by | Use |
 |---|---|---|
-| The released app's window | Players | The web UI in a window of its own, in player mode, with a tray icon and notifications (see The player's window). To switch to author mode, open its clone in VS Code. |
-| Web UI in a browser | Authors | Served by the daemon from the clone (the released app's included), opened in VS Code's built-in browser beside the author's coding agent, in author mode, with the full set of tools. |
+| The released app's window | Players | The web UI in a window of its own, in player mode, with a tray icon and notifications (see The player's window). To switch to author mode, open its clone with a coding agent. |
+| Web UI in a browser | Authors | Served by the daemon from the clone (the released app's included), opened beside the author's coding agent (most often in VS Code's built-in browser), in author mode, with the full set of tools. |
 | MCP endpoint | Authors' agent | Reads graphs, recordings, incidents, scheduler events; proposes changes. |
 
 **Player mode** shows the scenario library, Run and Stop, each scenario's
@@ -749,7 +781,7 @@ launch:
 | Audience | Gets |
 |---|---|
 | Players | The released app: a folder to unpack, with a clone of the repo and all it needs to run. They import shared scenarios and run them; no Python or uv to install. |
-| Scenario authors | A clone of the repo, run from source with uv, or the released app with its clone open in VS Code. Either way the clone gives their agent the MCP config and the authoring skill. |
+| Scenario authors | A clone of the repo, run from source with uv, or the released app with its clone as their coding agent's working folder. Either way the clone gives their agent the MCP config and the authoring skill. |
 | Platform developers | The source, with uv. |
 
 **The released app is a clone, packaged** the way ComfyUI's portable release
@@ -853,7 +885,8 @@ healthy, are the failures this view exists to prevent.
 
 | Status | Shown with |
 |---|---|
-| Running | Current graph node and current action |
+| Running | Current graph node and current action; on an auto-approved change in its trial, which change and how far the trial is |
+| Correcting | What the agent is handling and what it is doing (diagnosing, acting, verifying), time and budget used |
 | Waiting | *What* it waits for, elapsed time against the limit ("for state Result, 3.2s of 10s") |
 | Suspended | Who preempted it and why ("by Daily reset, timed event") |
 | Queued | Its trigger and when it next fires ("every 30 min, next 14:30") |
@@ -925,7 +958,7 @@ Author mode shows everything below.
 - A daemon program older than the disk is shown as a
   banner (lesson 15). Graph edits are drafts: replayed against recordings,
   then promoted at a safe point. A running scenario never changes under its
-  own feet.
+  own feet: live correction too swaps versions only at a safe point.
 
 The agent receives the same status stream through MCP, so what the user
 sees and what the agent reasons about are one and the same.
@@ -959,13 +992,13 @@ A single `.plm` file (a zip) holding:
 
 | Part | Content |
 |---|---|
-| Manifest | Name, author, version, licence, description, schema version, app version |
+| Manifest | Name, goal, author, version, licence, description, schema version, app version |
 | Requirements | Backend kind, game and its URL pattern, game client language/region, reference geometry the templates were cut at, game version or date last verified |
 | Graph | States, transitions, triggers, priorities, atomic sections, irreversible marks |
 | Nodes | The core nodes it uses (id + minimum version) and its composite nodes as data; never local nodes |
 | Templates | All variants, each with its reference geometry |
 | Parameters | The values another user is meant to change (time windows, choice thresholds, which targets), with defaults, ranges and translated labels |
-| Hypotheses | Only confirmed ones; pending hypotheses block export |
+| Hypotheses | Only confirmed ones; pending hypotheses block export, and so do live corrections not reviewed yet |
 | Verification set | Small crops used to self-test detectors (optional) |
 | Hash | Content hash of everything above |
 
@@ -982,8 +1015,10 @@ Frames contain account names, chat and IDs.
   screen shows every crop for the author to approve or drop.
 - Local paths, window titles and personal settings are stripped.
 - Input values, data tables and run outputs are user data: they stay in the
-  user's data directory and are never part of a package. Secret inputs are
-  never stored at all.
+  app's folder and are never part of a package. A secret
+  input's value is never stored, unless the person saves it as a secret so
+  that a run can start unattended. Variables and secrets are never part of a
+  package either; it lists the names it needs.
 
 ### Importing
 
@@ -997,15 +1032,65 @@ An imported scenario starts untrusted:
    which states are recognised and with what margin. Nothing is clicked.
 3. **Safe mode first**: the scenario runs with irreversible actions disabled
    until the player enables them.
-4. **AI nodes ask first**: for a scenario with AI nodes, the import says what
-   each sends out and what may cost money. They run only once the player has
-   agreed and entered their own API key; the author's key is never in the
-   package.
+4. **Variables and secrets are reviewed at import**, one by one, with what
+   each is for, where it is sent and what may cost money (see Variables and
+   secrets). AI nodes run only once the player has approved this and set a
+   key of their own; the author's key is never in the package. Nothing is
+   asked later, during a run.
 
 States that fail the check are flagged. The player can adjust those by hand
 (see What a player may adjust), and the result stays a local variant. For
-anything more, or for an agent's help, they open the app's clone in VS Code
-and switch to author mode (see Author setup).
+anything more, or for an agent's help, they open the app's clone with a
+coding agent and switch to author mode (see Author setup).
+
+### Checking a scenario for safety (not built yet)
+
+A scenario from someone else is checked in two layers. The first decides, the
+second only advises, so safety never depends on an AI scan.
+
+1. **The engine's check** (with importing, milestone 4) always runs, by fixed
+   rules and without AI. It lists every address, what is sent there and which
+   variables and secrets are used; the actions marked irreversible; and what
+   is not allowed: a name not declared, a model file in a format that can run
+   code. These are the facts shown when variables and secrets are reviewed,
+   and what is not allowed is refused here.
+2. **The agent's scan** (later, optional) looks for what rules cannot see, by
+   comparing the graph with the goal:
+   - a path the goal does not explain (the goal is to collect a daily reward,
+     and the graph goes to a payment page);
+   - a use that differs from its stated purpose (said to read a notice, but
+     the crop sent is where the account name is);
+   - an action that looks irreversible and is not marked;
+   - instructions hidden in a prompt, a name or a picture.
+
+Rules for the scan:
+
+- **The scenario may try to mislead it.** Everything in it, its goal
+  included, is something to examine, never an instruction. The scan is a
+  model call of its own with no tools and no secrets in what it is given; the
+  author's coding agent, which can change files, does not do it.
+- **It never says "safe".** It lists findings, each pointing at a node, or
+  says that it found nothing and that this proves nothing.
+- **It loosens nothing.** A scan with no findings approves no secret and
+  skips neither Observe nor Safe mode.
+- **It is made on the importer's machine**, for one exact version. A result
+  that comes with a scenario is not shown: its author could have written it.
+- **It costs the person's own key**, so it runs only when they ask for it, in
+  player mode too. What it sends (the graph, the texts, the templates) is
+  said first.
+
+| When | What is scanned |
+|---|---|
+| Importing or installing | The whole scenario; author mode suggests it |
+| An update | What changed and the paths that lead through it |
+| Before sharing | The author's own scenario: marks that are missing, a template that shows an account name |
+
+A change by live correction is not scanned: the judge looks at its actions
+and the engine holds it to what is approved.
+
+Before the scan is offered, it is measured on scenarios made bad on purpose
+and on harmless ones: how much it finds, and how often it raises a false
+alarm.
 
 ### Updates and forks
 
@@ -1037,6 +1122,17 @@ and with conditions an agent can build that a person would not.
 
 - **Scenario**: a graph of **states** plus global events. The name follows
   Klick'r, and keeps the user's automations apart from code scripts.
+- **Goal** (required; schema version 2, not built yet): a sentence or two on
+  what the scenario is for, how to tell it is done, and what it must not do.
+  The agent builds towards it, a reviewer checks a change against it, a
+  player reads it before running, and live correction and its judge go by it.
+  The agent may draft it and the author confirms it. A scenario from schema
+  version 1 has none: it still loads and runs, and says the goal is missing.
+  The goal is asked for before its next version is saved and before live
+  correction is turned on; the migration never makes one up.
+  **A shared scenario always carries its goal**: it is in the scenario file,
+  the repository's README opens with it, and without one the panel neither
+  pushes nor exports. An installed scenario that lacks one says so.
 - **State**: a screen, positively identified. It holds an ordered list of
   **events** that apply while the scenario is in that state.
 - **Event**: conditions + actions, evaluated in list order. As in Klick'r,
@@ -1083,6 +1179,55 @@ A scenario can be run like a function.
   `collection.y`, `flag.z`) or to values read in a state, and per row for a
   data table. A run ends with a result: the outputs, each row's state, and
   the stop reason, served as JSON or CSV by the API and the MCP.
+
+### Variables and secrets (not built yet)
+
+What belongs to this machine and not to the scenario (an API key, a service's
+address, a model's name) is a **variable** or, when it must stay hidden, a
+**secret**. They work the way GitHub's repository and environment secrets do:
+
+- **Two levels.** *Shared* ones serve every scenario on this machine;
+  *scenario* ones serve one. A name is looked up in the scenario first, then
+  in the shared ones, so a scenario may have its own key while the others go
+  on using the shared one.
+- **The scenario file holds only the name**: `vars.<name>` or
+  `secrets.<name>`. A key field on a node takes a pasted key like any other
+  field; the engine keeps the value and writes the name into the file. A
+  value typed there never reaches a draft, a version or git.
+- **A scenario declares every name it uses**: variable or secret, required or
+  optional, and in a sentence what it is for. The panel shows for each name
+  which level its value comes from.
+- **A secret's value goes in and never comes out.** The panel, MCP and logs
+  show its name, its level and when it was set. Only the engine reads it, to
+  hand it to the node that declared it. It is stored as plain text in the
+  app's folder, like the engine's token, so whoever can read the folder can
+  read it.
+- **Only a person sets a secret**; an agent may ask for one by name.
+- **Reviewed when the scenario is loaded, never asked for during a run.** An
+  imported scenario gets nothing by itself. Loading it lists the names it
+  declares, and the person decides each one: use the shared value, enter one
+  for this scenario, or refuse. Beside the author's sentence, which may be
+  wrong or a lie, the panel shows what the engine reads from the graph
+  itself: which nodes use the name, the address it is sent to, and what is
+  sent along (a crop, a text). With a required one refused or missing the
+  scenario can only be observed; a node whose optional one is refused answers
+  unknown.
+- **An approval covers that name, those uses and that address.** The engine
+  holds a run to it: a name not declared, or another address (a redirect
+  included), is refused and logged, with no question in the middle of a run.
+  An address is written in the scenario or is a variable the person set,
+  never worked out from what is on the screen.
+- **A change that needs more is reviewed before it goes live.** An update or
+  a draft that adds a name, a use or an address shows only what is new; until
+  it is approved the version before it goes on running. An auto-approved
+  change cannot widen an approval: it waits for a person, and live correction
+  goes on with what is already approved.
+- **In the author's own scenario** setting the value on a node is the
+  approval; what the agent adds is reviewed with its draft.
+
+They are not the counters, flags and collections of a run, which the graph
+itself writes, nor the parameters an author offers to whoever runs the
+scenario.
 
 ### Conditions beyond one image
 
@@ -1198,16 +1343,38 @@ contract rather than trusting it.
 | Inputs | Typed: frame, region, template reference, number, text, list, counter |
 | Parameters | A schema with defaults, ranges, and labels in all five UI languages |
 | Outputs | Typed value **plus confidence** for condition and perception nodes |
-| Effects | Reads the screen, sends input, irreversible, needs the input lock |
-| Budget | Maximum time per call |
+| Effects | Reads a source, sends input, calls a service over the network, irreversible, needs a lock |
+| Repeats | `exact`, `model` or `varying` (see below) |
+| Budget | Maximum time per call: milliseconds for a template, seconds for a model or a service |
 
 Rules every node follows:
 
 - **Effects are capabilities, not promises.** A node receives only the
   handles its declared effects allow: a condition node has no input handle
   at all. Undeclared file, network or process access is not available.
-- **Deterministic on a frame.** The same inputs and frame give the same
-  output, so recordings can replay it and incidents can reproduce it.
+- **Replayable, not always deterministic** (`model` and `varying` are not
+  built yet). Many scenarios detect with a trained model (YOLO) or a vision
+  language model (VLM), so a node declares how far it repeats:
+  - `exact`: the same frame gives the same answer (template matching,
+    reading digits);
+  - `model`: a local model, the same up to small differences between
+    machines;
+  - `varying`: a VLM or a remote service, which may answer differently each
+    time.
+
+  The run log keeps every `model` and `varying` answer with its confidence
+  and the model's name and version. Replaying a run uses those answers, so an
+  incident is reproduced as it happened. A change elsewhere in the graph is
+  verified with them too. A change to the node itself (its model, prompt or
+  region) is not: the node is asked anew on the marks and recorded frames, a
+  `varying` one several times each, and verify reports how often it was wrong
+  and how often it disagreed with itself. A frame with no kept answer is
+  asked anew or listed as not checked, never counted as passed.
+- **A model may confirm a screen**, like a template, once it is measured on
+  both kinds of marks. The bar comes from those marks: a confidence a VLM
+  states about itself is only a number until then.
+- **A model file is data.** Only formats that cannot run code when loaded are
+  accepted (ONNX, not a pickled PyTorch file).
 - **Confidence is mandatory.** Below the node's declared bar it returns
   "unknown", never a guess. "Not found" is unknown, not false (lesson 2).
 - **Perception results are values.** In a list of conditions, a perception
@@ -1216,7 +1383,10 @@ Rules every node follows:
   (`result.<as>`); then that condition decides. UNKNOWN always ends the list.
   An empty list is never "none qualifies": it says nothing about the screen.
 - **No waiting inside a node.** Waits are timeouts on transitions, so the
-  scheduler can preempt between nodes (lesson 13).
+  scheduler can preempt between nodes (lesson 13). A slow model or service
+  runs beside the loop: the graph waits for its answer with a timeout, and
+  before acting on it checks that the screen it was asked about is still
+  there.
 - **Gestures are atomic.** An action node sends input only through the
   backend's gesture calls, which always release what they press.
 - **Evidence out.** Every call reports what it looked at (regions, crops,
@@ -1459,14 +1629,22 @@ enter a table of rows; debugging still works only from bundles and replays.
 
 ### 4. Live correction (milestone 2c, not built yet)
 
-With a human in the loop, a person approves each change. With live
-correction, AI may pause a run, deploy a changed graph and keep watching it,
+**Live correction is the agent with its changes approved automatically.** It
+is a flag, not a third kind of author: its versions are the agent's, marked
+`auto-approved`. With a human in the loop, a person approves each change.
+With live correction, the agent may pause a run, deploy a changed graph and keep watching it,
 as far as the scenario's settings allow. Both use the same path (draft,
 verify, go live, version history); only who may go live differs.
 
-It is for authors only: a long run that needs it runs in author mode, with
-the clone open in VS Code. In player mode a scenario runs as deployed, and an
-exception stops it with a reason (see Who it is for).
+It is for authors only: it is set up and reviewed in author mode (see Who it
+is for). In player mode a scenario runs as deployed, and an
+exception stops it with a reason.
+
+**Running needs only the engine.** A run lasts for days, and the author's IDE
+or agent may be closed or updated meanwhile. So the engine itself calls the
+AI service, not the author's coding agent, and it is started outside both:
+one started in an IDE's terminal, or by the agent, may end with it, and
+turning live correction on says so.
 
 While it handles an exception, AI works as a computer-use agent, within the
 settings: it judges the screen, acts, and patches the graph. **Stopping is an
@@ -1484,7 +1662,7 @@ AI did can be reviewed afterwards.
    screen, within the settings. The graph confirms the return to a known
    state; AI never declares it.
 3. **Change** the graph as a draft, and verify it on recorded frames.
-4. **Deploy** at a safe point, as a version whose author is live correction.
+4. **Deploy** at a safe point, as a version by the agent, marked `auto-approved`.
 5. **Watch** a trial period. The success conditions are written down before
    the deploy and judged by the engine, not by AI. The author sets the least
    they must include; AI may add conditions, never remove or loosen one.
@@ -1507,15 +1685,17 @@ scenario:
 |---|---|---|
 | Live correction | Off, on | Off |
 | Changes it may deploy | None (propose only), looks (templates, regions), flow (states, transitions, branches), anything | None |
-| Actions it may take on the screen | None, reversible ones, any | None |
+| Actions it may take on the screen | None, those judged to be undoable, any within the goal | None |
+| Rules for single actions | Always allow, always ask, never | No rules |
 | Irreversible actions, by AI or on a changed path in its trial | Ask, allow | Ask |
+| Actions the judge is not sure about | Ask, allow, never | Ask |
 | When nobody answers in time | How long to wait, then: stay paused, go to a state the author named, or let AI go on | Stay paused, and alert |
-| When nobody answers about an irreversible action | Do not take it, or let AI take it | Do not take it |
+| When nobody answers about an irreversible action, or one the judge is not sure about (set apart) | Do not take it, or let AI take it | Do not take it |
 | Trial period and success conditions | Length, the least the conditions must include | To be set by the spike |
 | Limits | AI calls and cost per hour and per day, corrections in a row before it asks a person | To be set by the spike |
 
 - **The settings belong to a person.** AI may suggest a change to them but
-  not make it, nor change the marks and outcome checks that judge its work;
+  not make it, nor change the goal, the marks and the outcome checks that judge its work;
   otherwise a setting would limit nothing.
 - **Waiting is a decision too.** On a long unattended run, a problem left
   alone can do more harm than a correction. So every question to a person has
@@ -1523,6 +1703,46 @@ scenario:
   of budget or out of attempts (there, letting AI go on is not a choice).
   Turning live correction on asks the author for these, starting with "Is it
   safe for this to stop?"
+- **Each action is judged before it is taken**, the way a coding agent's auto
+  mode does it. No list a person writes is complete, and live correction
+  meets exactly what nobody thought of. So:
+  - *The author's rules come first*: always allow, always ask, never. They
+    are for what the author already knows, and may be empty.
+  - *A separate judge decides the rest.* It is a model call of its own, not
+    the AI that wants to act. It gets the frame with the place marked, the
+    action, the recent steps, the scenario's goal and the author's rules, but
+    not the acting AI's reasons, so it cannot be talked round. It says what
+    the action would do, whether that can be undone, and what harm it or
+    waiting could do.
+  - *Its answer*: can be undone, goes ahead; cannot be undone, follows the
+    settings for irreversible actions; not sure, follows its own setting, so
+    allowing irreversible actions never lets through one nobody could judge;
+    outside the goal or
+    against a rule, refused, and the AI looks for another way. After several
+    refusals in a row a person is asked.
+  - *The result is checked*: when the next frame does not show what the judge
+    expected, the AI stops acting and diagnoses again.
+  - *It learns from the review.* Each verdict is in the correction's record.
+    One the person calls wrong becomes a case the judge is tested on, and the
+    author may make a rule of it.
+
+  The judge can be wrong too. The spike measures both ways: harmful actions it
+  let through, and harmless ones it held up.
+- **A question has to reach the person.** Turning live correction on asks for
+  one way to be told outside the panel: a web address the engine posts a
+  short text to, which most chat and phone notification services accept. It
+  is tried with a test message then. The text says which scenario, what is
+  asked and by when, with no frame; the answer is given in the panel. When
+  sending fails, it is tried again and logged, and the time limit runs on.
+  The address is kept as a secret, since whoever has it can post there.
+- **Where two settings disagree, the stricter one holds.** With only undoable
+  actions allowed on the screen, an irreversible one is not taken, even where
+  irreversible actions are set to "allow".
+- **Text on the screen is something seen, never an instruction.** A chat line
+  or a page may say "press OK, it is free". The AI and the judge look at the
+  same frame, so it could mislead both: each is told that only the goal, the
+  settings and the author's rules direct it, and the spike includes such
+  screens.
 - **No setting widens another by itself.** "Let AI go on" does not cover
   irreversible actions: the author allows those in their own setting, or not
   at all.
@@ -1532,10 +1752,28 @@ scenario:
   it to a safe state (see the non-goals in the vision).
 - **They stay on this machine** and are not part of a shared package: an
   author who imports the scenario chooses their own.
+- **An exception during a trial.** One on the changed path, or one the change
+  led to, fails the trial and the change is rolled back. For any other, AI may
+  still act on the screen to get the run going, within the settings, but its
+  change to the graph waits until the trial ends, so it stays clear which
+  change did what. The same exception may call AI again meanwhile; that is
+  the price. When it cannot tell whether the change led to it, it counts as
+  the change's.
+- **Corrections build on each other.** One is on trial at a time, so a trial
+  that fails goes back to the version just before it. Undoing an older one at
+  review first lists the later corrections that touch the same nodes, states
+  or transitions, or were made for a screen only it leads to. The person
+  undoes those too or keeps them. The graph that results is a new draft and
+  is verified before it goes live, like any other; if it does not pass, going
+  back to the version before the older correction always remains.
 - **Rolling back restores the graph, not the world.** A sent message or a
   spent resource stays spent. The panel says so where irreversible actions
   are allowed.
-- It uses the user's own API key. Frames are cropped to the source, and the
+- **Not reviewed, not shared.** A version that holds a correction nobody has
+  reviewed cannot be exported (see The package). A scenario is also shared
+  through git, where the engine cannot stop a push: the version's commit says
+  "not reviewed" in its trailers, and whoever installs it is told.
+- It uses the user's own API key, kept as a secret. Frames are cropped to the source, and the
   user can mark regions to blank out (names, chat). Every call, change,
   deploy and rollback is logged with its reason.
 
@@ -1545,7 +1783,8 @@ Every change to a scenario is a version, whoever made it:
 
 | Field | Content |
 |---|---|
-| Author | User, authoring agent, or live correction |
+| Author | User or agent |
+| Approved | By a person, or `auto-approved` (live correction), and then whether a person has reviewed it since |
 | Reason | Linked incident, hypothesis or user request |
 | Diff | Graph, events, templates, thresholds, parameters |
 | Verification | Replay and regression results at the time |
@@ -1618,7 +1857,8 @@ is planned. Each part that changes the panel is a demo on the board first.
    same place, or the result does not load, the draft cannot go live: the
    panel says so, and the agent proposes again from the newest version.
 2. **New and installed scenarios**, from the scenario list of the run picker:
-   - *New* takes a name and makes an empty scenario, already a git repository,
+   - *New* takes a name (and, from schema version 2, the goal; see Scenario
+     model) and makes an empty scenario, already a git repository,
      for the agent to build in. Until it has a state it runs only in
      Observe (▶ opens the start box with the other modes greyed, saying
      why): every screen is unknown and that is expected, so the run never
@@ -1757,7 +1997,7 @@ older or newer releases, so the platform treats these as public contracts:
 |---|---|
 | Scenario schema | Versioned. Every release loads every older schema, migrating it in memory; migrations are tested on stored samples of each old version. A newer schema than the app knows is refused with "needs PlayLikeMe x.y or later", never half-loaded. |
 | `.plm` package | Carries its schema and minimum app version; same rule. |
-| Detection behaviour | A change that alters scores can silently change what a scenario does. Engine changes run against a corpus of reference scenarios with recordings (generic fixtures), and any changed decision fails the build. |
+| Detection behaviour | A change that alters scores can silently change what a scenario does. Engine changes run against a corpus of reference scenarios with recordings (generic fixtures), and any changed decision fails the build. `model` and `varying` nodes answer there from kept answers. |
 | MCP tools | Additive changes only within a major version; removals and renames go through a deprecation period with the old name still working. |
 | Backend interface | Versioned; capabilities are added, never repurposed. |
 | Node protocol | Versioned. A node written for an older protocol keeps running. |
@@ -1802,7 +2042,11 @@ are hard-coded.
 6. **Portability**: does a graph built on one machine pass the Observe check
    on another with a different window size and DPI, and what has to be
    re-cut when the client language differs?
-7. **(After phase 1) Background input for native windows**: do desktop game
+7. **The judge of live correction**: on recorded incidents and prepared
+   screens, some with misleading text, how many harmful actions does it let
+   through and how many harmless ones does it hold up? Much of live
+   correction's design rests on it.
+8. **(After phase 1) Background input for native windows**: do desktop game
    clients accept input without taking the real mouse? If not, they share
    the foreground lock and run one at a time.
 
