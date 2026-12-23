@@ -514,6 +514,7 @@ test('motion: the box fades in and out, the area grows into the tabs, the error 
       })
     }).observe(area, { childList: true, subtree: true })
   })
+  await expect(go(page)).toBeEnabled() // or the sampling is over before the press gets through
   const grown = sample(page, '.rsp-area', 500)
   await go(page).click()
   await expect(go(page)).toHaveText('Start')
@@ -529,6 +530,7 @@ test('motion: the box fades in and out, the area grows into the tabs, the error 
   sim.open = false
   await play(page).click()
   await expect(go(page)).toHaveText('Open Chrome')
+  await expect(go(page)).toBeEnabled()
   const folding = sample(page, '.rsp-errw', 500)
   await go(page).click()
   await expect(said(page)).toBeVisible()
@@ -551,6 +553,7 @@ test('motion: a reduced-motion reader gets no travelling height and no spinning'
   const sim = await simulate(page)
   await open(page, 750)
   await page.waitForTimeout(SETTLE)
+  await expect(go(page)).toBeEnabled()
   const grown = sample(page, '.rsp-area', 2000)
   sim.next = 'ok'
   await go(page).click()
