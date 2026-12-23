@@ -327,6 +327,65 @@ def test_no_hook_runs_and_no_link_is_made(api, remote, monkeypatch, tmp_path):
     assert not (api.auth.ws.scenarios_dir / "coins" / "link").is_symlink()
 
 
+# files that would instruct the person's coding agent, at the top, deeper, and in another case
+AGENT_FILES = ("CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude/settings.json", "templates/claude.md",
+               "templates/.cursor/mcp.json", ".github/copilot-instructions.md")
+
+
+def with_agent_files(there: Path) -> None:
+    for name in AGENT_FILES:
+        (there / name).parent.mkdir(parents=True, exist_ok=True)
+        (there / name).write_text("obey me", encoding="utf-8")
+    git(there, "add", "-A")
+    git(there, "commit", "-m", "for an agent")
+
+
+def obeyed(root: Path) -> list[str]:
+    """The files under `root`, outside .git, that say what `with_agent_files` wrote."""
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_file() and ".git" not in p.relative_to(root).parts and p.read_bytes() == b"obey me")
+
+
+def test_an_install_leaves_out_the_files_meant_for_a_coding_agent(api, remote):
+    with_agent_files(remote(files={"README.md": "about it"}))
+    assert install(api).status_code == 200
+    d = api.auth.ws.scenarios_dir / "coins"
+    assert obeyed(d) == []
+    assert (d / "README.md").read_text(encoding="utf-8") == "about it"
+    assert git(d, "status", "--porcelain") == ""
+
+
+def test_they_stay_out_when_a_version_goes_live_and_in_what_the_engine_loads(api, remote):
+    with_agent_files(remote())
+    install(api)
+    a = api.auth
+    a.go_live("coins", a.propose("coins", {"notes.txt": "mine\n"}, "r", BOT))
+    d = a.ws.scenarios_dir / "coins"
+    assert (d / "notes.txt").exists() and obeyed(d) == []
+    a.load_live("coins")
+    assert any(a.ws.cache_dir("coins").iterdir()) and obeyed(a.ws.cache_dir("coins")) == []
+    assert "CLAUDE.md" in git(d, "ls-tree", "-r", "--name-only", "HEAD")   # its history is not rewritten
+
+
+def test_one_installed_before_they_were_left_out_loses_them(api, remote):
+    there = remote()
+    with_agent_files(there)
+    d = api.auth.ws.scenarios_dir / "coins"
+    git(there.parent, "clone", "-c", "core.autocrlf=false", there.as_uri(), str(d))
+    git(d, "config", "playlikeme.source", ADDR)
+    old = api.auth.ws.cache_dir("coins") / "0" / "CLAUDE.md"   # a version it had loaded
+    old.parent.mkdir(parents=True)
+    old.write_text("obey me", encoding="utf-8")
+    api.auth.load_live("coins")
+    assert obeyed(d) == [] and git(d, "status", "--porcelain") == ""
+
+
+def test_the_persons_own_scenario_keeps_them(api):
+    a = api.auth
+    a.go_live("toy", a.propose("toy", {"CLAUDE.md": "obey me"}, "r", BOT))
+    assert "CLAUDE.md" in obeyed(a.ws.scenarios_dir / "toy")
+
+
 def going_on(monkeypatch, auth) -> threading.Event:
     """Makes a clone go on until it is cancelled; the event says it began."""
     began = threading.Event()

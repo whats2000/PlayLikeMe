@@ -11,6 +11,7 @@ import shutil
 import tarfile
 import tempfile
 import uuid
+from fnmatch import fnmatchcase
 from importlib import resources
 from string import Template
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from pathlib import Path
 import yaml
 
 from playlikeme.scenario.load import load_scenario
-from playlikeme.store.git import Git, StoreBroken, StoreError
+from playlikeme.store.git import INSTALL_TEMPLATE, SPARSE_CONFIG, Git, StoreBroken, StoreError
 from playlikeme.store.records import ensure_excluded
 
 TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident", "Same-As")
@@ -31,6 +32,15 @@ SOURCE_KEY, TRUSTED_KEY = "playlikeme.source", "playlikeme.trusted"
 _MERGE_GIT = (2, 40)   # the first git whose merge-tree takes --merge-base
 # a full object id (SHA-1 or SHA-256): what it names never changes
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+_SPARSE = Path("info") / "sparse-checkout"
+_LEFT_OUT = [ln[1:].casefold() for ln in (INSTALL_TEMPLATE / _SPARSE).read_text(encoding="utf-8").splitlines()
+             if ln.startswith("!")]
+
+
+def for_an_agent(path: str) -> bool:
+    """Whether a coding agent would take the file at `path` (POSIX) as instructions or settings."""
+    return any(fnmatchcase(part, name) for part in path.casefold().split("/") for name in _LEFT_OUT)
 
 
 @dataclass(frozen=True)
@@ -107,6 +117,8 @@ class ScenarioRepo:
         ensure_excluded(repo.dir)   # what the engine records there is never part of a version
         repo._configure()
         repo._read_config()
+        if repo.source is not None:
+            repo._leave_out()
         if not repo._s("rev-parse", "-q", "--verify", repo.main, ok=(0, 1)):
             repo._import(reason)   # nothing committed yet
         return repo
@@ -118,6 +130,25 @@ class ScenarioRepo:
         kept = dict(x.partition("\n")[::2] for x in out.split("\0") if x)
         self.origin, self.source = kept.get("remote.origin.url"), kept.get(SOURCE_KEY)
         self.trusted = self.source is None or kept.get(TRUSTED_KEY) == "true"
+
+    def _leave_out(self) -> None:
+        """Takes the files meant for a coding agent out of a scenario installed before they were
+        left out, or by a version that knew fewer of them. A new install has nothing to do here."""
+        want, kept = (INSTALL_TEMPLATE / _SPARSE).read_bytes(), self.dir / ".git" / _SPARSE
+        if kept.is_file() and kept.read_bytes() == want:
+            return
+        for c in SPARSE_CONFIG:
+            self._g("config", *c.split("=", 1))
+        kept.parent.mkdir(exist_ok=True)
+        kept.write_bytes(want)
+        try:
+            self._g("read-tree", "-m", "-u", "HEAD")
+        except StoreError:
+            kept.unlink()   # tried again the next time it is opened
+            raise
+        cache = self.dir / ".plm" / "cache"
+        for p in [p for p in cache.rglob("*") if p.is_file() and for_an_agent(p.relative_to(cache).as_posix())]:
+            p.unlink()
 
     def trust(self, trusted: bool) -> None:
         self._g("config", TRUSTED_KEY, "true" if trusted else "false")
@@ -290,7 +321,8 @@ class ScenarioRepo:
         tmp.mkdir(parents=True)
         try:
             with tarfile.open(fileobj=io.BytesIO(data)) as tf:
-                tf.extractall(tmp, filter="data")
+                tf.extractall(tmp, filter="data", members=[
+                    m for m in tf if self.source is None or not for_an_agent(m.name)])
             os.replace(tmp, dest)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)  # lost a race to another export

@@ -1060,7 +1060,10 @@ code says so in the diff the person accepts anyway, and does not ask again.
 Files meant for a coding agent (`CLAUDE.md`, `AGENTS.md`, `.claude/`,
 `.mcp.json` and the like) are left out of an installed scenario, and one line
 says so: a scenario needs none, and an agent working in the clone might obey
-them.
+them. They stay in its git history, so it still updates from its remote, but
+are never written to its folder, at any depth, also when a version goes live.
+The list is `src/playlikeme/store/install_template/info/sparse-checkout`.
+Built, except the line that says so.
 
 An imported scenario starts untrusted:
 

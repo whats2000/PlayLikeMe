@@ -70,6 +70,12 @@ _CLONE_CONFIG = ("core.autocrlf=false", "core.symlinks=false", "core.longpaths=t
                  "http.lowSpeedLimit=100", "http.lowSpeedTime=60")
 
 
+# What the .git of an installed scenario starts with: only the list of files git never writes to
+# the folder (they stay in the history, so a version still merges with its remote).
+INSTALL_TEMPLATE = Path(__file__).parent / "install_template"
+SPARSE_CONFIG = ("core.sparseCheckout=true", "core.sparseCheckoutCone=false")
+
+
 class CloneFailed(StoreError):
     """`missing`: nothing is at the address, or this person may not read it."""
     def __init__(self, said: str):
@@ -122,15 +128,16 @@ class Git:
     def clone(self, address: str, dest: Path, cancel: threading.Event) -> None:
         """Clone `address` into the new folder `dest` until done or `cancel` is set. Signing in is
         git's own (its credential helper, the ssh agent); it never asks on the daemon's console.
-        No hook of any kind is put in the repository, and submodules stay out."""
+        No hook of any kind is put in the repository, submodules stay out, and files meant for a
+        coding agent are never written (INSTALL_TEMPLATE)."""
         env = {k: v for k, v in os.environ.items() if k not in _STRAY}
         # (the system's git config counts here: on Windows it names the certificates and the helper)
         env.update(GIT_ALLOW_PROTOCOL=CLONE_PROTOCOLS, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
         if not env.get("GIT_SSH") and not env.get("GIT_SSH_COMMAND"):
             own = self.run(Path(dest).parent, "config", "--get", "core.sshCommand", ok=(0, 1)).decode().strip()
             env["GIT_SSH_COMMAND"] = f"{own or 'ssh'} -oBatchMode=yes"
-        args = [self.exe, "clone", "--quiet", "--template=", "--no-recurse-submodules",
-                *(x for c in _CLONE_CONFIG for x in ("-c", c)), "--", address, str(dest)]
+        args = [self.exe, "clone", "--quiet", f"--template={INSTALL_TEMPLATE}", "--no-recurse-submodules",
+                *(x for c in _CLONE_CONFIG + SPARSE_CONFIG for x in ("-c", c)), "--", address, str(dest)]
         try:
             p = subprocess.Popen(args, cwd=str(Path(dest).parent), env=env, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
