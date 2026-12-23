@@ -32,7 +32,7 @@ from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenari
 from playlikeme.store.git import DirtyRepo, DraftConflict, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.feedback import add_feedback, read_feedback, remove_feedback
-from playlikeme.store.handoffs import HANDOFFS_KEEP, WAITING, Handoff, HandoffQueue, UnknownIncident
+from playlikeme.store.handoffs import HANDOFFS_KEEP, Handoff, HandoffQueue, UnknownIncident
 from playlikeme.store.marks import LABELS, FrameGone, Mark, KeptMark, MarkSet
 from playlikeme.store.workspace import RUN_ID, RUN_REF, Workspace
 

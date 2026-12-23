@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 from playlikeme.daemon.app import create_app
 
 from test_authoring_drafts import yaml_with
-from test_daemon_api import AUTH, BASE, PORT, TOKEN, Api, api  # noqa: F401 (api: a fixture)
+from test_daemon_api import BASE, PORT, TOKEN, Api, api  # noqa: F401 (api: a fixture)
 from test_handoff_pictures import _pic
 from test_store_handoffs import AGENT
 

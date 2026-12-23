@@ -210,14 +210,14 @@ def test_mcp_restore_and_delete_as_the_panel(tmp_path):
         tools.restore_draft(a, "toy", "seven")
 
 
-def test_mcp_item_closes_the_handoff(tmp_path):
+def test_mcp_item_is_drafted_by_the_restore(tmp_path):
     a = _a(tmp_path)
     ref = _propose(a, 0.8)
     hid = a.handoff(None, "look at this", [], scenario="toy")
     a.reject("toy", ref, "")
     tools.restore_draft(a, "toy", 1, item=hid)
     h = next(h for h in a.handoffs(mark_seen=False) if h.id == hid)
-    assert h.state == "answered" and "restored draft/1" in (h.reply or "")
+    assert (h.state, h.draft, h.reply) == ("drafted", "draft/1", None)
 
 
 def test_mcp_propose_change_can_replace(tmp_path):
