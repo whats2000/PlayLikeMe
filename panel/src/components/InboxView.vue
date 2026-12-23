@@ -289,26 +289,35 @@ function onListKey(e: KeyboardEvent): void {
   min-width: 0;
   min-height: 0;
 }
-.ib-list,
 .ib-item {
   display: flex;
   flex-direction: column;
+  gap: 8px;
   min-height: 0;
+  outline: none;
 }
+/* one grid for the whole list (kind, words, state, age), which every row shares, so the state
+   column is as wide as its widest word and the dots line up */
 .ib-list {
   position: relative;
+  display: grid;
+  /* the edge tracks hold the rows' 6 px padding too */
+  grid-template-columns: 22px minmax(0, 1fr) max-content 50px;
+  /* each line as tall as it needs: a long list scrolls, it never squeezes its lines */
+  grid-auto-rows: max-content;
+  align-content: start;
+  column-gap: 8px;
+  min-height: 0;
   overflow: auto;
   max-height: min(60vh, 420px);
   margin: 0 -4px;
 }
 .ib-list > * {
-  flex: none;
+  grid-column: 1 / -1;
 }
-.ib-item {
-  gap: 8px;
-  outline: none;
+.ib-list .ib-row {
+  grid-template-columns: subgrid;
 }
-/* one grid for every row: kind, words, state, age */
 .ib-row {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto 44px;
