@@ -5,21 +5,36 @@ Goals, non-goals, success criteria and milestones are in
 
 ## Goal
 
-An author records themselves playing a game. PlayLikeMe infers a **state
-graph** that imitates their play, and a deterministic Runner executes it. An
-agent (for example Claude Code) **guesses the author's decision logic**; the
-author confirms or corrects those guesses in a visual panel, and can adjust the
-scenario in place there, as directly as in Klick'r (see Editing by hand). The finished
-scenario can be shared, and a player who never touches any of this imports
-it and runs it. When the Runner meets a screen it does not expect, it stops
-and reports, and the agent helps fix the graph.
+PlayLikeMe puts a decision process under people's control (see the vision).
+It is for repeated work where someone looks, decides and produces a
+structured result. A **source** gives it what to see, a **state graph**
+decides, and an **action** carries the decision out or returns the result. A
+deterministic Runner executes the graph.
 
-Fits: UI- and menu-driven loops (dailies, collecting, idle and grinding loops),
-and business processes in software that can only be driven through its
-screen (reading values out of a system, entering rows of data into a form).
-Does not fit: real-time action, 3D camera control, reflex-based combat; and
-software whose API or page structure can be read directly, where a tool
-that reads it is more robust (a selector node is a possible later addition).
+The agent (for example Claude Code) drafts the graph from the author's intent
+and, where there is one, a recording of them doing the work. It **guesses the
+author's decision logic**; the author confirms or corrects those guesses in a
+visual panel, and can adjust the scenario in place there, as directly as in
+Klick'r (see Editing by hand). The finished scenario can be shared, and a
+player who never touches any of this imports it and runs it. When the Runner
+meets a screen it does not expect, it stops and reports, and the agent helps
+fix the graph; with live correction on, AI may handle it at once, within the
+author's limits.
+
+Fits, in the order it is built:
+
+- UI- and menu-driven game loops (dailies, collecting, idle and grinding
+  loops), first, because they exercise the engine hardest;
+- business processes in software that can only be driven through its screen
+  (reading values out of a system, entering rows of data into a form);
+- watching: seeing something happen and telling the right person or system
+  (a warning light on a machine, then a message to whoever is responsible).
+
+Does not fit: work that needs a reaction faster than the graph's own steps
+(real-time action, 3D camera control, reflex-based combat), until control
+nodes exist; a safety system; and software whose API or page structure can be
+read directly, where a tool that reads it is more robust (a selector node is
+a possible later addition).
 
 The same scenario serves two kinds of run. A person or a schedule runs it to
 do the work; an agent or another program runs it as a function, passing
@@ -27,7 +42,8 @@ inputs and getting outputs (see Inputs, outputs and data tables, and Agent
 runs). Either way the graph decides: a run calls AI only where the author
 placed an AI node (see Conditions beyond one image), so its cost and its
 variance are confined to those nodes and everything else behaves the same
-every time.
+every time. The one exception is live correction, in author mode and only
+when the author turned it on.
 
 ## Who it is for
 
@@ -587,7 +603,7 @@ three clients from the same state:
 
 | Client | Used by | Use |
 |---|---|---|
-| Desktop app | Players | A thin webview shell around the web UI, with a tray icon and notifications, in player mode. To switch to author mode, open its clone in VS Code. |
+| The released app's window | Players | The web UI in a window of its own, in player mode, with a tray icon and notifications (see The player's window). To switch to author mode, open its clone in VS Code. |
 | Web UI in a browser | Authors | Served by the daemon from the clone (the released app's included), opened in VS Code's built-in browser beside the author's coding agent, in author mode, with the full set of tools. |
 | MCP endpoint | Authors' agent | Reads graphs, recordings, incidents, scheduler events; proposes changes. |
 
@@ -596,6 +612,26 @@ status as one plain sentence, its parameters as a form, and alerts with what
 to do next. **Author mode** adds the graph, detectors and scores, the
 recording timeline, the hypothesis queue, incidents and version history, and
 lets the author adjust the scenario in place (see Editing by hand).
+
+### The player's window (milestone 4, not built yet)
+
+The start script opens the panel in Chrome's app mode (`--app=<panel url>`):
+a window with no tabs and no address bar. Chrome is needed anyway, so there
+is no desktop shell to build and package. A window of its own, and not a tab,
+because the game runs in Chrome too and a tab among its tabs is easily lost
+or closed.
+
+The daemon owns the tray icon and the notifications, so they do not depend on
+the window being open:
+
+- the tray icon always shows whether a scenario is running, and offers Stop
+  and Open;
+- closing the window does not stop a run, and the tray icon shows that it
+  goes on;
+- a scenario that stops or needs the player raises a notification.
+
+A spike comes first: how an app-mode window behaves beside the debug Chrome
+and its own profile, and the tray icon and notifications on each system.
 
 ### The debug Chrome's port
 

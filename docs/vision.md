@@ -170,7 +170,10 @@ should follow.
    changes its graph, deploys the change and keeps it only if it holds. The
    same exception does not call AI again, and the number of AI calls per hour
    falls as the scenario runs. The next day a person can tell from the record
-   alone what was done and why, and keep, change or undo each change.
+   alone what was done and why, and keep, change or undo each change. On a
+   set of prepared exceptions, some of which need no change at all, **no
+   wrong correction is kept**; a person judges which are wrong, and those the
+   trial rolled back are counted too.
 
 ## Non-goals
 
@@ -212,8 +215,9 @@ much the author states directly.
 | **1. Trustworthy engine** | Node protocol, core and pattern nodes, CDP backend, state-machine runner, incident bundles, author web panel with live status, evidence and in-place adjustments (redraw a box on the frame, change a value, turn a rule on or off, test one node), MCP for the author's agent, one scenario per window. The reference scenario runs. | Authors |
 | **1b. Sources and actions** | What a scenario sees and what it acts on become separate modules that register themselves, and one scenario may use several of each. First modules: OS window capture, for games that need a quicker reaction than Chrome's screenshot allows, checked pixel for pixel before it is trusted; pointer moves without a click and held keys; a video file as a source. Earlier plan, to be revised to this split: [capture-input-modules](planned/capture-input-modules.md). | Authors, players |
 | **2. Recording-assisted authoring** | Recorder, segmentation into states, action alignment, the agent's draft scenario and hypotheses, confirmation in the panel. | Authors |
-| **2b. Inputs and outputs** | First, what the data-entry reference scenario needs: typed inputs, data tables with per-row state and resume, a type-text action, declared outputs and a run result. Next, what the watching reference scenario needs: API-call and message actions, secret inputs kept out of logs and frames, and alerts when the source is lost or unclear. Then, each when a real scenario needs it: an Ask AI node with a checked output schema and a per-run budget, and `run_scenario` and `get_run_output` for the agent under per-scenario permissions. | Authors, teams automating business software |
+| **2b. Inputs and outputs** | First, what the data-entry reference scenario needs: typed inputs, data tables with per-row state and resume, a type-text action, secret inputs kept out of logs and frames, declared outputs and a run result. Then, each when a real scenario needs it: an Ask AI node with a checked output schema and a per-run budget, and `run_scenario` and `get_run_output` for the agent under per-scenario permissions. | Authors, teams automating business software |
 | **2c. Live correction** | First a spike on recorded incidents, touching no live run: is AI's diagnosis right, how often is its advice harmful, does its change pass replay? Then AI called on an exception, changes deployed at a safe point, a trial period with rollback, and the settings for how far it may go. | Authors |
+| **2d. Watching** | What the watching reference scenario needs: API-call and message actions, one message for one event however many frames show it, and alerts when the source is lost or unclear or the scenario stops. It runs on a video file. | Authors, teams that watch equipment or screens |
 | **3. Many scenarios** | Scheduler with priorities, preemption and resume across scenarios and windows. | Authors, players |
 | **4. Players** | The released app, distributed the way ComfyUI's portable release is (a clone of the repo with its own runtime, start and update scripts), player mode, `.plm` sharing with import checks, version history UI. | Players |
 | **Later** | A full node editor (adding and wiring nodes by hand, preprocessing with previews, live per-node output), only after recording is mature and only if people turn out to need it. Control nodes for real-time decisions, a live camera as a source, commands to machines (each stating what to return to when it fails or the connection drops, starting with ones that can be undone), native windows, Android emulator, a shared gallery. | |
@@ -235,7 +239,7 @@ In milestone 1 there is no automatic correction at runtime. A stuck scenario:
 
 Pausing is safe when operating software. For a scenario that watches
 something, a quiet pause could hide the very thing it watches for, so from
-milestone 2b such a scenario also raises an alert when it stops. For one that
+milestone 2d such a scenario also raises an alert when it stops. For one that
 keeps something running, the stop itself can be the harm, which is what live
 correction is for.
 
