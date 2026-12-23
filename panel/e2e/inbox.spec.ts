@@ -215,3 +215,46 @@ test("in VS Code's built-in browser Esc still steps back one layer at a time", a
   await page.keyboard.press('Escape')
   await expect(box(page)).toHaveCount(0)
 })
+
+test('like 預覽, a box low in the window goes up under the title bar before the list shows, and back after', async ({ page }) => {
+  await open(page, 750)
+  await page.locator('[data-agent]').click()
+  await expect(box(page)).toBeVisible()
+  await still(page)
+  // the author drags the box low in the window
+  const head = box(page).locator('.ag-h')
+  const h = await head.boundingBox()
+  const vh = page.viewportSize()!.height
+  await page.mouse.move(h!.x + 40, h!.y + h!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(h!.x + 40, vh - 120, { steps: 8 })
+  await page.mouse.up()
+  await still(page)
+  const low = (await box(page).boundingBox())!.y
+  // where the box stands at the moment the list is put in
+  await box(page).evaluate((b) => {
+    const w = window as unknown as { __at: number | null }
+    w.__at = null
+    new MutationObserver((_, o) => {
+      if (!b.querySelector('.ib-list')) return
+      w.__at = b.getBoundingClientRect().top
+      o.disconnect()
+    }).observe(b, { childList: true, subtree: true })
+  })
+  await box(page).locator('[data-a="inbox"]').click()
+  await expect(box(page).locator('.ib-list')).toBeVisible()
+  await still(page)
+  const bar = (await page.locator('[data-region="titlebar"]').boundingBox())!
+  const at = await page.evaluate(() => (window as unknown as { __at: number | null }).__at)
+  expect(low).toBeGreaterThan(bar.y + bar.height + 100)
+  expect(at).not.toBeNull()
+  // the last few px of its ease may remain, as with 預覽 (it waits the same motion time)
+  expect(at!).toBeLessThanOrEqual(bar.y + bar.height + 12)
+  const r = (await box(page).boundingBox())!
+  expect(r.y + r.height).toBeLessThanOrEqual(vh)
+  // back on the words, it stands where the author put it
+  await page.keyboard.press('Escape')
+  await expect(box(page).locator('[data-field]')).toBeVisible()
+  await still(page)
+  expect(Math.abs((await box(page).boundingBox())!.y - low)).toBeLessThanOrEqual(2)
+})

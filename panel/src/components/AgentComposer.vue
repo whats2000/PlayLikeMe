@@ -212,7 +212,7 @@ async function refit(): Promise<void> {
   const b = box.value
   if (!b || unfolding) return
   // the inbox stands under the title bar, where it is
-  if (ib.view !== 'compose' && !userAt.value) return void underBar()
+  if (inboxUp()) return void underBar()
   const open = pv.value && unfolded.value
   if (open) await pvFit(b.getBoundingClientRect().top)
   const top = b.getBoundingClientRect().top
@@ -452,7 +452,7 @@ async function place(): Promise<void> {
   if (k !== placeSeq) return
   // the inbox stays where it stands across and goes up under the title bar, so the toasts its
   // actions show (復原) stay clear below it
-  const inbox = ib.view !== 'compose' && !userAt.value
+  const inbox = inboxUp()
   if (next && !(inbox && pos.value.top)) setPos(next)
   if (inbox) underBar()
   ready.value = true
@@ -636,6 +636,11 @@ useDraggable(box, {
     if (!moving.value) return
     moving.value = false
     if (dragAt) {
+      // moved by the author while the inbox shows: it stays there, there and back
+      if (ib.view !== 'compose') {
+        raised = false
+        wordsAt = null
+      }
       userAt.value = dragAt
       saveSession('composerAt', dragAt)
     }
@@ -691,9 +696,34 @@ async function reveal(tg: MarkTarget): Promise<void> {
 // a row opens an item; ← and Esc step back one view at a time ----
 /** which way the views slide: 1 deeper (in from the right), -1 back */
 const dir = ref(1)
-function toggleInbox(): void {
-  dir.value = ib.view === 'compose' ? 1 : -1
-  ib.view = ib.view === 'compose' ? 'list' : 'compose'
+let inboxSeq = 0
+/** the box went up under the title bar for the inbox (until the author moves it there) */
+let raised = false
+/** the inbox shows and stands under the title bar: where it placed itself, or raised from the
+ * author's spot (not saved), until the author moves it while it shows */
+const inboxUp = () => ib.view !== 'compose' && (!userAt.value || raised)
+/** The inbox button. Like 預覽, the box first goes up under the title bar (from wherever it
+ * stands, the author's spot included: the move is not saved), and only once it is there does the
+ * list take the words' place, so a box low in the window never runs past its bottom. */
+async function toggleInbox(): Promise<void> {
+  const k = ++inboxSeq
+  if (ib.view !== 'compose') {
+    dir.value = -1
+    ib.view = 'compose'
+    return
+  }
+  dir.value = 1
+  const top = barBottom() + 4
+  const y = box.value?.getBoundingClientRect().top ?? top
+  if (agent.open && y > top + 1) {
+    wordsAt ??= { ...pos.value }
+    raised = true
+    underBar()
+    const ms = motionMs()
+    if (ms) await later(ms)
+    if (k !== inboxSeq || ib.view !== 'compose' || !agent.open) return
+  }
+  ib.view = 'list'
 }
 /** one step back (an item → the list → the words); false when there is none */
 function goBack(): boolean {
@@ -724,14 +754,18 @@ watch(
   () => ib.view,
   async (v, was) => {
     if (v === 'item' && was === 'list') dir.value = 1
-    if (was === 'compose' && agent.open && !userAt.value) wordsAt = { ...pos.value }
+    if (was === 'compose' && agent.open) {
+      wordsAt ??= { ...pos.value }
+      raised = true
+    }
+    if (v === 'compose') raised = false
     await nextTick()
     clearTimeout(refitTimer)
     if (v === 'compose' && was !== 'compose') {
       field.value?.focus()
       const at = wordsAt
       wordsAt = null
-      if (at && agent.open && !userAt.value) return setPos(at)
+      if (at && agent.open) return setPos(at)
     }
     // placed again once the view has slid in (it has its size then)
     void refitView()
@@ -743,6 +777,7 @@ watch(
   () => agent.open,
   (on) => {
     wordsAt = null
+    raised = false
     if (on) ib.view = 'compose'
   },
 )
