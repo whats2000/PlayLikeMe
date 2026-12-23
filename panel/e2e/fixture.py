@@ -61,6 +61,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -136,7 +137,9 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
     write_toy_scenario(workspace / "scenarios" / MARKS, _doc(MARKS))
     write_toy_scenario(workspace / "scenarios" / INBOX, _doc(INBOX))
     root = workspace
-    auth = Authoring(root, FakeClock())
+    # today's date, not the fake clock's: the served engine drops inbox items dealt with more than
+    # inbox_keep_days (7) ago at start, by the real date
+    auth = Authoring(root, FakeClock(local_start=datetime.now().replace(microsecond=0)))
     bus = Bus()
     host = RunnerHost(auth, bus, FakeClock, lambda target: None)
     base = f"http://127.0.0.1:{BUILD_PORT}"
