@@ -32,7 +32,7 @@ from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenari
 from playlikeme.store.git import DirtyRepo, DraftConflict, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.feedback import add_feedback, read_feedback, remove_feedback
-from playlikeme.store.handoffs import HANDOFFS_KEEP, Handoff, HandoffQueue, UnknownIncident
+from playlikeme.store.handoffs import HANDOFFS_KEEP, WAITING, Handoff, HandoffQueue, UnknownIncident
 from playlikeme.store.marks import LABELS, FrameGone, Mark, KeptMark, MarkSet
 from playlikeme.store.workspace import RUN_ID, RUN_REF, Workspace
 
@@ -77,6 +77,22 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 log = logging.getLogger(__name__)
+
+
+class ItemRefused(StoreError):
+    """An inbox item the action may not touch, said with its reason before anything is written.
+    `code`: withdrawn, replaced, dealt (drafted or ended already), not_waiting."""
+    status = 409
+
+    def __init__(self, message: str, code: str):
+        super().__init__(message)
+        self.code = code
+
+
+class UnknownItem(StoreError):
+    status = 404
+
+
 _DECIDED_WITHIN = 50   # the last rules checked are looked for in this many of the newest steps
 
 
@@ -94,6 +110,8 @@ class Authoring:
         self.adding = Adding(self)
         self.removing = Removing(self)
         self._views: dict[tuple[str, str], tuple] = {}   # (scenario, commit) -> what `scenario` read
+        # told {"type": "inbox", "waiting", "unread", "new"} after every change to the inbox
+        self.on_inbox: Callable[[dict], None] | None = None
 
     # -- reading ----------------------------------------------------------
     def scenario_ids(self) -> list[str]:
@@ -331,9 +349,10 @@ class Authoring:
                              "state": "superseded", "replaced_by": n, "archived_at": self._now()})
             if incident:
                 queue = HandoffQueue(self.ws.queue_file)
-                open_ = [h for h in queue.items() if h.incident == incident and h.state in ("new", "seen")]
+                open_ = [h for h in queue.items() if h.incident == incident and h.waiting]
                 if open_:
-                    queue.answer(open_[0].id, None, f"draft/{n}")
+                    queue.answer(open_[0].id, None, f"draft/{n}", "agent")
+                    self._inbox_changed()
             return f"draft/{n}"
 
     def draft(self, scenario: str, ref: str) -> Draft:
@@ -563,6 +582,7 @@ class Authoring:
                     shutil.rmtree(pics, ignore_errors=True)
                 shutil.rmtree(copies, ignore_errors=True)
                 raise
+            self._inbox_changed(hid)
             return hid
 
     def _copy_frames(self, queue: HandoffQueue, hid: int, note, prompt, context, marks) -> None:
@@ -578,7 +598,7 @@ class Authoring:
                 shutil.copyfile(src, dst)
 
     def tidy_handoffs(self, keep: int = HANDOFFS_KEEP) -> list[int]:
-        """Only the newest `keep` handoffs keep their files and entries."""
+        """Every waiting item stays; the rest fill up to `keep` items in all, newest first."""
         with self._lock:
             return HandoffQueue(self.ws.queue_file).keep_newest(keep)
 
@@ -595,47 +615,147 @@ class Authoring:
             return path.read_bytes() if path.is_file() else None
 
     def handoffs(self, mark_seen: bool = True) -> list[Handoff]:
+        """Every item kept, newest first (`get_handoffs`, deprecated, and the old route)."""
         with self._lock:
             queue = HandoffQueue(self.ws.queue_file)
             items = queue.items()
             if mark_seen:
-                queue.mark_seen([h.id for h in items if h.state == "new"])
+                self._read(queue, [h.id for h in items])
             return items
 
     def mark_handoffs_seen(self, ids: list[int]) -> None:
-        """Mark these handoffs seen, if they are still new; others keep their state."""
+        """Mark these items read, if they are still new; others keep their state."""
         with self._lock:
-            queue = HandoffQueue(self.ws.queue_file)
-            want = set(ids)
-            queue.mark_seen([h.id for h in queue.items() if h.id in want and h.state == "new"])
+            self._read(HandoffQueue(self.ws.queue_file), ids)
 
-    def _handoff_item(self, queue: HandoffQueue, id: int) -> Handoff:
-        found = next((h for h in queue.items() if h.id == id), None)
+    def _read(self, queue: HandoffQueue, ids) -> None:
+        want = set(ids)
+        new = [h.id for h in queue.items() if h.id in want and h.state == "new"]
+        if new:
+            queue.mark_read(new)
+            self._inbox_changed()
+
+    # -- the agent's inbox ------------------------------------------------
+    def _inbox_changed(self, new: int | None = None) -> None:
+        """Tell the hook how the inbox stands now. A hook that fails is logged, never the
+        caller's error: the change is written already."""
+        if self.on_inbox is None:
+            return
+        try:
+            waiting, unread = self.inbox_counts()
+            self.on_inbox({"type": "inbox", "waiting": waiting, "unread": unread, "new": new})
+        except Exception:
+            log.exception("the inbox hook failed")
+
+    def inbox(self, include_all: bool = False) -> list[Handoff]:
+        """The waiting items, oldest first; with `include_all`, every item kept. Reads nothing."""
+        with self._lock:
+            items = HandoffQueue(self.ws.queue_file).items()[::-1]
+            return items if include_all else [h for h in items if h.waiting]
+
+    def inbox_counts(self) -> tuple[int, int]:
+        """(waiting, of which not read yet)."""
+        with self._lock:
+            items = HandoffQueue(self.ws.queue_file).items()
+            return sum(1 for h in items if h.waiting), sum(1 for h in items if h.state == "new")
+
+    def _item(self, queue: HandoffQueue, id: int) -> Handoff:
+        found = queue.item(id)
         if found is None:
-            raise StoreError(f"no handoff {id}")
-        if found.state == "withdrawn":
-            raise StoreError(f"handoff {id} was withdrawn")
+            raise UnknownItem(f"no item {id}")
         return found
 
-    def reply_handoff(self, id: int, text: str) -> None:
-        with self._lock:
-            queue = HandoffQueue(self.ws.queue_file)
-            self._handoff_item(queue, id)
-            queue.answer(id, text, None)
+    def _check_open(self, queue: HandoffQueue, id: int) -> Handoff:
+        """Item `id` if the agent may still deal with it; else the reason, before any write."""
+        h = self._item(queue, id)
+        if h.state == "withdrawn" and h.replaced_by is not None:
+            raise ItemRefused(f"item {id} was replaced by item {h.replaced_by}: work on item {h.replaced_by}",
+                              "replaced")
+        if h.state == "withdrawn":
+            raise ItemRefused(f"the author withdrew item {id}", "withdrawn")
+        if h.state == "drafted":
+            raise ItemRefused(f"item {id} is already drafted ({h.draft})", "dealt")
+        if h.state == "ended":
+            raise ItemRefused(f"item {id} is already ended", "dealt")
+        return h
 
-    def withdraw_handoff(self, id: int) -> None:
-        """Take back a handoff the agent has not answered; the agent no longer sees it."""
+    def read_item(self, id: int) -> Handoff:
+        """Item `id` whole: a new one becomes read; any other is given as it is."""
         with self._lock:
             queue = HandoffQueue(self.ws.queue_file)
-            item = self._handoff_item(queue, id)
-            if item.state == "answered":
-                raise StoreError(f"handoff {id} is already answered")
-            queue.withdraw(id)
-            queue.drop_files(id)   # a withdrawn handoff is never read again
-            if item.incident is not None:  # a withdrawn handoff leaves nothing on the incident
-                bundle = self.ws.incident_dir(item.incident)
-                if bundle is not None:
-                    remove_feedback(bundle, id)
+            h = self._item(queue, id)
+            if h.state != "new":
+                return h
+            queue.mark_read([id])
+            self._inbox_changed()
+            return queue.item(id)
+
+    def close_item(self, id: int, by: str = "agent") -> None:
+        """End a waiting item with no draft."""
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            self._check_open(queue, id)
+            queue.answer(id, None, None, by)
+            self._inbox_changed()
+
+    def reply_handoff(self, id: int, text: str) -> None:
+        """Deprecated: ends the item, keeping `text` on its line for older readers (the panel
+        shows it to nobody)."""
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            self._check_open(queue, id)
+            queue.answer(id, text, None, "agent")
+            self._inbox_changed()
+
+    def _note_off(self, h: Handoff) -> None:
+        """Item `h`'s note on its incident goes (it is withdrawn)."""
+        bundle = self.ws.incident_dir(h.incident) if h.incident is not None else None
+        if bundle is not None:
+            remove_feedback(bundle, h.id)
+
+    def _note_on(self, h: Handoff) -> None:
+        """Item `h`'s note on its incident comes back (it waits again)."""
+        bundle = self.ws.incident_dir(h.incident) if h.incident is not None else None
+        if bundle is not None and (bundle / "incident.json").is_file() and \
+                not any(r.get("handoff") == h.id for r in read_feedback(bundle)):
+            add_feedback(bundle, h.note, list(h.marks), "author", h.added, h.id)
+
+    def withdraw_item(self, id: int) -> None:
+        """The author takes back a waiting item: the agent may no longer act on it. Its files
+        stay (Restore and rewrite need them); its note on the incident goes. An item that
+        replaced another gives that one back as it was."""
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            h = self._item(queue, id)
+            if not h.waiting:
+                raise ItemRefused(f"item {id} is {h.state}: only a waiting item can be withdrawn", "not_waiting")
+            if h.replaces is not None:
+                queue.unreplace(id)
+                orig = queue.item(h.replaces)
+                if orig is not None and orig.waiting:
+                    self._note_on(orig)
+            else:
+                queue.withdraw(id)
+            self._note_off(h)
+            self._inbox_changed()
+
+    withdraw_handoff = withdraw_item
+
+    def unwithdraw_item(self, id: int) -> None:
+        """Restore: a withdrawn item back as it was. One rewritten from an item that still
+        waits replaces it again; else it follows it."""
+        with self._lock:
+            queue = HandoffQueue(self.ws.queue_file)
+            h = self._item(queue, id)
+            if h.state != "withdrawn" or h.replaced_by is not None:
+                raise ItemRefused(f"item {id} is not withdrawn by the author: it cannot be restored", "not_waiting")
+            queue.unwithdraw(id)
+            self._note_on(h)
+            orig = queue.item(h.follows) if h.follows is not None else None
+            if orig is not None and orig.waiting:
+                queue.withdraw(orig.id, by=id)
+                self._note_off(orig)
+            self._inbox_changed()
 
     # -- pinning ----------------------------------------------------------
     def _state(self, scenario: str) -> dict:
