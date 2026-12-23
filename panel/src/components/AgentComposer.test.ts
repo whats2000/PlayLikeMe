@@ -56,7 +56,7 @@ async function make() {
   useRun().index = 2
   useConnection().state = 'online'
   vi.spyOn(api, 'handoff').mockResolvedValue({ id: 3 })
-  vi.spyOn(api, 'withdrawHandoff').mockResolvedValue({ ok: true })
+  vi.spyOn(api, 'undoSend').mockResolvedValue({ ok: true })
   const w = mount(AgentComposer, { attachTo: document.body, global: { plugins: [pinia, i18n, PrimeVue] } })
   mounted.push(w)
   const agent = useAgent()

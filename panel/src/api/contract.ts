@@ -499,6 +499,62 @@ export interface HandoffBody {
   prompt?: string
   /** each mark's own picture: its number and the base64 of a PNG (8 MB at most each) */
   pictures?: { n: number; png: string }[]
+  /** sent from 重新編寫: the inbox item rewritten (a waiting one is replaced, any other followed) */
+  rewrites?: number
+}
+
+/** `POST /api/handoffs`: the new item, and the waiting item it replaced, if any */
+export interface HandoffAnswer {
+  id: number
+  replaces?: number
+}
+
+/** where an inbox item is: `new` and `read` still wait for the agent */
+export type InboxState = 'new' | 'read' | 'drafted' | 'ended' | 'withdrawn'
+export type InboxKind = 'handoff' | 'returned'
+
+/** one item of the agent's inbox (docs/ui-data-contract.md, The agent's inbox) */
+export interface InboxItem {
+  id: number
+  kind: InboxKind
+  state: InboxState
+  /** when it was handed over (local time, seconds) */
+  added: string
+  scenario: string | null
+  incident: string | null
+  /** a returned item's draft number */
+  returned: number | null
+  /** a handoff's words, or a returned draft's reason ('' when none) */
+  note: string
+  marks: Mark[]
+  /** what the composer sent with a handoff: its `marks` carry each mark's target */
+  context: Record<string, unknown> | null
+  /** the mark numbers whose own picture came with it */
+  pics: number[]
+  /** a drafted item's draft (`draft/<n>`), its scenario, and whether that draft is still kept */
+  made: string | null
+  made_in: string | null
+  made_kept: boolean
+  replaces: number | null
+  follows: number | null
+  replaced_by: number | null
+}
+
+/** `GET /api/inbox` */
+export interface InboxList {
+  items: InboxItem[]
+  waiting: number
+  unread: number
+  /** a mailbox (`/plm-inbox watch`) is listening */
+  listening: boolean
+}
+
+/** the `inbox` socket item, and the snapshot's `inbox` */
+export interface InboxEvent {
+  waiting: number
+  unread: number
+  new?: number | null
+  listening: boolean
 }
 
 export interface GoLiveBody {
