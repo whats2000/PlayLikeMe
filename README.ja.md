@@ -76,7 +76,7 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-最後のコマンドでエンジンが起動し、パネルの URL が表示されます。clone を VS Code で開き、URL を VS Code の内蔵ブラウザで開いて、隣にコーディングエージェントのチャットを置きます。シナリオは clone の `scenarios/` フォルダーに置かれ、それぞれが独立した git リポジトリです。`serve` は Claude Code、VS Code、Codex、Gemini CLI、Cursor の MCP 設定も clone に書き込むので、エージェントはすぐにパネルを使えます。初回はサーバーの承認を求められます。
+最後のコマンドでエンジンが起動し、パネルの URL が表示されます。clone を VS Code で開き、URL を VS Code の内蔵ブラウザで開いて、隣にコーディングエージェントのチャットを置きます。シナリオは clone の `scenarios/` フォルダーに置かれ、それぞれが独立した git リポジトリです。`serve` は Claude Code、VS Code、Codex、Gemini CLI、Cursor の MCP 設定も clone に書き込むので、エージェントはすぐにパネルを使えます。初回はサーバーの承認を求められます。パネルでエージェントに渡したものはその受信箱に入ります。エージェントのチャットで `/plm-inbox` と入力すると今すぐ処理され、`/plm-inbox watch` と入力すると渡すたびに受け取られます。
 
 ### 🛠️ プラットフォームを開発する
 

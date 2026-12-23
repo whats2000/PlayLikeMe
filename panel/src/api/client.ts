@@ -1,7 +1,7 @@
 // The panel's calls to the daemon's JSON API (src/playlikeme/daemon/api.py). The session cookie
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
-  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, FrameSettings, FrameUsage, GoLiveBody, HandoffBody, Health, Incident, Launched, LaunchChoice, LaunchPlan,
+  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, FrameSettings, FrameUsage, GoLiveBody, HandoffAnswer, HandoffBody, Health, InboxItem, InboxList, Incident, Launched, LaunchChoice, LaunchPlan,
   LiveState, Mark, OddAnswer, Overview, RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, TemplateMark, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
@@ -132,8 +132,35 @@ export const api = {
   stop: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/stop`),
   hold: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/hold`),
   resume: (run: string) => post<{ ok: true }>(`/api/runs/${enc(run)}/resume`),
-  handoff: (body: HandoffBody) => post<{ id: number }>('/api/handoffs', body),
+  handoff: (body: HandoffBody) => post<HandoffAnswer>('/api/handoffs', body),
   withdrawHandoff: (id: number) => post<{ ok: true }>(`/api/handoffs/${id}/withdraw`),
+  /** the agent's inbox: waiting items first, then newest first; reading it marks nothing read */
+  inbox: () => get<InboxList>('/api/inbox'),
+  inboxItem: (id: number) => get<InboxItem>(`/api/inbox/${id}`),
+  /** mark `n`'s own picture in item `id` */
+  inboxPic: (id: number, n: number) => `/api/inbox/${id}/pics/${n}`,
+  /** the same picture as a data URL (a rewrite sends it again), or null when it cannot be read */
+  inboxPicData: async (id: number, n: number): Promise<string | null> => {
+    try {
+      const res = await fetch(`/api/inbox/${id}/pics/${n}`, { credentials: 'same-origin' })
+      if (!res.ok) return null
+      const blob = await res.blob()
+      return await new Promise<string | null>((done) => {
+        const r = new FileReader()
+        r.onload = () => done(typeof r.result === 'string' ? r.result : null)
+        r.onerror = () => done(null)
+        r.readAsDataURL(blob)
+      })
+    } catch {
+      return null
+    }
+  },
+  /** 撤回: a waiting item withdrawn (a replacing one gives its original back); 409 `not_waiting` */
+  withdrawItem: (id: number) => post<{ ok: true }>(`/api/inbox/${id}/withdraw`),
+  /** 復原: a withdrawn item back as it was */
+  unwithdrawItem: (id: number) => post<{ ok: true }>(`/api/inbox/${id}/unwithdraw`),
+  /** the send toast's 復原: the new item withdrawn, a replaced original back */
+  undoSend: (id: number) => post<{ ok: true }>(`/api/inbox/${id}/undo`),
   /** run frames an unsent draft references: the daemon keeps them as long as their run */
   keepFrames: (refs: string[]) => post<{ kept: number }>('/api/frames/keep', { refs }),
   /** what is kept of the recorded frames (Settings > Advanced) */

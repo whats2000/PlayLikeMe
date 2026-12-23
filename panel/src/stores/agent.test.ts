@@ -31,7 +31,8 @@ function setup() {
     sent.push(b)
     return { id: 7 }
   })
-  vi.spyOn(api, 'withdrawHandoff').mockImplementation(async (id) => {
+  // the send toast's 復原 (the inbox's undo route: withdraws the new item)
+  vi.spyOn(api, 'undoSend').mockImplementation(async (id) => {
     withdrawn.push(id)
     return { ok: true }
   })

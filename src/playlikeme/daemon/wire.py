@@ -32,6 +32,23 @@ def mark_entry(scenario: str, template: str, view) -> dict:
             "archived_at": s.archived_at, "relabelled_at": s.relabelled_at}
 
 
+def item_json(h, made_kept: bool = False) -> dict:
+    """One inbox item as the panel shows it (docs/ui-data-contract.md, The agent's inbox). No
+    agent's words: an old `answer` line's text is shown to nobody."""
+    return {"id": h.id, "kind": h.kind, "state": h.state, "added": h.added, "scenario": h.scenario,
+            "incident": h.incident, "returned": h.returned, "note": h.note,
+            "marks": [{"frame": m.frame, "box": list(m.box), "label": m.label, "template": m.template}
+                      for m in h.marks],
+            "context": h.context, "pics": list(h.pics), "made": h.draft, "made_in": h.made_in,
+            "made_kept": made_kept, "replaces": h.replaces, "follows": h.follows,
+            "replaced_by": h.replaced_by}
+
+
+def handoff_json(h) -> dict:
+    """A handoff as `GET /api/handoffs` gave it before the inbox: its state in the old words."""
+    return {**to_json(h), "state": h.legacy_state}
+
+
 def to_json(obj):
     """A view, record or list of them as plain JSON values."""
     if obj is None or isinstance(obj, (bool, int, float, str)):

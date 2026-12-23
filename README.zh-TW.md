@@ -76,7 +76,7 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-最後一行會啟動引擎並印出面板網址。用 VS Code 開啟這個 clone，在 VS Code 內建瀏覽器打開網址，旁邊放你的 coding agent 對話視窗。你的腳本放在 clone 的 `scenarios/` 資料夾，每個都是自己的 git repo。`serve` 也會把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 設定寫進 clone，agent 馬上就能操作面板；第一次使用時會請你核准這個伺服器。
+最後一行會啟動引擎並印出面板網址。用 VS Code 開啟這個 clone，在 VS Code 內建瀏覽器打開網址，旁邊放你的 coding agent 對話視窗。你的腳本放在 clone 的 `scenarios/` 資料夾，每個都是自己的 git repo。`serve` 也會把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 設定寫進 clone，agent 馬上就能操作面板；第一次使用時會請你核准這個伺服器。你在面板交給 agent 的事項會放在它的收件匣：在 agent 的對話輸入 `/plm-inbox` 讓它現在處理，或輸入 `/plm-inbox watch` 讓它在你交出時就接手。
 
 ### 🛠️ 開發平台
 

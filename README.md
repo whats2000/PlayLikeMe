@@ -76,7 +76,7 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-The last command starts the engine and prints the panel URL. Open the clone in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it. Your scenarios live in the clone's `scenarios/` folder, each its own git repository. `serve` also writes the MCP config for Claude Code, VS Code, Codex, Gemini CLI and Cursor into the clone, so your agent can use the panel right away; it asks you to approve the server the first time.
+The last command starts the engine and prints the panel URL. Open the clone in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it. Your scenarios live in the clone's `scenarios/` folder, each its own git repository. `serve` also writes the MCP config for Claude Code, VS Code, Codex, Gemini CLI and Cursor into the clone, so your agent can use the panel right away; it asks you to approve the server the first time. What you hand to the agent in the panel waits in its inbox: type `/plm-inbox` in the agent's chat to have it dealt with now, or `/plm-inbox watch` to have it picked up as you send.
 
 ### 🛠️ Work on the platform
 

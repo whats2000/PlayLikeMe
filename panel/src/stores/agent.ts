@@ -27,6 +27,7 @@ import { useRun } from './run'
 import { refKey, useSelection, type Ref } from './selection'
 import { useToasts } from './toasts'
 import { useVersions } from './versions'
+import { useInbox } from './inbox'
 
 /** a mark's target as plain data (a dragged box's DOMRect is not) */
 function plain(tg: MarkTarget): MarkTarget {
@@ -305,6 +306,8 @@ export const useAgent = defineStore('agent', () => {
     marks: ReturnType<typeof marks.clear>
     /** the run whose draft it was */
     key: string | null
+    /** the item it rewrote: taken back, it opens again as that rewrite */
+    rewrites?: number
   } | null = null
 
   async function send(): Promise<void> {
@@ -317,7 +320,11 @@ export const useAgent = defineStore('agent', () => {
     void preview.value
     const h = buildHandoff(context.value, undefined, builtAt)
     const was = { text: text.value, incident: incident.value }
+    // sent from 重新編寫: a new item, in place of the one rewritten while it still waits
+    const inbox = useInbox()
+    const rewrites = inbox.rewriting?.id
     let id: number
+    let replaced: number | undefined
     // each mark's own picture goes with it (no picture of the whole panel); one the daemon would
     // refuse (over 8 MB) stays behind, and the toast says so
     let picNote: string | null = null
@@ -331,16 +338,17 @@ export const useAgent = defineStore('agent', () => {
         if (png.bytes > PIC_MAX) picNote = t('mk.picTooBig', { tok: `@${t('mk.word')}${m.n}` })
         else pictures.push({ n: m.n, png: png.b64 })
       }
-      id = (
-        await api.handoff({
-          note: h.note,
-          prompt: h.prompt,
-          context: h.context,
-          scenario: h.scenario,
-          ...(h.incident ? { incident: h.incident } : {}),
-          ...(pictures.length ? { pictures } : {}),
-        })
-      ).id
+      const answer = await api.handoff({
+        note: h.note,
+        prompt: h.prompt,
+        context: h.context,
+        scenario: h.scenario,
+        ...(h.incident ? { incident: h.incident } : {}),
+        ...(pictures.length ? { pictures } : {}),
+        ...(rewrites !== undefined ? { rewrites } : {}),
+      })
+      id = answer.id
+      replaced = answer.replaces
     } catch (e) {
       // lost to a drop, it may have reached the daemon: said so, so it is not sent twice blindly
       toasts.show(conn.offline ? t('ag.sendUnknown') : t('ag.sendFailed', { e: e instanceof Error ? e.message : String(e) }))
@@ -348,21 +356,24 @@ export const useAgent = defineStore('agent', () => {
     } finally {
       sending.value = false
     }
-    last = { id, ...was, marks: marks.clear(), key: held }
+    last = { id, ...was, marks: marks.clear(), key: held, ...(rewrites !== undefined ? { rewrites } : {}) }
     text.value = ''
     incident.value = null
     open.value = false
     beside.value = null
-    toasts.show(picNote ?? t('ag.sent'), { label: t('ag.undo'), undo: () => undo(), busy: t('ag.withdrawing') })
+    // the words and marks set aside for a rewrite come back (the composer is closed)
+    if (rewrites !== undefined) inbox.putBack()
+    const said = replaced !== undefined ? t('ib.sentReplacing', { id: replaced }) : t('ag.sent')
+    toasts.show(picNote ?? said, { label: t('ag.undo'), undo: () => undo(), busy: t('ag.withdrawing') })
   }
 
-  /** 復原: the daemon withdraws the handoff (and its note on the incident), and the composer opens
-   * again with it; words typed since stay, after it */
+  /** 復原: the daemon withdraws the handoff (and its note on the incident; an item it replaced
+   * comes back as it was), and the composer opens again with it; words typed since stay, after it */
   async function undo(): Promise<void> {
     const l = last
     if (!l) return
     try {
-      await api.withdrawHandoff(l.id)
+      await api.undoSend(l.id)
     } catch (e) {
       toasts.show(t('ag.undoFailed', { e: e instanceof Error ? e.message : String(e) }))
       return
@@ -374,6 +385,11 @@ export const useAgent = defineStore('agent', () => {
       const all = { ...others.value }
       all[l.key] = all[l.key] ? merged(all[l.key], back) : back
       others.value = all
+      toasts.show(t('ag.withdrawn'))
+      return
+    }
+    // a rewrite comes back as that rewrite, what the composer holds now set aside again
+    if (l.rewrites !== undefined && (await useInbox().rewrite(l.rewrites, { text: l.text, kept: l.marks, incident: l.incident }))) {
       toasts.show(t('ag.withdrawn'))
       return
     }

@@ -94,3 +94,23 @@ def test_both_skill_entries_are_offered_alike():
     assert head(rules) == head(ROOT / ".claude/skills/plm-authoring/SKILL.md")
     assert ".agents/skills/plm-authoring/SKILL.md" in (ROOT / ".claude/skills/plm-authoring/SKILL.md").read_text(encoding="utf-8")
     assert ".agents/skills/plm-authoring/SKILL.md" in (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+
+
+INBOX = ".agents/skills/plm-inbox/SKILL.md"
+INBOX_COMMANDS = [".claude/skills/plm-inbox/SKILL.md", ".gemini/commands/plm-inbox.toml",
+                  ".cursor/commands/plm-inbox.md", ".github/prompts/plm-inbox.prompt.md"]
+
+
+def test_inbox_command_files_name_the_skill():
+    import subprocess
+    def head(p: Path) -> str:
+        return p.read_text(encoding="utf-8").split("---")[1]
+    assert (ROOT / INBOX).is_file()
+    for f in INBOX_COMMANDS:
+        assert INBOX in (ROOT / f).read_text(encoding="utf-8"), f
+    assert head(ROOT / INBOX) == head(ROOT / INBOX_COMMANDS[0])
+    gemini = tomllib.loads((ROOT / ".gemini/commands/plm-inbox.toml").read_text(encoding="utf-8"))
+    assert set(gemini) == {"description", "prompt"} and "{{args}}" in gemini["prompt"]
+    assert "/plm-inbox" in (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    for f in [INBOX, *INBOX_COMMANDS]:   # committed, never ignored like the MCP config beside them
+        assert subprocess.run(["git", "check-ignore", "-q", f], cwd=ROOT).returncode == 1, f

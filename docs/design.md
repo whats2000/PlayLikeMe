@@ -136,7 +136,7 @@ follows about a clone holds for that one too.
 
 The clone is the only workspace: the scenarios are in its `scenarios/`, each
 with its own runs and incidents (see Where scenarios live), and what is not
-about any one scenario (the token, `workspace.json`, the handoff queue, the
+about any one scenario (the token, `workspace.json`, the agent's inbox, the
 log) is in its `workspace/`; so an agent confined to the clone reads all of
 it. Whoever works there may change the platform and a scenario in one
 session. What a clone gives the agents:
@@ -147,6 +147,8 @@ session. What a clone gives the agents:
 | `CLAUDE.md` | yes | Claude Code | `@AGENTS.md`: Claude Code reads `AGENTS.md` on its own only when there is no `CLAUDE.md` |
 | `.agents/skills/plm-authoring/SKILL.md` | yes | Codex, Gemini, VS Code | The authoring rules: act only on confident detections, a hypothesis needs confirmation, thresholds only from both kinds of marks, change through drafts, never drive the game to debug, a scenario's repository is named `plm-<scenario>` |
 | `.claude/skills/plm-authoring/SKILL.md` | yes | Claude Code | The same skill's name and description, sending it to the file above (Claude Code reads only `.claude/skills/`); a test keeps the two alike |
+| `.agents/skills/plm-inbox/SKILL.md` | yes | Codex (`$plm-inbox`, or by naming it), Gemini, VS Code | The inbox procedure (The agent's inbox): read what waits, deal with each item, say in the chat what was done; the mailbox only on the author's word (`/plm-inbox watch`, `/plm-inbox stop`) |
+| `.claude/skills/plm-inbox/SKILL.md` (a skill: `$ARGUMENTS`), `.gemini/commands/plm-inbox.toml` (`description`, `prompt` with `{{args}}`), `.cursor/commands/plm-inbox.md` (plain Markdown), `.github/prompts/plm-inbox.prompt.md` (`description`, `argument-hint`, `agent`) | yes | Claude Code, Gemini CLI, Cursor, VS Code | `/plm-inbox` in each, naming the file above; a test keeps them alike. VS Code's prompt files run only in its local chat sessions, which its docs say go in February 2027: then VS Code reads the skill above as an agent skill |
 | `.mcp.json` | no | Claude Code, VS Code | The daemon's MCP endpoint and token |
 | `.codex/config.toml` | no | Codex | The same, `[mcp_servers.playlikeme]` with `http_headers` |
 | `.gemini/settings.json` | no | Gemini CLI | The same, `httpUrl` with `headers`; `context.fileName` adds `AGENTS.md` |
@@ -425,13 +427,13 @@ later milestone).
 | Incidents (evidence bundles) | `scenarios/<s>/runs/<run>/incidents/<id>/` | the run | With the run. They are the run's evidence, and nothing else uses them. The id stays `<scenario>-<seq>-<kind>`: it is written unique among the scenario's runs, and found by looking in them | none of their own | built |
 | Near misses: a condition scored just under its bar | nothing: not built | — | — | — | not built (owner, 2026-12-22: too little benefit). Measured read-only on three runs of a finished scenario (10.1 h with 91,892 scored steps, 0.4 h, 62 steps): one condition within 0.15 under its bar and none within 0.05 over it, and nothing went wrong after that one. A finished scenario's scores are clearly over or clearly under the bar, so a near-miss note would almost always be empty. While a scenario is being built its scores show in the rule card and the inspector, and thresholds are chosen from marks and verify. An unknown screen already names the state it came closest to, with score and bar. The near-miss crop folder (`settings.samples.dir`) is gone: nobody could see it. A scenario that names it, or `samples.near_miss`, still loads; they do nothing (built) |
 | The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back: the panel deletes it at once, asking nothing, and its toast undoes it for a minute (it waits set aside as `.deleted-<when>-<s>`). Where the disk has no recycle bin (on Windows a network or removable drive) nothing could undo it, so this is the one delete the panel asks about first: one confirm unfolds under the scenario's line, saying the disk has none and it cannot be undone, with a solid red Delete (the keyboard on it) and a plain Cancel. Then it is deleted for good at once, and the toast only says it is deleted, with no undo. The scenario list carries `bin` for each scenario so the panel knows which. A file held open keeps what is left as `.gone-<when>-<s>`, deleted at the next try (a minute later, or the next start). The engine deletes for good only when asked to (`"forGood": true`, which the panel sends after that confirm); any other caller, an agent included, is refused and loses nothing. A scenario that is a link to a folder elsewhere loses only the link: that folder is never emptied. Engines before this set such a folder aside as `.deleted-<when>-<s>` and never deleted it; they are left as they are, for the author to delete by hand in the scenarios folder | — | built |
-| Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back (with the author's reason, which may be empty), or replacing it with a newer one (`propose_change(replaces=n)`), archives it: its record keeps when (`archived_at`), the reason, and the draft that replaced it. Only deleting it from the archive deletes its branch and trial results, then `git gc --auto`; in the panel the delete is sent when its undo toast has gone. A draft that went live and was later replaced is a version, not archived. A draft sent back is an event in the agent's inbox: the agent edits and proposes again, restores it, or deletes it, and asks the author why when the author gave no reason. The author can do the same in the panel | none: archived until deleted | built: the archive, the reason, restore and delete in the panel and through MCP (`restore_draft`, `delete_draft`; `get_draft_changes` says why a draft is archived). Records written before keep loading: one sent back is archived with no time. To build (the inbox): the returned draft as an inbox item |
+| Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back (with the author's reason, which may be empty), or replacing it with a newer one (`propose_change(replaces=n)`), archives it: its record keeps when (`archived_at`), the reason, and the draft that replaced it. Only deleting it from the archive deletes its branch and trial results, then `git gc --auto`; in the panel the delete is sent when its undo toast has gone. A draft that went live and was later replaced is a version, not archived. A draft sent back is an item in the agent's inbox (The agent's inbox), which points at the draft and owns nothing of it: the agent edits and proposes again, restores it, or deletes it, and asks the author why in the chat when the author gave no reason. The author can restore or delete it in the panel too, which withdraws that item | none: archived until deleted | built: the archive, the reason, restore and delete in the panel and through MCP (`restore_draft`, `delete_draft`; `get_draft_changes` says why a draft is archived). Records written before keep loading: one sent back is archived with no time. The draft sent back is an inbox item |
 | Marks: the author's boxes, "should match" or "a look-alike", each with its frame | `scenarios/<s>/.plm/marks/<template>/` | the scenario | Saved by the engine whenever the author marks a box (a handoff, a draft sent back); every draft is checked against them, so what the author taught is never undone. They hold whole frames, so they stay on this computer: never versioned, never shared. The author and the agent can see them, relabel them, archive them (left out of the checks) and delete them from the archive | none | built: kept here, saved on a handoff and on a draft sent back (each records which: `labels.json` rows gain `via`, `archived`, `archived_at` and `relabelled_at`; a row saved before reads as not archived, from its source). Shown in a match node's details under its parameters, the same list in every node that uses the template: picture, label (a menu), where from and when, and the live version's score with a dot for whether it does what the mark says. A click shows the mark's own frame (`mark/<s>/<template>/<frame id>`) in the frame viewer; Esc goes back. Relabel, archive and take back take effect at once; archive and delete answer with a toast that undoes them, and the delete is sent when its toast has gone. Deleting is only from the archive and takes the crop, and the frame when no other mark of the template is on it. Verify leaves archived marks out. A box marked again is the same box when its frame is the same picture (the frame id is the picture's hash) and its x, y, w, h are exactly the same: one not archived with the same label is the mark already kept, and one in the archive comes back by itself, with the new label, source, where it came from and time, instead of a second mark on the box (one with the same label first). An open list in the panel reads its marks again when the engine says they changed (`marks` on `/ws`), so the mark folds back into the list. The score dot's tip says only whether the template gets the box right. Through MCP: `get_marks` (with `include_archived`), `relabel_mark`, `archive_mark`, `restore_mark`, `delete_mark`. They were in `workspace/samples/<s>/` and are moved at start. Not built: marks of a state's identify templates (they have no place in the details yet) |
 | A player's adjustments: moved boxes, templates cut again, thresholds | `scenarios/<s>/.plm/local/` | the scenario | One for each node adjusted, rewritten in place. Going back to the author's removes it, and so does a new version that no longer has the node | one per node | planned (milestone 4) |
 | Live corrections: one record each, with copies of the frames it names | `scenarios/<s>/.plm/corrections/<id>/` | the scenario, not the run: the runs kept are few, and a correction must still be there when a person comes to review it | One not reviewed never goes by itself; the panel shows how many wait and how big they are. Of the reviewed ones, the newest stay. The author can delete a reviewed one. The versions it made stay in the version history | Reviewed ones kept per scenario, 50 by default, in Settings > Advanced | planned (milestone 2c) |
 | Exports of versions | `scenarios/<s>/.plm/cache/<commit>/` | the scenario | A version nothing uses any more, at start and when a run starts; one a crash left half-written (`*.tmp-*`) at start | — | built |
 | The pin, what a run last used, and the last draft number given (`last_draft`, so a deleted draft's number is never given again) | `scenarios/<s>/.plm/state.json` | the scenario | Rewritten in place | — | built |
-| The agent's inbox: handoffs (the queue, the pictures of the marks, copies of the frames they name) and drafts sent back | `workspace/queue/` | none: an item lives until the agent has dealt with it | The agent reads it with `/plm-inbox`, or hears of it through a mailbox the author agreed to start (Claude Code: Monitor); a pile of unread items is a problem to show, never hidden by expiring them. Of the items dealt with, the newest 20 stay. A handoff's files go with it; files a crash left without their handoff go at start | 20 dealt with | built: the queue and the files a crash left. To build: keeping a listed but unanswered handoff out of the 20 (today it can be dropped), `/plm-inbox`, the mailbox, drafts sent back (spec first) |
+| The agent's inbox: its items (`handoffs.jsonl`), a handoff's pictures of its marks (`pics/<id>/`), copies of the frames it names (`frames/<id>/`) and an older handoff's screenshot (`shots/<id>.png`); a draft sent back is an item that owns no files | `workspace/queue/` | none: an item lives until the agent has dealt with it, then by the limit | A waiting item (`new`, `read`) stays with no limit: a pile is shown, never hidden by expiring it. The rest (`drafted`, `ended`, `withdrawn`, replaced ones included) fill up to 20 items in all, newest first; an older one goes with its files and its queue lines. A withdrawn item keeps its files until then (Restore and 重新編寫 need them). A sent-back item whose draft or scenario is deleted by other means is ended by the engine. Files a crash left without their item go at start. What an upgrade cannot move: none of the dropped design's fields was released (`reply_item`, the edit op, `compose`, `edited_at`); a released `answer` line's words (from `reply_handoff`, or `restore_draft(item=)`) stay on that line, shown to nobody in the panel, and go with the item | 20 in all, every waiting item beyond it (owner, 2026-12-23) | built: the queue, the five states with every waiting item kept, withdrawn items keeping their files, drafts sent back as items (ended when their draft or scenario goes), rewrite, `/plm-inbox` and the mailbox, the files a crash left |
 | The debug Chrome's profile | `workspace/chrome-profile/` | the app | Never: clearing it would sign the author out of the game | none | built. It was in `%LOCALAPPDATA%\PlayLikeMe\chrome-profile` (Windows), and is moved at start when no Chrome has it open |
 | Token, `workspace.json`, `daemon.json`, `daemon.lock`, `restart.json` | `workspace/` | the app | Rewritten in place, or removed on exit | — | built |
 | Shared variables and secrets | `workspace/variables.json`, `workspace/secrets.json` | the app | Rewritten in place; a person deletes one, and the panel names the scenarios that use it first | none | planned |
@@ -851,6 +853,12 @@ Every edit, from either side, becomes a draft version marked User or Agent
 (see Version history), so a person can adjust what the agent built and the
 agent can continue from what a person changed. Each side sees the other's
 edits live.
+
+The agent's inbox is the one place where the two sides do different
+things: the agent ends an item (a draft, or `close_item`), since an end is
+its report of what it did; the author withdraws, restores and rewrites,
+and settles a sent-back draft in the archive. A withdraw is the author's
+end, and the agent cannot withdraw (The agent's inbox).
 
 ### Tools, not AI
 
@@ -1539,7 +1547,8 @@ picture), and the shared rules.
 The handoff is one fixed text in XML sections: `<where>`, `<images>` and
 `<verify>` inside `<context>`, then `<author_request>` and `<rules>`. The
 panel builds it, 預覽 shows it as it is, and the daemon stores it as the
-handoff's prompt; `get_handoffs` gives the agent that prompt. The daemon
+handoff's prompt; `get_inbox(id)` gives the agent that prompt
+(`get_handoffs`, deprecated, still does). The daemon
 only writes in the handoff's id, which the panel cannot know yet.
 
 - **`<where>` is the header line, nothing more.** The place (level and
@@ -1650,6 +1659,87 @@ only writes in the handoff's id, which the panel cannot know yet.
   frame itself, the panel's picture standing in when the frame is gone.
   Older handoffs that came with a whole-panel screenshot still list and
   serve it.
+
+### The agent's inbox
+
+Everything the author hands to the agent is an item in one inbox
+(`workspace/queue/`, What the engine stores): a handoff from the composer,
+or a draft sent back. The panel shows **where each item is**, and what the
+author handed in (the words, the marks and their pictures, the header
+line); the talk with the agent stays in the agent's chat in VS Code, where
+the author can answer. There are no replies, no agent's words and no close
+reasons on an item. Status: built (spec `2026-12-22-agent-inbox.md`).
+
+| State | Panel | Means | Reached by |
+|---|---|---|---|
+| `new` | 未讀 | the agent has not read it | sending; Restore |
+| `read` | 已讀 | the agent read it whole, no result yet | `get_inbox(id)`; a listing is not reading |
+| `drafted` | 已提交 · 草稿 N, with 審閱草稿 N opening that draft's review | a draft came of it | `propose_change(item=)`, `restore_draft(item=)`; a draft for the open handoff's incident |
+| `ended` | 已結束 | dealt with, no draft | `close_item`, `delete_draft(item=)`; the engine, when a sent-back draft is gone |
+| `withdrawn` | 已撤回, or 由 #M 取代 | the author took it back, or a rewrite replaced it | 撤回 in the open item; sending a rewrite of a waiting item |
+
+- **Waiting** is `new` and `read`. The list shows waiting items on top
+  (還在等 N), with how to get them taken: `/plm-inbox` 「現在」 and
+  `/plm-inbox watch` 「持續」, copied on a click; then the rest newest first.
+  Waiting items are never dropped; the rest fill up to 20 in all.
+- **A drafted item follows its draft's replacements**, so 審閱草稿 opens the
+  draft that waits.
+- **Withdraw** is in the open item, on a waiting one, with 復原 in its toast
+  and Restore later. The agent is refused every action on it ("the author
+  withdrew item N"), before anything is written.
+- **重新編寫 on any item** copies its words and marks into the composer and
+  sends a new item. A waiting original is replaced: withdrawn, 由 #M 取代,
+  with no restore of its own, and the agent is refused on it with "replaced
+  by item M". Any other original stays and the new item follows it (接著
+  #N). The send toast (已交給 Agent，取代 #N · 復原) undoes both; withdrawing
+  the replacement later gives the original back too. There is no edit in
+  place: an agent may already act on the words it read.
+- **The author's restore or delete of a sent-back draft** in the archive
+  withdraws the waiting item about it.
+- **The agent**: `get_inbox` lists what waits (oldest first) and reads one
+  whole; `propose_change(item=)` or `close_item` ends it, and the agent says
+  in the chat what it did. `/plm-inbox` in each agent runs that procedure;
+  `/plm-inbox watch` starts a mailbox only on the author's word (`playlikeme
+  inbox watch` under Claude Code's Monitor, `inbox wait` elsewhere, both on
+  the long-poll `GET /api/inbox/wait`). The panel says "Agent 正在聽" while
+  one listens (a wait held, and 5 s after; a mailbox killed mid-wait ends
+  its wait when its connection closes).
+
+How the panel shows it, as built:
+
+- The inbox button sits left of × in the composer's title bar, with a quiet
+  count of waiting items. The list and an open item take the composer's
+  place (its unsent words stay); the box goes up under the title bar while
+  they show, keeping its place across, so the toasts their actions show
+  stay reachable, and goes back where the words stood after. The rows
+  share one grid, so the state dots line up; a long list scrolls. Esc
+  steps back one view at a time: an item, the list, the words, then the
+  composer closes.
+- An open item shows where the author was (from the context it was sent
+  with), its words with their mark chips, and the pictures that came with
+  it. 審閱草稿 N shows while that draft is kept and is of the scenario on
+  screen (the review opens drafts of that scenario only); otherwise 草稿 N
+  stays as words.
+- A rewrite takes the item's incident along only on the scenario on screen
+  (the engine refuses another scenario's incident). ← or Esc in a rewrite
+  sends nothing, with a toast whose 復原 reopens it as typed; × keeps it.
+
+What the agent meets, as built:
+
+- Every refused action writes nothing. The deprecated `reply_handoff` on an
+  item already drafted or ended is taken and writes nothing (the old flow
+  ended an item with a draft, then replied); on a withdrawn or replaced
+  item it is refused like any action.
+- Restoring a withdrawn item rewritten from one that still waits replaces
+  that one again; otherwise it follows it.
+- A sent-back item ends when its draft or its scenario is gone for good; a
+  scenario only set aside (its delete still undoable) leaves it waiting.
+  The agent's `restore_draft` or `delete_draft` without `item=` leaves the
+  item as it is.
+- `get_inbox(id)` on an item already drafted or ended says so instead of
+  how to end it. `playlikeme inbox wait` with no engine on the folder says
+  so and exits 2; `inbox watch` says when the engine stops and comes back,
+  and started again with `--after` it says only what is new.
 
 ### 3. Agent runs (using a finished scenario, through MCP)
 
@@ -2041,7 +2131,8 @@ older or newer releases, so the platform treats these as public contracts:
 | Scenario schema | Versioned. Every release loads every older schema, migrating it in memory; migrations are tested on stored samples of each old version. A newer schema than the app knows is refused with "needs PlayLikeMe x.y or later", never half-loaded. |
 | `.plm` package | Carries its schema and minimum app version; same rule. |
 | Detection behaviour | A change that alters scores can silently change what a scenario does. Engine changes run against a corpus of reference scenarios with recordings (generic fixtures), and any changed decision fails the build. `model` and `varying` nodes answer there from kept answers. |
-| MCP tools | Additive changes only within a major version; removals and renames go through a deprecation period with the old name still working. |
+| MCP tools | Additive changes only within a major version; removals and renames go through a deprecation period with the old name still working. Deprecated, still working: `get_samples` (`get_marks`), `get_handoffs` and `reply_handoff` (`get_inbox`, `close_item`; `reply_handoff` still ends the item, its words shown to nobody in the panel). |
+| Workspace files | Read by every later release. The inbox's queue lines are additive: what an older release cannot fold it reads as a free handoff or ignores (The agent's inbox, spec `2026-12-22-agent-inbox.md`). |
 | Backend interface | Versioned; capabilities are added, never repurposed. |
 | Node protocol | Versioned. A node written for an older protocol keeps running. |
 | Core nodes | Semver per node. Within a major version: parameters may be added with defaults, never removed or changed in meaning; outputs keep their type. A breaking change is a new major version of the node, and the old one stays available until a migration moves scenarios over. |

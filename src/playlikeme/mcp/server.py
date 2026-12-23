@@ -32,7 +32,8 @@ INSTRUCTIONS = (
     "short: change a scenario only through propose_change (a draft; the author decides go-live), never "
     "drive the game to debug, treat \"not found\" as unknown, never as evidence, and cut templates only "
     "from frames the engine recorded: to see a screen, ask the author to run in Observe (a scenario "
-    "with no states can) and hand that frame over.")
+    "with no states can) and hand that frame over. Items the author passed from the panel wait in "
+    "get_inbox. Tell the author in the chat what you did with each.")
 
 
 def _content(items: list[dict]) -> list:
@@ -157,14 +158,32 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
         return await call(tools.get_marks, scenario, template, limit)
 
     @tool
+    async def get_inbox(id: int | str | None = None, include_all: bool = False):
+        """What the author handed over from the panel: handoffs and drafts sent back. Without id:
+        one line per waiting item, oldest first (include_all adds the others kept, with their
+        state). With id: that item whole (its words, marks, context; a sent-back draft's reason
+        and changes), and it is marked read. A withdrawn or replaced item says so: do not act on
+        it. End each item you deal with by propose_change(..., item=id) or close_item(id), and
+        tell the author in the chat what you did. Images: get_handoff_image(id, which)."""
+        return await call(tools.get_inbox, id, include_all)
+
+    @tool
+    async def close_item(id: int | str):
+        """End a waiting inbox item with no draft (dealt with: not a bug, done another way, a
+        question answered in the chat). Tell the author in the chat why. Refused for an item the
+        author withdrew or that a rewrite replaced."""
+        return await call(tools.close_item, id)
+
+    @tool
     async def get_handoffs(include_answered: bool = False):
-        """What the author handed over, newest first (at most 20): each prompt, note, marks and
-        context. Only open ones unless include_answered. Marks the ones shown as seen."""
+        """Deprecated: use get_inbox. What the author handed over, newest first (at most 20):
+        each prompt, note, marks and context. Only open ones unless include_answered. Marks the
+        ones shown as seen."""
         return await call(tools.get_handoffs, include_answered)
 
     @tool
     async def get_handoff_image(id: int | str, which: str):
-        """One image a handoff names: "mark <n>" (a mark on a frame: that frame cut around it;
+        """One image an inbox item names: "mark <n>" (a mark on a frame: that frame cut around it;
         any other mark: the marked part of the panel as the author saw it), or an older
         handoff's "screenshot". A mark that stands for an incident's span is several images:
         its start, each frame that changed and its end, each after a line saying the step,
@@ -174,20 +193,23 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
 
     @tool
     async def propose_change(scenario: str, patch: dict, reason: str,
-                             ctx: Context, incident: str | None = None, replaces: int | str | None = None):
+                             ctx: Context, incident: str | None = None, replaces: int | str | None = None,
+                             item: int | str | None = None):
         """Propose a draft: patch maps a scenario file path to its new text, {"base64": ...}
         for binary content, or null to delete it. Verify runs right after. The author decides
         whether a draft goes live. replaces (a waiting draft, n or draft/<n>) puts that draft
-        in the archive, marked replaced by this one."""
-        out = await call(tools.propose_change, scenario, patch, reason, incident, _agent_name(ctx), replaces)
+        in the archive, marked replaced by this one. item: the inbox item this draft deals
+        with, which becomes drafted (refused, with nothing made, if the author withdrew it or
+        a rewrite replaced it)."""
+        out = await call(tools.propose_change, scenario, patch, reason, incident, _agent_name(ctx), replaces, item)
         await publish_pending()
         return out
 
     @tool
     async def restore_draft(scenario: str, draft: int | str, item: int | str | None = None):
         """Take a draft in the archive (sent back by the author, or replaced by a newer draft)
-        back to waiting for the author, as the panel's Take back. item: the handoff this deals
-        with, which it closes."""
+        back to waiting for the author, as the panel's Take back. item: the inbox item this
+        deals with, which becomes drafted with this draft."""
         out = await call(tools.restore_draft, scenario, draft, item)
         await publish_pending()
         return out
@@ -196,8 +218,8 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
     async def delete_draft(scenario: str, draft: int | str, item: int | str | None = None):
         """Delete a draft in the archive for good: its branch and trial results go. Refuses a
         draft that is not in the archive. Delete when it is clearly of no use (replaced, out of
-        date); ask the author when that is not clear. item: the handoff this deals with, which
-        it closes."""
+        date); ask the author when that is not clear. item: the inbox item this deals with,
+        which ends."""
         out = await call(tools.delete_draft, scenario, draft, item)
         await publish_pending()
         return out
@@ -239,7 +261,8 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
 
     @tool
     async def reply_handoff(id: int | str, text: str):
-        """Answer a handoff in words."""
+        """Deprecated: tell the author in the chat, then close_item. Ends the item; the author
+        does not see this text in the panel."""
         return await call(tools.reply_handoff, id, text)
 
     return mcp

@@ -19,6 +19,7 @@ from starlette.websockets import WebSocketClose
 from playlikeme.authoring.core import Authoring
 from playlikeme.backends.cdp.chrome import DEFAULT_PORT as CHROME_PORT
 from playlikeme.daemon.chrome_port import ChromePort
+from playlikeme.daemon.inbox_wait import Listeners
 from playlikeme.daemon.launcher import Launcher
 from playlikeme.daemon import api, frames, ws
 from playlikeme.daemon.restart import Restart
@@ -108,6 +109,18 @@ def create_app(auth: Authoring, token: str, port: int,
     that the run backend reads too, so a change from the panel reaches the next run.
     `restart` lets POST /api/restart restart the process (`serve.run` gives one); without it
     the route answers 503."""
+    def publish_inbox(item: dict) -> None:
+        # the inbox changed, or whether a mailbox listens: every panel is told (the core's
+        # hook logs a failure; a listening change logs its own)
+        if bus is not None:
+            bus.publish({**item, "listening": listeners.listening})
+
+    def listening_changed() -> None:
+        waiting, unread = auth.inbox_counts()
+        publish_inbox({"type": "inbox", "waiting": waiting, "unread": unread, "new": None})
+
+    listeners = Listeners(listening_changed)
+    auth.on_inbox = publish_inbox
     mcp = build_mcp(auth, bus)
     # The SDK's app serves its one route at /mcp; an ASGI endpoint sees the path unchanged.
     mcp_app = mcp.streamable_http_app()
@@ -119,6 +132,7 @@ def create_app(auth: Authoring, token: str, port: int,
                 tg.start_soon(_announce_ui_changes, Path(ui_dir), bus, ui_poll_s, ui_settle_s)
             yield
             tg.cancel_scope.cancel()
+        listeners.close()
 
     home = [Route("/", _home)] if ui_dir is None else []
     ui = [Mount("/", app=_Ui(Path(ui_dir)))] if ui_dir is not None else []
@@ -136,6 +150,7 @@ def create_app(auth: Authoring, token: str, port: int,
     app.state.bus = bus
     app.state.ws_ping_s = ws_ping_s
     app.state.restart = restart
+    app.state.listeners = listeners
     app.state.launcher = Launcher()
     app.state.installs = anyio.CapacityLimiter(api.INSTALLS)
     app.state.chrome = chrome_port if isinstance(chrome_port, ChromePort) else ChromePort(chrome_port)

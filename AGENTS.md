@@ -4,7 +4,9 @@ For any coding agent; `CLAUDE.md` imports this file for Claude Code.
 
 Whoever works in this clone develops the platform and builds scenarios, often
 both in one session. These are the platform rules. **Building or changing a
-scenario: read `.agents/skills/plm-authoring/SKILL.md` first.** Players use
+scenario: read `.agents/skills/plm-authoring/SKILL.md` first.** What the
+author passes from the panel waits in the agent's inbox: read it with
+`/plm-inbox` (`.agents/skills/plm-inbox/SKILL.md`). Players use
 the released app only. Before adding a feature, name whom it is for ("Who it
 is for" in [docs/design.md](docs/design.md)).
 

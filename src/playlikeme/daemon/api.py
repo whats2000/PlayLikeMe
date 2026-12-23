@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import threading
+import time
 from pathlib import Path
 
 import anyio
@@ -33,17 +34,19 @@ from playlikeme.daemon.launcher import Busy
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.folder import show_folder
 from playlikeme.daemon.restart import AlreadyRestarting
-from playlikeme.daemon.wire import mark_entry, to_json
+from playlikeme.daemon.wire import handoff_json, item_json, mark_entry, to_json
 from playlikeme.engine.runner import Mode
 from playlikeme.scenario.launch import choice_error, resolve, with_choice
 from playlikeme.store.frame_settings import write_settings
 from playlikeme.store.git import StoreBroken
+from playlikeme.store.handoffs import subject
 from playlikeme.store.marks import Mark
 
 log = logging.getLogger(__name__)
 
 PANEL = Author("author", "panel")
 INSTALLS = 4   # at once; another waits its turn
+WAIT_MAX_S = 60   # the longest an inbox wait request is held
 _MODES = [str(m) for m in Mode]
 MODE_REQUIRED = f"mode is required: {', '.join(_MODES[:-1])} or {_MODES[-1]}"
 
@@ -516,7 +519,9 @@ async def pending(request):
 
 
 async def handoffs(request):
-    return to_json(await run_in_threadpool(_auth(request).handoffs, mark_seen=False))
+    """Deprecated for the panel's inbox (`GET /api/inbox`): the handoffs, in the old state words."""
+    hs = await run_in_threadpool(_auth(request).handoffs, mark_seen=False)
+    return [handoff_json(h) for h in hs if h.kind == "handoff"]
 
 
 # -- adding a scenario ---------------------------------------------------------
@@ -684,11 +689,12 @@ async def handoff(request):
     hid = await _checked(_auth(request).handoff, _field(body, "incident", str, None),
                          _field(body, "note", str), _marks(body), context,
                          _field(body, "prompt", str, None), _field(body, "scenario", str, None),
-                         screenshot=shot, pictures=_pictures(body))
+                         screenshot=shot, pictures=_pictures(body),
+                         rewrites=_field(body, "rewrites", int, None))
+    sent = await run_in_threadpool(_auth(request).item, hid)
     if given := _marks(body):   # kept under the handoff's scenario (an incident's, when it names one)
-        hs = await run_in_threadpool(_auth(request).handoffs, mark_seen=False)
-        _publish_marks(request, next((h.scenario for h in hs if h.id == hid), None), [m.template for m in given])
-    return {"id": hid}
+        _publish_marks(request, sent.scenario if sent else None, [m.template for m in given])
+    return {"id": hid, **({"replaces": sent.replaces} if sent and sent.replaces is not None else {})}
 
 
 async def keep_frames(request):
@@ -756,13 +762,106 @@ def _pictures(body: dict) -> dict[int, bytes]:
 
 
 async def withdraw_handoff(request):
-    """The author takes back a handoff the agent has not answered."""
+    """The author takes back a handoff the agent has not dealt with (the older panel's route)."""
     hid = request.path_params["id"]
-    if not any(h.id == hid for h in await run_in_threadpool(_auth(request).handoffs, mark_seen=False)):
+    if await run_in_threadpool(_auth(request).item, hid) is None:
         raise ApiError(404, f"no handoff {hid}")
     await run_in_threadpool(_auth(request).withdraw_handoff, hid)
     await _publish_pending(request)
     return {"ok": True}
+
+
+# -- the agent's inbox (docs/ui-data-contract.md) ------------------------------------------------
+
+def _item_json(auth, h) -> dict:
+    return item_json(h, h.state == "drafted" and auth.draft_kept(h.made_in or h.scenario, h.draft))
+
+
+def _inbox_state(request) -> dict:
+    """The panel's counts, and whether a mailbox listens."""
+    waiting, unread = _auth(request).inbox_counts()
+    return {"waiting": waiting, "unread": unread, "listening": request.app.state.listeners.listening}
+
+
+async def inbox(request):
+    """Every item kept: the waiting ones first, then newest first. Reads nothing."""
+    auth = _auth(request)
+
+    def build():
+        items = auth.inbox(include_all=True)[::-1]   # newest first
+        items = [h for h in items if h.waiting] + [h for h in items if not h.waiting]
+        return {"items": [_item_json(auth, h) for h in items], **_inbox_state(request)}
+    return await run_in_threadpool(build)
+
+
+async def inbox_item(request):
+    auth, iid = _auth(request), request.path_params["id"]
+    h = await run_in_threadpool(auth.item, iid)
+    if h is None:
+        raise ApiError(404, f"no item {iid}")
+    return await run_in_threadpool(_item_json, auth, h)
+
+
+async def inbox_pic(request):
+    png = await run_in_threadpool(_auth(request).handoff_pic, request.path_params["id"], request.path_params["n"])
+    if png is None:
+        raise ApiError(404, "no such picture")
+    return Response(png, media_type="image/png", headers={"cache-control": "no-cache"})
+
+
+def _on_item(name: str):
+    async def act(request):
+        await run_in_threadpool(getattr(_auth(request), name), request.path_params["id"])
+        return {"ok": True}
+    return act
+
+
+def _wait_until_new(sub, seconds: float) -> None:
+    """Block until the bus says an item was added, or `seconds` pass."""
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        it = sub.get(left)
+        if it is not None and it.get("type") == "inbox" and it.get("new") is not None:
+            return
+
+
+async def inbox_wait(request):
+    """The mailbox's long-poll: the waiting items with an id above `after`, at once if any, else
+    held on a bus subscription until one is added or `timeout` seconds (60 at most) pass."""
+    after, timeout = _number(request, "after") or 0, _number(request, "timeout")
+    timeout = WAIT_MAX_S if timeout is None else max(0, min(WAIT_MAX_S, timeout))
+    auth, bus, listeners = _auth(request), request.app.state.bus, request.app.state.listeners
+    sub = bus.subscribe() if bus is not None else None   # before looking, so no add is missed
+    listeners.enter()
+    items = []
+
+    async def hold():
+        nonlocal items
+        end = time.monotonic() + timeout
+        while True:
+            items = [h for h in await run_in_threadpool(auth.inbox) if h.id > after]
+            left = end - time.monotonic()
+            if items or sub is None or left <= 0:
+                return
+            await anyio.to_thread.run_sync(_wait_until_new, sub, left, abandon_on_cancel=True)
+
+    async def gone(scope):
+        # a mailbox killed mid-wait: its wait ends now, not at its timeout (the panel stops
+        # saying the agent listens a linger after)
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+        scope.cancel()
+    try:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(gone, tg.cancel_scope)
+            await hold()
+            tg.cancel_scope.cancel()
+    finally:
+        listeners.leave()
+        if sub is not None:
+            sub.close()
+    return {"items": [{"id": h.id, "kind": h.kind, "subject": subject(h), "replaces": h.replaces} for h in items],
+            "top": max((h.id for h in items), default=after)}
 
 
 # -- runs --------------------------------------------------------------------
@@ -961,6 +1060,13 @@ def routes() -> list[Route]:
         _route("/api/handoffs", handoffs),
         _route("/api/handoffs", handoff, post),
         _route("/api/handoffs/{id:int}/withdraw", withdraw_handoff, post),
+        _route("/api/inbox", inbox),
+        _route("/api/inbox/wait", inbox_wait),
+        _route("/api/inbox/{id:int}", inbox_item),
+        _route("/api/inbox/{id:int}/pics/{n:int}", inbox_pic),
+        _route("/api/inbox/{id:int}/withdraw", _on_item("withdraw_item"), post),
+        _route("/api/inbox/{id:int}/unwithdraw", _on_item("unwithdraw_item"), post),
+        _route("/api/inbox/{id:int}/undo", _on_item("undo_rewrite"), post),
         _route("/api/marks", mark, post),
         _route("/api/frames/keep", keep_frames, post),
         _route("/api/frames/usage", frame_usage),

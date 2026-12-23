@@ -32,9 +32,14 @@ import { useRunStart } from '../stores/runStart'
 import { useRunStatus } from '../composables/useRunStatus'
 import PromptField from './PromptField.vue'
 import SpanThumbs from './SpanThumbs.vue'
+import InboxView from './InboxView.vue'
+import { useInbox } from '../stores/inbox'
 
 const { t } = useI18n()
 const agent = useAgent()
+/** the inbox the title bar's button turns the box to */
+const ib = useInbox()
+ib.start()
 const conn = useConnection()
 const rs = useRunStart()
 const marks = useMarks()
@@ -206,6 +211,8 @@ async function pvFit(at?: number): Promise<void> {
 async function refit(): Promise<void> {
   const b = box.value
   if (!b || unfolding) return
+  // the inbox stands under the title bar, where it is
+  if (ib.view !== 'compose' && !userAt.value) return void underBar()
   const open = pv.value && unfolded.value
   if (open) await pvFit(b.getBoundingClientRect().top)
   const top = b.getBoundingClientRect().top
@@ -435,17 +442,21 @@ function setPos(next: Record<string, string>): void {
 const ready = ref(false)
 let placeSeq = 0
 /** Placed again (opened, the window resized, a mark made or moved): never while the preview unfolds,
- * and with the preview open the whole box stays inside the window. A place worked out for an older
- * call is dropped. */
+ * and with the preview open the whole box stays inside the window; while the inbox shows, the box
+ * stands under the title bar. A place worked out for an older call is dropped. */
 async function place(): Promise<void> {
   const k = ++placeSeq
   await pvFit()
   if (unfolding || k !== placeSeq) return
   const next = await placeNow()
   if (k !== placeSeq) return
-  if (next) setPos(next)
+  // the inbox stays where it stands across and goes up under the title bar, so the toasts its
+  // actions show (復原) stay clear below it
+  const inbox = ib.view !== 'compose' && !userAt.value
+  if (next && !(inbox && pos.value.top)) setPos(next)
+  if (inbox) underBar()
   ready.value = true
-  if (!pv.value || !unfolded.value) return
+  if (inbox || !pv.value || !unfolded.value) return
   const h = fullH()
   if (!h) return
   const y = parseFloat(pos.value.top ?? '')
@@ -676,6 +687,66 @@ async function reveal(tg: MarkTarget): Promise<void> {
   await settle()
 }
 
+// ---- the inbox: the button in the title bar turns the box to the list of what was handed over;
+// a row opens an item; ← and Esc step back one view at a time ----
+/** which way the views slide: 1 deeper (in from the right), -1 back */
+const dir = ref(1)
+function toggleInbox(): void {
+  dir.value = ib.view === 'compose' ? 1 : -1
+  ib.view = ib.view === 'compose' ? 'list' : 'compose'
+}
+/** one step back (an item → the list → the words); false when there is none */
+function goBack(): boolean {
+  dir.value = -1
+  return ib.back()
+}
+/** the words are a rewrite of an item (sending makes a new one); ← and Esc drop it */
+const editing = computed(() => ib.view === 'compose' && !!ib.rewriting)
+/** the title bar's words for the view shown */
+const title = computed(() => {
+  const x = ib.current
+  if (ib.view === 'item' && x) return `#${x.id} · ${t(`ib.kind.${x.kind}`)}`
+  return ib.view === 'list' ? t('ib.title') : ''
+})
+/** the box up under the title bar, where it stands across (the inbox shows) */
+function underBar(): void {
+  const top = barBottom() + 4
+  if (parseFloat(pos.value.top ?? '') > top) pos.value = { ...pos.value, top: `${top}px`, maxHeight: `${window.innerHeight - top - 8}px` }
+}
+/** placed again for the view it now shows (place() puts the inbox up under the title bar) */
+async function refitView(): Promise<void> {
+  if (agent.open) await place()
+}
+let refitTimer: ReturnType<typeof setTimeout> | undefined
+/** where the words stood when the inbox took their place: back there after it */
+let wordsAt: Record<string, string> | null = null
+watch(
+  () => ib.view,
+  async (v, was) => {
+    if (v === 'item' && was === 'list') dir.value = 1
+    if (was === 'compose' && agent.open && !userAt.value) wordsAt = { ...pos.value }
+    await nextTick()
+    clearTimeout(refitTimer)
+    if (v === 'compose' && was !== 'compose') {
+      field.value?.focus()
+      const at = wordsAt
+      wordsAt = null
+      if (at && agent.open && !userAt.value) return setPos(at)
+    }
+    // placed again once the view has slid in (it has its size then)
+    void refitView()
+    refitTimer = setTimeout(() => void refitView(), 170)
+  },
+)
+// the box folds in the view it was in; it opens again on the words, placed afresh
+watch(
+  () => agent.open,
+  (on) => {
+    wordsAt = null
+    if (on) ib.view = 'compose'
+  },
+)
+
 /** 🤖: the composer opens or folds (folding ends marking) */
 function toggle(): void {
   agent.open = !agent.open
@@ -790,11 +861,11 @@ function onKey(e: KeyboardEvent): void {
   // (the field's own keys - Ctrl+Z, Ctrl+Y, Enter - are the field's)
   if (mod && !e.altKey && /^[zy]$/i.test(e.key) && fieldEl()?.contains(e.target as globalThis.Node)) return
   if (e.key === 'Escape') {
-    // marking ends first, and the composer stays
+    // marking ends first, and the composer stays; then the inbox steps back, one view at a time
     e.preventDefault()
     e.stopPropagation()
     if (marks.picking) marks.stop()
-    else close(true)
+    else if (!goBack()) close(true)
   } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault()
     e.stopPropagation()
@@ -814,7 +885,9 @@ function outside(e: PointerEvent): void {
   agent.open = false
 }
 // while marking, Esc is marking's (it ends, the composer stays)
-const offEsc = register('popover', () => shown.value && !marks.picking, () => close(true))
+const offEsc = register('popover', () => shown.value && !marks.picking, () => {
+  if (!goBack()) close(true)
+})
 useEventListener(document, 'pointerdown', outside, true)
 onMounted(() => {
   marks.revealer = reveal
@@ -827,6 +900,7 @@ watch(
 onBeforeUnmount(() => {
   if (marks.revealer === reveal) marks.revealer = null
   clearTimeout(pvTimer)
+  clearTimeout(refitTimer)
   offEsc()
   stopFollow?.()
 })
@@ -864,8 +938,37 @@ onBeforeUnmount(() => {
       >
         <div ref="inner" class="ag-in">
         <div ref="head" class="ag-h" @dblclick="headDouble">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-          <span v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
+          <Button
+            v-if="ib.view === 'item' || editing"
+            v-tooltip.bottom="editing ? t('ib.cancelEditTip', { id: ib.rewriting?.id }) : t('ib.backTip')"
+            class="ag-x ag-back"
+            variant="text"
+            severity="secondary"
+            size="small"
+            data-a="back"
+            :aria-label="keyless(editing ? t('ib.cancelEditTip', { id: ib.rewriting?.id }) : t('ib.backTip'))"
+            @click="goBack"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+          </Button>
+          <svg v-else-if="ib.view === 'compose'" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+          <span v-if="editing" class="ag-where ag-title ag-editing" data-editing>{{ t('ib.editing', { id: ib.rewriting?.id }) }}</span>
+          <span v-else-if="ib.view === 'compose'" v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
+          <span v-else class="ag-where ag-title">{{ title }}</span>
+          <Button
+            v-tooltip.bottom="ib.view === 'compose' ? (ib.count ? `${t('ib.openTip')}\n${t('ib.waitTip', { n: ib.count })}` : t('ib.openTip')) : t('ib.closeTip')"
+            class="ag-x ag-inbox"
+            variant="text"
+            severity="secondary"
+            size="small"
+            data-a="inbox"
+            :aria-pressed="ib.view !== 'compose'"
+            :aria-label="t('ib.title')"
+            @click="toggleInbox"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>
+            <Transition name="ag-fade"><span v-if="ib.count && ib.view === 'compose'" class="ag-wait" data-wait>{{ ib.count }}</span></Transition>
+          </Button>
           <Button
             v-tooltip.bottom="t('ag.close')"
             class="ag-x"
@@ -879,6 +982,9 @@ onBeforeUnmount(() => {
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </Button>
         </div>
+        <div class="ag-views" :style="{ '--ib-dir': dir }">
+        <Transition name="ibv">
+        <div v-show="ib.view === 'compose'" class="ag-compose">
         <div v-if="lostMark" class="ag-lost" data-lost role="status">
           <img v-if="lostMark.thumb" :src="lostMark.thumb" alt="" />
           <span>{{ t('mk.gone') }}</span>
@@ -953,7 +1059,7 @@ onBeforeUnmount(() => {
           <span class="ag-sp" />
           <span v-tooltip.bottom="agent.canSend ? undefined : sendTip" class="ag-w">
             <Button
-              v-tooltip.bottom="agent.canSend ? sendTip : undefined"
+              v-tooltip.bottom="agent.canSend ? (ib.replacing !== null ? t('ib.replaceTip', { id: ib.replacing }) : sendTip) : undefined"
               class="ag-accent"
               size="small"
               data-a="send"
@@ -966,6 +1072,10 @@ onBeforeUnmount(() => {
               <span>{{ agent.sending ? t('ag.sending') : t('ag.send') }}</span>
             </Button>
           </span>
+        </div>
+        </div>
+        </Transition>
+        <InboxView />
         </div>
         </div>
       </div>
@@ -1118,6 +1228,69 @@ onBeforeUnmount(() => {
   width: 16px;
   height: 16px;
   stroke-width: 1.5;
+}
+/* the words and the inbox share one place in the box; the one shown slides over the other */
+.ag-views {
+  display: grid;
+  min-height: 0;
+}
+.ag-views > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.ag-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.ag-title {
+  font-weight: 600;
+}
+.ag-editing {
+  color: var(--accent);
+}
+.ag-h .p-button.ag-back {
+  margin-left: -6px;
+}
+.ag .p-button.ag-inbox {
+  position: relative;
+  overflow: visible;
+}
+.ag .p-button.ag-inbox[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+}
+/* how many still wait: quiet, no colour */
+.ag-wait {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 9.5px;
+  line-height: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ag-fade-enter-active,
+.ag-fade-leave-active {
+  transition: opacity 150ms ease-out;
+}
+.ag-fade-enter-from,
+.ag-fade-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-fade-enter-active,
+  .ag-fade-leave-active {
+    transition: none;
+  }
 }
 /* the box's one child (the focus trap's ends go round it): laid out as if it were not there */
 .ag-in {

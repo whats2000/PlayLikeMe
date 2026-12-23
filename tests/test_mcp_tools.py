@@ -30,7 +30,8 @@ from test_authoring_drafts import yaml_with
 TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
          "get_marks", "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
          "identify_frame", "test_node", "cut_template", "get_handoff_image", "get_draft_changes",
-         "restore_draft", "delete_draft", "relabel_mark", "archive_mark", "restore_mark", "delete_mark"}
+         "restore_draft", "delete_draft", "relabel_mark", "archive_mark", "restore_mark", "delete_mark",
+         "get_inbox", "close_item"}
 
 
 @pytest.fixture
@@ -106,7 +107,7 @@ def test_get_handoffs_marks_seen_and_shows_prompt(auth):
     text = _text(tools.get_handoffs(auth))
     assert text.index("Look at the graph") < text.index("the note") < text.index("first prompt")
     assert "run/toy-0001/f1" in text
-    assert [h.state for h in auth.handoffs(mark_seen=False)] == ["seen", "seen"]
+    assert [h.legacy_state for h in auth.handoffs(mark_seen=False)] == ["seen", "seen"]
 
 
 def test_get_handoffs_lists_marks_as_boxes(auth):
@@ -128,7 +129,7 @@ def test_propose_change_runs_verify_and_names_agent(auth):
 
 def test_reply_handoff_and_verify(auth):
     hid = auth.handoff(None, "hi", [])
-    assert _text(tools.reply_handoff(auth, hid, "done")) == "ok"
+    assert _text(tools.reply_handoff(auth, hid, "done")) == tools.DEPRECATED_REPLY   # ends it, with the deprecation
     assert auth.handoffs(mark_seen=False)[0].reply == "done"
     auth.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "tune", Author("agent", "a"))
     assert "samples" in _text(tools.verify(auth, "toy", "draft/1"))
@@ -216,13 +217,13 @@ def test_loose_arguments_fail_in_one_sentence(auth):
 
 def test_handoffs_hide_answered_and_cap_at_twenty(auth):
     ids = [auth.handoff(None, f"note {i}", []) for i in range(23)]
-    auth.reply_handoff(ids[-1], "done")
+    auth.reply_handoff(ids[-1], "done")   # the newest is dealt with: 22 still wait
     text = _text(tools.get_handoffs(auth))
     assert text.count("handoff ") == 20
     notes = {ln for ln in text.splitlines() if ln.startswith("note: ")}
     assert notes == {f"note: note {i}" for i in range(2, 22)}  # the answered newest is hidden
     states = {h.id: h.state for h in auth.handoffs(mark_seen=False)}
-    assert states[ids[0]] == "new" and states[ids[21]] == "seen"  # only what was shown is seen
+    assert states[ids[0]] == "new" and states[ids[21]] == "read"  # only what was shown is read
     assert "note 22" in _text(tools.get_handoffs(auth, include_answered=True))
 
 

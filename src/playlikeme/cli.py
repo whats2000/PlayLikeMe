@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The ``playlikeme`` command."""
 import argparse
+import sys
 import time
 from pathlib import Path
 
@@ -58,6 +59,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--incidents", type=Path, default=None)
     run.add_argument("--max-steps", type=int, default=None, help="default: until a pause or Ctrl+C")
 
+    inbox = sub.add_parser("inbox", help="tell an agent of what the author hands over (its mailbox)")
+    act = inbox.add_subparsers(dest="action", required=True)
+    wait = act.add_parser("wait", help="wait for a new item, print it and exit")
+    wait.add_argument("--after", type=int, default=0, help="only items with a higher id")
+    watch = act.add_parser("watch", help="print each item as it comes, until stopped")
+    watch.add_argument("--after", type=int, default=0, help="only items with a higher id")
+    for p in (wait, watch):
+        p.add_argument("--workspace", type=Path, default=None,
+                       help="default: workspace in the app's folder")
+
     serve = sub.add_parser("serve", help="start the local daemon for the panel and the agent")
     serve.add_argument("--workspace", type=Path, default=None,
                        help="default: workspace in the app's folder (the clone run from, or where the app is)")
@@ -90,8 +101,21 @@ def main(argv: list[str] | None = None) -> int:
         return _cut_glyphs(args)
     if args.command == "serve":
         return _serve(args)
+    if args.command == "inbox":
+        return _inbox(args)
     parser.print_help()
     return 0
+
+
+def _inbox(args) -> int:
+    from playlikeme import inbox_cli
+    workspace = default_workspace(args.workspace)
+    try:
+        if args.action == "wait":
+            return inbox_cli.wait(workspace, args.after, sys.stdout)
+        return inbox_cli.watch(workspace, sys.stdout, after=args.after)
+    except KeyboardInterrupt:
+        return 130
 
 
 def _check(args) -> int:
