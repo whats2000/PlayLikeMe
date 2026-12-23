@@ -37,6 +37,9 @@ import { useInbox } from '../stores/inbox'
 
 const { t } = useI18n()
 const agent = useAgent()
+/** the inbox the title bar's button turns the box to */
+const ib = useInbox()
+ib.start()
 const conn = useConnection()
 const rs = useRunStart()
 const marks = useMarks()
@@ -208,6 +211,8 @@ async function pvFit(at?: number): Promise<void> {
 async function refit(): Promise<void> {
   const b = box.value
   if (!b || unfolding) return
+  // the inbox stands under the title bar, where it is
+  if (ib.view !== 'compose' && !userAt.value) return void underBar()
   const open = pv.value && unfolded.value
   if (open) await pvFit(b.getBoundingClientRect().top)
   const top = b.getBoundingClientRect().top
@@ -437,17 +442,21 @@ function setPos(next: Record<string, string>): void {
 const ready = ref(false)
 let placeSeq = 0
 /** Placed again (opened, the window resized, a mark made or moved): never while the preview unfolds,
- * and with the preview open the whole box stays inside the window. A place worked out for an older
- * call is dropped. */
+ * and with the preview open the whole box stays inside the window; while the inbox shows, the box
+ * stands under the title bar. A place worked out for an older call is dropped. */
 async function place(): Promise<void> {
   const k = ++placeSeq
   await pvFit()
   if (unfolding || k !== placeSeq) return
   const next = await placeNow()
   if (k !== placeSeq) return
-  if (next) setPos(next)
+  // the inbox stays where it stands across and goes up under the title bar, so the toasts its
+  // actions show (復原) stay clear below it
+  const inbox = ib.view !== 'compose' && !userAt.value
+  if (next && !(inbox && pos.value.top)) setPos(next)
+  if (inbox) underBar()
   ready.value = true
-  if (!pv.value || !unfolded.value) return
+  if (inbox || !pv.value || !unfolded.value) return
   const h = fullH()
   if (!h) return
   const y = parseFloat(pos.value.top ?? '')
@@ -680,8 +689,6 @@ async function reveal(tg: MarkTarget): Promise<void> {
 
 // ---- the inbox: the button in the title bar turns the box to the list of what was handed over;
 // a row opens an item; ← and Esc step back one view at a time ----
-const ib = useInbox()
-ib.start()
 /** which way the views slide: 1 deeper (in from the right), -1 back */
 const dir = ref(1)
 function toggleInbox(): void {
@@ -701,34 +708,41 @@ const title = computed(() => {
   if (ib.view === 'item' && x) return `#${x.id} · ${t(`ib.kind.${x.kind}`)}`
   return ib.view === 'list' ? t('ib.title') : ''
 })
-/** While the inbox shows, the box goes up under the title bar, so the toasts its actions show (復原)
- * stay clear below it; the words go back where they fit whole. */
+/** the box up under the title bar, where it stands across (the inbox shows) */
+function underBar(): void {
+  const top = barBottom() + 4
+  if (parseFloat(pos.value.top ?? '') > top) pos.value = { ...pos.value, top: `${top}px`, maxHeight: `${window.innerHeight - top - 8}px` }
+}
+/** placed again for the view it now shows (place() puts the inbox up under the title bar) */
 async function refitView(): Promise<void> {
-  if (!agent.open || userAt.value) return
-  await place()
-  const h = fullH()
-  const y = parseFloat(pos.value.top ?? '')
-  if (!h || !Number.isFinite(y)) return
-  const up = ib.view === 'compose' ? Math.max(barBottom() + 4, window.innerHeight - 8 - h) : barBottom() + 4
-  if (y > up) pos.value = { ...pos.value, top: `${up}px`, maxHeight: `${window.innerHeight - up - 8}px` }
+  if (agent.open) await place()
 }
 let refitTimer: ReturnType<typeof setTimeout> | undefined
+/** where the words stood when the inbox took their place: back there after it */
+let wordsAt: Record<string, string> | null = null
 watch(
   () => ib.view,
   async (v, was) => {
     if (v === 'item' && was === 'list') dir.value = 1
+    if (was === 'compose' && agent.open && !userAt.value) wordsAt = { ...pos.value }
     await nextTick()
-    if (v === 'compose' && was !== 'compose') field.value?.focus()
+    clearTimeout(refitTimer)
+    if (v === 'compose' && was !== 'compose') {
+      field.value?.focus()
+      const at = wordsAt
+      wordsAt = null
+      if (at && agent.open && !userAt.value) return setPos(at)
+    }
     // placed again once the view has slid in (it has its size then)
     void refitView()
-    clearTimeout(refitTimer)
     refitTimer = setTimeout(() => void refitView(), 170)
   },
 )
-// the box folds in the view it was in; it opens again on the words
+// the box folds in the view it was in; it opens again on the words, placed afresh
 watch(
   () => agent.open,
   (on) => {
+    wordsAt = null
     if (on) ib.view = 'compose'
   },
 )
