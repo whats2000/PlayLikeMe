@@ -51,10 +51,10 @@ def test_handoff_lifecycle(tmp_path):
     assert h.marks == [_mark()]
     assert h.added == a.clock.local_now().isoformat(timespec="seconds")
     assert a.handoffs()[0].state == "new"
-    assert a.handoffs()[0].state == "seen"
+    assert a.handoffs()[0].state == "read"
     a.reply_handoff(hid, "not a bug")
     h = a.handoffs()[0]
-    assert (h.state, h.reply) == ("answered", "not a bug")
+    assert (h.state, h.reply) == ("ended", "not a bug")
 
 
 def test_propose_answers_the_handoff(tmp_path):
@@ -62,7 +62,7 @@ def test_propose_answers_the_handoff(tmp_path):
     a.handoff("toy-000001-stuck", "it missed", [])
     ref = a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.85)}, "fix", AGENT, incident="toy-000001-stuck")
     h = a.handoffs()[0]
-    assert (h.state, h.draft) == ("answered", ref) and ref == "draft/1"
+    assert (h.state, h.draft) == ("drafted", ref) and ref == "draft/1"
 
 
 def test_handoff_with_gone_frame_writes_nothing(tmp_path):
