@@ -297,8 +297,9 @@ verifies on the recording corpus -> user approves -> hot reload. Every incident
 becomes a regression test.
 
 Guardrails: never pass by only lowering a threshold; verify on both positives
-and negatives; structural or threshold changes always need user approval; the
-agent never drives the game to debug, it reads bundles and replays.
+and negatives; structural or threshold changes need user approval, unless the
+scenario's live correction settings allow them; the authoring agent never
+drives the game to debug, it reads bundles and replays.
 
 ## Architecture
 
@@ -1353,24 +1354,56 @@ enter a table of rows; debugging still works only from bundles and replays.
   a person would start, and stops with a readable reason when it cannot go
   on.
 
-### 4. Live correction (future work, not in the first milestones)
+### 4. Live correction (milestone 2c, not built yet)
 
-When the Runner meets an Unknown state or a timeout, it can call an AI API
-instead of only pausing:
+With a human in the loop, a person approves each change. With live
+correction, AI may pause a run, deploy a changed graph and keep watching it,
+as far as the scenario's settings allow. Both use the same path (draft,
+verify, go live, version history); only who may go live differs.
 
-- **Classify**: is this screen one of the known states, maybe re-rendered?
-- **Recover**: choose recovery actions to get back to a known state.
-  Recovery may only use reversible actions; irreversible ones are never
-  available to live correction.
-- **Propose**: write what it learned as a draft version for the authoring
-  loop, never straight into the running scenario.
+1. **Pause.** The Runner calls AI on an Unknown state, a timeout, a loop, or
+   a failed outcome check, once the graph's own recovery has failed. A
+   warning such as score drift may call it too. A confident wrong match
+   raises none of the first three, so outcome checks matter here.
+2. **Diagnose** from the frame, the recent steps, the expected state and the
+   scenario's goal. To get the run going again AI may also act on the
+   screen, within the settings. The graph confirms the return to a known
+   state; AI never declares it.
+3. **Change** the graph as a draft, and verify it on recorded frames.
+4. **Deploy** at a safe point, as a version whose author is live correction.
+5. **Watch** a trial period. The success conditions are written down before
+   the deploy and judged by the engine, not by AI. Held: the version stays.
+   Not held: it is rolled back, and AI tries again or asks a person.
 
-Limits: off by default; the user's own API key; a budget per hour and per
-day; frames are cropped to the game and the user can mark regions to blank
-out (names, chat); every call is logged with its input and its decision.
-Auto-applying a draft is allowed only for a policy the user enables (for
-example, a new template variant with a clear margin); structural changes
-always wait for the user.
+**Everything is a setting, nothing is locked.** The author sets, for each
+scenario:
+
+| Setting | Choices | Default |
+|---|---|---|
+| Live correction | Off, on | Off |
+| Changes it may deploy | None (propose only), looks (templates, regions), flow (states, transitions, branches), anything | None |
+| Actions it may take on the screen | None, reversible ones, any | None |
+| Irreversible actions, by AI or on a changed path in its trial | Ask, allow | Ask |
+| When nobody answers in time | How long to wait, then: stay paused, go to a state the author named, or let AI go on | Stay paused, and alert |
+| Trial period and success conditions | Length, conditions | To be set by the spike |
+| Limits | AI calls and cost per hour and per day, corrections in a row before it asks a person | To be set by the spike |
+
+- **The settings belong to a person.** AI may suggest a change to them but
+  not make it, nor change the marks and outcome checks that judge its work;
+  otherwise a setting would limit nothing.
+- **Waiting is a decision too.** On a long unattended run, a problem left
+  alone can do more harm than a correction. So every question to a person has
+  a time limit and a stated next step, and so does AI being unreachable, out
+  of budget or out of attempts (there, letting AI go on is not a choice).
+  Turning live correction on asks the author for these.
+- **They stay on this machine** and are not part of a shared package: an
+  importer chooses their own.
+- **Rolling back restores the graph, not the world.** A sent message or a
+  spent resource stays spent. The panel says so where irreversible actions
+  are allowed.
+- It uses the user's own API key. Frames are cropped to the source, and the
+  user can mark regions to blank out (names, chat). Every call, change,
+  deploy and rollback is logged with its reason.
 
 ## Version history
 
