@@ -37,7 +37,14 @@ async function inbox(page: Page) {
   await expect(box(page)).toBeVisible()
   await box(page).locator('[data-a="inbox"]').click()
   await expect(box(page).locator('.ib-list')).toBeVisible()
+  await still(page)
 }
+/** nothing in the box moving any more (the box going up, the list sliding in; a pulse that never
+ * ends is not counted) */
+const still = (page: Page) =>
+  expect
+    .poll(() => box(page).evaluate((e) => e.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).length))
+    .toBe(0)
 async function openItem(page: Page, id: number) {
   await row(page, id).click()
   await expect(box(page).locator('.ag-h')).toContainText(`#${id} ·`)
