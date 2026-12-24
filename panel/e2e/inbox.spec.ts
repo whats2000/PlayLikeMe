@@ -245,7 +245,7 @@ test('like 預覽, a box low in the window goes up just as far as the list needs
     const w = window as unknown as { __at: number | null }
     w.__at = null
     new MutationObserver((_, o) => {
-      if (!b.querySelector('.ib-list')) return
+      if (!b.querySelector('.ib-list:not(.ag-ghost *)')) return // (not the unseen one its height is read from)
       w.__at = b.getBoundingClientRect().top
       o.disconnect()
     }).observe(b, { childList: true, subtree: true })
