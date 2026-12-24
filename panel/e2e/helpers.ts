@@ -36,12 +36,22 @@ export function allowRefusedConnections(page: Page): void {
   daemonGoesAway.add(page)
 }
 
+/** Pages whose daemon is ending right now. */
+const daemonEnding = new WeakSet<Page>()
+/** From here until the returned function is called, the daemon is ending: a request it has not
+ * answered when its time to close runs out is cut, which the browser logs as a 500. */
+export function allowCutRequests(page: Page): () => void {
+  daemonEnding.add(page)
+  return () => void daemonEnding.delete(page)
+}
+
 /** Record every console error and uncaught page error on `page`. */
 export function guards(page: Page): string[] {
   const errors: string[] = []
   page.on('console', (msg) => {
     if (msg.type() !== 'error') return
     if (daemonGoesAway.has(page) && msg.text().includes('ERR_CONNECTION_REFUSED')) return
+    if (daemonEnding.has(page) && msg.text().includes('status of 500')) return
     const at = msg.location().url
     if (msg.text().startsWith('Failed to load resource') && (expectedFailures.get(page) ?? []).some((re) => re.test(at))) return
     errors.push(`console error: ${msg.text()}`)

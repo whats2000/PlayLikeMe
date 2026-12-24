@@ -146,7 +146,16 @@ test('a cleared step shows the recorded frame faint; a step that never had one a
   await expect(viewer(page).locator('rect.bx')).toHaveCount(0)
   await expect(viewer(page).locator('.fv-zoom')).toHaveCount(0)
   // it cannot zoom
-  const s = await viewer(page).locator('.fv-stage').count() ? await stageScale(page) : null
+  // the frame is fitted a moment after the step's words show: its scale is read once it stands still
+  let s: number | null = null
+  if (await viewer(page).locator('.fv-stage').count())
+    await expect
+      .poll(async () => {
+        const last = s
+        s = await stageScale(page)
+        return s === last
+      })
+      .toBe(true)
   const v = await rectOf(viewer(page))
   await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2)
   await page.mouse.wheel(0, -300)

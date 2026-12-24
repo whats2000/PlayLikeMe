@@ -1,7 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer as tcp } from 'node:net'
-import { allowRefusedConnections, expect, test } from './helpers'
+import { allowCutRequests, allowRefusedConnections, expect, test } from './helpers'
 
 // 重新啟動: the daemon restarts itself on the version on disk. It ends its own process, so this spec
 // runs a daemon of its own (the shared one must stay up for every other spec). The fixture makes the
@@ -106,6 +106,7 @@ test('a version mismatch offers 重新啟動; pressing it restarts the daemon an
   // by keyboard: it is a button in the tab order, Enter presses it
   await restart.focus()
   await expect(restart).toBeFocused()
+  const ended = allowCutRequests(page)
   await page.keyboard.press('Enter')
   // busy from the press until the drop: looked at first, the daemon may end its socket within a frame
   await expect(restart).toBeDisabled()
@@ -113,6 +114,7 @@ test('a version mismatch offers 重新啟動; pressing it restarts the daemon an
 
   // the connection drops (the offline row), then returns on the new version: the row goes away
   await expect(page.locator('html')).toHaveClass(/is-offline/, { timeout: 30_000 })
+  ended() // a 500 from the new daemon is an error again
   await expect(ban).toContainText(/Disconnected/)
   await expect(restart).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/is-offline/, { timeout: 60_000 })

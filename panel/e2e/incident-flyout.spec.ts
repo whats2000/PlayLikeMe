@@ -46,12 +46,12 @@ async function goTo(page: Page, i: number) {
 const box = async (l: Locator) => (await l.boundingBox())!
 const out = (page: Page) => expect(fly(page)).toHaveClass(/\bon\b/)
 const shut = (page: Page) => expect(fly(page)).not.toHaveClass(/\bon\b/)
-/** the slide has played: the report stands still */
+/** the slide has played: the report stands still, and the inspector it stands against too */
 async function settled(page: Page) {
   let last = ''
   await expect
     .poll(async () => {
-      const b = JSON.stringify(await fly(page).boundingBox())
+      const b = JSON.stringify([await fly(page).boundingBox(), await insp(page).boundingBox()])
       const same = b === last
       last = b
       return same
