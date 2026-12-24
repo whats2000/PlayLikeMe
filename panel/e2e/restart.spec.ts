@@ -114,10 +114,12 @@ test('a version mismatch offers 重新啟動; pressing it restarts the daemon an
 
   // the connection drops (the offline row), then returns on the new version: the row goes away
   await expect(page.locator('html')).toHaveClass(/is-offline/, { timeout: 30_000 })
-  ended() // a 500 from the new daemon is an error again
   await expect(ban).toContainText(/Disconnected/)
   await expect(restart).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/is-offline/, { timeout: 60_000 })
+  // the old daemon closes its socket first and cuts what is unanswered 2 s later: it is gone only now,
+  // and a 500 from the new one is an error again
+  ended()
   await expect(ban).not.toHaveClass(/\bon\b/, { timeout: 15_000 })
   await expect(restart).toHaveCount(0)
 
