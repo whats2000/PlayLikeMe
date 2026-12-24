@@ -1,4 +1,5 @@
 import { expect, openPanel, test } from './helpers'
+import { AHEAD, ahead, CUBIC_OUT } from './glide'
 
 // Double-click on a sash glides the split back to its default over 180 ms (the demo's tween),
 // so the size is seen moving rather than jumping.
@@ -15,13 +16,16 @@ test('a double-clicked sash glides back to the default size', async ({ page }) =
   // sample the width every frame from the double-click on
   const widths = page.evaluate(
     () =>
-      new Promise<number[]>((done) => {
+      new Promise<{ t: number; n: number; v: number }[]>((done) => {
         const el = document.querySelector('[data-region="inspector"]')!
-        const out: number[] = []
-        const t0 = performance.now()
-        const tick = () => {
-          out.push(el.getBoundingClientRect().width)
-          if (performance.now() - t0 < 400) requestAnimationFrame(tick)
+        const out: { t: number; n: number; v: number }[] = []
+        const began = performance.now()
+        // 400 ms from its first change: the double-click may come late
+        let t0: number | null = null
+        const tick = (t: number) => {
+          out.push({ t, n: performance.now(), v: el.getBoundingClientRect().width })
+          if (t0 === null && out.at(-1)!.v !== out[0].v) t0 = performance.now()
+          if (t0 === null ? performance.now() - began < 5000 : performance.now() - t0 < 400) requestAnimationFrame(tick)
           else done(out)
         }
         requestAnimationFrame(tick)
@@ -29,6 +33,7 @@ test('a double-clicked sash glides back to the default size', async ({ page }) =
   )
   await sash.dblclick()
   const ws = await widths
-  expect(Math.abs(ws.at(-1)! - w0)).toBeLessThanOrEqual(1)
-  expect(ws.filter((w) => w < far - 5 && w > w0 + 5).length).toBeGreaterThanOrEqual(3)
+  expect(Math.abs(ws.at(-1)!.v - w0)).toBeLessThanOrEqual(1)
+  expect(Math.abs(ws[0].v - far)).toBeLessThanOrEqual(1)
+  expect(ahead(ws, 180, CUBIC_OUT)).toBeLessThan(AHEAD)
 })

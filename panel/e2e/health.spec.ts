@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
+import { AHEAD, ahead } from './glide'
+
+/** the row's height over time */
+const rowOver = (fr: { t: number; ban: number }[]) => fr.map((r) => ({ t: r.t, v: r.ban }))
 
 // Hold every /ws connection open (proxied to the daemon) until `drop()` closes them and
 // refuses new ones; `restore()` lets the next reconnect through.
@@ -83,13 +87,13 @@ test('at rest the dot ends the timeline row; offline a 30 px row grows below it 
   const sample = () =>
     page.evaluate(
       () =>
-        new Promise<{ top: number; ban: number }[]>((done) => {
+        new Promise<{ t: number; top: number; ban: number }[]>((done) => {
           const tl = document.querySelector('[data-region="timeline"]')!
           const bw = document.querySelector('.banw')!
-          const out: { top: number; ban: number }[] = []
+          const out: { t: number; top: number; ban: number }[] = []
           const t0 = performance.now()
-          const tick = () => {
-            out.push({ top: tl.getBoundingClientRect().top, ban: bw.getBoundingClientRect().height })
+          const tick = (t: number) => {
+            out.push({ t, top: tl.getBoundingClientRect().top, ban: bw.getBoundingClientRect().height })
             if (performance.now() - t0 < 9000 && !(out.length > 1 && out.at(-1)!.ban !== out[0].ban && [0, 30].includes(out.at(-1)!.ban))) requestAnimationFrame(tick)
             else done(out)
           }
@@ -101,8 +105,8 @@ test('at rest the dot ends the timeline row; offline a 30 px row grows below it 
   const g = await grow
   expect(Math.round(g.at(-1)!.ban)).toBe(30)
   expect(g.at(-1)!.top).toBeCloseTo(800 - 46 - 30, 0)
-  // several in-between frames, the timeline only going up
-  expect(g.filter((r) => r.ban > 1 && r.ban < 29).length).toBeGreaterThanOrEqual(3)
+  // the row grows over the motion's time, the timeline only going up
+  expect(ahead(rowOver(g), 180)).toBeLessThan(AHEAD)
   // the demo's curve
   expect(await page.locator('.banw').evaluate((e) => getComputedStyle(e).transitionTimingFunction)).toBe('cubic-bezier(0.2, 0.7, 0.3, 1)')
   for (let i = 1; i < g.length; i++) expect(g[i].top).toBeLessThanOrEqual(g[i - 1].top + 0.5)
@@ -116,7 +120,7 @@ test('at rest the dot ends the timeline row; offline a 30 px row grows below it 
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
   const s = await shrink
   expect(Math.round(s.at(-1)!.ban)).toBe(0)
-  expect(s.filter((r) => r.ban > 1 && r.ban < 29).length).toBeGreaterThanOrEqual(3)
+  expect(ahead(rowOver(s), 180)).toBeLessThan(AHEAD)
 })
 
 // ---- the row says what to do (and a finished or local old run needs none) ----------------------
@@ -144,15 +148,15 @@ const rowOf = (page: Page) => page.locator('[data-region="health"] .hs-ban')
 function frames(page: Page) {
   return page.evaluate(
     () =>
-      new Promise<{ top: number; ban: number; opacity: number }[]>((done) => {
+      new Promise<{ t: number; top: number; ban: number; opacity: number }[]>((done) => {
         const tl = document.querySelector('[data-region="timeline"]')!
         const bw = document.querySelector('.banw')!
         const ban = document.querySelector('.hs-ban')!
-        const out: { top: number; ban: number; opacity: number }[] = []
+        const out: { t: number; top: number; ban: number; opacity: number }[] = []
         const t0 = performance.now()
-        const tick = () => {
-          out.push({ top: tl.getBoundingClientRect().top, ban: bw.getBoundingClientRect().height, opacity: +getComputedStyle(ban).opacity })
-          const settled = out.length > 12 && out.slice(-6).every((r) => r.ban === out.at(-1)!.ban)
+        const tick = (t: number) => {
+          out.push({ t, top: tl.getBoundingClientRect().top, ban: bw.getBoundingClientRect().height, opacity: +getComputedStyle(ban).opacity })
+          const settled = out.length > 12 && out.at(-1)!.ban !== out[0].ban && out.slice(-6).every((r) => r.ban === out.at(-1)!.ban)
           if (performance.now() - t0 < 4000 && !settled) requestAnimationFrame(tick)
           else done(out)
         }
@@ -227,7 +231,7 @@ for (const theme of ['light', 'dark'] as const) {
       await fold.click()
       const f = await away
       expect(Math.round(f.at(-1)!.ban)).toBe(0)
-      expect(f.filter((r) => r.ban > 1 && r.ban < 29).length).toBeGreaterThanOrEqual(3)
+      expect(ahead(rowOver(f), 180)).toBeLessThan(AHEAD)
       for (let i = 1; i < f.length; i++) {
         expect(f[i].ban).toBeLessThanOrEqual(f[i - 1].ban + 0.5)
         expect(f[i].top).toBeGreaterThanOrEqual(f[i - 1].top - 0.5)
@@ -254,7 +258,7 @@ for (const theme of ['light', 'dark'] as const) {
       await dotOf(page).click()
       const g = await back
       expect(Math.round(g.at(-1)!.ban)).toBe(30)
-      expect(g.filter((r) => r.ban > 1 && r.ban < 29).length).toBeGreaterThanOrEqual(3)
+      expect(ahead(rowOver(g), 180)).toBeLessThan(AHEAD)
       for (let i = 1; i < g.length; i++) {
         expect(g[i].ban).toBeGreaterThanOrEqual(g[i - 1].ban - 0.5)
         expect(g[i].top).toBeLessThanOrEqual(g[i - 1].top + 0.5)

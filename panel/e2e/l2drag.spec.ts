@@ -3,6 +3,7 @@
 // kept per state as offsets from the automatic layout; a reorder (priority) is refused whole.
 import type { Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
+import { AHEAD, ahead, CUBIC_OUT } from './glide'
 
 interface Rect {
   x: number
@@ -207,12 +208,15 @@ test('a group title drag moves the group with its nodes; pulled over the group b
   // the release refuses the whole gesture: it slides back (sampled per frame) to where it was
   const frames = page.evaluate(
     () =>
-      new Promise<number[]>((done) => {
-        const xs: number[] = []
-        const t = performance.now()
+      new Promise<{ t: number; v: number }[]>((done) => {
+        const xs: { t: number; v: number }[] = []
+        const began = performance.now()
+        // 450 ms from its first change: the release may come late
+        let t0: number | null = null
         const f = () => {
-          xs.push((window as unknown as W).__plm.canvas.groupTitle('l2:list:pick_row_2')!.x)
-          if (performance.now() - t < 450) requestAnimationFrame(f)
+          xs.push({ v: (window as unknown as W).__plm.canvas.groupTitle('l2:list:pick_row_2')!.x, t: performance.now() })
+          if (t0 === null && xs.at(-1)!.v !== xs[0].v) t0 = performance.now()
+          if (t0 === null ? performance.now() - began < 5000 : performance.now() - t0 < 450) requestAnimationFrame(f)
           else done(xs)
         }
         requestAnimationFrame(f)
@@ -220,8 +224,7 @@ test('a group title drag moves the group with its nodes; pulled over the group b
   )
   await page.mouse.up()
   const xs = await frames
-  const mids = xs.filter((x) => Math.abs(x - t1.x) > 2 && Math.abs(x - (t1.x + 60)) > 2)
-  expect(mids.length, `frames ${xs.map((x) => x.toFixed(0)).join(' ')}`).toBeGreaterThan(2)
+  expect(ahead(xs, 200, CUBIC_OUT), `frames ${xs.map((x) => x.v.toFixed(0)).join(' ')}`).toBeLessThan(AHEAD)
   await settle(page)
   const back = (await cv(page).groupTitle(G))!
   expect(back.x).toBeCloseTo(t1.x, 0)
@@ -259,12 +262,15 @@ test('the first move says it only changes the layout and offers Reset layout; â‹
   // its button resets this level: the node slides back (sampled per frame), and Undo puts it back
   const frames = page.evaluate(
     (k) =>
-      new Promise<number[]>((done) => {
-        const ys: number[] = []
-        const t = performance.now()
+      new Promise<{ t: number; v: number }[]>((done) => {
+        const ys: { t: number; v: number }[] = []
+        const began = performance.now()
+        // 450 ms from its first change: the click may come late
+        let t0: number | null = null
         const f = () => {
-          ys.push((window as unknown as W).__plm.canvas.pos(k)![1])
-          if (performance.now() - t < 450) requestAnimationFrame(f)
+          ys.push({ v: (window as unknown as W).__plm.canvas.pos(k)![1], t: performance.now() })
+          if (t0 === null && ys.at(-1)!.v !== ys[0].v) t0 = performance.now()
+          if (t0 === null ? performance.now() - began < 5000 : performance.now() - t0 < 450) requestAnimationFrame(f)
           else done(ys)
         }
         requestAnimationFrame(f)
@@ -273,7 +279,7 @@ test('the first move says it only changes the layout and offers Reset layout; â‹
   )
   await toast.getByRole('button', { name: 'Reset layout' }).click()
   const ys = await frames
-  expect(ys.filter((y) => y < p1[1] - 2 && y > p0[1] + 2).length, ys.map((y) => y.toFixed(0)).join(' ')).toBeGreaterThan(2)
+  expect(ahead(ys, 200, CUBIC_OUT), ys.map((y) => y.v.toFixed(0)).join(' ')).toBeLessThan(AHEAD)
   await settle(page)
   expect(await cv(page).pos(K)).toEqual(p0)
   await expect(toast).toContainText('Layout reset')

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, expectNoSidewaysScroll, openPanel, test } from './helpers'
+import { AHEAD, ahead, type Sample } from './glide'
 
 const canvas = (p: Page) => p.locator('[data-region="canvas"]')
 const inspector = (p: Page) => p.locator('[data-region="inspector"]')
@@ -224,16 +225,16 @@ test('maximise grows toward the canvas over the motion time; Esc restores first'
 })
 
 /** Click `sel` in the page and record `measure`'s width on every frame for 300 ms. */
-async function framesAfterClick(page: Page, sel: string, measure: string): Promise<number[]> {
+async function framesAfterClick(page: Page, sel: string, measure: string): Promise<Sample[]> {
   return page.evaluate(
     ([sel, measure]) =>
-      new Promise<number[]>((done) => {
+      new Promise<{ t: number; v: number }[]>((done) => {
         const el = document.querySelector(measure)!
-        const out: number[] = []
+        const out: { t: number; v: number }[] = []
         ;(document.querySelector(sel) as HTMLElement).click()
         const t0 = performance.now()
-        const tick = () => {
-          out.push(Math.round(el.getBoundingClientRect().width))
+        const tick = (t: number) => {
+          out.push({ t, v: Math.round(el.getBoundingClientRect().width) })
           if (performance.now() - t0 < 300) requestAnimationFrame(tick)
           else done(out)
         }
@@ -247,15 +248,14 @@ test('maximise and restore move smoothly both ways, with no jump at the canvas m
   await open(page, 1200)
   const grow = await framesAfterClick(page, 'button.ih-max', '[data-region="inspector"]')
   const restore = await framesAfterClick(page, 'button.ih-max', '[data-region="canvas"]')
-  const steps = (xs: number[]) => new Set(xs).size
-  // each way: several in-between frames, never going back
+  // each way: over the motion's time, never going back
   for (const xs of [grow, restore]) {
-    expect(steps(xs)).toBeGreaterThanOrEqual(4)
-    for (let i = 1; i < xs.length; i++) expect(xs[i]).toBeGreaterThanOrEqual(xs[i - 1] - 1)
+    expect(ahead(xs, 180)).toBeLessThan(AHEAD)
+    for (let i = 1; i < xs.length; i++) expect(xs[i].v).toBeGreaterThanOrEqual(xs[i - 1].v - 1)
   }
   // the canvas grows back out of nothing: its first frame is not snapped to its 200 px minimum
-  expect(restore[0]).toBeLessThan(150)
-  expect(restore.at(-1)).toBeGreaterThan(800)
+  expect(restore[0].v).toBeLessThan(150)
+  expect(restore.at(-1)!.v).toBeGreaterThan(800)
 })
 
 test('under reduced motion maximise is immediate', async ({ page }) => {
@@ -284,16 +284,16 @@ for (const width of [400, 600, 750, 1000, 1200])
     })
 
 /** Click `sel` in the page and record the inspector's size along the dock axis on every frame for 400 ms. */
-async function inspectorFrames(page: Page, sel: string, axis: 'width' | 'height'): Promise<number[]> {
+async function inspectorFrames(page: Page, sel: string, axis: 'width' | 'height'): Promise<Sample[]> {
   return page.evaluate(
     ([sel, axis]) =>
-      new Promise<number[]>((done) => {
+      new Promise<{ t: number; v: number }[]>((done) => {
         const el = document.querySelector('[data-region="inspector"]')!
-        const out: number[] = []
+        const out: { t: number; v: number }[] = []
         ;(document.querySelector(sel) as HTMLElement).click()
         const t0 = performance.now()
-        const tick = () => {
-          out.push(Math.round(el.getBoundingClientRect()[axis]))
+        const tick = (t: number) => {
+          out.push({ t, v: Math.round(el.getBoundingClientRect()[axis]) })
           if (performance.now() - t0 < 400) requestAnimationFrame(tick)
           else done(out)
         }
@@ -318,17 +318,16 @@ for (const [dock, width, height, axis, min] of [
     const full = Math.round((await box(page, inspector))[axis])
 
     const close = await inspectorFrames(page, 'button.tb-insp', axis)
-    expect(close.at(-1)).toBeLessThanOrEqual(1)
-    for (let i = 1; i < close.length; i++) expect(close[i]).toBeLessThanOrEqual(close[i - 1] + 1)
-    expect(close.filter((v) => v > 1 && v < min).length).toBeGreaterThanOrEqual(3)
+    expect(close.at(-1)!.v).toBeLessThanOrEqual(1)
+    for (let i = 1; i < close.length; i++) expect(close[i].v).toBeLessThanOrEqual(close[i - 1].v + 1)
+    expect(ahead(close, 180)).toBeLessThan(AHEAD)
 
     const open = await inspectorFrames(page, 'button.tb-insp', axis)
-    for (let i = 1; i < open.length; i++) expect(open[i]).toBeGreaterThanOrEqual(open[i - 1] - 1)
-    expect(Math.abs(open.at(-1)! - full)).toBeLessThanOrEqual(1)
-    // the first frames that moved are below the minimum: no snap to it
-    const moved = open.filter((v) => v > 1)
-    expect(moved[0]).toBeLessThan(min)
-    expect(moved.filter((v) => v < min).length).toBeGreaterThanOrEqual(2)
+    for (let i = 1; i < open.length; i++) expect(open[i].v).toBeGreaterThanOrEqual(open[i - 1].v - 1)
+    expect(Math.abs(open.at(-1)!.v - full)).toBeLessThanOrEqual(1)
+    // from nothing, and no snap to the minimum on the way: that would be ahead of the time it takes
+    expect(open[0].v).toBeLessThan(min)
+    expect(ahead(open, 180)).toBeLessThan(AHEAD)
     // the demo's curve: quick off the mark, a long soft landing
     expect(await inspector(page).evaluate((e) => getComputedStyle(e).transitionTimingFunction)).toContain('cubic-bezier(0.2, 0.7, 0.3, 1)')
   })

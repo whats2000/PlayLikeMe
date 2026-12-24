@@ -2,6 +2,7 @@
 // and go together, the marks' switch (for every step, and it says so), and a step that did nothing.
 import type { Locator, Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
+import { AHEAD, ahead } from './glide'
 
 const slider = (page: Page) => page.locator('[data-region="timeline"] .tl-track')
 const viewer = (page: Page) => page.locator('[data-region="inspector"] .fv')
@@ -40,12 +41,13 @@ async function stepTo(page: Page, i: number): Promise<void> {
   for (let k = 0; k < i; k++) await page.keyboard.press('ArrowRight')
   await expect(slider(page)).toHaveAttribute('aria-valuenow', String(i))
 }
-/** each mark of step 1 as it changes over `ms`: B bright, d faint (the frames between left out) */
+/** each mark of step 1 as it changes over `ms`, or longer until all three are bright again after
+ * playing: B bright, d faint (the frames between left out) */
 const look = (page: Page, ms: number) =>
   page.evaluate(async (ms) => {
     const out: string[] = []
     const t = performance.now()
-    while (performance.now() - t < ms) {
+    while (performance.now() - t < ms || (out.length > 1 && out.at(-1) !== 'BBB' && performance.now() - t < 3 * ms)) {
       const v = [0, 1, 2]
         .map((i) => {
           const e = document.querySelector(`[data-region="inspector"] .fv [data-op="pick_row_1:${i}"]`)
@@ -74,10 +76,10 @@ for (const [width, theme] of [[400, 'light'], [600, 'dark'], [750, 'light'], [12
     const watch = (over: boolean) =>
       page.evaluate(async (over) => {
         const q = (s: string) => Number(getComputedStyle(document.querySelector(`[data-region="inspector"] .fv ${s}`)!).opacity)
-        const seen: [number, number][] = []
+        const seen: [number, number, number][] = []
         const t = performance.now()
         while (performance.now() - t < 4000) {
-          const v: [number, number] = [q('.op-pair'), q('.fv-zoom')]
+          const v: [number, number, number] = [q('.op-pair'), q('.fv-zoom'), performance.now()]
           seen.push(v)
           if (v[0] === (over ? 1 : 0) && v[1] === v[0]) break
           await new Promise(requestAnimationFrame)
@@ -91,8 +93,8 @@ for (const [width, theme] of [[400, 'light'], [600, 'dark'], [750, 'light'], [12
       else await page.mouse.move(2, 2)
       const v = await seen
       expect(v.every(([p, z]) => Math.abs(p - z) < 0.01)).toBe(true)
-      expect(v.at(-1)).toEqual(over ? [1, 1] : [0, 0])
-      expect(v.some(([p]) => p > 0 && p < 1)).toBe(true)
+      expect(v.at(-1)!.slice(0, 2)).toEqual(over ? [1, 1] : [0, 0])
+      expect(ahead(v.map(([p, , t]) => ({ t, v: p })), 180)).toBeLessThan(AHEAD)
     }
     const at = await Promise.all([fv.locator('[data-a=op-replay]'), fv.locator('[data-a=op-toggle]'), zoom].map((l) => l.boundingBox()))
     for (const r of at) {

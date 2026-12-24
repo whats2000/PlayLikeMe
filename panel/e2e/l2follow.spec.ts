@@ -157,16 +157,16 @@ test('the wheel and the corner tools stop it too; entering the state again follo
 })
 
 /** go one step on, and the top of `eid`'s group on screen at every frame of the next 700 ms */
-async function stepWatching(page: Page, eid: string): Promise<number[]> {
+async function stepWatching(page: Page, eid: string): Promise<{ t: number; y: number }[]> {
   await page.locator('[data-region="timeline"] .tl-track').focus()
   const seen = page.evaluate(async (id) => {
     const c = (window as unknown as W).__plm.canvas
     const key = c.groups().find((g) => g.eid === id)!.key
-    const out: number[] = []
+    const out: { t: number; y: number }[] = []
     const t0 = performance.now()
     while (performance.now() - t0 < 700) {
       await new Promise(requestAnimationFrame)
-      out.push(Math.round(c.groupTitle(key)!.y))
+      out.push({ t: performance.now() - t0, y: Math.round(c.groupTitle(key)!.y) })
     }
     return out
   }, eid)
@@ -176,10 +176,13 @@ async function stepWatching(page: Page, eid: string): Promise<number[]> {
 
 test('the group that decided last stays where it is on screen when it is no longer the one', async ({ page }) => {
   await enterList(page, ['pick_row_0', 'pick_row_2', null, 'pick_row_2'])
-  // the view arrives in one move: the last third of a second is still
-  const arrive = await stepWatching(page, 'pick_row_2')
+  // the view arrives in one move, and is still once it is over
+  const seen = await stepWatching(page, 'pick_row_2')
+  const arrive = seen.map((f) => f.y)
   expect(new Set(arrive).size).toBeGreaterThan(1)
-  const end = arrive.slice(-10)
+  const from = seen.find((f) => f.y !== arrive[0])!.t
+  const end = seen.filter((f) => f.t > from + 350).map((f) => f.y)
+  expect(end.length).toBeGreaterThan(0)
   expect(Math.max(...end) - Math.min(...end)).toBeLessThanOrEqual(1)
   // all of it is below the breadcrumb, where a group goes to when nothing is moving any more
   const box = (await page.locator('canvas.gc-cv').boundingBox())!
@@ -190,7 +193,7 @@ test('the group that decided last stays where it is on screen when it is no long
   const want = box.y + 56 + Math.max(0, (box.height - 56 - 36 - g.fullHeight) / 2)
   expect(Math.abs(g.y - want)).toBeLessThanOrEqual(2)
   // no rule checked: every preview folds, and the group does not move
-  const stay = await stepWatching(page, 'pick_row_2')
+  const stay = (await stepWatching(page, 'pick_row_2')).map((f) => f.y)
   const after = await page.evaluate(() => {
     const c = (window as unknown as W).__plm.canvas
     return c.groupTitle(c.groups().find((x) => x.eid === 'pick_row_2')!.key)!
@@ -210,7 +213,7 @@ test('a group the author opens stays under the pointer, and the next step follow
   await settle(page)
   expect(Math.abs((await top('l2:list:@any')).y - was.y)).toBeLessThanOrEqual(1)
   await expect(follow(page)).toHaveCount(0)
-  const stay = await stepWatching(page, 'pick_row_0')
+  const stay = (await stepWatching(page, 'pick_row_0')).map((f) => f.y)
   expect(Math.max(...stay) - Math.min(...stay)).toBeLessThanOrEqual(1)
 })
 

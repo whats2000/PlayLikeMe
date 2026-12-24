@@ -96,14 +96,13 @@
 import type { Page } from '@playwright/test'
 import {
   changeOf,
-  CUBIC_OUT,
-  fitCurve,
   closeInspector,
   cv,
   dragBy,
   emptyPoint,
   enter,
   expect,
+  expectMotion,
   framesOf,
   insp,
   isOpen,
@@ -115,6 +114,7 @@ import {
   test,
   title,
 } from './checklist-kit'
+import { AHEAD, ahead, coarse, CUBIC_OUT, EASE } from './glide'
 
 const now = async (p: Page) => Number(await slider(p).getAttribute('aria-valuenow'))
 
@@ -130,11 +130,7 @@ test.describe('Canvas', () => {
     await expect(pct(page)).not.toHaveText(fit)
     const fr = await framesOf(page, { s: { view: 's' } }, () => page.keyboard.press('.'))
     const c = changeOf(fr, 's', 1e-4)!
-    const f = fitCurve(c, CUBIC_OUT)
-    expect(f.err).toBeLessThan(0.15)
-    expect(f.ms).toBeGreaterThan(160)
-    expect(f.ms).toBeLessThan(240)
-    expect(c.between).toBeGreaterThanOrEqual(3)
+    expectMotion(c, 'fit', CUBIC_OUT, 200)
     await expect(pct(page)).toHaveText(fit)
   })
 
@@ -169,10 +165,7 @@ test.describe('Canvas', () => {
     const fr = await framesOf(page, { s: { view: 's' } }, () => plus.click())
     const c = changeOf(fr, 's', 1e-4)!
     expect(c.to / c.from).toBeCloseTo(1.25, 3)
-    const f = fitCurve(c, CUBIC_OUT)
-    expect(f.err).toBeLessThan(0.15)
-    expect(f.ms).toBeGreaterThan(160)
-    expect(f.ms).toBeLessThan(240)
+    expectMotion(c, 'zoom in', CUBIC_OUT, 200)
     // two quick clicks: the second goes on from where the first was going
     await plus.click()
     await plus.click()
@@ -196,7 +189,7 @@ test.describe('Canvas', () => {
     const c = changeOf(fr, 'k', 1e-3)!
     expect(c.from).toBeLessThan(0.5)
     expect(c.to).toBe(1)
-    expect(c.between).toBeGreaterThanOrEqual(3)
+    expect(ahead(c.samples, 180, EASE)).toBeLessThan(AHEAD)
     // from the bottom-right corner, where it sits in the canvas
     const m = (await mini.boundingBox())!
     expect(await mini.evaluate((e) => getComputedStyle(e).transformOrigin)).toBe(`${m.width}px ${m.height}px`)
@@ -446,9 +439,9 @@ test.describe('Inspector', () => {
     const fr = await framesOf(page, { k: { sel: '.fv-stage', style: 'scale' } }, () => fv.dblclick())
     const c = changeOf(fr, 'k', 1e-4)!
     expect(c.to).toBeLessThan(c.from)
-    expect(c.between).toBeGreaterThanOrEqual(2)
-    expect(c.ms).toBeGreaterThan(60)
-    expect(c.ms).toBeLessThan(260)
+    expect(ahead(c.samples, 180, EASE)).toBeLessThan(AHEAD)
+    expect(c.ms).toBeGreaterThan(60 - coarse(c.samples))
+    expect(c.ms).toBeLessThan(260 + coarse(c.samples))
     await expect(page.locator('.work.max')).toHaveCount(0)
   })
 

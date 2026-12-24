@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { allowFailedLoad, expect, expectNoSidewaysScroll, openPanel, test } from './helpers'
+import { AHEAD, ahead, type Sample } from './glide'
 
 // The start box's one button where no debug Chrome is found: 啟動 Chrome, 啟動中…, 開始. No real
 // Chrome is ever started: the daemon's /api/launch, /api/targets, /api/chrome-port and the launch plan
@@ -459,18 +460,21 @@ test('keys: Enter on the button and Ctrl+Enter open Chrome; Enter in the field l
 // -- motion -------------------------------------------------------------------------------------------------------
 
 /** heights of `sel` over the next `ms`, one per frame */
-function sample(page: Page, sel: string, ms: number): Promise<number[]> {
+/** the height of `sel` on every frame, until `ms` after its first change (the press may come late) */
+function sample(page: Page, sel: string, ms: number): Promise<Sample[]> {
   return page.evaluate(
     ([s, t]) =>
-      new Promise<number[]>((done) => {
-        const out: number[] = []
-        const t0 = performance.now()
-        const tick = () => {
-          out.push(Math.round(document.querySelector(s)!.getBoundingClientRect().height))
-          if (performance.now() - t0 < (t as number)) requestAnimationFrame(tick)
+      new Promise<{ t: number; v: number }[]>((done) => {
+        const out: { t: number; v: number }[] = []
+        const began = performance.now()
+        let t0: number | null = null
+        const tick = (at: number) => {
+          out.push({ t: at, v: Math.round(document.querySelector(s)!.getBoundingClientRect().height) })
+          if (t0 === null && out.at(-1)!.v !== out[0].v) t0 = performance.now()
+          if (t0 === null ? performance.now() - began < 5000 : performance.now() - t0 < (t as number)) requestAnimationFrame(tick)
           else done(out)
         }
-        tick()
+        tick(performance.now())
       }),
     [sel, ms] as const,
   )
@@ -519,7 +523,7 @@ test('motion: the box fades in and out, the area grows into the tabs, the error 
   await go(page).click()
   await expect(go(page)).toHaveText('Start')
   const heights = await grown
-  expect(new Set(heights).size).toBeGreaterThan(2) // more than before and after: it travelled
+  expect(ahead(heights, 180)).toBeLessThan(AHEAD) // it travelled, no jump
   expect(await page.evaluate(() => (window as unknown as { __anims: number }).__anims)).toBeGreaterThan(0)
   await page.waitForTimeout(SETTLE)
 
@@ -535,13 +539,14 @@ test('motion: the box fades in and out, the area grows into the tabs, the error 
   await go(page).click()
   await expect(said(page)).toBeVisible()
   const opening = await folding
-  expect(opening[0]).toBe(0)
-  expect(new Set(opening).size).toBeGreaterThan(2)
+  expect(opening[0].v).toBe(0)
+  expect(ahead(opening, 180)).toBeLessThan(AHEAD)
+  const shutting = sample(page, '.rsp-errw', 400)
   await field(page).fill('9000') // typing takes the sentence away
-  const closing = await sample(page, '.rsp-errw', 400)
+  const closing = await shutting
   await pop(page).locator('[data-mode="observe"]').focus() // Esc in the field puts the port back first
-  expect(closing[closing.length - 1]).toBe(0)
-  expect(new Set(closing).size).toBeGreaterThan(2)
+  expect(closing.at(-1)!.v).toBe(0)
+  expect(ahead(closing, 180)).toBeLessThan(AHEAD)
 
   // closing the box: it is gone, not left half there
   await page.keyboard.press('Escape')
@@ -558,7 +563,7 @@ test('motion: a reduced-motion reader gets no travelling height and no spinning'
   sim.next = 'ok'
   await go(page).click()
   await expect(go(page)).toHaveText('Start')
-  const heights = await grown
+  const heights = (await grown).map((s) => s.v)
   expect(heights[0]).not.toBe(heights[heights.length - 1]) // it did change
   expect(new Set(heights).size).toBe(2) // before, after: nothing in between
   await expect(pop(page).locator('.rsp-in')).toHaveCSS('animation-name', 'none')

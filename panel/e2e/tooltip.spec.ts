@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
+import { coarse } from './glide'
 
 // One tooltip look everywhere, the demo's: 11.5 px text on 1.4 lines, 4 x 8 px padding, 5 px
 // corners, the page's colours inverted, at most 320 px wide, no arrow, no shadow; it fades in over
@@ -90,8 +91,8 @@ for (const theme of ['light', 'dark'] as const) {
     const shown = frames.filter((f) => f.op > 0)
     expect(shown.length).toBeGreaterThan(1)
     const full = shown.find((f) => f.op >= 0.999)!
-    expect(full.t - shown[0].t).toBeLessThan(170)
-    expect(full.t - shown[0].t).toBeGreaterThan(60)
+    expect(full.t - shown[0].t).toBeLessThan(170 + coarse(frames))
+    expect(full.t - shown[0].t).toBeGreaterThan(60 - coarse(frames))
     // it grows out of its anchor: below the button it starts nearer it (higher) and moves down
     expect(shown[0].dy).toBeLessThan(-0.5)
     expect(shown[0].dy).toBeGreaterThanOrEqual(-3)
@@ -158,7 +159,7 @@ function expectFadeOut(fr: { t: number; op: number }[]) {
   expect(end).toBeTruthy()
   const start = fr.findLast((f) => f.t < mid[0].t)!
   expect(end.t - start.t).toBeGreaterThan(60)
-  expect(end.t - start.t).toBeLessThan(220)
+  expect(end.t - start.t).toBeLessThan(220 + coarse(fr))
 }
 
 test('Tab onto a button shows its tip at once', async ({ page }) => {

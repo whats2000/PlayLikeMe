@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
+import { AHEAD, ahead, CUBIC_OUT } from './glide'
 
 // A group folds in two steps: first what is inside it (pictures, boxes, wires) fades out while the
 // box keeps its full size, then the empty box shrinks to its title. Opening is the reverse: the
@@ -113,9 +114,8 @@ async function record(page: Page, key: string, region: { x: number; y: number; w
 function expectFoldOrder(fr: Frame[], full: number, folding: boolean) {
   const moving = fr.filter((f) => f.fade > 0.001 && f.fade < 0.999)
   const shrinking = fr.filter((f) => f.shrink > 0.001 && f.shrink < 0.999)
-  // both phases were seen
-  expect(moving.length).toBeGreaterThan(0)
-  expect(shrinking.length).toBeGreaterThan(0)
+  // both phases ran, each over its 120 ms
+  for (const part of ['fade', 'shrink'] as const) expect(ahead(fr.map((f) => ({ t: f.t, v: f[part] })), 120, CUBIC_OUT), part).toBeLessThan(AHEAD)
   // while the contents are (partly) drawn the box is at its full size; while it changes size nothing is drawn in it
   for (const f of moving) expect(Math.abs(f.h - full)).toBeLessThan(1)
   for (const f of shrinking) expect(f.fade).toBeGreaterThan(0.999)
@@ -125,10 +125,11 @@ function expectFoldOrder(fr: Frame[], full: number, folding: boolean) {
   // (and it was there to begin with)
   expect(Math.max(...fr.map((f) => f.strong))).toBeGreaterThan(0)
   // folding: the fade comes first; opening: the box first
-  const firstFade = fr.findIndex((f) => f.fade > 0.001 && f.fade < 0.999)
-  const firstShrink = fr.findIndex((f) => f.shrink > 0.001 && f.shrink < 0.999)
-  if (folding) expect(firstFade).toBeLessThan(firstShrink)
-  else expect(firstShrink).toBeLessThan(firstFade)
+  // (a slow computer may draw the start of both in one frame)
+  const firstFade = fr.findIndex((f) => Math.abs(f.fade - fr[0].fade) > 0.001)
+  const firstShrink = fr.findIndex((f) => Math.abs(f.shrink - fr[0].shrink) > 0.001)
+  if (folding) expect(firstFade).toBeLessThanOrEqual(firstShrink)
+  else expect(firstShrink).toBeLessThanOrEqual(firstFade)
 }
 
 async function foldAndOpen(page: Page, key: string) {

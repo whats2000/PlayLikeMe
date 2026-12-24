@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
+import { AHEAD, ahead } from './glide'
 
 // A step with an incident has its report one press away: the alert's reason is a plain heading, and
 // under it 報告 (a toggle) and 除錯 sit side by side. The report is an album - one big picture, the
@@ -69,31 +70,34 @@ async function toIncident(page: Page, opts?: Parameters<typeof open>[1]) {
 function sample(page: Page, ms = 450) {
   return page.evaluate(
     (ms) =>
-      new Promise<{ fly: number[]; ii: number[]; vis: string }[]>((done) => {
+      new Promise<{ t: number; fly: number[]; ii: number[]; vis: string }[]>((done) => {
         const f = document.querySelector('#incident-flyout')!
         const i = document.querySelector('[data-region="inspector"] .ii')!
-        const xs: { fly: number[]; ii: number[]; vis: string }[] = []
-        const t0 = performance.now()
+        const xs: { t: number; fly: number[]; ii: number[]; vis: string }[] = []
+        const began = performance.now()
+        // `ms` from its first change: the act may come late
+        let t0: number | null = null
         const r = (e: Element) => {
           const b = e.getBoundingClientRect()
           return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]
         }
-        const tick = () => {
-          xs.push({ fly: r(f), ii: r(i), vis: getComputedStyle(f).visibility })
-          if (performance.now() - t0 < ms) requestAnimationFrame(tick)
+        const tick = (t: number) => {
+          xs.push({ t, fly: r(f), ii: r(i), vis: getComputedStyle(f).visibility })
+          if (t0 === null && String(xs.at(-1)!.fly) !== String(xs[0].fly)) t0 = performance.now()
+          if (t0 === null ? performance.now() - began < 5000 : performance.now() - t0 < ms) requestAnimationFrame(tick)
           else done(xs)
         }
-        tick()
+        tick(performance.now())
       }),
     ms,
   )
 }
-/** a path along one coordinate that goes from one end to the other through several places between, never back */
-function glides(xs: number[], least: number) {
+/** a path along one coordinate (0 = x, 1 = y) from one end to the other over the motion's time, never back */
+function glides(fr: { t: number; fly: number[] }[], axis: 0 | 1, least: number) {
+  const xs = fr.map((f) => f.fly[axis])
   const [a, b] = [xs[0], xs.at(-1)!]
   expect(Math.abs(a - b)).toBeGreaterThan(least)
-  const mid = xs.filter((x) => x > Math.min(a, b) + 5 && x < Math.max(a, b) - 5)
-  expect(mid.length).toBeGreaterThan(2)
+  expect(ahead(fr.map((f) => ({ t: f.t, v: f.fly[axis] })), 180)).toBeLessThan(AHEAD)
   // monotone: it never jumps back
   const dir = Math.sign(b - a)
   for (let k = 1; k < xs.length; k++) expect(Math.sign(xs[k] - xs[k - 1]) * dir).toBeGreaterThanOrEqual(0)
@@ -370,7 +374,7 @@ test.describe('docked at the bottom: above the inspector, or over it where the h
       await expect(insp(page)).not.toHaveAttribute('inert', '')
       const w = await box(page.locator('.work'))
       expect(f.y - w.y).toBeGreaterThanOrEqual(120)
-      glides(opening.map((s) => s.fly[1]), 250)
+      glides(opening, 1, 250)
       // its top edge, dragged down: its own height, the inspector's stays
       const sash = fly(page).locator('[role="separator"]')
       await expect(sash).toHaveAttribute('aria-orientation', 'horizontal')
@@ -408,12 +412,12 @@ test.describe('docked at the bottom: above the inspector, or over it where the h
       expect(await box(fly(page))).toEqual(before)
       await expect(fly(page).locator('.fly-x')).toBeFocused()
       await expect(fly(page).locator('[role="separator"]')).toHaveCount(0)
-      glides(opening.map((s) => s.fly[1]), before.height - 10)
+      glides(opening, 1, before.height - 10)
       // the inspector stays under it
       expect(new Set(opening.map((s) => s.ii[1])).size).toBe(1)
       const back = sample(page)
       await page.keyboard.press('Escape')
-      glides((await back).map((s) => s.fly[1]), before.height - 10)
+      glides(await back, 1, before.height - 10)
       await shut(page)
       await expect(rep(page)).toBeFocused()
     })
@@ -571,8 +575,9 @@ test.describe('motion', () => {
     for (const close of [false, true]) {
       const run = sample(page)
       await rep(page).click()
-      const xs = (await run).map((s) => s.fly[0])
-      glides(xs, 250)
+      const fr = await run
+      const xs = fr.map((s) => s.fly[0])
+      glides(fr, 0, 250)
       if (close) expect(xs[0]).toBeLessThan(xs.at(-1)!)
       else expect(xs[0]).toBeGreaterThan(xs.at(-1)!)
       if (!close) await out(page)

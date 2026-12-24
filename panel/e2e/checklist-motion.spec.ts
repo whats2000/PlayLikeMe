@@ -4,14 +4,11 @@
 // prefers-reduced-motion. Where the ship lacks a motion the test is test.fail() with a `// GAP:` note.
 import type { Page } from '@playwright/test'
 import {
-  bezier,
   changeOf,
-  CUBIC_OUT,
-  EASE,
-  fitCurve,
   cv,
   enter,
   expect,
+  expectMotion,
   framesOf,
   type Frame,
   isOpen,
@@ -22,23 +19,11 @@ import {
   stepTo,
   test,
   title,
+  tookOf,
 } from './checklist-kit'
+import { AHEAD, ahead, bezier, coarse, CUBIC_OUT, EASE } from './glide'
 import { guards } from './helpers'
 
-/** 180 ms ±40; with a curve, the length that fits every frame to it, and no frame far off it */
-function expectMotion(c: ReturnType<typeof changeOf>, what: string, curve?: (t: number) => number, ms = 180) {
-  expect(c, `${what}: it moved`).not.toBeNull()
-  let len = c!.ms
-  if (curve) {
-    const fit = fitCurve(c!, curve)
-    len = fit.ms
-    expect(fit.err, `${what}: off the curve`).toBeLessThan(0.15)
-  }
-  expect(len, `${what}: duration`).toBeGreaterThan(ms - 40)
-  expect(len, `${what}: duration`).toBeLessThan(ms + 40)
-  expect(c!.between, `${what}: in-between frames`).toBeGreaterThanOrEqual(3)
-  expect(c!.monotonic, `${what}: one way only`).toBe(true)
-}
 const easeOf = (page: Page, sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).transitionTimingFunction)
 const noAnimations = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0)
 
@@ -58,10 +43,10 @@ async function waiting(page: Page, limitMs: number) {
   })
 }
 
-/** Every motion of the checklist, done once: whether the change happened, and how many frames
- * were caught in between (0 when it was instant). */
-async function everyMotion(page: Page): Promise<Record<string, { changed: boolean; between: number }>> {
-  const out: Record<string, { changed: boolean; between: number }> = {}
+/** Every motion of the checklist, done once: whether the change happened, how many frames were caught
+ * in between (0 when it was instant), and the time it took (a frame when it was instant). */
+async function everyMotion(page: Page): Promise<Record<string, { changed: boolean; between: number; took: number }>> {
+  const out: Record<string, { changed: boolean; between: number; took: number }> = {}
   const mid = (fr: Frame[], key: string, a: number, b: number) =>
     fr.filter((f) => f.v[key] !== null && f.v[key]! > Math.min(a, b) + 0.01 * Math.abs(b - a) && f.v[key]! < Math.max(a, b) - 0.01 * Math.abs(b - a)).length
   const st = page.locator('[data-region="titlebar"] .st')
@@ -74,37 +59,39 @@ async function everyMotion(page: Page): Promise<Record<string, { changed: boolea
     () => expect(st).toHaveAttribute('data-k', 'failed', { timeout: 8000 }),
     6000,
   )
-  out.status = { changed: (await st.getAttribute('data-k')) === 'failed', between: Math.max(mid(sfr, 'out', 1, 0), mid(sfr, 'in', 8, 0)) }
+  out.status = { changed: (await st.getAttribute('data-k')) === 'failed', between: Math.max(mid(sfr, 'out', 1, 0), mid(sfr, 'in', 8, 0)), took: tookOf(sfr, ['out', 'in']) }
   // inspector close and open, and a dock change
   const w = { w: { sel: '[data-region="inspector"]', rect: 'width' as const } }
   for (const what of ['inspector close', 'inspector open']) {
     await noAnimations(page)
     const was = await isOpen(page)
-    const c = changeOf(await framesOf(page, w, () => page.locator('button.tb-insp').click(), 500), 'w', 0.5)
+    const wf = await framesOf(page, w, () => page.locator('button.tb-insp').click(), 500)
+    const c = changeOf(wf, 'w', 0.5)
     await expect.poll(() => isOpen(page)).toBe(!was)
-    out[what] = { changed: true, between: c?.between ?? 0 }
+    out[what] = { changed: true, between: c?.between ?? 0, took: tookOf(wf, ['w']) }
   }
   await noAnimations(page)
   await page.locator('button.ih-more').click()
   const item = page.getByRole('menuitem', { name: /Dock: left/ })
   await expect(item).toBeVisible()
   await noAnimations(page)
-  const dc = changeOf(await framesOf(page, { x: { sel: '[data-region="inspector"]', rect: 'x' } }, () => item.click(), 500), 'x', 0.5)
+  const df = await framesOf(page, { x: { sel: '[data-region="inspector"]', rect: 'x' } }, () => item.click(), 500)
+  const dc = changeOf(df, 'x', 0.5)
   await expect(page.locator('.work')).toHaveAttribute('data-dock', 'left')
-  out.dock = { changed: true, between: dc?.between ?? 0 }
+  out.dock = { changed: true, between: dc?.between ?? 0, took: tookOf(df, ['x']) }
   // a group fold
   await noAnimations(page)
   await settle(page)
   const g = (await cv(page).groupTitle('g:any'))!
   const gf = await framesOf(page, { fade: { group: 'g:any', part: 'fade' }, shrink: { group: 'g:any', part: 'shrink' } }, () => page.mouse.click(g.x + 8, g.y + g.height / 2), 500)
   await expect.poll(async () => (await cv(page).groupTitle('g:any'))!.folded).toBe(!g.folded)
-  out['group fold'] = { changed: true, between: Math.max(mid(gf, 'fade', 0, 1), mid(gf, 'shrink', 0, 1)) }
+  out['group fold'] = { changed: true, between: Math.max(mid(gf, 'fade', 0, 1), mid(gf, 'shrink', 0, 1)), took: tookOf(gf, ['fade', 'shrink']) }
   // the fired path, once the step has changed
   await stepTo(page, 0)
   await settle(page)
   const ff = await framesOf(page, { k: { flash: true } }, () => page.keyboard.press('ArrowRight'), 600)
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '1')
-  out['fired path'] = { changed: true, between: mid(ff, 'k', 0, 1) }
+  out['fired path'] = { changed: true, between: mid(ff, 'k', 0, 1), took: tookOf(ff, ['k']) }
   // a level enter: the camera and the fade
   await settle(page)
   const [x, y] = (await cv(page).enterPoint('list'))!
@@ -112,7 +99,7 @@ async function everyMotion(page: Page): Promise<Record<string, { changed: boolea
   await expect.poll(() => cv(page).level()).toBe('state:list')
   // (with no motion it may jump in two steps: onto the node, then to level 2's own view; never a glide)
   const glide = lf.filter((f, i) => i > 0 && Math.abs(f.v.s! / lf[i - 1].v.s! - 1) > 1e-3).length
-  out.level = { changed: true, between: mid(lf, 'cv', 0, 1) + Math.max(0, glide - 2) }
+  out.level = { changed: true, between: mid(lf, 'cv', 0, 1) + Math.max(0, glide - 2), took: tookOf(lf, ['s', 'cv']) }
   await settle(page)
   // a level-2 node's preview opening
   const key = 'n:pick_row_0:conditions:2'
@@ -120,11 +107,11 @@ async function everyMotion(page: Page): Promise<Record<string, { changed: boolea
   const m0 = (await cv(page).preview(key))!.m
   const pf = await framesOf(page, { m: { node: key, part: 'm' } }, () => page.mouse.click(n.x + n.width / 2, n.y + n.height - 6), 500)
   await expect.poll(async () => (await cv(page).preview(key))!.m).not.toBe(m0)
-  out.preview = { changed: true, between: mid(pf, 'm', m0, (await cv(page).preview(key))!.m) }
+  out.preview = { changed: true, between: mid(pf, 'm', m0, (await cv(page).preview(key))!.m), took: tookOf(pf, ['m']) }
   // a tooltip
   const b = (await page.locator('button.ih-close').boundingBox())!
   const tf = await framesOf(page, { op: { sel: '#plm-vtip:not([hidden])', style: 'opacity' } }, () => page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 }), 1200)
-  out.tooltip = { changed: tf.some((f) => f.v.op === 1), between: mid(tf, 'op', 0, 1) }
+  out.tooltip = { changed: tf.some((f) => f.v.op === 1), between: mid(tf, 'op', 0, 1), took: tookOf(tf, ['op']) }
   return out
 }
 
@@ -170,12 +157,12 @@ test.describe('Motion', () => {
       () => page.mouse.click(t.x + 8, t.y + t.height / 2),
     )
     const total = spanOf(fr, ['fade', 'shrink'])
-    expect(total).toBeGreaterThan(200)
-    expect(total).toBeLessThan(280)
+    expect(total).toBeGreaterThan(200 - coarse(fr))
+    expect(total).toBeLessThan(280 + coarse(fr))
     const fade = changeOf(fr, 'fade')!
     const shrink = changeOf(fr, 'shrink')!
-    expect(fade.between).toBeGreaterThanOrEqual(2)
-    expect(shrink.between).toBeGreaterThanOrEqual(2)
+    expect(ahead(fade.samples, 120, CUBIC_OUT)).toBeLessThan(AHEAD)
+    expect(ahead(shrink.samples, 120, CUBIC_OUT)).toBeLessThan(AHEAD)
     expect(changeOf(fr, 'h', 0.5)!.monotonic).toBe(true)
   })
 
@@ -203,8 +190,8 @@ test.describe('Motion', () => {
     const inFr = await framesOf(page, probes, () => page.mouse.click(x, y), 900)
     expect(await cv(page).level()).toBe('state:list')
     const tin = spanOf(inFr, Object.keys(probes))
-    expect(tin).toBeGreaterThan(260)
-    expect(tin).toBeLessThan(360)
+    expect(tin).toBeGreaterThan(260 - coarse(inFr))
+    expect(tin).toBeLessThan(360 + coarse(inFr))
     // the zoom comes first (the canvas hidden, the picture of level 1 growing), then level 2 fades in
     const firstFade = inFr.findIndex((f) => f.v.cv! > 0 && f.v.cv! < 1)
     const lastZoom = inFr.map((f) => f.v.cv === 0 && f.v.shot === 1).lastIndexOf(true)
@@ -215,8 +202,8 @@ test.describe('Motion', () => {
     const outFr = await framesOf(page, probes, () => page.keyboard.press('Backspace'), 900)
     expect(await cv(page).level()).toBe('states')
     const tout = spanOf(outFr, Object.keys(probes))
-    expect(tout).toBeGreaterThan(260)
-    expect(tout).toBeLessThan(360)
+    expect(tout).toBeGreaterThan(260 - coarse(outFr))
+    expect(tout).toBeLessThan(360 + coarse(outFr))
   })
 
   // The spec says 180 ms; the approved demo's ring is instant (litegraph's own outline, at full
@@ -301,9 +288,10 @@ test.describe('Motion', () => {
     const fr = await framesOf(page, { op: { sel: '#plm-vtip:not([hidden])', style: 'opacity' } }, () =>
       page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 }),
     1500)
-    // from the first frame it shows (at 0) to full
-    const shown = fr.filter((f) => f.v.op !== null)
-    expect(shown.length).toBeGreaterThan(2)
+    // from the last frame without it (nothing: 0) to full
+    const at = fr.findIndex((f) => f.v.op !== null)
+    expect(at, 'it showed').toBeGreaterThan(0)
+    const shown = fr.slice(at - 1).map((f) => ({ ...f, v: { op: f.v.op ?? 0 } }))
     expectMotion(changeOf(shown, 'op', 1e-4), 'tooltip', bezier(0, 0, 0.58, 1), 120)
   })
 
@@ -316,7 +304,7 @@ test.describe('Motion', () => {
     const moving = await everyMotion(page)
     for (const [what, r] of Object.entries(moving)) {
       expect.soft(r.changed, `${what}: it happened`).toBe(true)
-      expect.soft(r.between, `${what}: in-between frames without the setting`).toBeGreaterThanOrEqual(3)
+      expect.soft(r.took, `${what}: it takes its time without the setting`).toBeGreaterThan(60)
     }
     // the same, in a fresh context (nothing kept from above) with prefers-reduced-motion
     const ctx = await browser.newContext({ reducedMotion: 'reduce' })

@@ -4,6 +4,7 @@
 import type { Page } from '@playwright/test'
 import { around, ERR, glance, longRun, N, part, step, WARN } from '../src/testing/longRun'
 import { expect, openPanel, test } from './helpers'
+import { AHEAD, ahead } from './glide'
 
 const track = (page: Page) => page.locator('.tl-track')
 const strip = (page: Page) => page.getByTestId('overview')
@@ -222,22 +223,23 @@ test('the box glides to a press, and the row does not jump', async ({ page }) =>
   await long(page)
   const [px, py] = await x(page, 0.3)
   await page.evaluate(() => {
-    const w = window as unknown as { seen: [number, number][] }
+    const w = window as unknown as { seen: [number, number, number][] }
     w.seen = []
     const box = document.querySelector('.ov-box')!
     const row = document.querySelector('.tl')!
-    const tick = () => {
-      w.seen.push([box.getBoundingClientRect().x, row.getBoundingClientRect().height])
+    const tick = (t: number) => {
+      w.seen.push([box.getBoundingClientRect().x, row.getBoundingClientRect().height, t])
       if (w.seen.length < 40) requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
   })
   await page.mouse.click(px, py)
   await page.waitForFunction(() => (window as unknown as { seen: unknown[] }).seen.length >= 40)
-  const seen = await page.evaluate(() => (window as unknown as { seen: [number, number][] }).seen)
+  const seen = await page.evaluate(() => (window as unknown as { seen: [number, number, number][] }).seen)
   const xs = seen.map((s) => s[0])
   expect(new Set(seen.map((s) => s[1]))).toEqual(new Set([46]))
-  expect(xs.filter((v) => v < xs[0] - 2 && v > xs.at(-1)! + 2).length).toBeGreaterThan(2)
+  expect(xs[0] - xs.at(-1)!).toBeGreaterThan(4)
+  expect(ahead(seen.map(([v, , t]) => ({ t, v })), 180)).toBeLessThan(AHEAD)
   for (let i = 1; i < xs.length; i++) expect(xs[i]).toBeLessThanOrEqual(xs[i - 1] + 0.5)
 })
 

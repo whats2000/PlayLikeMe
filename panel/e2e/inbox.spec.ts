@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { settle } from './checklist-kit'
 import { BASE, expect, openPanel, test, token } from './helpers'
+import { AHEAD, ahead } from './glide'
 
 // The composer's inbox (plm2-inbox), in the ticket's wording (zh-TW), on scenario `toy-inbox`
 // (fixture.py): #4 read, #5 drafted (draft 1), #6 ended, #7 withdrawn, #8 draft 2 sent back,
@@ -301,9 +302,9 @@ test('closed, the inbox moves as 預覽 does: the height folds first, and only t
     const [a, z] = [f[0], f[f.length - 1]]
     const moved = f.find((x) => Math.abs(x.y - a.y) > 2)!
     expect(Math.abs(z.y - low), what).toBeLessThanOrEqual(2)
-    // the height is at its end when the box starts back, and it got there over several frames
+    // the height is at its end when the box starts back, and it got there over the motion's time
     expect(Math.abs(moved.h - z.h), what).toBeLessThanOrEqual(3)
-    expect(new Set(f.filter((x) => x.t < moved.t).map((x) => Math.round(x.h))).size, what).toBeGreaterThan(3)
+    expect(ahead(f.filter((x) => x.t <= moved.t).map((x) => ({ t: x.t, v: x.h })), 180), what).toBeLessThan(AHEAD)
   }
 })
 

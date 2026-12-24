@@ -2,6 +2,7 @@
 // behaviours, walked with real pointer and keyboard input. Every test here runs two guards: no
 // console error or page error (helpers.ts), and no sideways scroll at the end of the test.
 import type { Page } from '@playwright/test'
+import { AHEAD, ahead, coarse, CUBIC_OUT, EASE, type Sample } from './glide'
 import { expect, openPanel, test as guarded } from './helpers'
 
 export { expect }
@@ -303,6 +304,8 @@ export interface Change {
   /** on the same clock: when the first moved frame and the first frame at the end value were taken */
   firstT: number
   endT: number
+  /** the last still frame, and on to the first at the end value */
+  samples: Sample[]
   /** the value only went one way */
   monotonic: boolean
 }
@@ -324,7 +327,7 @@ export function changeOf(fr: Frame[], key: string, eps = 0.01): Change | null {
   const curve = fr.slice(i0, i1).map((f) => ({ t: f.t - t0, p: (f.v[key]! - from) / (to - from || 1) }))
   let monotonic = true
   for (let i = i0; i <= i1; i++) if (vals[i] !== null && vals[i - 1] !== null && Math.sign(to - from) * (vals[i]! - vals[i - 1]!) < -eps * span) monotonic = false
-  return { firstT: fr[i0].t - t0, endT: fr[i1].t - t0, ms: fr[i1].t - fr[i0].t, between: fr.slice(i0, i1).filter((f) => f.v[key] !== null && Math.abs(f.v[key]! - to) > eps).length, from, to, curve, monotonic }
+  return { firstT: fr[i0].t - t0, endT: fr[i1].t - t0, ms: fr[i1].t - fr[i0].t, between: fr.slice(i0, i1).filter((f) => f.v[key] !== null && Math.abs(f.v[key]! - to) > eps).length, from, to, curve, monotonic, samples: fr.slice(i0 - 1, i1 + 1).filter((f) => f.v[key] !== null).map((f) => ({ t: f.t, v: f.v[key]! })) }
 }
 
 /** From the first frame where any of `keys` had moved to the first frame where all had stopped (ms). */
@@ -343,26 +346,12 @@ export function spanOf(fr: Frame[], keys: string[], eps = 1e-3): number {
     }
   return i0 < 0 ? 0 : fr[i1].t - fr[i0].t
 }
-
-/** cubic-bezier(x1, y1, x2, y2) as a function of time 0..1 */
-export function bezier(x1: number, y1: number, x2: number, y2: number) {
-  return (t: number) => {
-    let lo = 0
-    let hi = 1
-    for (let i = 0; i < 40; i++) {
-      const m = (lo + hi) / 2
-      const x = 3 * (1 - m) ** 2 * m * x1 + 3 * (1 - m) * m * m * x2 + m ** 3
-      if (x < t) lo = m
-      else hi = m
-    }
-    const m = (lo + hi) / 2
-    return 3 * (1 - m) ** 2 * m * y1 + 3 * (1 - m) * m * m * y2 + m ** 3
-  }
+/** The same from the last still frame before it: a change made at once takes one frame, a move its time. */
+export function tookOf(fr: Frame[], keys: string[], eps = 1e-3): number {
+  const moved = (i: number) => keys.some((k) => (fr[i - 1].v[k] === null) !== (fr[i].v[k] === null) || Math.abs((fr[i].v[k] ?? 0) - (fr[i - 1].v[k] ?? 0)) > eps)
+  const at = fr.map((_, i) => i).filter((i) => i > 0 && moved(i))
+  return at.length ? fr[at.at(-1)!].t - fr[at[0] - 1].t : 0
 }
-/** the panel's `--ease` */
-export const EASE = bezier(0.2, 0.7, 0.3, 1)
-/** cubic ease-out, the canvas' own tweens (domain/viewport.ts easeOut) */
-export const CUBIC_OUT = (t: number) => 1 - (1 - t) ** 3
 
 /** The motion's length found from all its frames: the start (between the last still frame and the
  * first moved one) and the length that put every in-between frame nearest `curve`, with the motion
@@ -378,4 +367,21 @@ export function fitCurve(c: Change, curve = EASE): { ms: number; err: number } {
       if (worst < best.err - 1e-9) best = { ms: d, err: worst }
     }
   return best
+}
+
+/** It took `ms` ±40 along `curve`, one way only, and no frame is ahead of its time. Where the frames
+ * were long, its length is known no better than one of them. */
+export function expectMotion(c: Change | null, what: string, curve?: (t: number) => number, ms = 180) {
+  expect(c, `${what}: it moved`).not.toBeNull()
+  let len = c!.ms
+  if (curve && c!.curve.length >= 3) {
+    const fit = fitCurve(c!, curve)
+    len = fit.ms
+    expect(fit.err, `${what}: off the curve`).toBeLessThan(0.15)
+  }
+  const give = 40 + coarse(c!.samples)
+  expect(len, `${what}: duration`).toBeGreaterThan(ms - give)
+  expect(len, `${what}: duration`).toBeLessThan(ms + give)
+  expect(ahead(c!.samples, ms, curve ?? CUBIC_OUT), `${what}: no jump`).toBeLessThan(AHEAD)
+  expect(c!.monotonic, `${what}: one way only`).toBe(true)
 }
