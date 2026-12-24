@@ -1,5 +1,6 @@
 # The panel's whole e2e suite, on every pull request: each block (panel/e2e/engines.ts) on a runner
-# of its own, and the pictures of every key view (kept two weeks with the run).
+# of its own, and the pictures of every key view (kept two weeks with the run). A push that changes only
+# the docs since the branch last passed skips the tests.
 name: panel e2e
 
 on:
@@ -8,13 +9,47 @@ on:
 
 permissions:
   contents: read
+  actions: read # to find the branch's last passing run
 
 concurrency:
   group: panel-e2e-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # `paths-ignore` cannot do this: on a pull request it looks at the whole pull request, not at the push.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }} # empty when started by hand: everything runs
+        run: |
+          code=true
+          if [ -n "$BRANCH" ]; then
+            last=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/panel-e2e.yml/runs" \
+              -f branch="$BRANCH" -f status=success -f per_page=1 --jq '.workflow_runs[0].head_sha // ""') || last=
+            # docs are docs/ and the .md files at the root; a commit that is not here any more counts as code
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null &&
+              git diff --quiet "$last" HEAD -- . ':(exclude)docs' ':(exclude,glob)*.md'; then
+              code=false
+            fi
+          fi
+          echo "last passed: ${last:-none}, code changed since: $code" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   e2e:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: ${{ matrix.block }}
     runs-on: windows-latest # as the authors run it
     timeout-minutes: 45

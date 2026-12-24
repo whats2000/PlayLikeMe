@@ -191,7 +191,9 @@ passes all four before it is committed:
 
 **Locally, run only the e2e that concerns the feature being changed. Once
 pushed, the pull request runs the whole suite by itself**
-(`.github/workflows/panel-e2e.yml`), and it must pass before the merge. The
+(`.github/workflows/panel-e2e.yml`), and it must pass before the merge. A push
+that changes only docs (`docs/`, the root's `.md` files) since the last pass
+skips the tests. The
 blocks are listed in `panel/e2e/engines.ts`: `canvas`, `inspector`, `run`,
 `composer`, `scenarios`, `checklist` and `shell` (the rest). A new block is
 added to the workflow too.
