@@ -40,7 +40,12 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --locked --extra dev
       - run: pnpm -C panel install --frozen-lockfile
-      - run: pnpm -C panel exec playwright install chromium
+      # the browser too (pnpm's and uv's packages are cached by their own steps); its version is the lockfile's
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ hashFiles('panel/pnpm-lock.yaml') }}
+      - run: pnpm -C panel exec playwright install --only-shell chromium
       - name: e2e
         if: matrix.block != 'evidence'
         run: pnpm -C panel e2e --project=${{ matrix.block }}
