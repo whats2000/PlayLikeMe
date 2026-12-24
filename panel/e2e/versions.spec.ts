@@ -375,7 +375,8 @@ test('a draft that conflicts with the live version says so and cannot go live', 
     await expect.poll(() => stateOf(page, 2), { timeout: 20_000 }).not.toBe('pending')
     if (!(await page.locator('.vp').isVisible())) await chip(page).click()
     const one = draftRow(page, ONE)
-    await expect(one.locator('.vp-conflict')).toBeVisible()
+    // the daemon reads the draft against the new live version first: 2 to 4 s, longer on a busy machine
+    await expect(one.locator('.vp-conflict')).toBeVisible({ timeout: 20_000 })
     await expect(one.locator('[data-a="go-live"]')).toBeDisabled()
     await expect(one.locator('[data-a="reject"]')).toBeEnabled()
     // the daemon refuses it too, and nothing changed

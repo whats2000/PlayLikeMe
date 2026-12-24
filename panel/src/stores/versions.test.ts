@@ -503,6 +503,42 @@ describe('verifying a draft', () => {
   })
 })
 
+describe('what a draft changes, read while another goes live', () => {
+  /** draft 1's reads, answered by hand: the first says no conflict, the later ones that there is one */
+  function byHand() {
+    const answers: (() => void)[] = []
+    vi.mocked(api.draftChanges).mockImplementation((_id, n) => {
+      const conflict = answers.length > 0
+      return new Promise((r) => answers.push(() => r(changesOf(n, conflict))))
+    })
+    return answers
+  }
+  const tick = () => new Promise((r) => setTimeout(r))
+
+  it('a draft still being read when the drafts move is read again', async () => {
+    const { versions, conn } = await setup()
+    const answers = byHand()
+    void versions.loadDetail(1)
+    conn.receive({ type: 'pending', count: 1 })
+    expect(answers).toHaveLength(2)
+    answers.forEach((a) => a())
+    await tick()
+    expect(versions.detail[1]?.conflict).not.toBeNull()
+  })
+
+  it('an older answer that comes last does not cover the newer one, and whoever waits for it gets the newer', async () => {
+    const { versions, conn } = await setup()
+    const answers = byHand()
+    const first = versions.loadDetail(1)
+    conn.receive({ type: 'pending', count: 1 })
+    answers[1]!()
+    await tick()
+    answers[0]!()
+    expect((await first)?.conflict).not.toBeNull()
+    expect(versions.detail[1]?.conflict).not.toBeNull()
+  })
+})
+
 describe('refresh', () => {
   it('a read overtaken by a newer one ends with it: whoever waits finds the lists read', async () => {
     setActivePinia(createPinia())

@@ -133,8 +133,10 @@ export const useVersions = defineStore('versions', () => {
     const known = reading.get(n)
     if (!force && known) return known
     const lang = currentLocale()
-    const p = api.draftChanges(id, n, lang).then(
+    const p: Promise<DraftChanges | null> = api.draftChanges(id, n, lang).then(
       (d) => {
+        // asked again since: this answer is from before what changed, and never covers the newer one
+        if (reading.get(n) !== p) return reading.get(n) ?? detail[n] ?? d
         if (id === scenario.value && lang === currentLocale()) detail[n] = d
         return d
       },
@@ -200,7 +202,8 @@ export const useVersions = defineStore('versions', () => {
   // What is shown stays until the new words arrive, so a card never loses its lines and snaps
   // shorter while it is read again (or while it leaves the list).
   conn.on('pending', () => {
-    for (const k of Object.keys(detail)) void loadDetail(Number(k), true)
+    // one still being read counts too: its answer may be from before the change
+    for (const n of new Set([...Object.keys(detail).map(Number), ...reading.keys()])) void loadDetail(n, true)
     void refresh()
   })
   // a reconnect re-reads what happened meanwhile (an action in flight is never sent again)
