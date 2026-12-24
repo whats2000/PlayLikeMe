@@ -69,8 +69,7 @@ def test_the_incident_view_carries_the_story(tmp_path):
         if runner.step().pause:
             break
     run.log.close()
-    bundle = a.ws.incident_dir(a.ws.incidents()[0])
-    story = a.incident(bundle.name).story
+    story = a.incident(a.ws.incidents()[0]).story
     assert story[0]["state"] == "menu" and story[-1]["state"] is None
     assert story[0]["frame"] and a.ws.frame(story[0]["frame"]) is not None
     assert story[1]["closest"]["state"] == "menu" and story[1]["changed"] is True

@@ -590,7 +590,7 @@ class Authoring:
                 info = bundle / "incident.json" if bundle is not None else None
                 if info is None or not info.is_file():
                     raise UnknownIncident(f"no incident {incident}")
-                about = json.loads(info.read_text(encoding="utf-8")).get("scenario_id")
+                about = self.ws.incident_owner(incident)[0]
                 if scenario is not None and scenario != about:
                     raise StoreError(f"incident {incident} is about {about}, not {scenario}")
                 scenario = about
@@ -1133,8 +1133,9 @@ class Authoring:
                 if (d / "frames").is_dir() else []
             kind = info.get("kind", "")
             pause_ms = next((e["t_ms"] for e in reversed(info.get("trace") or []) if e.get("kind") == "pause"), None)
-            found = self._pause_at(info.get("scenario_id", ""), seqs[-1] if seqs else None, kind, pause_ms,
-                                   info.get("run"))
+            scenario, run = self.ws.incident_owner(id)
+            found = self._pause_at(scenario, seqs[-1] if seqs else None, kind, pause_ms,
+                                   run if info.get("run") else None)
             after, story = [], []
             if found is not None:
                 run, lines, at = found
@@ -1147,7 +1148,7 @@ class Authoring:
                 id, kind, info.get("reason", ""), info.get("state"), info.get("expected"),
                 [f"incident/{id}/{s}" for s in seqs], after,
                 evidence, list(info.get("trace") or []), info.get("scenario_version", ""),
-                self._version_number(info.get("scenario_id", ""), info.get("scenario_version")),
+                self._version_number(scenario, info.get("scenario_version")),
                 dict(info.get("nodes") or {}), read_feedback(d), info.get("mode"), story)
 
     def scenario(self, id: str, ref: str = "live") -> ScenarioView:

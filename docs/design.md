@@ -418,13 +418,13 @@ later milestone).
 
 | What | Where | Parent | How it goes | Limit | Status |
 |---|---|---|---|---|---|
-| A run: its log (`run.db`), frames and incidents | `scenarios/<s>/runs/<run>/` | the scenario | The oldest runs of each scenario beyond the limit, at start and when a run starts; never a live one | Runs kept per scenario, 3 (1–20) | built |
-| An old record whose scenario is gone: a run (with its incidents) that an older engine kept in `workspace/runs/`, for a scenario no longer in the scenarios folder (deleted or renamed by hand before the upgrade) | left in `workspace/runs/<run>/` | none: its scenario is gone | Not by itself: it may be a record the author wants. The author and the agent must be able to see it (how many, how big) and delete it | none | to build, before this pull request is merged (demo first). The move at start already leaves it where it was and logs it |
+| A run: its log (`run.db`), frames and incidents | `scenarios/<s>/runs/NNNN/` | the scenario | The oldest runs of each scenario beyond the limit, at start and when a run starts; never a live one | Runs kept per scenario, 3 (1–20) | built |
+| An old record whose scenario is gone: a run (with its incidents) that an older engine kept in `workspace/runs/`, for a scenario no longer in the scenarios folder (deleted or renamed by hand before the upgrade) | left in `workspace/runs/<run>/` | none: its scenario is gone | By hand. The move at start leaves it where it was, never reads it, and names it in the log for a person to delete: it may be a record the author wants | none: no engine writes there any more, so there are never more of them | built. No screen for it (owner, 2026-12-24): only an engine from before the first release wrote records outside a scenario's folder, so no user has one |
 | A run's step detail | `run.db` in the run | the run | Older than 48 h: quiet steps are only counted per minute. Detail around errors and warnings shares 200 MB, warnings first. The file keeps the size it reached, for the run's later steps to reuse | 48 h, 200 MB | built |
 | A run's whole record, protected frames and incidents included | the run | the run | Older than the limit, counted back from the run's newest step | 7 days by default, in Settings > Advanced | planned (`planned/run-record-limit.md`) |
 | Ordinary frames | `frames/` in the run | the run | By time back from the newest frame, or by count, as Settings > Advanced says; the storage limit takes the oldest first across all runs | 5 min (1–120) or 300 (50–5000); 20 per screen; storage limit off (1–500 GB) | built |
 | Protected frames: warnings, errors and the 10 around a blocking step; frames an unsent draft uses (`held.json`) | `frames/` in the run | the run | With the run, or by the run-record limit. The author comes back to see what went wrong, a weekend later at most, so nothing smaller takes them | none of their own | built |
-| Incidents (evidence bundles) | `scenarios/<s>/runs/<run>/incidents/<id>/` | the run | With the run. They are the run's evidence, and nothing else uses them. The id stays `<scenario>-<seq>-<kind>`: it is written unique among the scenario's runs, and found by looking in them | none of their own | built |
+| Incidents (evidence bundles) | `scenarios/<s>/runs/NNNN/incidents/<seq>-<kind>/` | the run | With the run. They are the run's evidence, and nothing else uses them. The folder is `<seq>-<kind>`, unique among the scenario's runs, and its id puts the scenario's name before that | none of their own | built |
 | Near misses: a condition scored just under its bar | nothing: not built | — | — | — | not built (owner, 2026-12-22: too little benefit). Measured read-only on three runs of a finished scenario (10.1 h with 91,892 scored steps, 0.4 h, 62 steps): one condition within 0.15 under its bar and none within 0.05 over it, and nothing went wrong after that one. A finished scenario's scores are clearly over or clearly under the bar, so a near-miss note would almost always be empty. While a scenario is being built its scores show in the rule card and the inspector, and thresholds are chosen from marks and verify. An unknown screen already names the state it came closest to, with score and bar. The near-miss crop folder (`settings.samples.dir`) is gone: nobody could see it. A scenario that names it, or `samples.near_miss`, still loads; they do nothing (built) |
 | The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back: the panel deletes it at once, asking nothing, and its toast undoes it for a minute (it waits set aside as `.deleted-<when>-<s>`). Where the disk has no recycle bin (on Windows a network or removable drive) nothing could undo it, so this is the one delete the panel asks about first: one confirm unfolds under the scenario's line, saying the disk has none and it cannot be undone, with a solid red Delete (the keyboard on it) and a plain Cancel. Then it is deleted for good at once, and the toast only says it is deleted, with no undo. The scenario list carries `bin` for each scenario so the panel knows which. A file held open keeps what is left as `.gone-<when>-<s>`, deleted at the next try (a minute later, or the next start). The engine deletes for good only when asked to (`"forGood": true`, which the panel sends after that confirm); any other caller, an agent included, is refused and loses nothing. A scenario that is a link to a folder elsewhere loses only the link: that folder is never emptied. Engines before this set such a folder aside as `.deleted-<when>-<s>` and never deleted it; they are left as they are, for the author to delete by hand in the scenarios folder | — | built |
 | Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back (with the author's reason, which may be empty), or replacing it with a newer one (`propose_change(replaces=n)`), archives it: its record keeps when (`archived_at`), the reason, and the draft that replaced it. Only deleting it from the archive deletes its branch and trial results, then `git gc --auto`; in the panel the delete is sent when its undo toast has gone. A draft that went live and was later replaced is a version, not archived. A draft sent back is an item in the agent's inbox (The agent's inbox), which points at the draft and owns nothing of it: the agent edits and proposes again, restores it, or deletes it, and asks the author why in the chat when the author gave no reason. The author can restore or delete it in the panel too, which withdraws that item | none: archived until deleted | built: the archive, the reason, restore and delete in the panel and through MCP (`restore_draft`, `delete_draft`; `get_draft_changes` says why a draft is archived). Records written before keep loading: one sent back is archived with no time. The draft sent back is an inbox item |
@@ -1969,7 +1969,7 @@ or an agent made it stays in the commit's trailers.
 The folder is `scenarios/` in the app's folder (see What the engine stores).
 
 What a scenario recorded is in its own folder, beside the rules it recorded:
-`runs/<run>/` (the log, frames and incidents), and `.plm/` for what this
+`runs/NNNN/` (the log, frames and incidents), and `.plm/` for what this
 computer keeps for it (the export cache, `state.json` with its pin, `drafts/`
 with the drafts' trial results). Where each goes and how it is cleaned up:
 What the engine stores. A new scenario's `.gitignore`
@@ -1977,17 +1977,31 @@ What the engine stores. A new scenario's `.gitignore`
 engine first writes one of them it adds them to the repository's own
 `.git/info/exclude` when missing, so nothing recorded is ever versioned,
 whatever the scenario's history; the engine never edits the author's
-`.gitignore`. Ids do not change (`<scenario>-NNNN`, `<scenario>-<seq>-<kind>`):
-the id names the scenario folder, so `run_dir` and `incident_dir` of the
-workspace turn an id into a path, and nothing else builds one. Deleting a
-scenario deletes its records with it. What is not about one scenario (the
+`.gitignore`.
+
+A scenario goes by its folder's name, and the folder a record is in says whose
+it is (owner, 2026-12-24). The record's own folder never repeats the name: a
+run is `runs/NNNN/`, an incident `incidents/<seq>-<kind>/`. The API, MCP and
+the panel know them by ids that do name the scenario (`<scenario>-NNNN`,
+`<scenario>-<seq>-<kind>`): `run_dir`, `incident_dir` and `incident_owner` of
+the workspace turn an id into a path and back, and nothing else does. So when
+a person renames the folder, its runs and incidents stay, under ids with the
+new name. A file inside a record that still says the old name is not asked
+whose it is. What is kept outside the folder does not follow: an inbox item
+still names the old scenario (the item keeps its own copies of its frames),
+and so does the page and window chosen for it in `workspace.json`.
+
+Deleting a scenario deletes its records with it. What is not about one scenario (the
 token, `workspace.json`, the log) is in `workspace/` in the app's folder.
 
 A workspace laid out the old way (`runs/`, `incidents/`, `cache/`, `state/`,
 `drafts/`, `samples/` at its root, or incidents in a scenario's `incidents/`)
 has them moved into their scenarios once, when `serve` starts: by exact name,
 so `plm-space` and `plm-space-ship` never take each other's, and an incident
-into the run it names (deleted when that run is gone); a rename within a
+into the run it names (deleted when that run is gone). Runs and incidents in a
+scenario's folder that still carry a scenario's name (`<scenario>-NNNN`) lose
+it at the same time, whichever name it is; one whose number is taken stays as
+it was. A move is a rename within a
 disk, across disks a copy checked by size before the original goes. What
 names no scenario or run there, or fails to move, stays where it was, is not
 read, and is named in the log; a second start moves nothing. Spec:

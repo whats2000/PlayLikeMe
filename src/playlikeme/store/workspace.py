@@ -18,8 +18,8 @@ from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
 from playlikeme.store.frame_settings import FrameSettings, read_settings
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
-from playlikeme.store.records import (INCIDENT_OWNER, INCIDENTS, MARKS, PLM, PROFILE, RUN_OWNER, RUNS,
-                                      ensure_excluded)
+from playlikeme.store.records import (INCIDENT_FOLDER, INCIDENT_OWNER, INCIDENTS, MARKS, PLM, PROFILE,
+                                      RUN_FOLDER, RUN_OWNER, RUNS, ensure_excluded)
 from playlikeme.imageio import read_image
 
 _RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
@@ -45,10 +45,12 @@ class Workspace:
         self.janitor = janitor   # a store.janitor.Janitor: frame cleanup then runs off the caller's thread
 
     # -- what a scenario recorded: in its own folder (store/records.py) -----------------------
-    # A run is `<scenario>-NNNN`, an incident `<scenario>-<seq>-<kind>[-n]` kept in the run that
-    # paused: the id names its scenario, so these turn an id into a path, and nothing else builds
-    # one. Only this layout is read: what a workspace laid out the old way held is moved in at
-    # start (records.migrate), and what could not move is named in the log, never read.
+    # The folder it is in says whose a record is, and its own name never repeats it: a run is
+    # `runs/NNNN/`, an incident `incidents/<seq>-<kind>[-n]/` in the run that paused. So a scenario
+    # folder renamed by hand keeps them. Everyone else knows them by an id that names the scenario
+    # (`<scenario>-NNNN`, `<scenario>-<seq>-<kind>[-n]`): these turn an id into a path and back, and
+    # nothing else does. Only this layout is read: what was laid out an old way is moved at start
+    # (records.migrate), and what could not move is named in the log, never read.
 
     def scenario_dir(self, scenario: str) -> Path:
         return self.scenarios_dir / scenario
@@ -64,8 +66,9 @@ class Workspace:
     def run_dir(self, rid: str) -> Path:
         """The folder of run `rid` (it may not exist)."""
         m = RUN_OWNER.fullmatch(rid) if RUN_ID.fullmatch(rid) else None   # never a path of another folder
-        owner = m["scenario"] if m else rid
-        return self.scenario_dir(owner) / RUNS / rid
+        if m is None:   # no run's id: a folder no run has
+            return self.scenario_dir(rid) / RUNS / rid
+        return self.scenario_dir(m["scenario"]) / RUNS / m["name"]
 
     def run_incidents_dir(self, rid: str) -> Path:
         """Where run `rid` writes its incident bundles: they are its evidence, and go with it."""
@@ -81,8 +84,8 @@ class Workspace:
             if not d.is_dir():
                 continue
             for p in d.iterdir():
-                if p.is_dir() and (m := INCIDENT_OWNER.fullmatch(p.name)) and m["scenario"] == scenario:
-                    yield p.name, p
+                if p.is_dir() and INCIDENT_FOLDER.fullmatch(p.name):
+                    yield f"{scenario}-{p.name}", p
 
     def incident_dir(self, iid: str) -> Path | None:
         """The folder of incident bundle `iid`, looked for in its scenario's runs; None when no
@@ -92,10 +95,19 @@ class Workspace:
             return None
         runs = self.scenario_dir(m["scenario"]) / RUNS
         try:
-            found = [r / INCIDENTS / iid for r in runs.iterdir()] if runs.is_dir() else []
+            found = [r / INCIDENTS / m["name"] for r in runs.iterdir()] if runs.is_dir() else []
         except OSError:
             return None
         return next((d for d in sorted(found) if d.is_dir()), None)
+
+    def incident_owner(self, iid: str) -> tuple[str, str] | None:
+        """The scenario and the run that keep incident `iid`, by the folders it is in (its own file
+        may still say what they were called then); None when no run keeps it."""
+        d = self.incident_dir(iid)
+        if d is None:
+            return None
+        scenario = INCIDENT_OWNER.fullmatch(iid)["scenario"]
+        return scenario, f"{scenario}-{d.parent.parent.name}"
 
     def incidents(self, scenario: str | None = None) -> list[str]:
         """The incident bundles kept (of `scenario` only, when given), in their runs."""
@@ -208,8 +220,7 @@ class Workspace:
         for s in [scenario] if scenario is not None else self.scenario_ids():
             d = self.scenario_dir(s) / RUNS
             if d.is_dir():
-                names |= {p.name for p in d.iterdir() if p.is_dir() and
-                          (m := RUN_OWNER.fullmatch(p.name)) and m["scenario"] == s}
+                names |= {f"{s}-{p.name}" for p in d.iterdir() if p.is_dir() and RUN_FOLDER.fullmatch(p.name)}
         return sorted(names)
 
     def frame(self, ref: str) -> np.ndarray | None:
@@ -259,8 +270,9 @@ class Workspace:
                 keep: Keep | None = None) -> Run:
         pat = re.compile(re.escape(scenario) + r"-(\d+)")
         used = [int(m.group(1)) for n in self.runs(scenario) if (m := pat.fullmatch(n))]
-        rid = f"{scenario}-{max(used, default=0) + 1:04d}"
-        d = self.runs_folder(scenario) / rid
+        name = f"{max(used, default=0) + 1:04d}"
+        rid = f"{scenario}-{name}"
+        d = self.runs_folder(scenario) / name
         d.mkdir(parents=True)
         return Run(rid, d, RunDb(d / DB_FILE),
                    FrameStore(d / "frames", max_bytes, keep or self.frame_settings.keep, self.janitor,

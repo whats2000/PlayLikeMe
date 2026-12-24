@@ -117,7 +117,7 @@ def _scenario_ws(tmp_path):
 
 
 def _incident(folder, name, run=None):
-    d = folder / name
+    d = folder / name.removeprefix("toy-")
     d.mkdir(parents=True)
     data = {"bundle_schema": 1, "kind": "unknown_state"}
     if run is not None:
@@ -132,7 +132,8 @@ def test_an_incident_is_written_in_its_runs_folder_and_found_by_id(tmp_path):
     folder = ws.run_incidents_dir("toy-0001")
     assert folder == ws.run_dir("toy-0001") / "incidents"
     iid = _incident(folder, "toy-000012-unknown_state", run="toy-0001")
-    assert ws.incident_dir(iid) == folder / iid
+    assert ws.incident_dir(iid) == folder / "000012-unknown_state"
+    assert ws.incident_owner(iid) == ("toy", "toy-0001")
     assert ws.incidents("toy") == [iid] and ws.incidents() == [iid]
 
 
@@ -161,10 +162,10 @@ def test_an_incident_id_is_unique_among_the_scenarios_runs(tmp_path):
         report = runner.run(100)[-1]
         run.log.close()
         assert report.incident.parent == run.dir / "incidents"
-        ids.append(report.incident.name)
+        ids.append(f"toy-{report.incident.name}")
     assert ids[0] != ids[1] and ids[1] == ids[0] + "-2"
     assert sorted(auth.ws.incidents("toy")) == sorted(ids)
-    assert {auth.ws.incident_dir(i).parent.parent.name for i in ids} == {"toy-0001", "toy-0002"}
+    assert [auth.ws.incident_owner(i) for i in ids] == [("toy", "toy-0001"), ("toy", "toy-0002")]
 
 
 def test_an_incident_not_kept_has_no_folder(tmp_path):

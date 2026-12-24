@@ -28,8 +28,11 @@ log = logging.getLogger(__name__)
 
 RUNS, INCIDENTS, PLM, MARKS = "runs", "incidents", ".plm", "marks"
 EXCLUDED = (f"{RUNS}/", f"{INCIDENTS}/", f"{PLM}/")
-RUN_OWNER = re.compile(r"(?P<scenario>.+)-\d+")                               # <scenario>-NNNN
-INCIDENT_OWNER = re.compile(r"(?P<scenario>.+)-\d+-[A-Za-z_]+(?:-\d+)?")     # <scenario>-<seq>-<kind>[-n]
+# a record's folder, in its scenario's; its id is the scenario's name before that
+RUN_FOLDER = re.compile(r"[0-9]+")                                 # NNNN
+INCIDENT_FOLDER = re.compile(r"[0-9]+-[A-Za-z_]+(?:-[0-9]+)?")     # <seq>-<kind>[-n]
+RUN_OWNER = re.compile(rf"(?P<scenario>.+)-(?P<name>{RUN_FOLDER.pattern})")
+INCIDENT_OWNER = re.compile(rf"(?P<scenario>.+)-(?P<name>{INCIDENT_FOLDER.pattern})")
 _MOVING = ".moving"
 
 _checked: set[str] = set()   # scenario folders whose exclude this process already saw complete
@@ -214,6 +217,24 @@ def _bundle_run(bundle: Path) -> str | None:
     return run if isinstance(run, str) and RUN_OWNER.fullmatch(run) else None
 
 
+def _drop_names(scenario_dir: Path, out: Moved) -> None:
+    """Runs and incidents an earlier version named after their scenario (`<scenario>-NNNN`) lose the
+    name: the folder they are in says whose they are, whatever it was called then. The scenario's own
+    come first; one whose number is taken stays and is named in the log."""
+    runs = scenario_dir / RUNS
+    if not runs.is_dir():
+        return
+    named = [(p, m) for p in sorted(runs.iterdir()) if p.is_dir() and (m := RUN_OWNER.fullmatch(p.name))]
+    for p, m in sorted(named, key=lambda x: x[1]["scenario"] != scenario_dir.name):
+        _one(p, runs / m["name"], scenario_dir, out)
+    for run in sorted(runs.iterdir()):
+        d = run / INCIDENTS
+        if RUN_FOLDER.fullmatch(run.name) and d.is_dir():
+            for p in sorted(d.iterdir()):
+                if p.is_dir() and (m := INCIDENT_OWNER.fullmatch(p.name)):
+                    _one(p, d / m["name"], scenario_dir, out)
+
+
 def _incidents_into_runs(ws, sources: list[Path], known: set[str], out: Moved) -> None:
     """Incident bundles kept apart from their runs go into the run each names: they are its
     evidence. One whose run is gone goes with it (deleted); one that names no run, or whose
@@ -233,10 +254,11 @@ def _incidents_into_runs(ws, sources: list[Path], known: set[str], out: Moved) -
             if owner != m["scenario"] or not (ws.scenarios_dir / owner).is_dir():
                 out.orphans.append(p)
                 continue
-            run_dir = ws.scenarios_dir / owner / RUNS / run
+            run_dir = ws.run_dir(run)
             if run_dir.is_dir():
-                _one(p, run_dir / INCIDENTS / p.name, ws.scenarios_dir / owner, out)
-            elif (ws.root / RUNS / run).is_dir():   # its run could not move: it waits for it
+                _one(p, run_dir / INCIDENTS / m["name"], ws.scenarios_dir / owner, out)
+            elif any((d / RUNS / run).is_dir() for d in (ws.root, ws.scenarios_dir / owner)):
+                # its run could not move: it waits for it
                 out.orphans.append(p)
             else:
                 try:
@@ -254,7 +276,8 @@ def migrate(ws) -> Moved:
     """Move the records of a folder laid out an old way into the scenarios of `ws`, by exact
     name: `runs/<s>-NNNN/`, `cache/<s>/`, `state/<s>.json`, `drafts/<s>/` and `samples/<s>/` at
     the workspace's root; incident bundles, at its root or in `scenarios/<s>/incidents/`, into
-    the run each names (deleted when that run is gone). What names no scenario of the folder (or
+    the run each names (deleted when that run is gone). In a scenario's folder, runs and incidents
+    still named after a scenario lose that name. What names no scenario of the folder (or
     no run) stays where it is and is named in the log, never read; so does what fails to move.
     A second start finds nothing more to move."""
     out = Moved()
@@ -270,8 +293,10 @@ def migrate(ws) -> Moved:
             if m is None or m["scenario"] not in known:
                 out.orphans.append(p)
                 continue
-            _one(p, scenarios / m["scenario"] / RUNS / p.name, scenarios / m["scenario"], out)
+            _one(p, scenarios / m["scenario"] / RUNS / m["name"], scenarios / m["scenario"], out)
         _rmdir(old)
+    for s in sorted(known):
+        _drop_names(scenarios / s, out)
     _incidents_into_runs(ws, [root / INCIDENTS] + [scenarios / s / INCIDENTS for s in sorted(known)], known, out)
     for kind, name in (("cache", "cache"), ("drafts", "drafts"), ("samples", MARKS)):
         old = root / kind
@@ -290,7 +315,7 @@ def migrate(ws) -> Moved:
                 _one(p, scenarios / p.stem / PLM / "state.json", scenarios / p.stem, out)
         _rmdir(old)
     if out.moved:
-        log.info("moved %d records of the workspace %s into their scenarios' folders", len(out.moved), root)
+        log.info("moved %d records of the workspace %s into place in their scenarios' folders", len(out.moved), root)
     if out.orphans:
         log.warning("these records name no scenario or run in %s, are not read, and stay where they are "
                     "for you to move or delete: %s", scenarios, ", ".join(str(p) for p in out.orphans))

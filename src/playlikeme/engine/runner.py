@@ -828,19 +828,19 @@ class Runner:
             self._pause(report, IncidentKind.STUCK, "pause.stuck", event=event_id, count=count)
 
     def _run_id(self) -> str | None:
-        """The run's id is its log's folder name; a run without a log has none."""
+        """The run by its log's folder name; a run without a log has none."""
         path = getattr(self.run_log, "path", None)
         return Path(path).parent.name if path is not None else None
 
-    def _incident_taken(self, iid: str) -> bool:
-        """Whether another run of the scenario keeps an incident `iid`: a run's incidents are in
-        its folder (`runs/<run>/incidents/`), and their ids are unique among the scenario's runs."""
+    def _incident_taken(self, name: str) -> bool:
+        """Whether another run of the scenario keeps an incident folder `name`: a run's incidents are
+        in its folder (`runs/NNNN/incidents/`), and their names are unique among the scenario's runs."""
         path = getattr(self.run_log, "path", None)
         if path is None:
             return False
         runs = Path(path).parent.parent
         try:
-            return any((r / "incidents" / iid).exists() for r in runs.iterdir())
+            return any((r / "incidents" / name).exists() for r in runs.iterdir())
         except OSError:
             return False
 

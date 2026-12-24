@@ -96,10 +96,10 @@ def _bundle(path) -> dict | None:
 
 
 def _incidents(auth: Authoring, sid: str, rid: str, db: RunReader) -> list[dict]:
-    """The kept bundles this run wrote: those in its folder. A bundle records its run id; an
-    older one does not, and is matched on its pause line: same seq and kind, logged 0 to 10 s
+    """The kept bundles this run wrote: those in its folder. A bundle records that a run wrote it;
+    an older one does not, and is matched on its pause line: same seq and kind, logged 0 to 10 s
     after the bundle's pause."""
-    name = re.compile(re.escape(sid) + r"-(\d{6,})-[a-z_]+(-\d+)?")
+    name = re.compile(r"(\d{6,})-[a-z_]+(-\d+)?")
     out = []
     folder = auth.ws.run_incidents_dir(rid)
     try:
@@ -109,7 +109,7 @@ def _incidents(auth: Authoring, sid: str, rid: str, db: RunReader) -> list[dict]
     for path in paths:
         m = name.fullmatch(path.name)
         info = _bundle(path) if m else None
-        if info is None or ("run" in info and info["run"] != rid):
+        if info is None:
             continue
         seq, kind = int(m.group(1)), info.get("kind", "")
         found = db.pauses(seq, kind)
@@ -121,7 +121,7 @@ def _incidents(auth: Authoring, sid: str, rid: str, db: RunReader) -> list[dict]
         if not found:
             continue
         hit = found[0]
-        out.append({"id": path.name, "seq": seq, "kind": kind, "reason": info.get("reason", ""),
+        out.append({"id": f"{sid}-{path.name}", "seq": seq, "kind": kind, "reason": info.get("reason", ""),
                     "mode": info.get("mode"), "recovered": hit["back"] is not None,
                     "at": hit["wall_ms"], "near": hit["near"], "back": hit["back"]})
     return out

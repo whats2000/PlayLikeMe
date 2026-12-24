@@ -48,7 +48,7 @@ def _record_everything(ws: Workspace, sid: str) -> None:
     run = ws.new_run(sid)
     write_image(run.dir / "frames" / f"{FID}.png", render("menu"))
     run.log.close()
-    bundle = ws.run_incidents_dir(run.id) / f"{sid}-000003-unknown_state"
+    bundle = ws.run_incidents_dir(run.id) / "000003-unknown_state"
     (bundle / "frames").mkdir(parents=True, exist_ok=True)
     (bundle / "incident.json").write_text('{"scenario_id": "%s"}' % sid, encoding="utf-8")
     ws.drafts_dir(sid).mkdir(parents=True, exist_ok=True)
@@ -64,12 +64,12 @@ def test_a_run_and_an_incident_are_written_in_their_scenario(tmp_path):
     run = ws.new_run("toy")
     run.log.close()
     folder = ws.scenarios_dir / "toy"
-    assert run.dir == folder / "runs" / "toy-0001" and run.dir.is_dir()
+    assert run.id == "toy-0001" and run.dir == folder / "runs" / "0001" and run.dir.is_dir()
     assert ws.run_dir("toy-0001") == run.dir
     assert ws.run_incidents_dir("toy-0001") == run.dir / "incidents"
     assert ws.incident_dir("toy-000012-stuck") is None                 # none kept yet
-    (run.dir / "incidents" / "toy-000012-stuck").mkdir(parents=True)
-    assert ws.incident_dir("toy-000012-stuck") == run.dir / "incidents" / "toy-000012-stuck"
+    (run.dir / "incidents" / "000012-stuck").mkdir(parents=True)
+    assert ws.incident_dir("toy-000012-stuck") == run.dir / "incidents" / "000012-stuck"
     assert ws.cache_dir("toy") == folder / ".plm" / "cache"
     assert ws.state_file("toy") == folder / ".plm" / "state.json"
     assert ws.drafts_dir("toy") == folder / ".plm" / "drafts"
@@ -87,8 +87,8 @@ def test_names_that_share_a_prefix_never_take_each_others_records(tmp_path):
     assert ws.run_dir("plm-space-ship-0002").parent.parent.name == "plm-space-ship"
     for iid, rid in (("plm-space-ship-000007-stuck", "plm-space-ship-0001"),
                      ("plm-space-000007-node_error-2", "plm-space-0001")):
-        (ws.run_incidents_dir(rid) / iid).mkdir(parents=True)
-        assert ws.incident_dir(iid).parent.parent.name == rid
+        (ws.run_incidents_dir(rid) / iid[len(rid) - 4:]).mkdir(parents=True)
+        assert ws.incident_dir(iid).parent.parent == ws.run_dir(rid)
     assert ws.incidents("plm-space") == ["plm-space-000007-node_error-2"]
     assert ws.incidents("plm-space-ship") == ["plm-space-ship-000007-stuck"]
     assert ws.runs() == ["plm-space-0001", "plm-space-ship-0001", "plm-space-ship-0002"]
@@ -117,7 +117,7 @@ def test_runs_keep_counts_each_scenario_in_its_own_folder(tmp_path):
     ws.prune_runs()
     assert ws.runs("a") == ["a-0003", "a-0004", "a-0005"]
     assert ws.runs("a-b") == ["a-b-0003", "a-b-0004", "a-b-0005"]
-    assert not (ws.scenarios_dir / "a" / "runs" / "a-0001").exists()
+    assert not (ws.scenarios_dir / "a" / "runs" / "0001").exists()
 
 
 # -- what a scenario's git ignores ---------------------------------------------------------------
@@ -222,10 +222,10 @@ def test_moving_puts_each_record_in_its_scenario_and_run_and_leaves_the_orphans(
     s = "scenarios/plm-space"
     ship = "scenarios/plm-space-ship"
     tree = _tree(root)
-    assert {f"{s}/runs/plm-space-0001", f"{s}/runs/plm-space-0002", f"{ship}/runs/plm-space-ship-0001",
-            f"{s}/runs/plm-space-0001/incidents/plm-space-000004-stuck",
-            f"{s}/runs/plm-space-0002/incidents/plm-space-000006-stuck",
-            f"{ship}/runs/plm-space-ship-0001/incidents/plm-space-ship-000002-unknown_state",
+    assert {f"{s}/runs/0001", f"{s}/runs/0002", f"{ship}/runs/0001",
+            f"{s}/runs/0001/incidents/000004-stuck",
+            f"{s}/runs/0002/incidents/000006-stuck",
+            f"{ship}/runs/0001/incidents/000002-unknown_state",
             f"{s}/.plm/cache/abc", f"{s}/.plm/drafts", f"{s}/.plm/marks/go"} <= tree
     assert (root / ship / ".plm" / "state.json").read_text(encoding="utf-8") == '{"pinned": 2}'
     assert not {"runs/plm-space-0001", "cache", "drafts", f"{s}/incidents", "samples/plm-space"} & tree
@@ -300,7 +300,7 @@ def test_across_disks_it_copies_checks_then_deletes(tmp_path, monkeypatch):
     moved = records.migrate(Workspace(root))
     monkeypatch.undo()
     assert renamed and all(p.name.endswith(".moving") for p in renamed)   # never the original
-    assert (root / "scenarios/plm-space/runs/plm-space-0001/frames" / f"{FID}.png").is_file()
+    assert (root / "scenarios/plm-space/runs/0001/frames" / f"{FID}.png").is_file()
     assert not (root / "runs" / "plm-space-0001").exists()
     assert len(moved.moved) == MOVED
 
@@ -313,7 +313,7 @@ def test_a_copy_that_does_not_check_out_is_taken_back_and_the_original_stays(tmp
         moved = records.migrate(Workspace(root))
     assert moved.moved == []
     assert (root / "runs" / "plm-space-0001" / "frames" / f"{FID}.png").is_file()
-    assert not (root / "scenarios/plm-space/runs/plm-space-0001").exists()
+    assert not (root / "scenarios/plm-space/runs/0001").exists()
     assert not list((root / "scenarios").rglob("*.moving"))
     assert "plm-space-0001" in caplog.text
     # the incidents wait for their runs, which stayed: none is taken for gone
@@ -357,6 +357,94 @@ def test_a_handoff_made_before_the_move_still_opens_its_frames(tmp_path):
     shutil.rmtree(b.ws.run_dir("plm-space-0001"))
     assert b.ws.frame(ref) is not None                   # the handoff's own copy
     assert b.ws.frame("incident/plm-space-000004-stuck/1") is None   # gone with its run
+
+
+# -- the folder alone says whose a record is ------------------------------------------------------
+
+def _named_folder(root: Path, folder: str, name: str) -> Workspace:
+    """Scenario folder `folder` holding two runs and an incident named after scenario `name`, as an
+    earlier version kept them."""
+    runs = root / "scenarios" / folder / "runs"
+    for n in ("0001", "0002"):
+        write_run(runs / f"{name}-{n}", [{"seq": 0, "t_ms": 0, "state": "menu", "frame": FID}])
+        write_image(runs / f"{name}-{n}" / "frames" / f"{FID}.png", render("menu"))
+    _bundle(runs / f"{name}-0002" / "incidents" / f"{name}-000001-stuck", f"{name}-0002")
+    return Workspace(root)
+
+
+def test_a_renamed_scenario_keeps_its_runs_and_incidents(tmp_path):
+    ws = Workspace(toy_workspace(tmp_path))
+    _record_everything(ws, "toy")
+    (ws.scenarios_dir / "toy").rename(ws.scenarios_dir / "other")
+    assert ws.runs() == ["other-0001"] and ws.runs("toy") == []
+    assert ws.incidents("other") == ["other-000003-unknown_state"]
+    assert ws.incident_dir("other-000003-unknown_state").is_dir()
+    assert ws.frame(f"run/other-0001/{FID}") is not None
+    for _ in range(4):
+        ws.new_run("other").log.close()
+    ws.prune_runs()                                    # it counts among the runs kept, and goes in turn
+    assert ws.runs("other") == ["other-0003", "other-0004", "other-0005"]
+    assert sorted(p.name for p in (ws.scenarios_dir / "other" / "runs").iterdir()) == ["0003", "0004", "0005"]
+
+
+def test_records_named_after_their_scenario_lose_the_name_once(tmp_path):
+    for folder in ("toy", "other"):                    # `other`: renamed before this version
+        ws = _named_folder(tmp_path / folder, folder, "toy")
+        moved = records.migrate(ws)
+        assert not moved.failed and not moved.orphans and not moved.deleted
+        assert ws.runs() == [f"{folder}-0001", f"{folder}-0002"]
+        assert ws.incidents() == [f"{folder}-000001-stuck"]
+        assert ws.frame(f"incident/{folder}-000001-stuck/1") is not None
+        with ws.read_run(f"{folder}-0002") as db:
+            assert [ln["state"] for ln in db.lines()] == ["menu"]
+        assert records.migrate(ws).moved == []
+
+
+def test_two_records_of_one_number_are_never_mixed(tmp_path, caplog):
+    ws = _named_folder(tmp_path, "other", "toy")
+    write_run(ws.scenarios_dir / "other" / "runs" / "other-0001", [{"seq": 0, "t_ms": 0, "state": "list"}])
+    with caplog.at_level(logging.WARNING, logger="playlikeme"):
+        moved = records.migrate(ws)
+    with ws.read_run("other-0001") as db:              # its own name comes first
+        assert [ln["state"] for ln in db.lines()] == ["list"]
+    assert [p.name for p in moved.failed] == ["toy-0001"] and "toy-0001" in caplog.text
+    assert (ws.scenarios_dir / "other" / "runs" / "toy-0001" / "frames" / f"{FID}.png").is_file()
+
+
+def test_an_incident_waits_for_a_run_that_could_not_take_its_new_name(tmp_path, monkeypatch):
+    ws = _named_folder(tmp_path, "toy", "toy")
+    _bundle(ws.scenarios_dir / "toy" / "incidents" / "toy-000004-stuck", "toy-0001")
+    real = records._move
+
+    def held(src, dest):
+        if src.name == "toy-0001":
+            raise PermissionError("in use")
+        return real(src, dest)
+    monkeypatch.setattr(records, "_move", held)
+    assert records.migrate(ws).deleted == []
+    monkeypatch.undo()
+    assert records.migrate(ws).deleted == []
+    assert ws.incidents() == ["toy-000001-stuck", "toy-000004-stuck"]
+
+
+def test_what_a_renamed_scenario_recorded_is_about_it(tmp_path):
+    """The incident's file still says the old name: the folder decides, not the file."""
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    run = a.ws.new_run("toy")
+    run.log.close()
+    d = run.dir / "incidents" / "000001-stuck"
+    _bundle(d, "toy-0001")
+    (d / "incident.json").write_text(json.dumps({"run": "toy-0001", "scenario_id": "toy", "kind": "stuck"}),
+                                     encoding="utf-8")
+    (a.ws.scenarios_dir / "toy").rename(a.ws.scenarios_dir / "other")
+    b = Authoring(tmp_path / "ws", FakeClock())
+    assert b.incident("other-000001-stuck").frames == ["incident/other-000001-stuck/1"]
+    b.handoff("other-000001-stuck", "look at this", [])
+    from playlikeme.store.handoffs import HandoffQueue
+    [item] = HandoffQueue(b.ws.queue_file).items()
+    assert item.scenario == "other" and item.incident == "other-000001-stuck"
+    from playlikeme.authoring.verify import _frame_refs
+    assert "incident/other-000001-stuck/1" in _frame_refs(b, "other", 10)
 
 
 # -- a workspace in the user data folder ----------------------------------------------------------

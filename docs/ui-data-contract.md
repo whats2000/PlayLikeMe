@@ -706,6 +706,6 @@ treats each as a deviation from the demo, not as data to fake.
   changed state, and pruned with the run's frame store; `run.frame_ranges` says
   which steps still show a frame (their own or the nearest earlier one).
 - `run.incidents[]`: a bundle is kept in the folder of the run that wrote it
-  (`runs/<run>/incidents/`), goes with that run, and is listed for that run only.
+  (`runs/NNNN/incidents/`), goes with that run, and is listed for that run only.
   A bundle written before runs were recorded has no run id; it is matched on its
   step, kind and pause time (its log line within 10 s after).

@@ -50,13 +50,14 @@ BUNDLE_SCHEMA = 1
 def write_incident(dir: Path, *, scenario, pause: Pause, mode, state: str | None,
                    expected: str | None, frames, trace, evidence, values: dict[str, float],
                    run: str | None = None, taken=None) -> Path:
-    """Write the evidence bundle for a pause and return its folder. `run` is the id
-    of the run that paused, when it keeps a run log; it is recorded only then. `taken`
-    answers whether an id is in use elsewhere (another run of the scenario keeps it): the id
-    is unique among those too, not only in `dir`."""
+    """Write the evidence bundle for a pause and return its folder, named `<seq>-<kind>[-n]`:
+    whose it is, the folder it is in says. `run` is the folder name of the run that paused, when
+    it keeps a run log; it is recorded only then. `taken` answers whether a name is in use
+    elsewhere (another run of the scenario keeps it): it is unique among those too, not only in
+    `dir`."""
     s = scenario.scenario
     seq = frames[-1].seq if frames else -1
-    base = Path(dir) / f"{s.id}-{max(seq, 0):06d}-{pause.kind}"
+    base = Path(dir) / f"{max(seq, 0):06d}-{pause.kind}"
     out, n = base, 1
     while out.exists() or (taken is not None and taken(out.name)):
         n += 1

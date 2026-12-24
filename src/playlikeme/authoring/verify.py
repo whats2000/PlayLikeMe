@@ -3,7 +3,6 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Verify a draft: the author's samples and recorded frames, draft against live."""
-import json
 import os
 import random
 import re
@@ -166,24 +165,15 @@ def _check_samples(auth, scenario, loaded):
     return checks, skipped
 
 
-def _incident_scenario(bundle) -> str | None:
-    """The scenario an incident bundle names; its folder name is not proof (`toy-2-…` starts with `toy-`)."""
-    try:
-        info = json.loads((bundle / "incident.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return info.get("scenario_id") if isinstance(info, dict) else None
-
-
 def _frame_refs(auth, scenario, limit):
     """The newest `limit` frames: this scenario's incident frames and the run-log frames still kept."""
     found: dict[str, float] = {}
     for name in auth.ws.incidents(scenario):
         b = auth.ws.incident_dir(name)
-        if b is not None and _incident_scenario(b) == scenario and (b / "frames").is_dir():
+        if b is not None and (b / "frames").is_dir():
             for p in (b / "frames").glob("*.png"):
                 if p.stem.isdigit():
-                    found[f"incident/{b.name}/{int(p.stem)}"] = p.stat().st_mtime
+                    found[f"incident/{name}/{int(p.stem)}"] = p.stat().st_mtime
     for run in auth.ws.runs(scenario):
         db = auth.ws.read_run(run)
         if db is None:

@@ -331,7 +331,7 @@ def _records_in_place(workspace: Path, scenarios: Path | None, before: Path | No
         moved.failed += records.move_profile(before_profile, workspace, profile_in_use).failed
     found = records.migrate(ws)
     if found.moved:
-        out(f"moved {len(found.moved)} runs, incidents, marks and caches into their scenarios' folders")
+        out(f"moved {len(found.moved)} runs, incidents, marks and caches into place in their scenarios' folders")
     if found.deleted:
         out(f"deleted {len(found.deleted)} incidents whose run was gone (see the log)")
     if found.orphans:

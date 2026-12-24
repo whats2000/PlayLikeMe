@@ -240,7 +240,7 @@ def test_incidents_match_their_own_run(tmp_path):
         assert a.auth.ws.incident_dir(second[0]["id"]).parent == a.auth.ws.run_dir(two) / "incidents"
         assert not (a.auth.ws.scenario_dir("toy") / "incidents").exists()
         info = a.auth.ws.incident_dir(second[0]["id"]) / "incident.json"
-        assert json.loads(info.read_text(encoding="utf-8"))["run"] == two
+        assert json.loads(info.read_text(encoding="utf-8"))["run"] == a.auth.ws.run_dir(two).name
         # A bundle written before runs were recorded still matches by its pause line.
         old = json.loads(info.read_text(encoding="utf-8"))
         del old["run"]

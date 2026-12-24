@@ -172,13 +172,13 @@ def test_mcp_has_no_live_tools(auth):
 def test_incident_from_a_real_pause_shows_bars_nodes_trace_and_mode(tmp_path):
     from test_authoring_views import _incident
     a, _, bundle = _incident(tmp_path)
-    text = _text(tools.get_incident(a, bundle.name))
+    text = _text(tools.get_incident(a, f"toy-{bundle.name}"))
     rows = json.loads((bundle / "evidence.json").read_text(encoding="utf-8"))
     scored = [r for r in rows if r["score"] is not None and r["bar"] is not None]
     assert scored, "the bundle records each evidence's bar"
     assert "vs bar None" not in text
     assert re.search(r"score [0-9.]+ vs bar [0-9.]+", text)
-    last = a.incident(bundle.name).frames[-1]
+    last = a.incident(f"toy-{bundle.name}").frames[-1]
     assert re.search(r"region \[\d+, \d+, \d+, \d+\] on " + re.escape(last), text)
     assert "mode live" in text
     assert "core.match" in text  # node versions

@@ -67,8 +67,8 @@ Never drive the game to debug: the author is often watching it for the very
 failure, and a run scrolls and refreshes it out from under them. Work from
 recorded frames, replays and incident bundles; run the game only when the
 author asks. What a scenario recorded is in its own folder: each run in
-`scenarios/<scenario>/runs/<run>/`, with its incidents in that run's
-`incidents/<incident>/`, and the author's marks in `.plm/marks/<template>/`
+`scenarios/<scenario>/runs/NNNN/` (run `<scenario>-NNNN`), with its incidents
+in that run's `incidents/<seq>-<kind>/` (incident `<scenario>-<seq>-<kind>`), and the author's marks in `.plm/marks/<template>/`
 (git never versions `runs/` or `.plm/`).
 
 ## The scenario's repository
