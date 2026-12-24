@@ -12,6 +12,8 @@ test('a double-clicked sash glides back to the default size', async ({ page }) =
   await sash.focus()
   for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+ArrowLeft')
   await expect.poll(async () => (await insp.boundingBox())!.width).toBeGreaterThan(w0 + 200)
+  // the keys' own slide is over, or the start is read on the way
+  await page.waitForFunction(() => document.getAnimations().length === 0)
   const far = (await insp.boundingBox())!.width
   // sample the width every frame from the double-click on
   const widths = page.evaluate(
