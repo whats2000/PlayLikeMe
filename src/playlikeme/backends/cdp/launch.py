@@ -187,17 +187,33 @@ def _new_window(port: int, url: str | None, window: tuple[int, int]) -> str:
         t.close()
 
 
-def fit_page_area(ws_url: str, width: int, height: int, sleep=time.sleep, wait_s: float = 3.0) -> tuple[int, int]:
+def fit_page_area(ws_url: str, width: int, height: int, sleep=time.sleep, wait_s: float = 3.0,
+                  answer_s: float = 10.0) -> tuple[int, int]:
     """Size the window of the tab at `ws_url` until its page area is width x height CSS px: the
     frame (window minus page) is measured, the outer window corrected by the difference, and the
     page area measured again, since bars can come and go. Best effort: a screen too small for the
-    window leaves it as large as it can be. Returns the page area it ended with."""
+    window leaves it as large as it can be. A page that gives no size for `answer_s` raises
+    CdpError. Returns the page area it ended with."""
     t = Transport.connect(ws_url, 5)
 
     def measure() -> tuple[int, int, int, int]:
-        v = t.call("Runtime.evaluate", expression="[innerWidth, innerHeight, outerWidth, outerHeight]",
-                   returnByValue=True)["result"]["value"]
-        return tuple(round(x) for x in v)
+        # A page going from one document to the next refuses the question, or never answers it (the
+        # transport then closes itself). Asked again a moment later, on a new connection when the
+        # old one closed, it answers.
+        nonlocal t
+        until = time.monotonic() + answer_s
+        while True:
+            try:
+                if t.closed:
+                    t = Transport.connect(ws_url, 5)
+                v = t.call("Runtime.evaluate", timeout_s=2,
+                           expression="[innerWidth, innerHeight, outerWidth, outerHeight]",
+                           returnByValue=True)["result"]["value"]
+                return tuple(round(x) for x in v)
+            except CdpError:
+                if time.monotonic() >= until:
+                    raise
+            sleep(0.1)
     try:
         got = t.call("Browser.getWindowForTarget")
         wid = got["windowId"]

@@ -323,3 +323,45 @@ def test_a_real_chrome_open_on_the_profile_with_no_debug_port_is_found_out(real)
         else:
             proc.kill()
         proc.wait(10)
+
+
+class _Page:
+    """A page that refuses the first `refused` measures, as Chrome does between two documents."""
+    def __init__(self, refused, closes=False):
+        self.refused, self.closes, self.closed = refused, closes, False
+
+    def call(self, method, timeout_s=None, **params):
+        assert not self.closed
+        if method == "Browser.getWindowForTarget":
+            return {"windowId": 1, "bounds": {}}
+        if self.refused:
+            self.refused -= 1
+            self.closed = self.closes
+            raise CdpError(f"{method}: Cannot find default execution context")
+        return {"result": {"value": [700, 520, 716, 610]}}
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("closes", [False, True])   # refused, or no reply: the connection closes
+def test_a_page_between_two_documents_is_measured_again(monkeypatch, closes):
+    page = _Page(refused=2, closes=closes)
+    connects = []
+
+    def connect(*a):
+        connects.append(a)
+        page.closed = False
+        return page
+    monkeypatch.setattr(launch.Transport, "connect", connect)
+    assert launch.fit_page_area("ws", 700, 520, sleep=lambda s: None) == (700, 520)
+    assert len(connects) == (3 if closes else 1)
+    assert page.closed
+
+
+def test_a_page_that_never_gives_its_size_is_said(monkeypatch):
+    page = _Page(refused=10**9)
+    monkeypatch.setattr(launch.Transport, "connect", lambda *a: page)
+    with pytest.raises(CdpError):
+        launch.fit_page_area("ws", 700, 520, sleep=lambda s: None, answer_s=0)
+    assert page.closed
