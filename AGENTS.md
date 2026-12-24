@@ -186,4 +186,12 @@ passes all four before it is committed:
 - `pnpm -C panel test` (Vitest)
 - `pnpm -C panel typecheck` (`vue-tsc --noEmit`)
 - `pnpm -C panel build` (writes `panel/dist`, which the daemon serves via `--ui-dir`)
-- `pnpm -C panel e2e` (Playwright, once it exists)
+- `pnpm -C panel e2e --project=<block>` (Playwright): the e2e of what the
+  change touches
+
+**Locally, run only the e2e that concerns the feature being changed. Once
+pushed, the pull request runs the whole suite by itself**
+(`.github/workflows/panel-e2e.yml`), and it must pass before the merge. The
+blocks are listed in `panel/e2e/engines.ts`: `canvas`, `inspector`, `run`,
+`composer`, `scenarios`, `checklist` and `shell` (the rest). A new block is
+added to the workflow too.

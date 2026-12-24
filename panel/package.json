@@ -11,7 +11,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "test": "vitest run",
     "typecheck": "vue-tsc --noEmit",
-    "e2e": "vite build && playwright test"
+    "e2e": "vite build && playwright test",
+    "e2e:evidence": "vite build && playwright test -c playwright.evidence.config.ts"
   },
   "dependencies": {
     "@comfyorg/litegraph": "0.17.2",

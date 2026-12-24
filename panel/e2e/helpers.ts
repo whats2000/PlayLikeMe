@@ -1,7 +1,8 @@
 import { expect, test as base, type Page } from '@playwright/test'
+import { mine, portOf } from './engines'
 
-/** PLM_E2E_PORT: a second run beside another in one checkout (see playwright.config.ts) */
-export const PORT = Number(process.env.PLM_E2E_PORT ?? 47690)
+/** this worker's own engine (engines.ts) */
+export const PORT = portOf(mine())
 export const BASE = `http://127.0.0.1:${PORT}`
 
 export interface OpenOptions {
@@ -14,8 +15,8 @@ export interface OpenOptions {
 }
 
 export function token(): string {
-  const t = process.env.PLM_TOKEN
-  if (!t) throw new Error('PLM_TOKEN is not set: global-setup did not run')
+  const t = process.env.PLM_TOKENS?.split(',')[mine()]
+  if (!t) throw new Error('PLM_TOKENS is not set: global-setup did not run')
   return t
 }
 

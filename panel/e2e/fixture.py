@@ -10,6 +10,9 @@ is started on it as a subprocess:
 
     uv run python e2e/fixture.py --port 47690 --workspace e2e/.ws
 
+With more ports (`--port 47690,47701`) a daemon is served on each, the second on a copy of the
+workspace beside it (`e2e/.ws-1`), so that they share nothing.
+
 `--dump DIR` builds the workspace, writes the served `/api/ui/run?scenario=toy`
 document of run 1 to `DIR/toy-run.json` and exits (the checked-in contract fixture).
 
@@ -311,7 +314,7 @@ def _age(run_dir: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int)
+    ap.add_argument("--port", type=lambda v: [int(p) for p in v.split(",")], help="one port, or several with commas: a daemon on each")
     ap.add_argument("--workspace", type=Path, required=True)
     ap.add_argument("--dump", type=Path, help="write toy-run.json (run 1) to this directory and exit; serves nothing")
     args = ap.parse_args()
@@ -322,12 +325,40 @@ def main() -> int:
     if args.port is None:
         ap.error("--port is required unless --dump is given")
     build_workspace(workspace)
+    places = [workspace]
+    for i in range(1, len(args.port)):   # a copy takes 2 s, building one 14 s
+        places.append(workspace.with_name(f"{workspace.name}-{i}"))
+        if places[i].exists():
+            _rmtree(places[i])
+        shutil.copytree(workspace, places[i])
+    children: list[subprocess.Popen] = []
+    try:
+        for port, place in zip(args.port, places):
+            children.append(_serve(port, place))
+        while all(c.poll() is None for c in children):
+            time.sleep(0.2)
+        return next(c.returncode for c in children if c.poll() is not None)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        for c in children:
+            if c.poll() is None:
+                c.terminate()
+        for c in children:
+            try:
+                c.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                c.kill()
+
+
+def _serve(port: int, workspace: Path) -> subprocess.Popen:
+    """The real daemon on `workspace`, listening on `port`."""
     # The version "on disk" is a file of the workspace the e2e can rewrite, and the daemon takes the
     # version it runs from that file at launch, as a real restart takes it from the source: a test
     # makes the two differ by writing the file, and a restart makes them agree again.
     version_file = workspace / "disk_version.py"
     version_file.write_text(f'__version__ = "{playlikeme.__version__}"\n', encoding="utf-8")
-    os.environ[VERSION_FILE_ENV] = str(version_file)   # a restarted daemon inherits it
+    env = {**os.environ, VERSION_FILE_ENV: str(version_file)}   # a restarted daemon inherits it
     # This interpreter runs the daemon itself (no `uv run` wrapper), so the process
     # the fixture terminates is the one holding the port.
     entry = ("import os, sys, pathlib, playlikeme, playlikeme.daemon.api as api; "
@@ -339,20 +370,9 @@ def main() -> int:
              "from playlikeme.cli import main; sys.exit(main(sys.argv[1:]))")
     # run from the clone, serve would take the clone's own scenarios/: the toy ones are here
     cmd = [sys.executable, "-c", entry, "serve", "--workspace", str(workspace),
-           "--scenarios", str(workspace / "scenarios"), "--ui-dir", str(PANEL / os.environ.get("PLM_E2E_DIST", "dist")), "--port", str(args.port),
+           "--scenarios", str(workspace / "scenarios"), "--ui-dir", str(PANEL / os.environ.get("PLM_E2E_DIST", "dist")), "--port", str(port),
            "--chrome-port", str(CHROME_PORT)]
-    child = subprocess.Popen(cmd, cwd=REPO)
-    try:
-        return child.wait()
-    except KeyboardInterrupt:
-        return 0
-    finally:
-        if child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                child.kill()
+    return subprocess.Popen(cmd, cwd=REPO, env=env)
 
 
 if __name__ == "__main__":

@@ -261,7 +261,7 @@ const TICKETS: Record<string, Ticket> = {
   },
 }
 
-test.describe('evidence', () => {
+test.describe('evidence', { tag: '@evidence' }, () => {
   test.describe.configure({ timeout: 180_000 })
   for (const [ticket, t] of Object.entries(TICKETS))
     for (const theme of ['light', 'dark'] as const)
