@@ -1,6 +1,9 @@
 # The inbox keeps dealt-with items 7 days, and watch says when one is withdrawn
 
-Changes design.md, "What the engine stores" (the agent's inbox row) and "The
+Status: built. It now lives in design.md: What the engine stores (the agent's inbox
+row) and The agent's inbox; design.md wins where the two differ.
+
+Changed design.md, "What the engine stores" (the agent's inbox row) and "The
 agent's inbox": it replaces owner decision 1 of `2026-12-22-agent-inbox.md`
 ("the rest fill up to 20 in all"). Owner, 2026-12-23: by time, 7 days, set in
 Settings > Advanced; no delete for now.

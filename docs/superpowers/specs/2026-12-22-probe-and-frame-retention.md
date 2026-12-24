@@ -1,6 +1,9 @@
 # Probing a new scenario, and keeping frames by time
 
-Status: draft for the owner's review, 2026-12-22. Nothing here is built.
+Status: built. It now lives in design.md: What the engine stores (the ordinary and
+protected frames rows and the runs kept) and Adding and sharing scenarios from the
+panel (a scenario with no states runs in Observe), with the settings and the whole
+frame rule in ui-data-contract.md (Frame retention); those win where they differ.
 
 ## Who it is for
 

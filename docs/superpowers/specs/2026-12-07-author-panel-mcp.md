@@ -1,7 +1,7 @@
 # Author panel, MCP server and Claude Code plugin — implementation design
 
-Status: draft for review. Not started. The panel's look and flows are being settled on the demo board;
-this document covers what sits behind them.
+Status: a working paper, kept as the record. What was built of it lives in design.md: Architecture, What the
+engine stores, Live status, One write path and The agent's roles; design.md wins where the two differ.
 
 ## Goal
 

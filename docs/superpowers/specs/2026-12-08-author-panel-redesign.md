@@ -1,6 +1,8 @@
 # Author panel redesign
 
-Status: phase 1 (View) built, 2026-12-15; phase 2 (Edit) not started.
+Status: phase 1 (View) built, 2026-12-15; phase 2 (Edit) not started. What was built
+lives in design.md: App surfaces, Alerts and Live status; Editing by hand says what
+comes of phase 2. design.md wins where they differ.
 Scope change, 2026-12-19: milestone 1 gets in-place adjustments only. The full
 editor (R1 to R6 and R8 as far as they cover building and wiring by hand) waits
 until recording is mature, and is built only if people need it. See "Editing by
