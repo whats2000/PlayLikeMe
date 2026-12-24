@@ -57,6 +57,8 @@ watch(status, (s) => (agent.runStatus = s), { immediate: true })
 const btn = ref<HTMLButtonElement | null>(null)
 const box = ref<HTMLElement | null>(null)
 const pv = ref(false)
+/** closed and still folding: what it shows stays until it has folded, or its height would jump */
+const folding = ref(false)
 /** the preview part unfolded (after 預覽 has made room for it) */
 const unfolded = ref(false)
 const pvPart = ref<HTMLElement | null>(null)
@@ -78,7 +80,7 @@ const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSo
  * it), so it gets a tip saying so. */
 const runs = computed(() => {
   // built only while 預覽 is open: a keystroke with it closed builds no handoff text
-  if (!pv.value) return []
+  if (!pv.value && !folding.value) return []
   const tok = new RegExp(`@${t('mk.word')}(\\d+)(?!\\d)`, 'g')
   // a picture call the panel wrote, wherever it is (in <images>, or beside a mark the words name):
   // the whole call, so words the author typed that only start like one are left alone
@@ -133,7 +135,7 @@ function spanPic(tg: MarkTarget): { span: Span; tail: string } | null {
   return sp && tg.kind === 'frame' ? { span: sp, tail: tg.frame } : null
 }
 const pvPics = computed<Shot[]>(() => {
-  if (!pv.value) return []
+  if (!pv.value && !folding.value) return []
   return marks.marks.map((m) => ({
     key: `m${m.n}`,
     src: m.thumb,
@@ -266,13 +268,16 @@ async function togglePreview(): Promise<void> {
   const k = ++pvSeq
   clearTimeout(pvTimer)
   unfolding = false
+  folding.value = false
   if (pv.value) {
     pv.value = false
     unfolded.value = false
     // folded, it goes back where it belongs
     const ms = motionMs()
     if (!ms) return place()
+    folding.value = true
     pvTimer = setTimeout(() => {
+      folding.value = false
       if (k === pvSeq && !pv.value) place()
     }, ms)
     return
@@ -1133,8 +1138,8 @@ onBeforeUnmount(() => {
             <!-- one box scrolls: the pictures, the note and the text together. It is no Tab stop: a
                  browser makes a scroller with nothing focusable in it one (nothing marked), and the
                  round from the text goes to the pictures, then 預覽 -->
-            <div v-show="pv" ref="pvScroll" class="pv-box" tabindex="-1">
-            <template v-if="pv && pvPics.length">
+            <div v-show="pv || folding" ref="pvScroll" class="pv-box" tabindex="-1">
+            <template v-if="(pv || folding) && pvPics.length">
               <div class="pv-imgs">
                 <figure
                   v-for="s in pvPics"
