@@ -20,7 +20,7 @@ export const mine = () => Number(process.env.TEST_PARALLEL_INDEX ?? 0) % WORKERS
 /** The suite in blocks, one a part of the panel: `pnpm e2e --project=composer` runs one. A spec in
  * no block is in `shell`, so none is ever left out. */
 export const BLOCKS: Record<string, string[]> = {
-  canvas: ['canvas', 'canvas-panes', 'collapse', 'fold', 'incident-node', 'keys', 'l2drag', 'l2follow', 'l2step', 'level2', 'outline', 'selection', 'shiftsnap', 'step-action'],
+  canvas: ['canvas', 'canvas-panes', 'canvas-slow', 'collapse', 'fold', 'incident-node', 'keys', 'l2drag', 'l2follow', 'l2step', 'level2', 'outline', 'selection', 'shiftsnap', 'step-action'],
   inspector: ['evidence', 'f8', 'incident-flyout', 'inspector', 'inspector-bottom', 'inspector-parity', 'template-marks'],
   run: ['log', 'long', 'runstart', 'runstart-launch', 'runstart-port', 'status', 'timeline'],
   composer: ['agent', 'composer-resize', 'dismiss', 'inbox', 'marks', 'vscode-keys'],

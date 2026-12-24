@@ -65,9 +65,19 @@ for (const [w0, to, how] of [
   [1200, 'past', 'narrowed past its right side: kept inside at once, then'],
   [1200, 'inside', 'narrowed, it still inside:'],
   [900, 1300, 'widened:'],
+  [1200, 'late', 'narrowed on a slow computer (the canvas told 400 ms late):'],
 ] as const) {
   test(`a window resize (${w0} -> ${to}), ${how} the composer moves once, with the refit marks, clear of the mark, typing kept`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('plm.locale', JSON.stringify('zh-TW')))
+    if (to === 'late')
+      await page.addInitScript(() => {
+        const RO = window.ResizeObserver
+        window.ResizeObserver = class extends RO {
+          constructor(told: ResizeObserverCallback) {
+            super((entries, o) => (entries.some((x) => (x.target as Element).querySelector('.gc-cv')) ? setTimeout(() => told(entries, o), 400) : told(entries, o)))
+          }
+        }
+      })
     await openKit(page, w0, 'light', { run: 'toy-0001' })
     // the composer open, a node marked (Alt+click, no marking mode), words typed after it
     await page.locator('[data-agent]').click()
@@ -87,12 +97,12 @@ for (const [w0, to, how] of [
 
     const b0 = (await box(page).boundingBox())!
     // narrowed to 40 px short of its right side, or to where the window still holds it all
-    const w1 = to === 'past' ? Math.floor(b0.x + b0.width) - 40 : to === 'inside' ? Math.ceil(b0.x + b0.width) + 24 : to
+    const w1 = to === 'past' ? Math.floor(b0.x + b0.width) - 40 : to === 'inside' || to === 'late' ? Math.ceil(b0.x + b0.width) + 24 : to
     if (to !== 1300) expect(w1).toBeLessThan(w0)
     await sample(page, 's:menu')
     await page.waitForTimeout(100)
     await page.setViewportSize({ width: w1, height: 800 })
-    await page.waitForTimeout(1600)
+    await page.waitForTimeout(to === 'late' ? 2200 : 1600)
     const s = await samples(page)
     await settle(page)
     const moves = movesOf(s)

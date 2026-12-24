@@ -944,6 +944,10 @@ test('a chip click goes to its mark from level 2 and flashes it; a thing under a
   await expect(badge(page, 1)).not.toHaveClass(/away/)
   // the composer dragged over the mark: a chip click pans the canvas, the composer stays
   const ag = box(page)
+  // what is measured stands still first: the view, and the box gliding after its mark or its drag
+  const rest = () => expect.poll(() => ag.evaluate((e) => e.getAnimations().length)).toBe(0)
+  await settle(page)
+  await rest()
   const nr = (await cv(page).nodeRect('s:list'))!
   const h = (await ag.locator('.ag-h').boundingBox())!
   const b = (await ag.boundingBox())!
@@ -951,6 +955,7 @@ test('a chip click goes to its mark from level 2 and flashes it; a thing under a
   await page.mouse.down()
   await page.mouse.move(h.x + 40 + (nr.x - b.x) - 20, h.y + h.height / 2 + (nr.y - b.y) - 20, { steps: 8 })
   await page.mouse.up()
+  await rest()
   const placed = (await ag.boundingBox())!
   await ag.locator('.ag-chip[data-n="1"]').click()
   await settle(page)

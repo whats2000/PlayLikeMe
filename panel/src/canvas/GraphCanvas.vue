@@ -312,9 +312,11 @@ let refitTimer: ReturnType<typeof setTimeout> | undefined
 /** a resize's refit is waiting for the size to settle (the view is about to move) */
 let refitDue = false
 let lastLeft: number | null = null
-/** until then a resize is the window's (the inspector may still be moving to its other side for it);
- * any other is a pane's: the inspector opening, closing, moving or being sized, the event log */
-let windowUntil = 0
+/** the window was resized and what follows from it is not over (the inspector may still be moving to
+ * its other side for it): a resize now is the window's. Any other is a pane's: the inspector opening,
+ * closing, moving or being sized, the event log. Over when `windowRest` finds all of it at rest,
+ * never after a set time: a slow computer needs longer. */
+let windowOn = false
 /** A pane covered the selected thing and the view was panned to show it: where the view was, and where
  * the pan left it, both by the screen (the canvas' left edge moves with an inspector docked left).
  * The inspector's pan, then the report's on top of it: shutting the report gives its own back,
@@ -778,6 +780,10 @@ const host: CanvasHost = {
   },
   set busy(v) {
     busy = v
+    if (!v && sizeMissed) {
+      sizeMissed = false
+      refitSoon()
+    }
   },
   get pending() {
     return pending
@@ -2263,9 +2269,13 @@ const picks = (): LGraphNode | FoldGroup | undefined => {
 }
 /** a view by the screen rather than by the canvas' left edge, and back */
 const byScreen = (v: View, way: 1 | -1 = 1): View => ({ s: v.s, tx: v.tx + way * (lastLeft ?? 0), ty: v.ty })
+/** asked for while a resize's refit was due: done after it, or the pan would pass for the author's
+ * own and the view would never be fitted again */
+let uncoverDue = false
 /** that thing is brought back from under a pane; the view it was in is kept, to be given back */
 function uncover(): void {
   if (!layout.inspectorOpen || busy || !lgc) return
+  if (refitDue || refitPlaying) return void (uncoverDue = true)
   const it = picks()
   if (!it) return
   const before = byScreen(target())
@@ -2630,6 +2640,13 @@ function onMenuPick(id: string): void {
 
 // ---------------------------------------------------------------- setup
 
+/** The canvas has a new size it has not taken yet: the ResizeObserver says so only a frame or more
+ * later, much more on a slow computer, and what is on screen until then is for the old size. */
+function sizeDue(): boolean {
+  const r = root.value?.getBoundingClientRect()
+  return !!r && (Math.max(1, Math.round(r.width)) !== size.w || Math.max(1, Math.round(r.height)) !== size.h)
+}
+
 function resize(): void {
   const el = root.value
   const c = cv.value
@@ -2650,8 +2667,9 @@ function resize(): void {
   const resized = size.w !== w || size.h !== h
   const fitted = fittedNow()
   const win = { w: window.innerWidth, h: window.innerHeight }
-  if (win.w !== lastWin.w || win.h !== lastWin.h) windowUntil = performance.now() + motionMs() + 100
-  const byWindow = performance.now() < windowUntil
+  if (win.w !== lastWin.w || win.h !== lastWin.h) windowOn = true
+  const byWindow = windowOn
+  if (byWindow) windowSoon()
   lastWin = win
   if (shown && resized && !byWindow && !busy && layout.inspectorOpen) {
     // (asked before the new size is taken: was it in view until now?)
@@ -2668,29 +2686,11 @@ function resize(): void {
   if (!shown && g && w >= 60 && h >= 60) {
     fitAll(false)
     shown = true
-  } else if (shown && resized && fitted && !busy && byWindow) {
-    clearTimeout(refitTimer)
-    const f = lastFit
-    refitDue = true
-    // what is placed against the marks (the composer) waits for the refit and moves once, after it
-    store.refitStart()
-    refitTimer = setTimeout(() => {
-      refitDue = false
-      if (lastFit !== f || !fittedNow() || busy) return refitDone()
-      // the fit it had, again: level 2 entered on a group frames that group
-      if (f?.again) {
-        const to = f.again()
-        lastFit = { ...f, v: to }
-        tweenTo(to)
-      } else fitAll(true)
-      if (tween) {
-        refitPlaying = true
-        tween.done = () => {
-          refitPlaying = false
-          refitDone()
-        }
-      } else refitDone()
-    }, 260)
+  } else if (shown && resized && busy && byWindow) {
+    // the level is changing: its view was worked out for the old size, so it is fitted after
+    sizeMissed = true
+  } else if (shown && resized && fitted && byWindow) {
+    refitSoon()
   } else if (shown && lastLeft !== null && Math.abs(r.left - lastLeft) >= 1 && (!fitted || !byWindow) && (!tween || tween === giving)) {
     const by = (v: View): View => ({ s: v.s, tx: v.tx - (r.left - lastLeft!), ty: v.ty })
     if (tween) Object.assign(tween, { from: by(tween.from), to: by(tween.to) })
@@ -2701,11 +2701,66 @@ function resize(): void {
   lgc.draw(true, true)
 }
 
+/** the window was resized while the level changed */
+let sizeMissed = false
+/** An untouched view is fitted again once the window's resize is over. What is placed against the
+ * marks (the composer) waits for it and moves once, after it. */
+function refitSoon(): void {
+  if (!fittedNow()) return
+  refitDue = true
+  store.refitStart()
+  windowSoon()
+}
+function windowSoon(): void {
+  clearTimeout(refitTimer)
+  refitTimer = setTimeout(windowRest, 260)
+}
+/** a pane beside the canvas is on its way to another size */
+function panesMoving(): boolean {
+  const work = root.value?.closest('.work')
+  return [...(work?.children ?? []), ...(work?.parentElement?.children ?? [])].some((el) =>
+    el.getAnimations?.().some((a) => a.playState === 'running' && Number.isFinite(Number(a.effect?.getComputedTiming().endTime))),
+  )
+}
+/** The window's resize is over once everything that follows from it rests; until then, look again. */
+function windowRest(): void {
+  if (busy || sliding || sizeDue() || panesMoving()) {
+    refitTimer = setTimeout(windowRest, 60)
+    return
+  }
+  windowOn = false
+  // (a resize during a level change or a slide could not lay level 1 out)
+  if (g && size.w >= 60 && size.h >= 60 && L1.adapt(g, size.w, size.h) && !atL2()) {
+    L1.routeLinks(g)
+    dirty()
+  }
+  if (!refitDue) return
+  refitDue = false
+  if (!fittedNow()) return refitDone()
+  // the fit it had, again: level 2 entered on a group frames that group
+  const f = lastFit
+  if (f?.again) {
+    const to = f.again()
+    lastFit = { ...f, v: to }
+    tweenTo(to)
+  } else fitAll(true)
+  if (tween) {
+    refitPlaying = true
+    tween.done = () => {
+      refitPlaying = false
+      refitDone()
+    }
+  } else refitDone()
+}
 /** a resize's refit is playing (its view moving) */
 let refitPlaying = false
 /** a resize's refit is over (played, stopped, or not needed after all); one due again waits on */
 function refitDone(): void {
-  if (!refitDue && !refitPlaying) store.refitEnd()
+  if (refitDue || refitPlaying) return
+  store.refitEnd()
+  if (!uncoverDue) return
+  uncoverDue = false
+  uncover()
 }
 let winGuard: ReturnType<typeof setTimeout> | undefined
 /** The window resized: an untouched view is about to be fitted again. Said here, in the window's own
@@ -2715,7 +2770,11 @@ function winResized(): void {
   if (!shown || busy || !fittedNow()) return
   store.refitStart()
   clearTimeout(winGuard)
-  winGuard = setTimeout(refitDone, 120)
+  winGuard = setTimeout(winWaited, 120)
+}
+function winWaited(): void {
+  if (sizeDue()) winGuard = setTimeout(winWaited, 60)
+  else refitDone()
 }
 
 let ro: ResizeObserver | undefined
@@ -3343,7 +3402,7 @@ function testHook() {
     selectedGroups: () => (lgc ? [...lgc.selectedItems].filter((x): x is FoldGroup => x instanceof FoldGroup).map((x) => x.key) : []),
     canvasSelected: () =>
       lgc ? [...lgc.selectedItems].map((x) => (x instanceof LGraphNode ? refOf(x) : null)).filter((r): r is SelRef => !!r).map(refKey) : [],
-    busy: () => busy || refitDue || revealDue || !!tween || fold.busy() || nodeFold.busy() || sliding || nodeAnim.size > 0,
+    busy: () => busy || sizeDue() || refitDue || revealDue || !!tween || fold.busy() || nodeFold.busy() || sliding || nodeAnim.size > 0,
     /** the dot at the left of a node's title (it collapses or expands the node), on screen */
     dotPoint: (key: string) => {
       const n = find(key)
