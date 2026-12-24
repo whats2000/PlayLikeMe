@@ -101,19 +101,33 @@ test('level 1: a collapsed state stays collapsed after a reload, and its ⤵ sti
   await settle(page)
   expect((await collapse(page, 's:menu'))!).toMatchObject({ ck: 1, folded: true })
 
-  const [x] = (await hook(page, 'enterPoint', 'menu'))!
+  const [x, y] = (await hook(page, 'enterPoint', 'menu'))!
   const pill = (await rect(page, 's:menu'))!
   // the ⤵ sits on the pill
   expect(x).toBeLessThanOrEqual(pill.x + pill.width)
-  // a press held past 150 ms with any move is a drag, by design, and a busy machine can stretch a click
-  // that far: such a press enters nothing, so it is clicked again
-  await expect(async () => {
-    if ((await hook(page, 'level')) === 'states') {
-      const at = (await hook(page, 'enterPoint', 'menu'))!
-      await page.mouse.click(at[0], at[1])
-    }
-    await expect.poll(() => hook(page, 'level'), { timeout: 2000 }).toBe('state:menu')
-  }).toPass({ timeout: 15_000 })
+  await page.mouse.click(x, y)
+  await expect.poll(() => hook(page, 'level')).toBe('state:menu')
+})
+
+test('level 1: a collapsed state\'s ⤵ and dot work up to the edge a wire ends on', async ({ page }) => {
+  await open(page)
+  const { s } = await hook(page, 'view')
+  // menu's wire to list leaves at the right end of its title: over the ⤵'s right half
+  await clickDot(page, 's:menu')
+  await settle(page)
+  const pill = (await rect(page, 's:menu'))!
+  const out = (await hook(page, 'wires')).find((w) => w.a === 'menu' && w.b === 'list')!
+  expect(out.ends[0][0]).toBeCloseTo(pill.x + pill.width, 0)
+  // and comes in at the left end of list's: over the dot's left half
+  await clickDot(page, 's:list')
+  await settle(page)
+  const [dx, dy] = (await hook(page, 'dotPoint', 's:list'))!
+  await page.mouse.click(dx - 6 * s, dy)
+  await expect.poll(async () => (await collapse(page, 's:list'))!.folded).toBe(false)
+  await settle(page)
+  const [x, y] = (await hook(page, 'enterPoint', 'menu'))!
+  await page.mouse.click(x + 10 * s, y)
+  await expect.poll(() => hook(page, 'level')).toBe('state:menu')
 })
 
 test('level 2: the title dot collapses a node into its title and its wires follow; it is kept', async ({ page }) => {

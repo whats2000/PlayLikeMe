@@ -1641,6 +1641,8 @@ function portAt(x: number, y: number): boolean {
     return false
   }
   if (!g) return false
+  // a collapsed node's wires end at its title, beside its ⤵ and its dot: those are buttons and come first
+  if (L1.statesOf(g).some((n) => n.enterHit(x, y) || n.dotHit(x, y)) || L1.lanesOf(g).some((n) => n.dotHit(x, y))) return false
   for (const l of g.links1) {
     if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
     if (near(l.route[0]) || near(l.route[3])) return true
