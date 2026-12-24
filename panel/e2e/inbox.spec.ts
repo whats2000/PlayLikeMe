@@ -216,10 +216,19 @@ test("in VS Code's built-in browser Esc still steps back one layer at a time", a
   await expect(box(page)).toHaveCount(0)
 })
 
-test('like 預覽, a box low in the window goes up under the title bar before the list shows, and back after', async ({ page }) => {
+test('like 預覽, a box low in the window goes up just as far as the list needs before it shows, and back after; where it fits it stays', async ({ page }) => {
   await open(page, 750)
   await page.locator('[data-agent]').click()
   await expect(box(page)).toBeVisible()
+  await still(page)
+  // where the list fits, the box does not move
+  const own = (await box(page).boundingBox())!.y
+  await box(page).locator('[data-a="inbox"]').click()
+  await expect(box(page).locator('.ib-list')).toBeVisible()
+  await still(page)
+  expect(Math.abs((await box(page).boundingBox())!.y - own)).toBeLessThanOrEqual(1)
+  await page.keyboard.press('Escape')
+  await expect(box(page).locator('[data-field]')).toBeVisible()
   await still(page)
   // the author drags the box low in the window
   const head = box(page).locator('.ag-h')
@@ -248,15 +257,54 @@ test('like 預覽, a box low in the window goes up under the title bar before th
   const at = await page.evaluate(() => (window as unknown as { __at: number | null }).__at)
   expect(low).toBeGreaterThan(bar.y + bar.height + 100)
   expect(at).not.toBeNull()
-  // the last few px of its ease may remain, as with 預覽 (it waits the same motion time)
-  expect(at!).toBeLessThanOrEqual(bar.y + bar.height + 12)
   const r = (await box(page).boundingBox())!
-  expect(r.y + r.height).toBeLessThanOrEqual(vh)
+  // the last few px of its ease may remain, as with 預覽 (it waits the same motion time)
+  expect(Math.abs(at! - r.y)).toBeLessThanOrEqual(8)
+  // just as far as it needs, as 預覽: not to the title bar, its bottom 8 px above the window's
+  expect(r.y).toBeGreaterThan(bar.y + bar.height + 20)
+  expect(Math.abs(r.y + r.height - (vh - 8))).toBeLessThanOrEqual(3)
   // back on the words, it stands where the author put it
   await page.keyboard.press('Escape')
   await expect(box(page).locator('[data-field]')).toBeVisible()
+  await expect.poll(async () => Math.abs((await box(page).boundingBox())!.y - low)).toBeLessThanOrEqual(2)
+})
+
+test('closed, the inbox moves as 預覽 does: the height folds first, and only then the box goes back', async ({ page }) => {
+  await open(page, 750)
+  await page.locator('[data-agent]').click()
+  await expect(box(page)).toBeVisible()
   await still(page)
-  expect(Math.abs((await box(page).boundingBox())!.y - low)).toBeLessThanOrEqual(2)
+  const h = (await box(page).locator('.ag-h').boundingBox())!
+  await page.mouse.move(h.x + 40, h.y + h.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(h.x + 40, page.viewportSize()!.height - 120, { steps: 8 })
+  await page.mouse.up()
+  await still(page)
+  const low = (await box(page).boundingBox())!.y
+  for (const what of ['preview', 'inbox']) {
+    const btn = box(page).locator(`[data-a="${what}"]`)
+    await btn.click()
+    await expect(what === 'inbox' ? box(page).locator('.ib-list') : box(page).locator('[data-preview]')).toBeVisible()
+    await expect.poll(async () => (await box(page).boundingBox())!.y).toBeLessThan(low - 40)
+    await page.waitForTimeout(500) // (its unfolding is over)
+    const f = await box(page).evaluate(async (b, what) => {
+      const at = () => { const r = b.getBoundingClientRect(); return { t: performance.now(), y: r.top, h: r.height } }
+      const first = at()
+      b.querySelector<HTMLElement>(`[data-a="${what}"]`)!.click()
+      const all = [first]
+      while (performance.now() - first.t < 900) {
+        await new Promise((r) => requestAnimationFrame(r))
+        all.push(at())
+      }
+      return all.map((x) => ({ ...x, t: x.t - first.t }))
+    }, what)
+    const [a, z] = [f[0], f[f.length - 1]]
+    const moved = f.find((x) => Math.abs(x.y - a.y) > 2)!
+    expect(Math.abs(z.y - low), what).toBeLessThanOrEqual(2)
+    // the height is at its end when the box starts back, and it got there over several frames
+    expect(Math.abs(moved.h - z.h), what).toBeLessThanOrEqual(3)
+    expect(new Set(f.filter((x) => x.t < moved.t).map((x) => Math.round(x.h))).size, what).toBeGreaterThan(3)
+  }
 })
 
 test('only this scenario: the list is filtered, what is hidden is said, the badge counts all, and it is remembered', async ({ page }) => {

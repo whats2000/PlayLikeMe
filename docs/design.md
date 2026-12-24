@@ -1714,11 +1714,13 @@ How the panel shows it, as built:
 
 - The inbox button sits left of × in the composer's title bar, with a quiet
   count of waiting items. The list and an open item take the composer's
-  place (its unsent words stay); like 預覽, the box first goes up under the
-  title bar (from the author's spot too, not saved) and only then does the
-  list show, so a box low in the window never runs past it; it stays there
-  while they show (until the author moves it), keeping its place across, so the toasts their actions show
-  stay reachable, and goes back where the words stood after. The rows
+  place (its unsent words stay); like 預覽, the box first goes up just as
+  far as the list needs (from the author's spot too, not saved; not at all
+  where it fits, under the title bar at most) and only then does the list
+  show, its height gliding. Too little height is handled as 預覽 does, by the
+  same rule: the list (or an open item's words) is at most 46 % of the
+  window's height, gives way down to 80 px and scrolls. After it the words come back
+  first, and then the box goes back where they stood. The rows
   share one grid, so the state dots line up; a long list scrolls. Esc
   steps back one view at a time: an item, the list, the words, then the
   composer closes.

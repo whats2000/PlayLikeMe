@@ -191,6 +191,11 @@ const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** The preview is the part that gives way: its scroller is at most what the window leaves under the
  * title bar once the rest of the box is in (46vh at most, 80 px at least), so more pictures or
  * text scroll inside it and the box itself never scrolls. Fitted whenever the box is placed. */
+/** 預覽 and the inbox handle too little height alike: what scrolls in them is at most this high, with
+ * `rest` the box without it and `room` from its top to the window's bottom */
+const capFor = (rest: number, room: number) => Math.round(Math.max(80, Math.min(window.innerHeight * 0.46, room - rest - 6)))
+/** and the box goes up from `at` just as far as a height of `h` needs, under the title bar at most */
+const topFor = (at: number, h: number) => Math.max(barBottom() + 4, Math.min(at, window.innerHeight - 8 - h))
 let fitSeq = 0
 async function pvFit(at?: number): Promise<void> {
   const b = box.value
@@ -198,14 +203,13 @@ async function pvFit(at?: number): Promise<void> {
   const sc = pvScroll.value
   if (!b || !part || !sc) return
   const k = ++fitSeq
-  const vh = window.innerHeight
   // the box's top: as high as it may go (it is being placed), or where it is (it stays)
   const top = at ?? barBottom() + 4
   const rest = b.scrollHeight + 2 - part.offsetHeight
   // the room from that top to the window's bottom: floating-ui's size middleware measures it
   const room = await roomBelow(top)
   if (k !== fitSeq) return
-  sc.style.maxHeight = `${Math.round(Math.max(80, Math.min(vh * 0.46, room - rest - 6)))}px`
+  sc.style.maxHeight = `${capFor(rest, room)}px`
 }
 /** The prompt field resized (its handle, or it grew with its words), or another part of the box:
  * with 預覽 open the preview gives the room where the box is, and only when it is down to its least
@@ -213,9 +217,15 @@ async function pvFit(at?: number): Promise<void> {
  * goes up, its bottom kept in the window. */
 async function refit(): Promise<void> {
   const b = box.value
-  if (!b || unfolding) return
-  // the inbox stands under the title bar, where it is
-  if (inboxUp()) return void underBar()
+  if (!b || unfolding || sliding) return
+  // as the preview: the list gives the room where the box is, and only then does the box go up
+  if (ib.view !== 'compose') {
+    const at = b.getBoundingClientRect().top
+    const over = () => at + fullH() > window.innerHeight - 8
+    if (over()) fitView(at)
+    if (over() && inboxUp()) await place()
+    return
+  }
   const open = pv.value && unfolded.value
   if (open) await pvFit(b.getBoundingClientRect().top)
   const top = b.getBoundingClientRect().top
@@ -246,7 +256,7 @@ async function roomFor(): Promise<void> {
   void part.offsetHeight
   part.style.transition = ''
   const r = b.getBoundingClientRect()
-  const y = Math.max(barBottom() + 4, Math.min(r.top, window.innerHeight - 8 - (r.height + need)))
+  const y = topFor(r.top, r.height + need)
   if (y >= r.top - 1) return
   pos.value = { ...pos.value, top: `${y}px`, maxHeight: `${window.innerHeight - y - 8}px` }
   const ms = motionMs()
@@ -446,18 +456,17 @@ const ready = ref(false)
 let placeSeq = 0
 /** Placed again (opened, the window resized, a mark made or moved): never while the preview unfolds,
  * and with the preview open the whole box stays inside the window; while the inbox shows, the box
- * stands under the title bar. A place worked out for an older call is dropped. */
+ * goes up only as far as it needs. A place worked out for an older call is dropped. */
 async function place(): Promise<void> {
   const k = ++placeSeq
   await pvFit()
   if (unfolding || k !== placeSeq) return
   const next = await placeNow()
   if (k !== placeSeq) return
-  // the inbox stays where it stands across and goes up under the title bar, so the toasts its
-  // actions show (復原) stay clear below it
+  // the inbox stays where it stands, and goes up when it has no room there
   const inbox = inboxUp()
   if (next && !(inbox && pos.value.top)) setPos(next)
-  if (inbox) underBar()
+  if (inbox && !sliding) riseFor(fitView())
   ready.value = true
   if (inbox || !pv.value || !unfolded.value) return
   const h = fullH()
@@ -640,10 +649,8 @@ useDraggable(box, {
     moving.value = false
     if (dragAt) {
       // moved by the author while the inbox shows: it stays there, there and back
-      if (ib.view !== 'compose') {
-        raised = false
-        wordsAt = null
-      }
+      if (ib.view !== 'compose') raised = false
+      wordsAt = null
       userAt.value = dragAt
       saveSession('composerAt', dragAt)
     }
@@ -700,14 +707,14 @@ async function reveal(tg: MarkTarget): Promise<void> {
 /** which way the views slide: 1 deeper (in from the right), -1 back */
 const dir = ref(1)
 let inboxSeq = 0
-/** the box went up under the title bar for the inbox (until the author moves it there) */
+/** the box may go up for the inbox (until the author moves it there) */
 let raised = false
-/** the inbox shows and stands under the title bar: where it placed itself, or raised from the
+/** the inbox shows and the box makes room for it: from where it placed itself, or from the
  * author's spot (not saved), until the author moves it while it shows */
 const inboxUp = () => ib.view !== 'compose' && (!userAt.value || raised)
-/** The inbox button. Like 預覽, the box first goes up under the title bar (from wherever it
- * stands, the author's spot included: the move is not saved), and only once it is there does the
- * list take the words' place, so a box low in the window never runs past its bottom. */
+/** The inbox button. Like 預覽, the box first goes up just as far as the list needs (from wherever
+ * it stands, the author's spot included: the move is not saved; not at all when the list fits), and
+ * only once it is there does the list take the words' place. */
 async function toggleInbox(): Promise<void> {
   const k = ++inboxSeq
   if (ib.view !== 'compose') {
@@ -716,13 +723,15 @@ async function toggleInbox(): Promise<void> {
     return
   }
   dir.value = 1
-  const top = barBottom() + 4
-  const y = box.value?.getBoundingClientRect().top ?? top
-  if (agent.open && y > top + 1) {
+  // pressed again before the box went back: it does not
+  clearTimeout(refitTimer)
+  sliding = false
+  const need = agent.open ? await listNeeds() : 0
+  if (k !== inboxSeq || ib.view !== 'compose') return
+  if (need && agent.open) {
     wordsAt ??= { ...pos.value }
     raised = true
-    underBar()
-    const ms = motionMs()
+    const ms = riseFor(need) ? motionMs() : 0
     if (ms) await later(ms)
     if (k !== inboxSeq || ib.view !== 'compose' || !agent.open) return
   }
@@ -741,12 +750,68 @@ const title = computed(() => {
   if (ib.view === 'item' && x) return `#${x.id} · ${t(`ib.kind.${x.kind}`)}`
   return ib.view === 'list' ? t('ib.title') : ''
 })
-/** the box up under the title bar, where it stands across (the inbox shows) */
-function underBar(): void {
-  const top = barBottom() + 4
-  if (parseFloat(pos.value.top ?? '') > top) pos.value = { ...pos.value, top: `${top}px`, maxHeight: `${window.innerHeight - top - 8}px` }
+/** the list is laid out unseen, to read its height */
+const sizing = ref(false)
+const views = ref<HTMLElement | null>(null)
+const ghost = ref<HTMLElement | null>(null)
+/** The inbox's scroller (the list, or an open item's words) gives way as the preview's does: at most
+ * `capFor` in the room under `top`, with `rest` the box without it. */
+function viewCap(rest: number, top = barBottom() + 4): void {
+  views.value?.style.setProperty('--view-max', `${capFor(rest, window.innerHeight - 8 - top)}px`)
 }
-/** placed again for the view it now shows (place() puts the inbox up under the title bar) */
+/** the box's height once the list is in it, fitted as the preview is (nothing paints between) */
+async function listNeeds(): Promise<number> {
+  sizing.value = true
+  await nextTick()
+  const rest = (box.value?.offsetHeight ?? 0) - (views.value?.offsetHeight ?? 0)
+  viewCap(rest)
+  const h = rest + (ghost.value?.querySelector<HTMLElement>('.ib-list')?.offsetHeight ?? 0)
+  sizing.value = false
+  return h
+}
+/** the inbox view on screen, fitted under `top`; the box's height then */
+function fitView(top?: number): number {
+  const all = [...(views.value?.querySelectorAll<HTMLElement>('.ib-list, .ib-scroll') ?? [])]
+  const sc = all.find((x) => x.offsetHeight > 0)
+  if (sc) viewCap(fullH() - sc.offsetHeight, top)
+  return fullH()
+}
+/** The box goes up for a height of `h`, as 預覽 makes room; true when it moved. */
+function riseFor(h: number): boolean {
+  const at = parseFloat(pos.value.top ?? '')
+  const y = topFor(at, h)
+  if (!(y < at - 1)) return false
+  pos.value = { ...pos.value, top: `${y}px`, maxHeight: `${window.innerHeight - y - 8}px` }
+  return true
+}
+/** one view slides over another and the height glides: the box's height is not read meanwhile */
+let sliding = false
+/** The views' height glides from `from` to the new view's, as 預覽 unfolds, and the box goes up
+ * with it where it must (an item higher than the list). */
+function glideViews(from: number, ms: number): void {
+  const el = views.value
+  if (!el) return
+  el.classList.remove('gliding')
+  el.style.height = ''
+  // the new view's own height: the one leaving taken out for the reading (nothing paints between)
+  const out = [...el.querySelectorAll<HTMLElement>('.ibv-leave-active')]
+  for (const x of out) x.style.display = 'none'
+  const whole = ib.view === 'compose' ? 0 : fitView()
+  const to = el.offsetHeight
+  for (const x of out) x.style.display = ''
+  if (inboxUp()) riseFor(whole)
+  if (!ms || Math.abs(to - from) < 1) return
+  el.style.height = `${from}px`
+  void el.offsetHeight
+  el.classList.add('gliding')
+  el.style.height = `${to}px`
+}
+function glided(): void {
+  sliding = false
+  views.value?.classList.remove('gliding')
+  if (views.value) views.value.style.height = ''
+}
+/** placed again for the view it now shows */
 async function refitView(): Promise<void> {
   if (agent.open) await place()
 }
@@ -762,23 +827,35 @@ watch(
       raised = true
     }
     if (v === 'compose') raised = false
-    await nextTick()
     clearTimeout(refitTimer)
-    if (v === 'compose' && was !== 'compose') {
-      field.value?.focus()
+    sliding = true
+    const from = views.value?.offsetHeight ?? 0
+    await nextTick()
+    if (v !== ib.view) return
+    const ms = motionMs()
+    glideViews(from, ms)
+    if (v === 'compose') field.value?.focus()
+    // once the view is in: placed again, or, as 預覽 folded, back where the words stood
+    const done = () => {
+      glided()
+      if (v !== 'compose') return void refitView()
       const at = wordsAt
       wordsAt = null
-      if (at && agent.open) return setPos(at)
+      if (!at || !agent.open || moving.value) return
+      // (the words may need more room than when they were left: a rewrite)
+      const y = Math.max(barBottom() + 4, Math.min(parseFloat(at.top ?? ''), window.innerHeight - 8 - fullH()))
+      setPos(Number.isFinite(y) && y < parseFloat(at.top ?? '') ? { ...at, top: `${y}px`, maxHeight: `${window.innerHeight - y - 8}px` } : at)
     }
-    // placed again once the view has slid in (it has its size then)
-    void refitView()
-    refitTimer = setTimeout(() => void refitView(), 170)
+    if (ms) refitTimer = setTimeout(done, ms)
+    else done()
   },
 )
 // the box folds in the view it was in; it opens again on the words, placed afresh
 watch(
   () => agent.open,
   (on) => {
+    clearTimeout(refitTimer)
+    glided()
     wordsAt = null
     raised = false
     if (on) ib.view = 'compose'
@@ -1036,7 +1113,7 @@ onBeforeUnmount(() => {
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </Button>
         </div>
-        <div class="ag-views" :style="{ '--ib-dir': dir }">
+        <div ref="views" class="ag-views" :style="{ '--ib-dir': dir }">
         <Transition name="ibv">
         <div v-show="ib.view === 'compose'" class="ag-compose">
         <div v-if="lostMark" class="ag-lost" data-lost role="status">
@@ -1130,6 +1207,7 @@ onBeforeUnmount(() => {
         </div>
         </Transition>
         <InboxView />
+        <div v-if="sizing" ref="ghost" class="ag-ghost" aria-hidden="true" inert><InboxView ghost /></div>
         </div>
         </div>
       </div>
@@ -1291,6 +1369,15 @@ onBeforeUnmount(() => {
 .ag-views > * {
   grid-area: 1 / 1;
   min-width: 0;
+}
+.ag-views.gliding {
+  overflow-y: clip;
+  transition: height var(--motion) var(--ease);
+}
+.ag-ghost {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 .ag-compose {
   display: flex;

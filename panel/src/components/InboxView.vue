@@ -17,8 +17,11 @@ import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
 import { useToasts } from '../stores/toasts'
 
+/** `ghost`: the list alone, laid out unseen so the composer can read its height before it shows */
+const props = defineProps<{ ghost?: boolean }>()
 const { t, locale } = useI18n()
 const ib = useInbox()
+const view = computed(() => (props.ghost ? 'list' : ib.view))
 const toasts = useToasts()
 const run = useRun()
 
@@ -140,7 +143,7 @@ const rowEls = () => [...(listEl.value?.querySelectorAll<HTMLElement>('[data-ite
 // into the list the focus goes to the first row, back from an item to that item's row; into an
 // item, to the item
 watch(
-  () => ib.view,
+  view,
   async (v, was) => {
     await nextTick()
     if (v === 'list') {
@@ -172,7 +175,7 @@ function onListKey(e: KeyboardEvent): void {
 <template>
   <div class="ib-views">
     <Transition name="ibv">
-      <div v-if="ib.view === 'list'" ref="listEl" class="ib-list" role="list" :aria-label="t('ib.title')" @keydown="onListKey">
+      <div v-if="view === 'list'" ref="listEl" class="ib-list" role="list" :aria-label="t('ib.title')" @keydown="onListKey">
         <TransitionGroup name="ibr">
           <template v-for="l in lines" :key="l.key">
             <div v-if="l.type === 'group'" class="ib-group" :data-group="l.key">
@@ -233,7 +236,7 @@ function onListKey(e: KeyboardEvent): void {
       </div>
     </Transition>
     <Transition name="ibv">
-      <div v-if="ib.view === 'item' && it" ref="itemEl" class="ib-item" tabindex="-1">
+      <div v-if="view === 'item' && it" ref="itemEl" class="ib-item" tabindex="-1">
         <template v-if="it">
           <div class="ib-row ib-head" :class="`s-${it.state}`">
             <span v-tooltip.bottom="t(`ib.kind.${it.kind}`)" class="ib-kind" :aria-label="t(`ib.kind.${it.kind}`)">
@@ -323,7 +326,8 @@ function onListKey(e: KeyboardEvent): void {
   column-gap: 8px;
   min-height: 0;
   overflow: auto;
-  max-height: min(60vh, 420px);
+  /* the composer gives it, as the preview's */
+  max-height: var(--view-max, 46vh);
   margin: 0 -4px;
 }
 .ib-list > * {
@@ -545,7 +549,7 @@ function onListKey(e: KeyboardEvent): void {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: min(46vh, 340px);
+  max-height: var(--view-max, 46vh);
   overflow: auto;
   padding: 0 2px 0 26px;
 }
