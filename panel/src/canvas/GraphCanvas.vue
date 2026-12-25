@@ -183,11 +183,16 @@ const curGroups = (): FoldGroup[] => (atL2() ? [...(g2!.section ? [g2!.section] 
 const groupShown = (x: FoldGroup) => !(x instanceof EventGroup) || L2.shown(x)
 function relayoutCur(): void {
   if (atL2()) anchored(() => L2.relayout(g2!))
-  else if (g) {
-    L1.relayout(g)
-    L1.routeLinks(g)
-  }
+  else layL1()
   dirty()
+}
+/** Lay level 1 out again. While nodes are dragged or resized only their wires follow: the layout
+ * would put a node the author has not placed before back where it was, under their pointer. The
+ * release lays it out (afterUp). */
+function layL1(): void {
+  if (!g) return
+  if (!handled()) L1.relayout(g)
+  L1.routeLinks(g)
 }
 /** Grow the title bars for the zoom (see L1.setTitleK) and lay the level shown out again. */
 function applyK(k: number): boolean {
@@ -581,9 +586,13 @@ function step(): void {
   // a load that failed (offline) is asked again on the next step
   frames.want(d.scenario.id)
   L1.update(g, d, i, frames.get(d.scenario.id), run.still !== null)
-  applyFolds(prev >= 0 && prev !== i, prev >= 0)
-  L1.relayout(g)
-  L1.routeLinks(g)
+  foldsDue ||= prev >= 0 && prev !== i
+  // (a group that folded would hide the node being dragged: it waits for the release)
+  if (!handled()) {
+    applyFolds(foldsDue, prev >= 0)
+    foldsDue = false
+  }
+  layL1()
   // a transition that just happened is drawn from its source to its target: on a step onto it, and
   // on a jump (a log row, the timeline, several steps at once) that lands on it or one step past it
   const newest = g.links1.find((l) => l.rank === 0)
@@ -1626,6 +1635,13 @@ interface Drag {
 }
 let press: Press | null = null
 let drag: Drag | null = null
+/** a drag just let go, until afterUp has kept its places */
+let landing: Drag | null = null
+/** steps went by while nodes were dragged: the groups fold for them on release */
+let foldsDue = false
+/** level-1 nodes are being dragged or resized, or were just let go: their places are the author's
+ * (litegraph's own flags end with a cancelled pointer, which `drag` outlives) */
+const handled = (): boolean => !!landing || (!!(drag?.moved || drag?.resized) && !!(lgc?.isDragging || lgc?.resizing_node))
 /** the selection when a press closed the right-click menu (litegraph's click must not change it) */
 let heldSel: unknown[] | null = null
 
@@ -1855,6 +1871,7 @@ function onUpCapture(e: PointerEvent): void {
   // the timeout runs, and that one must not be dropped as this press's, nor this one lost
   const d = drag
   drag = null
+  landing = d?.moved || d?.resized ? d : null
   guides = []
   // after litegraph has handled the click (its selection) on this same event
   setTimeout(() => afterUp(p, d), 0)
@@ -1875,6 +1892,7 @@ function dragged(e: PointerEvent, p: Press): boolean {
 function afterUp(p: Press, d: Drag | null): void {
   const held = heldSel
   heldSel = null
+  if (landing === d) landing = null
   if (!g || !lgc) return
   // a click that closed the right-click menu only closed it: the selection litegraph changed on it
   // goes back, and nothing opens, closes or enters
@@ -1920,8 +1938,11 @@ function afterUp(p: Press, d: Drag | null): void {
     store.savePosition(id, L1.nodeKey(n), [n.pos[0], n.pos[1]], [n.size[0], n.size[1]])
   }
   if (moved.length || d?.resized) {
-    L1.relayout(g)
-    L1.routeLinks(g)
+    if (foldsDue && !handled()) {
+      foldsDue = false
+      applyFolds(true, true)
+    }
+    layL1()
   }
   fromCanvas()
   // a click (not a drag) on the title dot collapses or expands the state, and only that

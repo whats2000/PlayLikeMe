@@ -178,6 +178,43 @@ test('dragging two selected nodes moves only them; a reload puts every node wher
   for (const k of keys) expect(back[k], k).toEqual([Math.round(after[k][0]), Math.round(after[k][1])])
 })
 
+// a live run stands the canvas on a new step many times a second, a drag or not
+for (const held of [false, true])
+  test(`a node dragged while the run steps on stays under the pointer${held ? ', also let go without another move' : ''}`, async ({ page }) => {
+    await open(page)
+    const step = async (key: string) => {
+      const track = page.locator('[data-region="timeline"] .tl-track')
+      const was = await track.getAttribute('aria-valuenow')
+      await track.dispatchEvent('keydown', { key, bubbles: true })
+      await expect(track).not.toHaveAttribute('aria-valuenow', was!)
+    }
+    const before = (await cv(page).pos('s:list'))!
+    const others = async () => Promise.all(['s:menu', 's:result', 'e:close_popup'].map((k) => cv(page).pos(k)))
+    const rest = await others()
+    const t = await title(page, 's:list')
+    await page.mouse.move(t.x, t.y)
+    await page.mouse.down()
+    await page.mouse.move(t.x + 40, t.y + 45, { steps: 5 })
+    await page.mouse.move(t.x + 80, t.y + 90, { steps: 5 })
+    const at = (await cv(page).pos('s:list'))!
+    expect(at).not.toEqual(before)
+    await step('ArrowLeft')
+    expect(await cv(page).pos('s:list')).toEqual(at)
+    await step('ArrowRight')
+    expect(await cv(page).pos('s:list')).toEqual(at)
+    expect(await others()).toEqual(rest)
+    if (!held) await page.mouse.move(t.x + 80, t.y + 91)
+    const drop = (await cv(page).pos('s:list'))!
+    await page.mouse.up()
+    await page.waitForTimeout(100)
+    expect(await cv(page).pos('s:list')).toEqual(drop)
+    // and the next step leaves it there
+    await step('ArrowLeft')
+    expect(await cv(page).pos('s:list')).toEqual(drop)
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('plm.canvas.layout') ?? '{}').toy['s:list'])
+    expect(saved).toEqual(drop.map(Math.round))
+  })
+
 test('a drag pressed right after a click is still kept: every dragged node is saved where it was dropped', async ({ page }) => {
   await open(page)
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('plm.canvas.layout') ?? '{}').toy ?? {})
