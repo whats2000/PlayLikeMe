@@ -19,9 +19,8 @@ from playlikeme.engine.frames import STREAK_MS
 from playlikeme.engine.humanize import delay
 from playlikeme.engine.incident import IncidentKind, Pause, write_incident
 from playlikeme.engine.activity import NoActivity
-from playlikeme.engine.decisions import EventRecord
+from playlikeme.engine.decisions import Check, ConditionRecord, EventRecord
 from playlikeme.engine.processor import EventProcessor, Firing, Interrupted, NodeError
-from playlikeme.engine.samples import prune, save_near_misses
 from playlikeme.engine.trace import Trace
 from playlikeme.nodes.core.actions import StopRequest
 from playlikeme.engine.values import Values
@@ -46,6 +45,11 @@ class RunStatus(StrEnum):
     STOPPED = "stopped"
 
 
+# How far the writer may fall behind before steps go to it with less
+QUEUE_STEPS = 200
+QUEUE_BYTES = 100_000_000
+
+
 @dataclass
 class StepReport:
     seq: int
@@ -58,6 +62,32 @@ class StepReport:
     stop_reason: str = ""
     decisions: list[EventRecord] = field(default_factory=list)
     swapped: bool = False  # a new scenario version took over at the start of this step
+    t_ms: int | None = None    # the time its run-log line records (None: not logged)
+    frame: str | None = None   # the frame id its run-log line records
+    # What an incident's story is told from, recorded as the step ran (templates may be re-cut
+    # since, so none of it is worked out again later):
+    closest: dict | None = None    # the state the screen came closest to: {state, score, bar}
+    clicks: list = field(default_factory=list)   # per fired event, its click point [x, y] or None
+    acts: list[dict] = field(default_factory=list)   # every input sent: {event, index, kind, at, to, notches, key}
+    would: list[dict] = field(default_factory=list)  # Observe: the inputs it would send, as `acts`
+    changed: bool | None = None    # the frame is not the previous step's (None: no previous one)
+    before_frame: str | None = None   # turning unknown: the last recognised step's frame, kept now
+    version: str | None = None     # the scenario version this step ended on
+    shed: bool = False             # its details were let go: the writer was too far behind
+
+
+@dataclass
+class _Record:
+    """A finished step, as the loop leaves it: all that is kept of it is worked out from this."""
+    report: StepReport
+    now: int
+    frame: Frame | None            # the step's new frame (None: it captured none)
+    previous: Frame | None         # the step before's
+    loaded: object
+    state: str | None              # the state the run was in, for trace entries
+    values: dict
+    warnings: int                  # the trace's count when the step ended
+    listeners: list
 
 
 _FRAMES_KEPT = 5
@@ -67,10 +97,34 @@ _UNCHANGED = 1.0  # mean absolute pixel difference below which two frames are th
 _UNKNOWN = "<unknown>"   # the logged state of an unidentified screen
 
 
+def _differs(prev: Frame | None, frame: Frame) -> bool | None:
+    """Whether `frame` is not `prev` (mean absolute pixel difference, as _UNCHANGED);
+    None when there is no previous frame."""
+    if prev is None:
+        return None
+    a, b = prev.image, frame.image
+    if a.shape != b.shape:
+        return True
+    return float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean()) >= _UNCHANGED
+
+
+def _deciding(records: list[ConditionRecord]) -> ConditionRecord | None:
+    """The identify condition that decided a state: the first that did not hold, or, when all
+    held, the one nearest its bar. Only conditions with a score and a bar count."""
+    scored = [r for r in records if r.score is not None and r.bar is not None]
+    failed = [r for r in scored if r.check is not Check.TRUE]
+    if failed:
+        return failed[0]
+    return min(scored, key=lambda r: r.score - r.bar, default=None)
+
+
 class Runner:
     def __init__(self, loaded, backend, clock, mode: Mode = Mode.LIVE,
                  incidents_dir: Path | None = None, seed: int = 0, activity=None,
-                 run_log=None, frame_store=None):
+                 run_log=None, frame_store=None, writer=None):
+        """`writer` (a store.janitor.Janitor) takes everything a step leaves to be kept or told
+        (frames, the log, the listeners), in order, on its own thread, so the
+        loop never waits for a disk or a reader. None: all of it is done within the step."""
         self.loaded = loaded
         self.scenario = loaded.scenario
         self.backend = backend
@@ -94,16 +148,19 @@ class Runner:
         self._step_frame: Frame | None = None
         self._hold_until = 0  # no input before this time (an event's delay_after_ms)
         self._recoveries = 0  # on_unknown events run during this unknown spell
-        self._samples_saved = 0
         self._needs_fit = True        # lock the tab to the recorded view first
-        self._sample_times: dict[str, int] = {}
         self.activity = activity or NoActivity()
         self._warned_no_activity = False
+        self._resumed_ms: int | None = None   # when the user last pressed continue
         self._control = threading.Lock()
         self._held_reason = ""
         self.stop_reason = ""
         self.run_log = run_log
         self.frame_store = frame_store
+        self.writer = writer
+        self._behind, self._behind_lock = [0, 0], threading.Lock()   # waiting to be written: steps, bytes of frames
+        self._last_state: str | None = None
+        self._write_failed = False     # keeping this step's record failed somewhere: a warning
         self._logged_wait: tuple | None = None   # the waiting span the log last wrote
         self._prev_state: str | None = None
         self._this_frame: Frame | None = None
@@ -114,11 +171,13 @@ class Runner:
         self._swap_note: str | None = None
         self._stepping = False
         self._step_fid: str | None = None   # the frame id this step's log line carries
-        self._near_miss = False             # a near-miss sample was saved this step
         self._warnings_seen = 0
         self._step_mark = 0                     # the frame store's mark before this step
         self._streaks: dict[str, tuple[int, int]] = {}  # name -> (start ms, store mark)
         self._listeners: list[Callable[[StepReport], None]] = []
+        self._closest: dict | None = None        # this step's, from _identify
+        self._prev_frame: Frame | None = None    # the previous new frame and what its step logged:
+        self._prev_kept: str | None = None       # its stored frame id (None: it stored none)
 
     # -- public -------------------------------------------------------------
 
@@ -146,6 +205,9 @@ class Runner:
                 self.status, self.pause, self._expect = RunStatus.RUNNING, None, None
                 self._unknown_since, self._recoveries = None, 0
                 self._last_new_ms = self.clock.now_ms()
+                # continuing is the user's own word: their touches before it do not hold the
+                # run back for the idle wait; a touch after it does
+                self._resumed_ms = self.clock.now_ms()
 
     def stop(self, reason: str = "") -> None:
         with self._control:
@@ -202,15 +264,14 @@ class Runner:
                 self._warned_no_activity = True
                 self.trace.add(self.clock.now_ms(), self._last_seq or -1, self.state, "no_activity_signal")
             return False
+        if self._resumed_ms is not None and idle >= self.clock.now_ms() - self._resumed_ms:
+            return False                          # no touch since the user pressed continue
         return idle < self.scenario.settings.resume_after_idle_ms
 
     # -- stepping -----------------------------------------------------------
 
     def step(self) -> StepReport:
         self._this_frame = None
-        self._step_fid, self._near_miss = None, False
-        if self.frame_store is not None and hasattr(self.frame_store, "mark"):
-            self._step_mark = self.frame_store.mark()
         with self._control:
             halted = self.status in (RunStatus.PAUSED, RunStatus.HELD, RunStatus.STOPPED)
             if self._swap_note is not None:
@@ -229,32 +290,86 @@ class Runner:
             # Cleared only once a report carries it: a step that crashed keeps it.
             report_swapped, self._swapped = self._swapped, False
             listeners = list(self._listeners)
-        report.swapped = report_swapped
+        report.swapped, report.version = report_swapped, self.loaded.version
+        if report.status is RunStatus.STOPPED and not report.stop_reason:
+            report.stop_reason = self.stop_reason      # stopped from outside while this step ran
+        rec = _Record(report, self.clock.now_ms(), self._this_frame,
+                      self.processor.previous_frame if self._this_frame is not None else None,
+                      self.loaded, self.state, self.values.snapshot(),
+                      self.trace.warnings, listeners)
+        if self.writer is None:
+            self._keep(rec)
+            return report
+        size = self._shed(rec)
+        with self._behind_lock:
+            self._behind[0] += 1
+            self._behind[1] += size
+
+        def keep() -> None:
+            try:
+                self._keep(rec)
+            finally:
+                with self._behind_lock:
+                    self._behind[0] -= 1
+                    self._behind[1] -= size
+        self.writer.submit(keep)
+        return report
+
+    def _shed(self, rec: _Record) -> int:
+        """The bytes of frame `rec` has the writer hold. When the writer is too far behind, the
+        quiet step goes without its decisions and frame:
+        never an input, a refusal, a pause, a stop, a change of state or an unknown screen."""
+        r, was = rec.report, self._last_state
+        self._last_state = r.state
+        size = rec.frame.image.nbytes if rec.frame is not None else 0
+        steps, held = self._behind
+        if steps < QUEUE_STEPS and held + size <= QUEUE_BYTES:
+            return size
+        if (r.state is None or r.state != was or r.status is not RunStatus.RUNNING or r.fired or r.refused
+                or r.pause or r.acts or r.swapped or r.incident):
+            return size
+        r.decisions, r.shed = [], True
+        rec.frame = rec.previous = None
+        return 0
+
+    def _keep(self, rec: _Record) -> None:
+        """Everything that is kept of a step or told about it. With a writer this runs on its
+        thread, after the step, and touches nothing the loop decides on."""
+        report = rec.report
+        self._step_fid, self._write_failed = None, False
+        if self.frame_store is not None and hasattr(self.frame_store, "mark"):
+            self._step_mark = self.frame_store.mark()
+        if rec.frame is not None:
+            report.changed = _differs(rec.previous, rec.frame)
         if self.run_log is not None:
-            self._log(report)
+            self._log(rec)
         if report.state is not None:
             self._prev_state = report.state
-        elif self._this_frame is not None:
+        elif rec.frame is not None:
             self._prev_state = _UNKNOWN
-        for fn in listeners:
+        for fn in rec.listeners:
             try:
                 fn(report)
             except Exception as e:  # a listener must never stop a run
-                self.trace.add(self.clock.now_ms(), report.seq, self.state, "listener_failed",
-                               error=f"{type(e).__name__}: {e}")
-        self._flag_anomaly(report)
-        return report
+                self._failed(rec, "listener_failed", e)
+        self._flag_anomaly(report, rec.frame is not None, rec.now, rec.warnings)
 
-    def _streak(self, name: str, on: bool) -> int | None:
+    def _failed(self, rec: _Record, kind: str, e: Exception, text: str | None = None) -> None:
+        self._write_failed = True
+        self.trace.add(rec.now, rec.report.seq, rec.state, kind, counted=False,
+                       error=text or f"{type(e).__name__}: {e}")
+
+    def _streak(self, name: str, on: bool, now: int) -> int | None:
         """Track a run of steps for which `on` holds. None until it has lasted longer
         than STREAK_MS; then the store mark from before its first step."""
         if not on:
             self._streaks.pop(name, None)
             return None
-        start, mark = self._streaks.setdefault(name, (self.clock.now_ms(), self._step_mark))
-        return mark if self.clock.now_ms() - start > STREAK_MS else None
+        start, mark = self._streaks.setdefault(name, (now, self._step_mark))
+        return mark if now - start > STREAK_MS else None
 
-    def _flag_anomaly(self, report: StepReport) -> None:
+    def _flag_anomaly(self, report: StepReport, seen: bool | None = None, now: int | None = None,
+                      warnings: int | None = None) -> None:
         """Pin the frames around a step that went wrong, by class.
 
         Blocking (held up the run): a pause (which also writes an incident), an
@@ -265,24 +380,39 @@ class Runner:
         again, so the pins extend to the count after the streak's end).
 
         Warning (did not hold up the run): a refusal for any reason but not settling,
-        a saved near-miss sample, or a warning in the trace. Pins the step's frame plus
-        `settings.frames.around_warning` before and after (default 0: only that frame).
+        the first step on an unidentified screen (the log warns on it), or
+        a warning in the trace. Pins the step's frame plus `settings.frames.around_warning`
+        before and after (default 0: only that frame). A near-miss sample is none: a screen
+        that resembles another's misses narrowly on every step of a normal run, and its
+        crop is kept on its own.
 
         A step that is both is blocking. A step merely yielded to the user is none."""
-        warned = self.trace.warnings != self._warnings_seen
-        self._warnings_seen = self.trace.warnings
+        warnings = self.trace.warnings if warnings is None else warnings
+        now = self.clock.now_ms() if now is None else now
+        warned = warnings != self._warnings_seen or self._write_failed
+        self._warnings_seen = warnings
         if self.frame_store is None:
             return
-        seen = self._this_frame is not None   # steps that captured nothing leave streaks as they are
+        if seen is None:
+            seen = self._this_frame is not None   # steps that captured nothing leave streaks as they are
         marks = []
+        new_unknown = False
         if seen:
-            unknown = report.state is None
+            # with no states yet an unknown screen is expected, no anomaly
+            unknown = report.state is None and bool(self.scenario.states)
+            # the first step on an unidentified screen is the one the log warns on (未知畫面);
+            # a step waiting for the screen its event expects is not unidentified
+            new_unknown = unknown and report.status is RunStatus.RUNNING and "unknown" not in self._streaks
             settle = bool(report.refused) and all(why == "did not settle" for _, why in report.refused)
-            marks = [self._streak("unknown", unknown), self._streak("settle", settle)]
+            marks = [self._streak("unknown", unknown, now), self._streak("settle", settle, now)]
         marks = [m for m in marks if m is not None]
+        if report.pause is not None and "unknown" in self._streaks:
+            # a pause on an unknown screen pins the whole unknown spell (the span its incident's
+            # story tells), however short it was
+            marks.append(self._streaks["unknown"][1])
         other = any(why != "did not settle" for _, why in report.refused)
         blocking = report.pause is not None or report.incident is not None or bool(marks)
-        if not (blocking or other or self._near_miss or warned):
+        if not (blocking or other or new_unknown or warned):
             return
         keep = self.scenario.settings.frames
         around = keep.around_blocking if blocking else keep.around_warning
@@ -290,7 +420,7 @@ class Runner:
             self.frame_store.flag(self._step_fid, since=min(marks) if marks else None,
                                   around=around)
         except Exception as e:  # keeping frames must never stop a run
-            self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
+            self.trace.add(now, report.seq, report.state, "frame_store_failed",
                            error=f"{type(e).__name__}: {e}")
 
     def _seq(self) -> int:
@@ -335,7 +465,7 @@ class Runner:
             except KeyError:
                 pass
         processor = EventProcessor(loaded, values, self.clock, old.rng, self.trace)
-        processor.previous_frame = old.previous_frame
+        processor.previous_frame, processor.input_frame = old.previous_frame, old.input_frame
         processor.state = old.state
         # This step's records so far (interrupts, identification) stay with its report.
         processor.evidence, processor.decisions = old.evidence, old.decisions
@@ -359,13 +489,14 @@ class Runner:
         else:
             self._swap_note = scenario.id
 
-    def _log(self, report: StepReport) -> None:
+    def _log(self, rec: _Record) -> None:
         """Arrival-step reports (swapped) may carry decisions of global events
         evaluated on the old version. Screen events skipped during a hold, pause
         or yield are absent from decisions, not marked not_reached. A held, paused
         or yielded run is polled while it waits: only the first line of each waiting
         span is written (the next line, running or stopped, ends it), so a long
         wait is two lines, not one per poll."""
+        report = rec.report
         if report.status in (RunStatus.HELD, RunStatus.PAUSED, RunStatus.YIELDED) and not report.swapped:
             span = (report.status, None if report.pause is None else (str(report.pause.kind), report.pause.key),
                     report.stop_reason)
@@ -375,23 +506,35 @@ class Runner:
         else:
             self._logged_wait = None
         frame_id = None
-        if (self.frame_store is not None and self._this_frame is not None
-                and (report.fired or report.refused or report.pause
-                     or (report.state or _UNKNOWN) != self._prev_state)):
+        turning_unknown = (report.state is None and rec.frame is not None
+                           and self._prev_state not in (None, _UNKNOWN))
+        if (turning_unknown and self.frame_store is not None and self._prev_frame is not None
+                and self._prev_kept is None):
+            # the last recognised step stored no frame of its own: keep it now, as the head of
+            # the span an incident's story starts from
             try:
-                frame_id = self.frame_store.put(self._this_frame, report.state)
+                report.before_frame = self.frame_store.put(self._prev_frame, self._prev_state)
+            except Exception as e:
+                self._failed(rec, "frame_store_failed", e)
+        elif turning_unknown:
+            report.before_frame = self._prev_kept
+        if (self.frame_store is not None and rec.frame is not None
+                and (report.fired or report.refused or report.pause
+                     or (report.state or _UNKNOWN) != self._prev_state
+                     or (report.state is None and report.changed))):
+            try:
+                frame_id = self.frame_store.put(rec.frame, report.state)
             except Exception as e:  # cv2.error and the like: the step already acted
-                self.trace.add(self.clock.now_ms(), report.seq, self.state, "frame_store_failed",
-                               error=f"{type(e).__name__}: {e}")
+                self._failed(rec, "frame_store_failed", e)
         self._step_fid = frame_id
+        if rec.frame is not None:
+            self._prev_frame, self._prev_kept = rec.frame, frame_id
+        report.t_ms, report.frame = rec.now, frame_id   # what listeners publish
         try:
-            idx = self.run_log.append(report, self.clock.now_ms(), frame_id,
-                                      self.values.snapshot(), self.loaded.version)
-            if self.frame_store is not None and isinstance(idx, int):
-                self.frame_store.step(idx, frame_id)   # which steps still show a frame
+            self.run_log.append(report, report.t_ms, frame_id,
+                                      rec.values, report.version, str(self.mode))
         except Exception as e:  # logging must never stop a run
-            self.trace.add(self.clock.now_ms(), report.seq, self.state, "run_log_failed",
-                           error=f"{type(e).__name__}: {e}")
+            self._failed(rec, "run_log_failed", e)
 
     def _step_core(self) -> StepReport:
         seq = self._last_seq if self._last_seq is not None else -1
@@ -416,24 +559,6 @@ class Runner:
                                node=e.node_id, error=str(e.error))
         finally:
             report.decisions = list(self.processor.decisions)
-            self._keep_samples()
-
-    def _keep_samples(self) -> None:
-        s = self.scenario.settings.samples
-        if s.dir is None or not self.processor.evidence:
-            return
-        folder = Path(s.dir) if Path(s.dir).is_absolute() else self.loaded.root / s.dir
-        try:
-            saved = save_near_misses(self.processor.evidence, folder, s.near_miss,
-                                     self.clock.now_ms(), self._samples_saved,
-                                     last=self._sample_times, per_node_ms=s.per_node_ms)
-            if saved:
-                self._near_miss = True
-                self._samples_saved += saved
-                prune(folder, s.keep)
-        except OSError as e:
-            self.trace.add(self.clock.now_ms(), self._last_seq or -1, self.state, "samples_failed",
-                           error=str(e))
 
     # -- one step -----------------------------------------------------------
 
@@ -483,8 +608,8 @@ class Runner:
             report.status = self.status
             return report
 
-        state, key, args = self._identify(frame)
-        report.state = state
+        state, key, args = self._identify(frame, closest=True)
+        report.state, report.closest = state, self._closest
         if state is not None:
             self.state = state
             self._unknown_since = None
@@ -519,7 +644,9 @@ class Runner:
             if self._unknown_since is None:
                 self._unknown_since = now
             self.trace.add(now, frame.seq, None, "unknown", why=key)
-            if now - self._unknown_since >= self.scenario.limits.unknown_grace_ms:
+            # with no states yet every screen is unknown, and that is expected: it only watches
+            if (self.scenario.states
+                    and now - self._unknown_since >= self.scenario.limits.unknown_grace_ms):
                 if self._recoveries:
                     key, args = "pause.unknown_after_recovery", {"count": self._recoveries}
                 return self._pause(report, IncidentKind.UNKNOWN_STATE, key, **args)
@@ -541,9 +668,20 @@ class Runner:
     def _viewport_ok(self, frame: Frame) -> bool:
         return frame.size == tuple(self.scenario.viewport)
 
-    def _identify(self, frame: Frame) -> tuple[str | None, str, dict]:
-        matched = [name for name, st in self.scenario.states.items()
-                   if self.processor.evaluate_refs(st.identify, frame)[0] is Verdict.TRUE]
+    def _identify(self, frame: Frame, closest: bool = False) -> tuple[str | None, str, dict]:
+        """With `closest`, also keeps in `_closest` the state the frame came closest to, by the
+        score of each state's deciding identify condition against its bar."""
+        matched, best = [], None
+        for name, st in self.scenario.states.items():
+            rec: list[ConditionRecord] | None = [] if closest else None
+            if self.processor.evaluate_refs(st.identify, frame, record=rec)[0] is Verdict.TRUE:
+                matched.append(name)
+            c = _deciding(rec) if rec else None
+            if c is not None and (best is None or c.score - c.bar > best[1].score - best[1].bar):
+                best = (name, c)
+        if closest:
+            self._closest = None if best is None else {
+                "state": best[0], "score": round(best[1].score, 4), "bar": round(best[1].bar, 4)}
         if len(matched) == 1:
             return matched[0], "", {}
         if not matched:
@@ -572,6 +710,7 @@ class Runner:
             return False
         if self.mode is Mode.OBSERVE:
             self.trace.add(now, frame.seq, self.state, "would_fire", event=firing.event_id)
+            report.would.extend(self.processor.suggest(firing, frame))
             return True
         if self._user_active():
             return self._yield(frame, report)
@@ -589,27 +728,33 @@ class Runner:
             if checked is None or self.halted():
                 return False
             firing, frame = checked
-        checkpoint = self.values.checkpoint()
+        checkpoint, before = self.values.checkpoint(), len(report.acts)
         try:
             results = self.processor.execute(
                 firing, frame, self.backend,
-                may_act=lambda: not self.halted() and not self._user_active())
+                may_act=lambda: not self.halted() and not self._user_active(), sent=report.acts)
         except Interrupted:
             self.values.restore(checkpoint)       # an interrupted event leaves no trace
             if self.halted():
                 return False
             return self._yield(frame, report)
+        finally:
+            if len(report.acts) > before:       # also an event that then failed or was interrupted
+                self.processor.input_frame = frame
         if any(r.verdict is not Verdict.TRUE for r in results):
             return self._refuse(firing, frame, report, "action failed")
         stop = next((r.value for r in results if isinstance(r.value, StopRequest)), None)
+        at = next(([int(r.position.x), int(r.position.y)] for r in results if r.position is not None), None)
         if stop is not None:
             reason = t(stop.reason, "en") if stop.reason.startswith("stop.") else stop.reason
             report.fired.append(firing.event_id)
+            report.clicks.append(at)
             self.trace.add(now, frame.seq, self.state, "stop", event=firing.event_id, reason=reason)
             self.stop(reason)
             report.status, report.stop_reason = RunStatus.STOPPED, reason
             return True
         report.fired.append(firing.event_id)
+        report.clicks.append(at)
         self._safe_refused = None
         hold = delay(firing.event.delay_after_ms, self.scenario.settings.humanize, self.processor.rng)
         if hold:
@@ -683,9 +828,21 @@ class Runner:
             self._pause(report, IncidentKind.STUCK, "pause.stuck", event=event_id, count=count)
 
     def _run_id(self) -> str | None:
-        """The run's id is its log's folder name; a run without a log has none."""
+        """The run by its log's folder name; a run without a log has none."""
         path = getattr(self.run_log, "path", None)
         return Path(path).parent.name if path is not None else None
+
+    def _incident_taken(self, name: str) -> bool:
+        """Whether another run of the scenario keeps an incident folder `name`: a run's incidents are
+        in its folder (`runs/NNNN/incidents/`), and their names are unique among the scenario's runs."""
+        path = getattr(self.run_log, "path", None)
+        if path is None:
+            return False
+        runs = Path(path).parent.parent
+        try:
+            return any((r / "incidents" / name).exists() for r in runs.iterdir())
+        except OSError:
+            return False
 
     def _pause(self, report: StepReport, kind: IncidentKind, key: str, **args) -> StepReport:
         with self._control:
@@ -704,8 +861,7 @@ class Runner:
                     state=self.state, expected=self._expect[0] if self._expect else None,
                     frames=list(self.frames), trace=self.trace.entries(),
                     evidence=self.processor.evidence, values=self.values.snapshot(),
-                    run=self._run_id())
-                prune(self.incidents_dir, self.scenario.settings.incidents_keep, dirs=True)
+                    run=self._run_id(), taken=self._incident_taken)
             except OSError as e:
                 # The pause stands even when its bundle cannot be written.
                 self.trace.add(self.clock.now_ms(), report.seq, self.state, "incident_failed",

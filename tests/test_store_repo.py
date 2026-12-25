@@ -193,3 +193,70 @@ def test_concurrent_export_same_commit(tmp_path):
             partial.append(i)
     assert errors == [] and partial == []
     assert not [p for p in (tmp_path / "race").iterdir() if ".tmp" in p.name]
+
+
+def test_the_first_commit_brings_a_readme_saying_what_the_scenario_is(tmp_path):
+    repo = _repo(tmp_path)
+    readme = (repo.dir / "README.md").read_text(encoding="utf-8")
+    assert readme.startswith("# ")
+    assert "PlayLikeMe" in readme and "https://github.com/whats2000/PlayLikeMe" in readme
+    assert "$" not in readme   # every placeholder filled
+    files = repo._s("ls-tree", "--name-only", repo.head()).split()
+    assert {"README.md", ".gitattributes"} <= set(files)
+    # never converted: a clone with Git for Windows' autocrlf matches the versions
+    assert "* -text" in (repo.dir / ".gitattributes").read_text(encoding="utf-8")
+    assert repo.dirty() == []
+
+
+def test_a_readme_already_there_is_kept_as_it_is(tmp_path):
+    folder = toy_workspace(tmp_path) / "scenarios/toy"
+    (folder / "README.md").write_text("mine\n", encoding="utf-8", newline="\n")
+    repo = ScenarioRepo.open(folder, Git())
+    assert (repo.dir / "README.md").read_text(encoding="utf-8") == "mine\n"
+
+
+def test_a_repository_with_history_gets_nothing_added(tmp_path):
+    repo = _repo(tmp_path)
+    (repo.dir / "README.md").unlink()
+    repo._g("rm", "-q", "--cached", "README.md")
+    repo._g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "no readme")
+    again = ScenarioRepo.open(repo.dir, Git())
+    assert not (again.dir / "README.md").exists()
+
+
+# -- who a version is by: the person's git identity, when git knows it -------------------------
+
+def _by(repo) -> str:
+    return repo._s("log", "-1", "--format=%an <%ae> | %cn <%ce>", repo.head())
+
+
+def _global(tmp_path, monkeypatch, text: str):
+    cfg = tmp_path / "global.gitconfig"
+    cfg.write_text(text, encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
+
+
+def test_with_no_identity_set_a_version_is_by_playlikeme(tmp_path, monkeypatch):
+    _global(tmp_path, monkeypatch, "")
+    assert _by(_repo(tmp_path)) == "PlayLikeMe <playlikeme@localhost> | PlayLikeMe <playlikeme@localhost>"
+
+
+def test_a_version_is_by_the_person_git_knows(tmp_path, monkeypatch):
+    _global(tmp_path, monkeypatch, "[user]\n\tname = Ada\n\temail = 1+ada@users.noreply.example\n")
+    repo = _repo(tmp_path)
+    assert _by(repo) == "Ada <1+ada@users.noreply.example> | Ada <1+ada@users.noreply.example>"
+    c = repo.write_commit({"notes.txt": b"x\n"}, repo.head(), {"Reason": "t"}, "t")
+    assert repo._s("log", "-1", "--format=%an", c) == "Ada"
+
+
+def test_the_scenario_s_own_identity_comes_first(tmp_path, monkeypatch):
+    _global(tmp_path, monkeypatch, "[user]\n\tname = Ada\n\temail = ada@example.invalid\n")
+    repo = _repo(tmp_path)
+    repo._g("config", "user.email", "scenario@example.invalid")
+    c = repo.write_commit({"notes.txt": b"x\n"}, repo.head(), {"Reason": "t"}, "t")
+    assert repo._s("log", "-1", "--format=%an <%ae>", c) == "Ada <scenario@example.invalid>"
+
+
+def test_half_an_identity_is_none(tmp_path, monkeypatch):
+    _global(tmp_path, monkeypatch, "[user]\n\tname = Ada\n")
+    assert _by(_repo(tmp_path)).startswith("PlayLikeMe <playlikeme@localhost>")

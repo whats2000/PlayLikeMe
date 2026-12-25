@@ -1,0 +1,1001 @@
+{
+  "scenario": {
+    "id": "toy",
+    "name": "Toy",
+    "ref": "v1",
+    "version": 1,
+    "viewport": [
+      640,
+      360
+    ],
+    "states": [
+      {
+        "id": "menu",
+        "title": null,
+        "sketch": null,
+        "identify": [
+          {
+            "node": "core.match",
+            "params": {
+              "template": "menu_marker",
+              "region": {
+                "x": 10,
+                "y": 10,
+                "w": 100,
+                "h": 60
+              }
+            },
+            "template": "menu_marker",
+            "as": null,
+            "irreversible": false
+          }
+        ],
+        "perceive": [],
+        "events": [
+          {
+            "id": "start",
+            "title": null,
+            "type": "screen",
+            "operator": "and",
+            "enabled": true,
+            "cooldown_ms": 0,
+            "conditions": [
+              {
+                "node": "core.match",
+                "params": {
+                  "template": "start",
+                  "region": {
+                    "x": 260,
+                    "y": 250,
+                    "w": 120,
+                    "h": 70
+                  }
+                },
+                "template": "start",
+                "as": "b",
+                "irreversible": false
+              }
+            ],
+            "actions": [
+              {
+                "node": "core.click",
+                "params": {
+                  "at": "result.b"
+                },
+                "template": null,
+                "as": null,
+                "irreversible": false
+              }
+            ],
+            "expect": {
+              "state": "list",
+              "timeout_ms": 2000,
+              "on_timeout": "pause"
+            }
+          }
+        ]
+      },
+      {
+        "id": "list",
+        "title": null,
+        "sketch": null,
+        "identify": [
+          {
+            "node": "core.match",
+            "params": {
+              "template": "list_marker",
+              "region": {
+                "x": 10,
+                "y": 10,
+                "w": 100,
+                "h": 60
+              }
+            },
+            "template": "list_marker",
+            "as": null,
+            "irreversible": false
+          }
+        ],
+        "perceive": [],
+        "events": [
+          {
+            "id": "pick_row_0",
+            "title": null,
+            "type": "screen",
+            "operator": "and",
+            "enabled": true,
+            "cooldown_ms": 0,
+            "conditions": [
+              {
+                "node": "core.read_glyphs",
+                "params": {
+                  "glyphs": "digits",
+                  "region": {
+                    "x": 90,
+                    "y": 70,
+                    "w": 180,
+                    "h": 60
+                  }
+                },
+                "template": null,
+                "as": "v",
+                "irreversible": false
+              },
+              {
+                "node": "core.compare",
+                "params": {
+                  "left": "result.v",
+                  "op": ">=",
+                  "right": 50
+                },
+                "template": null,
+                "as": null,
+                "irreversible": false
+              },
+              {
+                "node": "core.match",
+                "params": {
+                  "template": "go",
+                  "region": {
+                    "x": 442,
+                    "y": 67,
+                    "w": 96,
+                    "h": 56
+                  }
+                },
+                "template": "go",
+                "as": "go",
+                "irreversible": false
+              }
+            ],
+            "actions": [
+              {
+                "node": "core.click",
+                "params": {
+                  "at": "result.go"
+                },
+                "template": null,
+                "as": null,
+                "irreversible": true
+              }
+            ],
+            "expect": {
+              "state": "result",
+              "timeout_ms": 2000,
+              "on_timeout": "pause"
+            }
+          },
+          {
+            "id": "pick_row_1",
+            "title": null,
+            "type": "screen",
+            "operator": "and",
+            "enabled": true,
+            "cooldown_ms": 0,
+            "conditions": [
+              {
+                "node": "core.read_glyphs",
+                "params": {
+                  "glyphs": "digits",
+                  "region": {
+                    "x": 90,
+                    "y": 150,
+                    "w": 180,
+                    "h": 60
+                  }
+                },
+                "template": null,
+                "as": "v",
+                "irreversible": false
+              },
+              {
+                "node": "core.compare",
+                "params": {
+                  "left": "result.v",
+                  "op": ">=",
+                  "right": 50
+                },
+                "template": null,
+                "as": null,
+                "irreversible": false
+              },
+              {
+                "node": "core.match",
+                "params": {
+                  "template": "go",
+                  "region": {
+                    "x": 442,
+                    "y": 147,
+                    "w": 96,
+                    "h": 56
+                  }
+                },
+                "template": "go",
+                "as": "go",
+                "irreversible": false
+              }
+            ],
+            "actions": [
+              {
+                "node": "core.click",
+                "params": {
+                  "at": "result.go"
+                },
+                "template": null,
+                "as": null,
+                "irreversible": true
+              }
+            ],
+            "expect": {
+              "state": "result",
+              "timeout_ms": 2000,
+              "on_timeout": "pause"
+            }
+          },
+          {
+            "id": "pick_row_2",
+            "title": null,
+            "type": "screen",
+            "operator": "and",
+            "enabled": true,
+            "cooldown_ms": 0,
+            "conditions": [
+              {
+                "node": "core.read_glyphs",
+                "params": {
+                  "glyphs": "digits",
+                  "region": {
+                    "x": 90,
+                    "y": 230,
+                    "w": 180,
+                    "h": 60
+                  }
+                },
+                "template": null,
+                "as": "v",
+                "irreversible": false
+              },
+              {
+                "node": "core.compare",
+                "params": {
+                  "left": "result.v",
+                  "op": ">=",
+                  "right": 50
+                },
+                "template": null,
+                "as": null,
+                "irreversible": false
+              },
+              {
+                "node": "core.match",
+                "params": {
+                  "template": "go",
+                  "region": {
+                    "x": 442,
+                    "y": 227,
+                    "w": 96,
+                    "h": 56
+                  }
+                },
+                "template": "go",
+                "as": "go",
+                "irreversible": false
+              }
+            ],
+            "actions": [
+              {
+                "node": "core.click",
+                "params": {
+                  "at": "result.go"
+                },
+                "template": null,
+                "as": null,
+                "irreversible": true
+              }
+            ],
+            "expect": {
+              "state": "result",
+              "timeout_ms": 2000,
+              "on_timeout": "pause"
+            }
+          }
+        ]
+      },
+      {
+        "id": "result",
+        "title": null,
+        "sketch": null,
+        "identify": [
+          {
+            "node": "core.match",
+            "params": {
+              "template": "result_marker",
+              "region": {
+                "x": 10,
+                "y": 10,
+                "w": 100,
+                "h": 60
+              }
+            },
+            "template": "result_marker",
+            "as": null,
+            "irreversible": false
+          }
+        ],
+        "perceive": [],
+        "events": [
+          {
+            "id": "ok",
+            "title": null,
+            "type": "screen",
+            "operator": "and",
+            "enabled": true,
+            "cooldown_ms": 0,
+            "conditions": [
+              {
+                "node": "core.match",
+                "params": {
+                  "template": "ok",
+                  "region": {
+                    "x": 260,
+                    "y": 250,
+                    "w": 120,
+                    "h": 70
+                  }
+                },
+                "template": "ok",
+                "as": "b",
+                "irreversible": false
+              }
+            ],
+            "actions": [
+              {
+                "node": "core.click",
+                "params": {
+                  "at": "result.b"
+                },
+                "template": null,
+                "as": null,
+                "irreversible": false
+              }
+            ],
+            "expect": {
+              "state": "menu",
+              "timeout_ms": 2000,
+              "on_timeout": "pause"
+            }
+          }
+        ]
+      }
+    ],
+    "global_events": [
+      {
+        "id": "close_popup",
+        "title": null,
+        "type": "screen",
+        "operator": "and",
+        "enabled": true,
+        "cooldown_ms": 0,
+        "conditions": [
+          {
+            "node": "core.match",
+            "params": {
+              "template": "close",
+              "region": {
+                "x": 410,
+                "y": 90,
+                "w": 60,
+                "h": 60
+              }
+            },
+            "template": "close",
+            "as": "x",
+            "irreversible": false
+          }
+        ],
+        "actions": [
+          {
+            "node": "core.click",
+            "params": {
+              "at": "result.x"
+            },
+            "template": null,
+            "as": null,
+            "irreversible": false
+          }
+        ],
+        "expect": null
+      }
+    ],
+    "on_unknown": [],
+    "edges": [
+      {
+        "from": "menu",
+        "event": "start",
+        "to": "list"
+      },
+      {
+        "from": "list",
+        "event": "pick_row_0",
+        "to": "result"
+      },
+      {
+        "from": "list",
+        "event": "pick_row_1",
+        "to": "result"
+      },
+      {
+        "from": "list",
+        "event": "pick_row_2",
+        "to": "result"
+      },
+      {
+        "from": "result",
+        "event": "ok",
+        "to": "menu"
+      }
+    ],
+    "counters": [],
+    "flags": [],
+    "collections": []
+  },
+  "run": {
+    "id": "toy-0001",
+    "scenario": "toy",
+    "kind": "replay",
+    "mode": "observe",
+    "clock": "synthetic",
+    "wall_start": 1767225600000,
+    "start_ms": 100,
+    "end_ms": 700,
+    "duration_ms": 600,
+    "status": "stopped",
+    "reason": "stopped by the author",
+    "steps": [
+      {
+        "seq": 0,
+        "t_ms": 100,
+        "state": "menu",
+        "fired": [],
+        "refused": [],
+        "status": "running",
+        "pause": null,
+        "frame": "run/toy-0001/407b65adc6f3c208",
+        "version": 1,
+        "swapped": false,
+        "rules": [
+          {
+            "event_id": "close_popup",
+            "kind": "screen",
+            "outcome": "blocked",
+            "blocker": 0,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "x",
+                "check": "unknown",
+                "value": "{'score': 0.031073641031980515, 'margin': 0.031073641031980515}",
+                "score": 0.031073641031980515,
+                "bar": 0.9,
+                "region": [
+                  419,
+                  90,
+                  40,
+                  40
+                ]
+              }
+            ]
+          },
+          {
+            "event_id": "start",
+            "kind": "screen",
+            "outcome": "fired",
+            "blocker": null,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "b",
+                "check": "true",
+                "value": "{'score': 1.0, 'margin': 1.0}",
+                "score": 1.0,
+                "bar": 0.9,
+                "region": [
+                  270,
+                  260,
+                  100,
+                  50
+                ]
+              }
+            ]
+          }
+        ],
+        "memory": {},
+        "reads": null,
+        "identify": null,
+        "lookalikes": null,
+        "at": 1767225600000
+      },
+      {
+        "seq": 1,
+        "t_ms": 200,
+        "state": "list",
+        "fired": [],
+        "refused": [],
+        "status": "running",
+        "pause": null,
+        "frame": "run/toy-0001/9576c1c359dac51b",
+        "version": 1,
+        "swapped": false,
+        "rules": [
+          {
+            "event_id": "close_popup",
+            "kind": "screen",
+            "outcome": "blocked",
+            "blocker": 0,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "x",
+                "check": "unknown",
+                "value": "{'score': 0.029636207967996597, 'margin': 0.029636207967996597}",
+                "score": 0.029636207967996597,
+                "bar": 0.9,
+                "region": [
+                  410,
+                  102,
+                  40,
+                  40
+                ]
+              }
+            ]
+          },
+          {
+            "event_id": "pick_row_0",
+            "kind": "screen",
+            "outcome": "blocked",
+            "blocker": 1,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.read_glyphs",
+                "as": "v",
+                "check": "true",
+                "value": "'12'",
+                "score": 1.0,
+                "bar": 0.85,
+                "region": [
+                  96,
+                  76,
+                  32,
+                  48
+                ]
+              },
+              {
+                "index": 1,
+                "node": "core.compare",
+                "as": null,
+                "check": "false",
+                "value": "False",
+                "score": null,
+                "bar": null,
+                "region": null
+              },
+              {
+                "index": 2,
+                "node": "core.match",
+                "as": "go",
+                "check": "not_reached",
+                "value": null,
+                "score": null,
+                "bar": null,
+                "region": null
+              }
+            ]
+          },
+          {
+            "event_id": "pick_row_1",
+            "kind": "screen",
+            "outcome": "fired",
+            "blocker": null,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.read_glyphs",
+                "as": "v",
+                "check": "true",
+                "value": "'73'",
+                "score": 1.0,
+                "bar": 0.85,
+                "region": [
+                  96,
+                  156,
+                  32,
+                  48
+                ]
+              },
+              {
+                "index": 1,
+                "node": "core.compare",
+                "as": null,
+                "check": "true",
+                "value": "True",
+                "score": null,
+                "bar": null,
+                "region": null
+              },
+              {
+                "index": 2,
+                "node": "core.match",
+                "as": "go",
+                "check": "true",
+                "value": "{'score': 1.0, 'margin': 1.0}",
+                "score": 1.0,
+                "bar": 0.9,
+                "region": [
+                  450,
+                  155,
+                  80,
+                  40
+                ]
+              }
+            ]
+          },
+          {
+            "event_id": "pick_row_2",
+            "kind": "screen",
+            "outcome": "not_reached",
+            "blocker": null,
+            "conditions": []
+          }
+        ],
+        "memory": {},
+        "reads": null,
+        "identify": null,
+        "lookalikes": null,
+        "at": 1767225600037
+      },
+      {
+        "seq": 2,
+        "t_ms": 300,
+        "state": "result",
+        "fired": [],
+        "refused": [],
+        "status": "running",
+        "pause": null,
+        "frame": "run/toy-0001/c40cbdb7fa194174",
+        "version": 1,
+        "swapped": false,
+        "rules": [
+          {
+            "event_id": "close_popup",
+            "kind": "screen",
+            "outcome": "blocked",
+            "blocker": 0,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "x",
+                "check": "unknown",
+                "value": "{'score': 0.04117577522993088, 'margin': 0.04117577522993088}",
+                "score": 0.04117577522993088,
+                "bar": 0.9,
+                "region": [
+                  427,
+                  101,
+                  40,
+                  40
+                ]
+              }
+            ]
+          },
+          {
+            "event_id": "ok",
+            "kind": "screen",
+            "outcome": "fired",
+            "blocker": null,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "b",
+                "check": "true",
+                "value": "{'score': 0.9999974370002747, 'margin': 0.9999974370002747}",
+                "score": 0.9999974370002747,
+                "bar": 0.9,
+                "region": [
+                  270,
+                  260,
+                  100,
+                  50
+                ]
+              }
+            ]
+          }
+        ],
+        "memory": {},
+        "reads": null,
+        "identify": null,
+        "lookalikes": null,
+        "at": 1767225600061
+      },
+      {
+        "seq": 3,
+        "t_ms": 400,
+        "state": "menu",
+        "fired": [],
+        "refused": [],
+        "status": "running",
+        "pause": null,
+        "frame": "run/toy-0001/407b65adc6f3c208",
+        "version": 1,
+        "swapped": false,
+        "rules": [
+          {
+            "event_id": "close_popup",
+            "kind": "screen",
+            "outcome": "blocked",
+            "blocker": 0,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "x",
+                "check": "unknown",
+                "value": "{'score': 0.031073641031980515, 'margin': 0.031073641031980515}",
+                "score": 0.031073641031980515,
+                "bar": 0.9,
+                "region": [
+                  419,
+                  90,
+                  40,
+                  40
+                ]
+              }
+            ]
+          },
+          {
+            "event_id": "start",
+            "kind": "screen",
+            "outcome": "fired",
+            "blocker": null,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "b",
+                "check": "true",
+                "value": "{'score': 1.0, 'margin': 1.0}",
+                "score": 1.0,
+                "bar": 0.9,
+                "region": [
+                  270,
+                  260,
+                  100,
+                  50
+                ]
+              }
+            ]
+          }
+        ],
+        "memory": {},
+        "reads": null,
+        "identify": null,
+        "lookalikes": null,
+        "at": 1767225600081
+      },
+      {
+        "seq": 4,
+        "t_ms": 500,
+        "state": null,
+        "fired": [],
+        "refused": [],
+        "status": "running",
+        "pause": null,
+        "frame": "run/toy-0001/c789b4617e6177f1",
+        "version": 1,
+        "swapped": false,
+        "rules": [
+          {
+            "event_id": "close_popup",
+            "kind": "screen",
+            "outcome": "blocked",
+            "blocker": 0,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "x",
+                "check": "unknown",
+                "value": "{'score': 0.0328347384929657, 'margin': 0.0328347384929657}",
+                "score": 0.0328347384929657,
+                "bar": 0.9,
+                "region": [
+                  427,
+                  93,
+                  40,
+                  40
+                ]
+              }
+            ]
+          }
+        ],
+        "memory": {},
+        "reads": null,
+        "identify": null,
+        "lookalikes": null,
+        "at": 1767225600102
+      },
+      {
+        "seq": 5,
+        "t_ms": 600,
+        "state": null,
+        "fired": [],
+        "refused": [],
+        "status": "running",
+        "pause": null,
+        "frame": null,
+        "version": 1,
+        "swapped": false,
+        "rules": null,
+        "memory": {},
+        "reads": null,
+        "identify": null,
+        "lookalikes": null,
+        "at": 1767225600116
+      },
+      {
+        "seq": 6,
+        "t_ms": 700,
+        "state": null,
+        "fired": [],
+        "refused": [],
+        "status": "paused",
+        "pause": {
+          "kind": "unknown_state",
+          "reason": "The game showed a screen this scenario does not know."
+        },
+        "frame": "run/toy-0001/c789b4617e6177f1",
+        "version": 1,
+        "swapped": false,
+        "rules": [
+          {
+            "event_id": "close_popup",
+            "kind": "screen",
+            "outcome": "blocked",
+            "blocker": 0,
+            "conditions": [
+              {
+                "index": 0,
+                "node": "core.match",
+                "as": "x",
+                "check": "unknown",
+                "value": "{'score': 0.0328347384929657, 'margin': 0.0328347384929657}",
+                "score": 0.0328347384929657,
+                "bar": 0.9,
+                "region": [
+                  427,
+                  93,
+                  40,
+                  40
+                ]
+              }
+            ]
+          }
+        ],
+        "memory": {},
+        "reads": null,
+        "identify": null,
+        "lookalikes": null,
+        "at": 1767225600196
+      },
+      {
+        "seq": 6,
+        "t_ms": 700,
+        "state": null,
+        "fired": [],
+        "refused": [],
+        "status": "stopped",
+        "pause": null,
+        "frame": null,
+        "version": 1,
+        "swapped": false,
+        "rules": null,
+        "memory": {},
+        "reads": null,
+        "identify": null,
+        "lookalikes": null,
+        "at": 1767225600202
+      }
+    ],
+    "frame_ranges": [
+      [
+        0,
+        7,
+        true
+      ]
+    ],
+    "dwell_ms": {
+      "menu": 200,
+      "list": 100,
+      "result": 100
+    },
+    "unknown_ms": 200,
+    "waiting_ms": 0,
+    "incidents": [
+      {
+        "id": "toy-000006-unknown_state",
+        "seq": 6,
+        "kind": "unknown_state",
+        "reason": "The game showed a screen this scenario does not know.",
+        "mode": "observe",
+        "recovered": false,
+        "at": 1767225600196,
+        "near": "menu",
+        "back": null
+      }
+    ],
+    "steps_total": 8,
+    "before": {
+      "dwell_ms": {},
+      "unknown_ms": 0,
+      "waiting_ms": 0,
+      "fired": {}
+    },
+    "moves": {
+      "menu": {
+        "list": 1
+      },
+      "list": {
+        "result": 1
+      },
+      "result": {
+        "menu": 1
+      }
+    },
+    "landed": {
+      "start": [
+        "list"
+      ],
+      "pick_row_1": [
+        "result"
+      ],
+      "ok": [
+        "menu"
+      ]
+    },
+    "wall_estimated": false,
+    "wall_end": 1767225600202,
+    "stretch": {
+      "from": 1767225600000,
+      "to": 1767225600202,
+      "whole": true
+    }
+  },
+  "runs": [
+    "toy-0001",
+    "toy-0002"
+  ],
+  "versions": {
+    "live": 1,
+    "going_live": null,
+    "pinned": null,
+    "pending": 1,
+    "history": [
+      {
+        "n": 1,
+        "author": {
+          "kind": "author",
+          "name": ""
+        },
+        "reason": "imported",
+        "draft": null,
+        "at": "2026-12-14T03:43:03+08:00"
+      }
+    ]
+  },
+  "memory_names": []
+}

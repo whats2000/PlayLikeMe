@@ -67,7 +67,12 @@ def plan_path(a: Point, b: Point, h: Humanize, rng) -> list[tuple[Point, int]]:
 
 
 def click_timing(h: Humanize, rng) -> tuple[int, int]:
-    return _uniform(rng, h.dwell_ms), _uniform(rng, h.hold_ms)
+    return _uniform(rng, h.dwell_ms), hold_time(h, rng)
+
+
+def hold_time(h: Humanize, rng) -> int:
+    """How long a button or a key stays down."""
+    return _uniform(rng, h.hold_ms)
 
 
 def delay(range_ms, h: Humanize, rng) -> int:

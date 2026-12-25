@@ -278,3 +278,75 @@ def test_ws_over_a_real_socket(tmp_path):
         t.join(WAIT_S)
         sock.close()
     assert not t.is_alive()
+
+
+# -- scenario lists: an older one never follows a newer one --------------------------------------------
+
+def test_a_list_read_before_a_newer_one_is_not_published_after_it(monkeypatch):
+    """Two changes read the list at once; the first read is slow. Sent in the order the reads
+    end, the older list would follow the newer and undo a scenario just added on every panel."""
+    from types import SimpleNamespace
+    from playlikeme.daemon import api as api_mod
+    bus = Bus()
+    sub = bus.subscribe()
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(bus=bus)))
+    second_done = anyio.Event()
+    calls = []
+
+    async def status(_request):
+        n = len(calls)
+        calls.append(n)
+        if n == 0:
+            await second_done.wait()
+            return [{"id": "toy", "live": None}]
+        return [{"id": "toy", "live": None}, {"id": "made", "live": None}]
+
+    monkeypatch.setattr(api_mod, "status", status)
+
+    async def main():
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(api_mod._publish_scenarios, request)
+            await anyio.sleep(0.01)
+            await api_mod._publish_scenarios(request)
+            second_done.set()
+    anyio.run(main)
+    got = []
+    while (item := sub.get(0.05)) is not None:
+        got.append([s["id"] for s in item["status"]])
+    assert got == [["toy", "made"]]
+
+
+def test_a_list_read_before_the_snapshot_does_not_follow_it(tmp_path, rig):
+    """A list whose read began before the panel's snapshot is older than the snapshot: on the
+    socket after it, it would undo what the snapshot already says."""
+    from playlikeme.daemon import api as api_mod
+    app = rig.client.app
+    older = api_mod.lists(app).begin()   # a read under way when the panel connects
+    with rig.client.websocket_connect(WS, headers=HOST) as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+        rig.bus.publish(api_mod.scenarios_item(app, older, [{"id": "old", "live": None}]))
+        newer = api_mod.lists(app).begin()
+        rig.bus.publish(api_mod.scenarios_item(app, newer, [{"id": "toy", "live": None}]))
+        item = next_item(ws)
+        assert item["type"] == "scenarios" and [s["id"] for s in item["status"]] == ["toy"]
+        assert set(item) == {"type", "status", "live"}   # the read's number stays in the daemon
+
+
+def test_a_snapshot_a_newer_list_overtook_has_that_list(rig, monkeypatch):
+    """A scenario is added while a panel's slow snapshot is being read: the panel already shows the
+    new one, and a snapshot without it would read as deleted and take the panel elsewhere."""
+    from playlikeme.daemon import api as api_mod
+    app, real = rig.client.app, api_mod.status
+
+    async def status(request):
+        entries = await real(request)
+        # read; before it is sent, the add's own list goes out
+        found = api_mod.lists(app)
+        assert found.newest(found.begin(), [*entries, {"id": "made", "live": None}])
+        return entries
+
+    monkeypatch.setattr(api_mod, "status", status)
+    with rig.client.websocket_connect(WS, headers=HOST) as ws:
+        snap = ws.receive_json()
+    assert snap["type"] == "snapshot" and [s["id"] for s in snap["status"]] == ["toy", "made"]
+    assert set(snap["live"]) == {"toy", "made"} and api_mod.LISTED not in snap

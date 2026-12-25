@@ -1,0 +1,10 @@
+# what this computer recorded or keeps while running the scenario: never a version
+runs/
+incidents/
+.plm/
+# left behind by editors, systems and interrupted writes
+*.tmp
+__pycache__/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -6,19 +6,22 @@
 run log. The shape is docs/ui-data-contract.md; a value the engine does not
 record is null there, never guessed."""
 import json
+import os
 import re
 
 from playlikeme.authoring.core import Authoring
 from playlikeme.daemon.wire import to_json
-from playlikeme.engine.frames import RANGES_FILE, RANGES_VERSION
-from playlikeme.engine.ranges import build_ranges
-from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.ranges import frame_ranges
+from playlikeme.store.frame_budget import CUT_FILE
+from playlikeme.engine.rundb import RunReader, nothing
+from playlikeme.engine.runlog import read_end
+from playlikeme.i18n import LANGS, t
 from playlikeme.scenario.schema import Event, NodeRef, Scenario
+from playlikeme.store.workspace import RUN_ID
 
-_RUN_ID = re.compile(r"[A-Za-z0-9][\w.-]*")
 _AFTER_PAUSE_MS = 10_000   # as Authoring._frames_after: the log line follows the bundle's pause
-_RAN = ("running", "expecting")
-_WAITED = ("held", "paused", "yielded")
+MAX_STEPS = 10_000    # in one answer
+MAX_EVENTS = 5_000
 NOT_HERE = "not running in this daemon"
 
 
@@ -54,7 +57,7 @@ def _scenario(auth: Authoring, sid: str, version: int | None) -> dict:
     view = auth.scenario(sid, ref)
     s = Scenario.model_validate(view.graph)   # the view drops defaults; the schema restores them
     return {
-        "id": s.id, "name": s.name, "ref": ref, "version": version, "viewport": list(s.viewport),
+        "id": sid, "name": s.name, "ref": ref, "version": version, "viewport": list(s.viewport),
         "states": [{"id": name, "title": None, "sketch": None,
                     "identify": [_node(n) for n in st.identify],
                     "perceive": [_node(n) for n in st.perceive],
@@ -92,120 +95,172 @@ def _bundle(path) -> dict | None:
     return info if isinstance(info, dict) else None
 
 
-def _incidents(auth: Authoring, sid: str, rid: str, lines: list[dict]) -> list[dict]:
-    """The kept bundles this run wrote. A bundle records its run id; an older one does
-    not, and is matched on its pause line: same seq and kind, logged 0 to 10 s after
-    the bundle's pause (which another replay paused on the same step also matches)."""
-    d = auth.ws.incidents_dir
-    if not d.is_dir():
-        return []
-    name = re.compile(re.escape(sid) + r"-(\d{6})-[a-z_]+(-\d+)?")
+def _incidents(auth: Authoring, sid: str, rid: str, db: RunReader) -> list[dict]:
+    """The kept bundles this run wrote: those in its folder. A bundle records that a run wrote it;
+    an older one does not, and is matched on its pause line: same seq and kind, logged 0 to 10 s
+    after the bundle's pause."""
+    name = re.compile(r"(\d{6,})-[a-z_]+(-\d+)?")
     out = []
-    for path in sorted((p for p in d.iterdir() if p.is_dir()), key=lambda p: p.name):
+    folder = auth.ws.run_incidents_dir(rid)
+    try:
+        paths = sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
+    except OSError:
+        paths = []
+    for path in paths:
         m = name.fullmatch(path.name)
         info = _bundle(path) if m else None
-        if info is None or ("run" in info and info["run"] != rid):
+        if info is None:
             continue
         seq, kind = int(m.group(1)), info.get("kind", "")
-        if "run" in info:   # this run's own bundle: its pause line needs no time window
-            in_window = None
-        else:
+        found = db.pauses(seq, kind)
+        if "run" not in info:   # (this run's own bundle needs no time window)
             trace = info.get("trace") if isinstance(info.get("trace"), list) else []
             at = next((e.get("t_ms") for e in reversed(trace)
                        if isinstance(e, dict) and e.get("kind") == "pause"), None)
-            if at is None:
-                continue
-            in_window = lambda ln, at=at: 0 <= ln.get("t_ms", -10**9) - at <= _AFTER_PAUSE_MS  # noqa: E731
-        hit = next((i for i, ln in enumerate(lines)
-                    if ln.get("seq") == seq and (ln.get("pause") or {}).get("kind") == kind
-                    and (in_window is None or in_window(ln))), None)
-        if hit is None:
+            found = [] if at is None else [p for p in found if 0 <= p["t_ms"] - at <= _AFTER_PAUSE_MS]
+        if not found:
             continue
-        out.append({"id": path.name, "seq": seq, "kind": kind, "reason": info.get("reason", ""),
-                    "mode": info.get("mode"),
-                    "recovered": any(ln.get("status") in _RAN for ln in lines[hit + 1:])})
+        hit = found[0]
+        out.append({"id": f"{sid}-{path.name}", "seq": seq, "kind": kind, "reason": info.get("reason", ""),
+                    "mode": info.get("mode"), "recovered": hit["back"] is not None,
+                    "at": hit["wall_ms"], "near": hit["near"], "back": hit["back"]})
     return out
 
 
 def _frame_ranges(auth: Authoring, rid: str, lines: list[dict]) -> list[list]:
-    """`[first step, last step, state]` over every step, state true (kept), false (cleared) or
-    null (never had a frame): the stored index (written by the frame store as it deletes),
-    extended over steps logged since it was written, which keep the state of the last range
-    unless they carry a frame of their own. Missing, written under an older rule (no `v`, when
-    steps before the first frame read cleared), or longer than the log (not this log's):
-    rebuilt from the log and the files, and stored."""
-    d = auth.ws.runs_dir / rid / "frames"
-    stored = None
+    """`[first step, last step, state]` over these steps, state true (kept), false (cleared) or
+    null (never had a frame), from the frames still on disk."""
     try:
-        doc = json.loads((d / RANGES_FILE).read_text(encoding="utf-8"))
-        n, rs = doc["n"], doc["ranges"]
-        if (doc.get("v") == RANGES_VERSION and isinstance(n, int) and 0 <= n <= len(lines) and isinstance(rs, list)
-                and all(isinstance(r, list) and len(r) == 3 for r in rs)
-                and (n == 0 or (rs and rs[0][0] == 0 and rs[-1][1] == n - 1))):
-            stored = (n, [list(r) for r in rs])
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        pass
-    if stored is None:
-        if not d.is_dir():
-            return build_ranges(lines, ()).ranges()
-        out = build_ranges(lines, {p.stem for p in d.glob("*.png")}).ranges()
+        on_disk = {f[:-4] for f in os.listdir(auth.ws.run_dir(rid) / "frames") if f.endswith(".png")}
+    except OSError:
+        on_disk = set()
+    return frame_ranges(lines, on_disk)
+
+
+def pause_in(logged) -> dict | None:
+    """A step's logged pause, with its sentence in every panel language when the log kept
+    the locale key (a line from an older daemon did not). As the host words a waiting run:
+    a template that does not fit its arguments keeps the key. The key and arguments
+    stay in the log; the panel gets the sentences."""
+    if not isinstance(logged, dict) or not isinstance(logged.get("key"), str):
+        return logged
+    key, args = logged["key"], logged.get("args")
+    reasons = {}
+    for lang in LANGS:
         try:
-            tmp = d / f"{RANGES_FILE}.tmp"
-            tmp.write_text(json.dumps({"v": RANGES_VERSION, "n": len(lines), "ranges": out}), encoding="utf-8")
-            tmp.replace(d / RANGES_FILE)
-        except OSError:
-            pass
-        return out
-    n, out = stored
-    for i in range(n, len(lines)):
-        fid = lines[i].get("frame")
-        kept = (d / f"{fid}.png").is_file() if fid else (out[-1][2] if out else None)
-        if out and out[-1][2] is kept and out[-1][1] == i - 1:
-            out[-1][1] = i
-        else:
-            out.append([i, i, kept])
-    return out
+            text = t(key, lang).format(**(args if isinstance(args, dict) else {}))
+        except (KeyError, IndexError, ValueError):
+            text = key
+        reasons[lang] = (str(text).strip().splitlines() or [key])[0]
+    return {**{k: v for k, v in logged.items() if k not in ("key", "args")}, "reasons": reasons}
 
 
-def _run(auth: Authoring, sid: str, rid: str, lines: list[dict], hosted: dict | None,
-         numbers: dict[str, int], scenario: dict) -> dict:
-    steps = [{
-        "seq": ln.get("seq"), "t_ms": ln.get("t_ms"), "state": ln.get("state"),
+def _steps(rid: str, lines: list[dict], numbers: dict[str, int]) -> list[dict]:
+    """Steps as the panel takes them. Only an eventful one read in full has its decisions."""
+    return [{
+        "seq": ln.get("seq"), "t_ms": ln.get("t_ms"), "at": ln["wall_ms"], "state": ln.get("state"),
         "fired": list(ln.get("fired") or []), "refused": [list(r) for r in ln.get("refused") or []],
-        "status": ln.get("status"), "pause": ln.get("pause"),
+        "status": ln.get("status"), "pause": pause_in(ln.get("pause")),
         "frame": f"run/{rid}/{ln['frame']}" if ln.get("frame") else None,
+        # null: a run from before the inputs were recorded
+        "acts": ln["acts"] if isinstance(ln.get("acts"), list) else None,
+        "would": ln["would"] if isinstance(ln.get("would"), list) else None,
+        "matched": list(ln.get("matched") or []),
         "version": numbers.get(ln.get("version")),
         "swapped": bool(ln.get("swapped")),
-        "rules": list(ln.get("decisions") or []) if _eventful(ln, prev) else None,
+        "rules": ln["decisions"] if "decisions" in ln and _eventful(ln, prev) else None,
         "memory": ln.get("values"), "reads": None, "identify": None, "lookalikes": None,
     } for prev, ln in zip([None] + lines, lines)]
-    dwell = {s["id"]: 0 for s in scenario["states"]}
-    unknown = waiting = 0
-    for a, b in zip(lines, lines[1:]):
-        gap = max(0, b["t_ms"] - a["t_ms"])
-        if a.get("status") in _WAITED:   # the run waited for the author or the user
-            waiting += gap
-        elif a.get("state"):
-            dwell[a["state"]] = dwell.get(a["state"], 0) + gap
-        else:
-            unknown += gap
-    start = lines[0]["t_ms"] if lines else None
-    end = lines[-1]["t_ms"] if lines else None
-    kind = hosted["kind"] if hosted else None
-    # Not hosted here: only a logged stop is known; anything else is not running now.
-    status = "stopped" if lines and lines[-1].get("status") == "stopped" else None
+
+
+def _stretch(auth: Authoring, rid: str, db: RunReader, numbers: dict[str, int], first: int, last: int,
+             lead: bool = True) -> dict:
+    """The steps from number `first` to `last`: at most the newest `MAX_STEPS` of them. With
+    `lead`, the step whose frame the first one shows comes before them when it is an earlier one:
+    a change of state always keeps a frame, so it also says what state the run was in. A step the
+    run stood still from, up to `first`, comes too: that time is its own, not a state's.
+    Only a whole run has its rules: they are nine tenths of a stretch, and one is read at every
+    move over the run, where a step's own are read when it is looked at."""
+    first = max(first, db.back_from(last, MAX_STEPS))
+    if lead:
+        first = db.waiting_into(first)
+    shown = first
+    if lead and (kept := db.frames(last=first, limit=1)):
+        first = kept[0]["idx"]
+    n = db.totals()
+    whole = first == 0 and last >= n["steps"] - 1
+    lines = list(db.lines(first, first, full=whole)) if first < shown else []
+    lines += db.lines(shown, last, full=whole)
+    at = next((ln["wall_ms"] for ln in lines if ln["idx"] >= shown), n["wall_start"])
     return {
-        "id": rid, "scenario": sid, "kind": kind, "mode": hosted["mode"] if hosted else None,
-        "clock": {"replay": "synthetic", "live": "engine"}.get(kind),
-        "wall_start": None, "start_ms": start, "end_ms": end,
-        "duration_ms": (end - start) if lines else 0,
-        "status": hosted["status"] if hosted else status,
-        "reason": (hosted["reason"] or None) if hosted else (
-            (lines[-1].get("stop") or None) if status else NOT_HERE),
-        "steps": steps, "frame_ranges": _frame_ranges(auth, rid, lines),
-        "dwell_ms": dwell, "unknown_ms": unknown, "waiting_ms": waiting,
-        "incidents": _incidents(auth, sid, rid, lines),
+        "stretch": {"from": at, "to": lines[-1]["wall_ms"] if lines else at, "whole": whole},
+        "before": _ran(db.before(first)),
+        "steps": _steps(rid, lines, numbers), "frame_ranges": _frame_ranges(auth, rid, lines),
     }
+
+
+def _ran(n: dict) -> dict:
+    return {k: n[k] for k in ("dwell_ms", "unknown_ms", "waiting_ms", "fired")}
+
+
+def _newest(db: RunReader, range_ms: int | None) -> tuple[int, int]:
+    """The numbers of the first and last step of the newest `range_ms`; of the whole run when it
+    is hardly longer, or no range is asked for."""
+    n = db.totals()
+    last = n["steps"] - 1
+    if range_ms is None or (n["wall_end"] - n["wall_start"] <= range_ms * 1.5 and n["steps"] <= MAX_STEPS):
+        return 0, last
+    return db.at_wall(n["wall_end"] - range_ms), last
+
+
+def _run(auth: Authoring, sid: str, rid: str, db: RunReader | None, hosted: dict | None,
+         numbers: dict[str, int], scenario: dict, range_ms: int | None) -> dict:
+    n = db.totals() if db is not None else {}
+    last = db.newest(1)[0] if n.get("steps") else {}
+    if last:
+        first, to = _newest(db, range_ms)
+        part = _stretch(auth, rid, db, numbers, first, to) if range_ms is not None else _all(auth, rid, db, numbers)
+    else:
+        n = {"steps": 0, **dict.fromkeys(("start_ms", "end_ms", "wall_start", "wall_end")), "wall_estimated": False,
+             **nothing()}
+        part = {"stretch": {"from": None, "to": None, "whole": True}, "before": _ran(n), "steps": [], "frame_ranges": []}
+    kind = hosted["kind"] if hosted else None
+    # Not hosted here: how it ended as recorded, or (an older run) its logged stop; anything else
+    # is not running now.
+    status, reason = read_end(auth.ws.run_dir(rid)) or (
+        ("stopped", last.get("stop")) if last.get("status") == "stopped" else (None, NOT_HERE))
+    return {
+        "id": rid, "scenario": sid, "kind": kind, "mode": hosted["mode"] if hosted else last.get("mode"),
+        "clock": {"replay": "synthetic", "live": "engine"}.get(kind),
+        "wall_start": n["wall_start"], "wall_end": n["wall_end"], "wall_estimated": n["wall_estimated"],
+        "start_ms": n["start_ms"], "end_ms": n["end_ms"],
+        "duration_ms": (n["end_ms"] - n["start_ms"]) if last else 0,
+        "status": hosted["status"] if hosted else status,
+        "reason": (hosted["reason"] if hosted else reason) or None,
+        "reasons": (hosted.get("reasons") or None) if hosted else None,   # `reason` per locale
+        "steps_total": n["steps"], **part,
+        "dwell_ms": {**{s["id"]: 0 for s in scenario["states"]}, **n["dwell_ms"]},
+        "unknown_ms": n["unknown_ms"], "waiting_ms": n["waiting_ms"], "moves": n["moves"], "landed": n["landed"],
+        "incidents": _incidents(auth, sid, rid, db) if db is not None else [],
+        "limit_cut": _limit_cut(auth, rid),
+    }
+
+
+def _limit_cut(auth: Authoring, rid: str) -> bool:
+    """The storage limit deleted some of this run's frames: its cleared steps say so."""
+    return (auth.ws.run_dir(rid) / "frames" / CUT_FILE).is_file()
+
+
+def _all(auth: Authoring, rid: str, db: RunReader, numbers: dict[str, int]) -> dict:
+    """Every step of the run, however many: for a reader that asks for no range."""
+    lines: list[dict] = []
+    for ln in db.lines(full=True):
+        if not _eventful(ln, lines[-1] if lines else None):
+            ln["decisions"] = []
+        lines.append(ln)
+    return {"stretch": {"from": lines[0]["wall_ms"], "to": lines[-1]["wall_ms"], "whole": True},
+            "before": _ran(nothing()), "steps": _steps(rid, lines, numbers),
+            "frame_ranges": _frame_ranges(auth, rid, lines)}
 
 
 def state_frames(auth: Authoring, sid: str, max_runs: int = 20) -> dict[str, dict]:
@@ -213,42 +268,113 @@ def state_frames(auth: Authoring, sid: str, max_runs: int = 20) -> dict[str, dic
     panel shows on a state the current run has not reached yet."""
     found: dict[str, dict] = {}
     for rid in reversed(_run_ids(auth, sid)[-max_runs:]):
-        f = auth.ws.runs_dir / rid / "log.jsonl"
-        if not f.is_file():
+        db = auth.ws.read_run(rid)
+        if db is None:
             continue
-        for ln in reversed(list(RunLog.read(f))):
-            state, fid = ln.get("state"), ln.get("frame")
-            if (state and fid and state not in found
-                    and (auth.ws.runs_dir / rid / "frames" / f"{fid}.png").is_file()):
+        with db:
+            frames = db.frames()
+        for ln in frames:
+            state, fid = ln["state"], ln["frame"]
+            if (state and state not in found
+                    and (auth.ws.run_dir(rid) / "frames" / f"{fid}.png").is_file()):
                 found[state] = {"frame": f"run/{rid}/{fid}", "run": rid, "seq": ln.get("seq")}
     return found
 
 
-def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict]) -> dict:
-    """The document for `run` (an id or "latest") of scenario `sid`."""
+def _numbers(auth: Authoring, sid: str) -> dict[str, int]:
+    return {v.load_version: v.n for v in auth.versions(sid) if v.load_version}
+
+
+def _open(auth: Authoring, sid: str, run: str) -> RunReader:
+    """The run named, to read; one that took no step has nothing to ask for."""
+    db = auth.ws.read_run(run) if RUN_ID.fullmatch(run) and run in auth.ws.runs(sid) else None
+    if db is None:
+        raise NoSuchRun(f"{sid} has no run {run}")
+    if not db.count():
+        db.close()
+        raise NoSuchRun(f"{run} has no steps yet")
+    return db
+
+
+def ui_steps(auth: Authoring, sid: str, run: str, *, span: tuple[int, int] | None = None,
+             seq: int | None = None, after: int | None = None, range_ms: int = 0) -> dict:
+    """A stretch of a run: between two times (`span`), `range_ms` around step `seq`, or what came
+    after step `after` (the newest `range_ms` instead, `more` true, when that is further back)."""
+    numbers = _numbers(auth, sid)
+    with _open(auth, sid, run) as db:
+        n, more, lead = db.totals(), False, True
+        if after is not None:
+            first, last = db.after_seq(after), n["steps"] - 1
+            newest, _ = _newest(db, range_ms)
+            more = first < newest
+            first, lead = (newest, True) if more else (first, False)
+        else:
+            if span is None:
+                at = next(db.lines(i, i))["wall_ms"] if (i := db.at_seq(seq)) is not None else n["wall_start"]
+                span = (at - range_ms // 2, at + range_ms // 2)
+                # at an end of the run the stretch is still `range_ms` long
+                over = max(0, span[1] - n["wall_end"]) - max(0, n["wall_start"] - span[0])
+                span = (span[0] - over, span[1] - over)
+            first, last = db.at_wall(span[0]), db.last_at(span[1])
+            first = min(first, last)
+        if first > last:      # nothing since
+            return {"stretch": None, "before": None, "steps": [], "frame_ranges": [], "more": False,
+                    "steps_total": n["steps"], "wall_end": n["wall_end"], "limit_cut": _limit_cut(auth, run)}
+        return {**_stretch(auth, run, db, numbers, first, last, lead), "more": more,
+                "steps_total": n["steps"], "wall_end": n["wall_end"], "limit_cut": _limit_cut(auth, run)}
+
+
+def ui_overview(auth: Authoring, sid: str, run: str, bucket_ms: int, midnight: int = 0) -> dict:
+    """The whole run at a glance: counts per bucket of wall-clock time (one begins at `midnight`),
+    and what went wrong."""
+    with _open(auth, sid, run) as db:
+        return {"buckets": db.overview(bucket_ms, midnight=midnight),
+                "events": [{"seq": e["seq"], "at": e["wall_ms"], "level": e["level"], "kind": e["kind"], "back": e["back"]}
+                           for e in db.events(limit=MAX_EVENTS)]}
+
+
+def ui_notable(auth: Authoring, sid: str, run: str, before: int | None, limit: int, odd: bool = False) -> dict:
+    """The steps that write a line in the panel's log, newest page first (`next`: ask with it as
+    `before` for the page before; null: this is the run's first). Without rules. With `odd`, only
+    those with a warning or an error."""
+    numbers = _numbers(auth, sid)
+    with _open(auth, sid, run) as db:
+        limit = min(limit, MAX_STEPS)
+        lines = db.loud(limit, before, odd)
+        # (fewer than asked: there are no more)
+        return {"steps": _steps(run, lines, numbers),
+                "next": lines[0]["idx"] if len(lines) == limit and lines[0]["idx"] > 0 else None}
+
+
+def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict], range_ms: int | None = None) -> dict:
+    """The document for `run` (an id or "latest") of scenario `sid`, with every step, or, with
+    `range_ms`, the newest stretch of a run much longer than that."""
     runs = _run_ids(auth, sid)
     if run == "latest":
         rid = runs[-1] if runs else None
-    elif _RUN_ID.fullmatch(run) and run in runs:
+    elif RUN_ID.fullmatch(run) and run in runs:
         rid = run
     else:
         raise NoSuchRun(f"{sid} has no run {run}")
     versions = auth.versions(sid)
     numbers = {v.load_version: v.n for v in versions if v.load_version}
-    f = auth.ws.runs_dir / rid / "log.jsonl" if rid is not None else None
-    lines = list(RunLog.read(f)) if f is not None and f.is_file() else []
-    # Describe the version the run last ran; live when that is not a known version.
-    last = next((ln["version"] for ln in reversed(lines) if ln.get("version")), None)
-    version = numbers.get(last)
-    scenario = _scenario(auth, sid, version)
     hosted = next((h for h in hosted_runs if h["run"] == rid), None)
+    db = auth.ws.read_run(rid) if rid is not None else None
+    try:
+        # Describe the version the run last ran; live when that is not a known version.
+        last = next((ln["version"] for ln in reversed(db.newest(50)) if ln.get("version")), None) if db is not None else None
+        scenario = _scenario(auth, sid, numbers.get(last))
+        shown = _run(auth, sid, rid, db, hosted, numbers, scenario, range_ms) if rid is not None else None
+    finally:
+        if db is not None:
+            db.close()
     live = auth.live_state(sid)
     return {
         "scenario": scenario,
-        "run": _run(auth, sid, rid, lines, hosted, numbers, scenario) if rid is not None else None,
+        "run": shown,
         "runs": runs,
         "versions": {"live": live.live, "going_live": live.going_live, "pinned": live.pinned,
-                     "pending": sum(1 for p in auth.pending() if p.scenario == sid),
+                     "pending": len(auth.pending(sid)),
                      "history": to_json(versions)},
         "memory_names": _memory_names(scenario),
     }

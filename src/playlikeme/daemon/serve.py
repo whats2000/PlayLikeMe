@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from playlikeme.daemon.errors import NO_GIT
@@ -299,25 +300,98 @@ def _log_to(workspace: Path) -> Callable[[], None]:
     return undo
 
 
-def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None] = print,
-        started: Callable[[object], None] | None = None, ui_dir: Path | None = None) -> int:
-    """Serve until Ctrl+C or ``server.should_exit``. `started` receives the uvicorn
+def _held_elsewhere(folder: Path) -> bool:
+    """An engine is running on the workspace `folder` (its daemon.json names a live one)."""
+    try:
+        held = json.loads((Path(folder) / LOCK_NAME).read_text(encoding="utf-8"))
+        return _pid_alive(held["pid"]) and _listening(held["port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _records_in_place(workspace: Path, scenarios: Path | None, before: Path | None,
+                      out: Callable[[str], None], before_profile: Path | None = None) -> None:
+    """Before anything reads them: a workspace an earlier version kept in the user data folder
+    (`before`) and its Chrome profile (`before_profile`) into this one, then the old layout's
+    records into their scenarios and runs (once; a second start finds nothing to move), then
+    what a crash left half-written swept (store/records.py)."""
+    from playlikeme.backends.cdp.launch import profile_in_use
+    from playlikeme.store import records
+    from playlikeme.store.workspace import Workspace
+    ws = Workspace(workspace, scenarios=scenarios)
+    moved = records.Moved()
+    if before is not None and Path(before).is_dir() and Path(before).resolve() != Path(workspace).resolve():
+        if _held_elsewhere(before):
+            out(f"an engine is running on {before}: it moves into {workspace} at a start when none is")
+        else:
+            moved = records.move_workspace(before, workspace, ws.scenarios_dir, profile_in_use)
+            if moved.moved:
+                out(f"moved the workspace {before} into {workspace}")
+    if before_profile is not None:
+        moved.failed += records.move_profile(before_profile, workspace, profile_in_use).failed
+    found = records.migrate(ws)
+    if found.moved:
+        out(f"moved {len(found.moved)} runs, incidents, marks and caches into place in their scenarios' folders")
+    if found.deleted:
+        out(f"deleted {len(found.deleted)} incidents whose run was gone (see the log)")
+    if found.orphans:
+        out(f"{len(found.orphans)} records name no scenario or run and are not read (see the log)")
+    if moved.failed or found.failed:
+        out(f"{len(moved.failed) + len(found.failed)} could not move and stay where they were (see the log)")
+    records.sweep(ws)
+
+
+def resolve_chrome_port(flag: int | None, workspace) -> int:
+    """The debug Chrome port at start: --chrome-port wins, then the one the workspace
+    remembers, then the default. The flag is for this start only and is not saved."""
+    from playlikeme.backends.cdp.chrome import DEFAULT_PORT
+    return flag if flag is not None else workspace.chrome_port or DEFAULT_PORT
+
+
+def cdp_backend_factory(chrome):
+    """What the host attaches a run with: the debug Chrome's port is read at each start, so a
+    change from the panel reaches the next run."""
+    def backend_factory(target: str):
+        return _cdp_backend(chrome.value)
+    backend_factory.isolated = lambda: partial(_cdp_backend, chrome.value)   # made in the run's process
+    return backend_factory
+
+
+def _cdp_backend(port: int):
+    from playlikeme.backends.cdp.backend import CdpBackend  # the host attaches it
+    from playlikeme.clock import SystemClock
+    return CdpBackend(SystemClock(), port=port)
+
+
+def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str], None] = print,
+        started: Callable[[object], None] | None = None, ui_dir: Path | None = None,
+        scenarios: Path | None = None, agent_root: Path | None = None, before: Path | None = None,
+        before_profile: Path | None = None) -> int:
+    """Serve until Ctrl+C or ``server.should_exit``. `agent_root`, the clone it runs from, gets
+    each coding agent's MCP config (`agent_config`); None writes none. `started` receives the uvicorn
     server once it exists. `ui_dir` (a dev option) is served at / in place of the
-    placeholder page. Returns the exit status."""
+    placeholder page. `scenarios` is the folder of scenarios; None takes the one in the
+    workspace. `before` and `before_profile`, where an earlier version kept the workspace and the
+    debug Chrome's profile, are moved into `workspace` first, and a workspace laid out the old way
+    has its records moved into their scenarios (store/records.py). `chrome_port` is the debug Chrome's port; None takes the workspace's
+    saved one, else the default. Returns the exit status."""
     import uvicorn
     from playlikeme.authoring.core import Authoring
     from playlikeme.clock import SystemClock
     from playlikeme.daemon.app import create_app
     from playlikeme.daemon.bus import Bus
+    from playlikeme.daemon.chrome_port import ChromePort
     from playlikeme.daemon.host import RunnerHost
+    from playlikeme.daemon.restart import Restart, resume
 
     workspace = Path(workspace)
     if shutil.which("git") is None:
         out(NO_GIT)
         return 1
-    if ui_dir is not None and not Path(ui_dir).is_dir():
-        out(f"no folder {ui_dir}")
-        return 1
+    for folder in (ui_dir, scenarios):
+        if folder is not None and not Path(folder).is_dir():
+            out(f"no folder {folder}")
+            return 1
     workspace.mkdir(parents=True, exist_ok=True)
     try:
         held = lock(workspace, port)
@@ -327,35 +401,48 @@ def run(workspace: Path, port: int, chrome_port: int, out: Callable[[str], None]
     sock = held.sock
     undo_log = None
     host = None
+    restart = Restart(workspace)
+    rc = 0
     try:
         undo_log = _log_to(workspace)
-        def backend_factory(target: str):
-            from playlikeme.backends.cdp.backend import CdpBackend  # the host attaches it
-            return CdpBackend(SystemClock(), port=chrome_port)
-
-        auth = Authoring(workspace, SystemClock())
+        _records_in_place(workspace, scenarios, before, out, before_profile)
+        auth = Authoring(workspace, SystemClock(), scenarios=scenarios)
+        chrome = ChromePort(resolve_chrome_port(chrome_port, auth.ws))
         bus = Bus()
-        host = RunnerHost(auth, bus, SystemClock, backend_factory, janitor=Janitor())
+        host = RunnerHost(auth, bus, SystemClock, cdp_backend_factory(chrome), janitor=Janitor())
         # fresh per start: its lifespan runs once
-        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir,
-                         chrome_port=chrome_port)
+        app = create_app(auth, held.token, port, host, bus, ui_dir=ui_dir, chrome_port=chrome,
+                         restart=restart)
         server = _server_class()(
             uvicorn.Config(app, log_level="warning", log_config=None,
                            timeout_graceful_shutdown=GRACE_S), host.shutdown)
+        restart.exit = lambda: setattr(server, "should_exit", True)
+        resume(workspace, host, chrome)   # a restart stopped a run: it carries on
         out(f"PlayLikeMe at http://127.0.0.1:{port}/?token={held.token}")
         out(f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {workspace / TOKEN_NAME})")
+        if agent_root is not None:
+            from playlikeme.daemon.agent_config import write_all
+            if changed := write_all(agent_root, port, held.token):
+                out(f"MCP config for coding agents written: {', '.join(changed)}")
         if started is not None:
             started(server)
         try:
             server.run(sockets=[sock])
         except KeyboardInterrupt:
             pass
-        return 0
     finally:
         try:
             if host is not None:
                 host.shutdown()
         finally:
             held.release()
+            try:
+                if restart.exiting.is_set():   # the port and the lock are free: the new process takes them
+                    restart.spawn()
+            except Exception as e:
+                logging.getLogger(__name__).exception("could not restart")
+                out(f"could not restart: {e}")
+                rc = 1
             if undo_log is not None:
                 undo_log()
+    return rc

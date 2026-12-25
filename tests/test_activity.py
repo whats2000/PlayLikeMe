@@ -72,6 +72,28 @@ def test_resume_needs_the_configured_idle(make):
     assert "start" in runner.step().fired
 
 
+def test_resume_overrides_the_idle_wait(make):
+    # the user last touched the game 5 s ago, then pressed 繼續: no 60 s wait
+    activity = FakeActivity(idle=0)
+    runner, _, clock = make(activity)
+    assert runner.step().status is RunStatus.YIELDED
+    clock.advance(5000)
+    touched = clock.now_ms() - 5000
+    activity.idle = lambda: clock.now_ms() - touched
+    runner.resume()
+    assert "start" in runner.step().fired
+
+
+def test_a_touch_after_resume_yields_again(make):
+    activity = FakeActivity(idle=0)
+    runner, _, clock = make(activity)
+    runner.step()
+    runner.resume()
+    clock.advance(2000)
+    activity.idle = 500                               # touched the game 0.5 s ago, after 繼續
+    assert runner.step().status is RunStatus.YIELDED
+
+
 def test_unknown_idle_never_yields(make):
     runner, backend, _ = make(NoActivity())
     report = runner.step()

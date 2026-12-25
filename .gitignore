@@ -4,4 +4,11 @@ __pycache__/
 recordings/
 incidents/
 scenarios/
+# `playlikeme serve` run from the clone keeps its state here: token, workspace.json, queue, log
+/workspace/
 user-data/
+# written by `playlikeme serve` with this machine's MCP token (daemon/agent_config.py)
+.mcp.json
+.cursor/mcp.json
+.gemini/settings.json
+.codex/config.toml

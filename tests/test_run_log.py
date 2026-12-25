@@ -2,6 +2,8 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+import json
+
 from fixtures.toy import ToyBackend, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.frames import FrameStore
@@ -152,3 +154,94 @@ def test_stop_line_keeps_its_reason(tmp_path):
     log.close()
     first, last = list(RunLog.read(tmp_path / "log.jsonl"))
     assert first["stop"] is None and last["stop"] == "the daily count is used up"
+
+
+def test_a_pause_is_logged_with_its_key_and_arguments(tmp_path):
+    from playlikeme.engine.incident import IncidentKind, Pause
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "p.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, None, pause=Pause(IncidentKind.UNKNOWN_STATE, "pause.unknown_after_recovery",
+                                               {"count": 8})), 10, None)
+    log.close()
+    (line,) = RunLog.read(p)
+    assert line["pause"]["key"] == "pause.unknown_after_recovery" and line["pause"]["args"] == {"count": 8}
+    assert line["pause"]["kind"] == "unknown_state" and "8 recovery attempts" in line["pause"]["reason"]
+
+
+def test_a_pause_argument_that_is_not_json_is_written_as_text(tmp_path):
+    from pathlib import PurePath
+    from playlikeme.engine.incident import IncidentKind, Pause
+    from playlikeme.engine.runner import StepReport
+    p = tmp_path / "q.jsonl"
+    log = RunLog(p)
+    log.append(StepReport(1, None, pause=Pause(IncidentKind.STUCK, "pause.stuck",
+                                               {"event": PurePath("a/b"), "count": 3})), 10, None)
+    log.close()
+    (line,) = RunLog.read(p)
+    assert line["pause"]["args"] == {"event": str(PurePath("a/b")), "count": 3}
+
+
+def _write(path, lines):
+    path.write_text("".join((x if isinstance(x, str) else json.dumps(x)) + "\n" for x in lines), encoding="utf-8")
+
+
+def test_find_gives_the_line_of_that_step_only(tmp_path):
+    p = tmp_path / "log.jsonl"
+    _write(p, [{"seq": 1, "state": "a"},
+               {"seq": 2, "values": {"seq": 12}, "decisions": [{"seq": 3}]},   # another thing named seq
+               '{"seq": 3, "partial"',                                         # a line cut by a crash
+               {"seq": 3, "state": "first"}, {"seq": 3, "state": "second"}, {"seq": 12, "state": "\u5217"}])
+    assert RunLog.find(p, 1)["state"] == "a"
+    assert RunLog.find(p, 3)["state"] == "first"
+    assert RunLog.find(p, 12)["state"] == "\u5217"
+    assert RunLog.find(p, 4) is None
+
+
+def test_find_does_not_parse_the_other_steps(tmp_path, monkeypatch):
+    # a long run's log is tens of MB: parsing all of it took 1.7 s for every step opened
+    p = tmp_path / "log.jsonl"
+    _write(p, [{"seq": n, "state": "a"} for n in range(500)])
+    parsed = []
+    real = json.loads
+    monkeypatch.setattr(json, "loads", lambda raw, *a, **k: parsed.append(raw) or real(raw, *a, **k))
+    assert RunLog.find(p, 499)["seq"] == 499
+    assert len(parsed) == 1
+
+
+def _brief_log(path):
+    def step(n, **kw):
+        return {"t_ms": n, "seq": n, "state": "a", "decisions": [{"event_id": "e", "args": [1]}], "swapped": False,
+                "values": {"x": n}, **kw}
+    lines = [step(0), step(1, decisions=[]), step(2, pause={"reason": 'says "decisions": [ ], "swapped": 1'}),
+             step(3, values={"decisions": 1.0, "swapped": 2.0}), {"seq": 4, "state": "old line"}]
+    _write(path, lines[:2] + ['{"seq": 9, "decisions": [{"cut'] + lines[2:])
+    return lines
+
+
+def test_a_brief_read_is_the_same_lines_without_their_decisions(tmp_path):
+    p = tmp_path / "log.jsonl"
+    lines = _brief_log(p)
+    got = list(RunLog.read_brief(p))
+    assert got == [{k: v for k, v in ln.items() if k != "decisions"} for ln in lines]
+
+
+def test_a_brief_read_keeps_the_decisions_asked_for(tmp_path):
+    p = tmp_path / "log.jsonl"
+    lines = _brief_log(p)
+    seen = []
+    got = list(RunLog.read_brief(p, keep=lambda ln, prev: seen.append(prev and prev["seq"]) or ln["seq"] in (0, 3)))
+    assert got[0] == lines[0] and got[3] == lines[3]
+    assert all("decisions" not in got[i] for i in (1, 2, 4))
+    assert seen == [None, 0, 1, 2, 3]   # each line is asked about with the one before it
+
+
+def test_a_brief_read_does_not_parse_the_decisions(tmp_path, monkeypatch):
+    # they are nine tenths of a long run's log, tens of MB: opening the panel parsed them all
+    p = tmp_path / "log.jsonl"
+    _brief_log(p)
+    parsed = []
+    real = json.loads
+    monkeypatch.setattr(json, "loads", lambda raw, *a, **k: parsed.append(raw) or real(raw, *a, **k))
+    first = next(iter(RunLog.read_brief(p)))
+    assert first["seq"] == 0 and len(parsed) == 1 and "event_id" not in str(parsed[0])

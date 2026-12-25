@@ -8,13 +8,13 @@ from pydantic import ValidationError
 from fixtures.toy import ToyBackend, toy_doc, write_toy_scenario
 from playlikeme.clock import FakeClock
 from playlikeme.engine.activity import FakeActivity
-from playlikeme.engine.frames import FrameStore
+from playlikeme.engine.frames import FrameStore, Keep
 from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.frames import STREAK_MS
 from playlikeme.engine.runner import Mode, Runner, RunStatus, StepReport
 from playlikeme.scenario.load import load_scenario
 from playlikeme.scenario.schema import FrameKeep, Settings
-from test_samples import make as make_sampling, sample_doc
+from test_near_miss_settings import make as make_near_miss, near_miss_doc
 
 
 class Spy(FrameStore):
@@ -73,9 +73,20 @@ def _unknown_for(build, ms):
     return runner, store
 
 
-def test_a_brief_unknown_streak_is_not_an_anomaly(build):
+def test_a_brief_unknown_screen_keeps_the_frame_the_log_warns_on(build):
+    # the log writes 未知畫面 as a warning on the first step of the streak: that frame stays,
+    # as a warning (only its own frame), even when the run goes on before STREAK_MS
     runner, store = _unknown_for(build, 1900)
-    assert runner.status is RunStatus.RUNNING and store.flags == []
+    assert runner.status is RunStatus.RUNNING
+    assert len(store.flags) == 1 and store.flags[0] is not None
+    assert store.arounds == [0] and store.sinces == [None]
+
+
+def test_a_step_waiting_for_its_expected_screen_is_not_a_warning(build):
+    runner, store = build()
+    runner._this_frame = object()
+    runner._flag_anomaly(StepReport(1, None, status=RunStatus.EXPECTING))
+    assert store.flags == []
 
 
 def test_an_unknown_streak_over_the_threshold_is_an_anomaly(build):
@@ -85,7 +96,9 @@ def test_an_unknown_streak_over_the_threshold_is_an_anomaly(build):
 
 def test_the_unknown_streak_pins_from_its_first_step(build):
     runner, store = _unknown_for(build, STREAK_MS + 100)
-    assert store.sinces and store.sinces[0] == 0     # the streak began before any frame was kept
+    # the first step warns (its own frame); past STREAK_MS the streak is an error, pinned from
+    # its start (the streak began before any frame was kept)
+    assert store.sinces[0] is None and store.sinces[1] == 0
 
 
 def _settle_refusal(runner, why="did not settle"):
@@ -138,12 +151,15 @@ def test_a_yielded_step_is_not_an_anomaly(build):
     assert report.status is RunStatus.YIELDED and store.flags == []
 
 
-def test_a_saved_near_miss_is_an_anomaly(tmp_path):
-    runner = make_sampling(tmp_path, sample_doc(tmp_path / "samples"))
+def test_a_near_miss_keeps_no_crop_and_not_the_step_frame(tmp_path):
+    # a screen that looks like another one misses narrowly on every step of a normal run: that is
+    # no warning (the log shows none), and must not keep every step's frame
+    runner = make_near_miss(tmp_path, near_miss_doc(tmp_path / "samples"))
     runner.run_log = RunLog(tmp_path / "run.jsonl")
     runner.frame_store = store = Spy(tmp_path / "frames")
     runner.step()
-    assert list((tmp_path / "samples").glob("*.png")) and store.flags
+    assert not (tmp_path / "samples").exists()
+    assert store.flags == [] and store.pinned == set()
 
 
 def test_a_trace_warning_is_an_anomaly(build):
@@ -186,11 +202,11 @@ def _frames(n, start=0):
 
 def _flag_at_25th_frame(runner, store, report):
     """Twenty-five frames kept, the report arrives on the last one, then twenty-five more."""
-    store.keep_recent = 50   # nothing pruned yet; the window narrows after the flag
+    store.keep = Keep(by="count", count=50, per_screen=10)   # nothing pruned yet; the window narrows after the flag
     ids = [store.put(f) for f in _frames(25)]
     runner._this_frame, runner._step_fid = object(), ids[-1]
     runner._flag_anomaly(report)
-    store.keep_recent = 3
+    store.keep = Keep(by="count", count=3, per_screen=10)
     ids += [store.put(f) for f in _frames(25, 25)]
     return ids
 
@@ -246,15 +262,12 @@ def test_a_step_both_blocking_and_a_warning_is_blocking(build):
     assert _kept(store) == set(ids[14:35]) | set(ids[-3:])
 
 
-def test_a_near_miss_and_a_trace_warning_are_warnings(build):
+def test_a_trace_warning_is_a_warning(build):
     runner, store = build(mode=Mode.OBSERVE)
-    runner._near_miss = True
     runner._this_frame = object()
-    runner._flag_anomaly(StepReport(1, "menu"))
-    runner._near_miss = False
     runner.trace.add(0, 1, "menu", "samples_failed", error="disk full")
     runner._flag_anomaly(StepReport(2, "menu"))
-    assert store.arounds == [0, 0]
+    assert store.arounds == [0]
 
 
 def test_frame_keep_defaults_and_validation():

@@ -79,6 +79,26 @@ def test_chrome_command_when_already_running(capsys, monkeypatch):
     assert "already running on port 9999" in capsys.readouterr().out
 
 
+def test_chrome_command_opens_what_the_scenario_declares(toy_path, capsys, monkeypatch):
+    from playlikeme.backends.cdp import launch
+    asked = []
+    monkeypatch.setattr(launch, "open_chrome",
+                        lambda url, window, port, profile: asked.append((url, window, port)) or launch.Opened(port + 1, "T"))
+    assert main(["chrome", "--scenario", str(toy_path), "--port", "9999"]) == 0
+    assert asked == [(None, (640, 360), 9999)]   # the toy declares nothing: a blank tab at its recorded view
+    assert "port 10000" in capsys.readouterr().out   # the port it ended on, not the one asked for
+
+
+def test_chrome_command_says_why_a_launch_failed(toy_path, capsys, monkeypatch):
+    from playlikeme.backends.cdp import launch
+
+    def refuse(*a):
+        raise launch.LaunchError("profile_open", "Chrome is open on PlayLikeMe's profile without a debug port")
+    monkeypatch.setattr(launch, "open_chrome", refuse)
+    assert main(["chrome", "--scenario", str(toy_path)]) == 1
+    assert "without a debug port" in capsys.readouterr().out
+
+
 @pytest.mark.chrome
 def test_run_against_toy_page(toy_page, capsys):
     backend, loaded, _, port = toy_page
@@ -140,3 +160,29 @@ def test_run_yields_only_to_the_user_in_the_target_window(toy_path, monkeypatch)
     monkeypatch.setattr(Runner, "step", lambda self: (_ for _ in ()).throw(KeyboardInterrupt))
     assert main(["run", str(toy_path), "--target", "x"]) == 130
     assert seen["activity"] is marker
+
+
+def test_serve_from_a_clone_uses_its_scenarios_and_built_panel(tmp_path, monkeypatch):
+    from playlikeme import folder
+    from playlikeme.cli import clone_defaults
+    clone = tmp_path / "PlayLikeMe"
+    clone.mkdir()
+    monkeypatch.setattr(folder, "app_folder", lambda: clone)
+    assert clone_defaults(clone, None, None) == (None, clone / "scenarios")
+    assert (clone / "scenarios").is_dir()  # a fresh clone has none: gitignored
+    dist = clone / "panel" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    assert clone_defaults(clone, None, None) == (dist, clone / "scenarios")
+
+
+def test_serve_options_win_over_the_clone(tmp_path, monkeypatch):
+    from playlikeme import folder
+    from playlikeme.cli import clone_defaults
+    ui, sc = tmp_path / "ui", tmp_path / "sc"
+    assert clone_defaults(tmp_path / "PlayLikeMe", ui, sc) == (ui, sc)
+    assert not (tmp_path / "PlayLikeMe").exists()
+    app = tmp_path / "app"
+    monkeypatch.setattr(folder, "app_folder", lambda: app)
+    # not a clone (the released app): no panel build to find, the scenarios in the app's folder
+    assert clone_defaults(None, None, None) == (None, app / "scenarios")

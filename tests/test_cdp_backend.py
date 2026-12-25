@@ -13,6 +13,7 @@ from playlikeme.backends.base import BackendError
 from playlikeme.backends.cdp.backend import CdpBackend
 from playlikeme.backends.cdp.transport import CdpError
 from playlikeme.clock import FakeClock
+from playlikeme.engine.humanize import GesturePlan
 from playlikeme.engine.incident import IncidentKind
 from playlikeme.engine.runner import Mode, Runner
 from playlikeme.geometry import Point
@@ -160,6 +161,40 @@ def test_key_releases(backend):
     with pytest.raises(BackendError):
         b.key("Escape")
     assert [p["type"] for m, p in b.fake.calls if m == "Input.dispatchKeyEvent"] == ["keyDown", "keyUp"]
+
+
+def key_calls(b):
+    return [p for m, p in b.fake.calls if m == "Input.dispatchKeyEvent"]
+
+
+@pytest.mark.parametrize("key, code, number, text", [
+    ("Enter", "Enter", 13, "\r"), ("Escape", "Escape", 27, None), ("ArrowUp", "ArrowUp", 38, None),
+    ("Shift", "ShiftLeft", 16, None), (" ", "Space", 32, " "), ("a", "KeyA", 65, "a"), ("7", "Digit7", 55, "7"),
+    ("F5", "F5", 116, None),
+])
+def test_a_key_carries_what_a_real_one_does(backend, key, code, number, text):
+    # older pages read keyCode or which, and others code: the name alone leaves those empty
+    b = backend()
+    b.key(key)
+    down, up = key_calls(b)
+    assert (down["key"], down["code"], down["windowsVirtualKeyCode"], down.get("text")) == (key, code, number, text)
+    assert (up["key"], up["code"], up["windowsVirtualKeyCode"]) == (key, code, number) and "text" not in up
+
+
+def test_a_key_nobody_listed_is_sent_by_its_name(backend):
+    b = backend()
+    b.key("MediaPlayPause")
+    assert key_calls(b) == [{"type": "keyDown", "key": "MediaPlayPause"}, {"type": "keyUp", "key": "MediaPlayPause"}]
+
+
+def test_a_planned_key_is_held(backend):
+    # a game that reads the keyboard once a frame never sees one let go at once
+    b = backend()
+    seen = []
+    b._sleep = lambda s: seen.append((s, [p["type"] for p in key_calls(b)]))
+    b.key("Enter", plan=GesturePlan(hold_ms=110))
+    assert seen == [(0.11, ["keyDown"])]
+    assert [p["type"] for p in key_calls(b)] == ["keyDown", "keyUp"]
 
 
 def test_transport_error_becomes_backend_error(backend):

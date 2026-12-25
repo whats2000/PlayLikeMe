@@ -149,6 +149,7 @@ class NodeRunner:
         self.templates = TemplateStore(templates_dir)
         self.image = image
         self.previous = None
+        self.before_input = None
         self.values = DictValues(collections=("rows",))
 
     def run(self, node_id, results=None, item=None, **params):
@@ -168,7 +169,8 @@ class NodeRunner:
                              results if scope is None else scope, child_item)
         ctx = NodeContext(cls.spec, Frame(self.image, 0, 0), self.templates, self.values, results,
                           rng=random.Random(0), item=item, run_child=run_child,
-                          previous_frame=Frame(self.previous, 0, -1) if self.previous is not None else None)
+                          previous_frame=Frame(self.previous, 0, -1) if self.previous is not None else None,
+                          input_frame=Frame(self.before_input, 0, -2) if self.before_input is not None else None)
         return cls().run(ctx, params)
 
 

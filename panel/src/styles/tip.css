@@ -1,0 +1,88 @@
+/* One tooltip look for the whole panel (v-tooltip's tip and the panel's own tips): small
+   text in the page's colours inverted, no arrow, no shadow. It grows out of its anchor: it fades
+   in over 120 ms while sliding 3 px away from the anchor into place, and fades out over 120 ms
+   sliding back toward it. */
+:root {
+  --tip-ms: 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tip-ms: 0ms;
+  }
+}
+
+.plm-tip {
+  box-sizing: border-box;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 0;
+  box-shadow: none;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  animation: plm-tip-in var(--tip-ms) ease-out;
+}
+/* one look for a key's name wherever the panel writes one: tips, menus, notes */
+.plm-tip kbd,
+.key-text kbd,
+kbd.gm-key {
+  font: 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+@keyframes plm-tip-in {
+  from {
+    opacity: 0;
+    transform: var(--tip-from, translateY(-3px));
+  }
+}
+/* where it starts, 3 px toward its anchor: below the anchor (the default) it starts higher and
+   moves down, above it starts lower and moves up, beside it starts nearer and moves out */
+.plm-tip.above {
+  --tip-from: translateY(3px);
+}
+@keyframes plm-tip-out {
+  to {
+    opacity: 0;
+    transform: var(--tip-from, translateY(-3px));
+  }
+}
+/* the panel's own tips leave in a <Transition name="plm-tip">, alone or inside a positioning
+   wrapper; a wrapper waits for the tip inside it (Vue times a leave by the element it wraps) */
+.plm-tip-leave-active.plm-tip,
+.plm-tip-leave-active .plm-tip {
+  animation: plm-tip-out var(--tip-ms) ease-out forwards;
+}
+.plm-tip-leave-active:not(.plm-tip) {
+  animation: plm-tip-hold var(--tip-ms);
+}
+@keyframes plm-tip-hold {
+  to {
+    visibility: visible;
+  }
+}
+
+/* v-tooltip's one tip (directives/tooltip.ts): fixed over everything, it fades and slides in and
+   out on a transition; --tip-from is set by the side it went to */
+.plm-vtip {
+  position: fixed;
+  z-index: var(--z-tip);
+  width: max-content;
+  animation: none;
+  opacity: 0;
+  transform: var(--tip-from, translateY(-3px));
+  transition:
+    opacity var(--tip-ms) ease-out,
+    transform var(--tip-ms) ease-out;
+}
+.plm-vtip.on {
+  opacity: 1;
+  transform: none;
+}

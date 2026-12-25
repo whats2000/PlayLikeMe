@@ -13,17 +13,19 @@ import binascii
 import functools
 import json
 import logging
+from datetime import datetime
 
 from mcp.server.fastmcp.exceptions import ToolError
 
 from playlikeme.authoring import tools as authoring_tools
-from playlikeme.mcp import handoff_text
+from playlikeme.mcp import handoff_text, span
 from playlikeme.authoring.core import Authoring
 from playlikeme.authoring.drafts import Author
 from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.frames import encode
 from playlikeme.daemon.wire import to_json
 from playlikeme.imageio import read_image
+from playlikeme.store.handoffs import subject
 
 log = logging.getLogger(__name__)
 
@@ -31,10 +33,12 @@ MAX_SIDE = 1280        # the long side of a crop handed to an agent
 WHOLE_SIDE = 960       # the long side of a whole frame (no crop): smaller, as it is mostly context
 MAX_IMAGES = 3         # images in one incident result; the other frames are listed by ref
 MARK_PAD = 32          # context kept around a marked or evidence box
-THUMB_SIDE = 256       # the long side of a sample thumbnail
+THUMB_SIDE = 256       # the long side of a mark's thumbnail
 TRACE_LINES = 10       # trace entries shown before an incident's pause
 MAX_HANDOFFS = 20      # handoffs shown at once, newest first
-MAX_SAMPLES = 16       # sample crops in one get_samples result
+MAX_MARKS = 16         # mark crops in one get_marks result
+DEPRECATED_REPLY = ("Deprecated: the author does not see this text in the panel. Tell them in the chat; "
+                    "end items with close_item or propose_change(item=).")
 CONTEXT_TEXT = 4096    # bytes of a handoff's context shown; the rest is cut
 
 
@@ -129,7 +133,14 @@ def list_scenarios(auth: Authoring) -> list[dict]:
     for st in auth.status():
         running = st.run_status or "not running"
         lines.append(f"{st.id}: live version {st.live.live}, {running}, {pending.get(st.id, 0)} pending")
-    return [_text("\n".join(lines) or "no scenarios")]
+    return [_text("\n".join(lines + _inbox_line(auth)) or "no scenarios")]
+
+
+def _inbox_line(auth: Authoring) -> list[str]:
+    """`inbox: N waiting (M not read)` when anything waits, so an agent that looks at the engine
+    learns of a pile."""
+    waiting, unread = auth.inbox_counts()
+    return [f"inbox: {waiting} waiting ({unread} not read)"] if waiting else []
 
 
 @_errors
@@ -150,7 +161,7 @@ def get_status(auth: Authoring) -> list[dict]:
         for d in st.last_decisions:
             lines.append(f"  last decision: {d.get('event_id')} {d.get('outcome')}")
         out.append("\n".join(lines))
-    return [_text("\n".join(out) or "no scenarios")]
+    return [_text("\n".join(out + _inbox_line(auth)) or "no scenarios")]
 
 
 @_errors
@@ -224,7 +235,9 @@ def _evidence_line(row: dict, frame: str | None) -> str:
 def get_incident(auth: Authoring, id: str) -> list[dict]:
     """The text, then at most three images: each mark's region, then each evidence
     region on the pause frame, then whole frames, newest first. Crops are at most
-    1280 px on the long side, whole frames 960 px."""
+    1280 px on the long side, whole frames 960 px. Then the span from the last
+    recognised step to the pause (mcp/span.py): its start, each frame that changed and
+    its end, each after a line, the click drawn on the copy sent."""
     view = auth.incident(id)
     last = view.frames[-1] if view.frames else None
     lines = [f"incident {view.id}" + (f" ({view.kind})" if view.kind else "") + f": {view.reason}"]
@@ -272,7 +285,27 @@ def get_incident(auth: Authoring, id: str) -> list[dict]:
             shown.append((ref, box))
     if shown:
         lines.append("images: " + ", ".join(f"{r} box {list(b)}" if b else f"{r} whole" for r, b in shown))
-    return [_text("\n".join(lines)), *images]
+    story = _span(auth, view.story)
+    if view.story:
+        lines.append("span (from the last recognised step to the pause):")
+        lines += ["  " + x for x in span.story_lines(view.story)]
+        lines.append("span images follow, each after its line")
+    return [_text("\n".join(lines)), *images, *story]
+
+
+def _run_of(steps: list[dict]) -> str | None:
+    ref = next((s["frame"] for s in steps if (s.get("frame") or "").startswith("run/")), None)
+    return ref.split("/")[1] if ref else None
+
+
+def _span(auth: Authoring, steps: list[dict]) -> list[dict]:
+    """An incident span's pictures, each after its line (mcp/span.py)."""
+    def frame_of(ref):
+        try:
+            return auth.ws.frame(ref)
+        except ValueError:
+            return None
+    return span.span_items(steps, frame_of, _encode, _run_of(steps))
 
 
 @_errors
@@ -283,63 +316,241 @@ def get_frame(auth: Authoring, ref: str, box=None) -> list[dict]:
 
 
 @_errors
-def get_samples(auth: Authoring, scenario: str, template: str, limit: int | str = 8) -> list[dict]:
-    limit = min(_whole(limit, "limit"), MAX_SAMPLES)
-    views = auth.samples(scenario, template)
+def get_marks(auth: Authoring, scenario: str, template: str, limit: int | str = 8,
+              include_archived: bool = True) -> list[dict]:
+    limit = min(_whole(limit, "limit"), MAX_MARKS)
+    views = [v for v in auth.marks(scenario, template) if include_archived or not v.sample.archived]
     lines, images = [], []
     for v in views:
         s = v.sample
-        lines.append(f"{s.id}: {s.label} by {s.source}, score {v.score}, box {list(s.box)} on {s.origin}")
+        came = s.via["kind"] + (f" {s.via['handoff']}" if s.via.get("handoff") is not None else "") + \
+            (f" draft {s.via['draft']}" if s.via.get("draft") is not None else "")
+        lines.append(f"{s.id}: {s.label} by {s.source}, score {v.score} (bar {v.bar}), box {list(s.box)} on {s.origin}, "
+                     f"from {came}, at {s.added}, frame mark/{scenario}/{template}/{s.frame_id}"
+                     + (f", archived (left out of verify) at {s.archived_at}" if s.archived else ""))
         if len(images) < max(0, limit):
             crop = read_image(s.crop_file) if s.crop_file.is_file() else None
             if crop is not None:
                 images.append(_image(_encode(crop, max_side=THUMB_SIDE)))
-    return [_text("\n".join(lines) or f"no samples for {template}"), *images]
+    return [_text("\n".join(lines) or f"no marks for {template}"), *images]
+
+
+get_samples = get_marks   # its old name: agents that still call it keep working
+
+
+def _on_mark(fn, scenario: str, template: str, mark: str, *args):
+    try:
+        return fn(scenario, template, mark, *args)
+    except KeyError:
+        raise ToolError(f"no mark {mark} on {template}") from None
+
+
+@_errors
+def relabel_mark(auth: Authoring, scenario: str, template: str, mark: str, label: str) -> list[dict]:
+    """As the panel's label menu: should_match or look_alike."""
+    _on_mark(auth.relabel_mark, scenario, template, mark, label)
+    return [_text(f"{mark} on {template} is now {label}")]
+
+
+@_errors
+def archive_mark(auth: Authoring, scenario: str, template: str, mark: str) -> list[dict]:
+    _on_mark(auth.archive_mark, scenario, template, mark, True)
+    return [_text(f"{mark} on {template} is archived: verify leaves it out until it is taken back")]
+
+
+@_errors
+def restore_mark(auth: Authoring, scenario: str, template: str, mark: str) -> list[dict]:
+    _on_mark(auth.archive_mark, scenario, template, mark, False)
+    return [_text(f"{mark} on {template} is taken back: every draft is checked against it again")]
+
+
+@_errors
+def delete_mark(auth: Authoring, scenario: str, template: str, mark: str) -> list[dict]:
+    _on_mark(auth.delete_mark, scenario, template, mark)
+    return [_text(f"deleted {mark} on {template} for good, with its frame when no other mark is on it")]
 
 
 @_errors
 def get_handoffs(auth: Authoring, include_answered: bool = False) -> list[dict]:
-    """The newest 20 handoffs still open (new or seen), or answered ones too. Marks
-    the ones shown as seen; the others keep their state."""
+    """Deprecated (get_inbox). The newest 20 handoffs still waiting, or dealt with ones too, in
+    the older state words. Marks the ones shown read; the others keep their state."""
     items = [h for h in auth.handoffs(mark_seen=False)
-             if h.state != "withdrawn" and (include_answered or h.state != "answered")]
+             if h.kind == "handoff" and h.state != "withdrawn" and (include_answered or h.waiting)]
     items = sorted(items, key=lambda h: h.id, reverse=True)[:MAX_HANDOFFS]
     auth.mark_handoffs_seen([h.id for h in items])
     blocks = []
     for h in items:
-        if handoff_text.is_pointed(h.context):
-            blocks.append(handoff_text.render(auth, h))
-            continue
-        about = f"incident {h.incident}" if h.incident else "a free message"
-        lines = [f"handoff {h.id} ({h.state}, {h.added}) about {about}"
-                 + (f" in {h.scenario}" if h.scenario else "")]
-        if h.prompt:
-            lines.append(f"prompt: {h.prompt}")
-        lines.append(f"note: {h.note}")
-        for m in h.marks:
-            lines.append(f"  mark {m.label} {m.template}: box {list(m.box)} on {m.frame}")
-        if h.context is not None:
-            lines.append("context: " + _cut(json.dumps(h.context, ensure_ascii=False), CONTEXT_TEXT))
-        if h.reply:
-            lines.append(f"reply: {h.reply}")
-        if h.draft:
-            lines.append(f"answered by {h.draft}")
-        blocks.append("\n".join(lines))
+        try:
+            blocks.append(_handoff_block(auth, h))
+        except Exception as e:   # one malformed handoff never hides the others
+            log.exception("handoff %s could not be written out", h.id)
+            blocks.append(f"handoff {h.id} ({h.legacy_state}, {h.added}) could not be written out "
+                          f"({type(e).__name__}); its words:\n{h.prompt or h.note}")
     return [_text("\n\n".join(blocks) or "no open handoffs")]
+
+
+def _handoff_block(auth: Authoring, h, legacy: bool = True) -> str:
+    """One handoff as get_handoffs lists it; get_inbox(id) gives it without the older lines
+    (state words, a reply, "answered by")."""
+    if handoff_text.is_pointed(h.context):
+        return handoff_text.render(auth, h)
+    about = f"incident {h.incident}" if h.incident else "a free message"
+    lines = [f"handoff {h.id} ({h.legacy_state if legacy else h.state}, {h.added}) about {about}"
+             + (f" in {h.scenario}" if h.scenario else "")]
+    # The panel's prompt is the handoff's text, as 預覽 showed it; the daemon only writes in the
+    # id the handoff got, and lists after it the images the prompt does not name.
+    prompt = handoff_text.with_id(h, h.prompt) if h.prompt else None
+    if prompt:
+        lines.append(f"prompt: {prompt}")
+    if not handoff_text.repeats(h.note, h.prompt):   # the panel's prompt carries the words
+        lines.append(f"note: {h.note}")
+    for m in h.marks:
+        lines.append(f"  mark {m.label} {m.template}: box {list(m.box)} on {m.frame}")
+    if h.context is not None:
+        lines.append("context: " + _cut(json.dumps(h.context, ensure_ascii=False), CONTEXT_TEXT))
+    lines += [f'image: get_handoff_image({h.id}, "{name}") - {what}'
+              for name, (what, _) in handoff_text.images(h).items()
+              if f'get_handoff_image({h.id}, "{name}")' not in (prompt or "")]
+    if legacy and h.reply:
+        lines.append(f"reply: {h.reply}")
+    if legacy and h.draft:
+        lines.append(f"answered by {h.draft}")
+    return "\n".join(lines)
+
+
+# -- the agent's inbox -----------------------------------------------------------
+
+def _age(auth: Authoring, added: str) -> str:
+    try:
+        then = datetime.fromisoformat(added)
+        now = auth.clock.local_now()
+        if (then.tzinfo is None) != (now.tzinfo is None):
+            then, now = then.replace(tzinfo=None), now.replace(tzinfo=None)
+        m = int((now - then).total_seconds() // 60)
+    except (TypeError, ValueError):
+        return added
+    if m < 1:
+        return "just now"
+    if m < 60:
+        return f"{m} min ago"
+    if m < 48 * 60:
+        return f"{m // 60} h ago"
+    return f"{m // (24 * 60)} d ago"
+
+
+def _subject(h) -> str:
+    if h.kind == "returned":
+        why = " ".join(h.note.split())
+        head = f"draft {h.returned} of {h.scenario} sent back"
+        return f'{head}: "{why}"' if why else f"{head}, no reason given: ask the author in the chat"
+    return subject(h)
+
+
+def _inbox_row(auth: Authoring, h) -> str:
+    state = h.state + (f" ({h.draft} of {h.made_in or h.scenario})" if h.state == "drafted" else "")
+    tail = (f" in place of item {h.replaces}" if h.replaces is not None else
+            f" follows item {h.follows}" if h.follows is not None else "")
+    if h.replaced_by is not None:
+        tail += f", replaced by item {h.replaced_by}"
+    return f"#{h.id} {h.kind} {state} {_age(auth, h.added)} {_subject(h)}{tail}"
+
+
+def _how_to_end(id) -> str:
+    return (f"End it with propose_change(..., item={id}) or close_item({id}), and tell the author in "
+            "the chat what you did; where it is unclear, ask them in the chat first.")
+
+
+def _returned_block(auth: Authoring, h) -> str:
+    ref = f"draft/{h.returned}"
+    why = " ".join(h.note.split())
+    lines = [f"item {h.id} ({h.state}, {h.added}): the author sent {ref} of {h.scenario} back",
+             f'reason: "{why}"' if why else
+             "reason: none given: ask the author in the chat why, before changing it again"]
+    try:
+        doc = auth.draft_changes(h.scenario, ref, "en")
+        lines.append(f"title: {doc['title']}")
+        lines.append(f"{len(doc['changes'])} changes in: {', '.join(doc['places']) or 'nothing'} "
+                     f"(get_draft_changes(\"{h.scenario}\", \"{ref}\") shows them)")
+    except Exception:   # the draft is gone: the item says what it was about
+        lines.append(f"{ref} is no longer kept")
+    lines.append(f"edit it and propose again (propose_change(..., item={h.id})), restore_draft(..., item={h.id}) "
+                 f"or delete_draft(..., item={h.id})")
+    return "\n".join(lines)
+
+
+@_errors
+def get_inbox(auth: Authoring, id=None, include_all: bool = False) -> list[dict]:
+    """Without `id`: one line per waiting item, oldest first (`include_all`: every item kept).
+    With `id`: the item whole; a new one becomes read. Text only: images by get_handoff_image."""
+    if id is None:
+        items = auth.inbox(include_all=bool(include_all))
+        if not items:
+            return [_text("nothing waits" if not include_all else "the inbox is empty")]
+        rows = [_inbox_row(auth, h) for h in items]
+        return [_text("\n".join(rows + ["Read one whole with get_inbox(id); end each with "
+                                        "propose_change(..., item=id) or close_item(id)."]))]
+    iid = _whole(id, "id")
+    h = auth.item(iid)
+    if h is None:
+        raise ToolError(f"no item {iid}")
+    if h.state == "withdrawn" and h.replaced_by is not None:
+        return [_text(f"item {iid} was replaced by item {h.replaced_by}: work on item {h.replaced_by}")]
+    if h.state == "withdrawn":
+        return [_text(f"item {iid} was withdrawn by the author: do not act on it")]
+    h = auth.read_item(iid)
+    body = _returned_block(auth, h) if h.kind == "returned" else \
+        f"item {h.id}, " + _handoff_block(auth, h, legacy=False)
+    # what the original was (a rewritten draft sent back is a plain handoff; the original only
+    # points back at this one)
+    was = h.replaces if h.replaces is not None else h.follows
+    if was is not None:
+        orig = auth.item(was)
+        body += (f"\nit {'replaces' if h.replaces is not None else 'follows'} item {was}, which the author rewrote"
+                 + (f": {subject(orig)}" if orig is not None else ""))
+    if h.state == "drafted":
+        return [_text(body + f"\nalready drafted: {h.draft} of {h.made_in or h.scenario}")]
+    if h.state == "ended":
+        return [_text(body + "\nalready ended")]
+    return [_text(body + "\n" + _how_to_end(h.id))]
+
+
+@_errors
+def close_item(auth: Authoring, id) -> list[dict]:
+    """End a waiting item with no draft."""
+    iid = _whole(id, "id")
+    auth.close_item(iid)
+    return [_text(f"item {iid} ended. Tell the author in the chat what you did.")]
 
 
 @_errors
 def get_handoff_image(auth: Authoring, id: int | str, which: str) -> list[dict]:
-    """One image a handoff lists: "screenshot" or "mark <n>"."""
+    """One image a handoff lists: "mark <n>" (or an older handoff's "screenshot"). A mark that
+    stands for an incident's span is several images, each after a line saying what it is."""
     hid = _whole(id, "id")
-    h = next((x for x in auth.handoffs(mark_seen=False) if x.id == hid), None)
+    h = auth.item(hid)
     if h is None:
-        raise ToolError(f"no handoff {hid}")
+        raise ToolError(f"no item {hid}")
     found = handoff_text.images(h).get(str(which).strip())
     if found is None:
-        raise ToolError(f'no image "{which}" in handoff {hid}')
+        raise ToolError(f'no image "{which}" in item {hid}')
+    if found[1][0] == "span":
+        _, incident, frame, n = found[1]
+        try:
+            steps = auth.incident(incident).story
+        except Exception:
+            steps = []
+        if steps:
+            head = f"incident {incident}: " + " / ".join(span.story_lines(steps)[:1])
+            return [_text(head), *_span(auth, steps)]
+        # the incident (or its run's log) is gone: the frame the mark was made on, as a whole mark
+        found = (found[0], ("whole", frame, n))
+        if not isinstance(frame, str):
+            raise ToolError(f"incident {incident} is no longer kept")
+        return [_text(f"incident {incident} is no longer kept; this is its last frame"),
+                _image(handoff_text.image_bytes(h, found[1], lambda r: _frame(auth, r), _encode,
+                                                auth.handoff_shot, auth.handoff_pic))]
     return [_image(handoff_text.image_bytes(h, found[1], lambda r: _frame(auth, r), _encode,
-                                            auth.handoff_shot))]
+                                            auth.handoff_shot, auth.handoff_pic))]
 
 
 # -- authoring -----------------------------------------------------------------
@@ -380,15 +591,60 @@ def _verify_text(result) -> str:
     return "\n".join(lines)
 
 
+def _draft_ref(draft) -> str:
+    """A draft as `draft/<n>`, from n, "n" or "draft/<n>"."""
+    text = str(draft).strip()
+    n = text.removeprefix("draft/")
+    if isinstance(draft, bool) or not n.isdigit():
+        raise ToolError(f"draft must be a number or draft/<n>, not {draft!r}")
+    return f"draft/{int(n)}"
+
+
 @_errors
 def propose_change(auth: Authoring, scenario: str, patch: dict, reason: str,
-                   incident: str | None = None, agent_name: str = "agent") -> list[dict]:
-    ref = auth.propose(scenario, _patch(patch), reason, Author("agent", agent_name or "agent"), incident)
+                   incident: str | None = None, agent_name: str = "agent", replaces=None,
+                   item=None) -> list[dict]:
+    old = None if replaces is None else int(_draft_ref(replaces).split("/")[1])
+    iid = None if item is None else _whole(item, "item")
+    ref = auth.propose(scenario, _patch(patch), reason, Author("agent", agent_name or "agent"), incident, old, iid)
     try:
         summary = verify(auth, scenario, ref)[0]["text"]
     except ToolError as e:  # the draft is made: say so, and why it is unverified
         summary = f"verify failed: {e}"
-    return [_text(f"proposed {ref}; the author decides whether it goes live\n{summary}")]
+    moved = "" if old is None else f"; draft/{old} is in the archive, replaced by it"
+    dealt = "" if iid is None else f"; item {iid} drafted (tell the author in the chat)"
+    return [_text(f"proposed {ref}{moved}{dealt}; the author decides whether it goes live\n{summary}")]
+
+
+@_errors
+def restore_draft(auth: Authoring, scenario: str, draft, item=None) -> list[dict]:
+    """Take an archived draft back to waiting for the author, as the panel's Take back."""
+    ref = _draft_ref(draft)
+    iid = None if item is None else _whole(item, "item")
+    auth.restore(scenario, ref, iid, by="agent")
+    dealt = "" if iid is None else f"; item {iid} drafted (tell the author in the chat)"
+    return [_text(f"{ref} is waiting for the author again{dealt}")]
+
+
+@_errors
+def delete_draft(auth: Authoring, scenario: str, draft, item=None) -> list[dict]:
+    """Delete an archived draft for good, as the panel's Delete for good."""
+    ref = _draft_ref(draft)
+    iid = None if item is None else _whole(item, "item")
+    auth.delete_draft(scenario, ref, iid, by="agent")
+    dealt = "" if iid is None else f"; item {iid} ended (tell the author in the chat)"
+    return [_text(f"deleted {ref} for good: its branch and trial results are gone{dealt}")]
+
+
+def _archive_line(d) -> str | None:
+    """Where an archived draft is, and why, for the agent."""
+    if not d.archived:
+        return None
+    if d.replaced_by is not None:
+        return f"in the archive: replaced by draft/{d.replaced_by} (restore_draft takes it back, delete_draft deletes it)"
+    note = str((d.reject or {}).get("note") or "").strip()
+    said = f'"{note}"' if note else "no reason given (ask the author why before changing it again)"
+    return f"in the archive: sent back by the author: {said} (restore_draft takes it back, delete_draft deletes it)"
 
 
 @_errors
@@ -400,9 +656,14 @@ def verify(auth: Authoring, scenario: str, draft: str) -> list[dict]:
 def get_draft_changes(auth: Authoring, scenario: str, draft: str) -> list[dict]:
     """The list the author sees when reviewing a draft: what it changes against the live version."""
     doc = auth.draft_changes(scenario, draft, "en")
-    out = [f"{doc['ref']} against live v{doc['against']['version']}"
-           + (" (made from an older version: going live also undoes what changed since)" if doc["stale"] else ""),
+    v = doc["against"]["version"]
+    out = [f"{doc['ref']} against " + (f"v{v}, the version it was made from" if doc["conflict"] else
+                                       f"live v{v}" + (" (made from an older version; shown on top of the live one, as it goes live)"
+                                                       if doc["stale"] else "")),
+           *([f"it cannot go live: {doc['conflict']['text']}"] if doc["conflict"] else []),
            f"title: {doc['title']}"]
+    if line := _archive_line(auth.draft(scenario, doc["ref"])):
+        out.insert(1, line)
     if doc["why"]:
         out.append(f"why: {doc['why']}")
     v = doc["verify"]
@@ -423,8 +684,9 @@ def get_draft_changes(auth: Authoring, scenario: str, draft: str) -> list[dict]:
 
 @_errors
 def reply_handoff(auth: Authoring, id: int | str, text: str) -> list[dict]:
+    """Deprecated: ends the item; its text is kept for older readers and shown to nobody."""
     auth.reply_handoff(_whole(id, "id"), text)
-    return [_text("ok")]
+    return [_text(DEPRECATED_REPLY)]
 
 
 def _rec_line(r: dict) -> str:

@@ -1,0 +1,73 @@
+@import 'tailwindcss';
+
+:root {
+  --motion: 180ms;
+  /* above every overlay: PrimeVue gives each menu or popover opened while another is still on screen
+     about 1000 more than the last (1001, 2002, 3003 ...), so a fixed 3000 ends up under them */
+  --z-tip: 2147483000;
+  /* the approved demo's curve: quick off the mark, a long soft landing */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #656d76;
+  --accent: #0969da;
+  /* what a step did, drawn on its frame: on any picture, so the same in both themes */
+  --op: #0969da;
+  --danger: #cf222e;
+  --warn: #9a6700;
+  --ok: #1a7f37;
+  --review: #8250df;
+  --side: #f6f8fa;
+  /* a raised surface on the side colour: an outlined button */
+  --card: #ffffff;
+  --border: #d0d7de;
+  --border-strong: #afb8c1;
+  --past: #3f6fb5;
+  --track: #e8ebef;
+  /* the safe run mode's tag: it sends input, irreversible events refused */
+  --safe: #0e7c86;
+  /* state colours: hue per state, saturation and lightness per theme */
+  --state-s: 45%;
+  --state-l: 68%;
+  color-scheme: light;
+}
+
+:root.dark {
+  --bg: #16181d;
+  --fg: #e6edf3;
+  --muted: #8b949e;
+  --accent: #58a6ff;
+  --danger: #ff7b72;
+  --warn: #d29922;
+  --ok: #3fb950;
+  --review: #bc8cff;
+  --side: #1c1f24;
+  --card: #22262c;
+  --border: #30363d;
+  --border-strong: #484f58;
+  --past: #7aa6e6;
+  --track: #2a2f36;
+  --safe: #4fc7d1;
+  --state-s: 35%;
+  --state-l: 42%;
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0ms;
+  }
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  overflow-x: hidden;
+}

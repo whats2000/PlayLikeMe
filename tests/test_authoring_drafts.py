@@ -38,7 +38,7 @@ def test_propose_makes_a_pending_draft(tmp_path):
 
 
 def _cache_entries(tmp_path):
-    d = tmp_path / "ws" / "cache" / "toy"
+    d = tmp_path / "ws" / "scenarios" / "toy" / ".plm" / "cache"
     return sorted(p.name for p in d.iterdir()) if d.is_dir() else []
 
 
@@ -57,7 +57,7 @@ def test_unexpected_load_failure_leaves_no_cache_or_draft(tmp_path, monkeypatch)
     a = _a(tmp_path)
     before = _cache_entries(tmp_path)
 
-    def boom(path):
+    def boom(*_):
         raise RuntimeError("disk on fire")
     monkeypatch.setattr("playlikeme.authoring.core.load_scenario", boom)
     with pytest.raises(RuntimeError):

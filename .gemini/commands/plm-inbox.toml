@@ -1,0 +1,5 @@
+description = "Deal with what the author handed over from the PlayLikeMe panel: /plm-inbox, /plm-inbox watch, /plm-inbox stop"
+prompt = """
+Read `.agents/skills/plm-inbox/SKILL.md` in this clone now and follow it for: {{args}}
+(nothing after the command means "now").
+"""

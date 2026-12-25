@@ -55,6 +55,37 @@ class Firing:
     irreversible: bool = False
 
 
+class _Nowhere:
+    """A backend that does nothing with the input it is given."""
+
+    def click(self, p, button="left", plan=None) -> None: ...
+    def drag(self, a, b, plan=None) -> None: ...
+    def wheel(self, p, dy, plan=None) -> None: ...
+    def key(self, k, plan=None) -> None: ...
+
+
+class _Middle(random.Random):
+    """Draws the middle of every range, and no jitter."""
+
+    def random(self) -> float:
+        return 0.0
+
+    def uniform(self, a, b):
+        return (a + b) / 2
+
+    def randrange(self, start, stop=None, step=1):
+        options = range(start) if stop is None else range(start, stop, step)
+        return options[len(options) // 2]
+
+    def choice(self, seq):
+        return seq[len(seq) // 2]
+
+    def gauss(self, mu=0.0, sigma=1.0):
+        return mu
+
+    normalvariate = gauss
+
+
 class EventProcessor:
     def __init__(self, loaded, values, clock, rng: random.Random, trace: Trace | None = None):
         self.loaded = loaded
@@ -66,6 +97,7 @@ class EventProcessor:
         self._last_fired: dict[str, int] = {}
         self._memory: dict[int, dict] = {}   # per node ref, e.g. a match's last position
         self.previous_frame: Frame | None = None   # set by the runner each step
+        self.input_frame: Frame | None = None   # the screen the last input was decided on; as above
         self.timers = Timers()
         self.timers.start(self._timer_refs(), clock.now_ms())   # as Klick'r: when processing starts
         self.evidence: list = []  # every node's evidence since the runner last cleared it
@@ -86,7 +118,7 @@ class EventProcessor:
         return local() if local is not None else None
 
     def run_node(self, ref: NodeRef, frame: Frame | None, results: dict[str, Result],
-                 backend=None, item=None) -> Result:
+                 backend=None, item=None, sent: list[dict] | None = None) -> Result:
         cls = resolve(ref.node, ref.major)
 
         def run_child(child_ref: NodeRef, child_item, scope=None) -> Result:
@@ -100,9 +132,10 @@ class EventProcessor:
                           viewport=tuple(self.loaded.scenario.viewport),
                           memory=self._memory.setdefault(id(ref), {}),
                           item=item, run_child=run_child, previous_frame=self.previous_frame,
+                          input_frame=self.input_frame,
                           humanize=self.loaded.scenario.settings.humanize,
                           timer=TimerSlot(self.timers, id(ref), self.clock.now_ms()),
-                          local_now=self._local_now())
+                          local_now=self._local_now(), sent=sent)
         start = perf_counter()
         try:
             result = cls().run(ctx, self.loaded.params_for(ref))
@@ -249,18 +282,45 @@ class EventProcessor:
                    Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects
                    for ref in event.actions)
 
+    # -- suggestion ---------------------------------------------------------
+
+    def suggest(self, firing: Firing, frame: Frame) -> list[dict]:
+        """The inputs the event would send now, as `execute` records them, with nothing sent and
+        nothing changed: no value, node memory, evidence or random draw. Each aims at the middle
+        of where it may land, so the same screen gives the same suggestion."""
+        sent: list[dict] = []
+        rng, memory, values, seen = self.rng, self._memory, self.values.checkpoint(), len(self.evidence)
+        self.rng, self._memory = _Middle(), {k: dict(v) for k, v in memory.items()}
+        try:
+            self.execute(firing, frame, _Nowhere(), sent=sent)
+        except NodeError as e:      # what it would send before the node failed still stands
+            self.trace.add(self.clock.now_ms(), frame.seq, self.state, "suggest_failed",
+                           event=firing.event_id, error=str(e))
+        finally:
+            self.rng, self._memory = rng, memory
+            self.values.restore(values)
+            del self.evidence[seen:]
+        return sent
+
     # -- execution ----------------------------------------------------------
 
-    def execute(self, firing: Firing, frame: Frame, backend, may_act=None) -> list[Result]:
+    def execute(self, firing: Firing, frame: Frame, backend, may_act=None,
+                sent: list[dict] | None = None) -> list[Result]:
         """Run the event's actions in order; stop at the first that is not TRUE.
         may_act is asked before every action; when it says no, Interrupted is raised
-        and the remaining actions do not run."""
+        and the remaining actions do not run. Every input sent is added to `sent` with its
+        event and action index, also when a later action fails or is interrupted."""
         results = dict(firing.results)
         out: list[Result] = []
         for i, ref in enumerate(firing.event.actions):
             if may_act is not None and not may_act():
                 raise Interrupted(firing.event_id)
-            r = self.run_node(ref, frame, results, backend=backend)
+            mine: list[dict] = []
+            try:
+                r = self.run_node(ref, frame, results, backend=backend, sent=mine)
+            finally:
+                if sent is not None:
+                    sent.extend({"event": firing.event_id, "index": i, **a} for a in mine)
             results[ref.as_ or f"_a{i}"] = r
             out.append(r)
             if r.verdict is not Verdict.TRUE or getattr(r.value, "ends_run", False):

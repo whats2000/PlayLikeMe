@@ -9,8 +9,8 @@ import threading
 
 import pytest
 
-from playlikeme.backends.cdp.chrome import (BACKGROUND_FLAGS, chrome_args, default_profile,
-                                           list_targets, pick_target)
+from playlikeme.backends.cdp.chrome import (BACKGROUND_FLAGS, chrome_args, list_targets,
+                                           old_profile, pick_target, profile_in)
 from playlikeme.backends.cdp.transport import CdpError
 
 
@@ -60,9 +60,8 @@ def test_chrome_args_never_use_default_profile(tmp_path):
     assert f"--user-data-dir={tmp_path}" in chrome_args(9333, tmp_path, None)
 
 
-def test_default_profile_is_in_user_data():
-    p = default_profile()
-    assert p.parts[-2:] == ("PlayLikeMe", "chrome-profile")
+def test_the_profile_is_in_the_workspace(tmp_path):
+    assert profile_in(tmp_path / "workspace") == tmp_path / "workspace" / "chrome-profile"
 
 
 def test_list_targets_no_listener():
@@ -100,15 +99,26 @@ def test_pick_target_two_matches_refused():
         pick_target([page("Game one", "http://a"), page("Game two", "http://b")], "game")
 
 
+def test_pick_target_takes_the_tab_id_the_panel_sends():
+    # the panel's start box lists /api/targets and sends the chosen tab's id
+    tabs = [dict(page("Game", "http://g"), id="848B8CBA"), dict(page("Docs", "http://d"), id="11AA")]
+    assert pick_target(tabs, "848B8CBA")["title"] == "Game"
+
+
+def test_pick_target_id_wins_over_a_text_match():
+    tabs = [dict(page("ABC", "http://a"), id="X1"), dict(page("other", "http://b"), id="ABC")]
+    assert pick_target(tabs, "ABC")["id"] == "ABC"
+
+
 def test_pick_target_ignores_non_pages():
     t = pick_target([page("Game", "http://g", type="service_worker"), page("Game", "http://g")], "game")
     assert t["type"] == "page"
 
 
 
-def test_default_profile_not_roaming_on_windows(monkeypatch, tmp_path):
+def test_the_old_profile_was_in_the_local_app_data_on_windows(monkeypatch, tmp_path):
     import sys
     if sys.platform != "win32":
         pytest.skip("Windows layout")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    assert default_profile() == tmp_path / "PlayLikeMe" / "chrome-profile"
+    assert old_profile() == tmp_path / "PlayLikeMe" / "chrome-profile"

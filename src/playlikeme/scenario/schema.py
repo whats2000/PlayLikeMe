@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StrictInt, model_validator
 
+from playlikeme.scenario.launch import Launch
+
 SCHEMA_VERSION = 1
 
 
@@ -40,7 +42,7 @@ class Humanize(_Strict):
     overshoot_chance: float = Field(0.0, ge=0, le=1)
     overshoot_px: tuple[int, int] = (4, 14)
     dwell_ms: tuple[int, int] = (60, 550)               # before pressing
-    hold_ms: tuple[int, int] = (95, 135)                # between press and release
+    hold_ms: tuple[int, int] = (95, 135)                # between press and release, of a button or a key
     step_ms: tuple[int, int] = (7, 11)                  # between move events
     wheel_gap_ms: tuple[int, int] = (22, 50)
     extra_pause_chance: float = Field(0.07, ge=0, le=1)
@@ -58,10 +60,13 @@ class Humanize(_Strict):
 
 
 class Samples(_Strict):
-    dir: str | None = None          # where near-miss crops go (relative to the scenario); None = off
+    """Near misses: a condition scored within `near_miss` under its bar. `dir`, `keep` and
+    `per_node_ms` named a folder of near-miss crops nobody could see; it went (docs/design.md,
+    What the engine stores). Deprecated: still read, they do nothing."""
+    dir: str | None = None
     near_miss: float = Field(0.15, gt=0, le=1)
     keep: int = Field(500, ge=1)
-    per_node_ms: int = Field(1000, ge=0)   # at most one sample per node this often
+    per_node_ms: int = Field(1000, ge=0)
 
 
 class FrameKeep(_Strict):
@@ -74,7 +79,7 @@ class Settings(_Strict):
     resume_after_idle_ms: int = Field(60000, ge=0)   # the user's own setting
     max_recovery_attempts: int = Field(3, ge=0)      # on_unknown events per unknown spell
     samples: Samples = Samples()
-    incidents_keep: int = Field(30, ge=1)
+    incidents_keep: int = Field(30, ge=1)   # deprecated, does nothing: incidents go with their run
     frames: FrameKeep = FrameKeep()
 
 
@@ -125,11 +130,12 @@ class Scenario(_Strict):
     requires: str | None = None
     viewport: tuple[PositiveInt, PositiveInt]          # the recorded view, device pixels
     scale: float | None = Field(None, gt=0, le=8)      # the pixel density it was recorded at
+    launch: Launch | None = None                       # which page to open and how large (scenario/launch.py)
     templates: str = "templates"
     counters: list[Counter] = []
     collections: list[CollectionDecl] = []
     flags: list[FlagDecl] = []
-    states: dict[str, State] = Field(min_length=1)
+    states: dict[str, State]           # none yet: a new scenario, which can only observe
     global_events: list[Event] = []
     on_unknown: list[Event] = []   # reversible recovery tried on screens no state matches
     limits: Limits = Limits()

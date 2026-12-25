@@ -6,18 +6,42 @@
 working tree always equals the live version on main."""
 import io
 import os
+import re
 import shutil
 import tarfile
 import tempfile
 import uuid
+from collections.abc import Iterable
+from fnmatch import fnmatchcase
+from importlib import resources
+from string import Template
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from playlikeme.scenario.load import load_scenario
-from playlikeme.store.git import Git, StoreError
+import yaml
 
-TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident")
+from playlikeme.scenario.load import load_scenario
+from playlikeme.store.git import INSTALL_TEMPLATE, SPARSE_CONFIG, Git, StoreBroken, StoreError
+from playlikeme.store.records import ensure_excluded
+
+TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident", "Same-As")
+# the reason a rollback written before Same-As existed gave
+_ROLLBACK = re.compile(r"rollback to v(\d+)")
+# in a repository's own config: where an installed scenario came from, and whether it may act
+SOURCE_KEY, TRUSTED_KEY = "playlikeme.source", "playlikeme.trusted"
+_MERGE_GIT = (2, 40)   # the first git whose merge-tree takes --merge-base
+# a full object id (SHA-1 or SHA-256): what it names never changes
+_OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+_SPARSE = Path("info") / "sparse-checkout"
+_LEFT_OUT = [ln[1:].casefold() for ln in (INSTALL_TEMPLATE / _SPARSE).read_text(encoding="utf-8").splitlines()
+             if ln.startswith("!")]
+
+
+def for_an_agent(path: str) -> bool:
+    """Whether a coding agent would take the file at `path` (POSIX) as instructions or settings."""
+    return any(fnmatchcase(part, name) for part in path.casefold().split("/") for name in _LEFT_OUT)
 
 
 @dataclass(frozen=True)
@@ -30,6 +54,7 @@ class Version:
     load_version: str | None
     draft: int | None
     at: str | None = None  # when it was made, ISO 8601 with its UTC offset
+    same_as: int | None = None  # a rollback: the version it repeats (never itself a rollback)
 
 
 def _when(header: str) -> str | None:
@@ -77,15 +102,58 @@ class ScenarioRepo:
         self.dir = Path(dir)
         self.id = self.dir.name
         self.git = git
+        # Commit objects by id. A commit never changes, so each is read from git once: listing
+        # the versions then costs one rev-list, not one cat-file per version per call.
+        self._commits: dict[str, str] = {}
+        self.main = "refs/heads/main"        # a cloned one may call it anything
+        self.origin: str | None = None       # its remote
+        self.source: str | None = None       # the address it was installed from; None: made here
+        self.trusted = True                  # False: installed, and not allowed to act yet
 
     @classmethod
-    def open(cls, dir: Path, git: Git) -> "ScenarioRepo":
+    def open(cls, dir: Path, git: Git, reason: str = "imported") -> "ScenarioRepo":
         repo = cls(dir, git)
         if not (repo.dir / ".git").exists():
-            repo._import()
-        else:
-            repo._configure()
+            repo._g("init", "-b", "main")
+        ensure_excluded(repo.dir)   # what the engine records there is never part of a version
+        repo._configure()
+        repo._read_config()
+        if repo.source is not None:
+            repo._leave_out()
+        if not repo._s("rev-parse", "-q", "--verify", repo.main, ok=(0, 1)):
+            repo._import(reason)   # nothing committed yet
         return repo
+
+    def _read_config(self) -> None:
+        self.main = self._s("symbolic-ref", "-q", "HEAD", ok=(0, 1)) or self.main
+        out = self._g("config", "--local", "-z", "--get-regexp", r"^(remote\.origin\.url|playlikeme\..*)$",
+                      ok=(0, 1)).decode("utf-8")
+        kept = dict(x.partition("\n")[::2] for x in out.split("\0") if x)
+        self.origin, self.source = kept.get("remote.origin.url"), kept.get(SOURCE_KEY)
+        self.trusted = self.source is None or kept.get(TRUSTED_KEY) == "true"
+
+    def _leave_out(self) -> None:
+        """Takes the files meant for a coding agent out of a scenario installed before they were
+        left out, or by a version that knew fewer of them. A new install has nothing to do here."""
+        want, kept = (INSTALL_TEMPLATE / _SPARSE).read_bytes(), self.dir / ".git" / _SPARSE
+        if kept.is_file() and kept.read_bytes() == want:
+            return
+        for c in SPARSE_CONFIG:
+            self._g("config", *c.split("=", 1))
+        kept.parent.mkdir(exist_ok=True)
+        kept.write_bytes(want)
+        try:
+            self._g("read-tree", "-m", "-u", "HEAD")
+        except StoreError:
+            kept.unlink()   # tried again the next time it is opened
+            raise
+        cache = self.dir / ".plm" / "cache"
+        for p in [p for p in cache.rglob("*") if p.is_file() and for_an_agent(p.relative_to(cache).as_posix())]:
+            p.unlink()
+
+    def trust(self, trusted: bool) -> None:
+        self._g("config", TRUSTED_KEY, "true" if trusted else "false")
+        self.trusted = trusted
 
     def _g(self, *args: str, **kw) -> bytes:
         return self.git.run(self.dir, *args, **kw)
@@ -97,20 +165,39 @@ class ScenarioRepo:
         self._g("config", "core.autocrlf", "false")
         self._g("config", "commit.gpgsign", "false")
 
-    def _import(self) -> None:
-        self._g("init", "-b", "main")
-        self._configure()
-        trailers = {"Author-Kind": "author", "Reason": "imported"}
+    def _import(self, reason: str) -> None:
+        trailers = {"Author-Kind": "author", "Reason": reason}
         try:
             trailers["Load-Version"] = load_scenario(self.dir / self.scenario_file()).version
         except Exception:
             pass  # import never validates
+        self._from_template()
         self._g("add", "-A")
         tree = self._s("write-tree")
         commit = self._s("commit-tree", tree, "-F", "-",
-                         input=_message("Import scenario", trailers))
-        self._g("update-ref", "refs/heads/main", commit)
-        self._g("reset", "--hard", "main")
+                         input=_message("Import scenario" if reason == "imported" else "New scenario", trailers))
+        self._g("update-ref", self.main, commit)
+        self._g("reset", "--hard", self.main)
+
+    def _from_template(self) -> None:
+        """The files every scenario repository starts with (`scenario_template/`), each one the
+        folder does not have yet: what a reader of the repository needs to know it is a scenario
+        and where to run it. `$name`, `$id` and `$file` in them are this scenario's."""
+        try:
+            file = self.scenario_file()
+        except StoreError:
+            file = "scenario.yaml"
+        name = self.id
+        try:
+            name = str((yaml.safe_load((self.dir / file).read_text(encoding="utf-8")) or {}).get("name") or name)
+        except Exception:
+            pass  # import never validates: the folder's name will do
+        values = {"name": name, "id": self.id, "file": file}
+        for t in resources.files("playlikeme.store").joinpath("scenario_template").iterdir():
+            if not t.is_file() or any(p.name.casefold() == t.name.casefold() for p in self.dir.iterdir()):
+                continue
+            text = Template(t.read_text(encoding="utf-8")).safe_substitute(values)
+            (self.dir / t.name).write_text(text, encoding="utf-8", newline="\n")
 
     def scenario_file(self) -> str:
         found = sorted(p.name for p in self.dir.glob("*.yaml") if p.is_file())
@@ -121,18 +208,25 @@ class ScenarioRepo:
         return found[0]
 
     def head(self) -> str:
-        return self._s("rev-parse", "refs/heads/main")
+        return self._s("rev-parse", self.main)
 
     def versions(self) -> list[Version]:
         out = []
-        commits = self._s("rev-list", "--first-parent", "--reverse", "refs/heads/main").split()
+        commits = self._s("rev-list", "--first-parent", "--reverse", self.main).split()
+        self._read_commits(commits)
         for n, c in enumerate(commits, 1):
-            header, _, message = self._g("cat-file", "commit", c).decode("utf-8").partition("\n\n")
+            header, _, message = self._commit(c).partition("\n\n")
             t = _parse_trailers("\n\n" + message)
             draft = t.get("Draft")
+            same = t.get("Same-As")
+            if same is None and not draft and (m := _ROLLBACK.fullmatch(t.get("Reason", ""))):
+                same = m.group(1)   # written before Same-As: the reason names it
+            same_as = int(same) if same and same.isdigit() and 0 < int(same) < n else None
+            if same_as is not None:
+                same_as = out[same_as - 1].same_as or same_as   # the version first made
             out.append(Version(n, c, t.get("Author-Kind", ""), t.get("Author-Name", ""),
                                t.get("Reason", ""), t.get("Load-Version"),
-                               int(draft) if draft and draft.isdigit() else None, _when(header)))
+                               int(draft) if draft and draft.isdigit() else None, _when(header), same_as))
         return out
 
     def write_commit(self, files: dict[str, bytes | None], base: str,
@@ -154,8 +248,7 @@ class ScenarioRepo:
         finally:
             if os.path.exists(idx):
                 os.unlink(idx)
-        return self._s("commit-tree", tree, "-p", base, "-F", "-",
-                       input=_message(subject, trailers))
+        return self.commit_tree(tree, base, trailers, subject)
 
     def set_ref(self, name: str, commit: str) -> None:
         self._g("update-ref", name, commit)
@@ -167,12 +260,73 @@ class ScenarioRepo:
             out[name] = sha
         return out
 
+    def _header(self, commit: str, name: str) -> str | None:
+        """The first `name` line of a commit's header."""
+        lines = self._commit(commit).partition("\n\n")[0].splitlines()
+        return next((ln.split()[1] for ln in lines if ln.startswith(name + " ")), None)
+
     def tree(self, commit: str) -> str:
-        return self._s("rev-parse", f"{commit}^{{tree}}")
+        return self._header(commit, "tree")
+
+    def parent(self, commit: str) -> str | None:
+        return self._header(commit, "parent")
+
+    def merge(self, commit: str, onto: str) -> tuple[str, list[str]]:
+        """What `commit` changed against its parent, applied to `onto`: the tree, and the files
+        both changed in the same place (then the tree is of no use). No file on disk is touched.
+        Renames are not looked for: two pictures that resemble each other are two files."""
+        try:
+            out = self._g("-c", "merge.renames=false", "merge-tree", "--write-tree", "--no-messages",
+                          "--name-only", "-z", f"--merge-base={self.parent(commit)}", onto, commit, ok=(0, 1))
+        except StoreBroken:
+            if self._git_version() < _MERGE_GIT:
+                raise StoreError("git {}.{} or newer is needed to put a draft on a newer version".format(*_MERGE_GIT)) from None
+            raise
+        tree, *files = out.decode("utf-8").rstrip("\0").split("\0")
+        if not _OBJECT_ID.fullmatch(tree):
+            raise StoreBroken("git merge-tree gave no result")
+        return tree, sorted(set(files))
+
+    def _git_version(self) -> tuple[int, int]:
+        m = re.search(r"(\d+)\.(\d+)", self._s("version"))
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+    def commit_tree(self, tree: str, parent: str, trailers: dict[str, str], subject: str) -> str:
+        return self._s("commit-tree", tree, "-p", parent, "-F", "-", input=_message(subject, trailers))
+
+    def _commit(self, commit: str) -> str:
+        """The commit object `commit` (a full id) names, as text."""
+        raw = self._commits.get(commit)
+        if raw is None:
+            raw = self._g("cat-file", "commit", commit).decode("utf-8")
+            if _OBJECT_ID.fullmatch(commit):   # a name (a ref) may move; an id never does
+                self._commits[commit] = raw
+        return raw
+
+    def _read_commits(self, commits: Iterable[str]) -> None:
+        """Read the commit objects `commits` (full ids) not read yet, with one git process for all
+        of them: a process each made the first look at a scenario with many versions slow."""
+        want = [c for c in dict.fromkeys(commits) if c not in self._commits and _OBJECT_ID.fullmatch(c)]
+        if len(want) < 2:
+            return   # `_commit` reads one
+        out = self._g("cat-file", "--batch", input="".join(f"{c}\n" for c in want).encode())
+        at = 0
+        while at < len(out):   # "<id> commit <size>\n<object>\n"
+            end = out.index(b"\n", at)
+            head = out[at:end].split()
+            at = end + 1
+            if len(head) != 3:   # "<id> missing": `_commit` says what is wrong with it
+                continue
+            size = int(head[2])
+            if head[1] == b"commit":
+                self._commits[head[0].decode()] = out[at:at + size].decode("utf-8")
+            at += size + 1
 
     def _commit_message(self, commit: str) -> str:
-        raw = self._g("cat-file", "commit", commit).decode("utf-8")
-        return raw.partition("\n\n")[2]
+        return self._commit(commit).partition("\n\n")[2]
+
+    def subject(self, commit: str) -> str:
+        return self._commit_message(commit).partition("\n")[0]
 
     def trailers(self, commit: str) -> dict[str, str]:
         return _parse_trailers("\n\n" + self._commit_message(commit))
@@ -188,7 +342,8 @@ class ScenarioRepo:
         tmp.mkdir(parents=True)
         try:
             with tarfile.open(fileobj=io.BytesIO(data)) as tf:
-                tf.extractall(tmp, filter="data")
+                tf.extractall(tmp, filter="data", members=[
+                    m for m in tf if self.source is None or not for_an_agent(m.name)])
             os.replace(tmp, dest)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)  # lost a race to another export
@@ -213,10 +368,13 @@ class ScenarioRepo:
                     i += 1  # the source path follows
         return paths
 
-    def parent_version(self, commit: str) -> int | None:
-        """The version number of the commit's first parent, if it is on main."""
-        parent = self._s("rev-parse", f"{commit}^")
-        return next((v.n for v in self.versions() if v.commit == parent), None)
+    def parent_version(self, commit: str, versions: list[Version] | None = None) -> int | None:
+        """The version number of the commit's first parent, if it is on main (`versions`: main's,
+        when the caller has them)."""
+        parent = self.parent(commit)
+        if parent is None:
+            return None
+        return next((v.n for v in (self.versions() if versions is None else versions) if v.commit == parent), None)
 
     def set_draft(self, n: int, commit: str) -> None:
         self.set_ref(f"refs/heads/draft/{n}", commit)
@@ -224,10 +382,23 @@ class ScenarioRepo:
     def draft_commit(self, n: int) -> str | None:
         return self.refs(f"refs/heads/draft/{n}").get(f"refs/heads/draft/{n}")
 
-    def draft_numbers(self) -> list[int]:
+    def draft_commits(self) -> dict[int, str]:
+        """Every draft's commit, by its number, in order."""
         prefix = "refs/heads/draft/"
-        return sorted(int(name[len(prefix):]) for name in self.refs(prefix)
-                      if name[len(prefix):].isdigit())
+        found = dict(sorted((int(name[len(prefix):]), sha) for name, sha in self.refs(prefix).items()
+                            if name[len(prefix):].isdigit()))
+        self._read_commits(found.values())
+        return found
+
+    def delete_draft(self, n: int) -> None:
+        self._g("update-ref", "-d", f"refs/heads/draft/{n}")
+
+    def gc_auto(self) -> None:
+        """Let git pack and prune what no ref holds any more, when it judges it worth it."""
+        self._g("gc", "--auto", "--quiet")
+
+    def draft_numbers(self) -> list[int]:
+        return list(self.draft_commits())
 
     def advance_main(self, commit: str) -> None:
         head = self.head()
@@ -249,4 +420,4 @@ class ScenarioRepo:
                 pass  # left as it was; the next go-live reports what is out of step
             raise StoreError("could not write the scenario's files (is one open in another program?); "
                              "nothing went live") from None
-        self._g("update-ref", "refs/heads/main", new, head)
+        self._g("update-ref", self.main, new, head)

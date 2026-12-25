@@ -6,14 +6,14 @@
 
 **录下你玩游戏的过程，PlayLikeMe 就学会像你一样玩。**
 
-![Status](https://img.shields.io/badge/status-design%20stage-orange)
+![Status](https://img.shields.io/badge/status-in%20development-orange)
 ![Phase 1](https://img.shields.io/badge/phase%201-browser%20games%20(CDP)-4285F4?logo=googlechrome&logoColor=white)
 ![Python](https://img.shields.io/badge/python-uv-3776AB?logo=python&logoColor=white)
 ![MCP](https://img.shields.io/badge/agent-MCP-8A2BE2)
-![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-informational)
+![UI](https://img.shields.io/badge/UI-EN%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20%E7%AE%80%E4%B8%AD%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-informational)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-[English](README.md) · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md) · **简体中文**
+[English](README.md) · [日本語](README.ja.md) · [繁體中文](README.zh-TW.md) · **简体中文** · [한국어](README.ko.md)
 
 </div>
 
@@ -22,12 +22,12 @@
 PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作，agent 把它整理成脚本，你再到面板上检查和调整。脚本由节点组成，不必写专用代码；而且只会根据画面上明确识别出的内容行动，遇到不认识的画面就停下来，告诉你原因。
 
 > [!NOTE]
-> 目前还在设计阶段，没有代码也没有发布版本，这里写的是规划内容。里程碑请见 [docs/vision.md](docs/vision.md)。
+> 目前开发中，还没有发布版本。这里也包含仍在规划的功能。里程碑请见 [docs/vision.md](docs/vision.md)。
 
 ## ✨ 功能
 
 - **从录像开始。** agent 根据录像整理出画面、步骤，以及它对你如何做选择的推测，由你确认或修正。
-- **也能手动编辑。** agent 做得到的，你都能在类似 ComfyUI 的节点编辑器里自己做或修改：在游戏画面上拉框就新增一个条件，加上颜色遮罩等预处理并直接看到结果，运行时每个节点的输出都实时显示。
+- **可以手动微调。** 脚本由 agent 搭建，你在原处微调：在游戏画面上重新拉框、改数值、开关规则，保存前先单独测试一个节点。预计在里程碑 1 完成。
 - **用节点，不用写代码。** 脚本是一张游戏状态图，每个状态由节点组成，例如读取数字、扫描列表、挑选最优选项，你只需设置参数。
 - **只在明确识别时操作。** 每次点击都基于有把握的识别结果。找不到的东西一律视为未知，不会靠猜。
 - **停下来会说明原因。** 遇到不认识的画面时，脚本会暂停、在面板上标红并保存画面，你可以直接交给自己的 agent 调试。
@@ -35,17 +35,21 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 - **多个脚本同时运行。** 同一个游戏窗口可以挂多个脚本并设置优先级，限时活动先运行，其他脚本之后继续。
 - **分享脚本。** 导出的脚本只含数据，导入时会先比对你的环境，并先以只观察模式运行。
 - **版本记录。** 每次修改都记录谁改的、为什么改，也能回退到旧版本。
-- **四种界面语言。** 英文、繁体中文、简体中文、日文。
+- **五种界面语言。** 英文、繁体中文、简体中文、日文、韩文。
 
 ---
+
+## 🖥️ 本地引擎
+
+`playlikeme serve` 会启动一个本地引擎，面板和 agent 共用它。它只在 `127.0.0.1` 监听（默认端口 47615，用 `--port` 更改），状态（token、设置、交办队列和日志）保存在工作区文件夹（`--workspace`）。引擎写下的所有内容都留在 app 自己的文件夹：从本仓库的 clone 运行时就是 clone（它的 `workspace/` 和 `scenarios/`，git 都不跟踪；它也提供 `panel/dist` 里构建好的面板），正式版则是它安装的文件夹。不会写到用户数据文件夹，调试用 Chrome 的配置文件在 `workspace/chrome-profile/`。每个脚本的运行记录放在它自己的文件夹（`runs/<run>/`，各自有日志、画面和事故），这台电脑为它保留的内容放在 `.plm/`（包括你的标记），它的 git 不会把这些纳入版本。旧布局的文件夹，或旧版放在用户数据文件夹的工作区，会在第一次启动时移进这个布局。`--workspace`、`--scenarios` 和 `--ui-dir` 可以指定别的文件夹。启动后会打印带有 session token 的面板网址（token 会换成 cookie，同一个 token 也是 MCP 的 bearer）和 MCP 地址。token 保存在工作区的 `token` 文件，重新启动也不会变，所以 agent 的 MCP 配置可以一直用（删掉这个文件，下次启动就会生成新的 token）。在同一个工作区再运行一次 `serve` 会被拒绝，并告诉你正在运行的地址。按 Ctrl+C 停止。需要先安装 git 2.40 或更新版本。
 
 ## 👥 适合谁
 
 | | 做什么 | 需要什么 |
 | :--- | :--- | :--- |
 | 🎮 **玩家** | 导入脚本、看一下图谱、运行 | App |
-| ✍️ **脚本作者** | 和自己的 coding agent 一起录制、搭建、分享脚本 | clone 本仓库并安装 [uv](https://docs.astral.sh/uv/) |
-| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | clone 本仓库并安装 uv |
+| ✍️ **脚本作者** | 和自己的 coding agent 一起录制、搭建、分享脚本 | clone 本仓库，并安装 [git](https://git-scm.com/) 2.40+、[uv](https://docs.astral.sh/uv/)、[Node.js](https://nodejs.org/) 20.19+ 或 22.12+、[pnpm](https://pnpm.io/) 9+、Chrome |
+| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | 同上；运行面板测试需要 Node.js 22.22+ 或 24.15+ |
 
 ---
 
@@ -67,19 +71,23 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 git clone https://github.com/whats2000/PlayLikeMe.git
 cd PlayLikeMe
 uv sync
-uv run playlikeme author
+pnpm -C panel install
+pnpm -C panel build
+uv run playlikeme serve
 ```
 
-最后一行会启动 daemon、创建作者工作区并打印面板地址。用 VS Code 打开工作区，在 VS Code 内置浏览器打开地址，旁边放你的 coding agent 对话窗口。
+最后一行会启动引擎并打印面板地址。用 VS Code 打开这个 clone，在 VS Code 内置浏览器打开地址，旁边放你的 coding agent 对话窗口。你的脚本放在 clone 的 `scenarios/` 文件夹，每个都是独立的 git 仓库。`serve` 也会把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 配置写进 clone，agent 马上就能操作面板；第一次使用时会请你批准这个服务器。你在面板交给 agent 的事项会放在它的收件箱：在 agent 的对话输入 `/plm-inbox` 让它现在处理，或输入 `/plm-inbox watch` 让它在你交出时就接手。
 
 ### 🛠️ 开发平台
 
 ```bash
 uv sync
 uv run pytest
+pnpm -C panel install
+pnpm -C panel test
 ```
 
-贡献前请先阅读 [CLAUDE.md](CLAUDE.md)。
+贡献前请先阅读 [AGENTS.md](AGENTS.md)。
 
 ---
 
@@ -91,7 +99,7 @@ flowchart LR
     agent --> draft[脚本草稿]
     draft --> panel[面板]
 
-    subgraph daemon[Daemon]
+    subgraph daemon[引擎]
         sched[Scheduler] --> runner[Runner]
         runner --> states[状态图]
         states --> nodes[节点]
@@ -115,11 +123,11 @@ flowchart LR
 
 | 里程碑 | 范围 | 状态 |
 | :--- | :--- | :---: |
-| 1. 引擎 | 节点协议、核心节点、CDP 后端、runner、事故记录、带节点编辑器的作者面板、MCP | 🟡 下一步 |
+| 1. 引擎 | 节点协议、核心节点、CDP 后端、runner、事故记录、可运行、查看与微调脚本的作者面板、MCP | 🟡 进行中 |
 | 2. 录像辅助搭建 | 录制器、从画面切分状态、agent 草稿 | ⚪ |
 | 3. 多脚本 | 优先级、抢占、恢复 | ⚪ |
 | 4. 玩家 | 桌面 App、玩家模式、分享 | ⚪ |
-| 之后 | 运行中修正、窗口类游戏、Android 模拟器 | ⚪ |
+| 之后 | 完整节点编辑器（录制功能成熟后，确有需求才做）、运行中修正、窗口类游戏、Android 模拟器 | ⚪ |
 
 ---
 

@@ -80,45 +80,59 @@ class Values(Protocol):
     def set(self, name: str, value: float) -> None: ...
 
 
+def _xy(p: Point) -> list[int]:
+    return [int(p.x), int(p.y)]
+
+
 class InputHandle:
     """Gestures only: an action node can send input but not capture or detach.
     With humanise settings, each gesture is planned (path, dwell, hold) and the
-    backend carries the plan out."""
+    backend carries the plan out. What was sent is written to `sent`, in frame pixels."""
 
-    def __init__(self, backend, humanize=None, rng: random.Random | None = None):
+    def __init__(self, backend, humanize=None, rng: random.Random | None = None,
+                 sent: list[dict] | None = None):
         self._b = backend
+        self._sent = sent if sent is not None else []
         self._h = humanize
         self._rng = rng or random.Random(0)
 
     def click(self, p: Point, button: str = "left") -> None:
         if self._h is None:
             self._b.click(p, button)
-            return
-        from playlikeme.engine.humanize import GesturePlan, click_timing, plan_path
-        start = getattr(self._b, "pointer", None) or p
-        dwell, hold = click_timing(self._h, self._rng)
-        self._b.click(p, button, plan=GesturePlan(plan_path(start, p, self._h, self._rng), dwell, hold))
+        else:
+            from playlikeme.engine.humanize import GesturePlan, click_timing, plan_path
+            start = getattr(self._b, "pointer", None) or p
+            dwell, hold = click_timing(self._h, self._rng)
+            self._b.click(p, button, plan=GesturePlan(plan_path(start, p, self._h, self._rng), dwell, hold))
+        self._sent.append({"kind": "click", "at": _xy(p)})
 
     def drag(self, a: Point, b: Point) -> None:
         if self._h is None:
             self._b.drag(a, b)
-            return
-        from playlikeme.engine.humanize import GesturePlan, plan_path
-        self._b.drag(a, b, plan=GesturePlan(plan_path(a, b, self._h, self._rng)))
+        else:
+            from playlikeme.engine.humanize import GesturePlan, plan_path
+            self._b.drag(a, b, plan=GesturePlan(plan_path(a, b, self._h, self._rng)))
+        self._sent.append({"kind": "drag", "at": _xy(a), "to": _xy(b)})
 
     def wheel(self, p: Point, dy: int) -> None:
         """dy in wheel units: 120 per notch, positive scrolls down."""
         if self._h is None:
             self._b.wheel(p, dy)
-            return
-        from playlikeme.engine.humanize import GesturePlan, plan_path
-        start = getattr(self._b, "pointer", None) or p
-        notches = max(1, abs(dy) // 120)
-        gaps = [int(round(self._rng.uniform(*self._h.wheel_gap_ms))) for _ in range(notches)]
-        self._b.wheel(p, dy, plan=GesturePlan(plan_path(start, p, self._h, self._rng), gaps_ms=gaps))
+        else:
+            from playlikeme.engine.humanize import GesturePlan, plan_path
+            start = getattr(self._b, "pointer", None) or p
+            notches = max(1, abs(dy) // 120)
+            gaps = [int(round(self._rng.uniform(*self._h.wheel_gap_ms))) for _ in range(notches)]
+            self._b.wheel(p, dy, plan=GesturePlan(plan_path(start, p, self._h, self._rng), gaps_ms=gaps))
+        self._sent.append({"kind": "wheel", "at": _xy(p), "notches": round(dy / 120)})
 
     def key(self, k: str) -> None:
-        self._b.key(k)
+        if self._h is None:
+            self._b.key(k)
+        else:
+            from playlikeme.engine.humanize import GesturePlan, hold_time
+            self._b.key(k, plan=GesturePlan(hold_ms=hold_time(self._h, self._rng)))
+        self._sent.append({"kind": "key", "key": k})
 
 
 class _ReadOnlyValues:
@@ -145,17 +159,20 @@ class NodeContext:
                  results: dict[str, Result], backend=None, rng: random.Random | None = None,
                  viewport: tuple[int, int] | None = None, memory: dict | None = None,
                  item=None, run_child=None, previous_frame: Frame | None = None, humanize=None,
-                 timer=None, local_now=None):
+                 timer=None, local_now=None, sent: list[dict] | None = None,
+                 input_frame: Frame | None = None):
         self.spec = spec
         self._frame = frame
         self.templates = templates
         self.results = results
         self.rng = rng or random.Random(0)
         self._backend = backend
+        self._sent = sent                       # where the input it sends is recorded, if anywhere
         self.viewport: tuple[int, int] | None = viewport  # input outside it is refused
         self.memory: dict = memory if memory is not None else {}  # kept per node ref across frames
         self.item = item                        # the list item being read, for anchor: item
         self.previous_frame = previous_frame    # the previous step's frame
+        self.input_frame = input_frame          # the frame the last input was decided on
         self._run_child = run_child
         self.humanize = humanize                # the scenario's Humanize settings, if any
         self.timer = timer                      # this ref's timer (core.timer), if any
@@ -184,7 +201,7 @@ class NodeContext:
             raise EffectNotDeclared(f"{self.spec.id} does not declare send_input")
         if self._backend is None:
             raise EffectNotDeclared(f"{self.spec.id} may not send input now")
-        return InputHandle(self._backend, self.humanize, self.rng)
+        return InputHandle(self._backend, self.humanize, self.rng, self._sent)
 
 
 class Node:
