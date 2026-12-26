@@ -72,6 +72,15 @@ test('the trash opens the composer to ask why; Esc keeps the draft, Ctrl+Enter s
   await expect(chip(page).locator('.vc-n')).toHaveCount(0)
   const two = (await drafts(page)).find((d) => d.n === 2)!
   expect([two.state, two.archived, two.reject?.note]).toEqual(['rejected', true, 'bar too\nhigh'])
+  // 復原 with the list open: the draft waits in it again, the words are there at the trash
+  await toast(page, 'Draft 2 sent back · in the archive').getByRole('button', { name: 'Restore' }).click()
+  const card = page.locator('.vp-draft[data-n="2"]')
+  await expect(card).toBeVisible()
+  await expect(box(page)).toHaveCount(0)
+  await card.locator('[data-a="reject"]').click()
+  await expect(field(page)).toContainText('bar too')
+  await page.keyboard.press('Control+Enter')
+  await expect(box(page)).toHaveCount(0)
 })
 
 test('take back puts a draft back to review', async ({ page }) => {
@@ -93,6 +102,9 @@ test('delete for good: undo keeps it; once the toast has gone it is deleted', as
   await expect(one).toHaveCount(0)
   await toast(page, 'Draft 1 deleted for good').getByRole('button', { name: 'Undo' }).click()
   await expect(toast(page, 'Draft 1 deleted for good')).toBeHidden()
+  // the undo leaves the list and its archive open, the draft back in it
+  await expect(page.locator('[data-a="archive"]')).toHaveAttribute('aria-expanded', 'true')
+  await expect(one).toBeVisible()
   await page.waitForTimeout(7000)
   expect((await drafts(page)).map((d) => d.n)).toContain(1)
   // a click on the toast closed the list, as any click outside it does

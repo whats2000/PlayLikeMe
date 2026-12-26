@@ -88,7 +88,13 @@ onBeforeUnmount(() => {
 const pt = computed(() => ({
   root: { style: place.value },
   // polite: a toast says what happened, it never interrupts
-  message: { role: 'status', 'aria-live': 'polite' },
+  message: {
+    role: 'status',
+    'aria-live': 'polite',
+    // a toast is about what is open: a click on it is no click outside (the popovers listen on the
+    // document), so 復原 leaves the list it came from open
+    onClick: (e: MouseEvent) => e.stopPropagation(),
+  },
   transition: { name: 'toast' },
 }))
 </script>

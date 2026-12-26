@@ -96,6 +96,8 @@ export const useVersions = defineStore('versions', () => {
   )
   /** how many wait for a decision */
   const pending = computed(() => all.value.filter((d) => d.state === 'pending').length)
+  /** the version list is open (its chip says so) */
+  const listOpen = ref(false)
   /** an action is in flight: the controls wait for its answer */
   const busy = ref(false)
   /** the action in flight moves the live version and reads the scenario itself when it ends */
@@ -428,7 +430,7 @@ export const useVersions = defineStore('versions', () => {
   }
 
   return {
-    scenario, live, goingLive, pinned, history, historyNow, listed, all, drafts, pending, busy, canAct, nextVersion, pend,
+    listOpen, scenario, live, goingLive, pinned, history, historyNow, listed, all, drafts, pending, busy, canAct, nextVersion, pend,
     detail, loadDetail, verifying, verify,
     refresh, goLive, rollBack, reject, restore, pin, unpin, archived, deleting, unarchive, remove,
   }

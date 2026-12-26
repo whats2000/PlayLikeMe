@@ -1717,7 +1717,8 @@ reasons on an item. Status: built (spec `2026-12-22-agent-inbox.md`).
   rewrite; both outlast a reload and a switch to another run of the scenario.
   ← or Esc keeps the draft, with a toast that brings back what was typed, and
   the box folded with nothing written ends it. The send toast's 復原 takes the
-  draft back and reopens the composer with the words. Another scenario on
+  draft back and reopens the composer with the words; with the version list
+  open the list stays, and the words wait for the trash. Another scenario on
   screen, or the draft leaving the waiting list, ends it.
 - **The author's restore or delete of a sent-back draft** in the archive
   withdraws the waiting item about it.

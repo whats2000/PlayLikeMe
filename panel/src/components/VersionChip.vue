@@ -63,7 +63,11 @@ watch(
 )
 
 const offEsc = register('popover', () => open.value, () => close(true))
-onBeforeUnmount(offEsc)
+watch(open, (on) => (versions.listOpen = on), { flush: 'sync' })
+onBeforeUnmount(() => {
+  offEsc()
+  versions.listOpen = false
+})
 </script>
 
 <template>

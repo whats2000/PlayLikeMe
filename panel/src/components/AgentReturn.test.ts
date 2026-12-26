@@ -130,6 +130,20 @@ describe('sending a draft back from the composer', () => {
     expect([ib.returning?.n, agent.text, agent.open]).toEqual([1, 'too slow', true])
   })
 
+  it('with the version list open the toast keeps it open; the words wait for the trash', async () => {
+    const { ib, agent, versions, toasts } = await make()
+    ib.returnDraft(1)
+    agent.text = 'too slow'
+    await agent.send()
+    versions.listOpen = true
+    await toasts.items.at(-1)!.undo!()
+    await settled()
+    expect([list[0].state, agent.open]).toEqual(['pending', false])
+    ib.returnDraft(1)
+    await settled()
+    expect([agent.open, agent.text]).toEqual([true, 'too slow'])
+  })
+
   it('Esc keeps the draft and gives the composer back; its toast brings what was typed back', async () => {
     const { ib, agent, toasts } = await make()
     agent.text = 'my own'

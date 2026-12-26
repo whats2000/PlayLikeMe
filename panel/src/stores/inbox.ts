@@ -248,7 +248,7 @@ export const useInbox = defineStore('inbox', () => {
   }
   /** the trash: draft `n` of the scenario on screen goes back to the agent, and the composer is where
    * the author says why (nothing need be said). `typed`: what was written for it before (a toast's
-   * 復原). */
+   * 復原): with the version list open they wait for the trash, and the list stays. */
   function returnDraft(n: number, typed?: Typed): void {
     const agent = useAgent()
     const scenario = useRun().doc?.scenario.id
@@ -262,7 +262,7 @@ export const useInbox = defineStore('inbox', () => {
       fill(typed?.text ?? '', typed?.kept ?? [], typed?.incident ?? null)
     }
     view.value = 'compose'
-    agent.open = true
+    if (!typed || !useVersions().listOpen) agent.open = true
   }
   /** what is typed in the composer now, to bring back later; null when there is nothing */
   function typedNow(): Typed | null {
