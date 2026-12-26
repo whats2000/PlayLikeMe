@@ -507,6 +507,28 @@ document, served by another route, or a gap.
 | other runs to pick from | `runs[]`, then `?run=<id>` |
 | live changes while a run steps | `/ws` items `step`, `run`, `live`, `pending`. A `step` item carries `scenario`, `run`, `seq`, `t_ms`, `state`, `status`, `fired`, `refused`, `pause` (worded as in `run.steps[]`), `swapped`, `acts`, `would` and `frame`; `t_ms` and `frame` (a `/frames` ref, or null) are those of the step's run-log line, so they match `run.steps[]` once the document is read again (`t_ms` is null if the step wrote no line) |
 
+## Runs and versions
+
+What starts, holds and ends a run, and what makes a version live. A run id not known to
+this engine since it started, or a scenario that is not there, is 404.
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /api/runs` | `{"scenario", "target", "mode"}`; `mode` has no default | `{"run"}`: the new run's id |
+| `POST /api/runs/replay` | `{"scenario", "frames_dir"}`: a folder of PNG images | `{"run"}`: the live version, observing only, over the images in name order |
+| `POST /api/runs/{run}/hold` | none | `{"ok": true}`; a run already paused or ended is left as it is |
+| `POST /api/runs/{run}/resume` | none | `{"ok": true}` |
+| `POST /api/runs/{run}/stop` | none | `{"ok": true}` once it is asked; the end itself comes as `run` on `/ws` |
+| `GET /api/scenarios/{id}/versions` | | the versions, oldest first: `n`, `author` (`kind`, `name`), `reason`, `draft` (the draft it came from, or null), `at`, `same_as` (for a rollback, the version it repeats) |
+| `POST /api/scenarios/{id}/drafts/{n}/verify` | none | the check's result, also kept on the draft: `draft`, `since`, `samples_checked`, `samples_passed`, `missed`, `look_alike_hits`, `min_margin`, `frames_checked`, `frames_identified`, `changed`, `thresholds`, `skipped`, `proven`, `why_not` |
+| `POST /api/scenarios/{id}/go-live` | `{"ref"}`: `draft/<n>` or `v<n>` | the live state; 409 when the draft does not go together with the live version, or the scenario's folder has unsaved edits |
+| `POST /api/scenarios/{id}/pin` | `{"version"}` | the live state |
+| `POST /api/scenarios/{id}/unpin` | none | the live state |
+
+The live state is `live` (the version the run uses, else the newest), `going_live` (a version
+waiting for the run's next safe point, or null) and `pinned` (or null). Going live while pinned
+moves the pin to the new version.
+
 ## Adding and deleting a scenario
 
 Every folder in the scenarios folder is a scenario, and goes by the folder's name in

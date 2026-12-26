@@ -435,6 +435,8 @@ later milestone).
 | Incidents (evidence bundles) | `scenarios/<s>/runs/NNNN/incidents/<seq>-<kind>/` | the run | With the run. They are the run's evidence, and nothing else uses them. The folder is `<seq>-<kind>`, unique among the scenario's runs, and its id puts the scenario's name before that | none of their own | built |
 | Near misses: a condition scored just under its bar | nothing: not built | — | — | — | not built (owner, 2026-12-22: too little benefit). Measured read-only on three runs of a finished scenario (10.1 h with 91,892 scored steps, 0.4 h, 62 steps): one condition within 0.15 under its bar and none within 0.05 over it, and nothing went wrong after that one. A finished scenario's scores are clearly over or clearly under the bar, so a near-miss note would almost always be empty. While a scenario is being built its scores show in the rule card and the inspector, and thresholds are chosen from marks and verify. An unknown screen already names the state it came closest to, with score and bar. The near-miss crop folder (`settings.samples.dir`) is gone: nobody could see it. A scenario that names it, or `samples.near_miss`, still loads; they do nothing (built) |
 | The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back: the panel deletes it at once, asking nothing, and its toast undoes it for a minute (it waits set aside as `.deleted-<when>-<s>`). Where the disk has no recycle bin (on Windows a network or removable drive) nothing could undo it, so this is the one delete the panel asks about first: one confirm unfolds under the scenario's line, saying the disk has none and it cannot be undone, with a solid red Delete (the keyboard on it) and a plain Cancel. Then it is deleted for good at once, and the toast only says it is deleted, with no undo. The scenario list carries `bin` for each scenario so the panel knows which. A file held open keeps what is left as `.gone-<when>-<s>`, deleted at the next try (a minute later, or the next start). The engine deletes for good only when asked to (`"forGood": true`, which the panel sends after that confirm); any other caller, an agent included, is refused and loses nothing. A scenario that is a link to a folder elsewhere loses only the link: that folder is never emptied. Engines before this set such a folder aside as `.deleted-<when>-<s>` and never deleted it; they are left as they are, for the author to delete by hand in the scenarios folder | — | built |
+| A scenario being installed: the clone until it is whole and loads | `scenarios/.installing-<id>/`, never listed as a scenario | none: it is not a scenario yet | Renamed to the scenario's folder once it is whole; deleted at once when the install fails or is cancelled. One a crash left goes at the first start more than 24 h later (sooner, another engine on the folder may still be cloning it) | one per install under way | built |
+| A version's index while it is being saved (`plm-index-*`) | `scenarios/<s>/.git/` | the scenario | Deleted as soon as the version is made. One a crash left goes when the next version is saved, once it is 24 h old | none | built |
 | Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back (with the author's reason, which may be empty), or replacing it with a newer one (`propose_change(replaces=n)`), archives it: its record keeps when (`archived_at`), the reason, and the draft that replaced it. Only deleting it from the archive deletes its branch and trial results, then `git gc --auto`; in the panel the delete is sent when its undo toast has gone. A draft that went live and was later replaced is a version, not archived. A draft sent back is an item in the agent's inbox (The agent's inbox), which points at the draft and owns nothing of it (its own pictures and frame copies are the inbox's): the agent edits and proposes again, restores it, or deletes it, and asks the author why in the chat when the author gave no reason. The author can restore or delete it in the panel too, which withdraws that item | none: archived until deleted | built: the archive, the reason, restore and delete in the panel and through MCP (`restore_draft`, `delete_draft`; `get_draft_changes` says why a draft is archived). Records written before keep loading: one sent back is archived with no time. The draft sent back is an inbox item |
 | Marks: the author's boxes, "should match" or "a look-alike", each with its frame | `scenarios/<s>/.plm/marks/<template>/` | the scenario | Saved by the engine when the agent keeps a box the author pointed at (`add_mark`), or with a handoff or a draft sent back that names template marks (the API; the panel sends none); every draft is checked against them, so what the author taught is never undone. They hold whole frames, so they stay on this computer: never versioned, never shared. The author and the agent can see them, relabel them, archive them (left out of the checks) and delete them from the archive | none | built: kept here, saved by the agent, on a handoff or on a draft sent back (each records which: `labels.json` rows gain `via`, `archived`, `archived_at` and `relabelled_at`; a row saved before reads as not archived, from its source). Shown in a match node's details under its parameters, and in a state's details under each match condition that recognises it, the same list wherever the template is used (a state's conditions are rows like its rules': how many marks, and a dot, yellow when the live version gets one wrong; one open at a time, the first with a wrong mark opening by itself, or the only condition): picture, label (a menu), where from and when, and the live version's score with a dot for whether it does what the mark says. A click shows the mark's own frame (`mark/<s>/<template>/<frame id>`) in the frame viewer; Esc goes back. Relabel, archive and take back take effect at once; archive and delete answer with a toast that undoes them, and the delete is sent when its toast has gone. Deleting is only from the archive and takes the crop, and the frame when no other mark of the template is on it. Verify leaves archived marks out. A box marked again is the same box when its frame is the same picture (the frame id is the picture's hash) and its x, y, w, h are exactly the same: one not archived with the same label is the mark already kept, and one in the archive comes back by itself, with the new label, source, where it came from and time, instead of a second mark on the box (one with the same label first). An open list in the panel reads its marks again when the engine says they changed (`marks` on `/ws`), so the mark folds back into the list. The score dot's tip says only whether the template gets the box right. Through MCP: `get_marks` (with `include_archived`), `add_mark`, `relabel_mark`, `archive_mark`, `restore_mark`, `delete_mark`. They were in `workspace/samples/<s>/` and are moved at start. Not built: a place for the marks of a template no condition uses any more (the panel shows them nowhere, verify does not use them) |
 | A player's adjustments: moved boxes, templates cut again, thresholds | `scenarios/<s>/.plm/local/` | the scenario | One for each node adjusted, rewritten in place. Going back to the author's removes it, and so does a new version that no longer has the node | one per node | planned (milestone 4) |
@@ -958,6 +960,100 @@ Author mode shows everything below.
   kept in memory only, so a reload shows a case that is still true again; the
   program row grows again when the disk version changes, the other one is
   per run. A lost connection cannot be folded. Esc only hides a tip.
+
+### Finding your way in the panel
+
+The canvas works as ComfyUI's does, the panes around it as VS Code's. What the
+author arranges (places, sizes, folds, the dock side, the minimap, the log's
+filter, theme, language) is a preference of their browser (localStorage
+`plm.*`), never part of the scenario and never the engine's.
+
+**The canvas has two levels.** Level 1 is the state graph: a node per state,
+one wire per pair of states with a count, and at the left the states that may
+appear at any time and the *Any time* group. Level 2 is one state's event
+wiring. ⤵ on a state, Enter, or Enter in the inspector's header goes in;
+Backspace or the breadcrumb goes back, and each level keeps its view. A
+double-click never enters: every single click would have to wait for it.
+
+| To | Do |
+|---|---|
+| Zoom, pan | The wheel, at the pointer; drag empty space, or Space + drag |
+| Fit | `.`: the selection when there is one, else everything. A double-click on empty space: everything |
+| Select | Click; Ctrl or Shift + click adds; Ctrl + drag boxes (level 1); Ctrl+A |
+| Move | Drag a node, or a group's title on level 2: the whole selection goes. Shift held snaps to the grid |
+| Resize | A state's or a lane's corner (level 1) |
+| Fold | The arrow at the left of a group's title |
+| Walk by keyboard | Tab and Shift+Tab, Enter selects, Enter again goes in |
+| Minimap, Reset layout | Under ⋯ in the canvas controls; a reset can be undone from its toast |
+
+- **It only views.** The keys and menu items that would edit are listed,
+  locked, and say so. Moving things changes the layout only.
+- **Any time folds by itself**: open on a step where one of its events fired,
+  folded when none did. The author's own fold or open holds until the next
+  step where one fires.
+- **Level 2 goes along with the run**: each step brings the group that decided
+  into view, and that group stays put while others open or fold round it.
+  Moving the view stops that until *Keep following*, or until the state is
+  entered again.
+- **The selection goes along with the step**: scrubbing selects the state of
+  the step reached, so the inspector shows what decided it with no click. In a
+  live run a state the author picked stays selected, unless it is the current
+  one.
+
+**The inspector** docks right from a window 1000 px wide and at the bottom
+below that, or at the side the author picked (⋯, or a drag of its header); a
+side dock needs 560 px, and below that it sits at the bottom for the time
+being. ⤢ maximises it. Every sash: drag, arrow keys (Shift for larger steps),
+double-click or Home for its default size. The frame in it zooms with the
+wheel or two fingers, pans with a drag and fits on a double-click; `+`, `-` and
+`0` do it from the keyboard.
+
+**The timeline**: ← and → go a step, Home to the start, End back to live.
+**The log** opens above it and is folded at first. It goes along with the run
+until scrolled up. Its filter takes words split by commas (any of them) and
+`!word` (none of them), and switches for errors, warnings and the rest; steps
+the filter leaves out are dimmed on the timeline. With a filter on, F8 and
+Shift+F8 go to the next and previous match, round the ends.
+
+**Reviewing a draft**: the changes are framed in purple on the canvas. F7 and
+Shift+F7 go from one to the next, each selected on its level with the
+inspector on it. Leaving puts the author back where they were. A review is
+optional: going live never waits for it.
+
+**Marking for the agent**: in marking mode a click marks a thing and a drag
+marks an area; the same click again takes it back. Holding Alt does it once
+without the mode. Ctrl+Z and Ctrl+Y step through the marks. Each mark has a
+numbered badge that leads back to its thing.
+
+**Esc does one thing at a time**, the first of these that is on: marking, a
+menu or popover, the incident report, the review, the selection, the
+inspector. A text field takes its own Esc first.
+
+Motion is short (most of it 180 to 300 ms) and there is none with reduced
+motion.
+
+### Stopping, and a run that lasts for days
+
+- **Stop depends on nothing that can fall behind.** The loop of a live run is
+  in a process of its own and looks for Stop before each input. When it ends,
+  that is told at once, ahead of the steps still to be written, with how it
+  ended (`end.json` in the run). The panel shows the stop, the tab is let go
+  and a new run may start, while the last steps are still being written.
+- **The loop never waits for the disk.** What a step leaves goes to a writer.
+  When 200 steps or 100 MB of frames wait there, a step in which nothing
+  happened is written without its decisions and frame, and counted as shed in
+  its minute. An input, a refusal, a pause, a stop, a change of state or an
+  unknown screen is always written whole.
+- **Detail fades with age, what matters does not**: older than 48 h, quiet
+  steps are only counted (What the engine stores).
+- **What the panel holds depends on the screen, never on the run's length**
+  (Alerts has the timeline and its strip). The totals and the strip come from
+  counts kept as the steps are written, never from reading a whole run.
+
+Not built: the panel saying where steps were shed, or older than 48 h and only
+counted. The engine counts the shed ones per stretch (`shed` in
+`GET /api/ui/overview`), but the panel shows neither, so such a stretch looks
+like any other. It is a change to the panel: demo first.
 
 ### Staying honest
 
@@ -1607,10 +1703,10 @@ only writes in the handoff's id, which the panel cannot know yet.
   sends one, since the header line (and `<where>`) shows the incident even
   with no run.
 - **A frame a draft references is kept as long as its run.** Ordinary
-  frames are cleared as a run goes on (the newest 50 stay, with a warning's
-  and an error's); a frame an unsent mark points at is kept like a warning's,
-  never deleted by the rolling window, the byte budget or the run's end
-  cleanup. The panel tells the daemon when a mark is made (`POST
+  frames are cleared as a run goes on (by time or count, and by the storage
+  limit when the author sets one: What the engine stores); a frame an unsent
+  mark points at is kept like a warning's, and none of these, nor Clear now,
+  deletes it. The panel tells the daemon when a mark is made (`POST
   /api/frames/keep`, told again after a lost connection), and the daemon
   records it beside the run's frames (`held.json`). It goes with the run. A
   sent handoff copies the frames it names into the queue, so it never
