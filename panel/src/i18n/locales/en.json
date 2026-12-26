@@ -998,6 +998,12 @@
     "saveFailed": "Could not save the setting: {e}",
     "clearFailed": "Could not clear: {e}"
   },
+  "idm": {
+    "count": "{n} mark | {n} marks",
+    "wrong": "{n} mark comes out wrong | {n} marks come out wrong",
+    "right": "Every mark comes out right",
+    "none": "No marks yet"
+  },
   "tm": {
     "head": "Marks · {t}",
     "headTip": "Boxes you marked on this picture. Every draft is checked against them.\nKept on this computer only",

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The author's marks on one template, under a match node's parameters (the same list in every node
-// on the template). A row: the marked box, its label (a menu), where it came from and when, and the
+// The author's marks on one template, under a match node's parameters and under a state's condition
+// (IdentifyConditions): the same list wherever the template is used. A row: the marked box, its label (a menu), where it came from and when, and the
 // live version's score with a dot for whether it does what the mark says at this node's bar. A
 // click on a row shows the mark's own frame in the viewer above; again, or Esc, goes back. Archive
 // leaves a mark out of the checks; the archived ones fold away under the list, to take back or to
@@ -15,7 +15,8 @@ import { register } from '../domain/escStack'
 import { holds, useTemplateMarks } from '../stores/templateMarks'
 import LoadingSpin from './LoadingSpin.vue'
 
-const props = defineProps<{ template: string; bar: number | null }>()
+/** `bare`: with no heading, under a row that names the template and counts its marks */
+const props = defineProps<{ template: string; bar: number | null; bare?: boolean }>()
 const { t, locale } = useI18n()
 const store = useTemplateMarks()
 
@@ -109,7 +110,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="tm" :data-template="template">
-    <div v-tooltip.left="t('tm.headTip')" class="sec" tabindex="0">
+    <div v-if="!bare" v-tooltip.left="t('tm.headTip')" class="sec" tabindex="0">
       {{ t('tm.head', { t: template }) }} <span class="n" data-a="marks-n">{{ active.length }}</span>
     </div>
     <LoadingSpin v-if="!all" :word="t('status.loading')" :size="10" />

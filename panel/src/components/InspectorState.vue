@@ -2,20 +2,23 @@
 // A state: its latest step at or before the current one. That step's frame with the deciding
 // rule's boxes, where it goes next and how long it waits (while the run waits in it: where to and
 // how long so far, live), every rule in priority order (global events first) with its verdict,
-// and how the state is recognised (in words, the full parameters on hover).
+// and how the state is recognised, each condition with the marks of its template (one picked there
+// shows its own frame and box in the viewer, until picked again, Esc, or a rule is looked at).
 import { vTooltip } from '../directives/tooltip'
-import { computed, watchEffect } from 'vue'
+import { computed, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { dwellUpTo } from '../domain/edges'
 import { boxesOf, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
 import { marksOn, opsOf } from '../domain/ops'
-import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
+import { useMarkShown } from '../composables/useMarkShown'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
+import { useTemplateMarks } from '../stores/templateMarks'
 import FrameViewer from './FrameViewer.vue'
+import IdentifyConditions from './IdentifyConditions.vue'
 import InspectorRules from './InspectorRules.vue'
 import InspectorScroll from './InspectorScroll.vue'
 import LockedPen from './LockedPen.vue'
@@ -68,7 +71,10 @@ const waiting = computed(() => {
   if (!doc || steps.value[i]?.state !== props.sid) return null
   return waitingAt(steps.value, i, expectsIn(doc))
 })
-const short = (n: string) => n.replace(/^[\w-]+\./, '')
+const { picked, markBoxes } = useMarkShown(() => st.value?.identify ?? [])
+// a rule or its evidence opened: the viewer goes back to the step it is about
+const tm = useTemplateMarks()
+watch(() => [ins.pick, ins.evidence], () => picked.value && tm.picked && tm.pick(tm.picked.template, null))
 
 watchEffect(() => {
   const j = k.value
@@ -86,15 +92,15 @@ watchEffect(() => {
 <template>
   <div class="iv">
     <FrameViewer
-      :frame-ref="shown.ref"
-      :frame-state="shown.state"
-      :boxes="boxes"
-      v-bind="marks"
+      :frame-ref="picked ? picked.frame : shown.ref"
+      :frame-state="picked ? 'kept' : shown.state"
+      :boxes="picked ? markBoxes : boxes"
+      v-bind="picked ? {} : marks"
       :viewport="run.doc?.scenario.viewport"
-      :faint="!shown.own"
-      :note="note?.text"
-      :note-tip="note?.tip"
-      :focus="focus"
+      :faint="picked ? false : !shown.own"
+      :note="picked ? t('tm.frameNote') : note?.text"
+      :note-tip="picked ? t('tm.frameNoteTip') : note?.tip"
+      :focus="picked ? null : focus"
       :empty-tip="t('fv.notMet')"
     />
     <InspectorScroll>
@@ -128,12 +134,7 @@ watchEffect(() => {
       />
       <template v-if="st?.identify.length">
         <div class="sec">{{ t('insp.identify') }} <span class="n">{{ st.identify.length }}</span><LockedPen /></div>
-        <div class="kv">
-          <template v-for="(n, j) in st.identify" :key="j">
-            <span>{{ short(n.node) }}</span>
-            <span v-tooltip.left="{ value: paramLine(n.params), showDelay: 300 }">{{ paramWords(n.params, t) || paramLine(n.params) }}</span>
-          </template>
-        </div>
+        <IdentifyConditions :key="sid" :nodes="st.identify" />
       </template>
     </InspectorScroll>
   </div>

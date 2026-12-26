@@ -1,5 +1,5 @@
 // The author's marks of each template (docs/ui-data-contract.md, A template's marks): listed in
-// every match node on the template, read again each time one opens. A change shows at once and is
+// every match node on the template and under a state's conditions, read again each time one opens. A change shows at once and is
 // sent at once, with no save. Archive answers with a toast that takes it back; delete (only from the
 // archive) hides the mark at once and is sent to the engine only when its toast has gone without
 // its undo, so a panel closed before that deletes nothing. A change the engine refuses is put back

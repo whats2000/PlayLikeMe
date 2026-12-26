@@ -99,7 +99,8 @@ test('a rule that can leave the screen with no destination carries the tag, with
   const tag = insp(page).locator('.ru').filter({ hasText: 'pick_row_2' }).locator('.nodest')
   await expect(tag).toHaveText('No destination declared')
   await tag.hover()
-  await expect(page.locator('.plm-tip')).toHaveText('Only a real run shows where it goes')
+  // the shared tip (the timeline's own may still be fading out)
+  await expect(page.locator('.plm-vtip')).toHaveText('Only a real run shows where it goes')
 })
 
 test('evidence boxes take their tone; a box with no score says its check in words', async ({ page }) => {

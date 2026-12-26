@@ -677,7 +677,7 @@ test('every part of the work area, the log and the timeline can be marked, each 
   const open0 = await rh.getAttribute('aria-expanded')
   await mark('[data-region="inspector"] .rh', 4)
   expect(await rh.getAttribute('aria-expanded')).toBe(open0)
-  await mark('[data-region="inspector"] .ru.open .cd', 5)
+  await mark('[data-region="inspector"] .rules .ru.open .cd', 5)
   await mark('[data-region="log"] .evf', 6)
   const tr = (await page.locator('.tl-track').boundingBox())!
   await page.mouse.click(tr.x + tr.width / 2, tr.y + tr.height / 2)

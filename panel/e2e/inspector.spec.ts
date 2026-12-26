@@ -5,7 +5,7 @@ const slider = (page: Page) => page.locator('[data-region="timeline"] .tl-track'
 const LOAD = { timeout: 30_000 }
 const insp = (page: Page) => page.locator('[data-region="inspector"]')
 const viewer = (page: Page) => insp(page).locator('.fv')
-const openRules = (page: Page) => insp(page).locator('.ru.open .ru-name')
+const openRules = (page: Page) => insp(page).locator('.rules .ru.open .ru-name')
 type W = { __plm: { canvas: { selected(): string[]; view(): { s: number } } } }
 
 async function open(page: Page, opts: { width?: number; theme?: 'light' | 'dark'; run?: string } = {}) {
@@ -31,7 +31,7 @@ test('scrubbing to the first fired step shows an expanded rule containing start'
   await open(page)
   await stepTo(page, 0)
   await expect(openRules(page)).toHaveCount(1)
-  await expect(insp(page).locator('.ru.open')).toContainText('start')
+  await expect(insp(page).locator('.rules .ru.open')).toContainText('start')
   // the selection moved to the step's state: the header names it, the canvas ring is on it
   await expect(page.locator('.ih-t')).toHaveText('menu')
   // the line beside it is the step it shows and when, as the demo's header says it
@@ -200,7 +200,7 @@ test('an incident row in the run view takes the timeline to its step: no view of
   await expect(page.locator('.ih-sub')).toHaveText(/^unknown( screen)? · \S+$/)
   await expect(insp(page).locator('.alert')).toContainText('does not know')
   await expect(viewer(page).locator('img')).toHaveAttribute('src', /^\/frames\/run\//)
-  await expect(insp(page).locator('.ru.open')).toHaveCount(1)
+  await expect(insp(page).locator('.rules .ru.open')).toHaveCount(1)
   // the details are out only when the alert's toggle says so
   await expect(page.locator('#incident-flyout')).not.toHaveClass(/\bon\b/)
 })
@@ -469,7 +469,7 @@ test('a scrub: the header says which step, the rules are grouped by lane, the fi
   await page.locator('.ih-sub').hover()
   await expect(page.locator('.plm-tip')).toHaveText(/^stayed \S+$/)
   await expect(insp(page).locator('.rg')).toHaveText(['Any time', 'list'])
-  await expect(insp(page).locator('.ru.open .ru-verdict')).toHaveText('fired → result')
+  await expect(insp(page).locator('.rules .ru.open .ru-verdict')).toHaveText('fired → result')
   // each label comes before its first rule: Any time, close_popup, list, pick_row_0 ...
   const order = await insp(page).locator('.rules > *').evaluateAll((els) =>
     els.map((e) => (e.classList.contains('rg') ? '## ' + e.textContent : (e.querySelector('.ru-name')?.textContent ?? ''))),
@@ -510,11 +510,11 @@ for (const [locale, full, enter] of [
 test('a rule with several conditions says whether all must hold or any one', async ({ page }) => {
   await open(page, { width: 750 })
   await stepTo(page, 1)
-  await expect(insp(page).locator('.ru.open .rb .op')).toHaveText('all must hold')
+  await expect(insp(page).locator('.rules .ru.open .rb .op')).toHaveText('all must hold')
   // one condition: nothing to say
   await stepTo(page, 0)
-  await expect(insp(page).locator('.ru.open .cd')).toHaveCount(1)
-  await expect(insp(page).locator('.ru.open .op')).toHaveCount(0)
+  await expect(insp(page).locator('.rules .ru.open .cd')).toHaveCount(1)
+  await expect(insp(page).locator('.rules .ru.open .op')).toHaveCount(0)
 })
 
 for (const width of [600, 750])
@@ -528,7 +528,7 @@ for (const width of [600, 750])
     await expect(into).toHaveAttribute('aria-pressed', 'false')
     // the alert does not squeeze the rules to a sliver: a row and its first condition show
     await expect.poll(async () => (await insp(page).locator('.ib-sc').boundingBox())!.height).toBeGreaterThanOrEqual(75)
-    await expect(insp(page).locator('.ru.open .rh')).toBeInViewport()
+    await expect(insp(page).locator('.rules .ru.open .rh')).toBeInViewport()
     // one click: the incident's report comes out (here in the inspector's place), and the step stays put
     await into.click()
     await expect(into).toHaveAttribute('aria-pressed', 'true')

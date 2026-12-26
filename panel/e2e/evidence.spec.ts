@@ -135,7 +135,7 @@ const TICKETS: Record<string, Ticket> = {
     async show(page, w, th) {
       await run(page, w, th)
       await stepTo(page, 3)
-      await expect(insp(page).locator('.ru.open')).toBeVisible()
+      await expect(insp(page).locator('.rules .ru.open')).toBeVisible()
     },
   },
   'frame-viewer': {

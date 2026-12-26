@@ -36,7 +36,7 @@ async function make(index: number) {
   await flushPromises()
   return { w, run, sel: useSelection(), canvas: useCanvas(), ins: useInspector() }
 }
-const openRule = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('.ru.open').map((x) => x.find('.ru-name').text())
+const openRule = (w: Awaited<ReturnType<typeof make>>['w']) => w.findAll('.rules .ru.open').map((x) => x.find('.ru-name').text())
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
@@ -57,7 +57,7 @@ describe('InspectorBody', () => {
     const { w, run } = await make(1)
     expect(openRule(w)).toEqual(['pick_row_1'])
     // another rule: the open one folds, the clicked one opens (one at a time)
-    const row0 = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
+    const row0 = w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
     await row0.find('button.rh').trigger('click')
     expect(openRule(w)).toEqual(['pick_row_0'])
     expect(row0.find('button.rh').attributes('aria-expanded')).toBe('true')
@@ -67,7 +67,7 @@ describe('InspectorBody', () => {
     expect(openRule(w)).toEqual(['start'])
     // the author opens a rule that the next step also has: the step change still goes back to
     // the one that fired there
-    const close = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
+    const close = w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
     await close.find('button.rh').trigger('click')
     expect(openRule(w)).toEqual(['close_popup'])
     run.index = 3
@@ -78,10 +78,10 @@ describe('InspectorBody', () => {
   it('a rule row and a condition row can be marked, by their path in the scenario and the step', async () => {
     const { w, run } = await make(1)
     const seq = run.steps[1].seq
-    const row0 = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
+    const row0 = w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
     expect(row0.find('.rh').attributes('data-mark')).toBe(`rule:states.list.events.pick_row_0@${seq}`)
     expect(row0.find('.rh').attributes('data-mark-name')).toBe('pick_row_0')
-    const close = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
+    const close = w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
     expect(close.find('.rh').attributes('data-mark')).toBe(`rule:global_events.close_popup@${seq}`)
     await row0.find('button.rh').trigger('click')
     const cd = row0.findAll('.cd')[1]
@@ -91,7 +91,7 @@ describe('InspectorBody', () => {
 
   it('a blocked rule reads "blocked at N" and a condition reads value · need', async () => {
     const { w } = await make(1)
-    const row0 = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
+    const row0 = w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!
     expect(row0.find('.ru-verdict').text()).toBe('blocked at 2')
     expect(row0.classes()).toContain('v-blocked')
     await row0.find('button.rh').trigger('click')
@@ -120,7 +120,7 @@ describe('InspectorBody', () => {
     expect(ins.head.tip).toMatch(/^stayed \S+$/)
     expect(ins.head.icon).toBe('state')
     // the global event first, then the state's own, in priority order
-    expect(w.findAll('.ru-name').map((x) => x.text())).toEqual(['close_popup', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
+    expect(w.findAll('.rules .ru-name').map((x) => x.text())).toEqual(['close_popup', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
     run.index = 0
     await flushPromises()
     // list not reached by step 0: no verdicts, the placeholder
@@ -130,7 +130,7 @@ describe('InspectorBody', () => {
 
   it('clicking a condition opens its evidence: only its box', async () => {
     const { w, ins } = await make(1)
-    const open = w.find('.ru.open')
+    const open = w.find('.rules .ru.open')
     expect(w.findAll('.fv rect.bx')).toHaveLength(2)
     await open.findAll('.cd')[2].trigger('click')
     expect(ins.evidence).toBe(2)
@@ -178,7 +178,7 @@ describe('InspectorBody', () => {
     expect(w.text()).toContain(wait)
     sel.set([{ kind: 'state', id: 'list' }])
     await flushPromises()
-    expect(w.findAll('.ru').length).toBeGreaterThan(0)
+    expect(w.findAll('.rules .ru').length).toBeGreaterThan(0)
     expect(w.text()).toContain(wait)
     useConnection().state = 'online'
     await flushPromises()
@@ -220,7 +220,7 @@ describe('InspectorBody', () => {
     sel.showStep = true
     await flushPromises()
     expect(w.find('button.pen').exists()).toBe(false)
-    expect(w.findAll('.ru').length).toBeGreaterThan(0)
+    expect(w.findAll('.rules .ru').length).toBeGreaterThan(0)
     expect(sel.items).toHaveLength(1)
   })
 })
@@ -286,7 +286,7 @@ describe('InspectorBody, as the approved design says it', () => {
     run.index = 1
     sel.set([{ kind: 'state', id: 'list' }])
     await flushPromises()
-    const ru = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_2')!
+    const ru = w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'pick_row_2')!
     const badge = ru.find('.nodest')
     expect(badge.text()).toBe('No destination declared')
     expect(await tipOf(badge.element)).toBe('Only a real run shows where it goes')
@@ -353,15 +353,15 @@ describe('InspectorBody, as the approved design says it', () => {
     const { w, sel } = await make(1)
     sel.set([{ kind: 'state', id: 'list' }])
     await flushPromises()
-    const cell = w.findAll('.kv span').find((s) => s.text() === 'list_marker')!
+    const cell = w.findAll('.idm .ru-name').find((s) => s.text() === 'match · list_marker')!
     expect(cell.exists()).toBe(true)
     expect(await tipOf(cell.element)).toBe('template=list_marker region={"x":10,"y":10,"w":100,"h":60}')
     // the fired rule's actions are its ops; their parameters on hover
-    expect(w.get('.ru.open .op-chip').text()).toBe('Click')
-    expect(await tipOf(w.get('.ru.open .op-chips .q').element)).toContain('at=result.go')
+    expect(w.get('.rules .ru.open .op-chip').text()).toBe('Click')
+    expect(await tipOf(w.get('.rules .ru.open .op-chips .q').element)).toContain('at=result.go')
     // a rule that did not fire: its action line
-    await w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!.find('.ru-name').trigger('click')
-    expect(w.find('.ru.open .act-t').text()).toBe('click go')
+    await w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'pick_row_0')!.find('.ru-name').trigger('click')
+    expect(w.find('.rules .ru.open .act-t').text()).toBe('click go')
     sel.set([{ kind: 'event', state: 'list', id: 'pick_row_1' }])
     await flushPromises()
     expect(w.get('.op-chip').text()).toBe('Click')
@@ -483,28 +483,28 @@ describe('InspectorBody, as the approved design says it', () => {
 
   it('a rule that fired says where it led', async () => {
     const { w } = await make(1)
-    const fired = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'pick_row_1')!
+    const fired = w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'pick_row_1')!
     expect(fired.find('.ru-verdict').text()).toBe('fired → result')
     // a rule that did not fire says nothing of a destination
-    const other = w.findAll('.ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
+    const other = w.findAll('.rules .ru').find((x) => x.find('.ru-name').text() === 'close_popup')!
     expect(other.find('.ru-verdict').text()).not.toContain('→')
   })
 
   it('a rule\'s body says whether all its conditions must hold or any one does', async () => {
     const { w } = await make(1)
-    const open = w.find('.ru.open')
+    const open = w.find('.rules .ru.open')
     expect(open.find('.rb .op').text()).toBe('all must hold')
     const d = doc()
     d.scenario.states.find((x) => x.id === 'list')!.events.find((e) => e.id === 'pick_row_1')!.operator = 'or'
     useRun().doc = d
     await flushPromises()
-    expect(w.find('.ru.open .rb .op').text()).toBe('any one holds')
+    expect(w.find('.rules .ru.open .rb .op').text()).toBe('any one holds')
   })
 
   it('a rule with a single condition has no all/any line', async () => {
     const { w } = await make(0)
-    expect(w.find('.ru.open').findAll('.cd')).toHaveLength(1)
-    expect(w.find('.ru.open .op').exists()).toBe(false)
+    expect(w.find('.rules .ru.open').findAll('.cd')).toHaveLength(1)
+    expect(w.find('.rules .ru.open .op').exists()).toBe(false)
   })
 
   it("an incident's step: the alert's first line is a plain heading; under it 報告 toggles the report and 除錯 hands the run to the agent", async () => {
@@ -561,7 +561,7 @@ describe('InspectorBody, as the approved design says it', () => {
     const { w, run } = await make(1)
     const mark = () => w.get('.fv .op.click.would > g').attributes('transform')
     expect(mark()).toContain('translate(490 175)')       // observed: the middle of what it found
-    expect(w.get('.ru.open .op-chips').text()).toContain('Suggests')
+    expect(w.get('.rules .ru.open .op-chips').text()).toContain('Suggests')
     const d = doc()
     const ev = d.scenario.states.find((x) => x.id === 'list')!.events.find((e) => e.id === 'pick_row_1')!
     ev.actions[0].params = { at: 'result.go', offset: { x: 12, y: -5 } }
@@ -573,7 +573,7 @@ describe('InspectorBody, as the approved design says it', () => {
     run.doc = { ...d }
     await flushPromises()
     expect(w.get('.fv .op.click.done > g').attributes('transform')).toContain('translate(497 171)')
-    expect(w.get('.ru.open .op-chips').text()).toBe('ActionsClick')
+    expect(w.get('.rules .ru.open .op-chips').text()).toBe('ActionsClick')
     d.run!.steps[1].acts = []
     run.doc = { ...d, run: { ...d.run! } }
     await flushPromises()

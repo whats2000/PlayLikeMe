@@ -643,7 +643,7 @@ the order they were made:
 | `PUT /api/scenarios/{id}/marks` | `{template, mark, label?, archived?}` (one of the two at least) | `{"ok": true}`; 400 for a bad label or template, 404 for no such mark |
 | `POST /api/scenarios/{id}/marks/delete` | `{template, mark}` | `{"ok": true}`: its row and crop go, and its frame when no other mark of the template is on it; 400 when it is not archived, 404 for no such mark |
 
-The panel shows the list in a match node's details. Whether the live version does what a mark
+The panel shows the list in a match node's details, and in a state's under each match condition that recognises it. Whether the live version does what a mark
 says is worked out there: a `should_match` mark holds when its score reaches the node's own bar
 (the engine's `bar` when the node sets none), a `look_alike` one when it stays under. The dot's
 tip says only that: the template gets this box right, or gets it wrong.

@@ -162,3 +162,42 @@ test('an archived box marked again comes back into the open list with its new la
   expect(after.filter((x) => x.id === m.id)).toHaveLength(1)
   expect(after.find((x) => x.id === m.id)).toMatchObject({ archived: false, label: 'look_alike', from: { kind: 'handoff' } })
 })
+
+test("a state's recognition conditions show their template's marks: one that comes out wrong opens by itself, shows its frame, and is archived there", async ({ page }) => {
+  // the list's screen marked as the menu's own picture: wrong, and on a template no event uses
+  const from = (await marks(page))[0]!
+  const r = await page.request.post(`${BASE}/api/handoffs`, {
+    ...auth(), data: { note: 'wrong', scenario: SCN, marks: [{ frame: from.frame, box: [10, 10, 100, 60], label: 'should_match', template: 'menu_marker' }] },
+  })
+  expect(r.ok()).toBe(true)
+  await open(page)
+  const n = (await page.evaluate(() => (window as unknown as W).__plm.canvas.nodeRect('s:menu')))!
+  await page.mouse.click(n.x + n.width / 2, n.y + 12)
+  const idm = insp(page).locator('.idm')
+  const head = idm.locator('[data-a="identify-0"]')
+  await expect(head).toHaveAttribute('aria-expanded', 'true')
+  await expect(head.locator('.ru-name')).toHaveText('match · menu_marker')
+  await expect(head.locator('.ru-verdict')).toHaveText('1 mark')
+  await expect(head.locator('.dot')).toHaveClass(/idm-bad/)
+  // the names line up with the rules' above
+  const left = async (s: string) => (await insp(page).locator(s).first().boundingBox())!.x
+  expect(Math.abs((await left('.idm .ru-name')) - (await left('.rules .ru-name')))).toBeLessThan(1)
+
+  await idm.locator('.tm-row .tm-pic').click()
+  await expect(insp(page).locator('.fv-note')).toHaveText("Mark's frame")
+  await expect(insp(page).locator('.fv img')).toHaveAttribute('src', new RegExp(`/frames/mark/${SCN}/menu_marker/`))
+  await page.keyboard.press('Escape')
+  await expect(insp(page).locator('.fv img')).not.toHaveAttribute('src', /frames\/mark/)
+
+  await idm.locator('[data-a^="archive-"]').click()
+  await expect(head.locator('.ru-verdict')).toHaveText('0 marks')
+  await expect(head.locator('.dot')).not.toHaveClass(/idm-bad/)
+  await expect.poll(async () => (await marks(page, 'menu_marker'))[0]!.archived).toBe(true)
+  await toast(page, 'Mark archived').getByRole('button', { name: 'Undo' }).click()
+  await expect(head.locator('.dot')).toHaveClass(/idm-bad/)
+  // folds and unfolds
+  await head.click()
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  // the click folds it with motion
+  await expect.poll(async () => (await idm.locator('.rbw').boundingBox())!.height).toBeLessThan(1)
+})

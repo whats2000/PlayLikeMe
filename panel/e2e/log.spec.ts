@@ -81,7 +81,7 @@ test.describe('event log', () => {
     // an event's row opens that event's rule in the inspector
     await log(page).locator('[role="treeitem"][data-step="3"]', { hasText: 'start' }).click()
     await expect.poll(() => now(page)).toBe(3)
-    await expect(page.locator('[data-region="inspector"] .ru.open .ru-name')).toHaveText('start')
+    await expect(page.locator('[data-region="inspector"] .rules .ru.open .ru-name')).toHaveText('start')
   })
 
   test('sections: a header per state entered, warnings tinted with their bar', async ({ page }) => {

@@ -10,6 +10,7 @@ import { formatDuration } from '../domain/timelineBands'
 import { marksOn, opRects, opsOf } from '../domain/ops'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
+import { barOf, markTemplateOf, useMarkShown } from '../composables/useMarkShown'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import FrameViewer from './FrameViewer.vue'
@@ -17,7 +18,6 @@ import InspectorScroll from './InspectorScroll.vue'
 import LockedPen from './LockedPen.vue'
 import RuleConditions from './RuleConditions.vue'
 import TemplateMarks from './TemplateMarks.vue'
-import { holds, useTemplateMarks } from '../stores/templateMarks'
 
 const props = defineProps<{ state: string; event: string; list: string; index: number }>()
 const { t } = useI18n()
@@ -85,20 +85,8 @@ const note = computed(() => frameNote(shown.value, t))
 
 // a match node lists its template's marks; a mark picked there shows its own frame and box in the
 // viewer instead of the step's, until it is picked again (or Esc)
-const tm = useTemplateMarks()
-const markTemplate = computed(() =>
-  props.list === 'conditions' && spec.value?.node === 'core.match' && spec.value.template ? spec.value.template : null,
-)
-const nodeBar = computed(() => (typeof spec.value?.params.threshold === 'number' ? spec.value.params.threshold : null))
-const picked = computed(() =>
-  markTemplate.value && tm.picked?.template === markTemplate.value ? tm.find(markTemplate.value, tm.picked.id) : null,
-)
-const markBoxes = computed<FrameBox[]>(() => {
-  const m = picked.value
-  if (!m) return []
-  const h = holds(m, nodeBar.value ?? m.bar)
-  return [{ rect: m.box, label: t(`tm.label_${m.label}`), tone: h === null ? 'unk' : h ? 'ok' : 'no', index: -1 }]
-})
+const markTemplate = computed(() => (props.list === 'conditions' ? markTemplateOf(spec.value) : null))
+const { picked, markBoxes } = useMarkShown(() => (markTemplate.value ? [spec.value] : []))
 const paramRows = computed(() => {
   const p: Record<string, unknown> = spec.value?.params ?? (props.list === 'expect' && def.value?.expect ? { ...def.value.expect } : {})
   return Object.entries(p).map(([key, v]) => ({ key, v: typeof v === 'object' ? JSON.stringify(v) : String(v) }))
@@ -162,7 +150,7 @@ watchEffect(() => {
           <template v-for="r in paramRows" :key="r.key"><span>{{ r.key }}</span><span>{{ r.v }}</span></template>
         </div>
       </template>
-      <TemplateMarks v-if="markTemplate" :template="markTemplate" :bar="nodeBar" />
+      <TemplateMarks v-if="markTemplate" :template="markTemplate" :bar="barOf(spec)" />
     </InspectorScroll>
   </div>
 </template>
