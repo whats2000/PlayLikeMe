@@ -300,8 +300,11 @@ function onListKey(e: KeyboardEvent): void {
 .ib-views {
   display: grid;
   min-height: 0;
+  /* it lies over the words even while it shows nothing: the pointer goes through to them */
+  pointer-events: none;
 }
 .ib-views > * {
+  pointer-events: auto;
   grid-area: 1 / 1;
   min-width: 0;
   min-height: 0;

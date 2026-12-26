@@ -155,6 +155,25 @@ test('opening the composer closes the versions list', async ({ page }) => {
   await expect(box(page)).toBeVisible()
 })
 
+test('the wheel scrolls the preview: nothing of the inbox lies over the words', async ({ page }) => {
+  await open(page, 1200, 'light')
+  await page.setViewportSize({ width: 1200, height: 600 })
+  await icon(page).click()
+  await grown(page)
+  await page.locator('.ag [data-a="preview"]').click()
+  const pv = page.locator('.ag .pv-box')
+  const more = () => pv.evaluate((el) => el.scrollHeight - el.clientHeight)
+  await expect.poll(more).toBeGreaterThan(40)
+  await page.waitForTimeout(400)   // unfolded, and the box in its place
+  await pv.locator('pre').hover({ position: { x: 40, y: 30 } })
+  await page.mouse.wheel(0, 200)
+  await expect.poll(() => pv.evaluate((el) => el.scrollTop)).toBeGreaterThan(30)
+  // and the inbox, which shares the place, still takes its own
+  await page.locator('.ag [data-a="inbox"]').click()
+  await expect(page.locator('.ag .ib-list')).toBeVisible()
+  await page.locator('.ag .ib-list').hover()
+})
+
 test('at 400 px the preview wraps without splitting a number and nothing scrolls sideways', async ({ page }) => {
   await open(page, 400, 'dark')
   await icon(page).click()
