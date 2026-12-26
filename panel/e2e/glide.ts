@@ -32,14 +32,16 @@ export interface Sample {
 /** How far the frames of `fr` run ahead of a move of `ms` along `curve`: the largest gap, in parts of
  * the whole way, between where a frame is and the furthest it can be in the time since the last still
  * frame. A move stays at 0 or below however few frames are drawn; a jump, whole or part of the way,
- * is far above it wherever frames come faster than the move. Infinity when nothing moved. */
-export function ahead(fr: Sample[], ms: number, curve = EASE): number {
+ * is far above it wherever frames come faster than the move. Infinity when nothing moved.
+ * `began`: the start time of the animation that moves it, when there is one. It holds still until the
+ * browser has started it, which a slow computer may do frames later, counting from the earlier time. */
+export function ahead(fr: Sample[], ms: number, curve = EASE, began: number | null = null): number {
   const from = fr[0]?.v
   const to = fr.at(-1)?.v
   if (from === undefined || to === undefined || from === to) return Infinity
   const part = (v: number) => (v - from) / (to - from)
   const first = fr.findIndex((f) => Math.abs(part(f.v)) > 0.01)
-  const t0 = fr[first - 1].t
+  const t0 = Math.min(fr[first - 1].t, began ?? Infinity)
   return Math.max(...fr.slice(first).map((f) => part(f.v) - curve(Math.min(1, ((f.n ?? f.t) - t0) / ms))))
 }
 /** what `ahead` may be: rounding, and a clock read a little early */

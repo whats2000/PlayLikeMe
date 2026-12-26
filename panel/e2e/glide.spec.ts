@@ -17,3 +17,10 @@ test('a jump is not, nor a move that starts with one', () => {
   }
   expect(ahead([{ t: 0, v: 5 }, { t: 16, v: 5 }], 180)).toBe(Infinity)
 })
+
+test('an animation the browser started late, from an earlier time, is still a move; with none it is a jump', () => {
+  const late = [{ t: 0, v: 0 }, { t: 200, v: 0 }, { t: 217, v: 1 }]
+  expect(ahead(late, 180, undefined, 0)).toBeLessThan(AHEAD)
+  expect(ahead(late, 180, undefined, 200)).toBeGreaterThan(AHEAD)
+  expect(ahead(late, 180)).toBeGreaterThan(AHEAD)
+})
