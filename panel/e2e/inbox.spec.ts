@@ -345,7 +345,7 @@ test('only this scenario: the list is filtered, what is hidden is said, the badg
     expect(op.some((o) => o > 0.05 && o < 0.95)).toBe(true)
     expect(op[op.length - 1]).toBe(1)
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-    const order = ['inbox', 'inbox-here', 'close']
+    const order = ['inbox-here', 'inbox', 'close']
     expect((await box(page).locator('.ag-h [data-a]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.a))).slice(-3)).toEqual(order)
     await expect(row(page, free)).toBeVisible()
     await expect(box(page).locator('[data-a="elsewhere"]')).toHaveCount(0)
@@ -381,4 +381,23 @@ test('only this scenario: the list is filtered, what is hidden is said, the badg
   } finally {
     await page.request.post(`${BASE}/api/inbox/${free}/withdraw`, { ...auth(), data: {} })
   }
+})
+
+test('the inbox button stays where it is as the filter comes in: pressed twice in one place it opens and goes back', async ({ page }) => {
+  await open(page)
+  await page.locator('[data-agent]').click()
+  const b = box(page).locator('[data-a="inbox"]')
+  await expect(b).toBeVisible()
+  await page.waitForTimeout(400)   // the box has grown in
+  const x = async () => (await b.boundingBox())!.x
+  const was = await x()
+  const at = (await b.boundingBox())!
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+  await expect(box(page).locator('.ib-list')).toBeVisible()
+  await page.waitForTimeout(400)
+  expect(await x()).toBeCloseTo(was, 0)
+  const now = (await b.boundingBox())!
+  await page.mouse.click(at.x + at.width / 2, now.y + now.height / 2)
+  await expect(box(page).locator('.ib-list')).toHaveCount(0)
+  await expect(box(page).locator('[data-field]')).toBeFocused()
 })

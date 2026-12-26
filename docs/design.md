@@ -1736,8 +1736,9 @@ How the panel shows it, as built:
   steps back one view at a time: an item, the list, the words, then the
   composer closes.
 - While the list shows, a filter button (a funnel, the inbox button's kind
-  and pressed look) sits between the inbox button and ×, fading in and out
-  with the list; its tip says "只看 <scenario id>", or "顯示全部情境" while
+  and pressed look) sits left of the inbox button, fading in and out with the
+  list, so the inbox button never moves: pressed twice it opens the list and
+  goes back; its tip says "只看 <scenario id>", or "顯示全部情境" while
   on. On, the list shows only the items of the scenario on screen and those
   of no scenario, and the group counts follow; switching scenario filters to
   the new one. It only filters: no item changes, and the inbox button's count

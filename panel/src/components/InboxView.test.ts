@@ -348,7 +348,7 @@ describe('the composer with its inbox', () => {
     box()!.querySelector<HTMLElement>('[data-a="inbox"]')!.click()
     await flushPromises()
     const btns = [...box()!.querySelectorAll<HTMLElement>('.ag-h [data-a]')].map((b) => b.dataset.a)
-    expect(btns.slice(-3)).toEqual(['inbox', 'inbox-here', 'close'])
+    expect(btns.slice(-3)).toEqual(['inbox-here', 'inbox', 'close'])
     expect(here()!.classList).toContain('ag-inbox')
     expect(here()!.getAttribute('aria-pressed')).toBe('false')
     await flushPromises()

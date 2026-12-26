@@ -1075,20 +1075,7 @@ onBeforeUnmount(() => {
           <span v-if="editing" class="ag-where ag-title ag-editing" data-editing>{{ t('ib.editing', { id: ib.rewriting?.id }) }}</span>
           <span v-else-if="ib.view === 'compose'" v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
           <span v-else class="ag-where ag-title">{{ title }}</span>
-          <Button
-            v-tooltip.bottom="ib.view === 'compose' ? (ib.count ? `${t('ib.openTip')}\n${t('ib.waitTip', { n: ib.count })}` : t('ib.openTip')) : t('ib.closeTip')"
-            class="ag-x ag-inbox"
-            variant="text"
-            severity="secondary"
-            size="small"
-            data-a="inbox"
-            :aria-pressed="ib.view !== 'compose'"
-            :aria-label="t('ib.title')"
-            @click="toggleInbox"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>
-            <Transition name="ag-fade"><span v-if="ib.count && ib.view === 'compose'" class="ag-wait" data-wait>{{ ib.count }}</span></Transition>
-          </Button>
+          <!-- left of the inbox button, which stays under the pointer: pressed twice it opens and goes back -->
           <Transition name="ag-fade">
             <Button
               v-if="ib.view === 'list'"
@@ -1105,6 +1092,20 @@ onBeforeUnmount(() => {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54z" /></svg>
             </Button>
           </Transition>
+          <Button
+            v-tooltip.bottom="ib.view === 'compose' ? (ib.count ? `${t('ib.openTip')}\n${t('ib.waitTip', { n: ib.count })}` : t('ib.openTip')) : t('ib.closeTip')"
+            class="ag-x ag-inbox"
+            variant="text"
+            severity="secondary"
+            size="small"
+            data-a="inbox"
+            :aria-pressed="ib.view !== 'compose'"
+            :aria-label="t('ib.title')"
+            @click="toggleInbox"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>
+            <Transition name="ag-fade"><span v-if="ib.count && ib.view === 'compose'" class="ag-wait" data-wait>{{ ib.count }}</span></Transition>
+          </Button>
           <Button
             v-tooltip.bottom="t('ag.close')"
             class="ag-x"
