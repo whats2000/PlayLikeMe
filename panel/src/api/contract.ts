@@ -503,6 +503,9 @@ export interface HandoffBody {
   rewrites?: number
 }
 
+/** what goes with a draft sent back, as with a handoff: the composer's text, context and pictures */
+export type ReturnBody = Pick<HandoffBody, 'marks' | 'context' | 'prompt' | 'pictures'>
+
 /** `POST /api/handoffs`: the new item, and the waiting item it replaced, if any */
 export interface HandoffAnswer {
   id: number
@@ -527,7 +530,7 @@ export interface InboxItem {
   /** a handoff's words, or a returned draft's reason ('' when none) */
   note: string
   marks: Mark[]
-  /** what the composer sent with a handoff: its `marks` carry each mark's target */
+  /** what the composer sent with it: its `marks` carry each mark's target */
   context: Record<string, unknown> | null
   /** the mark numbers whose own picture came with it */
   pics: number[]

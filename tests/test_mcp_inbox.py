@@ -15,6 +15,7 @@ from playlikeme.mcp.server import INSTRUCTIONS, build_mcp
 from playlikeme.store.handoffs import HandoffQueue
 
 from test_authoring_drafts import yaml_with
+from test_handoff_pictures import _pic
 from test_mcp_tools import _text, auth  # noqa: F401 (auth: a fixture)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "queue_2026_12_21.jsonl"
@@ -155,3 +156,15 @@ def test_a_rewrite_says_what_its_original_was(auth):
     auth.close_item(m)
     f = auth.handoff(None, "once more", [], scenario="toy", rewrites=m)
     assert f"it follows item {m}, which the author rewrote: too loose, raise it less" in _text(tools.get_inbox(auth, f))
+
+
+def test_a_sent_back_draft_carries_the_composers_text_and_pictures(auth):
+    ref = auth.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "tune", Author("agent", "a"))
+    prompt = '<handoff>\n@image1 (the status · get_handoff_image(<id>, "mark 1")) is wrong\n</handoff>'
+    auth.reject("toy", ref, "@image1 is wrong", prompt=prompt, pictures={1: _pic(8, 8)},
+                context={"marks": [{"n": 1, "target": {"kind": "dom", "ref": "status", "name": "status"}}]})
+    [h] = auth.inbox()
+    text = _text(tools.get_inbox(auth, h.id))
+    assert 'reason: "@image1 is wrong"' in text
+    assert f'get_handoff_image({h.id}, "mark 1")' in text and "<id>" not in text
+    assert tools.get_handoff_image(auth, h.id, "mark 1")[0]["type"] == "image"

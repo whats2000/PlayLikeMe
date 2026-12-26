@@ -21,6 +21,8 @@ const list = async (p: Page) => {
   if (!(await p.locator('.vp').isVisible())) await chip(p).click()
   await expect(p.locator('.vp')).toBeVisible()
 }
+const box = (p: Page) => p.locator('.ag')
+const field = (p: Page) => box(p).locator('[data-field]')
 const toast = (p: Page, text: string) => p.locator('.p-toast-message').filter({ hasText: text })
 
 test('the archive is one folded line; open, it says why each draft is there', async ({ page }) => {
@@ -41,30 +43,35 @@ test('the archive is one folded line; open, it says why each draft is there', as
   await expect(three).toHaveCSS('border-top-style', 'dashed')
 })
 
-test('the trash asks why; Esc keeps the draft, Enter sends it back into the archive, and the last draft leaves', async ({ page }) => {
+test('the trash opens the composer to ask why; Esc keeps the draft, Ctrl+Enter sends it back into the archive', async ({ page }) => {
   await open(page)
   await list(page)
-  const card = page.locator('.vp-draft[data-n="2"]')
-  const trash = card.locator('[data-a="reject"]')
-  await trash.click()
-  const why = card.locator('.vp-why')
-  await expect(why).toBeFocused()
-  await expect(why).toHaveAttribute('placeholder', 'Why? (optional, the agent reads it)')
+  await page.locator('.vp-draft[data-n="2"] [data-a="reject"]').click()
+  await expect(page.locator('.vp')).toBeHidden()   // one floating box at a time
+  await expect(box(page).locator('[data-returning]')).toHaveText('Sending draft 2 back')
+  await expect(field(page)).toBeFocused()
+  await expect(field(page).locator('[data-placeholder]')).toHaveAttribute('data-placeholder', 'Why? (optional, the agent reads it)')
   await page.keyboard.press('Escape')
-  await expect(trash).toBeFocused()
-  await expect(page.locator('.vp')).toBeVisible()   // Esc closed the line, not the list
+  await expect(box(page)).toHaveCount(0)
+  await expect(chip(page)).toBeFocused()
   expect((await drafts(page)).find((d) => d.n === 2)?.state).toBe('pending')
 
-  await trash.click()
-  await why.fill('bar too high')
-  await page.keyboard.press('Enter')
+  await list(page)
+  await page.locator('.vp-draft[data-n="2"] [data-a="reject"]').click()
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.type('bar too')
+  await page.keyboard.press('Enter')   // a line break, as in any handoff
+  await page.keyboard.type('high')
+  await page.keyboard.press('Control+Enter')
   await expect(toast(page, 'Draft 2 sent back · in the archive')).toBeVisible()
+  await expect(box(page)).toHaveCount(0)
+  await list(page)
   await expect(page.locator('.vp-draft')).toHaveCount(0)
   await expect(page.locator('.vp-empty').first()).toHaveText('No drafts waiting for you')
   await expect(page.locator('[data-a="archive"]')).toHaveText('Archive 3')
   await expect(chip(page).locator('.vc-n')).toHaveCount(0)
   const two = (await drafts(page)).find((d) => d.n === 2)!
-  expect([two.state, two.archived, two.reject?.note]).toEqual(['rejected', true, 'bar too high'])
+  expect([two.state, two.archived, two.reject?.note]).toEqual(['rejected', true, 'bar too\nhigh'])
 })
 
 test('take back puts a draft back to review', async ({ page }) => {
@@ -100,22 +107,35 @@ test('delete for good: undo keeps it; once the toast has gone it is deleted', as
   await expect.poll(async () => (await drafts(page)).map((d) => d.n), { timeout: 20_000 }).toEqual([2, 3])
 })
 
-test('the review bar asks why too: Esc closes the line, Enter sends back', async ({ page }) => {
+test('the review bar asks in the composer too: the bar keeps its height, Esc goes back to the trash, a send ends the review', async ({ page }) => {
   await open(page)
   await list(page)
   await page.locator('.vp-draft[data-n="2"] [data-a="review"]').click()
   const bar = page.locator('.rvb-w')
   await expect(bar).toHaveClass(/\bon\b/)
-  expect((await bar.boundingBox())!.height).toBeCloseTo(36, 0)
-  await page.locator('.rvb [data-a="reject"]').click()
-  await expect(page.locator('.rvb-why')).toBeFocused()
-  await expect.poll(async () => (await bar.boundingBox())!.height).toBeCloseTo(70, 0)
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.rvb [data-a="reject"]')).toBeFocused()
   await expect.poll(async () => (await bar.boundingBox())!.height).toBeCloseTo(36, 0)
+  const trash = page.locator('.rvb [data-a="reject"]')
+  await trash.click()
+  await expect(field(page)).toBeFocused()
+  await expect(box(page).locator('[data-returning]')).toHaveText('Sending draft 2 back')
+  expect((await bar.boundingBox())!.height).toBeCloseTo(36, 0)
+  // 退回's button stands whole inside the box, its word on one line
+  const send = box(page).locator('[data-a="send"]')
+  await expect.poll(async () => (await send.boundingBox())!.height).toBeCloseTo(26, 0)   // once the box has grown in
+  const b = (await box(page).boundingBox())!
+  const s = (await send.boundingBox())!
+  expect(s.x + s.width).toBeLessThanOrEqual(b.x + b.width)
+  await page.keyboard.press('Escape')
+  await expect(trash).toBeFocused()
   await expect(bar).toHaveClass(/\bon\b/)
-  await page.locator('.rvb [data-a="reject"]').click()
-  await page.keyboard.press('Enter')
+  // the trash again folds it
+  await trash.click()
+  await expect(field(page)).toBeFocused()
+  await trash.click()
+  await expect(box(page)).toHaveCount(0)
+  await trash.click()
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.press('Control+Enter')   // nothing said is allowed
   await expect(toast(page, 'Draft 2 sent back · in the archive')).toBeVisible()
   await expect(bar).not.toHaveClass(/\bon\b/)
   const two = (await drafts(page)).find((d) => d.n === 2)!

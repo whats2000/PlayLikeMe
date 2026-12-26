@@ -2,7 +2,7 @@
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
   ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, FrameSettings, FrameSettingsSaved, FrameUsage, GoLiveBody, HandoffAnswer, HandoffBody, Health, InboxItem, InboxList, Incident, Launched, LaunchChoice, LaunchPlan,
-  LiveState, Mark, OddAnswer, Overview, RestartAnswer, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, TemplateMark, UiRule, UiRun, VersionEntry,
+  LiveState, OddAnswer, Overview, RestartAnswer, ReturnBody, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, TemplateMark, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
 import { parseOdd, parseOverview, parseSteps, parseUiRun } from './parse'
@@ -107,8 +107,8 @@ export const api = {
     get<DraftChanges>(`${scn(id)}/drafts/${n}/changes?lang=${lang}`),
   goLive: (id: string, body: GoLiveBody) => post<LiveState>(`${scn(id)}/go-live`, body),
   /** `note` is required by the daemon. */
-  reject: (id: string, n: number, note: string, marks: Mark[] = []) =>
-    post<{ ok: true }>(`${scn(id)}/drafts/${n}/reject`, { note, marks }),
+  reject: (id: string, n: number, note: string, sent: ReturnBody = {}) =>
+    post<{ ok: true }>(`${scn(id)}/drafts/${n}/reject`, { note, ...sent }),
   /** replay the kept frames against draft `n` (only recorded frames: the game is never touched) */
   verify: (id: string, n: number) => post<unknown>(`${scn(id)}/drafts/${n}/verify`),
   restore: (id: string, n: number) => post<{ ok: true }>(`${scn(id)}/drafts/${n}/restore`),

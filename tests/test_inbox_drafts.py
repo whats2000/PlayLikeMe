@@ -5,6 +5,7 @@
 import pytest
 
 from playlikeme.authoring.core import ItemRefused
+from playlikeme.store.git import StoreError
 from playlikeme.store.handoffs import HandoffQueue
 
 from test_authoring_drafts import yaml_with
@@ -39,6 +40,39 @@ def test_reject_adds_a_returned_item(tmp_path):
     ref2 = _propose(a, 0.7)
     a.reject("toy", ref2, "")                                # an empty reason is allowed
     assert [x.note for x in a.inbox()] == ["too loose", ""]
+
+
+def test_a_returned_item_owns_what_the_composer_sent(tmp_path):
+    a = _a(tmp_path)
+    ref = _propose(a, 0.8)
+    ctx = {"marks": [{"n": 1, "target": {"kind": "dom", "ref": "status", "name": "status"}}]}
+    a.reject("toy", ref, "@image1 too slow", context=ctx, prompt="the text", pictures={1: _pic(8, 8)})
+    [h] = a.inbox()
+    assert (h.kind, h.returned, h.note, h.prompt, h.context, h.pics) == \
+        ("returned", 1, "@image1 too slow", "the text", ctx, (1,))
+    assert a.handoff_pic(h.id, 1) == _pic(8, 8)
+    # the item is their parent: gone with it
+    a.close_item(h.id)
+    q = _q(a)
+    q._drop({h.id})
+    assert not q.pic_dir(h.id).exists() and not q.frames_dir(h.id).exists()
+
+
+def test_a_refused_send_back_leaves_the_draft_waiting_and_no_file(tmp_path, monkeypatch):
+    a = _a(tmp_path)
+    ref = _propose(a, 0.8)
+    with pytest.raises(StoreError, match="not a PNG"):
+        a.reject("toy", ref, "no", pictures={1: b"nope"})
+    assert a.draft("toy", ref).state == "pending" and a.inbox() == []
+
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+    monkeypatch.setattr(HandoffQueue, "add", broken)
+    with pytest.raises(OSError):
+        a.reject("toy", ref, "no", pictures={1: _pic(8, 8)})
+    monkeypatch.undo()
+    assert a.draft("toy", ref).state == "pending" and a.inbox() == []
+    assert not _q(a).pic_dir(1).exists()
 
 
 def test_replace_adds_no_item(tmp_path):

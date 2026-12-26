@@ -364,7 +364,7 @@ read; and whether a mailbox listens. Each item:
 | `note` | a handoff's words, or a returned draft's reason (may be empty) |
 | `returned` | a returned item's draft number, else null |
 | `marks` | the template marks it carried `{frame, box, label, template}` |
-| `context` | the context the panel sent with a handoff (its `marks` are the composer's marks, with their targets), or null |
+| `context` | the context the panel sent with it (its `marks` are the composer's marks, with their targets), or null |
 | `pics` | the mark numbers whose own picture came with it (`GET /api/inbox/{id}/pics/{n}`) |
 | `made`, `made_in`, `made_kept` | a drafted item's draft (`draft/<n>`), its scenario, and whether that draft is still kept (a deleted one leaves the number without a review) |
 | `replaces`, `follows`, `replaced_by` | a rewrite: the waiting item it replaced, the item it was rewritten from when that one no longer waited, and on a replaced item, the item that replaced it |
@@ -595,7 +595,7 @@ go-live is a rollback version plus this). It publishes the `pending` bus item.
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /api/scenarios/{id}/drafts/{n}/reject` | `{"note", "marks"?}` | `{"ok": true}`; the draft goes to the archive |
+| `POST /api/scenarios/{id}/drafts/{n}/reject` | `{"note", "marks"?, "context"?, "prompt"?, "pictures"?}` | `{"ok": true}`; the draft goes to the archive. The last three are what `POST /api/handoffs` takes, checked the same, and go on its inbox item |
 | `POST /api/scenarios/{id}/drafts` | `{"patch", "reason", "incident"?, "replaces"?}` | `{"ref"}`; `replaces` (a waiting draft's number) archives that draft, replaced by this one; 400 when it is not waiting |
 | `POST /api/scenarios/{id}/drafts/{n}/restore` | none | `{"ok": true}`: back to `pending`, out of the archive |
 | `POST /api/scenarios/{id}/drafts/{n}/delete` | none | `{"ok": true}`: its branch and record go, then `git gc --auto`; 400 when it is not archived, 404 when there is no such draft |
@@ -607,6 +607,8 @@ do the same with the same checks (`item`, an inbox item: restore makes it `draft
 draft, delete makes it `ended`), and `propose_change(..., replaces=None, item=None)` replaces as
 the route does. Sending a draft back adds a `returned` item to the inbox; the author's restore or
 delete here withdraws the waiting item about that draft.
+
+Sent back from the composer, the item's `context` has `returns` (`{draft}`).
 
 The panel also puts `review` in a handoff's `context` while a draft is reviewed (`draft`,
 `at`, `total`); the handoff text then has one line in `<where>`, "Draft #9 · 2/5". The

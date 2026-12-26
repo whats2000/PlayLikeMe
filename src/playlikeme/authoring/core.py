@@ -469,7 +469,12 @@ class Authoring:
             image = self.check_mark(mark)
             return self._store_mark(scenario, mark, image, source)
 
-    def reject(self, scenario: str, ref: str, note: str, marks=()) -> None:
+    def reject(self, scenario: str, ref: str, note: str, marks=(), context: dict | None = None,
+               prompt: str | None = None, pictures: dict[int, bytes] | None = None) -> None:
+        """Send draft `ref` back to the agent: it goes to the archive, and an inbox item says so.
+        `context`, `prompt` and `pictures` are what the panel's composer sends with a handoff;
+        the item owns them (its pictures, its copies of the frames it names) and they go with it."""
+        pictures = self._check_sent(context, pictures)
         with self._lock:
             d = self.draft(scenario, ref)
             if d.state != "pending":
@@ -478,12 +483,21 @@ class Authoring:
             for m, image in checked:
                 self._store_mark(scenario, m, image, "author", {"kind": "sent_back", "draft": d.n})
             at = self._now()
-            _write_json(self._draft_file(scenario, d.n),
-                        {**self._draft_meta(scenario, d.n), "state": "rejected",
-                         "reject": {"note": note, "at": at}, "archived_at": at})
-            # the agent learns of it in its inbox; the item points at the draft and owns nothing
-            rid = HandoffQueue(self.ws.queue_file).add(None, note, [], at, scenario=scenario,
-                                                        kind="returned", returned=d.n)
+            queue = HandoffQueue(self.ws.queue_file)
+            rid = queue.next_id()
+            before = self._draft_meta(scenario, d.n)
+            try:   # its files first and its line last: a failure leaves the draft waiting and no file
+                self._write_pictures(queue, rid, pictures)
+                self._copy_frames(queue, rid, note, prompt, context, marks)
+                _write_json(self._draft_file(scenario, d.n),
+                            {**before, "state": "rejected",
+                             "reject": {"note": note, "at": at}, "archived_at": at})
+                # the agent learns of it in its inbox; the item points at the draft
+                queue.add(None, note, [], at, context, prompt, scenario, kind="returned", returned=d.n)
+            except BaseException:
+                _write_json(self._draft_file(scenario, d.n), before)
+                queue.drop_files(rid)
+                raise
             self._inbox_changed(rid)
 
     def _now(self) -> str:
@@ -564,21 +578,7 @@ class Authoring:
                 raise StoreError("the screenshot is not a PNG")
             if len(screenshot) > _SHOT_MAX:
                 raise StoreError("the screenshot is over 8 MB")
-        pictures = dict(pictures or {})
-        for n, png in pictures.items():
-            if isinstance(n, bool) or not isinstance(n, int) or n < 1:
-                raise StoreError(f"a picture's mark number must be 1 or more, not {n!r}")
-            if not isinstance(png, bytes) or not png.startswith(_PNG):
-                raise StoreError(f"the picture of mark {n} is not a PNG")
-            if len(png) > _SHOT_MAX:
-                raise StoreError(f"the picture of mark {n} is over 8 MB")
-        if context is not None:
-            try:
-                size = len(json.dumps(context, ensure_ascii=False).encode("utf-8"))  # as the queue stores it
-            except (TypeError, ValueError):
-                raise StoreError("the context is not JSON") from None
-            if size > _CONTEXT_MAX:
-                raise StoreError("the context is over 256 KB")
+        pictures = self._check_sent(context, pictures)
         with self._lock:
             if incident is None:
                 if marks and scenario is None:
@@ -620,10 +620,7 @@ class Authoring:
                 if shot is not None:
                     shot.parent.mkdir(parents=True, exist_ok=True)
                     shot.write_bytes(screenshot)
-                if pics is not None:
-                    pics.mkdir(parents=True, exist_ok=True)
-                    for n, png in pictures.items():
-                        queue.pic_path(hid, n).write_bytes(png)
+                self._write_pictures(queue, hid, pictures)
                 self._copy_frames(queue, hid, note, prompt, context, marks)
                 queue.add(incident, note, list(marks), added, context, prompt, scenario,
                           replaces=replaces, follows=follows)
@@ -641,6 +638,34 @@ class Authoring:
                 self._note_off(orig)
             self._inbox_changed(hid)
             return hid
+
+    @staticmethod
+    def _check_sent(context: dict | None, pictures: dict[int, bytes] | None) -> dict[int, bytes]:
+        """What the panel's composer sends with the author's words, checked before any write: each
+        mark's own picture (PNG, 8 MB at most each) and the context. Returns the pictures."""
+        pictures = dict(pictures or {})
+        for n, png in pictures.items():
+            if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                raise StoreError(f"a picture's mark number must be 1 or more, not {n!r}")
+            if not isinstance(png, bytes) or not png.startswith(_PNG):
+                raise StoreError(f"the picture of mark {n} is not a PNG")
+            if len(png) > _SHOT_MAX:
+                raise StoreError(f"the picture of mark {n} is over 8 MB")
+        if context is not None:
+            try:
+                size = len(json.dumps(context, ensure_ascii=False).encode("utf-8"))  # as the queue stores it
+            except (TypeError, ValueError):
+                raise StoreError("the context is not JSON") from None
+            if size > _CONTEXT_MAX:
+                raise StoreError("the context is over 256 KB")
+        return pictures
+
+    @staticmethod
+    def _write_pictures(queue: HandoffQueue, id: int, pictures: dict[int, bytes]) -> None:
+        if pictures:
+            queue.pic_dir(id).mkdir(parents=True, exist_ok=True)
+        for n, png in pictures.items():
+            queue.pic_path(id, n).write_bytes(png)
 
     def _copy_frames(self, queue: HandoffQueue, hid: int, note, prompt, context, marks) -> None:
         """Copy every run frame the handoff names into its own storage: runs are deleted by

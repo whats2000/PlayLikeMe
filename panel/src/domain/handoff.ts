@@ -59,6 +59,8 @@ export interface HandoffContext {
   step: { seq: number; state: string | null } | null
   marks: MarkItem[]
   review?: ReviewContext
+  /** the draft this sends back to the agent */
+  returns?: { draft: number }
   incident?: string
   /** the incident's story, when a mark stands for its span: one line per step in <incident> */
   story?: { id: string; steps: IncidentStep[] }
@@ -334,6 +336,7 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
   if (c.incident) where.push(tr('ho.incident', { i: c.incident }))
   const r = c.review
   if (r) where.push(r.at > 0 ? tr('ho.draftAt', { d: r.draft, i: r.at, n: r.total }) : tr('ho.draft', { d: r.draft }))
+  if (c.returns) where.push(tr('ho.returns', { d: c.returns.draft }))
   const sc = [c.scenario.id]
   if (c.scenario.version !== null) sc.push(tr('ho.live', { v: c.scenario.version }))
   where.push(labelled('scenario', sc.join(' · ')))

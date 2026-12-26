@@ -7,6 +7,7 @@ import { api } from '../api/client'
 import type { DraftChanges, DraftSummary, UiRun, VersionEntry } from '../api/contract'
 import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
+import { useInbox } from '../stores/inbox'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
 import { useVersions } from '../stores/versions'
@@ -245,33 +246,13 @@ describe('the version chip', () => {
 describe('sending back with a reason, and the archive', () => {
   const card = (w: Awaited<ReturnType<typeof make>>['w'], n: number) => w.find(`.vp-draft[data-n="${n}"]`)
 
-  it('the trash opens the reason line with the caret in it; Esc closes it, sends nothing, and goes back to the trash', async () => {
-    const { w } = await make()
-    const trash = card(w, 3).find('[data-a="reject"]')
-    expect(trash.attributes('aria-expanded')).toBe('false')
-    expect(card(w, 3).find('.vp-ask').attributes('data-on')).toBeUndefined()
-    await trash.trigger('click')
-    await flushPromises()
-    expect(trash.attributes('aria-expanded')).toBe('true')
-    expect(card(w, 3).find('.vp-ask').attributes('data-on')).toBeDefined()
-    expect(card(w, 1).find('.vp-ask').attributes('data-on')).toBeUndefined()
-    const input = card(w, 3).find('.vp-why')
-    expect(document.activeElement).toBe(input.element)
-    expect(input.attributes('placeholder')).toBe('Why? (optional, the agent reads it)')
-    await input.trigger('keydown', { key: 'Escape' })
-    await flushPromises()
-    expect(card(w, 3).find('.vp-ask').attributes('data-on')).toBeUndefined()
-    expect(document.activeElement).toBe(trash.element)
-    expect(api.reject).not.toHaveBeenCalled()
-  })
-
-  it('Enter sends it back with the reason (the store sends an empty one as it is)', async () => {
+  it('the trash hands the draft to the composer, and sends nothing itself', async () => {
     const { w } = await make()
     await card(w, 3).find('[data-a="reject"]').trigger('click')
-    await card(w, 3).find('.vp-why').setValue('  the button moved ')
-    await card(w, 3).find('.vp-why').trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(vi.mocked(api.reject).mock.calls[0]).toEqual(['toy', 3, 'the button moved'])
+    expect([useInbox().returning?.n, useAgent().open]).toEqual([3, true])
+    expect(w.find('.vp-draft input').exists()).toBe(false)
+    expect(api.reject).not.toHaveBeenCalled()
   })
 
   it('the archive is one folded line under the drafts; open, it shows each card and why it is there', async () => {

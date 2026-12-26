@@ -48,6 +48,10 @@ interface Saved {
   marks?: unknown[]
   key?: string | null
   others?: Record<string, Draft>
+  /** the composer is rewriting an item or sending a draft back, with its own words set aside (the
+   * inbox store reads these) */
+  rewriting?: unknown
+  returning?: unknown
 }
 /** Each run keeps its own draft, keyed by its scenario and run ('' for a scenario with no run). */
 const keyOf = (scenario: string, run: string | null | undefined) => `${scenario}\n${run ?? ''}`
@@ -102,6 +106,7 @@ export const useAgent = defineStore('agent', () => {
   const conn = useConnection()
   const toasts = useToasts()
   const marks = useMarks()
+  const inbox = useInbox()
 
   // what this tab had not sent yet comes back after a reload: words, incident, marks
   const saved = loadSession('compose', (x): x is Saved => typeof x === 'object' && x !== null && typeof (x as Saved).text === 'string')
@@ -133,12 +138,15 @@ export const useAgent = defineStore('agent', () => {
         return
       }
       const all = { ...others.value }
-      const now = here()
+      // while an item is rewritten or a draft sent back, the run's own draft is what was set aside
+      const set = inbox.aside
+      const now: Draft = set ? { text: set.text, incident: set.incident, marks: set.kept } : here()
       if (blank(now)) delete all[held]
       else all[held] = now
       // a scenario's draft from before it had a run goes on into the run shown first
       const [scn, rid] = split(k)
       const first = keyOf(scn, null)
+      const [scnWas] = split(held)
       let next = all[k]
       delete all[k]
       if (!next && rid && all[first]) {
@@ -147,6 +155,15 @@ export const useAgent = defineStore('agent', () => {
       }
       held = k
       others.value = all
+      // a rewrite goes on over any run, a draft sent back over its scenario's: only what is set
+      // aside is the new run's
+      if (inbox.rewriting || (inbox.returning && inbox.returning.scenario === scn)) {
+        inbox.setAside({ text: next?.text ?? '', incident: next?.incident ?? null, kept: next?.marks ?? [] })
+        // (the engine refuses an incident of another scenario)
+        if (scn !== scnWas) incident.value = null
+        return
+      }
+      if (inbox.returning) inbox.leaveReturn({ text: text.value, incident: incident.value, kept: here().marks })
       marks.swap(next?.text ?? '', next?.marks ?? [])
       text.value = next?.text ?? ''
       incident.value = next?.incident ?? null
@@ -254,6 +271,7 @@ export const useAgent = defineStore('agent', () => {
       })),
     }
     if (review.active && review.number !== null) ctx.review = { draft: review.number, at: review.at + 1, total: review.changes.length }
+    if (inbox.returning) ctx.returns = { draft: inbox.returning.n }
     if (incident.value) ctx.incident = incident.value
     // the story goes with a mark that stands for the incident's span (deleting it drops <incident>)
     const sp = story.value
@@ -287,13 +305,17 @@ export const useAgent = defineStore('agent', () => {
   })
 
   const hasSomething = computed(() => !!text.value.trim() || marks.marks.length > 0)
-  const canSend = computed(() => hasSomething.value && !conn.offline && !sending.value && !!run.doc)
+  // (a draft can be sent back with nothing said)
+  const canSend = computed(
+    () => (inbox.returning ? versions.canAct : hasSomething.value) && !conn.offline && !sending.value && !!run.doc,
+  )
 
   watch(
-    [text, incident, () => marks.kept, others],
+    [text, incident, () => marks.kept, others, () => inbox.aside],
     () => {
-      const empty = !text.value && !incident.value && !marks.kept.length && !Object.keys(others.value).length
-      saveSession('compose', empty ? null : { text: text.value, incident: incident.value, marks: marks.kept, key: held, others: others.value })
+      const empty = !inbox.aside && !text.value && !incident.value && !marks.kept.length && !Object.keys(others.value).length
+      saveSession('compose', empty ? null : { text: text.value, incident: incident.value, marks: marks.kept, key: held, others: others.value,
+        ...(inbox.rewriting ? { rewriting: inbox.rewriting } : {}), ...(inbox.returning ? { returning: inbox.returning } : {}) })
     },
     { deep: true, flush: 'sync' },
   )
@@ -310,8 +332,49 @@ export const useAgent = defineStore('agent', () => {
     rewrites?: number
   } | null = null
 
+  /** each mark's own picture goes with the words (no picture of the whole panel); one the daemon
+   * would refuse (over 8 MB) stays behind, and `note` says so */
+  async function cutPictures(): Promise<{ pictures: { n: number; png: string }[]; note: string | null }> {
+    let note: string | null = null
+    // a mark still without a picture gets one now, where it is on screen
+    if (marks.kept.some((m) => !m.thumb)) await marks.cutMissing()
+    const pictures: { n: number; png: string }[] = []
+    for (const m of marks.kept) {
+      const png = pngOf(m.thumb)
+      if (!png) continue
+      if (png.bytes > PIC_MAX) note = t('mk.picTooBig', { tok: `@${t('mk.word')}${m.n}` })
+      else pictures.push({ n: m.n, png: png.b64 })
+    }
+    return { pictures, note }
+  }
+
+  /** The draft the composer is sending back goes, with exactly what 預覽 shows. It is a decision on
+   * the draft (its toast restores it, and the words come back with it); refused, all stays. */
+  async function sendBack(n: number): Promise<void> {
+    sending.value = true
+    try {
+      if (incident.value) await storyAsk
+      void preview.value
+      const h = buildHandoff(context.value, undefined, builtAt)
+      const typed = { text: text.value, incident: incident.value, kept: marks.kept.map((m) => ({ ...m })) }
+      const { pictures, note } = await cutPictures()
+      const again = typed.text.trim() || typed.kept.length ? () => inbox.returnDraft(n, typed) : undefined
+      const sent = { prompt: h.prompt, context: h.context, ...(pictures.length ? { pictures } : {}) }
+      if (!(await review.decide('drop', n, h.note, sent, again))) return
+      open.value = false
+      beside.value = null
+      inbox.putBack()
+      if (note) toasts.show(note)
+    } catch (e) {
+      toasts.show(t('ver.failed', { e: e instanceof Error ? e.message : String(e) }))
+    } finally {
+      sending.value = false
+    }
+  }
+
   async function send(): Promise<void> {
     if (!canSend.value) return
+    if (inbox.returning) return sendBack(inbox.returning.n)
     // on its way from here, so a second press while the incident's story arrives sends nothing
     // (storyAsk never rejects)
     sending.value = true
@@ -321,23 +384,13 @@ export const useAgent = defineStore('agent', () => {
     const h = buildHandoff(context.value, undefined, builtAt)
     const was = { text: text.value, incident: incident.value }
     // sent from 重新編寫: a new item, in place of the one rewritten while it still waits
-    const inbox = useInbox()
     const rewrites = inbox.rewriting?.id
     let id: number
     let replaced: number | undefined
-    // each mark's own picture goes with it (no picture of the whole panel); one the daemon would
-    // refuse (over 8 MB) stays behind, and the toast says so
     let picNote: string | null = null
     try {
-      // a mark still without a picture gets one now, where it is on screen
-      if (marks.kept.some((m) => !m.thumb)) await marks.cutMissing()
-      const pictures: { n: number; png: string }[] = []
-      for (const m of marks.kept) {
-        const png = pngOf(m.thumb)
-        if (!png) continue
-        if (png.bytes > PIC_MAX) picNote = t('mk.picTooBig', { tok: `@${t('mk.word')}${m.n}` })
-        else pictures.push({ n: m.n, png: png.b64 })
-      }
+      const { pictures, note } = await cutPictures()
+      picNote = note
       const answer = await api.handoff({
         note: h.note,
         prompt: h.prompt,
@@ -388,8 +441,10 @@ export const useAgent = defineStore('agent', () => {
       toasts.show(t('ag.withdrawn'))
       return
     }
+    // the composer is sending a draft back: that ends first, its own words are here again
+    inbox.dropReturn()
     // a rewrite comes back as that rewrite, what the composer holds now set aside again
-    if (l.rewrites !== undefined && (await useInbox().rewrite(l.rewrites, { text: l.text, kept: l.marks, incident: l.incident }))) {
+    if (l.rewrites !== undefined && (await inbox.rewrite(l.rewrites, { text: l.text, kept: l.marks, incident: l.incident }))) {
       toasts.show(t('ag.withdrawn'))
       return
     }
@@ -468,6 +523,8 @@ export const useAgent = defineStore('agent', () => {
    * the mark points at). The words are written only into an empty composer; the mark is added
    * unless the composer already holds it. A step with no kept frame has no mark. */
   function debug(id: string | null, reason: string, words: string = reason): void {
+    // it is about the run, not why a draft goes back
+    inbox.dropReturn()
     const r = run.doc?.run
     const inc = id && r ? r.incidents.find((x) => x.id === id) : undefined
     const at = inc ? run.steps.findIndex((x) => x.seq === inc.seq) : run.index

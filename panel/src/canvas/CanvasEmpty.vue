@@ -7,6 +7,7 @@ import Button from 'primevue/button'
 import { useI18n } from 'vue-i18n'
 import { useAddScenario, type AddKind } from '../stores/addScenario'
 import { useAgent } from '../stores/agent'
+import { useInbox } from '../stores/inbox'
 
 const props = defineProps<{ scenario: string | null }>()
 const add = useAddScenario()
@@ -18,6 +19,7 @@ function first(k: AddKind, e: MouseEvent): void {
 }
 function ask(): void {
   if (!props.scenario) return
+  useInbox().dropReturn()
   if (!agent.text.trim()) agent.text = t('canvas.buildPrompt', { s: props.scenario })
   agent.open = true
   agent.caretTo(null)

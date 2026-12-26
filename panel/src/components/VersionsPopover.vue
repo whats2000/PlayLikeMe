@@ -2,8 +2,8 @@
 // What the version chip opens: first the drafts waiting for the author, then the versions. A draft
 // shows its title, where it changes things, and how its check went (yellow when decisions change);
 // its keys are 審閱 (a text button: reviewing is optional), 上線 (the accent: it goes live at once,
-// the toast withdraws it) and 退回草稿 (the trash: a line opens under the keys for why, which may stay
-// empty; Enter sends it back, Esc closes the line and the keyboard goes back to the trash). A draft
+// the toast withdraws it) and 退回草稿 (the trash: the list closes and the agent's composer opens to say
+// why, which may stay empty, and send it back). A draft
 // sent back, or replaced by a newer one, goes to 封存, folded under the drafts to one line: each
 // card can be taken back, or deleted for good (the toast undoes that until it goes). Every version but the
 // live one has 退回, which makes it live again. Offline nothing can go live or be sent back.
@@ -11,11 +11,12 @@
 // "…中" until the list shows the result; the others wait. A draft going live at a safe point stays
 // listed with a tag.
 import Button from 'primevue/button'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DraftSummary } from '../api/contract'
 import { vTooltip } from '../directives/tooltip'
 import { useConnection } from '../stores/connection'
+import { useInbox } from '../stores/inbox'
 import { useReview } from '../stores/review'
 import { useVersions, type PendAct } from '../stores/versions'
 
@@ -23,6 +24,7 @@ const emit = defineEmits<{ done: [] }>()
 const { t, locale } = useI18n()
 const versions = useVersions()
 const review = useReview()
+const ib = useInbox()
 const conn = useConnection()
 const offline = computed(() => conn.offline)
 
@@ -75,30 +77,6 @@ async function startReview(n: number): Promise<void> {
 function goLive(n: number): void {
   if (review.number === n) void review.decide('live', n)
   else void versions.goLive(n)
-}
-// the reason line of one draft at a time: the trash opens it, a second press closes it
-const asking = ref<number | null>(null)
-const why = ref('')
-const card = (n: number) => document.querySelector<HTMLElement>(`.vp-draft[data-n="${n}"]`)
-function ask(n: number): void {
-  if (asking.value === n) return unask()
-  asking.value = n
-  why.value = ''
-  void nextTick(() => card(n)?.querySelector<HTMLInputElement>('.vp-why')?.focus({ preventScroll: true }))
-}
-function unask(): void {
-  const n = asking.value
-  asking.value = null
-  if (n !== null) void nextTick(() => card(n)?.querySelector<HTMLElement>('[data-a="reject"]')?.focus({ preventScroll: true }))
-}
-function reject(n: number): void {
-  if (held.value) return
-  const note = why.value
-  asking.value = null
-  // the card leaves: the keyboard waits on the archive, where the draft went
-  void nextTick(() => document.querySelector<HTMLElement>('.vp [data-a="archive"]')?.focus({ preventScroll: true }))
-  if (review.number === n) void review.decide('drop', n, note)
-  else void versions.reject(n, note)
 }
 // the archive: folded to one line until opened (it stays as left while the list is open)
 const archOpen = ref(false)
@@ -187,33 +165,13 @@ const note = (reason: string) => (reason === 'imported' || reason === 'created' 
               size="small"
               data-a="reject"
               :aria-label="t('ver.reject')"
-              :aria-expanded="asking === d.n"
+              aria-haspopup="dialog"
               :disabled="!!held || d.state === 'going_live'"
-              @click="ask(d.n)"
+              @click="ib.returnDraft(d.n)"
             >
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
             </Button>
           </span>
-        </div>
-        <!-- why it goes back, optional: the agent reads it (and asks when there is none) -->
-        <div class="vp-fold vp-ask" :data-on="asking === d.n || undefined" :inert="asking !== d.n || undefined">
-          <div class="vp-foldi">
-            <div class="vp-askc">
-              <input
-                v-model="why"
-                class="vp-why"
-                type="text"
-                :placeholder="t('ver.whyPh')"
-                :aria-label="t('ver.whyPh')"
-                @keydown.enter.prevent="reject(d.n)"
-                @keydown.esc.prevent.stop="unask"
-              />
-              <Button v-tooltip.bottom="t('ver.sendBackTip')" class="vp-text" size="small" data-a="reject-yes" :disabled="!!held" @click="reject(d.n)">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
-                <span>{{ t('ver.sendBack') }}</span>
-              </Button>
-            </div>
-          </div>
         </div>
       </div>
     </TransitionGroup>
@@ -587,28 +545,6 @@ const note = (reason: string) => (reason === 'imported' || reason === 'created' 
 .vp-foldi {
   min-height: 0;
   overflow: hidden;
-}
-.vp-askc {
-  display: flex;
-  gap: 6px;
-  padding-top: 4px;
-}
-.vp-why {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  box-sizing: border-box;
-  padding: 0 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-}
-.vp-why:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-  border-color: transparent;
 }
 .vp-arch {
   width: 100%;

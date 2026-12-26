@@ -639,7 +639,9 @@ async def reject(request):
     sid, body = await _scenario(request), await _body(request)
     ref = await _draft(request, sid)
     note, marks = _field(body, "note", str), _marks(body)
-    await _checked(_auth(request).reject, sid, ref, note, marks)
+    # the composer's own: what it sends with a handoff goes with a draft sent back too
+    await _checked(_auth(request).reject, sid, ref, note, marks, context=_field(body, "context", dict, None),
+                   prompt=_field(body, "prompt", str, None), pictures=_pictures(body))
     _publish_marks(request, sid, [m.template for m in marks])
     await _publish_pending(request)
     return {"ok": True}

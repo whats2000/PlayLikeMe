@@ -18,6 +18,7 @@ import { useI18n } from 'vue-i18n'
 import { lineEnd } from '../domain/markText'
 import { CHIP, plainAt, plainOf, posAt, pressForBrowser, toContent } from '../domain/promptDoc'
 import { useAgent } from '../stores/agent'
+import { useInbox } from '../stores/inbox'
 import { useMarks } from '../stores/marks'
 
 const emit = defineEmits<{
@@ -28,6 +29,9 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const agent = useAgent()
 const marks = useMarks()
+const inbox = useInbox()
+/** the blank field asks for what it is for: a request, or why a draft goes back */
+const blankSays = () => (inbox.returning ? t('ver.whyPh') : t('ag.placeholder'))
 
 /** a mark in the prompt: one atom, its token as its words, draggable */
 const Chip = Node.create({
@@ -96,7 +100,7 @@ const editor = useEditor({
     Text,
     // Enter is the field's own line break; Ctrl+Enter sends (the composer's key)
     HardBreak.extend({ addKeyboardShortcuts: () => ({}) }),
-    Placeholder.configure({ placeholder: () => t('ag.placeholder') }),
+    Placeholder.configure({ placeholder: blankSays }),
     Chip,
     Keys,
   ],
@@ -275,7 +279,7 @@ watch(
 )
 // the chips' word follows the panel's language (the placeholder too)
 watch(
-  () => t('ag.placeholder'),
+  blankSays,
   () => editor.value?.view.dispatch(editor.value.state.tr),
 )
 

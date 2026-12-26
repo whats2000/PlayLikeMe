@@ -473,6 +473,8 @@ def _returned_block(auth: Authoring, h) -> str:
                      f"(get_draft_changes(\"{h.scenario}\", \"{ref}\") shows them)")
     except Exception:   # the draft is gone: the item says what it was about
         lines.append(f"{ref} is no longer kept")
+    if h.prompt:   # sent from the panel's composer: its text, with the marks and where the author was
+        lines.append(f"prompt: {handoff_text.with_id(h, h.prompt)}")
     lines.append(f"edit it and propose again (propose_change(..., item={h.id})), restore_draft(..., item={h.id}) "
                  f"or delete_draft(..., item={h.id})")
     return "\n".join(lines)

@@ -20,7 +20,7 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
-import type { DraftChanges, DraftSummary, LiveState, VersionEntry } from '../api/contract'
+import type { DraftChanges, DraftSummary, LiveState, ReturnBody, VersionEntry } from '../api/contract'
 import { currentLocale, i18n, t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
 import { useRun } from './run'
@@ -338,11 +338,18 @@ export const useVersions = defineStore('versions', () => {
   }
 
   /** Draft `n` is sent back with the author's reason (empty when none: the agent asks) and goes to
-   * the archive; the toast restores it. True when it was. */
-  async function reject(n: number, note = ''): Promise<boolean> {
-    const ok = await act((id) => api.reject(id, n, note.trim()), { a: 'drop', n, want: () => !isPending(n) })
+   * the archive; the toast restores it. `sent`: what the composer sends with the words; `again`:
+   * run once the toast has restored it (the composer takes the words back). True when it was. */
+  async function reject(n: number, note = '', sent: ReturnBody = {}, again?: () => unknown): Promise<boolean> {
+    const ok = await act((id) => api.reject(id, n, note.trim(), sent), { a: 'drop', n, want: () => !isPending(n) })
     if (!ok) return false
-    toasts.show(t('ver.rejectedArch', { n }), { label: t('ver.restoreAct'), undo: () => restore(n, true), busy: t('ver.restoring') })
+    toasts.show(t('ver.rejectedArch', { n }), {
+      label: t('ver.restoreAct'),
+      undo: async () => {
+        if (await restore(n, true)) await again?.()
+      },
+      busy: t('ver.restoring'),
+    })
     return true
   }
   /** An archived draft waits for the author again. */
@@ -382,14 +389,15 @@ export const useVersions = defineStore('versions', () => {
       },
     })
   }
-  async function restore(n: number, say = false): Promise<void> {
+  async function restore(n: number, say = false): Promise<boolean> {
     const why = say ? blocked() : null
     if (why) {
       toasts.show(t(`ver.notRestored.${why}`))
-      return
+      return false
     }
     const ok = await act((id) => api.restore(id, n), { a: 'undo', n, want: () => isPending(n) })
     if (ok && say) toasts.show(t('ver.restored'))
+    return !!ok
   }
 
   async function pin(v: number): Promise<void> {

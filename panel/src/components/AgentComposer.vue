@@ -35,6 +35,7 @@ import PromptField from './PromptField.vue'
 import SpanThumbs from './SpanThumbs.vue'
 import InboxView from './InboxView.vue'
 import { useInbox } from '../stores/inbox'
+import { useVersions } from '../stores/versions'
 
 const { t } = useI18n()
 const agent = useAgent()
@@ -73,7 +74,7 @@ const markTip = computed(() => {
   const count = k ? `\n${t('mk.count', { n: k }, k)}` : ''
   return marks.picking ? `${t('mk.tipOn')}${count}\n${t('mk.tipEnd')} · Esc` : `${t('mk.tip')}${count}`
 })
-const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
+const sendTip = computed(() => (conn.offline ? t('ag.offlineTip') : ib.returning ? t(useVersions().busy && !agent.sending ? 'ver.busy' : 'ver.sendBackTip') : !agent.hasSomething ? t('ag.emptyTip') : t('ag.sendTip')))
 /** the preview's text in runs: the handoff's tags coloured (name, attribute, value), and in the
  * rest numbers kept whole and each @圖片N a link to its picture. The handoff's id in each picture
  * call the panel wrote is still a placeholder (the daemon writes the number in when the agent reads
@@ -749,6 +750,33 @@ function goBack(): boolean {
 }
 /** the words are a rewrite of an item (sending makes a new one); ← and Esc drop it */
 const editing = computed(() => ib.view === 'compose' && !!ib.rewriting)
+/** the words are why a draft goes back (sending sends it back); ← and Esc keep the draft */
+const sendingBack = computed(() => (ib.view === 'compose' ? ib.returning : null))
+/** ←'s tip */
+const backTip = computed(() =>
+  editing.value ? t('ib.cancelEditTip', { id: ib.rewriting?.id }) : sendingBack.value ? t('ver.returnCancelTip', { n: sendingBack.value.n }) : t('ib.backTip'),
+)
+// a draft to send back takes a box already open: the caret goes into it (one just opening does so itself)
+watch(
+  () => ib.returning?.n,
+  (n) => {
+    if (n !== undefined && agent.open && ready.value) void nextTick(() => field.value?.focus())
+  },
+)
+/** it ended, sent or not, and the box folded: the keyboard goes back to the trash it came from, or
+ * to the version chip when the review is over (never from something the author has since focused) */
+watch(
+  () => ib.returning,
+  (now, was) => {
+    if (!was || now || agent.open) return
+    void nextTick(() => {
+      const on = document.activeElement
+      if (on && on !== document.body && !box.value?.contains(on)) return
+      const to = document.querySelector<HTMLElement>('.rvb-w.on [data-a="reject"]') ?? document.querySelector<HTMLElement>('[data-version-chip]')
+      to?.focus({ preventScroll: true })
+    })
+  },
+)
 /** the title bar's words for the view shown */
 const title = computed(() => {
   const x = ib.current
@@ -886,7 +914,10 @@ function close(focus: boolean): void {
 watch(
   () => agent.open,
   (on) => {
-    if (!on) marks.stop()
+    if (on) return
+    marks.stop()
+    // folded with nothing written: the next open is the composer's own
+    if (ib.returning && !agent.hasSomething && !agent.sending) ib.dropReturn()
   },
 )
 
@@ -1001,7 +1032,7 @@ function onKey(e: KeyboardEvent): void {
 function outside(e: PointerEvent): void {
   if (!shown.value || agent.hasSomething) return
   const el = e.target as Element | null
-  if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.p-toast-message, .pv-zoom, .p-image-mask')) return
+  if (!el || box.value?.contains(el) || btn.value?.contains(el) || el.closest?.('.p-toast-message, .pv-zoom, .p-image-mask, [data-a="reject"]')) return
   agent.open = false
 }
 // while marking, Esc is marking's (it ends, the composer stays)
@@ -1059,20 +1090,21 @@ onBeforeUnmount(() => {
         <div ref="inner" class="ag-in">
         <div ref="head" class="ag-h" @dblclick="headDouble">
           <Button
-            v-if="ib.view === 'item' || editing"
-            v-tooltip.bottom="editing ? t('ib.cancelEditTip', { id: ib.rewriting?.id }) : t('ib.backTip')"
+            v-if="ib.view === 'item' || editing || sendingBack"
+            v-tooltip.bottom="backTip"
             class="ag-x ag-back"
             variant="text"
             severity="secondary"
             size="small"
             data-a="back"
-            :aria-label="keyless(editing ? t('ib.cancelEditTip', { id: ib.rewriting?.id }) : t('ib.backTip'))"
+            :aria-label="keyless(backTip)"
             @click="goBack"
           >
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
           </Button>
           <svg v-else-if="ib.view === 'compose'" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
           <span v-if="editing" class="ag-where ag-title ag-editing" data-editing>{{ t('ib.editing', { id: ib.rewriting?.id }) }}</span>
+          <span v-else-if="sendingBack" class="ag-where ag-title ag-editing" data-returning>{{ t('ver.returning', { n: sendingBack.n }) }}</span>
           <span v-else-if="ib.view === 'compose'" v-tooltip.bottom="`${t('ag.whereTip')}\n${t('ag.dragTip')}`" class="ag-where">{{ agent.where }}</span>
           <span v-else class="ag-where ag-title">{{ title }}</span>
           <!-- left of the inbox button, which stays under the pointer: pressed twice it opens and goes back -->
@@ -1205,8 +1237,9 @@ onBeforeUnmount(() => {
               @click="agent.send()"
             >
               <i v-if="agent.sending" class="ag-spin" aria-hidden="true" />
+              <svg v-else-if="sendingBack" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
               <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z" /><path d="M22 2 11 13" /></svg>
-              <span>{{ agent.sending ? t('ag.sending') : t('ag.send') }}</span>
+              <span>{{ sendingBack ? t(agent.sending ? 'ver.rejectIng' : 'ver.sendBack') : agent.sending ? t('ag.sending') : t('ag.send') }}</span>
             </Button>
           </span>
         </div>

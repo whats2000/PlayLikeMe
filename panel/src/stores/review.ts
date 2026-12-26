@@ -7,7 +7,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
-import type { DraftChanges } from '../api/contract'
+import type { DraftChanges, ReturnBody } from '../api/contract'
 import { register } from '../domain/escStack'
 import { loadSession, saveSession } from '../domain/session'
 import { changesOn, cornerIsSettings, markOf, offCanvas, stepFrom, targetOf, tipLines, type MarkWord } from '../domain/review'
@@ -215,12 +215,13 @@ export const useReview = defineStore('review', () => {
   // ---- going live and sending back from the review: the review stays until the action is done ----
   /** the draft whose go-live or send-back this review started: its leaving the list is no news */
   let acting: number | null = null
-  async function decide(how: 'live' | 'drop', n: number | null = number.value, note = ''): Promise<void> {
-    if (n === null) return
+  async function decide(how: 'live' | 'drop', n: number | null = number.value, note = '', sent: ReturnBody = {}, again?: () => unknown): Promise<boolean> {
+    if (n === null) return false
     acting = n
     try {
-      const ok = how === 'live' ? await versions.goLive(n) : await versions.reject(n, note)
+      const ok = how === 'live' ? await versions.goLive(n) : await versions.reject(n, note, sent, again)
       if (ok && number.value === n) leave()
+      return ok
     } finally {
       acting = null
     }

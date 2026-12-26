@@ -253,7 +253,7 @@ function onListKey(e: KeyboardEvent): void {
           <div class="ib-scroll">
             <p v-if="it.kind === 'returned'" class="ib-words">
               <b>{{ t('ib.returned', { d: it.returned }) }}</b><br />
-              <template v-if="it.note">{{ it.note }}</template><span v-else class="ib-none">{{ t('ib.noReason') }}</span>
+              <template v-for="(p, i) in parts(it.note)" :key="i"><span v-if="p.tok" class="ib-tok">{{ p.text }}</span><template v-else>{{ p.text }}</template></template><span v-if="!it.note.trim()" class="ib-none">{{ t('ib.noReason') }}</span>
             </p>
             <p v-else class="ib-words"><template v-for="(p, i) in parts(it.note)" :key="i"><span v-if="p.tok" class="ib-tok">{{ p.text }}</span><template v-else>{{ p.text }}</template></template><span v-if="!it.note.trim()" class="ib-none">{{ t('ib.noWords') }}</span></p>
             <div v-if="pics.length" class="ib-pics">

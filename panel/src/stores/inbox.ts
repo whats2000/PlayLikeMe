@@ -3,19 +3,23 @@
 // (the `inbox` socket item); nothing here marks an item read. 撤回 and 復原 go to the engine at
 // once, and 重新編寫 copies an item into the composer, where sending makes a new item. The list can
 // show only the scenario on screen (and items of none); what that hides is counted under it,
-// and the badge counts every scenario. That choice is a preference of this computer (`plm.inboxOnlyHere`).
+// and the badge counts every scenario. Sending a draft back is written in the same composer
+// (`returning`): what it held is set aside, as for a rewrite, and comes back after.
+// That choice is a preference of this computer (`plm.inboxOnlyHere`).
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from '../api/client'
 import type { InboxItem } from '../api/contract'
 import type { MarkTarget } from '../domain/markTarget'
 import * as prefs from '../domain/prefs'
+import { loadSession } from '../domain/session'
 import { t } from '../i18n'
 import { useAgent } from './agent'
 import { useConnection, type WsItem } from './connection'
 import { frameRefs, useMarks, type Kept } from './marks'
 import { useRun } from './run'
 import { useToasts } from './toasts'
+import { useVersions } from './versions'
 
 const ONLY_HERE = 'inboxOnlyHere'
 
@@ -28,13 +32,31 @@ interface SentMark {
   target: MarkTarget
 }
 
-/** an item being rewritten, and what the composer held before (it comes back) */
-export interface Rewriting {
-  id: number
+/** the composer's own words and marks, set aside while an item or a draft has it (they come back) */
+export interface Aside {
   text: string
   incident: string | null
   kept: Kept[]
 }
+/** an item being rewritten, and what the composer held before */
+export interface Rewriting extends Aside {
+  id: number
+}
+/** a draft being sent back: the composer holds why */
+export interface Returning extends Aside {
+  n: number
+  scenario: string
+  /** the composer was open before: it stays open when the sending back is dropped */
+  open: boolean
+}
+/** the words and marks typed for a rewrite or a draft sent back */
+interface Typed {
+  text: string
+  kept: Kept[]
+  incident?: string | null
+}
+const isAside = (x: unknown): x is Aside =>
+  typeof x === 'object' && x !== null && typeof (x as Aside).text === 'string' && Array.isArray((x as Aside).kept)
 
 export const useInbox = defineStore('inbox', () => {
   const toasts = useToasts()
@@ -49,7 +71,23 @@ export const useInbox = defineStore('inbox', () => {
   /** the engine's order: what waits first, then the rest newest first */
   const waiting = computed(() => items.value.filter(waits))
   const rest = computed(() => items.value.filter((x) => !waits(x)))
-  const rewriting = shallowRef<Rewriting | null>(null)
+  // (a reload keeps what the composer was for, and what it had set aside: saved by the agent store)
+  const was = loadSession('compose', (x): x is { rewriting?: unknown; returning?: unknown } => typeof x === 'object' && x !== null)
+  const rewriting = shallowRef<Rewriting | null>(
+    isAside(was?.rewriting) && typeof (was.rewriting as Rewriting).id === 'number' ? (was.rewriting as Rewriting) : null,
+  )
+  const returning = shallowRef<Returning | null>(
+    !rewriting.value && isAside(was?.returning) && typeof (was.returning as Returning).n === 'number' && typeof (was.returning as Returning).scenario === 'string'
+      ? (was.returning as Returning)
+      : null,
+  )
+  /** the composer's own words and marks, while something else has it */
+  const aside = computed<Aside | null>(() => rewriting.value ?? returning.value)
+  /** other words are the composer's own now (another run's draft) */
+  function setAside(a: Aside): void {
+    if (rewriting.value) rewriting.value = { ...rewriting.value, ...a }
+    else if (returning.value) returning.value = { ...returning.value, ...a }
+  }
   /** the list shows only the scenario on screen, and items about none (remembered on this computer) */
   const onlyHere = ref(prefs.load<boolean>(ONLY_HERE, false, (x): x is boolean => typeof x === 'boolean'))
   watch(onlyHere, (on) => prefs.save(ONLY_HERE, on))
@@ -106,6 +144,7 @@ export const useInbox = defineStore('inbox', () => {
   /** one step back: a rewrite → its item; an item → the list → the words. False at the words. */
   function back(): boolean {
     if (view.value === 'compose' && rewriting.value) cancelRewrite()
+    else if (view.value === 'compose' && returning.value) cancelReturn()
     else if (view.value === 'item') view.value = 'list'
     else if (view.value === 'list') view.value = 'compose'
     else return false
@@ -159,7 +198,7 @@ export const useInbox = defineStore('inbox', () => {
     )
   }
   /** what the composer holds now, for a rewrite to set aside */
-  function holding(): Omit<Rewriting, 'id'> {
+  function holding(): Aside {
     const agent = useAgent()
     return { text: agent.text, incident: agent.incident, kept: useMarks().kept.map((m) => ({ ...m })) }
   }
@@ -173,9 +212,10 @@ export const useInbox = defineStore('inbox', () => {
   /** 重新編寫: any item's words and marks copied into the composer; what it held is set aside.
    * `typed` (the cancel toast's 復原, a rewrite's send taken back) is what was typed in the rewrite
    * before. False when the item is no longer kept. */
-  async function rewrite(id: number, typed?: { text: string; kept: Kept[]; incident?: string | null }): Promise<boolean> {
+  async function rewrite(id: number, typed?: Typed): Promise<boolean> {
     const x = items.value.find((y) => y.id === id)
     if (!x) return false
+    if (returning.value) dropReturn()
     const aside = rewriting.value ?? { id, ...holding() }
     const kept = typed?.kept ?? (await keptOf(x))
     // the frames its marks point at are kept while their run is, as a fresh mark's are
@@ -191,9 +231,10 @@ export const useInbox = defineStore('inbox', () => {
   }
   /** the set-aside words and marks back in the composer */
   function putBack(): void {
-    const r = rewriting.value
+    const r = aside.value
     if (!r) return
     rewriting.value = null
+    returning.value = null
     fill(r.text, r.kept, r.incident)
   }
   /** ← or Esc in a rewrite: nothing is sent, the item shows again; the toast's 復原 reopens it */
@@ -205,6 +246,83 @@ export const useInbox = defineStore('inbox', () => {
     show(r.id)
     toasts.show(t('ib.editDropped', { id: r.id }), { label: t('ag.undo'), undo: () => rewrite(r.id, typed) })
   }
+  /** the trash: draft `n` of the scenario on screen goes back to the agent, and the composer is where
+   * the author says why (nothing need be said). `typed`: what was written for it before (a toast's
+   * 復原). */
+  function returnDraft(n: number, typed?: Typed): void {
+    const agent = useAgent()
+    const scenario = useRun().doc?.scenario.id
+    if (!scenario) return
+    const now = returning.value
+    if (now?.n !== n || now.scenario !== scenario || typed) {
+      const open = now?.open ?? agent.open
+      if (now) dropReturn()
+      else if (rewriting.value) dropRewrite()
+      returning.value = { ...holding(), n, scenario, open }
+      fill(typed?.text ?? '', typed?.kept ?? [], typed?.incident ?? null)
+    }
+    view.value = 'compose'
+    agent.open = true
+  }
+  /** what is typed in the composer now, to bring back later; null when there is nothing */
+  function typedNow(): Typed | null {
+    const h = holding()
+    return h.text.trim() || h.kept.length ? h : null
+  }
+  /** the sending back ends with nothing sent: the composer's own words are back. What was written
+   * for it comes back with the toast's 復原. */
+  function dropReturn(): void {
+    const r = returning.value
+    if (!r) return
+    const typed = typedNow()
+    putBack()
+    notReturned(r, typed)
+  }
+  /** another scenario is on screen: its own draft takes the composer (the agent store does that), and
+   * the one sent back here is dropped with what was written for it */
+  function leaveReturn(typed: Typed): void {
+    const r = returning.value
+    if (!r) return
+    returning.value = null
+    notReturned(r, typed.text.trim() || typed.kept.length ? typed : null)
+  }
+  function notReturned(r: Returning, typed: Typed | null): void {
+    if (typed)
+      toasts.show(t('ver.notReturned', { n: r.n }), {
+        label: t('ag.undo'),
+        undo: () => {
+          if (useRun().doc?.scenario.id === r.scenario) returnDraft(r.n, typed)
+        },
+      })
+  }
+  /** a rewrite makes room for a draft to send back */
+  function dropRewrite(): void {
+    const r = rewriting.value
+    if (!r) return
+    const typed = holding()
+    putBack()
+    toasts.show(t('ib.editDropped', { id: r.id }), { label: t('ag.undo'), undo: () => rewrite(r.id, typed) })
+  }
+  /** ← or Esc while sending a draft back: the draft stays, the composer is as it was */
+  function cancelReturn(): void {
+    const r = returning.value
+    if (!r) return
+    dropReturn()
+    useAgent().open = r.open
+  }
+  // the draft left the waiting list some other way (it went live, the agent replaced it): there is
+  // nothing to send back
+  watch(
+    () => useVersions().drafts,
+    (ds, before) => {
+      const r = returning.value
+      if (!r || useAgent().sending || r.scenario !== useRun().doc?.scenario.id) return
+      if (!before.some((d) => d.n === r.n) || ds.some((d) => d.n === r.n)) return
+      putBack()
+      useAgent().open = false
+      toasts.show(t('ver.returnGone', { n: r.n }))
+    },
+  )
   /** the item a send now replaces: the one rewritten, while it still waits */
   const replacing = computed(() => {
     const id = rewriting.value?.id
@@ -213,7 +331,7 @@ export const useInbox = defineStore('inbox', () => {
   })
 
   return {
-    items, count, listening, view, openId, current, waiting, rest, rewriting, replacing, onlyHere, shownWaiting, shownRest, elsewhere, elsewhereWaiting,
-    refresh, start, show, back, withdraw, restore, rewrite, putBack, cancelRewrite,
+    items, count, listening, view, openId, current, waiting, rest, rewriting, returning, aside, setAside, replacing, onlyHere, shownWaiting, shownRest, elsewhere, elsewhereWaiting,
+    refresh, start, show, back, withdraw, restore, rewrite, putBack, cancelRewrite, returnDraft, dropReturn, leaveReturn, cancelReturn,
   }
 })
