@@ -35,10 +35,10 @@ const lines = computed<Line[]>(() => {
   const row = (x: InboxItem): Line => ({ key: `i${x.id}`, type: 'row', x })
   const waiting = ib.shownWaiting
   const rest = ib.shownRest
-  if (waiting.length) {
-    out.push({ key: 'g-wait', type: 'group', label: t('ib.waiting'), n: waiting.length }, { key: 'hint', type: 'hint' })
-    out.push(...waiting.map(row))
-  }
+  if (waiting.length) out.push({ key: 'g-wait', type: 'group', label: t('ib.waiting'), n: waiting.length })
+  // what to type for those waiting; that the agent listens is said with none waiting too
+  if (waiting.length || ib.listening) out.push({ key: 'hint', type: 'hint' })
+  out.push(...waiting.map(row))
   if (rest.length) {
     if (waiting.length) out.push({ key: 'g-rest', type: 'group', label: t('ib.ended'), n: rest.length })
     out.push(...rest.map(row))

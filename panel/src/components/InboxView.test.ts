@@ -149,6 +149,20 @@ describe('InboxView', () => {
     expect(document.querySelector('[data-cmd]')).toBeNull()
   })
 
+  it('the agent listening is said with nothing waiting too, on top, also of an empty inbox', async () => {
+    const { ib } = await view([item(5, 'drafted'), item(4, 'ended')], true)
+    const said = document.querySelector('[data-listen]')!
+    expect(said.textContent).toContain('The agent is listening')
+    expect(said.compareDocumentPosition(rows()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // it stops: with nothing waiting there is nothing to tell the agent to do
+    ib.listening = false
+    await flushPromises()
+    expect(document.querySelector('.ib-hint:not(.ibr-leave-active)')).toBeNull()
+    for (const w of mounted.splice(0)) w.unmount()
+    await view([], true)
+    expect(document.querySelector('[data-listen]')).not.toBeNull()
+  })
+
   it('arrows move along the rows, Enter opens one, and back the focus is on its row', async () => {
     const { ib } = await view([item(7, 'new'), item(5, 'read'), item(4, 'ended')])
     rows()[0].focus()
