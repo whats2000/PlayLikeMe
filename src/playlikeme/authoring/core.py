@@ -469,6 +469,42 @@ class Authoring:
             image = self.check_mark(mark)
             return self._store_mark(scenario, mark, image, source)
 
+    def agent_mark(self, scenario: str, mark: Mark, item: int | None = None) -> MarkView:
+        """The agent keeps a box the author pointed at as a mark on a template of the live version
+        or of a waiting draft. `item`: the inbox item it came from. A box already marked on this
+        template, archived or not, is refused: what the author decided about it stands."""
+        with self._lock:
+            self._check_scenario(scenario)
+            image = self.check_mark(mark)
+            if item is not None:
+                h = self._item(HandoffQueue(self.ws.queue_file), item)
+                if h.state == "withdrawn":
+                    self._check_open(HandoffQueue(self.ws.queue_file), item)   # says which refusal
+                if h.scenario != scenario:
+                    raise StoreError(f"item {item} is about {h.scenario}, not {scenario}")
+            stores = self._waiting_templates(scenario)
+            if not any(st.files(mark.template) for st in stores):
+                raise StoreError(f"no template {mark.template} in {scenario} (live, or a waiting draft)")
+            box = tuple(int(v) for v in mark.box)
+            for s in MarkSet(self.ws.marks_dir(scenario) / mark.template).list():
+                if s.box == box and np.array_equal(read_image(s.frame_file), image):
+                    raise StoreError(f"this box is already mark {s.id} ({s.label}{', archived' if s.archived else ''}): "
+                                     "use relabel_mark or restore_mark, if the author agrees")
+            made = self._store_mark(scenario, mark, image, "agent", {"kind": "agent", "handoff": item})
+            return next(v for v in self.marks(scenario, mark.template) if v.sample.id == made.id)
+
+    def _waiting_templates(self, scenario: str) -> list[TemplateStore]:
+        """The templates of the live version, then of each draft that waits (one that does not
+        load is left out)."""
+        refs = [None, *(d.ref for d in self.drafts(scenario) if d.state == "pending")]
+        out = []
+        for ref in refs:
+            try:
+                out.append((self.load_live(scenario) if ref is None else self.load(scenario, ref)).templates)
+            except (StoreError, ScenarioError, OSError):
+                continue
+        return out
+
     def reject(self, scenario: str, ref: str, note: str, marks=(), context: dict | None = None,
                prompt: str | None = None, pictures: dict[int, bytes] | None = None) -> None:
         """Send draft `ref` back to the agent: it goes to the archive, and an inbox item says so.

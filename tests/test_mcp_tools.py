@@ -30,7 +30,7 @@ from test_authoring_drafts import yaml_with
 TABLE = {"list_scenarios", "get_status", "get_scenario", "get_step", "get_incident", "get_frame",
          "get_marks", "get_samples", "get_handoffs", "propose_change", "verify", "reply_handoff",
          "identify_frame", "test_node", "cut_template", "get_handoff_image", "get_draft_changes",
-         "restore_draft", "delete_draft", "relabel_mark", "archive_mark", "restore_mark", "delete_mark",
+         "restore_draft", "delete_draft", "add_mark", "relabel_mark", "archive_mark", "restore_mark", "delete_mark",
          "get_inbox", "close_item"}
 
 
@@ -360,6 +360,46 @@ def test_the_agent_relabels_archives_takes_back_and_deletes(auth):
         tools.relabel_mark(auth, "toy", "go", m.id, "maybe")
 
 
+def test_the_agent_keeps_what_the_author_pointed_at(auth):
+    _bundle(auth)
+    go = BUTTONS["list"]["go0"]
+    ref, box = "incident/toy-000001-stuck/1", [go.x, go.y, go.w, go.h]
+    hid = auth.handoff(None, "@image1 is recognised wrongly", [], scenario="toy")
+    out = tools.add_mark(auth, "toy", "go", ref, box, "look_alike", hid)
+    [v] = auth.marks("toy", "go")
+    assert (v.sample.source, v.sample.label, list(v.sample.box)) == ("agent", "look_alike", box)
+    assert v.sample.via["kind"] == "agent" and v.sample.via["handoff"] == hid
+    # the real button marked as a look-alike: the live version finds it, so it is told as wrong
+    assert v.sample.id in _text(out) and "gets it wrong" in _text(out) and out[1]["type"] == "image"
+    # the author archived it: the agent cannot bring it back by marking the box again
+    auth.archive_mark("toy", "go", v.sample.id, True)
+    for label in ("look_alike", "should_match"):
+        with pytest.raises(ToolError, match="already mark .* archived"):
+            tools.add_mark(auth, "toy", "go", ref, box, label)
+    assert [m.sample.archived for m in auth.marks("toy", "go")] == [True]
+
+
+def test_add_mark_refuses_what_it_cannot_keep(auth):
+    _bundle(auth)
+    go = BUTTONS["list"]["go0"]
+    ref, box = "incident/toy-000001-stuck/1", [go.x, go.y, go.w, go.h]
+    for args, why in (
+        (("nothing_here", ref, box, "look_alike"), "no template"),
+        (("go", ref, box, "maybe"), "label"),
+        (("go", ref, [0, 0, 99999, 5], "look_alike"), "fit"),
+        (("go", "incident/toy-000001-stuck/99", box, "look_alike"), "no longer kept"),
+        (("go", "a picture", box, "look_alike"), "frame"),
+        (("go", ref, box, "look_alike", 99), "99"),
+    ):
+        with pytest.raises(ToolError, match=why):
+            tools.add_mark(auth, "toy", *args)
+    hid = auth.handoff(None, "look", [], scenario="toy")
+    auth.withdraw_item(hid)
+    with pytest.raises(ToolError, match="withdr"):
+        tools.add_mark(auth, "toy", "go", ref, box, "look_alike", hid)
+    assert auth.marks("toy", "go") == []
+
+
 def test_get_marks_shows_an_archived_box_marked_again_back_with_its_new_label(auth):
     m = _go_mark(auth)
     tools.archive_mark(auth, "toy", "go", m.id)
@@ -376,6 +416,10 @@ def test_the_agents_changes_to_marks_are_told_to_every_panel(auth):
     mcp = build_mcp(auth, bus)
     m = _go_mark(auth)
     told = {"type": "marks", "scenario": "toy", "template": "go"}
+    x, y, w, h = m.box
+    anyio.run(mcp.call_tool, "add_mark", {"scenario": "toy", "template": "go", "frame": m.origin,
+                                           "box": [x - 1, y, w, h], "label": "should_match"})
+    assert sub.get(timeout=1) == told
     for name in ("relabel_mark", "archive_mark", "restore_mark", "archive_mark", "delete_mark"):
         args = {"scenario": "toy", "template": "go", "mark": m.id}
         anyio.run(mcp.call_tool, name, {**args, "label": "look_alike"} if name == "relabel_mark" else args)

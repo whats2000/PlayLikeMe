@@ -138,7 +138,7 @@ test('a node on a template with no marks says how they come', async ({ page }) =
   await node(page, 'n:ok:conditions:0')
   await expect(tm(page).locator('.sec')).toHaveText('Marks · ok 0')
   await expect(tm(page).locator('.tm-empty')).toHaveClass(/\bon\b/)
-  await expect(tm(page).locator('.tm-empty')).toContainText('Mark a box when you hand a step to the agent or send a draft back')
+  await expect(tm(page).locator('.tm-empty')).toContainText('Point at a place when you write to the agent, and it keeps what is useful here')
 })
 
 test('an archived box marked again comes back into the open list with its new label and source', async ({ page }) => {

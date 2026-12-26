@@ -20,6 +20,16 @@ author checks every change in the panel. These rules hold for any agent.
   the boxes the author marked "should match" and the look-alikes that must
   not. A bar that looks safe
   because only one side was measured is the usual way a scenario breaks.
+- **Keep what the author points at.** When they box a place on a recorded
+  frame and say it is recognised wrongly, or not at all, keep it with
+  `add_mark(scenario, template, frame, box, label, item=id)`: `should_match`
+  where the template is there, `look_alike` where it is not. They never choose
+  the template or the label themselves, so say in the chat what you kept and as
+  what. Take the box round the thing itself, at least as large as the template,
+  and look at the crop that comes back. Keep only what teaches the template
+  something. If it is unclear which template or which label they mean, ask
+  first. A box on the canvas or the panel is not a mark: it only shows you what
+  they mean.
 - A label you give a mark is a proposal for the author to confirm. Archived
   marks (`get_marks` says which) are left out of verify; `relabel_mark`,
   `archive_mark`, `restore_mark` and `delete_mark` change them as the author

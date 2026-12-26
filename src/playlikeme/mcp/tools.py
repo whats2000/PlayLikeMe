@@ -26,6 +26,7 @@ from playlikeme.daemon.frames import encode
 from playlikeme.daemon.wire import to_json
 from playlikeme.imageio import read_image
 from playlikeme.store.handoffs import subject
+from playlikeme.store.marks import Mark
 
 log = logging.getLogger(__name__)
 
@@ -343,6 +344,32 @@ def _on_mark(fn, scenario: str, template: str, mark: str, *args):
         return fn(scenario, template, mark, *args)
     except KeyError:
         raise ToolError(f"no mark {mark} on {template}") from None
+
+
+@_errors
+def add_mark(auth: Authoring, scenario: str, template: str, frame: str, box, label: str, item=None) -> list[dict]:
+    """Keep a box of a recorded frame as a mark; answers its score, whether live gets it right, and
+    the crop, so a wrong box shows at once."""
+    ref = str(frame)
+    _frame(auth, ref)   # a bad ref or a frame that is gone, said as get_frame says it
+    mark = Mark(ref, _box(box), label, template)
+    item = None if item is None else _whole(item, "item")
+    try:
+        v = auth.agent_mark(scenario, mark, item)
+    except ValueError as e:   # a wrong label, box or template name, which the agent can put right
+        raise ToolError(_one_line(e)) from None
+    s = v.sample
+    if v.score is None:
+        how = "it has no score on the live version (the box is smaller than the template, or live has no such template)"
+    elif v.bar is None:
+        how = f"score {v.score:.3f}, no bar on the live version"
+    else:
+        right = v.score >= v.bar if s.label == "should_match" else v.score < v.bar
+        how = f"score {v.score:.3f}, bar {v.bar}: the live version gets it {'right' if right else 'wrong'}"
+    crop = read_image(s.crop_file)
+    return [_text(f"kept {s.id} on {template} as {s.label}; {how}. Every draft is checked against it now. "
+                  "Tell the author in the chat what you kept and as what: they can change it in the panel."),
+            *([_image(_encode(crop, max_side=THUMB_SIDE))] if crop is not None else [])]
 
 
 @_errors

@@ -104,7 +104,7 @@ describe('TemplateMarks', () => {
   it('with no marks, it says how they come', async () => {
     const { w } = await make([])
     expect(w.find('.tm-empty').classes()).toContain('on')
-    expect(w.find('.tm-empty').text()).toContain('Mark a box when you hand a step to the agent or send a draft back')
+    expect(w.find('.tm-empty').text()).toContain('Point at a place when you write to the agent, and it keeps what is useful here')
     expect(w.find('.tm-full').classes()).not.toContain('on')
   })
 

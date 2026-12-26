@@ -1001,7 +1001,7 @@
   "tm": {
     "head": "Marks · {t}",
     "headTip": "Boxes you marked on this picture. Every draft is checked against them.\nKept on this computer only",
-    "empty": "None yet. Mark a box when you hand a step to the agent or send a draft back",
+    "empty": "None yet. Point at a place when you write to the agent, and it keeps what is useful here",
     "rowTip": "Click to see it on its frame",
     "label_should_match": "Should match",
     "label_look_alike": "Look-alike",

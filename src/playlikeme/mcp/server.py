@@ -123,6 +123,16 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
         return await call(tools.get_marks, scenario, template, limit, include_archived)
 
     @tool
+    async def add_mark(scenario: str, template: str, frame: str, box: list, label: str, item: int | str | None = None):
+        """Keep box [x, y, w, h] (frame pixels) of a recorded frame as a mark on a template, so
+        every later draft is checked against it: should_match (the template is there) or look_alike
+        (it is not, and must not be found). For what the author pointed at and said, once it is
+        clear; else ask them first. `item`: the inbox item it came from. Tell the author what you kept."""
+        out = await call(tools.add_mark, scenario, template, frame, box, label, item)
+        publish_marks(scenario, template)
+        return out
+
+    @tool
     async def relabel_mark(scenario: str, template: str, mark: str, label: str):
         """Change a mark's label to should_match or look_alike, as the author's label menu does.
         Relabel only what the author confirmed, or what is plainly wrong."""

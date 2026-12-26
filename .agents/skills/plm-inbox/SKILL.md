@@ -19,6 +19,8 @@ chat: the author reads you here and answers here.
    - Read it whole with `get_inbox(id)` (this marks it read; a listing does
      not). Images: `get_handoff_image(id, "mark <n>")`.
    - Deal with it by the authoring rules (`.agents/skills/plm-authoring/SKILL.md`).
+     A place on a frame the author says is recognised wrongly is kept with
+     `add_mark(..., item=id)`, so no later draft makes that mistake again.
    - End it with **`propose_change(..., item=id)`** (a draft came of it),
      `restore_draft(..., item=id)` or `delete_draft(..., item=id)` (a draft
      sent back), or **`close_item(id)`** (dealt with, no draft).

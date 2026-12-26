@@ -1001,7 +1001,7 @@
   "tm": {
     "head": "標記 · {t}",
     "headTip": "你在這張圖上框過的地方。每個草稿都會拿它們來檢查。\n只存在這台電腦上",
-    "empty": "還沒有。把一步交給 Agent 或退回草稿時框出來，就會存在這裡",
+    "empty": "還沒有。你圈給 Agent 看的地方，Agent 會把有用的存在這裡",
     "rowTip": "點一下，在原本的畫面上看",
     "label_should_match": "應該對上",
     "label_look_alike": "長得像的",
