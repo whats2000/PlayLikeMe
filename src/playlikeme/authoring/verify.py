@@ -3,7 +3,6 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Verify a draft: the author's samples and recorded frames, draft against live."""
-import json
 import os
 import random
 import re
@@ -22,7 +21,7 @@ from playlikeme.geometry import Rect
 from playlikeme.imageio import read_image
 from playlikeme.nodes.protocol import Verdict
 from playlikeme.scenario.schema import NodeRef
-from playlikeme.store.samples import SampleSet
+from playlikeme.store.marks import MarkSet
 
 
 @dataclass(frozen=True)
@@ -152,7 +151,9 @@ def _check_samples(auth, scenario, loaded):
             skipped.append(where)  # needs its preprocess result; cannot run alone
             continue
         if params.template not in cache:
-            cache[params.template] = SampleSet(auth.ws.samples_dir(scenario) / params.template).list()
+            # an archived mark is left out: the author set it aside
+            cache[params.template] = [s for s in MarkSet(auth.ws.marks_dir(scenario) / params.template).list()
+                                      if not s.archived]
         for s in cache[params.template]:
             image = read_image(s.frame_file)
             res = _run_sample(loaded, params, image, s.box)
@@ -164,32 +165,24 @@ def _check_samples(auth, scenario, loaded):
     return checks, skipped
 
 
-def _incident_scenario(bundle) -> str | None:
-    """The scenario an incident bundle names; its folder name is not proof (`toy-2-…` starts with `toy-`)."""
-    try:
-        info = json.loads((bundle / "incident.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return info.get("scenario_id") if isinstance(info, dict) else None
-
-
 def _frame_refs(auth, scenario, limit):
     """The newest `limit` frames: this scenario's incident frames and the run-log frames still kept."""
     found: dict[str, float] = {}
-    inc = auth.ws.incidents_dir
-    if inc.is_dir():
-        for b in inc.iterdir():
-            if b.is_dir() and _incident_scenario(b) == scenario and (b / "frames").is_dir():
-                for p in (b / "frames").glob("*.png"):
-                    if p.stem.isdigit():
-                        found[f"incident/{b.name}/{int(p.stem)}"] = p.stat().st_mtime
-    from playlikeme.engine.runlog import RunLog
+    for name in auth.ws.incidents(scenario):
+        b = auth.ws.incident_dir(name)
+        if b is not None and (b / "frames").is_dir():
+            for p in (b / "frames").glob("*.png"):
+                if p.stem.isdigit():
+                    found[f"incident/{name}/{int(p.stem)}"] = p.stat().st_mtime
     for run in auth.ws.runs(scenario):
-        log = auth.ws.runs_dir / run / "log.jsonl"
-        for line in RunLog.read(log) if log.is_file() else ():
-            fid = line.get("frame")
-            p = auth.ws.runs_dir / run / "frames" / f"{fid}.png"
-            if fid and p.is_file():
+        db = auth.ws.read_run(run)
+        if db is None:
+            continue
+        with db:
+            kept = {x["frame"] for x in db.frames()}
+        for fid in kept:
+            p = auth.ws.run_dir(run) / "frames" / f"{fid}.png"
+            if p.is_file():
                 found[f"run/{run}/{fid}"] = p.stat().st_mtime
     return [r for r, _ in sorted(found.items(), key=lambda kv: (kv[1], kv[0]), reverse=True)[:limit]]
 

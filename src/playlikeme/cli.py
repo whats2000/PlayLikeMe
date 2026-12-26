@@ -4,10 +4,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The ``playlikeme`` command."""
 import argparse
+import sys
 import time
 from pathlib import Path
 
 from playlikeme import __version__
+from playlikeme.folder import default_scenarios, default_workspace
 
 DEFAULT_PORT = 9333  # the debug Chrome's port; see backends/cdp/chrome.py
 _sleep = time.sleep  # the CLI waits between polls while a run yields; the engine never sleeps
@@ -33,7 +35,10 @@ def build_parser() -> argparse.ArgumentParser:
     chrome = sub.add_parser("chrome", help="start the debug Chrome that 'run' attaches to")
     chrome.add_argument("url", nargs="?", default=None)
     chrome.add_argument("--port", type=int, default=DEFAULT_PORT)
-    chrome.add_argument("--profile", type=Path, default=None)
+    chrome.add_argument("--profile", type=Path, default=None,
+                        help="default: chrome-profile in the workspace of the app's folder")
+    chrome.add_argument("--scenario", type=Path, default=None,
+                        help="open the page and window size this scenario declares (a given url wins)")
 
     cut = sub.add_parser("cut-glyphs", help="cut glyph exemplars from a frame the scenario reads")
     cut.add_argument("scenario", type=Path)
@@ -54,14 +59,27 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--incidents", type=Path, default=None)
     run.add_argument("--max-steps", type=int, default=None, help="default: until a pause or Ctrl+C")
 
+    inbox = sub.add_parser("inbox", help="tell an agent of what the author hands over (its mailbox)")
+    act = inbox.add_subparsers(dest="action", required=True)
+    wait = act.add_parser("wait", help="wait for a new item, print it and exit")
+    wait.add_argument("--after", type=int, default=0, help="only items with a higher id")
+    watch = act.add_parser("watch", help="print each item as it comes, until stopped")
+    watch.add_argument("--after", type=int, default=0, help="only items with a higher id")
+    for p in (wait, watch):
+        p.add_argument("--workspace", type=Path, default=None,
+                       help="default: workspace in the app's folder")
+
     serve = sub.add_parser("serve", help="start the local daemon for the panel and the agent")
     serve.add_argument("--workspace", type=Path, default=None,
-                       help="default: PlayLikeMe in the user data folder")
+                       help="default: workspace in the app's folder (the clone run from, or where the app is)")
+    serve.add_argument("--scenarios", type=Path, default=None,
+                       help="the folder of scenarios (default: scenarios in the app's folder)")
     serve.add_argument("--port", type=int, default=47615)
-    serve.add_argument("--chrome-port", type=int, default=DEFAULT_PORT,
-                       help="the debug Chrome that runs attach to")
+    serve.add_argument("--chrome-port", type=int, default=None,
+                       help="the debug Chrome that runs attach to (default: the one the panel last "
+                            f"used in this workspace, else {DEFAULT_PORT})")
     serve.add_argument("--ui-dir", type=Path, default=None,
-                       help="dev: serve this folder at / instead of the placeholder page")
+                       help="serve this folder at / (default: panel/dist of the clone run from, once built)")
     return parser
 
 
@@ -83,8 +101,21 @@ def main(argv: list[str] | None = None) -> int:
         return _cut_glyphs(args)
     if args.command == "serve":
         return _serve(args)
+    if args.command == "inbox":
+        return _inbox(args)
     parser.print_help()
     return 0
+
+
+def _inbox(args) -> int:
+    from playlikeme import inbox_cli
+    workspace = default_workspace(args.workspace)
+    try:
+        if args.action == "wait":
+            return inbox_cli.wait(workspace, args.after, sys.stdout)
+        return inbox_cli.watch(workspace, sys.stdout, after=args.after)
+    except KeyboardInterrupt:
+        return 130
 
 
 def _check(args) -> int:
@@ -206,19 +237,36 @@ def _print_report(r) -> bool:
 def _chrome(args) -> int:
     from playlikeme.backends.cdp import chrome
     from playlikeme.backends.cdp.transport import CdpError
+    if args.scenario:   # what the panel's start box does: the scenario's page and window size
+        return _chrome_for(args)
     try:
         chrome.list_targets(args.port)
         print(f"the debug Chrome is already running on port {args.port}")
         return 0
     except CdpError:
         pass
-    profile = args.profile or chrome.default_profile()
+    profile = args.profile or chrome.profile_in(default_workspace())
     try:
         chrome.launch_chrome(args.url, port=args.port, profile=profile)
     except CdpError as e:
         print(f"error: {e}")
         return 1
     print(f"debug Chrome started on port {args.port}, profile {profile}")
+    return 0
+
+
+def _chrome_for(args) -> int:
+    from playlikeme.backends.cdp import chrome, launch
+    from playlikeme.scenario.launch import resolve
+    from playlikeme.scenario.load import ScenarioError, load_scenario
+    try:
+        plan = resolve(load_scenario(args.scenario).scenario)
+        profile = args.profile or chrome.profile_in(default_workspace())
+        opened = launch.open_chrome(args.url or plan.url, plan.window, args.port, profile)
+    except (ScenarioError, OSError, launch.LaunchError, launch.CdpError) as e:
+        print(f"error: {e}")
+        return 1
+    print(f"debug Chrome open on port {opened.port}, profile {profile}")
     return 0
 
 
@@ -232,6 +280,9 @@ def _run(args) -> int:
         loaded = load_scenario(args.scenario)
     except ScenarioError as e:
         print(f"error: {e}")
+        return 1
+    if not loaded.scenario.states and args.mode != "observe":   # with no states it can only observe
+        print(f"error: {loaded.scenario.id} has nothing to run yet")
         return 1
     clock = SystemClock()
     backend = CdpBackend(clock, port=args.port)
@@ -272,5 +323,25 @@ def _run(args) -> int:
 def _serve(args) -> int:
     from playlikeme.backends.cdp import chrome
     from playlikeme.daemon import serve
-    workspace = args.workspace or chrome.user_data_dir() / "PlayLikeMe"
-    return serve.run(workspace, args.port, args.chrome_port, ui_dir=args.ui_dir)
+    from playlikeme.daemon.agent_config import clone_root
+    root = clone_root()
+    workspace = default_workspace(args.workspace)
+    ui_dir, scenarios = clone_defaults(root, args.ui_dir, args.scenarios)
+    # an earlier version kept the workspace in the user data folder: moved into this one once
+    before = chrome.user_data_dir() / "PlayLikeMe" if args.workspace is None else None
+    before_profile = chrome.old_profile() if args.workspace is None else None
+    return serve.run(workspace, args.port, args.chrome_port, ui_dir=ui_dir,
+                     scenarios=scenarios, agent_root=root, before=before, before_profile=before_profile)
+
+
+def clone_defaults(root: Path | None, ui_dir: Path | None,
+                   scenarios: Path | None) -> tuple[Path | None, Path]:
+    """What `serve` serves when no option says: `scenarios/` in the app's folder (made if
+    missing: in a clone it is gitignored), and run from a clone the panel built in
+    `panel/dist`. Options given always win."""
+    if root is not None and ui_dir is None and (root / "panel" / "dist" / "index.html").is_file():
+        ui_dir = root / "panel" / "dist"
+    if scenarios is None:
+        scenarios = default_scenarios()
+        scenarios.mkdir(parents=True, exist_ok=True)
+    return ui_dir, scenarios

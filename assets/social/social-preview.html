@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<!-- PlayLikeMe - GitHub social preview (1280x640). Render: node assets/social/render.mjs -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --brand: #6C63FF;
+    --brand-soft: #B9B4FF;
+    --bg: #0D0C18;
+    --card: #17162A;
+    --card-line: #2C2A4A;
+    --text: #F4F3FF;
+    --muted: #9C99C2;
+    --ok: #3DD68C;
+    --stop: #FF5C6C;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    position: relative;
+    font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(circle at 78% 42%, rgba(108, 99, 255, .30), transparent 46%),
+      radial-gradient(circle at 8% 100%, rgba(108, 99, 255, .18), transparent 40%),
+      radial-gradient(rgba(255, 255, 255, .07) 1.2px, transparent 1.4px) 0 0 / 24px 24px,
+      var(--bg);
+  }
+
+  /* ---------- left: identity ---------- */
+  .left { position: absolute; left: 80px; top: 92px; width: 540px; }
+  .brand { display: flex; align-items: center; gap: 22px; }
+  .brand img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 10px 40px rgba(108, 99, 255, .45); }
+  .brand h1 { font-size: 68px; font-weight: 800; letter-spacing: -1.5px; line-height: 1; }
+  .tagline { margin-top: 34px; font-size: 34px; font-weight: 600; line-height: 1.25; letter-spacing: -.3px; }
+  .tagline em { font-style: normal; color: var(--brand-soft); }
+  .points { margin-top: 30px; list-style: none; display: grid; gap: 12px; }
+  .points li { display: flex; align-items: center; gap: 12px; font-size: 22px; color: #D6D4F2; }
+  .points li::before {
+    content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--brand); flex: none;
+  }
+  .foot {
+    position: absolute; left: 80px; bottom: 60px;
+    font-size: 18px; color: var(--muted); letter-spacing: .3px;
+  }
+  .foot b { color: var(--text); font-weight: 600; }
+
+  /* ---------- right: node graph ---------- */
+  .graph { position: absolute; left: 660px; top: 70px; width: 560px; height: 500px; }
+  svg.wires { position: absolute; inset: 0; overflow: visible; }
+  .node {
+    position: absolute; width: 236px;
+    background: var(--card); border: 1.5px solid var(--card-line); border-radius: 12px;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, .45);
+    font-size: 15px;
+  }
+  .node header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 12px; border-bottom: 1px solid var(--card-line);
+    font-size: 13px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted);
+  }
+  .node header i { width: 9px; height: 9px; border-radius: 50%; background: var(--brand); }
+  .node .body { padding: 10px 12px 12px; display: grid; gap: 7px; }
+  .row { display: flex; justify-content: space-between; align-items: center; color: #DAD8F5; }
+  .row span:last-child { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .ok { color: var(--ok) !important; font-weight: 600; }
+  .stop { color: var(--stop) !important; font-weight: 600; }
+  .port { position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
+          background: var(--bg); border: 2.5px solid var(--brand); }
+  .port.in { left: -7px; } .port.out, .port.right { right: -7px; }
+  .port.down { top: auto; bottom: -7px; left: 50%; margin: 0 0 0 -6px; border-color: #FF5C6C; }
+
+  /* recording strip */
+  .film { display: flex; gap: 5px; }
+  .film b { flex: 1; height: 34px; border-radius: 4px;
+            background: linear-gradient(135deg, #2E2A63, #4B43B8); }
+  .film b:nth-child(2) { background: linear-gradient(135deg, #3A3480, #6C63FF); }
+  .rec { display: inline-flex; align-items: center; gap: 6px; color: var(--stop); font-weight: 600; }
+  .rec::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--stop); }
+
+  /* detection preview with a drawn box */
+  .shot { position: relative; height: 64px; border-radius: 6px; overflow: hidden;
+          background: linear-gradient(160deg, #24214A, #1B1936); }
+  .shot::after { content: ""; position: absolute; left: 116px; top: 14px; width: 74px; height: 34px;
+                 border: 2px solid var(--ok); border-radius: 4px; box-shadow: 0 0 0 3px rgba(61, 214, 140, .18); }
+  .shot i { position: absolute; left: 14px; top: 16px; width: 80px; height: 8px; border-radius: 4px; background: #3B3770; }
+  .shot i + i { top: 32px; width: 56px; }
+
+  .node.unknown { border-color: rgba(255, 92, 108, .7); box-shadow: 0 0 0 4px rgba(255, 92, 108, .12), 0 14px 40px rgba(0, 0, 0, .45); }
+  .node.unknown header i { background: var(--stop); }
+</style>
+</head>
+<body>
+  <section class="left">
+    <div class="brand">
+      <img src="../icon/icon.svg" alt="">
+      <h1>PlayLikeMe</h1>
+    </div>
+    <p class="tagline">Record yourself playing a game.<br><em>It learns to play like you.</em></p>
+    <ul class="points">
+      <li>Scenarios built from nodes, not code</li>
+      <li>Acts only on what it clearly recognises</li>
+      <li>Stops and tells you why when unsure</li>
+    </ul>
+  </section>
+  <p class="foot"><b>Open source</b> · GPL-3.0 · Works with your coding agent (MCP) · 5 languages</p>
+
+  <section class="graph">
+    <svg class="wires" viewBox="0 0 560 500">
+      <defs>
+        <linearGradient id="w" x1="0" x2="1"><stop offset="0" stop-color="#6C63FF"/><stop offset="1" stop-color="#B9B4FF"/></linearGradient>
+      </defs>
+    </svg>
+
+    <div class="node" style="left:0; top:0">
+      <header><i></i>Your recording</header>
+      <div class="body">
+        <div class="film"><b></b><b></b><b></b><b></b></div>
+        <div class="row"><span class="rec">REC</span><span>142 frames</span></div>
+      </div>
+      <span class="port out" id="p1"></span>
+    </div>
+
+    <div class="node" style="left:324px; top:122px">
+      <span class="port in" id="p2"></span>
+      <header><i></i>State · Main screen</header>
+      <div class="body">
+        <div class="shot"><i></i><i></i></div>
+        <div class="row"><span>Find “Start”</span><span class="ok">match 0.97</span></div>
+        <div class="row"><span>Then</span><span>Click it</span></div>
+      </div>
+      <span class="port down" id="p3"></span>
+    </div>
+
+    <div class="node unknown" style="left:0; top:338px">
+      <span class="port right" id="p4" style="border-color:#FF5C6C"></span>
+      <header><i></i>Unknown screen</header>
+      <div class="body">
+        <div class="row"><span>Nothing matched</span><span class="stop">Paused</span></div>
+        <div class="row"><span>Frames saved</span><span>Ask your agent</span></div>
+      </div>
+    </div>
+  </section>
+<script>
+  // Draw wires between ports from their laid-out positions.
+  const svg = document.querySelector('svg.wires'), box = svg.getBoundingClientRect();
+  const at = id => { const r = document.getElementById(id).getBoundingClientRect();
+    return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top]; };
+  const wire = (d, attrs) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d); p.setAttribute('fill', 'none');
+    for (const k in attrs) p.setAttribute(k, attrs[k]); svg.appendChild(p); };
+  const [ax, ay] = at('p1'), [bx, by] = at('p2'), [cx, cy] = at('p3'), [dx, dy] = at('p4');
+  const k = (bx - ax) / 2;
+  wire(`M${ax} ${ay} C ${ax + k} ${ay}, ${bx - k} ${by}, ${bx} ${by}`, { stroke: 'url(#w)', 'stroke-width': 3 });
+  wire(`M${cx} ${cy} C ${cx} ${cy + 80}, ${dx + 90} ${dy}, ${dx} ${dy}`,
+       { stroke: '#FF5C6C', 'stroke-width': 3, 'stroke-dasharray': '7 7', opacity: .85 });
+</script>
+</body>
+</html>

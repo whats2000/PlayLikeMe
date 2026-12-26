@@ -13,12 +13,13 @@ import time
 import anyio
 import httpx
 import pytest
+from fixtures.runs import read_run, write_run
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
 from fixtures.toy import ToyBackend, render
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.authoring.drafts import Author
 from playlikeme.backends.replay import ReplayBackend
@@ -29,7 +30,6 @@ from playlikeme.daemon.app import create_app
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
 from playlikeme.engine.activity import FakeActivity
-from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.runner import Mode, Runner
 from playlikeme.mcp import tools
 from playlikeme.store.git import StoreError
@@ -143,13 +143,13 @@ def test_handle_exit_stops_runs_at_once():
 def _toy_runner(auth, backend, clock, mode=Mode.OBSERVE, activity=None):
     run = auth.ws.new_run("toy")
     runner = Runner(auth.load_live("toy"), backend, clock, mode=mode,
-                    incidents_dir=auth.ws.incidents_dir, run_log=run.log, frame_store=run.frames,
+                    incidents_dir=auth.ws.run_incidents_dir(run.id), run_log=run.log, frame_store=run.frames,
                     activity=activity)
     return run, runner
 
 
 def _lines(auth, rid):
-    return list(RunLog.read(auth.ws.runs_dir / rid / "log.jsonl"))
+    return read_run(auth.ws.run_dir(rid))
 
 
 def _ui(auth, rid):
@@ -227,15 +227,13 @@ def test_a_yielded_run_logs_its_wait_once(tmp_path):
 
 def test_ui_run_reads_an_older_log_that_repeated_waiting_lines(tmp_path):
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.runs_dir / "toy-0001"
+    d = auth.ws.run_dir("toy-0001")
     d.mkdir(parents=True)
     rows = [(0, "menu", "running"), (100, None, "held"), (350, None, "held"), (600, None, "held"),
             (1100, "menu", "running"), (1200, None, "running"), (1300, "menu", "stopped")]
-    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
-        for i, (t, state, status) in enumerate(rows):
-            f.write(json.dumps({"t_ms": t, "seq": i, "state": state, "fired": [], "refused": [],
-                                "status": status, "pause": None, "frame": None, "decisions": [],
-                                "swapped": False, "values": {}, "version": None}) + "\n")
+    write_run(d, ({"t_ms": t, "seq": i, "state": state, "fired": [], "refused": [],
+                   "status": status, "pause": None, "frame": None, "decisions": [],
+                   "swapped": False, "values": {}, "version": None} for i, (t, state, status) in enumerate(rows)))
     doc = _ui(auth, "toy-0001")
     assert doc["waiting_ms"] == 1000 and doc["unknown_ms"] == 100
     assert doc["dwell_ms"]["menu"] == 200 and _sums(doc)
@@ -409,20 +407,23 @@ def test_mode_sentence_lists_every_mode(tmp_path):
 
 # -- 9. MCP answers stay small ----------------------------------------------------
 
-def test_get_samples_returns_at_most_16_crops(tmp_path):
-    from playlikeme.store.samples import Mark
+def test_get_marks_returns_at_most_16_crops(tmp_path):
+    from playlikeme.store.marks import Mark
     from fixtures.toy import BUTTONS
     from playlikeme.imageio import write_image
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    d = auth.ws.incidents_dir / "b1"
+    d = incident_folder(auth.ws, "toy-000001-stuck")
     (d / "frames").mkdir(parents=True)
     (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
     write_image(d / "frames" / "000001.png", render("list"))
     go = BUTTONS["list"]["go0"]
     for i in range(20):
-        auth.mark("toy", Mark("incident/b1/1", (go.x + i % 5, go.y + i // 5, go.w, go.h), "should_match", "go"))
-    items = tools.get_samples(auth, "toy", "go", 100)
+        auth.mark("toy", Mark("incident/toy-000001-stuck/1", (go.x + i % 5, go.y + i // 5, go.w, go.h), "should_match", "go"))
+    items = tools.get_marks(auth, "toy", "go", 100)
     assert sum(1 for i in items if i["type"] == "image") == 16
+    # get_samples, its old name, still answers the same
+    assert tools.get_samples(auth, "toy", "go", 100) == items
+    assert (auth.ws.scenario_dir("toy") / ".plm" / "marks" / "go" / "labels.json").is_file()
 
 
 def test_get_handoffs_cuts_a_long_context(tmp_path):
@@ -474,6 +475,32 @@ def test_withdrawn_handoff_stays_withdrawn_when_seen(tmp_path):
     auth.handoffs(mark_seen=True)
     auth.mark_handoffs_seen([hid])
     assert auth.handoffs(mark_seen=False)[0].state == "withdrawn"
+
+
+def test_withdrawing_an_incident_handoff_takes_its_note_off_the_incident(tmp_path):
+    from playlikeme.store.feedback import read_feedback
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    d = incident_folder(auth.ws, "toy-000001-stuck")
+    (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
+    keep = auth.handoff("toy-000001-stuck", "keep this", [])
+    hid = auth.handoff("toy-000001-stuck", "take this back", [])
+    assert [r["note"] for r in read_feedback(d)] == ["keep this", "take this back"]
+    auth.withdraw_handoff(hid)
+    # a withdrawn handoff leaves nothing behind on the incident; the other stays
+    assert [r["note"] for r in read_feedback(d)] == ["keep this"]
+    assert "take this back" not in "".join(r["note"] for r in auth.incident("toy-000001-stuck").feedback)
+    assert {h.id: h.state for h in auth.handoffs(mark_seen=False)} == {hid: "withdrawn", keep: "new"}
+
+
+def test_feedback_written_before_handoffs_were_linked_is_kept_on_withdraw(tmp_path):
+    from playlikeme.store.feedback import add_feedback, read_feedback
+    auth = Authoring(toy_workspace(tmp_path), FakeClock())
+    d = incident_folder(auth.ws, "toy-000002-stuck")
+    (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
+    add_feedback(d, "an older note", [], "author", "2026-01-01T00:00:00")
+    hid = auth.handoff("toy-000002-stuck", "newer", [])
+    auth.withdraw_handoff(hid)
+    assert [r["note"] for r in read_feedback(d)] == ["an older note"]
 
 
 # -- 12. a busy workspace says so in one sentence --------------------------------
@@ -533,7 +560,7 @@ def test_incident_of_an_earlier_run_has_frames_after(tmp_path):
     wait_for(sub, ended(first))
     second = host.replay("toy", frames(tmp_path, 3, "f2"))
     wait_for(sub, ended(second))
-    [bundle] = [p.name for p in auth.ws.incidents_dir.iterdir()]
+    [bundle] = auth.ws.incidents()
     view = auth.incident(bundle)
     assert view.frames_after and all(f.startswith(f"run/{first}/") for f in view.frames_after)
     host.shutdown()

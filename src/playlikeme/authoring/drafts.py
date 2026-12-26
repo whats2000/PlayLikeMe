@@ -31,4 +31,7 @@ class Draft:
     base_version: int
     state: Literal["pending", "going_live", "live", "superseded", "rejected"]
     verify: dict | None
-    reject: dict | None
+    reject: dict | None              # {"note", "at"} once sent back; "at" is missing on older records
+    replaced_by: int | None = None   # the newer draft that replaced it while it waited
+    archived_at: str | None = None   # when it was sent back or replaced; None on older records
+    archived: bool = False           # sent back, or replaced: only deleting it from there removes it

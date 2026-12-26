@@ -21,11 +21,17 @@ log = logging.getLogger(__name__)
 
 
 async def _snapshot(ws: WebSocket) -> dict:
+    """The panel's first item. `api.LISTED` is its read's number (see `api.Lists`): kept here."""
     auth = ws.app.state.auth
-    live = {sid: to_json(await run_in_threadpool(auth.live_state, sid))
-            for sid in await run_in_threadpool(auth.scenario_ids)}
-    return {"type": "snapshot", "status": await api.status(ws),
-            "pending": len(await run_in_threadpool(auth.pending)), "live": live}
+    n = api.lists(ws.app).begin()
+    waiting, unread = await run_in_threadpool(auth.inbox_counts)
+    inbox = {"waiting": waiting, "unread": unread, "listening": ws.app.state.listeners.listening}
+    entries = await api.status(ws)
+    pending = len(await run_in_threadpool(auth.pending))
+    # a scenario added or deleted meanwhile: without it, the panel that shows it would leave it
+    n, entries = api.lists(ws.app).latest(n, entries)
+    return {"type": "snapshot", "status": entries, "pending": pending,
+            "live": {e["id"]: e["live"] for e in entries}, "inbox": inbox, api.LISTED: n}
 
 
 async def _after_swap(ws: WebSocket, scenario: str) -> bool:
@@ -56,9 +62,10 @@ async def _send(ws: WebSocket, item: dict) -> bool:
     return True
 
 
-async def _pump(ws: WebSocket, sub, ping_s: float) -> None:
+async def _pump(ws: WebSocket, sub, ping_s: float, listed: int = 0) -> None:
     """Returns when the client is gone. Its worker threads use a limiter of
-    their own, so readers never queue behind (or in front of) API calls."""
+    their own, so readers never queue behind (or in front of) API calls.
+    `listed`: the snapshot's read number; a list read before it is older than it."""
     limiter = anyio.CapacityLimiter(1)
     while True:
         item = await anyio.to_thread.run_sync(sub.get, ping_s, abandon_on_cancel=True, limiter=limiter)
@@ -66,6 +73,10 @@ async def _pump(ws: WebSocket, sub, ping_s: float) -> None:
             if not await _send(ws, {"type": "ping"}):
                 return
             continue
+        if api.LISTED in item:
+            if item[api.LISTED] < listed:
+                continue
+            item = {k: v for k, v in item.items() if k != api.LISTED}   # shared with other panels
         if not await _send(ws, item):
             return
         scenario = item.get("scenario")
@@ -86,11 +97,13 @@ async def stream(ws: WebSocket) -> None:
     bus = ws.app.state.bus or Bus()
     sub = bus.subscribe()  # before the snapshot, so nothing between them is lost
     try:
-        if not await _send(ws, await _snapshot(ws)):
+        snap = await _snapshot(ws)
+        listed = snap.pop(api.LISTED)
+        if not await _send(ws, snap):
             return
         async with anyio.create_task_group() as tg:
             tg.start_soon(_watch, ws, tg.cancel_scope)
-            await _pump(ws, sub, ws.app.state.ws_ping_s)
+            await _pump(ws, sub, ws.app.state.ws_ping_s, listed)
             tg.cancel_scope.cancel()
     finally:
         sub.close()

@@ -106,3 +106,17 @@ def test_cdp_click_sends_planned_moves():
     assert kinds.count("mouseMoved") > 3
     assert kinds[-2:] == ["mousePressed", "mouseReleased"]
     assert sum(slept) > 0.09
+
+
+def test_a_key_is_held_as_long_as_a_button():
+    from playlikeme.nodes.protocol import InputHandle
+    held = []
+
+    class Keys:
+        def key(self, k, plan=None): held.append((k, plan.hold_ms))
+
+    handle = InputHandle(Keys(), Humanize(hold_ms=(40, 60)), random.Random(1))
+    for _ in range(30):
+        handle.key("Enter")
+    assert {k for k, _ in held} == {"Enter"} and all(40 <= ms <= 60 for _, ms in held)
+    assert len({ms for _, ms in held}) > 1

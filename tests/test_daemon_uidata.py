@@ -10,17 +10,18 @@ import time
 from pathlib import Path
 
 import pytest
+from fixtures.runs import read_run, write_run
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from fixtures.toy import CLOSE, MARKER, toy_doc
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.cli import build_parser
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.app import create_app
 from playlikeme.daemon.host import RunnerHost
-from playlikeme.engine.runlog import RunLog
+from playlikeme.engine.rundb import RunReader, convert
 
 from test_daemon_api import Api, AUTH, BASE, PORT, TOKEN
 from test_daemon_host import ended, frames, wait_for
@@ -97,8 +98,9 @@ def test_ui_run_for_toy_replay(api):
     assert sum(run["dwell_ms"].values()) + run["unknown_ms"] == run["duration_ms"] > 0
     assert run["unknown_ms"] == 0
     assert set(run["dwell_ms"]) == {"menu", "list", "result"}
-    # A replay's clock is fake: its times are synthetic, and the log has no wall time.
-    assert run["kind"] == "replay" and run["clock"] == "synthetic" and run["wall_start"] is None
+    # A replay's clock is fake: its times are synthetic; when it ran is real.
+    assert run["kind"] == "replay" and run["clock"] == "synthetic"
+    assert abs(run["wall_end"] - time.time() * 1000) < 60_000 and run["wall_estimated"] is False
     assert run["status"] == "stopped" and run["reason"] == "end of frames"
     assert doc["runs"] == [rid]
     assert doc["versions"] == {**doc["versions"], "live": 1, "going_live": None, "pinned": None,
@@ -233,8 +235,12 @@ def test_incidents_match_their_own_run(tmp_path):
         second = a.get(f"/api/ui/run?scenario=toy&run={two}").json()["run"]["incidents"]
         assert len(first) == 1 and len(second) == 1 and first[0]["id"] != second[0]["id"]
         assert first[0]["seq"] == second[0]["seq"] and first[0]["kind"] == second[0]["kind"]
-        info = a.auth.ws.incidents_dir / second[0]["id"] / "incident.json"
-        assert json.loads(info.read_text(encoding="utf-8"))["run"] == two
+        # each run keeps its own in its folder, under an id unique among the scenario's runs
+        assert a.auth.ws.incident_dir(first[0]["id"]).parent == a.auth.ws.run_dir(one) / "incidents"
+        assert a.auth.ws.incident_dir(second[0]["id"]).parent == a.auth.ws.run_dir(two) / "incidents"
+        assert not (a.auth.ws.scenario_dir("toy") / "incidents").exists()
+        info = a.auth.ws.incident_dir(second[0]["id"]) / "incident.json"
+        assert json.loads(info.read_text(encoding="utf-8"))["run"] == a.auth.ws.run_dir(two).name
         # A bundle written before runs were recorded still matches by its pause line.
         old = json.loads(info.read_text(encoding="utf-8"))
         del old["run"]
@@ -258,20 +264,15 @@ def _decisions() -> list[dict]:
 def _long_run(auth: Authoring) -> str:
     """A 9000-step log, as a long real run writes it: mostly steps where nothing happens."""
     rid = "toy-0001"
-    d = auth.ws.runs_dir / rid
-    d.mkdir(parents=True)
+    d = auth.ws.run_dir(rid)
     decisions = _decisions()
     states = ("menu", "list", "result")
-    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
-        for i in range(N_STEPS):
-            state = states[(i // 100) % 3]
-            fired = ["event_0"] if i % 250 == 0 else []
-            f.write(json.dumps({"t_ms": 100 * i, "seq": i, "state": state, "fired": fired, "refused": [],
-                                "status": "running", "pause": None, "frame": None, "decisions": decisions,
-                                "swapped": False, "values": {}, "version": None}) + "\n")
+    write_run(d, ({"t_ms": 100 * i, "seq": i, "state": states[(i // 100) % 3],
+                   "fired": ["event_0"] if i % 250 == 0 else [], "refused": [],
+                   "status": "running", "pause": None, "frame": None, "decisions": decisions,
+                   "swapped": False, "values": {}, "version": None} for i in range(N_STEPS)))
     for k in range(30):   # a full incidents folder, none of them this run's
-        b = auth.ws.incidents_dir / f"toy-{k:06d}-stuck"
-        b.mkdir(parents=True)
+        b = incident_folder(auth.ws, f"toy-{k:06d}-stuck", run="toy-0099")
         (b / "incident.json").write_text(json.dumps({
             "kind": "stuck", "reason": "r", "mode": "observe", "scenario_id": "toy", "run": "toy-0099",
             "trace": [{"t_ms": 0, "seq": k, "kind": "pause"}]}), encoding="utf-8")
@@ -280,13 +281,10 @@ def _long_run(auth: Authoring) -> str:
 
 def test_long_run_is_compact_and_read_once(api, monkeypatch):
     rid = _long_run(api.auth)
+    convert(api.auth.ws.run_dir(rid))      # an older log, converted once
     reads = []
-    real = RunLog.read
-
-    def counting(path):
-        reads.append(path)
-        return real(path)
-    monkeypatch.setattr(RunLog, "read", staticmethod(counting))
+    real = RunReader.lines
+    monkeypatch.setattr(RunReader, "lines", lambda self, *a, **k: reads.append(1) or real(self, *a, **k))
     started = time.perf_counter()
     r = api.get(f"/api/ui/run?scenario=toy&run={rid}")
     took = time.perf_counter() - started
@@ -315,15 +313,14 @@ def _run_with(auth: Authoring, rid: str, steps: list[tuple[str | None, str | Non
     """A run log of (state, frame id, keep the frame file) steps."""
     from fixtures.toy import render
     from playlikeme.imageio import write_image
-    d = auth.ws.runs_dir / rid
+    d = auth.ws.run_dir(rid)
     (d / "frames").mkdir(parents=True)
-    with (d / "log.jsonl").open("w", encoding="utf-8") as f:
-        for i, (state, fid, keep) in enumerate(steps):
-            f.write(json.dumps({"t_ms": 100 * i, "seq": i, "state": state, "fired": [], "refused": [],
-                                "status": "running", "pause": None, "frame": fid, "decisions": [],
-                                "swapped": False, "values": {}, "version": None}) + "\n")
-            if fid and keep:
-                write_image(d / "frames" / f"{fid}.png", render("menu"))
+    write_run(d, ({"t_ms": 100 * i, "seq": i, "state": state, "fired": [], "refused": [],
+                   "status": "running", "pause": None, "frame": fid, "decisions": [],
+                   "swapped": False, "values": {}, "version": None} for i, (state, fid, _) in enumerate(steps)))
+    for _, fid, keep in steps:
+        if fid and keep:
+            write_image(d / "frames" / f"{fid}.png", render("menu"))
 
 
 def test_state_frames_name_each_states_latest_kept_frame(api):
@@ -350,10 +347,9 @@ def test_state_frames_empty_without_runs(api):
 
 def test_a_logged_stop_shows_its_reason_without_the_host(api):
     _run_with(api.auth, "toy-0001", [("menu", None, False)])
-    f = api.auth.ws.runs_dir / "toy-0001" / "log.jsonl"
-    last = json.loads(f.read_text(encoding="utf-8").splitlines()[-1])
-    f.write_text(f.read_text(encoding="utf-8") + json.dumps(
-        {**last, "seq": 1, "status": "stopped", "stop": "the daily count is used up"}) + "\n", encoding="utf-8")
+    d = api.auth.ws.run_dir("toy-0001")
+    lines = read_run(d)
+    write_run(d, [*lines, {**lines[-1], "seq": 1, "status": "stopped", "stop": "the daily count is used up"}])
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
     assert run["status"] == "stopped" and run["reason"] == "the daily count is used up"
 
@@ -388,10 +384,6 @@ def test_a_changed_ui_folder_is_announced_once_it_settles(tmp_path):
         assert [i for i in seen if i.get("type") == "ui_changed"] == [{"type": "ui_changed"}]
 
 
-def _ranges_file(auth, rid):
-    return auth.ws.runs_dir / rid / "frames" / "ranges.json"
-
-
 def test_ui_run_serves_the_ranges_of_steps_that_still_show_a_frame(api):
     # step 2 has no frame of its own and follows a deleted one; step 3 shows its own kept frame
     _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("list", "aaaaaaaaaaaaaaa2", False),
@@ -402,7 +394,6 @@ def test_ui_run_serves_the_ranges_of_steps_that_still_show_a_frame(api):
     assert "frame_kept" not in run["steps"][0]
     assert api.get(f"/frames/{run['steps'][0]['frame']}").status_code == 200
     assert api.get(f"/frames/{run['steps'][1]['frame']}").status_code == 404
-    assert _ranges_file(api.auth, "toy-0001").is_file()        # rebuilt from the log and written for next time
 
 
 def test_steps_before_the_first_frame_are_cleared(api):
@@ -417,27 +408,6 @@ def test_a_run_with_no_frames_at_all_has_none_throughout(api):
     assert run["frame_ranges"] == [[0, 1, None]]
 
 
-def test_an_index_written_before_the_third_state_is_rebuilt(api):
-    _run_with(api.auth, "toy-0001", [(None, None, False), ("menu", "aaaaaaaaaaaaaaa1", True)])
-    f = _ranges_file(api.auth, "toy-0001")
-    f.write_text(json.dumps({"n": 2, "ranges": [[0, 0, False], [1, 1, True]]}), encoding="utf-8")   # no "v": the old rule
-    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
-    assert run["frame_ranges"] == [[0, 0, None], [1, 1, True]]
-    assert json.loads(f.read_text(encoding="utf-8"))["v"] == 2
-
-
-def test_a_stored_index_is_used_and_a_live_runs_new_steps_extend_it(api):
-    _run_with(api.auth, "toy-0001", [("menu", "aaaaaaaaaaaaaaa1", True), ("menu", None, False),
-                                     ("list", "aaaaaaaaaaaaaaa2", True), ("list", None, False)])
-    f = _ranges_file(api.auth, "toy-0001")
-    f.write_text(json.dumps({"v": 2, "n": 2, "ranges": [[0, 1, True]]}), encoding="utf-8")   # written two steps ago
-    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
-    assert run["frame_ranges"] == [[0, 3, True]]
-    f.write_text(json.dumps({"v": 2, "n": 2, "ranges": [[0, 1, False]]}), encoding="utf-8")   # what it says, it says
-    run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
-    assert run["frame_ranges"] == [[0, 1, False], [2, 3, True]]
-
-
 def test_a_long_run_is_served_without_a_stat_per_step(api, monkeypatch):
     lines = [(None, "%016x" % i if i % 61 == 0 else None, False) for i in range(21387)]
     _run_with(api.auth, "toy-0001", lines)
@@ -447,3 +417,73 @@ def test_a_long_run_is_served_without_a_stat_per_step(api, monkeypatch):
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
     assert run["frame_ranges"] == [[0, 21386, False]]
     assert len([c for c in calls if "runs" in c.parts]) < 5
+
+
+def _paused_line(auth: Authoring, rid: str, pause: dict) -> None:
+    _run_with(auth, rid, [("menu", None, False)])
+    d = auth.ws.run_dir(rid)
+    lines = read_run(d)
+    write_run(d, [*lines, {**lines[-1], "seq": 1, "status": "paused", "pause": pause}])
+
+
+def test_a_paused_step_says_why_in_every_language(api):
+    from playlikeme.i18n import LANGS, t
+    _paused_line(api.auth, "toy-0001", {"kind": "unknown_state", "reason": "english",
+                                         "key": "pause.unknown_after_recovery", "args": {"count": 8}})
+    step = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"][1]
+    reasons = step["pause"]["reasons"]
+    assert set(reasons) == set(LANGS)
+    assert reasons["en"] == t("pause.unknown_after_recovery", "en").format(count=8)
+    assert "8" in reasons["zh-TW"] and reasons["zh-TW"] != reasons["en"]
+    assert step["pause"]["reason"] == "english"
+
+
+def test_a_pause_with_a_bad_template_keeps_its_key_and_an_older_log_has_no_reasons(api):
+    _paused_line(api.auth, "toy-0001", {"kind": "stuck", "reason": "x", "key": "pause.stuck", "args": {}})
+    _paused_line(api.auth, "toy-0002", {"kind": "stuck", "reason": "x"})
+    bad = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"][1]["pause"]["reasons"]
+    assert set(bad.values()) == {"pause.stuck"}
+    old = api.get("/api/ui/run?scenario=toy&run=toy-0002").json()["run"]["steps"][1]["pause"]
+    assert "reasons" not in old and old["reason"] == "x"
+
+
+def test_the_run_document_reads_the_store_a_fixed_number_of_times(api, monkeypatch):
+    """Each git call is a process, about 20 ms: every draft used to add four of them to opening the panel."""
+    from playlikeme.store.git import Git
+    calls = []
+    real = Git.run
+    monkeypatch.setattr(Git, "run", lambda self, repo, *a, **k: calls.append(a[0]) or real(self, repo, *a, **k))
+
+    def opened() -> int:
+        assert api.get("/api/ui/run?scenario=toy").status_code == 200
+        calls.clear()
+        assert api.get("/api/ui/run?scenario=toy").status_code == 200
+        return len(calls)
+
+    before = opened()
+    for i in range(3):
+        api.propose(0.8 + i / 100)
+    assert opened() == before
+
+
+def test_a_step_serves_the_inputs_it_sent_and_null_when_the_log_is_older(api):
+    _run_with(api.auth, "toy-0001", [("menu", None, False)] * 3)
+    d = api.auth.ws.run_dir("toy-0001")
+    lines = read_run(d)
+    act = {"event": "go", "index": 0, "kind": "drag", "at": [10, 20], "to": [110, 25]}
+    lines[1]["acts"], lines[2]["acts"] = [act], []
+    lines[2]["would"] = [act]
+    write_run(d, lines)
+    steps = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["steps"]
+    assert [x["acts"] for x in steps] == [None, [act], []]
+    assert [x["would"] for x in steps] == [None, None, [act]]
+
+
+def test_a_run_no_longer_hosted_keeps_the_mode_its_log_recorded(api):
+    _run_with(api.auth, "toy-0001", [("menu", None, False)] * 2)
+    get = lambda: api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]["mode"]   # noqa: E731
+    assert get() is None          # an older log
+    d = api.auth.ws.run_dir("toy-0001")
+    lines = [{**x, "mode": "observe"} for x in read_run(d)]
+    write_run(d, lines)
+    assert get() == "observe"

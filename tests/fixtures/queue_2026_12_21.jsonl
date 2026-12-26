@@ -1,0 +1,10 @@
+{"op": "next", "id": 3}
+{"op": "add", "id": 4, "incident": "toy-000001-stuck", "note": "the start button is not found", "marks": [{"frame": "incident/toy-000001-stuck/3", "box": [10, 20, 30, 40], "label": "should_match", "template": "go"}], "added": "2026-12-20T10:00:00+08:00", "context": {"view": "graph"}, "prompt": "<context></context>", "scenario": "toy"}
+{"op": "add", "id": 5, "incident": null, "note": "the menu waits too long", "marks": [], "added": "2026-12-20T10:05:00+08:00", "context": null, "prompt": "p5", "scenario": "toy"}
+{"op": "add", "id": 6, "incident": null, "note": "a reply came", "marks": [], "added": "2026-12-20T10:10:00+08:00", "context": null, "prompt": "p6", "scenario": "toy"}
+{"op": "add", "id": 7, "incident": null, "note": "taken back", "marks": [], "added": "2026-12-20T10:15:00+08:00", "context": null, "prompt": "p7", "scenario": null}
+{"op": "add", "id": 8, "incident": null, "note": "still unread", "marks": [], "added": "2026-12-20T10:20:00+08:00", "context": null, "prompt": "p8", "scenario": "toy"}
+{"op": "seen", "ids": [4, 5, 6, 7]}
+{"op": "answer", "id": 5, "text": null, "draft": "draft/2"}
+{"op": "answer", "id": 6, "text": "not a bug: the wait is on purpose", "draft": null}
+{"op": "withdraw", "id": 7}

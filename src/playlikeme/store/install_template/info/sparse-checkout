@@ -1,0 +1,24 @@
+# What an installed scenario leaves out: files a coding agent would take as instructions or settings.
+# One name a line, at any depth. Git reads this file, and so does store/repo.py.
+/*
+!CLAUDE.md
+!CLAUDE.local.md
+!AGENTS.md
+!AGENTS.override.md
+!GEMINI.md
+!copilot-instructions.md
+!*.instructions.md
+!*.prompt.md
+!*.agent.md
+!*.chatmode.md
+!.mcp.json
+!.cursorrules
+!.windsurfrules
+!.clinerules
+!.agents
+!.claude
+!.codex
+!.cursor
+!.gemini
+!.vscode
+!.windsurf

@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
+import re
 
 import pytest
 
@@ -29,7 +30,7 @@ def test_unknown_state_writes_bundle(toy, tmp_path):
     report = runner.run(100)[-1]
     bundle = report.incident
     assert bundle is not None and bundle.parent == tmp_path / "incidents"
-    assert bundle.name.startswith("toy-") and bundle.name.endswith("-unknown_state")
+    assert re.fullmatch(r"\d{6}-unknown_state", bundle.name)   # whose it is: the folder it is in
     data = json.loads((bundle / "incident.json").read_text(encoding="utf-8"))
     assert data["bundle_schema"] == 1
     assert data["kind"] == "unknown_state"

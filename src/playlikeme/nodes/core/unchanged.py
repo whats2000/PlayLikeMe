@@ -1,12 +1,19 @@
-# PlayLikeMe - core.unchanged: has an area stopped changing since the last step
+# PlayLikeMe - core.unchanged: is an area the same as it was before
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""core.unchanged compares a region of this frame with the same region of the
-previous step's frame: TRUE when they match (a list that no longer scrolls,
-an animation that has settled), FALSE when they differ, UNKNOWN when there is
-no previous frame to compare with. Nodes never wait; the runner's next step
-asks again."""
+"""core.unchanged compares a region of this frame with the same region of an
+earlier one: TRUE when they match, FALSE when they differ, UNKNOWN when there is
+no earlier frame to compare with. Nodes never wait; the runner's next step asks
+again.
+
+`since` names the earlier frame. "last_step": has it come to rest (a list that
+stopped scrolling, an animation that has settled)? "last_input": did the last
+input change anything (a list that is at its end does not move)? Right after an
+input the screen may not have moved yet, so ask "last_input" only of a screen
+that has come to rest."""
+from typing import Literal
+
 import cv2
 import numpy as np
 from pydantic import BaseModel, Field
@@ -18,6 +25,7 @@ from playlikeme.nodes.registry import register
 
 class UnchangedParams(BaseModel):
     region: RegionSpec
+    since: Literal["last_step", "last_input"] = "last_step"
     max_diff: float = Field(1.5, gt=0)      # mean absolute grey difference
     downscale: int = Field(4, ge=1)
 
@@ -30,19 +38,20 @@ def _grey(img: np.ndarray, factor: int) -> np.ndarray:
 
 @register
 class Unchanged(Node):
-    spec = NodeSpec(id="core.unchanged", version="1.0.0", kind=Kind.CONDITION,
+    spec = NodeSpec(id="core.unchanged", version="1.1.0", kind=Kind.CONDITION,
                     effects=frozenset({Effect.READ_SCREEN}), params=UnchangedParams)
 
     def run(self, ctx, params: UnchangedParams) -> Result:
         def note(text):
             return Result(Verdict.UNKNOWN, evidence=[Evidence(self.spec.id, None, None, text)])
-        if ctx.previous_frame is None:
-            return note("no previous frame")
+        earlier = ctx.previous_frame if params.since == "last_step" else ctx.input_frame
+        if earlier is None:
+            return note("no previous frame" if params.since == "last_step" else "no input yet")
         region = resolve_region(params.region, ctx, self.spec.id)
         if isinstance(region, Result):
             return region
         crops = []
-        for frame in (ctx.frame, ctx.previous_frame):
+        for frame in (ctx.frame, earlier):
             if region is not None and not region.inside(*frame.size):
                 return note("region outside frame")
             img = frame.image if region is None else \

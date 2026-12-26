@@ -7,6 +7,7 @@ import copy
 import cv2
 import numpy as np
 import pytest
+from fixtures.runs import write_run
 
 from fixtures.toy import toy_doc, write_toy_scenario
 from playlikeme.authoring import changes as ch
@@ -208,10 +209,10 @@ def test_to_json_is_plain_data(tmp_path):
 
 # -- summaries and languages -----------------------------------------------------
 
-def test_summary_text_in_all_four_languages(tmp_path):
+def test_summary_text_in_all_five_languages(tmp_path):
     b, a = _pair(tmp_path, lambda d: _go(d, threshold=0.9), lambda d: _go(d, threshold=0.85))
     texts = {lang: diff_scenarios(b, a, lang)[0].summary["text"] for lang in LANGS}
-    assert len(set(texts.values())) == 4 and all("0.85" in x and "0.9" in x for x in texts.values())
+    assert len(set(texts.values())) == 5 and all("0.85" in x and "0.9" in x for x in texts.values())
     assert all("change." not in x for x in texts.values())
 
 
@@ -314,7 +315,6 @@ def test_glyph_folder_file_is_flagged(tmp_path):
 
 # -- which kept frames decide differently ---------------------------------------------------
 
-import json  # noqa: E402
 
 from fixtures.workspace import toy_workspace  # noqa: E402
 from playlikeme.authoring import Authoring  # noqa: E402
@@ -327,9 +327,8 @@ AGENT = Author("agent", "bot")
 
 
 def _run_log(a, run, lines):
-    d = a.ws.runs_dir / run
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "log.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    d = a.ws.run_dir(run)
+    write_run(d, lines)
 
 
 def _verify(*changed, checked=10, identified=9):
@@ -415,19 +414,6 @@ def test_title_without_a_second_line_has_no_why(tmp_path):
     a = _auth(tmp_path)
     doc = a.draft_changes("toy", a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "one line", AGENT), "en")
     assert (doc["title"], doc["why"]) == ("one line", None)
-
-
-def test_stale_draft_flags_stale_and_shows_reversal(tmp_path):
-    a = _auth(tmp_path)
-    old = a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "old", AGENT)
-    newer = toy_doc()
-    newer["limits"] = {"unknown_grace_ms": 60000}
-    import yaml
-    a.go_live("toy", a.propose("toy", {"toy.yaml": yaml.safe_dump(newer, sort_keys=False)}, "newer", AGENT))
-    doc = a.draft_changes("toy", old, "en")
-    assert doc["stale"] is True and doc["base_version"] == 1 and doc["against"]["version"] == 2
-    assert ("limits.unknown_grace_ms", "60000", "3000") in [(c["path"], c["before"], c["after"]) for c in doc["changes"]]
-    assert doc["places"] == ["list", "scenario"]
 
 
 def test_changes_are_cached_per_commit_pair(tmp_path, monkeypatch):

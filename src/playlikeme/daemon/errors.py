@@ -7,7 +7,7 @@ The API answers it as HTTP; the MCP tools raise it as a ToolError."""
 import logging
 
 from playlikeme.scenario.load import ScenarioError
-from playlikeme.store.git import DirtyRepo, GitMissing, StoreBroken, StoreError
+from playlikeme.store.git import DirtyRepo, DraftConflict, GitMissing, StoreBroken, StoreError
 from playlikeme.store.handoffs import UnknownIncident
 
 log = logging.getLogger(__name__)
@@ -28,12 +28,14 @@ def error_sentence(e: BaseException, logger: logging.Logger = log) -> tuple[int,
         return 404, one_line(e)
     if isinstance(e, DirtyRepo):
         return 409, "the scenario folder has unsaved edits in: " + ", ".join(e.paths)
+    if isinstance(e, DraftConflict):
+        return 409, one_line(e)
     if isinstance(e, GitMissing):
         return 503, NO_GIT
     if isinstance(e, StoreBroken):
         logger.error("the scenario store failed", exc_info=e)
         return 500, "the scenario store failed"
     if isinstance(e, (StoreError, ScenarioError)):
-        return 400, one_line(e) or "the scenario store refused that"
+        return getattr(e, "status", 400), one_line(e) or "the scenario store refused that"
     logger.error("internal error", exc_info=e)
     return 500, "internal error"

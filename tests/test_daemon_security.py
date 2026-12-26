@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from fixtures.toy import render
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.app import create_app
@@ -21,7 +21,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 # Later tasks append their routes here.
-GUARDED_PATHS = ["/api/ping", "/api/status", "/frames/incident/b1/3", "/ws", "/mcp"]
+GUARDED_PATHS = ["/api/ping", "/api/status", "/frames/incident/toy-000001-stuck/3", "/ws", "/mcp"]
 # An MCP request the server answers 200: the client's first message.
 MCP_INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -32,7 +32,7 @@ MCP_ACCEPT = {"Accept": "application/json, text/event-stream"}
 @pytest.fixture
 def app(tmp_path):
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
-    write_image(auth.ws.incidents_dir / "b1" / "frames" / "000003.png", render("list"))
+    write_image(incident_folder(auth.ws, "toy-000001-stuck") / "frames" / "000003.png", render("list"))
     return create_app(auth, TOKEN, PORT)
 
 

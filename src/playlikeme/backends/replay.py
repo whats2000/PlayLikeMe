@@ -52,8 +52,9 @@ class ReplayBackend:
         self.inputs.append(("wheel", (p, dy)))
         self.plans.append(plan)
 
-    def key(self, k: str) -> None:
+    def key(self, k: str, plan=None) -> None:
         self.inputs.append(("key", (k,)))
+        self.plans.append(plan)
 
     def health(self) -> Health:
         return Health(alive=True, visible=True, rendering=True)

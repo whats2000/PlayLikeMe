@@ -50,6 +50,8 @@ def find_chrome() -> Path:
 
 
 def user_data_dir() -> Path:
+    """The user data folder. The engine writes nothing there: only where an earlier version
+    kept its workspace (`PlayLikeMe/`), moved into the app's folder once (store/records.py)."""
     if sys.platform == "win32":
         return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
     if sys.platform == "darwin":
@@ -57,20 +59,32 @@ def user_data_dir() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
 
 
-def default_profile() -> Path:
-    """Chrome's profile is large cache data: on Windows it goes under the
-    local (not roaming) app data, so managed machines do not sync it."""
+PROFILE = "chrome-profile"
+
+
+def profile_in(workspace: Path) -> Path:
+    """The debug Chrome's profile: `chrome-profile/` in the workspace, never cleared (clearing it
+    would sign the author out of the game)."""
+    return Path(workspace) / PROFILE
+
+
+def old_profile() -> Path:
+    """Where an earlier version kept the profile (on Windows the local app data); only read, to
+    move it into the workspace once."""
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
         return base / "PlayLikeMe" / "chrome-profile"
     return user_data_dir() / "PlayLikeMe" / "chrome-profile"
 
 
-def chrome_args(port: int, profile: Path, url: str | None, headless: bool = False) -> list[str]:
+def chrome_args(port: int, profile: Path, url: str | None, headless: bool = False,
+                window: tuple[int, int] | None = None) -> list[str]:
     args = [f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
             *BACKGROUND_FLAGS, "--no-first-run", "--no-default-browser-check"]
     if headless:
         args.append("--headless=new")
+    if window:   # the outer window, a first guess: the caller measures the page area and corrects
+        args.append(f"--window-size={window[0]},{window[1]}")
     if url:
         args.append(url)
     return args
@@ -88,12 +102,35 @@ def list_targets(port: int = DEFAULT_PORT) -> list[dict]:
                        f"({e})") from None
 
 
-def launch_chrome(url: str | None = None, port: int = DEFAULT_PORT, profile: Path | None = None,
-                  headless: bool = False, wait_s: float = 15) -> subprocess.Popen:
-    profile = Path(profile or default_profile())
+_BREAKAWAY = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+_DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
+
+def spawn_chrome(url: str | None, port: int, profile: Path, headless: bool = False,
+                 window: tuple[int, int] | None = None, detached: bool = False) -> subprocess.Popen:
+    """Start the debug Chrome and return at once. `detached`: it does not belong to this process,
+    so ending this one (Ctrl+C, a restart) leaves it open: its own session, or on Windows its own
+    process group and, where the job object allows, outside the job."""
+    profile = Path(profile)
     profile.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.Popen([str(find_chrome()), *chrome_args(port, profile, url, headless)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    argv = [str(find_chrome()), *chrome_args(port, profile, url, headless, window)]
+    kw: dict = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not detached:
+        return subprocess.Popen(argv, **kw)
+    if sys.platform != "win32":
+        return subprocess.Popen(argv, start_new_session=True, close_fds=True, **kw)
+    if _BREAKAWAY:
+        try:
+            return subprocess.Popen(argv, creationflags=_DETACHED | _BREAKAWAY, close_fds=True, **kw)
+        except OSError:
+            pass   # the job does not allow breakaway: it starts inside, as it is
+    return subprocess.Popen(argv, creationflags=_DETACHED, close_fds=True, **kw)
+
+
+def launch_chrome(url: str | None, port: int, profile: Path,
+                  headless: bool = False, wait_s: float = 15) -> subprocess.Popen:
+    profile = Path(profile)
+    proc = spawn_chrome(url, port, profile, headless)
     deadline = time.monotonic() + wait_s
     while True:
         try:
@@ -107,8 +144,12 @@ def launch_chrome(url: str | None = None, port: int = DEFAULT_PORT, profile: Pat
 
 
 def pick_target(targets: list[dict], pattern: str) -> dict:
-    """The one page tab whose URL or title contains pattern (case-insensitive)."""
+    """The page tab whose id is pattern (what the panel sends), else the one page tab
+    whose URL or title contains pattern (case-insensitive; the CLI's --target)."""
     pages = [t for t in targets if t.get("type") == "page"]
+    by_id = [t for t in pages if t.get("id") == pattern]
+    if by_id:
+        return by_id[0]
     want = pattern.lower()
     found = [t for t in pages if want in (t.get("url", "") + " " + t.get("title", "")).lower()]
     if len(found) == 1:

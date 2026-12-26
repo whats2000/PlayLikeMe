@@ -3,11 +3,11 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What the panel and the agent read. Plain values; no view writes."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from playlikeme.authoring.drafts import Draft
 from playlikeme.authoring.live import LiveState
-from playlikeme.store.samples import Sample
+from playlikeme.store.marks import KeptMark
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,9 @@ class ScenarioStatus:
     state: str | None
     last_decisions: list[dict]
     summary: RunSummary | None
+    source: str | None = None   # the address it was installed from; None: made here
+    trusted: bool = True        # False: it only observes until the person allows it to act
+    bin: bool = True            # False: its disk has no recycle bin, so deleting it cannot be undone
 
 
 @dataclass(frozen=True)
@@ -56,6 +59,8 @@ class IncidentView:
     nodes: dict[str, str]
     feedback: list[dict]
     mode: str | None = None
+    # the steps from the last recognised screen to the pause (engine/story.py); [] when unknown
+    story: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -68,9 +73,10 @@ class ScenarioView:
 
 
 @dataclass(frozen=True)
-class SampleView:
-    sample: Sample
+class MarkView:
+    sample: KeptMark
     score: float | None
+    bar: float | None = None   # the live version's bar on this template (its first match node)
 
 
 @dataclass(frozen=True)

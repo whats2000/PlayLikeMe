@@ -30,9 +30,11 @@ class Trace:
         self._entries: deque[TraceEntry] = deque(maxlen=capacity)
         self.warnings = 0   # warning entries ever added
 
-    def add(self, t_ms: int, seq: int, state: str | None, kind: str, **detail) -> None:
+    def add(self, t_ms: int, seq: int, state: str | None, kind: str, counted: bool = True,
+            **detail) -> None:
+        """`counted` False: whoever adds it accounts for the warning itself."""
         self._entries.append(TraceEntry(t_ms, seq, state, kind, detail))
-        if kind in WARNING_KINDS:
+        if counted and kind in WARNING_KINDS:
             self.warnings += 1
 
     def entries(self) -> list[TraceEntry]:

@@ -121,7 +121,7 @@ def test_token_file_mode(tmp_path):
     assert (tmp_path / "daemon.json").stat().st_mode & 0o777 == 0o600
 
 
-def run_serve(workspace, port, out):
+def run_serve(workspace, port, out, **options):
     box = {}
     server_ready = threading.Event()
 
@@ -130,7 +130,7 @@ def run_serve(workspace, port, out):
         server_ready.set()
 
     def target():
-        box["rc"] = serve.run(workspace, port, 1, out=out.append, started=started)
+        box["rc"] = serve.run(workspace, port, 1, out=out.append, started=started, **options)
     t = threading.Thread(target=target)
     t.start()
     return t, box, server_ready
@@ -276,3 +276,61 @@ def test_release_waits_for_the_mutex(tmp_path):
     mutex.unlink()
     t.join(WAIT_S)
     assert not t.is_alive() and not (tmp_path / "daemon.json").exists()
+
+
+def test_serve_reads_scenarios_from_another_folder(tmp_path):
+    """--scenarios: the scenarios live elsewhere; the token and the runs stay in the workspace."""
+    elsewhere = tmp_path / "elsewhere"
+    toy_workspace(tmp_path / "made").joinpath("scenarios").rename(elsewhere)
+    ws = tmp_path / "ws"
+    (ws / "scenarios" / "unused").mkdir(parents=True)
+    port = free_port()
+    t, box, ready = run_serve(ws, port, [], scenarios=elsewhere)
+    try:
+        assert ready.wait(WAIT_S)
+        token = json.loads((ws / "daemon.json").read_text())["token"]
+        deadline = time.monotonic() + WAIT_S
+        while True:
+            try:
+                r = httpx.get(f"http://127.0.0.1:{port}/api/status",
+                              headers={"Authorization": f"Bearer {token}"}, timeout=WAIT_S)
+                break
+            except httpx.TransportError:
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+        assert [s["id"] for s in r.json()] == ["toy"]
+    finally:
+        if "server" in box:
+            box["server"].should_exit = True
+        t.join(WAIT_S)
+    assert box["rc"] == 0
+    assert (ws / "token").is_file()
+    assert [p.name for p in elsewhere.iterdir()] == ["toy"]
+
+
+def test_serve_refuses_a_missing_scenarios_folder(tmp_path, capsys):
+    missing = tmp_path / "nope"
+    assert main(["serve", "--workspace", str(tmp_path / "ws"), "--port", str(free_port()),
+                 "--scenarios", str(missing)]) == 1
+    assert capsys.readouterr().out.strip() == f"no folder {missing}"
+    assert not (tmp_path / "ws" / "daemon.json").exists()
+
+
+def test_serve_from_a_clone_writes_the_agents_mcp_config(tmp_path):
+    ws = toy_workspace(tmp_path / "ws")
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    port = free_port()
+    out: list[str] = []
+    t, box, ready = run_serve(ws, port, out, agent_root=clone)
+    try:
+        assert ready.wait(WAIT_S)
+        token = json.loads((ws / "daemon.json").read_text())["token"]
+    finally:
+        if "server" in box:
+            box["server"].should_exit = True
+        t.join(WAIT_S)
+    mcp = json.loads((clone / ".mcp.json").read_text(encoding="utf-8"))
+    assert mcp["mcpServers"]["playlikeme"] == {"type": "http", "url": f"http://127.0.0.1:{port}/mcp",
+                                               "headers": {"Authorization": f"Bearer {token}"}}
+    assert out[-1].startswith("MCP config for coding agents written: .mcp.json")

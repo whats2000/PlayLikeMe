@@ -33,6 +33,30 @@ _SIZE_SLACK = 2            # device px of rounding allowed between frame and vie
 _HIDDEN = "the tab is hidden (window minimised or another tab in front); Chrome does not draw it"
 
 
+# DOM key name -> (physical key, Windows virtual key code)
+_KEYS = {
+    "Backspace": ("Backspace", 8), "Tab": ("Tab", 9), "Enter": ("Enter", 13), "Shift": ("ShiftLeft", 16),
+    "Control": ("ControlLeft", 17), "Alt": ("AltLeft", 18), "Escape": ("Escape", 27), " ": ("Space", 32),
+    "PageUp": ("PageUp", 33), "PageDown": ("PageDown", 34), "End": ("End", 35), "Home": ("Home", 36),
+    "ArrowLeft": ("ArrowLeft", 37), "ArrowUp": ("ArrowUp", 38), "ArrowRight": ("ArrowRight", 39),
+    "ArrowDown": ("ArrowDown", 40), "Insert": ("Insert", 45), "Delete": ("Delete", 46),
+    **{f"F{n}": (f"F{n}", 111 + n) for n in range(1, 13)},
+    **{c: (f"Digit{c}", ord(c)) for c in "0123456789"},
+    **{c: (f"Key{c.upper()}", ord(c.upper())) for c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"},
+}
+
+
+def key_fields(k: str) -> tuple[dict, dict]:
+    """What a key event says about the key, and the text a press of it types. Older pages read
+    the number (keyCode, which) and some the physical key (code), which Chrome leaves empty
+    unless told; a key not listed here goes by its name alone."""
+    if k not in _KEYS:
+        return {"key": k}, {}
+    code, number = _KEYS[k]
+    typed = "\r" if k == "Enter" else k if len(k) == 1 else None
+    return {"key": k, "code": code, "windowsVirtualKeyCode": number}, {"text": typed} if typed else {}
+
+
 class CdpBackend:
     name = "cdp"
     capabilities = Capabilities(background_input=True, needs_focus=False,
@@ -135,8 +159,9 @@ class CdpBackend:
         before = self._read_probe()
         if before[0] == "hidden":
             raise BackendError(_HIDDEN)
+        # optimizeForSpeed: lossless all the same, only packed less tightly
         r = self._call("Page.captureScreenshot", format="png", fromSurface=True,
-                       captureBeyondViewport=False)
+                       captureBeyondViewport=False, optimizeForSpeed=True)
         try:
             raw = base64.b64decode(r["data"], validate=True)
             img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
@@ -288,10 +313,15 @@ class CdpBackend:
             self._mouse("mouseWheel", p, deltaX=0, deltaY=step)
             self._sleep(gap / 1000)
 
-    def key(self, k: str) -> None:
+    def key(self, k: str, plan=None) -> None:
+        what, text = key_fields(k)
+
+        def press():
+            self._call("Input.dispatchKeyEvent", type="keyDown", **what, **text)
+            if plan is not None:
+                self._sleep(plan.hold_ms / 1000)
         self._release_after(
-            lambda: self._call("Input.dispatchKeyEvent", type="keyDown", key=k),
-            lambda t: self._call("Input.dispatchKeyEvent", timeout_s=t, type="keyUp", key=k))
+            press, lambda t: self._call("Input.dispatchKeyEvent", timeout_s=t, type="keyUp", **what))
 
     def _release_after(self, press, release) -> None:
         """Run press, then always release, even if press failed partway or the

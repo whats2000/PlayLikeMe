@@ -13,12 +13,13 @@ import pytest
 from starlette.testclient import TestClient
 
 from fixtures.toy import BUTTONS, render
-from fixtures.workspace import toy_workspace
+from fixtures.workspace import incident_folder, toy_workspace
 from playlikeme.authoring.core import Authoring
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.app import create_app
 from playlikeme.daemon.bus import Bus
 from playlikeme.daemon.host import RunnerHost
+from playlikeme.frame import Frame
 from playlikeme.imageio import write_image
 
 from test_authoring_drafts import yaml_with
@@ -47,15 +48,17 @@ class Api:
     def post(self, path, body=None):
         return self.client.post(path, headers=AUTH, json={} if body is None else body)
 
+    def put(self, path, body):
+        return self.client.put(path, headers=AUTH, json=body)
+
     def propose(self, threshold=0.85):
         r = self.post("/api/scenarios/toy/drafts",
                       {"patch": {"toy.yaml": {"text": yaml_with(go_threshold=threshold)}}, "reason": "tune"})
         assert r.status_code == 200, r.text
         return r.json()["ref"]
 
-    def bundle(self, name="b1"):
-        d = self.auth.ws.incidents_dir / name
-        d.mkdir(parents=True)
+    def bundle(self, name="toy-000001-stuck"):
+        d = incident_folder(self.auth.ws, name)
         (d / "incident.json").write_text(json.dumps({"scenario_id": "toy"}), encoding="utf-8")
         write_image(d / "frames" / "000003.png", render("list"))
         return f"incident/{name}/3"
@@ -89,6 +92,35 @@ def test_status_shows_the_host_run_error(tmp_path):
     api.host.shutdown()
 
 
+def test_status_and_run_items_name_the_hosted_runs_mode(tmp_path):
+    api = Api(tmp_path)
+    sub = api.bus.subscribe()
+    assert api.get("/api/status").json()[0]["mode"] is None
+    rid = api.post("/api/runs", {"scenario": "toy", "target": "tab", "mode": "safe"}).json()["run"]
+    item, _ = wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid)
+    assert item["mode"] == "safe"
+    [s] = api.get("/api/status").json()
+    assert (s["run"], s["mode"]) == (rid, "safe")
+    api.host.shutdown()
+
+
+def test_status_and_run_serve_a_paused_runs_reason_in_every_language(tmp_path):
+    from test_daemon_host import StallingBackend
+    api = Api(tmp_path, lambda target: StallingBackend())
+    sub = api.bus.subscribe()
+    rid = api.post("/api/runs", {"scenario": "toy", "target": "tab", "mode": "observe"}).json()["run"]
+    item, _ = wait_for(sub, lambda it: it["type"] == "run" and it["run"] == rid and it["status"] == "paused")
+    assert set(item["reasons"]) == {"en", "zh-TW", "zh-CN", "ja", "ko"}
+    [s] = api.get("/api/status").json()
+    assert s["reason"] == item["reason"] and s["reasons"] == item["reasons"]
+    assert api.get(f"/api/ui/run?scenario=toy&run={rid}").json()["run"]["reasons"] == item["reasons"]
+    api.host.shutdown()
+
+
+def test_status_has_no_reasons_without_a_hosted_run(api):
+    assert api.get("/api/status").json()[0]["reasons"] is None
+
+
 def test_propose_verify_go_live_round_trip(api):
     sub = api.bus.subscribe()
     ref = api.propose()
@@ -107,7 +139,8 @@ def test_propose_verify_go_live_round_trip(api):
     assert wait_for(sub, lambda it: it["type"] == "pending" and it["count"] == 0)
     versions = api.get("/api/scenarios/toy/versions").json()
     assert [v["n"] for v in versions] == [1, 2] and versions[1]["draft"] == 1
-    assert set(versions[1]) == {"n", "author", "reason", "draft", "at"}
+    assert set(versions[1]) == {"n", "author", "reason", "draft", "at", "same_as"}
+    assert versions[1]["same_as"] is None
     assert versions[1]["author"] == {"kind": "author", "name": "panel"} and versions[1]["at"]
     [d] = api.get("/api/scenarios/toy/drafts").json()
     assert (d["n"], d["state"], d["author"]) == (1, "live", {"kind": "author", "name": "panel"})
@@ -224,7 +257,7 @@ def test_no_commit_ids_in_api(api):
                                             "reason": "tune"}),
              ("/api/marks", {"scenario": "toy", "frame": frame, "box": BOX,
                              "label": "should_match", "template": "go"}),
-             ("/api/handoffs", {"incident": "b1", "note": "n", "marks": []})]
+             ("/api/handoffs", {"incident": "toy-000001-stuck", "note": "n", "marks": []})]
     for path, body in posts:
         r = api.post(path, body)
         assert r.status_code == 200, (path, r.text)
@@ -237,7 +270,7 @@ def test_no_commit_ids_in_api(api):
         _clean(json.dumps(item), item)
     paths = ["/api/status", "/api/scenarios/toy?ref=live", "/api/scenarios/toy?ref=v1",
              "/api/scenarios/toy?ref=draft/2", "/api/scenarios/toy/versions", "/api/scenarios/toy/drafts",
-             f"/api/runs/{rid}/steps/0", "/api/incidents/b1", "/api/scenarios/toy/samples/go",
+             f"/api/runs/{rid}/steps/0", "/api/incidents/toy-000001-stuck", "/api/scenarios/toy/samples/go",
              "/api/pending", "/api/handoffs", "/api/ui/run?scenario=toy"]
     for path in paths:
         r = api.get(path)
@@ -295,8 +328,8 @@ def test_handoff_route_records_scenario_and_bounds_context(api):
     assert h["marks"] == [mark] and h["state"] == "new"
     r = api.post("/api/handoffs", {"note": "n", "marks": [], "context": {"blob": "x" * (256 * 1024)}})
     assert r.status_code == 400 and r.json() == {"error": "the context is over 256 KB"}
-    r = api.post("/api/handoffs", {"incident": "b1", "note": "n", "marks": [], "scenario": "other"})
-    assert r.status_code == 400 and r.json() == {"error": "incident b1 is about toy, not other"}
+    r = api.post("/api/handoffs", {"incident": "toy-000001-stuck", "note": "n", "marks": [], "scenario": "other"})
+    assert r.status_code == 400 and r.json() == {"error": "incident toy-000001-stuck is about toy, not other"}
     r = api.post("/api/handoffs", {"note": "n", "marks": [{**mark, "label": "maybe"}], "scenario": "toy"})
     assert r.status_code == 400 and set(r.json()) == {"error"}
 
@@ -435,4 +468,131 @@ def test_go_live_then_rollback_then_restore_flow(api):
     assert states() == ["superseded"]
     assert api.post("/api/scenarios/toy/drafts/1/restore").status_code == 200
     assert states() == ["pending"]
-    assert len(api.get("/api/scenarios/toy/versions").json()) == 3  # history only grows
+    vs = api.get("/api/scenarios/toy/versions").json()
+    assert len(vs) == 3  # history only grows
+    assert vs[2]["same_as"] == 1   # the rollback names the version it repeats
+
+
+def test_health_reports_running_and_disk_version(api):
+    r = api.get("/api/health")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"version": "0.1.0", "disk_version": "0.1.0"}
+
+
+def test_health_sees_a_newer_disk_version(api, tmp_path, monkeypatch):
+    from playlikeme.daemon import api as daemon_api
+    src = tmp_path / "newer_init.py"
+    src.write_text('"""x"""\n\n__version__ = "0.2.0"\n', encoding="utf-8")
+    monkeypatch.setattr(daemon_api, "VERSION_FILE", src)
+    assert api.get("/api/health").json() == {"version": "0.1.0", "disk_version": "0.2.0"}
+
+
+def test_health_disk_version_is_null_when_unreadable(api, tmp_path, monkeypatch):
+    from playlikeme.daemon import api as daemon_api
+    monkeypatch.setattr(daemon_api, "VERSION_FILE", tmp_path / "missing.py")
+    assert api.get("/api/health").json() == {"version": "0.1.0", "disk_version": None}
+
+
+def test_health_needs_the_token(api):
+    assert api.client.get("/api/health").status_code == 401
+
+
+def test_frames_a_draft_references_are_kept_with_their_run(api):
+    run = api.auth.ws.new_run("toy")
+    fid = run.frames.put(Frame(image=render("list"), t_ms=0, seq=1))
+    run.log.close()
+    r = api.post("/api/frames/keep", {"refs": [f"run/{run.id}/{fid}", "incident/toy-000001-stuck/3", f"run/{run.id}/{'0' * 16}"]})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"kept": 1}
+    held = json.loads((run.dir / "frames" / "held.json").read_text(encoding="utf-8"))["held"]
+    assert held == [fid]
+    assert api.post("/api/frames/keep", {"refs": "run/x"}).status_code == 400
+    assert api.post("/api/frames/keep", {"refs": [3]}).status_code == 400
+
+
+def _a_mark(api, frame=None, label="should_match"):
+    frame = frame or api.bundle()
+    r = api.post("/api/marks", {"scenario": "toy", "frame": frame, "box": BOX, "label": label, "template": "go"})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_marks_route_lists_a_templates_marks_flat(api):
+    mid = _a_mark(api)
+    [m] = api.get("/api/scenarios/toy/marks/go").json()
+    assert set(m) == {"id", "label", "frame", "origin", "box", "source", "from", "at", "score", "bar",
+                      "archived", "archived_at", "relabelled_at"}
+    assert m["id"] == mid and m["from"] == {"kind": "author", "handoff": None, "draft": None}
+    assert m["frame"] == f"mark/toy/go/{mid.rpartition('-')[0]}" and m["bar"] == 0.9 and m["score"] > 0.5
+    assert m["archived"] is False
+    png = api.get("/frames/" + m["frame"])
+    assert png.status_code == 200 and png.headers["content-type"] == "image/png"
+    assert api.get("/api/scenarios/toy/marks/ok").json() == []
+    assert api.get("/api/scenarios/toy/marks/..%2F..").status_code == 404
+
+
+def test_marks_relabel_archive_take_back_and_delete(api):
+    mid = _a_mark(api)
+    one = lambda: api.get("/api/scenarios/toy/marks/go").json()[0]  # noqa: E731
+    assert api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "label": "look_alike"}).json() == {"ok": True}
+    assert one()["label"] == "look_alike" and one()["relabelled_at"]
+    r = api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": mid})
+    assert r.status_code == 400 and "not archived" in r.json()["error"]
+    assert api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True}).json() == {"ok": True}
+    assert one()["archived"] is True and one()["archived_at"]
+    assert api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": False}).json() == {"ok": True}
+    assert one()["archived"] is False
+    api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True})
+    frame = one()["frame"]
+    assert api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": mid}).json() == {"ok": True}
+    assert api.get("/api/scenarios/toy/marks/go").json() == []
+    assert api.get("/frames/" + frame).status_code == 404
+
+
+def test_marks_routes_refuse_what_is_not_there(api):
+    mid = _a_mark(api)
+    for body, code in [({"template": "go", "mark": "nope-0", "archived": True}, 404),
+                       ({"template": "go", "mark": mid, "label": "maybe"}, 400),
+                       ({"template": "../go", "mark": mid, "archived": True}, 400),
+                       ({"template": "go", "mark": mid}, 400),
+                       ({"template": "go", "mark": mid, "archived": "yes"}, 400)]:
+        r = api.put("/api/scenarios/toy/marks", body)
+        assert r.status_code == code and set(r.json()) == {"error"}, body
+    assert api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": "nope-0"}).status_code == 404
+    assert api.put("/api/scenarios/nope/marks", {"template": "go", "mark": mid, "archived": True}).status_code == 404
+
+
+def test_a_box_marked_again_comes_back_from_the_archive(api):
+    frame = api.bundle()
+    mid = _a_mark(api, frame)
+    api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True})
+    r = api.post("/api/handoffs", {"note": "look", "scenario": "toy", "marks": [
+        {"frame": frame, "box": BOX, "label": "look_alike", "template": "go"}]})
+    assert r.status_code == 200, r.text
+    [m] = api.get("/api/scenarios/toy/marks/go").json()
+    assert m["id"] == mid and m["archived"] is False and m["archived_at"] is None
+    assert m["label"] == "look_alike" and m["from"] == {"kind": "handoff", "handoff": r.json()["id"], "draft": None}
+
+
+def test_each_change_to_a_templates_marks_is_told_to_every_panel(api):
+    sub = api.bus.subscribe()
+    told = {"type": "marks", "scenario": "toy", "template": "go"}
+    is_marks = lambda it: it["type"] == "marks"  # noqa: E731
+    frame = api.bundle()
+    mid = _a_mark(api, frame)
+    assert wait_for(sub, is_marks)[0] == told
+    api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True})
+    assert wait_for(sub, is_marks)[0] == told
+    api.post("/api/handoffs", {"note": "look", "scenario": "toy", "marks": [
+        {"frame": frame, "box": BOX, "label": "look_alike", "template": "go"}]})
+    assert wait_for(sub, is_marks)[0] == told
+    api.post("/api/handoffs", {"note": "no marks", "scenario": "toy"})
+    api.put("/api/scenarios/toy/marks", {"template": "go", "mark": mid, "archived": True})
+    item, seen = wait_for(sub, is_marks)
+    assert item == told and sum(map(is_marks, seen)) == 1   # a handoff without marks tells nothing
+    api.post("/api/scenarios/toy/marks/delete", {"template": "go", "mark": mid})
+    assert wait_for(sub, is_marks)[0] == told
+    api.propose()
+    api.post("/api/scenarios/toy/drafts/1/reject", {"note": "no", "marks": [
+        {"frame": frame, "box": BOX, "label": "look_alike", "template": "go"}]})
+    assert wait_for(sub, is_marks)[0] == told
