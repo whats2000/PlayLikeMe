@@ -21,6 +21,14 @@
 
 PlayLikeMe is a tool for automating games through the screen. You record a run, an agent turns it into a scenario, and you check and adjust it in a panel. Scenarios are built from nodes rather than custom code, and a scenario only acts on what it has clearly recognised on screen. When it sees something it doesn't know, it stops and tells you why.
 
+<div align="center">
+
+<img src="assets/demo/panel.gif" alt="The panel going through a recorded run: the state graph, the rules inside a state, and an unknown screen handed to the agent" width="960" />
+
+<sub>A recorded run in the panel, step by step: which state the game was in, what decided each action, and the unknown screen it stopped on, ready to hand to your agent.</sub>
+
+</div>
+
 > [!NOTE]
 > PlayLikeMe is in development and has no release yet. This page also describes features that are still planned. See [docs/vision.md](docs/vision.md) for the milestones.
 
