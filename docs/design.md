@@ -1683,7 +1683,7 @@ reasons on an item. Status: built (spec `2026-12-22-agent-inbox.md`).
 
 | State | Panel | Means | Reached by |
 |---|---|---|---|
-| `new` | 未讀 | the agent has not read it | sending; Restore |
+| `new` | 未讀 | the agent has not read it | sending, a 重新編寫 included |
 | `read` | 已讀 | the agent read it whole, no result yet | `get_inbox(id)`; a listing is not reading |
 | `drafted` | 已提交 · 草稿 N, with 審閱草稿 N opening that draft's review | a draft came of it | `propose_change(item=)`, `restore_draft(item=)`; a draft for the open handoff's incident |
 | `ended` | 已結束 | dealt with, no draft | `close_item`, `delete_draft(item=)`; the engine, when a sent-back draft is gone |
@@ -1698,7 +1698,8 @@ reasons on an item. Status: built (spec `2026-12-22-agent-inbox.md`).
 - **A drafted item follows its draft's replacements**, so 審閱草稿 opens the
   draft that waits.
 - **Withdraw** is in the open item, on a waiting one, with 復原 in its toast
-  and Restore later. The agent is refused every action on it ("the author
+  and Restore later. Both put it back as it was, `new` or `read`; to hand it
+  over afresh the author uses 重新編寫. The agent is refused every action on it ("the author
   withdrew item N"), before anything is written.
 - **重新編寫 on any item** copies its words and marks into the composer and
   sends a new item. A waiting original is replaced: withdrawn, 由 #M 取代,
