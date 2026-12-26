@@ -9,7 +9,7 @@ import os
 import re
 import shutil
 import tarfile
-import tempfile
+import time
 import uuid
 from collections.abc import Iterable
 from fnmatch import fnmatchcase
@@ -26,6 +26,8 @@ from playlikeme.store.git import INSTALL_TEMPLATE, SPARSE_CONFIG, Git, StoreBrok
 from playlikeme.store.records import ensure_excluded
 
 TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident", "Same-As")
+_INDEX = "plm-index-"          # a commit's own index, in the repository's .git while it is made
+_INDEX_STALE_S = 24 * 3600   # one this old was left by a crash
 # the reason a rollback written before Same-As existed gave
 _ROLLBACK = re.compile(r"rollback to v(\d+)")
 # in a repository's own config: where an installed scenario came from, and whether it may act
@@ -229,12 +231,21 @@ class ScenarioRepo:
                                int(draft) if draft and draft.isdigit() else None, _when(header), same_as))
         return out
 
+    def _new_index(self) -> Path:
+        """Where git may write the index of one commit (git creates it). What a crash left goes."""
+        folder = Path(self._s("rev-parse", "--absolute-git-dir"))
+        for p in folder.glob(f"{_INDEX}*"):
+            try:
+                if time.time() - p.stat().st_mtime > _INDEX_STALE_S:
+                    p.unlink()
+            except OSError:
+                pass   # another writer took it, or it is held open: the next commit tries again
+        return folder / f"{_INDEX}{uuid.uuid4().hex}"
+
     def write_commit(self, files: dict[str, bytes | None], base: str,
                      trailers: dict[str, str], subject: str) -> str:
-        fd, idx = tempfile.mkstemp(prefix="plm-index-")
-        os.close(fd)
-        os.unlink(idx)  # git creates it
-        env = {"GIT_INDEX_FILE": idx}
+        idx = self._new_index()
+        env = {"GIT_INDEX_FILE": str(idx)}
         try:
             self._g("read-tree", base, env=env)
             for raw, data in files.items():
@@ -246,8 +257,7 @@ class ScenarioRepo:
                     self._g("update-index", "--add", "--cacheinfo", f"100644,{sha},{path}", env=env)
             tree = self._s("write-tree", env=env)
         finally:
-            if os.path.exists(idx):
-                os.unlink(idx)
+            idx.unlink(missing_ok=True)
         return self.commit_tree(tree, base, trailers, subject)
 
     def set_ref(self, name: str, commit: str) -> None:

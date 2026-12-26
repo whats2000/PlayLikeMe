@@ -2,6 +2,10 @@
 # Copyright (C) 2026 whats2000
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+import os
+import time
+from pathlib import Path
+
 import pytest
 
 from fixtures.workspace import toy_workspace
@@ -29,6 +33,26 @@ def test_write_commit_leaves_working_tree_alone(tmp_path):
     assert (repo.dir / "toy.yaml").read_bytes() == before and repo.head() != c
     assert repo.trailers(c)["Reason"] == "t"
     assert repo.dirty() == []
+
+
+def test_write_commit_keeps_its_index_in_the_repository(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    seen = []
+    run = repo._g
+
+    def spy(*args, env=None, **kw):
+        if env and "GIT_INDEX_FILE" in env:
+            seen.append(Path(env["GIT_INDEX_FILE"]))
+        return run(*args, env=env, **kw)
+    monkeypatch.setattr(repo, "_g", spy)
+    git_dir = repo.dir / ".git"
+    old, fresh = git_dir / "plm-index-old", git_dir / "plm-index-fresh.lock"   # left by a crash; another writer's
+    for f in (old, fresh):
+        f.write_bytes(b"x")
+    os.utime(old, (time.time() - 2 * 24 * 3600,) * 2)
+    repo.write_commit({"a.txt": b"a"}, repo.head(), {}, "a")
+    assert seen and {p.parent.resolve() for p in seen} == {git_dir.resolve()}
+    assert sorted(p.name for p in git_dir.glob("plm-index-*")) == ["plm-index-fresh.lock"]
 
 
 def test_write_commit_deletes_and_advance_main(tmp_path):
