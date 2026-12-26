@@ -1,20 +1,20 @@
 <script setup lang="ts">
 // The number beside a slider, typed straight in, with its unit after it. PrimeVue's InputNumber
-// does the typing; a value in range applies as it is typed (its `input` event), and on leaving or
-// Enter it is clamped into range (InputNumber's own) and put on the step. A field left empty goes
+// does the typing; a value in range is told as it is typed (its `input` event), and on leaving or
+// Enter it is clamped into range (InputNumber's own), put on the step and `settle`d. A field left empty goes
 // back to the value it had.
 import InputNumber from 'primevue/inputnumber'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 
 const props = defineProps<{ modelValue: number; min: number; max: number; step?: number; unit: string; label: string }>()
-const emit = defineEmits<{ 'update:modelValue': [number] }>()
+const emit = defineEmits<{ 'update:modelValue': [number]; settle: [] }>()
 /** bumped to draw the field again from the model (an emptied field) */
 const redraw = ref(0)
 
 function typed(v: unknown): void {
   if (typeof v === 'number' && v >= props.min && v <= props.max && v !== props.modelValue) emit('update:modelValue', v)
 }
-function settle(v: number | null | undefined): void {
+function put(v: number | null | undefined): void {
   if (v == null) {
     redraw.value++
     return
@@ -24,10 +24,12 @@ function settle(v: number | null | undefined): void {
   if (n !== props.modelValue) emit('update:modelValue', n)
   else if (n !== v) redraw.value++
 }
+// InputNumber says `blur` before it clamps what was typed
+const left = () => void nextTick(() => emit('settle'))
 </script>
 
 <template>
-  <label class="un">
+  <label class="un" @keydown.enter="emit('settle')">
     <InputNumber
       :key="redraw"
       :model-value="modelValue"
@@ -38,7 +40,8 @@ function settle(v: number | null | undefined): void {
       :input-props="{ inputmode: 'numeric' }"
       class="un-in"
       @input="typed($event.value)"
-      @update:model-value="settle"
+      @update:model-value="put"
+      @blur="left"
     />
     <span class="un-u">{{ unit }}</span>
   </label>

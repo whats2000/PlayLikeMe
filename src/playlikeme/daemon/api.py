@@ -724,7 +724,8 @@ async def frame_settings(request):
 async def set_frame_settings(request):
     """Change any of the frame settings; the others stay. A value out of range changes nothing
     (400, code `range`). The new settings reach a running run on its next frame, and the
-    finished runs and the storage limit at once."""
+    finished runs and the storage limit at once. Answers the settings, and `inbox_cleared`: how many
+    inbox items the change cleared."""
     body = await _body(request)
     try:
         s = await run_in_threadpool(write_settings, _auth(request).ws, body)
@@ -732,14 +733,15 @@ async def set_frame_settings(request):
         raise ApiError(400, _one_line(e), "range") from None
     except StoreBroken as e:   # nothing changed: the file is the author's to fix
         raise ApiError(500, _one_line(e)) from None
+    cleared: list[int] = []
+    try:   # inbox_keep_days: what was dealt with long enough ago goes now
+        cleared = await run_in_threadpool(_auth(request).tidy_handoffs)
+    except Exception:
+        log.exception("could not tidy the inbox")
     host = request.app.state.host_runner
     if host is not None:
         await run_in_threadpool(host.sweep_frames)
-    try:   # inbox_keep_days: what was dealt with long enough ago goes now
-        await run_in_threadpool(_auth(request).tidy_handoffs)
-    except Exception:
-        log.exception("could not tidy the inbox")
-    return s.as_json()
+    return {**s.as_json(), "inbox_cleared": len(cleared)}
 
 
 async def frame_usage(request):

@@ -987,6 +987,9 @@
     "groupDisk": "Disk space",
     "usedL": "All recorded frames",
     "usedTip": "All scenarios and runs kept on this computer\n{p} GB is never cleared: warnings, errors, drafts",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "savedCleared": "Saved, {n} cleared",
     "saveFailed": "Could not save the setting: {e}",
     "clearFailed": "Could not clear: {e}"
   },

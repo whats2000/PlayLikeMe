@@ -589,6 +589,11 @@ export interface FrameSettings {
   /** 1-90 days: the agent's inbox keeps an item this long after it was dealt with (waiting ones always stay) */
   inbox_keep_days: number
 }
+/** what `PUT /api/settings/frames` answers: the settings, and how many inbox items the change
+ * cleared (an older engine leaves it out) */
+export interface FrameSettingsSaved extends FrameSettings {
+  inbox_cleared?: number
+}
 
 /** `GET /api/frames/usage` and the `frames.usage` socket item: bytes, and frames saved a second */
 export interface FrameUsage {

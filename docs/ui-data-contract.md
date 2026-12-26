@@ -306,7 +306,7 @@ after each run ends, every 30 s while a run is live, and after a settings change
 | Request | Answer |
 |---|---|
 | `GET /api/settings/frames` | `{keep_by, keep_minutes, keep_count, limit_gb, per_screen, runs_keep, inbox_keep_days}` (`limit_gb` null: no limit) |
-| `PUT /api/settings/frames` | any of those keys; the full object back. A value out of range or an unknown key: 400, `code: "range"`, nothing changed |
+| `PUT /api/settings/frames` | any of those keys; the full object back, with `inbox_cleared`: how many inbox items the change cleared (0 for none; an engine before 2026-12-26 leaves it out). A value out of range or an unknown key: 400, `code: "range"`, nothing changed |
 | `GET /api/frames/usage` | `{used, protected, free, total, rate}`: bytes all runs' frames take, of which pinned or held (never cleared), the disk's free and total bytes, and frames saved a second over the last minute |
 | `POST /api/frames/clear` | deletes every ordinary frame of every run now: `{freed: bytes}` |
 

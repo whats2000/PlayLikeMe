@@ -987,6 +987,9 @@
     "groupDisk": "디스크 공간",
     "usedL": "기록된 모든 화면",
     "usedTip": "이 컴퓨터의 모든 시나리오와 실행\n그중 {p} GB는 경고·오류·초안용이라 지우지 않습니다",
+    "saving": "저장 중…",
+    "saved": "저장됨",
+    "savedCleared": "저장됨, {n}개 지움",
     "saveFailed": "설정을 저장하지 못했습니다: {e}",
     "clearFailed": "지우지 못했습니다: {e}"
   },

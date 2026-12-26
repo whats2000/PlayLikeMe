@@ -27,10 +27,13 @@ describe('UnitNumber', () => {
     expect(w.find('.un-u').text()).toBe('分鐘')
   })
 
-  it('a value in range applies as it is typed', async () => {
+  it('a value in range is told as it is typed, and settled only on Enter', async () => {
     const w = make({ modelValue: 5, min: 1, max: 120 })
     await type(w, '30')
     expect(emitted(w)).toContain(30)
+    expect(w.emitted('settle')).toBeUndefined()
+    await input(w).trigger('keydown', { key: 'Enter', code: 'Enter' })
+    expect(w.emitted('settle')).toHaveLength(1)
   })
 
   it('a value out of range waits, then is clamped on Enter', async () => {

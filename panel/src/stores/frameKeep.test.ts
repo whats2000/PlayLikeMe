@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import type { FrameSettings, FrameUsage } from '../api/contract'
 import { useConnection } from './connection'
-import { DEFAULTS, GB, SAVE_MS, gb, useFrameKeep } from './frameKeep'
+import { DEFAULTS, GB, gb, useFrameKeep } from './frameKeep'
 
 const usage = (u: Partial<FrameUsage> = {}): FrameUsage => ({ used: 48.2 * GB, protected: 16.7 * GB, free: 50 * GB, total: 500 * GB, rate: 1.1, ...u })
 
@@ -19,24 +19,30 @@ afterEach(() => {
 })
 
 describe('frame keep store', () => {
-  it('shows a change at once and writes the changes of one burst once, after 300 ms', async () => {
-    const put = vi.spyOn(api, 'setFrameSettings').mockImplementation(async (c) => ({ ...DEFAULTS, ...c }) as FrameSettings)
+  it('writes a change at once, one write at a time: those made during it go together after it', async () => {
+    const engine = { ...DEFAULTS }
+    const answers: (() => void)[] = []
+    const put = vi.spyOn(api, 'setFrameSettings').mockImplementation((c) => new Promise((r) => answers.push(() => r({ ...Object.assign(engine, c), inbox_cleared: c.inbox_keep_days ? 2 : 0 }))))
     const k = useFrameKeep()
-    void k.save({ keep_minutes: 7 })
-    void k.save({ keep_minutes: 9 })
-    void k.save({ per_screen: 30 })
-    expect(k.settings.keep_minutes).toBe(9)
-    expect(put).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(SAVE_MS)
+    const first = k.save({ keep_minutes: 7 })
+    expect(put).toHaveBeenLastCalledWith({ keep_minutes: 7 })
+    const later = [k.save({ keep_minutes: 9 }), k.save({ inbox_keep_days: 3 })]
     expect(put).toHaveBeenCalledTimes(1)
-    expect(put).toHaveBeenCalledWith({ keep_minutes: 9, per_screen: 30 })
+    answers[0]()
+    expect(await first).toBe(0)
+    // the answer to the first is not drawn over what was chosen since
+    expect(k.settings.keep_minutes).toBe(9)
+    expect(put).toHaveBeenCalledTimes(2)
+    expect(put).toHaveBeenLastCalledWith({ keep_minutes: 9, inbox_keep_days: 3 })
+    answers[1]()
+    expect(await Promise.all(later)).toEqual([2, 2])
+    expect(k.settings).toEqual({ ...DEFAULTS, keep_minutes: 9, inbox_keep_days: 3 })
   })
 
   it('a refused write puts back what the engine has', async () => {
     vi.spyOn(api, 'setFrameSettings').mockRejectedValue(new Error('range'))
     const k = useFrameKeep()
     const done = k.save({ keep_minutes: 7 }).catch((e: Error) => e.message)
-    await vi.advanceTimersByTimeAsync(SAVE_MS)
     expect(await done).toBe('range')
     expect(k.settings.keep_minutes).toBe(5)
   })
@@ -47,8 +53,7 @@ describe('frame keep store', () => {
     void k.setLimitOn(true)
     expect(k.settings.limit_gb).toBe(100)
     void k.save({ limit_gb: 40 })
-    void k.setLimitOn(false)
-    await vi.advanceTimersByTimeAsync(SAVE_MS)
+    await k.setLimitOn(false)
     expect(put).toHaveBeenLastCalledWith({ limit_gb: null })
     void k.setLimitOn(true)
     expect(k.settings.limit_gb).toBe(40)

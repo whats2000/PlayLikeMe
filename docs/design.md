@@ -399,10 +399,18 @@ are always the ones in the app's folder.
 **One rule for cleaning up.** Each thing the engine writes has one parent,
 and goes when its parent goes. What has no parent to follow is either cleaned
 by a limit, and every such limit is in Settings > Advanced (`workspace.json`),
-never in a scenario file; or it is the author's or the agent's to clean, and
+never in a scenario file (Saving a setting, below); or it is the author's or the agent's to clean, and
 then both can see it and clean it, in the panel and through MCP, like every
 other operation. So nothing can outlive what it belongs to, and nothing piles
 up where nobody can see it.
+
+**Saving a setting** (Settings > Advanced; owner, 2026-12-26). There is no
+Apply, but a value is saved only once it is settled, because a smaller one
+can delete things at once: letting go of the slider, Enter, or leaving the
+box; a switch at once. What is being dragged or typed is only shown, and Esc
+puts back the value kept. Its row says 儲存中…, then ✓ 已儲存 for about 2 s,
+and how many inbox items a change of the days cleared. One that fails says so
+in a toast, and the value goes back to the engine's.
 
 **Each row is decided by what the author expects**, not by what is easy to
 keep: what they think happens when they press the button, and what they need
@@ -1685,8 +1693,8 @@ reasons on an item. Status: built (spec `2026-12-22-agent-inbox.md`).
   (還在等 N), with how to get them taken: `/plm-inbox` 「現在」 and
   `/plm-inbox watch` 「持續」, copied on a click; then the rest newest first.
   Waiting items are never dropped; the rest go 7 days after they were
-  dealt with (Settings > Advanced, under 更多: 1–90 days, written as it
-  is changed, with no Apply).
+  dealt with (Settings > Advanced, under 更多: 1–90 days, saved as every
+  setting there is, see Saving a setting).
 - **A drafted item follows its draft's replacements**, so 審閱草稿 opens the
   draft that waits.
 - **Withdraw** is in the open item, on a waiting one, with 復原 in its toast

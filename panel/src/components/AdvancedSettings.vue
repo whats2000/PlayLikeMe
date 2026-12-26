@@ -7,17 +7,18 @@
 //     what was dealt with.
 //   磁碟空間 (disk space): what all recorded frames take now, 立刻清除 (asks once on the same line:
 //     what it deletes cannot come back), and the storage limit, folded out by its switch.
-// Every change applies at once (the store writes it); there is no Apply.
-import Slider from 'primevue/slider'
+// A change is saved once it is settled (SettingAmount), with no Apply, and its row says so beside its
+// name: 儲存中…, then ✓ 已儲存 for SAID_MS (longer when it also says what the change cleared).
 import ToggleSwitch from 'primevue/toggleswitch'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
-import { gb, useFrameKeep } from '../stores/frameKeep'
+import { GB, gb, useFrameKeep } from '../stores/frameKeep'
 import { useToasts } from '../stores/toasts'
 import LoadingSpin from './LoadingSpin.vue'
+import SaveNote, { type Note } from './SaveNote.vue'
 import SegThumb from './SegThumb.vue'
-import UnitNumber from './UnitNumber.vue'
+import SettingAmount from './SettingAmount.vue'
 
 const { t } = useI18n()
 const keep = useFrameKeep()
@@ -31,34 +32,54 @@ const RANGE = { time: { min: 1, max: 120, step: 1 }, count: { min: 50, max: 5000
 const unit = computed(() => keep.settings.keep_by)
 const range = computed(() => RANGE[unit.value])
 
-const failed = (e: unknown) => toasts.show(t('adv.saveFailed', { e: e instanceof Error ? e.message : String(e) }))
-const save = (c: Parameters<typeof keep.save>[0]) => void keep.save(c).catch(failed)
+type Row = 'keep' | 'screen' | 'runs' | 'inbox' | 'limit'
+const notes = reactive<Partial<Record<Row, Note>>>({})
+const SAID_MS = 2000
+const CLEARED_MS = 4000
+const saves: Partial<Record<Row, number>> = {}
+const gone: Partial<Record<Row, ReturnType<typeof setTimeout>>> = {}
+/** save a change and say on its row how it went; of several on one row the last one says it */
+async function save(row: Row, write: () => Promise<number>): Promise<void> {
+  const n = (saves[row] = (saves[row] ?? 0) + 1)
+  clearTimeout(gone[row])
+  notes[row] = 'saving'
+  try {
+    const cleared = await write()
+    if (n !== saves[row]) return
+    notes[row] = { cleared }
+    gone[row] = setTimeout(() => delete notes[row], cleared ? CLEARED_MS : SAID_MS)
+  } catch (e) {
+    if (n === saves[row]) delete notes[row]
+    toasts.show(t('adv.saveFailed', { e: e instanceof Error ? e.message : String(e) }))
+  }
+}
+const set = (row: Row, c: Parameters<typeof keep.save>[0]) => void save(row, () => keep.save(c))
+onBeforeUnmount(() => Object.values(gone).forEach((x) => clearTimeout(x)))
 
-const amount = computed({
-  get: () => (unit.value === 'time' ? keep.settings.keep_minutes : keep.settings.keep_count),
-  set: (v: number) => save(unit.value === 'time' ? { keep_minutes: v } : { keep_count: v }),
-})
+const amount = computed(() => (unit.value === 'time' ? keep.settings.keep_minutes : keep.settings.keep_count))
+const setAmount = (v: number) => set('keep', unit.value === 'time' ? { keep_minutes: v } : { keep_count: v })
+/** the amount and the limit being dragged or typed: their hints follow them before they are saved */
+const amountDraft = ref<number | null>(null)
+const limitDraft = ref<number | null>(null)
 // the handle glides to the other unit's value only on a switch; a drag follows the pointer at once
 const sliding = ref(false)
 let slid: ReturnType<typeof setTimeout> | undefined
 function pickUnit(u: Unit): void {
   if (u === unit.value) return
   sliding.value = true
-  save({ keep_by: u })
+  set('keep', { keep_by: u })
   clearTimeout(slid)
   slid = setTimeout(() => (sliding.value = false), 260)
 }
 /** at the recent rate, about how many minutes the frames kept by count cover */
 const approx = computed(() => {
   const r = keep.usage?.rate ?? 0
-  return r > 0 ? Math.max(1, Math.round(keep.settings.keep_count / r / 60)) : null
+  return r > 0 ? Math.max(1, Math.round((amountDraft.value ?? keep.settings.keep_count) / r / 60)) : null
 })
 
-const perScreen = computed({ get: () => keep.settings.per_screen, set: (v: number) => save({ per_screen: v }) })
-const runs = computed({ get: () => keep.settings.runs_keep, set: (v: number) => save({ runs_keep: v }) })
-const inboxDays = computed({ get: () => keep.settings.inbox_keep_days, set: (v: number) => save({ inbox_keep_days: v }) })
-const limitOn = computed({ get: () => keep.limitOn, set: (on: boolean) => void keep.setLimitOn(on).catch(failed) })
-const limit = computed({ get: () => keep.settings.limit_gb ?? keep.lastLimit, set: (v: number) => save({ limit_gb: v }) })
+const limitOn = computed({ get: () => keep.limitOn, set: (on: boolean) => void save('limit', () => keep.setLimitOn(on)) })
+const limit = computed(() => keep.settings.limit_gb ?? keep.lastLimit)
+const over = computed(() => (limitDraft.value === null ? keep.over : !!keep.usage && keep.usage.used > limitDraft.value * GB))
 const more = ref(false)
 
 const asking = ref(false)
@@ -83,6 +104,7 @@ async function clearNow(): Promise<void> {
       <div class="adv-h">{{ t('adv.groupKeep') }}</div>
       <div class="adv-row">
         <span v-tooltip.top="t('adv.keepTip')" class="adv-l">{{ t('adv.keep') }}</span>
+        <SaveNote :note="notes.keep" data-row="keep" />
         <div class="adv-seg" role="radiogroup" :aria-label="t('adv.keep')">
           <SegThumb :index="UNITS.indexOf(unit)" />
           <button
@@ -99,10 +121,17 @@ async function clearNow(): Promise<void> {
           </button>
         </div>
       </div>
-      <div class="adv-row adv-val" :class="{ sliding }">
-        <Slider v-model="amount" :min="range.min" :max="range.max" :step="range.step" class="adv-sl" :aria-label="t('adv.keep')" />
-        <UnitNumber v-model="amount" :min="range.min" :max="range.max" :step="range.step" :unit="t(UNIT_WORD[unit])" :label="t('adv.keep')" />
-      </div>
+      <SettingAmount
+        :value="amount"
+        :min="range.min"
+        :max="range.max"
+        :step="range.step"
+        :unit="t(UNIT_WORD[unit])"
+        :label="t('adv.keep')"
+        :sliding="sliding"
+        @settle="setAmount"
+        @draft="amountDraft = $event"
+      />
       <div class="adv-sub" data-a="approx" :class="{ on: unit === 'count' && approx != null }">{{ approx != null ? t('adv.approx', { m: approx }) : '' }}</div>
 
       <button type="button" class="adv-more" data-a="more" :aria-expanded="more" @click="more = !more">
@@ -113,25 +142,19 @@ async function clearNow(): Promise<void> {
         <div class="adv-in">
           <div class="adv-row">
             <span v-tooltip.top="t('adv.perScreenTip')" class="adv-l">{{ t('adv.perScreen') }}</span>
+            <SaveNote :note="notes.screen" data-row="screen" />
           </div>
-          <div class="adv-row adv-val">
-            <Slider v-model="perScreen" :min="5" :max="100" class="adv-sl" :aria-label="t('adv.perScreen')" />
-            <UnitNumber v-model="perScreen" :min="5" :max="100" :unit="t('adv.unit.count')" :label="t('adv.perScreen')" />
-          </div>
+          <SettingAmount :value="keep.settings.per_screen" :min="5" :max="100" :unit="t('adv.unit.count')" :label="t('adv.perScreen')" @settle="set('screen', { per_screen: $event })" />
           <div class="adv-row">
             <span v-tooltip.top="t('adv.runsTip')" class="adv-l">{{ t('adv.runs') }}</span>
+            <SaveNote :note="notes.runs" data-row="runs" />
           </div>
-          <div class="adv-row adv-val">
-            <Slider v-model="runs" :min="1" :max="20" class="adv-sl" :aria-label="t('adv.runs')" />
-            <UnitNumber v-model="runs" :min="1" :max="20" :unit="t('adv.runsU')" :label="t('adv.runs')" />
-          </div>
+          <SettingAmount :value="keep.settings.runs_keep" :min="1" :max="20" :unit="t('adv.runsU')" :label="t('adv.runs')" @settle="set('runs', { runs_keep: $event })" />
           <div class="adv-row">
             <span v-tooltip.top="t('adv.inboxTip')" class="adv-l" data-a="inbox-keep">{{ t('adv.inbox') }}</span>
+            <SaveNote :note="notes.inbox" data-row="inbox" />
           </div>
-          <div class="adv-row adv-val">
-            <Slider v-model="inboxDays" :min="1" :max="90" class="adv-sl" :aria-label="t('adv.inbox')" />
-            <UnitNumber v-model="inboxDays" :min="1" :max="90" :unit="t('adv.inboxU')" :label="t('adv.inbox')" />
-          </div>
+          <SettingAmount :value="keep.settings.inbox_keep_days" :min="1" :max="90" :unit="t('adv.inboxU')" :label="t('adv.inbox')" @settle="set('inbox', { inbox_keep_days: $event })" />
         </div>
       </div>
     </section>
@@ -142,7 +165,7 @@ async function clearNow(): Promise<void> {
         <Transition name="adv-swap" mode="out-in">
           <div v-if="!asking" key="used" class="adv-swap">
             <span v-tooltip.top="t('adv.usedTip', { p: gb(keep.usage?.protected ?? 0) })" class="adv-l" tabindex="0">{{ t('adv.usedL') }}</span>
-            <span class="adv-used" data-a="used" :class="{ warn: keep.over }">
+            <span class="adv-used" data-a="used" :class="{ warn: over }">
               <LoadingSpin v-if="!keep.usage" />
               <template v-else>{{ gb(keep.usage.used) }} GB</template>
             </span>
@@ -170,15 +193,13 @@ async function clearNow(): Promise<void> {
       </div>
       <div class="adv-row">
         <span v-tooltip.top="t('adv.limitTip')" class="adv-l">{{ t('adv.limit') }}</span>
+        <SaveNote :note="notes.limit" data-row="limit" />
         <ToggleSwitch v-model="limitOn" data-a="limit-on" :aria-label="t('adv.limit')" />
       </div>
       <div class="adv-fold" data-a="limit-fold" :class="{ on: limitOn }" :inert="limitOn ? undefined : true">
         <div class="adv-in">
-          <div class="adv-row adv-val">
-            <Slider v-model="limit" :min="1" :max="500" class="adv-sl" :aria-label="t('adv.limit')" />
-            <UnitNumber v-model="limit" :min="1" :max="500" unit="GB" :label="t('adv.limit')" />
-          </div>
-          <div class="adv-sub warn" data-a="over" :class="{ on: keep.over }">{{ t('adv.over') }}</div>
+          <SettingAmount :value="limit" :min="1" :max="500" unit="GB" :label="t('adv.limit')" @settle="set('limit', { limit_gb: $event })" @draft="limitDraft = $event" />
+          <div class="adv-sub warn" data-a="over" :class="{ on: over }">{{ t('adv.over') }}</div>
         </div>
       </div>
     </section>
@@ -213,26 +234,19 @@ async function clearNow(): Promise<void> {
 }
 .adv-l {
   flex: 1;
+  min-width: 0;
   color: var(--fg);
+}
+/* what became of the change stands beside the name, which gives way to it when both do not fit */
+.adv-row:has([data-note]) .adv-l {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .adv-l[tabindex] {
   cursor: help;
   text-decoration: underline dotted var(--muted);
   text-underline-offset: 3px;
-}
-.adv-val {
-  gap: 12px;
-  padding: 0 2px 0 6px;
-}
-.adv-sl {
-  flex: 1;
-}
-/* a switch of unit glides the handle and the filled part to the other value */
-.adv-val.sliding :deep(.p-slider-handle) {
-  transition: inset-inline-start var(--motion) var(--ease);
-}
-.adv-val.sliding :deep(.p-slider-range) {
-  transition: width var(--motion) var(--ease);
 }
 .adv-sub {
   height: 0;
@@ -399,9 +413,7 @@ async function clearNow(): Promise<void> {
   .adv-sub,
   .adv-more svg,
   .adv-swap-enter-active,
-  .adv-swap-leave-active,
-  .adv-val.sliding :deep(.p-slider-handle),
-  .adv-val.sliding :deep(.p-slider-range) {
+  .adv-swap-leave-active {
     transition: none;
   }
 }

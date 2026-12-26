@@ -987,6 +987,9 @@
     "groupDisk": "磁盘空间",
     "usedL": "所有录下的画面",
     "usedTip": "这台电脑上所有情境和运行\n其中 {p} GB 是警告、错误和草稿，不会清掉",
+    "saving": "保存中…",
+    "saved": "已保存",
+    "savedCleared": "已保存，清掉 {n} 条",
     "saveFailed": "无法保存设置：{e}",
     "clearFailed": "无法清除：{e}"
   },

@@ -1,6 +1,6 @@
 // What is kept of the recorded frames (Settings > Advanced) and what they take now. A change
-// applies at once on screen and is written 300 ms after the last one (a slider drag is one write,
-// not one per step); there is no Apply. The usage comes from the engine: read when Advanced opens
+// is shown and written at once, one write at a time (those made during a write go together in the
+// next); there is no Apply. When a value is settled is the row's to say (SettingAmount). The usage comes from the engine: read when Advanced opens
 // and on each connect, then from its `frames.usage` items (after each sweep and each Clear now).
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
@@ -10,7 +10,6 @@ import { useConnection } from './connection'
 
 /** the engine counts a GB as 10^9 bytes, as the setting does */
 export const GB = 1_000_000_000
-export const SAVE_MS = 300
 /** the limit a switched-on storage limit starts at, before the author has set one */
 export const LIMIT_START_GB = 100
 
@@ -34,9 +33,8 @@ export const useFrameKeep = defineStore('frameKeep', () => {
   const openAsked = ref(0)
 
   let pending: Partial<FrameSettings> = {}
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let writes = 0
-  let waiting: { resolve: () => void; reject: (e: unknown) => void }[] = []
+  let writing = false
+  let waiting: { resolve: (cleared: number) => void; reject: (e: unknown) => void }[] = []
 
   function take(s: FrameSettings): void {
     settings.value = s
@@ -45,37 +43,44 @@ export const useFrameKeep = defineStore('frameKeep', () => {
 
   async function refresh(): Promise<void> {
     const [s, u] = await Promise.allSettled([api.frameSettings(), api.frameUsage()])
-    if (s.status === 'fulfilled' && !timer) take(s.value)
+    if (s.status === 'fulfilled' && !writing) take(s.value)
     if (u.status === 'fulfilled') usage.value = u.value
   }
   async function refreshUsage(): Promise<void> {
     try { usage.value = await api.frameUsage() } catch { /* the socket brings the next */ }
   }
 
-  async function flush(): Promise<void> {
-    timer = undefined
-    const changes = pending
-    pending = {}
-    const n = ++writes
-    try {
-      const s = await api.setFrameSettings(changes)
-      if (n === writes && !timer) take(s)
-    } catch (e) {
-      if (n === writes && !timer) await refresh()   // what the engine has, not what failed
-      throw e
+  async function write(): Promise<void> {
+    if (writing) return
+    writing = true
+    while (waiting.length) {
+      const changes = pending
+      const now = waiting
+      pending = {}
+      waiting = []
+      try {
+        const { inbox_cleared: cleared = 0, ...s } = await api.setFrameSettings(changes)
+        if (!waiting.length) take(s)
+        now.forEach((w) => w.resolve(cleared))
+      } catch (e) {
+        // what the engine has, not what failed
+        const s = await api.frameSettings().catch(() => null)
+        if (s) take({ ...s, ...pending })
+        now.forEach((w) => w.reject(e))
+      }
     }
+    writing = false
   }
-  /** Change settings now on screen; written after SAVE_MS of quiet. */
-  function save(changes: Partial<FrameSettings>): Promise<void> {
+  /** Change settings now, on screen and in the engine. Resolves once they are kept, with how many
+   * inbox items that cleared. */
+  function save(changes: Partial<FrameSettings>): Promise<number> {
     settings.value = { ...settings.value, ...changes }
     if (changes.limit_gb != null) lastLimit.value = changes.limit_gb
     pending = { ...pending, ...changes }
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      const now = waiting.splice(0)
-      void flush().then(() => now.forEach((w) => w.resolve()), (e) => now.forEach((w) => w.reject(e)))
-    }, SAVE_MS)
-    return new Promise((resolve, reject) => waiting.push({ resolve, reject }))
+    return new Promise((resolve, reject) => {
+      waiting.push({ resolve, reject })
+      void write()
+    })
   }
   /** the storage limit on (at the last one set) or off */
   const limitOn = computed(() => settings.value.limit_gb != null)

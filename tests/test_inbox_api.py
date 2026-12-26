@@ -282,6 +282,9 @@ def test_a_settings_change_cleans_up_the_inbox(api):
     sub = api.bus.subscribe()
     r = api.put("/api/settings/frames", {"inbox_keep_days": 3})
     assert r.status_code == 200 and r.json()["inbox_keep_days"] == 3
+    assert r.json()["inbox_cleared"] == 1                 # how many the change cleared
     assert api.auth.item(i) is None
     assert [x["id"] for x in api.get("/api/inbox").json()["items"]] == []
     assert _inbox_items(sub)                              # the panels are told the list changed
+    assert api.put("/api/settings/frames", {"inbox_keep_days": 2}).json()["inbox_cleared"] == 0
+    assert "inbox_cleared" not in api.get("/api/settings/frames").json()   # not a setting
