@@ -74,6 +74,7 @@ class StepReport:
     before_frame: str | None = None   # turning unknown: the last recognised step's frame, kept now
     version: str | None = None     # the scenario version this step ended on
     shed: bool = False             # its details were let go: the writer was too far behind
+    kept_frame: str | None = None  # held or stopped here: what the run saw last, saved for the author to look at
 
 
 @dataclass
@@ -164,6 +165,7 @@ class Runner:
         self._logged_wait: tuple | None = None   # the waiting span the log last wrote
         self._prev_state: str | None = None
         self._this_frame: Frame | None = None
+        self._latest: Frame | None = None      # the last frame a step looked at (`latest`)
         self._swap = None              # a version waiting for a safe point
         self._swapped = False          # applied since the last report
         # Trace entry owed by a swap applied off the step thread. Only the latest is
@@ -245,6 +247,12 @@ class Runner:
         with self._control:
             return self.status in (RunStatus.STOPPED, RunStatus.HELD)
 
+    @property
+    def latest(self) -> Frame | None:
+        """The last frame a step looked at, from memory: what following the run shows. Most steps save
+        none. Safe to read from another thread."""
+        return self._latest
+
     def _set_status(self, status: RunStatus) -> None:
         """Every status change from inside a step goes here: a stop or hold made
         from outside is never overwritten."""
@@ -286,6 +294,8 @@ class Runner:
         finally:
             with self._control:
                 self._stepping = False
+        if self._this_frame is not None:
+            self._latest = self._this_frame
         with self._control:
             # Cleared only once a report carries it: a step that crashed keeps it.
             report_swapped, self._swapped = self._swapped, False
@@ -526,15 +536,32 @@ class Runner:
                 frame_id = self.frame_store.put(rec.frame, report.state)
             except Exception as e:  # cv2.error and the like: the step already acted
                 self._failed(rec, "frame_store_failed", e)
+        if frame_id is None and report.status in (RunStatus.HELD, RunStatus.STOPPED):
+            report.kept_frame = self._keep_seen(rec)
         self._step_fid = frame_id
         if rec.frame is not None:
             self._prev_frame, self._prev_kept = rec.frame, frame_id
+        self._prev_kept = self._prev_kept or report.kept_frame
         report.t_ms, report.frame = rec.now, frame_id   # what listeners publish
         try:
             self.run_log.append(report, report.t_ms, frame_id,
                                       rec.values, report.version, str(self.mode))
         except Exception as e:  # logging must never stop a run
             self._failed(rec, "run_log_failed", e)
+
+    def _keep_seen(self, rec: _Record) -> str | None:
+        """The author held or stopped the run: what it saw last is saved if no step saved it, for them
+        to look at. It is no step's own frame. Its id, or None when nothing was saved."""
+        frame = rec.frame or self._prev_frame
+        if (self.frame_store is None or frame is None or frame.seq != rec.report.seq
+                or rec.frame is None and self._prev_kept is not None):
+            return None    # (another seq: the last step's frame was let go, and this one is older)
+        state = rec.report.state if rec.frame is not None else None if self._prev_state == _UNKNOWN else self._prev_state
+        try:
+            return self.frame_store.put(frame, state)
+        except Exception as e:
+            self._failed(rec, "frame_store_failed", e)
+            return None
 
     def _step_core(self) -> StepReport:
         seq = self._last_seq if self._last_seq is not None else -1

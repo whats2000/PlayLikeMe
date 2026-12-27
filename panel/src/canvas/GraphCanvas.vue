@@ -862,7 +862,6 @@ const host: CanvasHost = {
   paint,
   boxOf,
   itemAt,
-  wireAt: (gx, gy) => !!g2 && L2.wireNear(g2, gx, gy, getView().s),
   fromCanvas,
   animateNodes,
   clearLevel2: () => {
@@ -1612,7 +1611,7 @@ interface Press {
   at: [number, number]
   /** set on release: litegraph took this press as a drag (see dragged) */
   moved: boolean
-  /** the state whose ⤵ was pressed: it is entered on release, unless the press became a drag */
+  /** the state whose |→ was pressed: it is entered on release, unless the press became a drag */
   enter: StateNode | null
   /** the press closed the right-click menu: as a click it does nothing more */
   quiet: boolean
@@ -1663,7 +1662,7 @@ function portAt(x: number, y: number): boolean {
     return false
   }
   if (!g) return false
-  // a collapsed node's wires end at its title, beside its ⤵ and its dot: those are buttons and come first
+  // a collapsed node's wires end at its title, beside its |→ and its dot: those are buttons and come first
   if (L1.statesOf(g).some((n) => n.enterHit(x, y) || n.dotHit(x, y)) || L1.lanesOf(g).some((n) => n.dotHit(x, y))) return false
   for (const l of g.links1) {
     if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
@@ -1719,7 +1718,7 @@ function onDownCapture(e: PointerEvent): void {
   dropHidden()
   const [gx, gy] = graphPoint(e)
   const s = getView().s
-  // ⤵ on a state's title enters it on release; the press stays litegraph's, so a drag from it moves the state
+  // |→ on a state's title enters it on release; the press stays litegraph's, so a drag from it moves the state
   const enter = e.button === 0 && !space ? (L1.statesOf(g).find((n) => n.enterHit(gx, gy)) ?? null) : null
   if (e.button === 0 && !space)
     for (const gr of g.groups1) {
@@ -1951,7 +1950,7 @@ function afterUp(p: Press, d: Drag | null): void {
     dirty()
     return
   }
-  // a click (not a drag) on ⤵ enters its state, at once (no double-click wait)
+  // a click (not a drag) on |→ enters its state, at once (no double-click wait)
   if (!p.moved && p.enter && !p.mods && !p.space) {
     dirty()
     store.enterState(p.enter.sid)
@@ -1964,20 +1963,8 @@ function afterUp(p: Press, d: Drag | null): void {
     const inc = p.badge?.incidents[0]
     if (inc) openIncident(inc.seq)
   }
-  // a click on empty space (no node, group title or wire) closes it, as its x does; a drag, Space or a modifier never
-  else if (!p.moved && p.btn === 0 && !p.node && !p.mods && !p.space && !onSomething(p)) closeInspector()
+  // (a click on empty space clears the selection, which litegraph does, and leaves the inspector open)
   dirty()
-}
-
-/** the press was on a group's title bar or a wire (level 1): something, not empty space */
-function onSomething(p: Press): boolean {
-  const [gx, gy] = p.at
-  if (g && L1.linkAt(g, gx, gy, getView().s)) return true
-  return curGroups().some((x) => gx >= x.pos[0] && gx <= x.pos[0] + x.size[0] && gy >= x.pos[1] && gy <= x.pos[1] + TH())
-}
-/** the inspector's own close path (its x, Esc); a maximised one covers the canvas, so is never here */
-function closeInspector(): void {
-  if (layout.inspectorOpen && !layout.maximised) layout.close()
 }
 
 /** A double-click on a node does nothing (it never enters); on empty space it shows everything. */
@@ -3388,7 +3375,7 @@ function testHook() {
     },
     /** the tip on screen: its text, or null */
     tipText: () => (tip.on ? tip.text : null),
-    /** where to click to enter a state: its ⤵ */
+    /** where to click to enter a state: its |→ */
     enterPoint: (sid: string) => {
       const n = g && !atL2() ? L1.statesOf(g).find((x) => x.sid === sid) : null
       if (!n) return null

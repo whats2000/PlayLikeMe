@@ -1,7 +1,6 @@
-// Click outside dismisses the inspector (owner, 2026-12-14): a click (no drag) on empty canvas space
-// closes it by the same path as its x and clears the selection; a pan drag, a wheel zoom or
-// Space+drag never closes; a click on a node, a group title or the panel's other controls never
-// does. Both levels. Real pointer throughout.
+// A click (no drag) on empty canvas space clears the selection and never closes the inspector, as
+// ComfyUI's (owner, 2026-12-27; it closed it before); nor does a pan drag, a wheel zoom, Space+drag, a
+// click on a node, a group title or the panel's other controls. Both levels. Real pointer throughout.
 import type { Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
 
@@ -106,7 +105,7 @@ async function unfold(page: Page, key: string) {
   expect(await isOpen(page)).toBe(true)
 }
 /** a point on `key`'s title where the canvas itself is under the pointer (an open right-click menu
- * may cover part of the title): clear of the title dot at the left and the ⤵ at the right */
+ * may cover part of the title): clear of the title dot at the left and the |→ at the right */
 async function titleClear(page: Page, key: string): Promise<{ x: number; y: number }> {
   // the menu where it ends up: it grows in from the press
   await page.locator('.gc-menu').evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))))
@@ -142,13 +141,18 @@ for (const level of [1, 2] as const) {
   }
 
   test.describe(where, () => {
-    test('a click on empty space closes the inspector and clears the selection, focus to the canvas', async ({ page }) => {
+    test('a click on empty space only clears the selection, however often; the inspector stays, focus to the canvas', async ({ page }) => {
       await prep(page)
       await openOn(page, A)
       const at = await emptyPoint(page)
       await page.mouse.click(at.x, at.y)
-      await expect.poll(() => isOpen(page)).toBe(false)
-      expect(await cv(page).selected()).toEqual([])
+      await expect.poll(() => cv(page).selected()).toEqual([])
+      await settle(page)
+      expect(await isOpen(page)).toBe(true)
+      const again = await emptyPoint(page)
+      await page.mouse.click(again.x, again.y)
+      await settle(page)
+      expect(await isOpen(page)).toBe(true)
       // nothing else happened: still the same level, no step or fold change
       expect(await cv(page).level()).toBe(level === 1 ? 'states' : 'state:list')
       await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('gc-cv') || document.activeElement?.closest('.gc-cv') !== null || document.activeElement?.tagName === 'CANVAS')).toBe(true)
@@ -243,7 +247,7 @@ for (const level of [1, 2] as const) {
       if (level === 2) expect(await cv(page).selected()).toEqual(['event:list:pick_row_1'])
     })
 
-    test('a click on a group body (not its title) is empty canvas: it closes the inspector', async ({ page }) => {
+    test('a click on a group body (not its title) is empty canvas: it only clears the selection', async ({ page }) => {
       await prep(page)
       await openOn(page, A)
       if (level === 1) await unfold(page, GROUP)
@@ -253,7 +257,8 @@ for (const level of [1, 2] as const) {
       const at = { x: r.x + r.width / 2, y: r.y + r.fullHeight - 4 }
       expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.classList.contains('gc-cv') ?? false, [at.x, at.y])).toBe(true)
       await page.mouse.click(at.x, at.y)
-      await expect.poll(() => isOpen(page)).toBe(false)
+      await expect.poll(() => cv(page).selected()).toEqual([])
+      expect(await isOpen(page)).toBe(true)
     })
 
     test('with the right-click menu open, a click on empty space only closes the menu', async ({ page }) => {
@@ -269,9 +274,10 @@ for (const level of [1, 2] as const) {
       await page.mouse.click(away.x, away.y)
       await expect(menu).toBeHidden()
       expect(await isOpen(page)).toBe(true)
-      // the menu is gone, so the next such click is an ordinary one and closes it
+      // the menu is gone, so the next such click is an ordinary one: it clears the selection
       await page.mouse.click(away.x, away.y)
-      await expect.poll(() => isOpen(page)).toBe(false)
+      await expect.poll(() => cv(page).selected()).toEqual([])
+      expect(await isOpen(page)).toBe(true)
     })
 
     test('the timeline, the zoom bar and the toolbar menu never close it', async ({ page }) => {
@@ -340,12 +346,12 @@ for (const level of [1, 2] as const) {
       expect(await isOpen(page)).toBe(true)
     })
 
-    test('after a dismiss, the next click on a node opens it again', async ({ page }) => {
+    test('closed by its x, the next click on a node opens it again', async ({ page }) => {
       await prep(page)
       await openOn(page, A)
-      const at = await emptyPoint(page)
-      await page.mouse.click(at.x, at.y)
+      await page.locator('button.ih-close').click()
       await expect.poll(() => isOpen(page)).toBe(false)
+      await settle(page)
       await openOn(page, B)
       expect(await isOpen(page)).toBe(true)
     })

@@ -89,7 +89,6 @@ test('. fits: after zooming away the percentage comes back to the fit', async ({
   await open(page)
   const fit = await pct(page).textContent()
   const e = await empty(page)
-  // focus the canvas without clicking it: a click on empty space now closes the inspector, which resizes the canvas and so the fit
   await page.locator('.gc-cv').focus()
   await page.mouse.move(e.x, e.y)
   await page.mouse.wheel(0, -300)
@@ -528,7 +527,7 @@ const layoutShot = async (page: Page) => ({
   ends: await wireEnds(page),
   rects: await Promise.all(['s:menu', 's:list', 's:result'].map(async (k) => Object.values((await cv(page).nodeRect(k))!).map((v) => (typeof v === 'number' ? Math.round(v) : v)))),
 })
-/** enter `sid` by its ⤵, note level 2's zoom, and leave with Backspace */
+/** enter `sid` by its |→, note level 2's zoom, and leave with Backspace */
 async function enterAndLeave(page: Page, sid: string): Promise<number> {
   const [x, y] = (await cv(page).enterPoint(sid))!
   await page.mouse.click(x, y)
@@ -582,7 +581,7 @@ test('a wide level 1 comes back from a zoomed-out first state at its own title s
   await page.setViewportSize({ width: 750, height: 800 })
   await settle(page)
   const before = await layoutShot(page)
-  // a state whose ⤵ is still on the canvas
+  // a state whose |→ is still on the canvas
   const cb = (await page.locator('.gc-cv').boundingBox())!
   let sid = ''
   for (const s of ['menu', 'list', 'result']) {

@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test'
+import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { mine, portOf } from './engines'
 
 /** this worker's own engine (engines.ts) */
@@ -103,6 +103,30 @@ export async function openPanel(page: Page, opts: OpenOptions): Promise<void> {
   if (opts.run) query.set('run', opts.run)
   if (opts.e2e) query.set('e2e', '1')
   await page.goto(`${BASE}/?${query}`)
+}
+
+/** `l` stands still: nothing in it moves (a pulse that never ends is not counted) and its box has been
+ * the same for 300 ms and 12 frames. No animation at one moment is not enough: a box that moves in two
+ * goes has none between them, and on a slow machine that lasts. */
+export async function atRest(l: Locator): Promise<void> {
+  await l.evaluate(async (e) => {
+    const at = () => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join() }
+    const moves = () => e.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)
+    const end = performance.now() + 10_000
+    let was = at()
+    let since = performance.now()
+    let frames = 0
+    while (performance.now() < end) {
+      await new Promise((r) => requestAnimationFrame(r))
+      const now = at()
+      if (moves() || now !== was) {
+        was = now
+        since = performance.now()
+        frames = 0
+      } else if (++frames >= 12 && performance.now() - since >= 300) return
+    }
+    throw new Error('still moving after 10 s')
+  })
 }
 
 export async function expectNoSidewaysScroll(page: Page): Promise<void> {

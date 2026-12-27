@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The ⋯ menu (the keyboard path to another side) and ⤢ of a docked pane's header: the inspector's and
-// the incident report's, which move together. The pane's own × goes in the slot.
+// the incident report's, which move together. The pane's own × goes in the slot. In a header with
+// no room (`folded`) ⤢ goes into ⋯, with what else the pane folds there; × always stays out.
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import { computed, onBeforeUnmount, ref } from 'vue'
@@ -15,6 +16,10 @@ const props = defineProps<{
   k: 'ih' | 'fly'
   /** the pane is maximised */
   max: boolean
+  /** the header has no room: ⤢ is in ⋯ */
+  folded?: boolean
+  /** what else is in ⋯ then; `run` is given the ⋯ button, to open under it */
+  extra?: { label: string; icon: string; run: (at: HTMLElement) => void }[]
 }>()
 const emit = defineEmits<{ max: [] }>()
 const { t } = useI18n()
@@ -23,7 +28,27 @@ const layout = useLayout()
 const menu = ref<InstanceType<typeof Menu> | null>(null)
 const menuOpen = ref(false)
 const dockKey = { left: 'inspector.dockLeft', right: 'inspector.dockRight', bottom: 'inspector.dockBottom' } as const
-const menuItems = computed(() =>
+const MAX = 'M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9'
+const RESTORE = 'M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14'
+const moreTip = computed(() => (props.folded ? t('canvas.more') : t('inspector.more')))
+/** the ⋯ button */
+let more: HTMLElement | null = null
+/** a task later: this menu has gone, and another can open in its place */
+const after = (f: () => void) => () => {
+  menuOpen.value = false
+  setTimeout(f, 0)
+}
+const foldedItems = computed(() =>
+  props.folded
+    ? [
+        ...(props.extra ?? []).map((x) => ({ label: x.label, icon: x.icon, command: after(() => more && x.run(more)) })),
+        { label: props.max ? t('inspector.restore') : t('inspector.max'), icon: props.max ? RESTORE : MAX, command: after(() => emit('max')) },
+        { separator: true },
+      ]
+    : [],
+)
+const menuItems = computed(() => [...foldedItems.value, ...dockItems.value])
+const dockItems = computed(() =>
   DOCKS.map((d) => {
     const fits = !isSide(d) || sideFits(layout.width)
     return {
@@ -39,6 +64,7 @@ const menuItems = computed(() =>
   }),
 )
 function toggleMenu(e: Event) {
+  more = e.currentTarget as HTMLElement
   menuOpen.value = !menuOpen.value
   menu.value?.toggle(e)
 }
@@ -63,12 +89,12 @@ onBeforeUnmount(offMenuEsc)
 <template>
   <span class="ih-btns">
     <Button
-      v-tooltip.bottom="menuOpen ? null : t('inspector.more')"
+      v-tooltip.bottom="menuOpen ? null : moreTip"
       :class="`${props.k}-more`"
       variant="text"
       severity="secondary"
       size="small"
-      :aria-label="t('inspector.more')"
+      :aria-label="moreTip"
       aria-haspopup="true"
       :aria-expanded="menuOpen"
       @click="toggleMenu"
@@ -78,6 +104,7 @@ onBeforeUnmount(offMenuEsc)
       </svg>
     </Button>
     <Button
+      v-if="!props.folded"
       v-tooltip.bottom="props.max ? t('inspector.restore') : t('inspector.max')"
       :class="`${props.k}-max`"
       variant="text"
@@ -88,17 +115,18 @@ onBeforeUnmount(offMenuEsc)
       @click="emit('max')"
     >
       <svg v-if="!props.max" viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
+        <path :d="MAX" />
       </svg>
       <svg v-else viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14" />
+        <path :d="RESTORE" />
       </svg>
     </Button>
     <slot />
     <Menu ref="menu" class="dock-menu" :model="menuItems" popup @hide="onMenuHide">
       <template #item="{ item, props: p }">
         <a v-bind="p.action" class="dm-item">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
+          <svg v-if="item.icon" viewBox="0 0 16 16" aria-hidden="true"><path :d="item.icon" /></svg>
+          <svg v-else viewBox="0 0 16 16" aria-hidden="true">
             <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
             <path v-if="item.side === 'bottom'" d="M1.5 9.5h13" />
             <path v-else-if="item.side === 'left'" d="M6 2.5v11" />

@@ -167,6 +167,17 @@ describe('run store', () => {
     expect(r.doc.run!.frame_ranges.at(-1)).toEqual([0, 8, true])
   })
 
+  it('heldItem keeps what a hold saw last beside the step, never as its frame', async () => {
+    vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const last = r.steps[r.last]
+    r.heldItem({ type: 'held', scenario: 'toy', run: 'other', seq: last.seq, frame: 'run/other/x' })
+    expect(r.steps[r.last].held).toBeUndefined()
+    r.heldItem({ type: 'held', scenario: 'toy', run: 'toy-0001', seq: last.seq, frame: 'run/toy-0001/x' })
+    expect(r.steps[r.last]).toMatchObject({ held: 'run/toy-0001/x', frame: last.frame })
+  })
+
   it('stepItem keeps what the step did; an older daemon does not tell', () => {
     const r = useRun()
     r.doc = doc()

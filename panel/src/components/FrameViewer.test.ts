@@ -8,6 +8,7 @@ import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
+import { useSelection } from '../stores/selection'
 import { boxTarget, hitTest, rectOf, seenOf } from '../domain/markTarget'
 import FrameViewer from './FrameViewer.vue'
 import type { BoxTone } from '../domain/inspect'
@@ -17,7 +18,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 const boxes = [{ rect: [270, 260, 100, 50] as [number, number, number, number], label: '1.00 / 0.9', tone: 'ok' as BoxTone, index: 0 }]
 const mounted: { unmount(): void }[] = []
 
-function make(props: { frameRef: string | null; frameState: FrameState; focus?: [number, number, number, number] | null; boxes?: typeof boxes; note?: string }) {
+function make(props: { frameRef: string | null; frameState: FrameState; focus?: [number, number, number, number] | null; boxes?: typeof boxes; note?: string; noteSeq?: number; live?: string | null; liveStay?: boolean }) {
   const w = mount(FrameViewer, {
     attachTo: document.body,
     props: { viewport: [640, 360] as [number, number], boxes, ...props },
@@ -438,5 +439,75 @@ describe('FrameViewer', () => {
     w.find('.fv').element.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
     await new Promise((r) => setTimeout(r, 800))
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('No frame to zoom')
+  })
+
+  it('the note that names a step goes there, and tells the selection to stay', async () => {
+    const w = make({ frameRef: 'run/toy-0001/abc', frameState: 'kept', note: 'Frame from #1' })
+    const run = useRun()
+    run.doc = structuredClone(toy) as unknown as UiRun
+    run.index = 4
+    await flushPromises()
+    expect(w.get('.fv-note').element.tagName).toBe('SPAN')
+    await w.setProps({ noteSeq: run.steps[1].seq })
+    const b = w.get('button.fv-note')
+    await b.trigger('click')
+    expect(run.index).toBe(1)
+    expect(useSelection().stay).toBe(true)
+  })
+
+  it('live: what the run sees now, with no boxes, no note and nothing to mark; offline it says so', async () => {
+    let n = 0
+    URL.createObjectURL = () => `blob:${++n}`
+    URL.revokeObjectURL = () => {}
+    const fetched = vi.fn(async (_: string) => ({ status: 200, blob: async () => new Blob(['x']) }))
+    vi.stubGlobal('fetch', fetched)
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept', note: 'Frame from #1', noteSeq: 1, live: 'r' })
+    await flushPromises()
+    const el = w.get('.fv').element as HTMLElement
+    el.getBoundingClientRect = () => new DOMRect(100, 50, W, H)
+    document.elementFromPoint = () => el
+    expect(fetched.mock.calls[0][0]).toMatch(/^\/frames\/live\/r\?max=\d+$/)
+    expect(w.get('img').attributes('src')).toBe('blob:1')
+    expect(w.findAll('.fv-lbls *')).toHaveLength(0)
+    expect(w.find('.fv-note').exists()).toBe(false)
+    expect(hitTest(250, 170)?.kind).not.toBe('frame')
+    useConnection().state = 'offline'
+    await flushPromises()
+    expect(w.get('.fv-note').text()).toBe('Offline · last picture')
+    useConnection().state = 'online'
+    // held: the last one until the frame it kept has come
+    await w.setProps({ live: null, liveStay: true })
+    expect(w.get('img').attributes('src')).toBe('blob:1')
+    await w.setProps({ liveStay: false, frameRef: 'run/r/held', note: undefined, noteSeq: undefined })
+    await flushPromises()
+    expect(w.get('img').attributes('src')).toContain('run/r/held')
+  })
+
+  it('one view takes over from another: its picture stays over the new one until that is drawn, then fades', async () => {
+    document.documentElement.style.setProperty('--motion', '180ms')
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(640)
+    const anim = { cancel: vi.fn(), onfinish: null as null | (() => void) }
+    const animate = vi.fn(() => anim)
+    ;(HTMLElement.prototype as unknown as { animate: unknown }).animate = animate
+    try {
+      const a = make({ frameRef: 'run/r/a', frameState: 'kept' })
+      await flushPromises()
+      a.unmount()
+      const b = make({ frameRef: 'run/r/b', frameState: 'kept' })
+      await flushPromises()
+      expect(b.classes()).toContain('cross')
+      expect(b.get('.fv-was img').attributes('src')).toContain('run/r/a')
+      expect(animate).not.toHaveBeenCalled()
+      await b.get('.fv > .fv-stage img').trigger('load')
+      expect(animate).toHaveBeenCalledTimes(1)
+      anim.onfinish!()
+      await flushPromises()
+      expect(b.find('.fv-was img').exists()).toBe(false)
+      expect(b.classes()).not.toContain('cross')
+    } finally {
+      document.documentElement.style.removeProperty('--motion')
+      delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate
+    }
   })
 })

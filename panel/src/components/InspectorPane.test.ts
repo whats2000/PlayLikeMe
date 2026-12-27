@@ -138,17 +138,62 @@ describe('InspectorPane', () => {
     expect(w.find('.ih-plus').exists()).toBe(false)
   })
 
+  it('←| clears the selection and leaves the inspector as it is; with nothing selected it is not there', async () => {
+    const { w, l } = make({ inspectorOpen: true, maximised: true }, { selection: { items: [{ kind: 'state', id: 'menu' }], primaryKey: 'state:menu' } }, false)
+    const b = w.get('button.ih-back')
+    expect(b.attributes('aria-label')).toBe('Clear the selection and see the whole run')
+    await b.trigger('click')
+    expect(useSelection().items).toEqual([])
+    expect(l.inspectorOpen).toBe(true)
+    expect(l.maximised).toBe(true)
+    await vi.waitFor(() => expect(w.find('button.ih-back').exists()).toBe(false))
+  })
+
+  it('on the whole run |→ lists the states, the step\'s own marked; the one picked is selected and shown on the canvas', async () => {
+    const { w } = make({ inspectorOpen: true }, {}, false)
+    const run = useRun()
+    run.doc = structuredClone(toy) as unknown as UiRun
+    run.index = 1
+    await flushPromises()
+    const b = w.get('button.ih-pick')
+    await b.trigger('click')
+    await flushPromises()
+    const rows = [...document.querySelectorAll<HTMLElement>('.sp-menu .bm-item')]
+    expect(rows.map((r) => r.textContent!.trim())).toEqual(['menu', 'listthis step', 'result'])
+    rows[2].click()
+    await flushPromises()
+    expect(useSelection().primary).toEqual({ kind: 'state', id: 'result' })
+    expect(useCanvas().reveal?.ref).toEqual({ kind: 'state', id: 'result' })
+    // now it is the way into that state
+    expect(w.find('button.ih-pick').exists()).toBe(false)
+    expect(w.find('button.ih-enter').exists()).toBe(true)
+  })
+
+  it('inside a state ←| goes back to the state graph first, and leaves the selection to that', async () => {
+    const node = { kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }
+    const { w } = make({ inspectorOpen: true }, { canvas: { level: { kind: 'state', id: 'menu' } }, selection: { items: [node], primaryKey: 'node:menu:start:conditions:0' } }, false)
+    const b = w.get('button.ih-back')
+    expect(b.attributes('aria-label')).toBe('Up a level · Backspace')
+    await b.trigger('click')
+    expect(useCanvas().level).toEqual({ kind: 'states' })
+    expect(useSelection().items).toHaveLength(1)
+    // out there it is the way back to the run
+    expect(w.get('button.ih-back').attributes('aria-label')).toBe('Clear the selection and see the whole run')
+  })
+
   it('a selected state shows Enter in the header; it opens the state', async () => {
     const sel = { selection: { items: [{ kind: 'state', id: 'menu' }], primaryKey: 'state:menu' } }
     const { w } = make({}, sel)
     const b = w.find('button.ih-enter')
     expect(b.exists()).toBe(true)
-    expect(b.text()).toBe('Enter')
+    // its icon alone, said by its name
+    expect(b.text()).toBe('')
+    expect(b.attributes('aria-label')).toBe('Enter')
     await b.trigger('click')
     expect(useCanvas().enterState).toHaveBeenCalledWith('menu')
     reset()
     // nothing to enter: no selection, a level-2 node, or already inside a state
-    expect(make().w.find('button.ih-enter').exists()).toBe(false)
+    expect(make().w.find('button.ih-enter:not(.ih-pick)').exists()).toBe(false)
     reset()
     const node = { selection: { items: [{ kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }], primaryKey: null } }
     expect(make({}, node).w.find('button.ih-enter').exists()).toBe(false)
@@ -341,6 +386,24 @@ describe('「這張其實是…」 in the header', () => {
     expect(w.find('.ih button.jm-pick').exists()).toBe(false)
     useSelection().showStep = true
     await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(true)
+  })
+
+  it('is not offered on the run as it goes on (its picture is no step\'s); a state selected, or looking back, has it', async () => {
+    const d = structuredClone(toy) as unknown as UiRun
+    d.run!.status = 'running'
+    d.run!.steps.length = 2
+    const { w } = make({}, { run: { doc: d, index: 1, follow: true }, connection: { status: [{ id: d.scenario.id, run: d.run!.id, run_status: 'running' }] } }, false)
+    await nextTick()
+    expect(useRun().live).toBe(d.run!.id)
+    expect(w.find('.ih button.jm-pick').exists()).toBe(false)
+    useSelection().set([{ kind: 'state', id: 'list' }], { kind: 'state', id: 'list' })
+    await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(true)
+    useSelection().clear()
+    useRun().select(0)
+    await nextTick()
+    expect(useRun().live).toBeNull()
     expect(w.find('.ih button.jm-pick').exists()).toBe(true)
   })
 

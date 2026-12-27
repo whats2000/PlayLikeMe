@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { settle } from './checklist-kit'
-import { BASE, expect, openPanel, test, token } from './helpers'
+import { atRest, BASE, expect, openPanel, test, token } from './helpers'
 import { AHEAD, ahead } from './glide'
 
 // The composer's inbox (plm2-inbox), in the ticket's wording (zh-TW), on scenario `toy-inbox`
@@ -42,10 +42,7 @@ async function inbox(page: Page) {
 }
 /** nothing in the box moving any more (the box going up, the list sliding in; a pulse that never
  * ends is not counted) */
-const still = (page: Page) =>
-  expect
-    .poll(() => box(page).evaluate((e) => e.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).length))
-    .toBe(0)
+const still = (page: Page) => atRest(box(page))
 async function openItem(page: Page, id: number) {
   await row(page, id).click()
   await expect(box(page).locator('.ag-h')).toContainText(`#${id} ·`)

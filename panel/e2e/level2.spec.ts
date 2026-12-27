@@ -42,7 +42,7 @@ async function enterMenu(page: Page) {
   await settle(page)
 }
 
-test('clicking ⤵ on menu enters it: the breadcrumb reads toy › menu and a group named start exists', async ({ page }) => {
+test('clicking |→ on menu enters it: the breadcrumb reads toy › menu and a group named start exists', async ({ page }) => {
   await open(page)
   await enterMenu(page)
   await expect(crumb(page)).toContainText('toy')
@@ -160,7 +160,7 @@ test('a new state graph without the entered state goes back to the state graph, 
   await expect(crumb(page)).not.toContainText('menu')
 })
 
-/** click ⤵ on menu and wait until the enter is playing (level 2 is what the canvas is going to) */
+/** click |→ on menu and wait until the enter is playing (level 2 is what the canvas is going to) */
 async function enteringMenu(page: Page) {
   // the page reads the run again once its socket is up: done first, or it replaces what the test sets
   await page.waitForLoadState('networkidle')

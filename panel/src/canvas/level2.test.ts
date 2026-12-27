@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRule, UiRun } from '../api/contract'
 import type { PNode } from './nodes/level2Nodes'
-import { build, contentBox, baAt, focusGroup, pickedGroup, previewsFollow, frameFor, ghostBoxes, roomFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireNear, wireRoute } from './level2'
+import { build, contentBox, baAt, focusGroup, pickedGroup, previewsFollow, frameFor, ghostBoxes, roomFor, level2Key, linkEnds, nodesOf, offKey, relayout, sectionRule, shown, tabOrder, update, wantFold, wireAt, wireRoute } from './level2'
 import { bezierAt, wireCurve } from './level1'
 import { beginMove, moveTo, type MoveSession } from './level2Move'
 import { LiteGraph, setupLiteGraph } from './lg'
@@ -585,16 +585,16 @@ describe('level 2 wire hit (a click on a wire is not on empty space)', () => {
     const e = linkEnds(l)
     const r = wireRoute(e.p, e.q)
     const m = bezierAt(r, 0.5)
-    expect(wireNear(g, m[0], m[1], 1)).toBe(true)
-    expect(wireNear(g, e.p[0], e.p[1], 1)).toBe(true)
+    expect(wireAt(g, m[0], m[1], 1)).not.toBeNull()
+    expect(wireAt(g, e.p[0], e.p[1], 1)).not.toBeNull()
     // a few pixels off the line is still on it; the tolerance is in screen pixels
     const a = bezierAt(r, 0.49)
     const b = bezierAt(r, 0.51)
     const L = Math.hypot(b[0] - a[0], b[1] - a[1])
     const off = [m[0] - ((b[1] - a[1]) / L) * 4, m[1] + ((b[0] - a[0]) / L) * 4]
-    expect(wireNear(g, off[0], off[1], 1)).toBe(true)
-    expect(wireNear(g, off[0], off[1], 4)).toBe(false)
-    expect(wireNear(g, -5000, -5000, 1)).toBe(false)
+    expect(wireAt(g, off[0], off[1], 1)).not.toBeNull()
+    expect(wireAt(g, off[0], off[1], 4)).toBeNull()
+    expect(wireAt(g, -5000, -5000, 1)).toBeNull()
   })
 })
 

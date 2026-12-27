@@ -58,7 +58,7 @@ async function stepTo(page: Page, i: number): Promise<void> {
 
 test('the others selected ride along as a +N pill beside the name, which says so on hover', async ({ page }) => {
   await open(page)
-  // a state's title, in its middle (clear of the title dot and the ⤵)
+  // a state's title, in its middle (clear of the title dot and the |→)
   const titleOf = async (key: string) => {
     const r = (await cv(page).nodeRect(key))!
     return [r.x + r.width / 2, r.y + 8] as const

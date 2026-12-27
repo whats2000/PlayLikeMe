@@ -11,6 +11,7 @@ import { api } from '../api/client'
 import type { IncidentStep } from '../api/contract'
 import { PIC_MAX, pngOf } from '../composables/markShot'
 import { frameRefFor } from '../domain/frameRanges'
+import { frameOf, runFrameOf } from '../domain/inspect'
 import { buildHandoff, markAddress, type HandoffContext } from '../domain/handoff'
 import { keyFrames } from '../domain/keyFrames'
 import { spanOf, type MarkTarget } from '../domain/markTarget'
@@ -95,6 +96,13 @@ function nameOf(r: Ref): string {
 function namedOf(r: Ref): string {
   const kind = r.kind === 'event' && !r.state ? 'anyEvent' : r.kind
   return t(`ho.kind.${kind}`, { x: nameOf(r) })
+}
+
+/** what 「這張其實是…」 is about: a step, what it was recognised as, and its picture (null: none kept) */
+export interface Judged {
+  seq: number
+  state: string | null
+  frame: string | null
 }
 
 export const useAgent = defineStore('agent', () => {
@@ -499,15 +507,28 @@ export const useAgent = defineStore('agent', () => {
   /** a token and its words as one line: no token (no frame to mark) leaves the words alone */
   const lineOf = (tok: string, words: string) => (tok ? `${tok} ${words}` : words)
 
+  /** The picture the inspector shows and the step it is of: an earlier one's where the step shown has none
+   * of its own, so the words, the mark and what was recognised are always of the same step. */
+  const judged = computed<Judged | null>(() => {
+    const s = step.value
+    if (!s) return null
+    const shown = sel.primary && !sel.showStep ? frameOf : runFrameOf
+    const f = shown(run.steps, run.doc?.run?.frame_ranges ?? [], run.index, {})
+    const from = f.state === 'kept' && f.ref && f.seq !== null ? run.steps.find((x) => x.seq === f.seq) : undefined
+    return from ? { seq: from.seq, state: from.state, frame: f.ref } : { seq: s.seq, state: s.state, frame: null }
+  })
+
   /** 「這張其實是…」: the step shown is really state `as` (null: 過場（正常）). The composer gets
    * what the author would have typed: the step's whole frame as a mark (none added when the
-   * composer holds it already) and one line after it, the caret at the end. */
-  function judge(as: string | null): void {
-    const s = step.value
-    if (!s) return
-    const words = as === null ? t('ag.judgeTransition', { n: s.seq }) : t('ag.judgeState', { n: s.seq, s: as })
-    const target = wholeFrame(run.index)
-    if (target) marks.say(target, (tok) => lineOf(tok, words))
+   * composer holds it already) and one line after it, the caret at the end. It is about the picture on
+   * screen: `of`, as it was when the author began (the run may have gone on since). */
+  function judge(as: string | null, of: Judged | null = judged.value): void {
+    if (!of) return
+    const { seq, frame } = of
+    const words = as === null ? t('ag.judgeTransition', { n: seq }) : t('ag.judgeState', { n: seq, s: as })
+    const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+    const target: MarkTarget | null = frame ? { kind: 'frame', frame, box: [0, 0, w, h], whole: true, step: seq } : null
+    if (target) marks.say(target, (tok) => lineOf(tok, words), { seq })
     else {
       text.value = text.value && !text.value.endsWith('\n') ? `${text.value}\n${words}` : `${text.value}${words}`
       caretTo(null)
@@ -557,6 +578,6 @@ export const useAgent = defineStore('agent', () => {
   }
 
   return {
-    open, text, incident, story, beside, caret, caretTo, runStatus, judge, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
+    open, text, incident, story, beside, caret, caretTo, runStatus, judged, judge, context, preview, where, canSend, hasSomething, sending, send, undo, debug,
   }
 })

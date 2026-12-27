@@ -122,6 +122,7 @@ watchEffect(() => {
       :faint="picked ? false : !shown.own"
       :note="picked ? t('tm.frameNote') : note?.text"
       :note-tip="picked ? t('tm.frameNoteTip') : note?.tip"
+      :note-seq="picked ? null : (note?.seq ?? null)"
       :focus="picked ? null : focus"
       :empty-tip="t('fv.notMet')"
     />

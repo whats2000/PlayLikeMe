@@ -150,11 +150,11 @@ test('an open incident\'s step does not speak of recovering', async ({ page }) =
 })
 
 for (const width of [600, 750])
-  test(`${width} px: the ❗ is the ⤵'s size, lights under the pointer and goes to the incident from its corner`, async ({ page }) => {
+  test(`${width} px: the ❗ is the |→'s size, lights under the pointer and goes to the incident from its corner`, async ({ page }) => {
     await open(page, { width })
     const b = (await cv(page).badge('s:menu'))!
     const { s } = await cv(page).view()
-    // the ⤵'s 22-unit square, at the canvas's zoom
+    // the |→'s 22-unit square, at the canvas's zoom
     expect(b.width).toBeCloseTo(22 * s, 0)
     expect(b.hover).toBe(false)
     // the corners of the area count, not only its middle
@@ -166,7 +166,7 @@ for (const width of [600, 750])
     await expectOnItsStep(page)
   })
 
-test('zoomed out, the ❗ shrinks with its node, as the ⤵ does (a fixed screen size would tower over the title)', async ({ page }) => {
+test('zoomed out, the ❗ shrinks with its node, as the |→ does (a fixed screen size would tower over the title)', async ({ page }) => {
   await open(page)
   const n0 = (await cv(page).nodeRect('s:menu'))!
   const b0 = (await cv(page).badge('s:menu'))!

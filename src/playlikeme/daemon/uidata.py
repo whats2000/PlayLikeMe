@@ -127,14 +127,18 @@ def _incidents(auth: Authoring, sid: str, rid: str, db: RunReader) -> list[dict]
     return out
 
 
-def _frame_ranges(auth: Authoring, rid: str, lines: list[dict]) -> list[list]:
-    """`[first step, last step, state]` over these steps, state true (kept), false (cleared) or
-    null (never had a frame), from the frames still on disk."""
+def _on_disk(auth: Authoring, rid: str) -> set[str]:
     try:
-        on_disk = {f[:-4] for f in os.listdir(auth.ws.run_dir(rid) / "frames") if f.endswith(".png")}
+        return {f[:-4] for f in os.listdir(auth.ws.run_dir(rid) / "frames") if f.endswith(".png")}
     except OSError:
-        on_disk = set()
-    return frame_ranges(lines, on_disk)
+        return set()
+
+
+def _shown(auth: Authoring, rid: str, lines: list[dict], numbers: dict[str, int]) -> dict:
+    """These steps as the panel takes them, and `frame_ranges`: `[first step, last step, state]` over
+    them, state true (kept), false (cleared) or null (never had a frame), from the frames on disk."""
+    on_disk = _on_disk(auth, rid)
+    return {"steps": _steps(rid, lines, numbers, on_disk), "frame_ranges": frame_ranges(lines, on_disk)}
 
 
 def pause_in(logged) -> dict | None:
@@ -155,13 +159,15 @@ def pause_in(logged) -> dict | None:
     return {**{k: v for k, v in logged.items() if k not in ("key", "args")}, "reasons": reasons}
 
 
-def _steps(rid: str, lines: list[dict], numbers: dict[str, int]) -> list[dict]:
+def _steps(rid: str, lines: list[dict], numbers: dict[str, int], on_disk: set[str]) -> list[dict]:
     """Steps as the panel takes them. Only an eventful one read in full has its decisions."""
     return [{
         "seq": ln.get("seq"), "t_ms": ln.get("t_ms"), "at": ln["wall_ms"], "state": ln.get("state"),
         "fired": list(ln.get("fired") or []), "refused": [list(r) for r in ln.get("refused") or []],
         "status": ln.get("status"), "pause": pause_in(ln.get("pause")),
         "frame": f"run/{rid}/{ln['frame']}" if ln.get("frame") else None,
+        # the run was held or stopped here: what it saw last, while it is on disk. No step's own frame
+        "held": f"run/{rid}/{ln['held']}" if ln.get("held") in on_disk else None,
         # null: a run from before the inputs were recorded
         "acts": ln["acts"] if isinstance(ln.get("acts"), list) else None,
         "would": ln["would"] if isinstance(ln.get("would"), list) else None,
@@ -195,7 +201,7 @@ def _stretch(auth: Authoring, rid: str, db: RunReader, numbers: dict[str, int], 
     return {
         "stretch": {"from": at, "to": lines[-1]["wall_ms"] if lines else at, "whole": whole},
         "before": _ran(db.before(first)),
-        "steps": _steps(rid, lines, numbers), "frame_ranges": _frame_ranges(auth, rid, lines),
+        **_shown(auth, rid, lines, numbers),
     }
 
 
@@ -259,8 +265,7 @@ def _all(auth: Authoring, rid: str, db: RunReader, numbers: dict[str, int]) -> d
             ln["decisions"] = []
         lines.append(ln)
     return {"stretch": {"from": lines[0]["wall_ms"], "to": lines[-1]["wall_ms"], "whole": True},
-            "before": _ran(nothing()), "steps": _steps(rid, lines, numbers),
-            "frame_ranges": _frame_ranges(auth, rid, lines)}
+            "before": _ran(nothing()), **_shown(auth, rid, lines, numbers)}
 
 
 def state_frames(auth: Authoring, sid: str, max_runs: int = 20) -> dict[str, dict]:
@@ -342,7 +347,7 @@ def ui_notable(auth: Authoring, sid: str, run: str, before: int | None, limit: i
         limit = min(limit, MAX_STEPS)
         lines = db.loud(limit, before, odd)
         # (fewer than asked: there are no more)
-        return {"steps": _steps(run, lines, numbers),
+        return {"steps": _steps(run, lines, numbers, _on_disk(auth, run)),
                 "next": lines[0]["idx"] if len(lines) == limit and lines[0]["idx"] > 0 else None}
 
 

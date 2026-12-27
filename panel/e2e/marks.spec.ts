@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { cv, dragBy, emptyPoint, enter, insp, leave, open as openKit, settle, slider, stepTo, title } from './checklist-kit'
-import { BASE, expect, test, token } from './helpers'
+import { atRest, BASE, expect, test, token } from './helpers'
 import { caretOf, caretTo, expectText, fieldIn, textOf } from './field'
 
 // Feedback marks (plm2-feedback-marks), in the ticket's wording (zh-TW): 標記 in the composer turns
@@ -59,7 +59,7 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   // a step whose frame is kept, shown in the inspector
   await stepTo(page, 2)
   const viewer = insp(page).locator('.fv')
-  await expect(viewer.locator('img')).toBeVisible()
+  await expect(viewer.locator('> .fv-stage img')).toBeVisible()
   await icon(page).click()
   await page.keyboard.type(words)
   // 標記: marking on, the composer stays where it is
@@ -225,7 +225,7 @@ test('a frame mark and a timeline mark made inside a state go back there from le
   await settle(page)
   await stepTo(page, 2)
   const viewer = insp(page).locator('.fv')
-  await expect(viewer.locator('img')).toBeVisible()
+  await expect(viewer.locator('> .fv-stage img')).toBeVisible()
   const selected = await cv(page).selected()
   // a thing on level 2 (not the state itself), which the canvas rings
   expect(selected).toHaveLength(1)
@@ -258,7 +258,7 @@ test('a frame mark and a timeline mark made inside a state go back there from le
     // and drawn: the canvas rings the same things
     await expect.poll(() => cv(page).canvasSelected()).toEqual(selected)
     await expect(slider(page)).toHaveAttribute('aria-valuenow', '2')
-    await expect(viewer.locator('img')).toBeVisible()
+    await expect(viewer.locator('> .fv-stage img')).toBeVisible()
     await expect(badge(page, n)).not.toHaveClass(/away/)
     await page.keyboard.press('Escape')
   }
@@ -287,7 +287,7 @@ test('a frame mark made on level 1 goes back there from inside a state: what was
   await stepTo(page, 2)
   const selected = await cv(page).selected()
   const viewer = insp(page).locator('.fv')
-  await expect(viewer.locator('img')).toBeVisible()
+  await expect(viewer.locator('> .fv-stage img')).toBeVisible()
   const fb = (await viewer.boundingBox())!
   await altPress(page, fb.x + fb.width / 2, fb.y + fb.height / 2)
   await expect(badge(page, 1)).toBeVisible()
@@ -531,6 +531,11 @@ test('five chips on five lines are disjoint, a gap of at least 1 px between them
   for (let i = 1; i < rs.length; i++) expect(rs[i].y - (rs[i - 1].y + rs[i - 1].h)).toBeGreaterThanOrEqual(1)
 })
 
+/** the composer's lower edge; it glides to a new place, so it is waited for there */
+const bottom = async (p: Page) => {
+  const b = (await box(p).boundingBox())!
+  return b.y + b.height
+}
 test('the field grows with its text up to 40vh, then scrolls inside; the composer never scrolls and stays in the window', async ({ page }) => {
   await open(page)
   await icon(page).click()
@@ -559,21 +564,19 @@ test('the field grows with its text up to 40vh, then scrolls inside; the compose
   await expect.poll(async () => Math.abs((await fieldBox(page)).h - vh * 0.4)).toBeLessThanOrEqual(2)
   expect((await fieldBox(page)).scrolls).toBe(true)
   expect(await boxScrolls(page)).toBe(false)
-  const b = (await box(page).boundingBox())!
-  expect(b.y + b.height).toBeLessThanOrEqual(vh - 8 + 0.5)
+  await expect.poll(() => bottom(page)).toBeLessThanOrEqual(vh - 8 + 0.5)
   // 預覽 on: it gives the room, the composer still never scrolls
   await box(page).locator('[data-a="preview"]').click()
   await expect(box(page).locator('.ag-pv pre')).not.toBeEmpty()
   await page.keyboard.type('\nmore\nand more')
   await expect.poll(() => boxScrolls(page)).toBe(false)
-  const b2 = (await box(page).boundingBox())!
-  expect(b2.y + b2.height).toBeLessThanOrEqual(vh - 8 + 0.5)
+  await expect.poll(() => bottom(page)).toBeLessThanOrEqual(vh - 8 + 0.5)
   // a field dragged taller never shrinks below that height when the words go
   // emptied, the field goes back to 80 px and the box to where it sits for that size: the handle
   // is pressed where it is then
   await ta.fill('')
   await expect.poll(async () => Math.round((await fieldBox(page)).h)).toBe(80)
-  await expect.poll(() => box(page).evaluate((e) => e.getAnimations().length)).toBe(0)
+  await atRest(box(page))
   const fr = (await ta.boundingBox())!
   await page.mouse.move(fr.x + fr.width - 3, fr.y + 77)
   await page.mouse.down()
@@ -663,9 +666,13 @@ test('every part of the work area, the log and the timeline can be marked, each 
   }
   /** hover names it, a click marks it */
   const mark = async (sel: string, n: number) => {
-    const at = await mid(sel)
-    await page.mouse.move(at.x, at.y)
-    await expect(page.locator('.mk-hl .mk-name')).not.toHaveText('')
+    let at = { x: 0, y: 0 }
+    // (measured again while the layout is still moving, on a slow machine)
+    await expect(async () => {
+      at = await mid(sel)
+      await page.mouse.move(at.x, at.y)
+      await expect(page.locator('.mk-hl .mk-name')).not.toHaveText('', { timeout: 1000 })
+    }).toPass({ timeout: 10_000 })
     await page.mouse.click(at.x, at.y)
     await expect(badge(page, n)).toBeVisible()
   }
@@ -945,7 +952,7 @@ test('a chip click goes to its mark from level 2 and flashes it; a thing under a
   // the composer dragged over the mark: a chip click pans the canvas, the composer stays
   const ag = box(page)
   // what is measured stands still first: the view, and the box gliding after its mark or its drag
-  const rest = () => expect.poll(() => ag.evaluate((e) => e.getAnimations().length)).toBe(0)
+  const rest = () => atRest(ag)
   await settle(page)
   await rest()
   const nr = (await cv(page).nodeRect('s:list'))!
@@ -1135,7 +1142,7 @@ test('handoff v4: the whole frame, a zoomed point, an earlier step\'s frame, the
   await open(page)
   await stepTo(page, 2)
   const viewer = insp(page).locator('.fv')
-  await expect(viewer.locator('img')).toBeVisible()
+  await expect(viewer.locator('> .fv-stage img')).toBeVisible()
   await icon(page).click()
   await page.keyboard.type(words)
   await markOn(page)

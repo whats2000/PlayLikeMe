@@ -78,7 +78,7 @@ export function badgeGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, 
   const u = r / 6.5
   ctx.save()
   if (hover) {
-    // the hit area lit, as the ⤵'s: a 22-unit square that zooms with the node
+    // the hit area lit, as the |→'s: a 22-unit square that zooms with the node
     const h = 22
     ctx.fillStyle = P.dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.07)'
     rr(ctx, x - h / 2, y - h / 2, h, h, 5)

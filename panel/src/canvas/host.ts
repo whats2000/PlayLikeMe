@@ -65,8 +65,6 @@ export interface CanvasHost {
   paint(): void
   boxOf(gr: FoldGroup): Box
   itemAt(gx: number, gy: number): Item | null
-  /** a drawn wire is under this graph point (level 2: wires are not items, but they are not empty space) */
-  wireAt(gx: number, gy: number): boolean
   fromCanvas(): void
   animateNodes(animate: boolean): void
   /** forget level 2's node animations, hints and breadcrumb */

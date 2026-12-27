@@ -329,7 +329,26 @@ the zoom fits the frame. The finger is one switch for every step, run and
 report, and a reload shows the marks again; it leaves the boxes of what was
 recognised alone.
 
-A step without a frame of its own shows an earlier one, faint. On the page of a
+**What the run sees now.** With nothing selected, the inspector is the run's own
+view: while the author follows a run that goes on, its picture is what the
+engine sees now, renewed with each step, also on steps that save no frame. With
+a node, an event or a state selected the picture is the frame that one
+captured, as it always is, whether the run goes on, is held or has stopped. The
+two never mix, so there is no switch and no label for "live": a picture that is
+of an earlier step says which. The live picture is asked for only while it is
+shown: not with something selected, looking back, the inspector closed, the
+page hidden or the run waiting. Without the engine its last picture stays,
+faint, and says so.
+
+Holding or stopping the run keeps the last thing it saw, also when that step
+saved no frame. It is kept beside the step (`held`), never as the step's own
+frame, so only the run's own view shows it: nodes, states and the canvas keep
+what they captured. This is how an author gets hold of a screen the scenario
+does not react to: they pause on it, box it and hand it to the agent.
+
+A step without a frame of its own shows an earlier one, faint, and the note in
+its lower left names the step it is from: a press on the note goes to that step
+and leaves the selection as it is. On the page of a
 state, an event or a node that frame keeps the marks of the step it is from,
 when that step was in the same visit: the click that led to the wait. The page
 of the step itself leaves them off, as that step did not do it.
@@ -437,6 +456,8 @@ later milestone).
 | A run's step detail | `run.db` in the run | the run | Older than 48 h: quiet steps are only counted per minute. Detail around errors and warnings shares 200 MB, warnings first. The file keeps the size it reached, for the run's later steps to reuse | 48 h, 200 MB | built |
 | A run's whole record, protected frames and incidents included | the run | the run | Older than the limit, counted back from the run's newest step | 7 days by default, in Settings > Advanced | planned (`planned/run-record-limit.md`) |
 | Ordinary frames | `frames/` in the run | the run | By time back from the newest frame, or by count, as Settings > Advanced says; the storage limit takes the oldest first across all runs, and the replay says where it cut. The time is counted from the run's newest frame, not the clock, so a paused or stopped run loses nothing while the author looks back. The whole rule: [ui-data-contract.md](ui-data-contract.md), Frame retention | 5 min (1–120) or 300 (50–5000); 20 per screen; storage limit off (1–500 GB) | built |
+| What a hold or a stop saw last, when that step had saved no frame (`held` on its log line; never the step's own frame) | `frames/` in the run | the run | As an ordinary frame | as ordinary frames; one a hold or stop | built |
+| What a run sees now (`GET /frames/live/{run}`) | nothing: the run's memory | — | The next step's takes its place; gone when the run ends | one frame | built |
 | Protected frames: warnings, errors and the 10 around a blocking step; frames an unsent draft uses (`held.json`) | `frames/` in the run | the run | With the run, or by the run-record limit. The author comes back to see what went wrong, a weekend later at most, so nothing smaller takes them | none of their own | built |
 | Incidents (evidence bundles) | `scenarios/<s>/runs/NNNN/incidents/<seq>-<kind>/` | the run | With the run. They are the run's evidence, and nothing else uses them. The folder is `<seq>-<kind>`, unique among the scenario's runs, and its id puts the scenario's name before that | none of their own | built |
 | Near misses: a condition scored just under its bar | nothing: not built | — | — | — | not built (owner, 2026-12-22: too little benefit). Measured read-only on three runs of a finished scenario (10.1 h with 91,892 scored steps, 0.4 h, 62 steps): one condition within 0.15 under its bar and none within 0.05 over it, and nothing went wrong after that one. A finished scenario's scores are clearly over or clearly under the bar, so a near-miss note would almost always be empty. While a scenario is being built its scores show in the rule card and the inspector, and thresholds are chosen from marks and verify. An unknown screen already names the state it came closest to, with score and bar. The near-miss crop folder (`settings.samples.dir`) is gone: nobody could see it. A scenario that names it, or `samples.near_miss`, still loads; they do nothing (built) |
@@ -977,7 +998,8 @@ filter, theme, language) is a preference of their browser (localStorage
 **The canvas has two levels.** Level 1 is the state graph: a node per state,
 one wire per pair of states with a count, and at the left the states that may
 appear at any time and the *Any time* group. Level 2 is one state's event
-wiring. ⤵ on a state, Enter, or Enter in the inspector's header goes in;
+wiring. |→ on a state, Enter, or |→ in the inspector's header goes in (|→ is a
+level in and ←| a level out, wherever they appear);
 Backspace or the breadcrumb goes back, and each level keeps its view. A
 double-click never enters: every single click would have to wait for it.
 
@@ -1004,7 +1026,9 @@ double-click never enters: every single click would have to wait for it.
 - **The selection goes along with the step**: scrubbing selects the state of
   the step reached, so the inspector shows what decided it with no click. In a
   live run a state the author picked stays selected, unless it is the current
-  one.
+  one. With nothing selected before the scrub, going back to live selects
+  nothing again, so the inspector is back on what the run sees now; so does it
+  after the author cleared the selection while looking back.
 
 **The inspector** docks right from a window 1000 px wide and at the bottom
 below that, or at the side the author picked (⋯, or a drag of its header); a
@@ -1033,7 +1057,16 @@ numbered badge that leads back to its thing.
 
 **Esc does one thing at a time**, the first of these that is on: marking, a
 menu or popover, the incident report, the review, the selection, the
-inspector. A text field takes its own Esc first.
+inspector. A text field takes its own Esc first. **A click on empty canvas**
+only clears the selection, as ComfyUI's does: the inspector stays open and
+shows the whole run. ✕ and Esc close it. **←|** in the
+inspector's header goes a level out each time: from inside a state to the
+state graph, there from what is selected to the whole run, with the inspector
+left as it is, maximised or not. It is not there when nothing is above.
+**|→** beside it goes a level in: into the state selected, or, on the whole run,
+to a state picked from a list (the one the step shown is on is marked).
+In a header under 360 px ⤢ and 「這張其實是…」 go into ⋯, so ←|, |→ and ✕
+always have their place.
 
 Motion is short (most of it 180 to 300 ms) and there is none with reduced
 motion.
@@ -1692,7 +1725,11 @@ only writes in the handoff's id, which the panel cannot know yet.
   step's whole frame, or the whole span on an incident, then 「第 #n
   步卡住：<reason>。請找出原因並提出修正。」) and 「這張其實是…」 in the
   inspector (the step's whole frame, then 「第 #n
-  步這張其實是：<state>」, or 「…其實是過場（正常）」). A step whose frame
+  步這張其實是：<state>」, or 「…其實是過場（正常）」). It is about the
+  picture on screen when its menu was opened: the words, the mark and what was
+  recognised are of that picture's step, also when the run goes on meanwhile
+  (the menu stays open). The run's live picture is no step's, so it is not
+  offered there: a step or its state is picked first. A step whose frame
   the composer already marks gets no second mark. The agent reads why a
   step stopped, or what it decided, through the mark's address
   (`get_step`), the way it reads anything else the author points at.

@@ -56,7 +56,7 @@ test('a row shows its own frame and box in the viewer; again or Esc goes back', 
   await open(page)
   await enter(page, 'list')
   await node(page, 'n:pick_row_0:conditions:2')
-  const img = insp(page).locator('.fv img')
+  const img = insp(page).locator('.fv > .fv-stage img')
   const before = await img.getAttribute('src')
   const first = tm(page).locator('.tm-list .tm-row').first()
   await first.click()
@@ -185,9 +185,9 @@ test("a state's recognition conditions show their template's marks: one that com
 
   await idm.locator('.tm-row .tm-pic').click()
   await expect(insp(page).locator('.fv-note')).toHaveText("Mark's frame")
-  await expect(insp(page).locator('.fv img')).toHaveAttribute('src', new RegExp(`/frames/mark/${SCN}/menu_marker/`))
+  await expect(insp(page).locator('.fv > .fv-stage img')).toHaveAttribute('src', new RegExp(`/frames/mark/${SCN}/menu_marker/`))
   await page.keyboard.press('Escape')
-  await expect(insp(page).locator('.fv img')).not.toHaveAttribute('src', /frames\/mark/)
+  await expect(insp(page).locator('.fv > .fv-stage img')).not.toHaveAttribute('src', /frames\/mark/)
 
   await idm.locator('[data-a^="archive-"]').click()
   await expect(head.locator('.ru-verdict')).toHaveText('0 marks')

@@ -170,7 +170,24 @@ describe('the note on the inspector\'s frame', () => {
   })
   it('an earlier step\'s frame names that step; the step\'s own frame needs no note', async () => {
     const { frameNote } = await import('./inspect')
-    expect(frameNote({ ref: 'a', state: 'kept', own: false, seq: 7, recorded: null }, t)).toEqual({ text: '<fv.from {"n":7}>', tip: '<fv.fromTip>' })
+    expect(frameNote({ ref: 'a', state: 'kept', own: false, seq: 7, recorded: null }, t)).toEqual({ text: '<fv.from {"n":7}>', tip: '<fv.fromTip {"n":7}>', seq: 7 })
     expect(frameNote({ ref: 'a', state: 'kept', own: true, seq: 7, recorded: null }, t)).toBeNull()
+  })
+})
+
+describe("the run's own view", () => {
+  const step = (seq: number, frame: string | null, held?: string) => ({ seq, state: 'a', frame, held }) as unknown as UiStep
+  it('shows what a hold saw last; a node\'s view of the same step does not', async () => {
+    const { frameOf, runFrameOf } = await import('./inspect')
+    // step 2 saved nothing; the hold's own line comes after it with the same number
+    const steps = [step(1, 'f1'), step(2, null), step(2, null, 'h2')]
+    const ranges = [[0, 2, true]] as unknown as Parameters<typeof frameOf>[1]
+    for (const k of [1, 2]) {
+      expect(frameOf(steps, ranges, k, {})).toMatchObject({ ref: 'f1', own: false, seq: 1 })
+      expect(runFrameOf(steps, ranges, k, {})).toMatchObject({ ref: 'h2', own: true, seq: 2, state: 'kept' })
+    }
+    // a step with a frame of its own, and one with nothing kept, are as ever
+    expect(runFrameOf(steps, ranges, 0, {})).toEqual(frameOf(steps, ranges, 0, {}))
+    expect(runFrameOf(steps.slice(0, 2), ranges, 1, {})).toEqual(frameOf(steps.slice(0, 2), ranges, 1, {}))
   })
 })

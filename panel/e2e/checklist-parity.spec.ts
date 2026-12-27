@@ -11,7 +11,7 @@
 // #4       here
 // #5       here
 // #6       canvas.spec "dragging empty space pans without changing the selection"; checklist.spec wheel line (dx and dy 1:1)
-// #7       dismiss.spec "level 1 › a click on empty space closes the inspector and clears the selection, focus to the canvas"
+// #7       dismiss.spec "level 1 › a click on empty space only clears the selection, however often; the inspector stays, focus to the canvas"
 // #8       checklist.spec "wheel zoom at the pointer; pan by dragging empty space or Space + drag; `.` fits" (Space pressed on a node: pans, node still, no page scroll)
 // #9       here
 // #10      canvas.spec "1400 px: − and + stay in the bar, and ⋯ carries only what the bar lacks" (owner change: zoom items only when collapsed)
@@ -31,7 +31,7 @@
 // #24      selection.spec "{light,dark}: a selected state carries the blue selection ring ..." and "... a selected level-2 node carries the blue selection ring"
 // #25      checklist.spec "drag a node by its title to move the selection; wires follow; positions are kept"; canvas.spec "dragging two selected nodes moves only them ..."
 // #26      shiftsnap.spec "level 1: a plain drag lands off the grid with no guide; a Shift-drag snaps to the line and lights it" (owner change: Shift-only snap)
-// #27      here (top-left and bottom-left; the top-right corner is the ⤵); checklist.spec "resize a node from its corner" (bottom-right, cursor)
+// #27      here (top-left and bottom-left; the top-right corner is the |→); checklist.spec "resize a node from its corner" (bottom-right, cursor)
 // #28      canvas.spec "dragging two selected nodes moves only them; a reload puts every node where the drag left it"
 // #29      canvas.spec "Reset layout puts a moved node back and Undo returns it"
 // #30      selection.spec "{light,dark}: the current state carries the translucent green halo; the others do not"
@@ -39,11 +39,11 @@
 // #32      canvas.spec "400 px {light,dark}: titles stay readable but never push out the dwell time"
 // #33      checklist.spec "collapse to the title ..."; fold.spec "{light,dark}: level 1, a group's contents go before its box folds ..."; canvas.spec "the any-time group folds and opens by its title arrow, and the fold is remembered"; checklist-motion.spec "group collapse"
 // #34      here
-// #35      level2.spec "clicking ⤵ on menu enters it: ..."
+// #35      level2.spec "clicking |→ on menu enters it: ..."
 // #36      level2.spec "Enter on a selected state enters it; ..." and "the inspector header Enter opens the selected state"
-// #37      level2.spec "Backspace returns to level 1 with the previous zoom percentage"; checklist.spec ⤵ line (breadcrumb)
+// #37      level2.spec "Backspace returns to level 1 with the previous zoom percentage"; checklist.spec |→ line (breadcrumb)
 // #38      level2.spec "Backspace on level 2 leaves it also with a node or a group selected"
-// #39      checklist.spec "⤵, Enter or the inspector's 進入 ... the view of each level is kept" (both views compared)
+// #39      checklist.spec "|→, Enter or the inspector's 進入 ... the view of each level is kept" (both views compared)
 // #40      level2.spec "entering is one zoom into the node, then level 2 fades in place; leaving shrinks back in one move"; checklist-motion.spec "level enter and leave"
 // #41      canvas.spec "entering a state and leaving it moves no node and no wire end on level 1"
 // #42      canvas.spec "the wheel zooms the view, never where the wires meet the nodes"
@@ -136,7 +136,6 @@ test.describe('Canvas', () => {
 
   test('#5: a double-click on empty space fits', async ({ page }) => {
     await open(page, 1400)
-    // (its first click closes the inspector, which widens the canvas: take the fit of that canvas)
     await closeInspector(page)
     await page.waitForFunction(() => document.getAnimations().length === 0)
     await settle(page)
@@ -219,7 +218,7 @@ test.describe('Canvas', () => {
     await expect(mini).toBeVisible()
   })
 
-  test('#15: ⤵ has a tooltip', async ({ page }) => {
+  test('#15: |→ has a tooltip', async ({ page }) => {
     await open(page, 1400)
     const [x, y] = (await cv(page).enterPoint('list'))!
     await page.mouse.move(x, y, { steps: 3 })
@@ -297,7 +296,7 @@ test.describe('Canvas', () => {
     expect(r1.x).toBeLessThan(r0.x - 20)
     expect(Math.abs(r1.x + r1.width - (r0.x + r0.width))).toBeLessThanOrEqual(1)
     expect(Math.abs(r1.y + r1.height - (r0.y + r0.height))).toBeLessThanOrEqual(1)
-    // the bottom-left corner too (the top-right one is the ⤵)
+    // the bottom-left corner too (the top-right one is the |→)
     const bl = { x: r1.x + 4, y: r1.y + r1.height - 4 }
     await page.mouse.move(bl.x, bl.y)
     await expect.poll(() => page.locator('.gc-cv').evaluate((c) => getComputedStyle(c).cursor)).toMatch(/nesw-resize|sw-resize/)
@@ -431,7 +430,7 @@ test.describe('Inspector', () => {
     await open(page, 1200, 'light', { run: 'toy-0001' })
     await stepTo(page, 0)
     const fv = insp(page).locator('.fv')
-    await expect.poll(() => fv.locator('img').evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect.poll(() => fv.locator('> .fv-stage img').evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
     const v = (await fv.boundingBox())!
     await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2)
     await page.mouse.wheel(0, -300)
@@ -450,7 +449,7 @@ test.describe('Inspector', () => {
     await stepTo(page, 0)
     const fv = insp(page).locator('.fv')
     const chip = fv.locator('.fv-zoom')
-    await expect.poll(() => fv.locator('img').evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect.poll(() => fv.locator('> .fv-stage img').evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
     await page.mouse.move(5, 5)
     await expect(chip).toHaveCSS('opacity', '0')
     const v = (await fv.boundingBox())!

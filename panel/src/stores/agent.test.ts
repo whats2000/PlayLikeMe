@@ -95,6 +95,29 @@ describe('useAgent', () => {
       expect(agent.text).toBe('it stops here\n@image1 Step #1 is really: result')
     })
 
+    it('a step shown with an earlier one\'s picture: the words and the mark are of the picture\'s step', () => {
+      const { run, agent } = setup()
+      run.doc!.run!.steps[2].frame = null
+      run.doc!.run!.steps[2].held = null
+      run.select(2)
+      const m1 = run.steps[1]
+      expect(agent.judged).toEqual({ seq: m1.seq, state: m1.state, frame: m1.frame })
+      agent.judge('menu')
+      expect(agent.text).toBe(`@image1 Step #${m1.seq} is really: menu`)
+      expect(useMarks().marks[0].target).toMatchObject({ frame: m1.frame, step: m1.seq })
+      expect(useMarks().marks[0].place.seq).toBe(m1.seq)
+    })
+
+    it('what was judged is the picture at the start, though the run has gone on', () => {
+      const { run, agent } = setup()
+      run.select(1)
+      const was = agent.judged
+      run.select(2)
+      agent.judge('result', was)
+      expect(agent.text).toBe('@image1 Step #1 is really: result')
+      expect(useMarks().marks[0].target).toMatchObject({ step: 1 })
+    })
+
     it('a step with no kept frame: no mark, only the words', () => {
       const { run, agent } = setup()
       run.doc!.run!.frame_ranges = [[0, 4, true], [5, 7, false]]

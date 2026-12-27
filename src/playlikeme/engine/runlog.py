@@ -82,6 +82,8 @@ def record(report, t_ms: int, frame_id: str | None, values: dict | None = None,
     }
     if getattr(report, "shed", False):
         line["shed"] = True       # the writer was far behind: the decisions and frame were not kept
+    if getattr(report, "kept_frame", None):
+        line["held"] = report.kept_frame    # the run was held or stopped here: what it saw last
     if getattr(report, "before_frame", None):
         line["before_frame"] = report.before_frame
     return line

@@ -22,6 +22,7 @@ from playlikeme.engine.rundb import RunDb, open_run
 from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.runner import Mode, Runner, RunStatus
 from playlikeme.scenario.load import load_scenario
+from playlikeme.store.git import StoreError
 from playlikeme.store.janitor import Janitor
 
 WAIT_S = 30
@@ -291,3 +292,31 @@ def test_a_log_is_the_same_with_and_without_a_writer(tmp_path):
             assert writer.close(WAIT_S)
         out.append((tmp_path / f"{name}.jsonl").read_text(encoding="utf-8"))
     assert out[0] == out[1]
+
+
+@pytest.mark.parametrize("end", ["hold", "stop"])
+def test_the_latest_frame_is_seen_from_memory_and_a_hold_or_the_end_keeps_it(hosted, end):
+    auth, sub, host = hosted(remote.menu)
+    rid = host.start("toy", "tab", mode="observe")
+    until(sub, lambda it: step(it) and it["seq"] >= 5 and it["frame"] is None)
+    files = len(list(auth.ws.run_dir(rid).glob("frames/*.png")))
+    seq, png = host.look(rid, 200)
+    assert seq >= 5 and png.startswith(b"\x89PNG")
+    assert len(list(auth.ws.run_dir(rid).glob("frames/*.png"))) == files     # nothing is saved for it
+    getattr(host, end)(rid)
+    kept, _ = until(sub, lambda it: it["type"] == "held")
+    assert auth.ws.frame(kept["frame"]) is not None
+    if end == "hold":
+        assert host.look(rid)[0] == kept["seq"]                               # held, still answered
+        host.stop(rid)
+    finished(host, rid, sub)
+    with pytest.raises(StoreError):
+        host.look(rid)
+    fid = kept["frame"].rsplit("/", 1)[1]
+    at = [ln for ln in lines(auth, rid) if ln["seq"] == kept["seq"]]
+    assert [ln["held"] for ln in at if ln.get("held")] == [fid] and not any(ln["frame"] for ln in at)
+    assert auth.ws.frame(kept["frame"]) is not None                           # after the end too
+    told = [s for s in ui_run(auth, "toy", rid, [])["run"]["steps"] if s["seq"] == kept["seq"]]
+    assert [s["held"] for s in told if s["held"]] == [kept["frame"]] and not any(s["frame"] for s in told)
+    (auth.ws.run_dir(rid) / "frames" / f"{fid}.png").unlink()                 # cleared: no longer offered
+    assert not any(s["held"] for s in ui_run(auth, "toy", rid, [])["run"]["steps"])

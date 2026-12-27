@@ -10,7 +10,7 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, inject, provide, ref, watchEffect, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiEvent } from '../api/contract'
-import { boxesOf, featured, frameOf, frameNote, waitingAt } from '../domain/inspect'
+import { boxesOf, featured, frameNote, runFrameOf, waitingAt } from '../domain/inspect'
 import { dayClock } from '../domain/clock'
 import { expectsIn } from '../domain/logLines'
 import { idleOf, lostOf, opsOf } from '../domain/ops'
@@ -55,7 +55,7 @@ const defs = computed(() => {
 })
 const events = computed(() => (rules.value ?? []).map((r) => ({ id: r.event_id, def: defs.value.get(r.event_id) ?? null })))
 
-const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? [], i.value, recorded.value, s.value?.state))
+const shown = computed(() => runFrameOf(steps.value, run.doc?.run?.frame_ranges ?? [], i.value, recorded.value, s.value?.state))
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 /** what the step did, drawn on its frame and listed under the rule that did it */
@@ -64,6 +64,8 @@ const idle = computed(() => idleOf(run.doc, s.value, rules.value))
 const lost = computed(() => lostOf(run.doc, s.value, rules.value))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
+/** following, at the newest step: the picture is what the run sees now, not the step's */
+const atNow = computed(() => run.follow && !run.past && now.value >= 0 && now.value === run.last)
 
 /** the pause or incident that stopped the run at this step (the incident goes to the agent with it).
  * `reason` is the daemon's English sentence, which the agent gets; `text` is what the panel says in
@@ -164,8 +166,11 @@ const openIncident = useOpenIncident()
         :lost="lost"
         :viewport="run.doc.scenario.viewport"
         :faint="!shown.own"
+        :live="run.live"
+        :live-stay="atNow && !shown.own"
         :note="note?.text"
         :note-tip="note?.tip"
+        :note-seq="note?.seq ?? null"
         :focus="focus"
       />
       <InspectorScroll>

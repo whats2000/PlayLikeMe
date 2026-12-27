@@ -185,7 +185,7 @@ class RunDb:
         vals, self._vals = (None if vals == self._vals else vals), vals
         events = self._events(line, state, status)
         moved = self._prev is None or self._prev[1] != state
-        quiet = not (moved or events or vals or status not in _RAN or line.get("stop") or line.get("frame")
+        quiet = not (moved or events or vals or status not in _RAN or line.get("stop") or line.get("frame") or line.get("held")
                      or line.get("swapped") or line.get("fired") or line.get("acts") or line.get("would"))
         self._c.execute("INSERT INTO steps VALUES (?,?,?,?,?,?,?,?,?,?)",
                         (idx, line.get("seq"), t, wall, state, status, line.get("frame") or None, int(quiet), vals,

@@ -25,6 +25,20 @@ export class ApiError extends Error {
 export const frameUrl = (ref: string, max?: number): string =>
   '/frames/' + ref + (max ? `?max=${max}` : '')
 
+/** What run `run` sees now, from the engine's memory. Null: none this time (not yet, or no answer).
+ * 'gone': the engine has none of this run (it ended, or the engine is an older one). */
+/** an answer that does not come is given up, so the next step's picture is asked */
+const LIVE_MS = 5000
+export async function liveFrame(run: string, max?: number): Promise<Blob | 'gone' | null> {
+  try {
+    const r = await fetch(frameUrl(`live/${run}`, max), { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(LIVE_MS) })
+    if (r.status === 400 || r.status === 404) return 'gone'
+    return r.status === 200 ? await r.blob() : null
+  } catch {
+    return null
+  }
+}
+
 async function call<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin' }
   if (body !== undefined) {

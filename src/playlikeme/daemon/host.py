@@ -21,6 +21,7 @@ from playlikeme.authoring.core import Authoring
 from playlikeme.backends.replay import ReplayBackend
 from playlikeme.clock import FakeClock
 from playlikeme.daemon.bus import Bus
+from playlikeme.daemon.frames import encode
 from playlikeme.daemon.uidata import pause_in
 from playlikeme.daemon.wire import to_json
 from playlikeme.daemon.worker import POLL_S, WAITING, RunProcess, RunSpec, activity_of
@@ -311,23 +312,28 @@ class RunnerHost:
     def _listener(self, h: _Hosted) -> Callable:
         last = -1
 
+        def told(report) -> dict:
+            # t_ms and frame are those of the step's run-log line (None if it wrote none)
+            return {"type": "step", "scenario": h.scenario, "run": h.run,
+                          "seq": report.seq, "t_ms": report.t_ms, "state": report.state,
+                          "status": str(report.status), "fired": list(report.fired),
+                          "refused": [list(r) for r in report.refused],
+                          "pause": pause_in(pause_record(report.pause)),
+                          "swapped": bool(report.swapped),
+                          "acts": list(report.acts),
+                          "would": list(report.would) if h.mode == "observe" else None,
+                          "frame": f"run/{h.run}/{report.frame}" if report.frame else None}
+
         def listener(report) -> None:
             # On the step thread: it only publishes. A held, paused or yielded
             # step repeats the last seq and is not news; a swap is, whatever its seq.
             nonlocal last
-            if report.seq <= last and not report.swapped:
-                return
-            last = report.seq
-            # t_ms and frame are those of the step's run-log line (None if it wrote none)
-            self.bus.publish({"type": "step", "scenario": h.scenario, "run": h.run,
-                              "seq": report.seq, "t_ms": report.t_ms, "state": report.state,
-                              "status": str(report.status), "fired": list(report.fired),
-                              "refused": [list(r) for r in report.refused],
-                              "pause": pause_in(pause_record(report.pause)),
-                              "swapped": bool(report.swapped),
-                              "acts": list(report.acts),
-                              "would": list(report.would) if h.mode == "observe" else None,
-                              "frame": f"run/{h.run}/{report.frame}" if report.frame else None})
+            if report.seq > last or report.swapped:
+                last = report.seq
+                self.bus.publish(told(report))
+            if report.kept_frame:   # what a hold or a stop kept, after the step it is of
+                self.bus.publish({"type": "held", "scenario": h.scenario, "run": h.run, "seq": report.seq,
+                                  "frame": f"run/{h.run}/{report.kept_frame}"})
         return listener
 
     # -- the worker ---------------------------------------------------------
@@ -472,6 +478,19 @@ class RunnerHost:
             if h is None:
                 raise StoreError(f"no run {run}")
             return h, h.runner
+
+    def look(self, run: str, max_side: int | None = None) -> tuple[int, bytes] | None:
+        """The step and PNG bytes of the frame `run` looked at last, from its memory (nothing is
+        saved). None: it has none yet. Raises StoreError for a run that is not going on here."""
+        h, runner = self._runner(run)
+        if runner is None:
+            if h.ended or h.status in ("stopped", "error"):
+                raise StoreError(f"{run} has ended")
+            return None     # it is only starting
+        if isinstance(runner, RunProcess):
+            return runner.look(max_side)
+        frame = runner.latest
+        return None if frame is None else (frame.seq, encode(frame.image, max_side=max_side))
 
     def hold(self, run: str) -> None:
         """Hold a running run; a paused or ended one is left as it is."""
