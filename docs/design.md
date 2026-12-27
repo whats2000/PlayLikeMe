@@ -998,7 +998,8 @@ filter, theme, language) is a preference of their browser (localStorage
 **The canvas has two levels.** Level 1 is the state graph: a node per state,
 one wire per pair of states with a count, and at the left the states that may
 appear at any time and the *Any time* group. Level 2 is one state's event
-wiring. ⤵ on a state, Enter, or Enter in the inspector's header goes in;
+wiring. |→ on a state, Enter, or |→ in the inspector's header goes in (|→ is a
+level in and ←| a level out, wherever they appear);
 Backspace or the breadcrumb goes back, and each level keeps its view. A
 double-click never enters: every single click would have to wait for it.
 
@@ -1026,7 +1027,8 @@ double-click never enters: every single click would have to wait for it.
   the step reached, so the inspector shows what decided it with no click. In a
   live run a state the author picked stays selected, unless it is the current
   one. With nothing selected before the scrub, going back to live selects
-  nothing again, so the inspector is back on what the run sees now.
+  nothing again, so the inspector is back on what the run sees now; so does it
+  after the author cleared the selection while looking back.
 
 **The inspector** docks right from a window 1000 px wide and at the bottom
 below that, or at the side the author picked (⋯, or a drag of its header); a
@@ -1057,7 +1059,9 @@ numbered badge that leads back to its thing.
 menu or popover, the incident report, the review, the selection, the
 inspector. A text field takes its own Esc first. **A click on empty canvas**
 does the last two the same way: the first clears the selection and leaves the
-inspector open, one with nothing selected closes it.
+inspector open, one with nothing selected closes it. **←|** in the
+inspector's header, there while something is selected, clears the selection and
+leaves the inspector as it is, maximised or not.
 
 Motion is short (most of it 180 to 300 ms) and there is none with reduced
 motion.

@@ -1,3 +1,9 @@
+<script lang="ts">
+/** The picture of the viewer that has just gone, as it was drawn: the next view's viewer lays it over
+ * its own and fades it out once its own is there. */
+let gone: { stage: HTMLElement; faint: boolean; at: number } | null = null
+</script>
+
 <script setup lang="ts">
 // The frame in the inspector: the wheel zooms at the pointer, a drag pans, a double-click (or the
 // percentage, or 0) fits; + and - zoom while it has focus; two fingers on a touchscreen pinch about
@@ -15,7 +21,7 @@
 import Panzoom, { type CurrentValues, type PanzoomObject } from '@panzoom/panzoom'
 import { useResizeObserver } from '@vueuse/core'
 import { vTooltip } from '../directives/tooltip'
-import { computed, inject, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameUrl } from '../api/client'
 import { useLiveFrame } from '../composables/useLiveFrame'
@@ -149,6 +155,45 @@ const src = computed(() => {
 })
 // nothing is asked before the viewer has a size
 useLiveFrame(now, () => (fitMax.value ? props.live : null), () => props.liveStay, () => run.steps, () => (zoomedIn.value ? 0 : fitMax.value))
+// ---- from one view to another (a node's, the run's): the pictures cross-fade
+/** the picture of the view before, over this one until it has faded */
+const was = ref<HTMLDivElement | null>(null)
+const crossing = ref(false)
+let fade: Animation | undefined
+let wasTimer: ReturnType<typeof setTimeout> | undefined
+function uncross(): void {
+  clearTimeout(wasTimer)
+  fade?.cancel()
+  fade = undefined
+  was.value?.replaceChildren()
+  crossing.value = false
+}
+/** this view's picture is drawn (or takes too long): the one before fades out */
+function crossOut(): void {
+  if (!crossing.value || fade || !was.value) return
+  clearTimeout(wasTimer)
+  fade = was.value.animate([{ opacity: 1 }, { opacity: 0 }], { duration: motionMs(), easing: 'ease-out', fill: 'forwards' })
+  fade.onfinish = uncross
+}
+onMounted(() => {
+  const g = gone
+  gone = null
+  // only a view taking over there and then, with a picture of its own to come
+  if (!g || performance.now() - g.at > 100 || !(pictured.value || props.live) || !was.value?.animate || motionMs() === 0) return
+  was.value.classList.toggle('faint', g.faint)
+  was.value.replaceChildren(g.stage)
+  crossing.value = true
+  wasTimer = setTimeout(crossOut, 600)
+})
+onBeforeUnmount(() => {
+  uncross()
+  const i = stageEl.value?.querySelector('img')
+  gone = stageEl.value && i?.complete && i.naturalWidth ? { stage: stageEl.value, faint: dim.value, at: performance.now() } : null
+  const mine = gone
+  setTimeout(() => {
+    if (gone === mine) gone = null // no view took over: nothing of it is held
+  }, 100)
+})
 function onError(): void {
   if (now.value) return
   failed.value = url.value
@@ -393,6 +438,7 @@ function onKey(e: KeyboardEvent): void {
   e.stopPropagation()
 }
 function onLoad(e: Event): void {
+  crossOut()
   const i = e.target as HTMLImageElement
   // a scaled frame's pixels are not the frame's: only a full one tells its size
   if (i.naturalWidth && !now.value && full.value === url.value) natural.value = [i.naturalWidth, i.naturalHeight]
@@ -546,7 +592,7 @@ defineExpose({ view })
 </script>
 
 <template>
-  <div class="fvw">
+  <div class="fvw" :class="{ cross: crossing }">
     <div
       ref="el"
       v-tooltip.top="{ value: zoomable ? t('fv.tip') : !pictured ? t('fv.noZoom') : null, showDelay: 600 }"
@@ -582,6 +628,7 @@ defineExpose({ view })
           <OpMarks :ops="shownOps" :play="opPlay" :k="1 / view.scale" :width="img.w" />
         </svg>
       </div>
+      <div v-show="crossing" ref="was" class="fv-was" aria-hidden="true" />
       <div v-if="!pictured || broken" class="fv-ph" aria-hidden="true">
         <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
       </div>
@@ -680,8 +727,16 @@ defineExpose({ view })
   height: 100%;
   -webkit-user-drag: none;
 }
-.fv.faint .fv-stage img {
+.fv.faint > .fv-stage img,
+.fv-was.faint img {
   opacity: 0.5;
+}
+.fv-was {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--track);
+  pointer-events: none;
 }
 .fv-stage svg {
   position: absolute;

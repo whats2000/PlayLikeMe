@@ -138,12 +138,25 @@ describe('InspectorPane', () => {
     expect(w.find('.ih-plus').exists()).toBe(false)
   })
 
+  it('←| clears the selection and leaves the inspector as it is; with nothing selected it is not there', async () => {
+    const { w, l } = make({ inspectorOpen: true, maximised: true }, { selection: { items: [{ kind: 'state', id: 'menu' }], primaryKey: 'state:menu' } }, false)
+    const b = w.get('button.ih-back')
+    expect(b.attributes('aria-label')).toBe('Clear the selection and see the whole run')
+    await b.trigger('click')
+    expect(useSelection().items).toEqual([])
+    expect(l.inspectorOpen).toBe(true)
+    expect(l.maximised).toBe(true)
+    await vi.waitFor(() => expect(w.find('button.ih-back').exists()).toBe(false))
+  })
+
   it('a selected state shows Enter in the header; it opens the state', async () => {
     const sel = { selection: { items: [{ kind: 'state', id: 'menu' }], primaryKey: 'state:menu' } }
     const { w } = make({}, sel)
     const b = w.find('button.ih-enter')
     expect(b.exists()).toBe(true)
-    expect(b.text()).toBe('Enter')
+    // its icon alone, said by its name
+    expect(b.text()).toBe('')
+    expect(b.attributes('aria-label')).toBe('Enter')
     await b.trigger('click')
     expect(useCanvas().enterState).toHaveBeenCalledWith('menu')
     reset()

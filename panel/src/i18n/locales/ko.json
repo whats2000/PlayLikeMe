@@ -67,7 +67,8 @@
     "sideRight": "오른쪽에",
     "sideDefault": "기본 위치에",
     "enter": "들어가기",
-    "enterTip": "이벤트 연결 열기 · Enter"
+    "enterTip": "안으로 들어가 이벤트 연결 보기 · Enter",
+    "back": "선택을 해제하고 실행 전체 보기"
   },
   "sash": {
     "tip": "끌어서 크기 조절 · 더블 클릭으로 복원 · 포커스 시 방향키",

@@ -1612,7 +1612,7 @@ interface Press {
   at: [number, number]
   /** set on release: litegraph took this press as a drag (see dragged) */
   moved: boolean
-  /** the state whose ⤵ was pressed: it is entered on release, unless the press became a drag */
+  /** the state whose |→ was pressed: it is entered on release, unless the press became a drag */
   enter: StateNode | null
   /** something was selected when it was pressed */
   had: boolean
@@ -1665,7 +1665,7 @@ function portAt(x: number, y: number): boolean {
     return false
   }
   if (!g) return false
-  // a collapsed node's wires end at its title, beside its ⤵ and its dot: those are buttons and come first
+  // a collapsed node's wires end at its title, beside its |→ and its dot: those are buttons and come first
   if (L1.statesOf(g).some((n) => n.enterHit(x, y) || n.dotHit(x, y)) || L1.lanesOf(g).some((n) => n.dotHit(x, y))) return false
   for (const l of g.links1) {
     if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
@@ -1721,7 +1721,7 @@ function onDownCapture(e: PointerEvent): void {
   dropHidden()
   const [gx, gy] = graphPoint(e)
   const s = getView().s
-  // ⤵ on a state's title enters it on release; the press stays litegraph's, so a drag from it moves the state
+  // |→ on a state's title enters it on release; the press stays litegraph's, so a drag from it moves the state
   const enter = e.button === 0 && !space ? (L1.statesOf(g).find((n) => n.enterHit(gx, gy)) ?? null) : null
   if (e.button === 0 && !space)
     for (const gr of g.groups1) {
@@ -1953,7 +1953,7 @@ function afterUp(p: Press, d: Drag | null): void {
     dirty()
     return
   }
-  // a click (not a drag) on ⤵ enters its state, at once (no double-click wait)
+  // a click (not a drag) on |→ enters its state, at once (no double-click wait)
   if (!p.moved && p.enter && !p.mods && !p.space) {
     dirty()
     store.enterState(p.enter.sid)
@@ -3391,7 +3391,7 @@ function testHook() {
     },
     /** the tip on screen: its text, or null */
     tipText: () => (tip.on ? tip.text : null),
-    /** where to click to enter a state: its ⤵ */
+    /** where to click to enter a state: its |→ */
     enterPoint: (sid: string) => {
       const n = g && !atL2() ? L1.statesOf(g).find((x) => x.sid === sid) : null
       if (!n) return null

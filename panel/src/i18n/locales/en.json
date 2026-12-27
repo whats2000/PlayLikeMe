@@ -67,7 +67,8 @@
     "sideRight": "on the right",
     "sideDefault": "in its default place",
     "enter": "Enter",
-    "enterTip": "Open its event wiring · Enter"
+    "enterTip": "Go in: its event wiring · Enter",
+    "back": "Clear the selection and see the whole run"
   },
   "sash": {
     "tip": "Drag to resize · double-click to restore · arrow keys when focused",

@@ -482,4 +482,32 @@ describe('FrameViewer', () => {
     await flushPromises()
     expect(w.get('img').attributes('src')).toContain('run/r/held')
   })
+
+  it('one view takes over from another: its picture stays over the new one until that is drawn, then fades', async () => {
+    document.documentElement.style.setProperty('--motion', '180ms')
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(640)
+    const anim = { cancel: vi.fn(), onfinish: null as null | (() => void) }
+    const animate = vi.fn(() => anim)
+    ;(HTMLElement.prototype as unknown as { animate: unknown }).animate = animate
+    try {
+      const a = make({ frameRef: 'run/r/a', frameState: 'kept' })
+      await flushPromises()
+      a.unmount()
+      const b = make({ frameRef: 'run/r/b', frameState: 'kept' })
+      await flushPromises()
+      expect(b.classes()).toContain('cross')
+      expect(b.get('.fv-was img').attributes('src')).toContain('run/r/a')
+      expect(animate).not.toHaveBeenCalled()
+      await b.get('.fv > .fv-stage img').trigger('load')
+      expect(animate).toHaveBeenCalledTimes(1)
+      anim.onfinish!()
+      await flushPromises()
+      expect(b.find('.fv-was img').exists()).toBe(false)
+      expect(b.classes()).not.toContain('cross')
+    } finally {
+      document.documentElement.style.removeProperty('--motion')
+      delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate
+    }
+  })
 })

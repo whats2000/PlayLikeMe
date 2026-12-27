@@ -15,7 +15,7 @@ export type FrameSource = 'now' | 'prev' | 'never'
 
 export { STATE_MIN }
 
-/** the ❗'s hit area and its lit square (graph units): the ⤵'s, so both zoom with the node */
+/** the ❗'s hit area and its lit square (graph units): the |→'s, so both zoom with the node */
 export const BADGE_HIT = 22
 
 /** an incident that followed a state: where a click on its ❗ goes (its step) and its tip names */
@@ -94,7 +94,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
   /** the title's font size as last drawn (graph units), and the dwell drawn beside it ('' when dropped) */
   drawnFs = 0
   drawnDwell = ''
-  /** the pointer is over the ⤵ (enter) at the right of the title */
+  /** the pointer is over the |→ (enter) at the right of the title */
   hoverEnter = false
   /** collapse (nodeFold): 0 open .. 1 its title only, and where it is going */
   ck = 0
@@ -108,13 +108,13 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     this.resizable = true
   }
 
-  /** the badge's slot in the title (graph units). Like the ⤵ it keeps its size when the bar grows, so
+  /** the badge's slot in the title (graph units). Like the |→ it keeps its size when the bar grows, so
    * it zooms with the node */
   badgeW(): number {
     return 18
   }
-  /** whether graph point (x, y) is on the ❗: the ⤵'s 22-unit square, the title's height; never over
-   * the ⤵ */
+  /** whether graph point (x, y) is on the ❗: the |→'s 22-unit square, the title's height; never over
+   * the |→ */
   badgeHit(x: number, y: number): boolean {
     const b = this.badgeSpan()
     return !!b && x >= b[0] && x <= b[1] && y >= this.pos[1] - LiteGraph.NODE_TITLE_HEIGHT && y <= this.pos[1]
@@ -124,7 +124,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     if (this.hidden || this.badgeX === null) return null
     const half = BADGE_HIT / 2
     const cx = this.pos[0] + this.badgeX
-    // against the ⤵ it slides left rather than shrinks
+    // against the |→ it slides left rather than shrinks
     const over = Math.max(0, cx + half - (this.pos[0] + this.size[0] - this.enterW() - 2))
     return [cx - half - over, cx + half - over]
   }
@@ -139,7 +139,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
   override findResizeDirection(x: number, y: number) {
     // a collapsed node does not resize
     if (this.ck > 0) return undefined
-    // the ⤵ overlaps the top-right resize corner; a press on it is the ⤵'s (enter, or drag the state)
+    // the |→ overlaps the top-right resize corner; a press on it is the |→'s (enter, or drag the state)
     if (this.hidden || this.enterHit(x, y)) return undefined
     return resizeCorner(this.boundingRect, x, y, env.scale)
   }
@@ -161,7 +161,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     if (this.ck > 0) this.full = [w, h]
     else this.size = [w, h]
   }
-  /** collapsed, it is a pill just wide enough for its name, the incident mark and the ⤵ */
+  /** collapsed, it is a pill just wide enough for its name, the incident mark and the |→ */
   pillW(): number {
     return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 8 + 18 + this.enterW() + 4)
   }
@@ -202,12 +202,12 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     statusDot(ctx, th)
   }
 
-  /** the ⤵ at the right of the title bar, which enters the state: its width (graph units). It keeps
+  /** the |→ at the right of the title bar, which enters the state: its width (graph units). It keeps
    * its size when the bar grows (as the demo's), so the name has room to grow. */
   enterW(): number {
     return 26
   }
-  /** whether graph point (x, y) is on the ⤵ */
+  /** whether graph point (x, y) is on the |→ */
   enterHit(x: number, y: number): boolean {
     if (this.hidden) return false
     const th = LiteGraph.NODE_TITLE_HEIGHT
@@ -221,11 +221,11 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     ctx.save()
     ctx.textBaseline = 'middle'
     // as the demo: when zoomed out only the name grows (towards titleFont), and only into the room
-    // the dwell, the badge and the ⤵ leave at their own size; the dwell goes only when the name at
+    // the dwell, the badge and the |→ leave at their own size; the dwell goes only when the name at
     // its base size does not fit beside it; then the name is cut
     const mono = `11px ${MONO}`
     ctx.font = mono
-    // collapsed (and folding), the title keeps the name, the incident mark (or the run's dot) and the ⤵
+    // collapsed (and folding), the title keeps the name, the incident mark (or the run's dot) and the |→
     const pill = this.ck > 0
     let dw = this.dwell != null && !pill ? formatDuration(this.dwell) : ''
     const dwW = dw ? ctx.measureText(dw).width : 0
@@ -244,7 +244,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     ctx.fillStyle = env.pal.text
     ctx.textAlign = 'left'
     ctx.fillText(fitText(ctx, this.title, room), TITLE_X, y + 0.5)
-    // ⤵ enter: an arrow down and into the state
+    // |→ enter: a level in (menuIcons' `enter`, about its middle)
     const ex = w - ew / 2 - 2
     if (this.hoverEnter) {
       ctx.fillStyle = env.pal.dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.07)'
@@ -258,13 +258,13 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.beginPath()
-    ctx.moveTo(-5, -6)
-    ctx.lineTo(-5, 0)
-    ctx.quadraticCurveTo(-5, 4, -1, 4)
-    ctx.lineTo(6, 4)
-    ctx.moveTo(3, 1)
-    ctx.lineTo(6, 4)
-    ctx.lineTo(3, 7)
+    ctx.moveTo(-5.5, -5)
+    ctx.lineTo(-5.5, 5)
+    ctx.moveTo(-2, 0)
+    ctx.lineTo(5.5, 0)
+    ctx.moveTo(2, -3.5)
+    ctx.lineTo(5.5, 0)
+    ctx.lineTo(2, 3.5)
     ctx.stroke()
     ctx.restore()
     let x = w - 6 - ew
@@ -277,7 +277,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     }
     this.badgeX = null
     if (this.badge) {
-      // in its slot, which ends where the dwell (or the ⤵) begins
+      // in its slot, which ends where the dwell (or the |→) begins
       this.badgeX = x - 6
       badgeGlyph(ctx, this.badgeX, y, this.badge, this.hoverBadge)
     } else if (pill && this.lit) {

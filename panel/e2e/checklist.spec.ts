@@ -287,9 +287,9 @@ test.describe('Canvas', () => {
     await expect(tip).toContainText(`×${w.count}`)
   })
 
-  test("⤵, Enter or the inspector's 進入 enters a state; a click acts at once; a drag is never a click; breadcrumb and Backspace go back; the view of each level is kept", async ({ page }) => {
+  test("|→, Enter or the inspector's 進入 enters a state; a click acts at once; a drag is never a click; breadcrumb and Backspace go back; the view of each level is kept", async ({ page }) => {
     await open(page, 1400)
-    // ⤵: a click acts at once (no double-click wait): the change starts within a few frames of the
+    // |→: a click acts at once (no double-click wait): the change starts within a few frames of the
     // release. Counted in animation frames, not milliseconds, so a loaded machine (slow frames) does
     // not fail it: a double-click wait (>= 250 ms) is 15 frames at 60 Hz, and still 5 at 20 Hz.
     const [x, y] = (await cv(page).enterPoint('menu'))!
@@ -355,7 +355,7 @@ test.describe('Canvas', () => {
     expect(l2b.ty).toBeCloseTo(l2.ty, 1)
   })
 
-  test('a drag is never a click: a drag that starts on ⤵ moves the state and does not enter it', async ({ page }) => {
+  test('a drag is never a click: a drag that starts on |→ moves the state and does not enter it', async ({ page }) => {
     await open(page, 1400)
     const p0 = (await cv(page).pos('s:result'))!
     const [x, y] = (await cv(page).enterPoint('result'))!
@@ -364,7 +364,7 @@ test.describe('Canvas', () => {
     expect((await cv(page).pos('s:result'))![1]).toBeGreaterThan(p0[1] + 20)
   })
 
-  test('a click on ⤵ with Ctrl, Shift or Space held does not enter (Ctrl/Shift only add to or take from the selection)', async ({ page }) => {
+  test('a click on |→ with Ctrl, Shift or Space held does not enter (Ctrl/Shift only add to or take from the selection)', async ({ page }) => {
     await open(page, 1400)
     for (const key of ['Control', 'Shift', 'Space']) {
       const [x, y] = (await cv(page).enterPoint('result'))!
@@ -374,7 +374,7 @@ test.describe('Canvas', () => {
       await page.keyboard.up(key)
       await page.waitForTimeout(150)
       await settle(page)
-      expect(await cv(page).level(), `${key} + click on ⤵`).toBe('states')
+      expect(await cv(page).level(), `${key} + click on |→`).toBe('states')
       // past litegraph's double-click window, so the next press is a click of its own
       await page.waitForTimeout(450)
     }
@@ -382,12 +382,12 @@ test.describe('Canvas', () => {
     await enter(page, 'result')
   })
 
-  test('the ⤵ wins over the resize corner it overlaps: a drag from its top-right edge moves the state, a click there enters', async ({ page }) => {
+  test('the |→ wins over the resize corner it overlaps: a drag from its top-right edge moves the state, a click there enters', async ({ page }) => {
     await open(page, 1400)
     const r = (await cv(page).nodeRect('s:result'))!
     const size0 = (await cv(page).size('s:result'))!
     const p0 = (await cv(page).pos('s:result'))!
-    // 2 px inside the node's top-right corner: litegraph's NE resize corner, and inside the ⤵
+    // 2 px inside the node's top-right corner: litegraph's NE resize corner, and inside the |→
     const at = { x: r.x + r.width - 2, y: r.y + 2 }
     const [ex] = (await cv(page).enterPoint('result'))!
     expect(Math.abs(at.x - ex)).toBeLessThan(20)

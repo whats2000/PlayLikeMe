@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, openPanel, test } from './helpers'
 
 // The dot at the left of a node's title collapses the node into its title and expands it again
-// (the demo's 160 ms, eased out). It is the node's own collapse: groups fold as before. The ⤵
+// (the demo's 160 ms, eased out). It is the node's own collapse: groups fold as before. The |→
 // on a collapsed state still enters it, and the choice survives a reload.
 
 interface Rect {
@@ -91,7 +91,7 @@ test('level 1: the title dot collapses a state into its title, a second click ex
   expect(back.width).toBeCloseTo(open1.width, 0)
 })
 
-test('level 1: a collapsed state stays collapsed after a reload, and its ⤵ still enters it', async ({ page }) => {
+test('level 1: a collapsed state stays collapsed after a reload, and its |→ still enters it', async ({ page }) => {
   await open(page)
   await clickDot(page, 's:menu')
   await settle(page)
@@ -103,16 +103,16 @@ test('level 1: a collapsed state stays collapsed after a reload, and its ⤵ sti
 
   const [x, y] = (await hook(page, 'enterPoint', 'menu'))!
   const pill = (await rect(page, 's:menu'))!
-  // the ⤵ sits on the pill
+  // the |→ sits on the pill
   expect(x).toBeLessThanOrEqual(pill.x + pill.width)
   await page.mouse.click(x, y)
   await expect.poll(() => hook(page, 'level')).toBe('state:menu')
 })
 
-test('level 1: a collapsed state\'s ⤵ and dot work up to the edge a wire ends on', async ({ page }) => {
+test('level 1: a collapsed state\'s |→ and dot work up to the edge a wire ends on', async ({ page }) => {
   await open(page)
   const { s } = await hook(page, 'view')
-  // menu's wire to list leaves at the right end of its title: over the ⤵'s right half
+  // menu's wire to list leaves at the right end of its title: over the |→'s right half
   await clickDot(page, 's:menu')
   await settle(page)
   const pill = (await rect(page, 's:menu'))!

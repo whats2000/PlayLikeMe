@@ -115,7 +115,7 @@ export async function open(page: Page, width = 1200, theme: 'light' | 'dark' = '
   await settle(page)
 }
 
-/** a point on a node's title bar, clear of its status dot and its ⤵ */
+/** a point on a node's title bar, clear of its status dot and its |→ */
 export async function title(p: Page, key: string) {
   const r = (await cv(p).nodeRect(key))!
   // clear of the title dot (it collapses the node), which reaches 30 px in at a zoom over 100 %

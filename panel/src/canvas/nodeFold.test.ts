@@ -96,7 +96,7 @@ describe('node collapse', () => {
     expect(f.busy()).toBe(false)
   })
 
-  it('a collapsed node is its title only: no resize corner, and its ⤵ sits at the end of the pill', () => {
+  it('a collapsed node is its title only: no resize corner, and its |→ sits at the end of the pill', () => {
     const f = createNodeFold({ relayout: () => {}, motionMs: () => 0 })
     const n = state()
     n.pos = [100, 100]

@@ -382,19 +382,14 @@ for (const theme of ['light', 'dark'] as const)
     expect(flex.num).toBe('tabular-nums')
     expect(sub.color).toBe(sub.vars.muted)
     const enter = await css('.ih-enter')
-    expect(enter.h).toBe(26)
-    expect(enter.border).toBe(`1px solid ${enter.vars.strong}`)
-    expect(enter.radius).toBe('6px')
-    expect(enter.pad).toBe('0px 10px')
-    expect(enter.gap).toBe('6px')
-    expect(enter.size).toBe('12px')
-    expect(enter.color).toBe(enter.vars.fg)
-    expect(enter.bg).toBe(enter.vars.card)
+    // Enter is its icon alone, as the plain buttons after it (owner, 2026-12-27)
+    expect([enter.w, enter.h]).toEqual([28, 28])
+    expect(enter.color).toBe(enter.vars.muted)
     const eic = await css('.ih-enter svg')
-    expect([eic.w, eic.h]).toEqual([14, 14])
-    await expect(page.locator('.ih-enter')).toContainText('Enter')
+    expect([eic.w, eic.h]).toEqual([16, 16])
+    await expect(page.locator('.ih-enter')).toHaveAccessibleName('Enter')
     const more = await css('.ih-more')
-    expect(more.x - (enter.x + enter.w)).toBeCloseTo(6, 0)
+    expect(more.x - (enter.x + enter.w)).toBeCloseTo(2, 0)
     expect([more.w, more.h]).toEqual([28, 28])
     expect(more.color).toBe(more.vars.muted)
     // still enters
@@ -477,25 +472,22 @@ test('a scrub: the header says which step, the rules are grouped by lane, the fi
   expect(order).toEqual(['## Any time', 'close_popup', '## list', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
 })
 
-// a header with no room for the whole line says it short and drops Enter's word, rather than cut it
+// a header with no room for the whole line says it short, rather than cut it
 for (const [locale, full, enter] of [
   ['en', /^#1 · \S+ since start$/, 'Enter'],
   ['zh-TW', /^#1 · 開始後 \S+$/, '進入'],
 ] as const)
-  test(`${locale}: a state's header shows its whole line where it fits, else the short one with Enter as an icon`, async ({ page }) => {
+  test(`${locale}: a state's header shows its whole line where it fits, else the short one`, async ({ page }) => {
     await page.addInitScript((l) => localStorage.setItem('plm.locale', JSON.stringify(l)), locale)
     await open(page, { width: 750 })
     await stepTo(page, 1)
     const sub = page.locator('.ih-sub')
-    const btn = page.locator('button.ih-enter')
     const uncut = () => sub.evaluate((e) => e.scrollWidth <= e.clientWidth)
     await expect(sub).toHaveText(full)
-    await expect(btn).toHaveText(enter)
     for (const width of [1200, 1000, 400]) {
       await page.setViewportSize({ width, height: 800 })
       await expect(sub).toHaveText(/^#1 · [\d.]+s$/)
       await expect.poll(uncut, { message: `${width} px` }).toBe(true) // the dock may still be changing sides
-      await expect(btn).toHaveText('')
       await expect(page.getByRole('button', { name: enter, exact: true })).toBeVisible()
     }
     // the whole line and the dwell are the tip
@@ -504,7 +496,6 @@ for (const [locale, full, enter] of [
     // room again: whole again
     await page.setViewportSize({ width: 750, height: 800 })
     await expect(sub).toHaveText(full)
-    await expect(btn).toHaveText(enter)
   })
 
 test('a rule with several conditions says whether all must hold or any one', async ({ page }) => {

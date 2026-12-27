@@ -12,11 +12,12 @@ import { useCanvas } from '../stores/canvas'
 import { useInspector } from '../stores/inspector'
 import { useLayout } from '../stores/layout'
 import { useReview } from '../stores/review'
-import { useSelection } from '../stores/selection'
+import { refKey, useSelection } from '../stores/selection'
 import DockButtons from './DockButtons.vue'
 import DockDrag from './DockDrag.vue'
 import InspectorBody from './InspectorBody.vue'
 import JudgeMenu from './JudgeMenu.vue'
+import { MENU_ICONS } from './menuIcons'
 import { useRun } from '../stores/run'
 import { stepKind } from '../domain/timelineBands'
 
@@ -63,6 +64,24 @@ const enterable = computed(() => {
   const p = sel.primary
   return p?.kind === 'state' && canvas.level.kind === 'states' ? p.id : null
 })
+/** ←|: from what is selected back to the run itself; the inspector stays as it is */
+const selected = computed(() => !review.active && sel.items.length > 0)
+function back() {
+  sel.clear()
+  // the button goes: the keys go on from the canvas (it takes no focus while the inspector covers it)
+  document.querySelector<HTMLElement>('.gc-cv')?.focus({ preventScroll: true })
+}
+// another thing shown: its name fades in with the body (InspectorBody)
+watch(
+  () => (sel.showStep || !sel.primary ? '' : refKey(sel.primary)),
+  () => {
+    const e = headEl.value
+    if (!e || motionMs() === 0) return
+    e.classList.remove('swap')
+    void e.offsetWidth
+    e.classList.add('swap')
+  },
+)
 function enter() {
   if (enterable.value) canvas.enterState(enterable.value)
 }
@@ -88,7 +107,7 @@ useResizeObserver(headEl, ([e]) => {
   narrow.value = w > 0 && w <= NARROW_HEADER
   void fit()
 })
-/** the whole line does not fit: it is said short, and Enter keeps only its icon */
+/** the whole line does not fit: it is said short */
 const tight = ref(false)
 const spaceEl = ref<HTMLElement | null>(null)
 /** Measured on the whole line, all before the next paint: the spacer has no room left when the
@@ -185,10 +204,17 @@ watch(
       <span v-else-if="sub" v-tooltip.bottom="{ value: subTip, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ tight ? (ins.head.short ?? sub) : sub }}</span>
       <JudgeMenu v-if="judgeable" />
       <span ref="spaceEl" class="ih-sp" />
-      <button v-if="enterable" v-tooltip.bottom="t('inspector.enterTip')" type="button" class="ih-enter" :class="{ tight }" :aria-label="tight ? t('inspector.enter') : undefined" :aria-description="t('inspector.enterTip')" @click="enter">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 10 5 5-5 5" /><path d="M4 4v7a4 4 0 0 0 4 4h12" /></svg>
-        <span v-if="!tight">{{ t('inspector.enter') }}</span>
-      </button>
+      <!-- out of what is selected, and into it: a pair -->
+      <span class="ih-nav">
+        <Transition name="ih-back" @after-enter="fit" @after-leave="fit">
+          <button v-if="selected" v-tooltip.bottom="t('inspector.back')" type="button" class="ih-back" :aria-label="t('inspector.back')" @click="back">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in MENU_ICONS.back" :key="d" :d="d" /></svg>
+          </button>
+        </Transition>
+        <button v-if="enterable" v-tooltip.bottom="t('inspector.enterTip')" type="button" class="ih-enter" :aria-label="t('inspector.enter')" :aria-description="t('inspector.enterTip')" @click="enter">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in MENU_ICONS.enter" :key="d" :d="d" /></svg>
+        </button>
+      </span>
       <DockButtons k="ih" :max="layout.maximised" @max="toggleMax">
         <!-- while reviewing, closing leaves the review on: the next change opens the panel again -->
         <Button
@@ -256,6 +282,7 @@ watch(
   color: var(--muted);
 }
 .ih-ic svg,
+.ih-back svg,
 .ih-enter svg {
   width: 16px;
   height: 16px;
@@ -264,6 +291,10 @@ watch(
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.ih-nav svg {
+  flex: none;
+  stroke-width: 1.5;
 }
 /* the line beside the name gives way first (8 to 1); the name keeps its digits in columns */
 .ih-t {
@@ -317,42 +348,67 @@ watch(
   flex: 1 1 0;
   min-width: 0;
 }
-/* the demo's outlined button: icon and word, 26 px, the strong border on the card colour */
+/* out and in: as the plain buttons after them, 2 px apart like those */
+.ih-nav {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-right: -4px;
+}
+.ih-back,
 .ih-enter {
   display: inline-flex;
   align-items: center;
-  flex: none;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-/* the icon alone: as wide as the plain buttons after it */
-.ih-enter.tight {
   justify-content: center;
+  flex: none;
   width: 28px;
+  height: 28px;
   padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
 }
-.ih-enter svg {
-  width: 14px;
-  height: 14px;
+.ih-back {
+  overflow: hidden;
 }
+.ih-back:hover,
 .ih-enter:hover {
-  background: color-mix(in srgb, var(--fg) 7%, var(--card));
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
 }
+.ih-back:active,
 .ih-enter:active {
-  background: color-mix(in srgb, var(--fg) 12%, var(--card));
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
 }
+.ih-back:focus-visible,
 .ih-enter:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
+}
+/* it opens and closes its room, so the ones beside it slide over instead of jumping */
+.ih-back-enter-active,
+.ih-back-leave-active {
+  transition:
+    width var(--motion) var(--ease),
+    margin var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
+}
+.ih-back-enter-from,
+.ih-back-leave-to {
+  width: 0;
+  margin-right: -2px;
+  opacity: 0;
+}
+.ih.swap .ih-ic,
+.ih.swap .ih-t,
+.ih.swap .ih-sub {
+  animation: ih-in 140ms var(--ease);
+}
+@keyframes ih-in {
+  from {
+    opacity: 0.35;
+  }
 }
 </style>

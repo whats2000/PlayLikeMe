@@ -106,7 +106,7 @@ async function unfold(page: Page, key: string) {
   expect(await isOpen(page)).toBe(true)
 }
 /** a point on `key`'s title where the canvas itself is under the pointer (an open right-click menu
- * may cover part of the title): clear of the title dot at the left and the ⤵ at the right */
+ * may cover part of the title): clear of the title dot at the left and the |→ at the right */
 async function titleClear(page: Page, key: string): Promise<{ x: number; y: number }> {
   // the menu where it ends up: it grows in from the press
   await page.locator('.gc-menu').evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))))

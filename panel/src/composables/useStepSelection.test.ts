@@ -58,6 +58,21 @@ describe('useStepSelection', () => {
     expect(keys(sel)).toEqual([])
   })
 
+  it('cleared by the author while looking back: back to live selects nothing', async () => {
+    const { run, sel } = await make()
+    run.doc = { ...run.doc!, run: { ...run.doc!.run!, steps: run.steps.slice(0, 4) } }
+    run.index = 3
+    await flushPromises()
+    sel.set([{ kind: 'state', id: 'result' }])
+    run.select(1)
+    await flushPromises()
+    expect(keys(sel)).toEqual(['state:list'])
+    sel.clear()
+    run.goLive()
+    await flushPromises()
+    expect(keys(sel)).toEqual([])
+  })
+
   it('something picked meanwhile: back to live selects the state the run is on, as ever', async () => {
     const { run, sel } = await make()
     run.doc = { ...run.doc!, run: { ...run.doc!.run!, steps: run.steps.slice(0, 4) } }

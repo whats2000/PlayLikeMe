@@ -4,7 +4,8 @@
 // alone when it is a change, and after an incident's jump (nothing is selected then: the inspector
 // shows the step with its alert). Inside a state (level 2) the selection stays, keeping
 // its ring, and the inspector shows the step until it is clicked again. Going to the step a picture is
-// of leaves the selection shown. With nothing selected before, back to live selects nothing again.
+// of leaves the selection shown. With nothing selected before, or cleared
+// meanwhile, back to live selects nothing.
 //
 // A run followed live takes the selection along while it is on the current state. Another state the
 // author picked stays, so the run never pulls away what is being read; picking the current state
@@ -23,6 +24,8 @@ export function useStepSelection(): void {
   let waiting: readonly Ref[] | null = null
   /** what a scrub selected when nothing was: back to live, nothing is again (what the run sees now) */
   let lent: readonly Ref[] | null = null
+  /** the selection as a scrub left it: an empty one that is not this was cleared by the author */
+  let left: readonly Ref[] | null = null
 
   function show(s: string | null | undefined): boolean {
     const p = sel.primary
@@ -60,7 +63,7 @@ export function useStepSelection(): void {
         if (p) sel.showStep = true
         return
       }
-      if (run.follow && lent === sel.items) {
+      if (run.follow && (lent === sel.items || (!sel.items.length && left !== sel.items))) {
         lent = null
         sel.clear()
         return
@@ -68,6 +71,7 @@ export function useStepSelection(): void {
       const mine = !run.follow && (!sel.items.length || lent === sel.items)
       show(state)
       lent = mine ? sel.items : null
+      left = sel.items
     },
   )
 }
