@@ -531,6 +531,11 @@ test('five chips on five lines are disjoint, a gap of at least 1 px between them
   for (let i = 1; i < rs.length; i++) expect(rs[i].y - (rs[i - 1].y + rs[i - 1].h)).toBeGreaterThanOrEqual(1)
 })
 
+/** the composer's lower edge; it glides to a new place, so it is waited for there */
+const bottom = async (p: Page) => {
+  const b = (await box(p).boundingBox())!
+  return b.y + b.height
+}
 test('the field grows with its text up to 40vh, then scrolls inside; the composer never scrolls and stays in the window', async ({ page }) => {
   await open(page)
   await icon(page).click()
@@ -559,15 +564,13 @@ test('the field grows with its text up to 40vh, then scrolls inside; the compose
   await expect.poll(async () => Math.abs((await fieldBox(page)).h - vh * 0.4)).toBeLessThanOrEqual(2)
   expect((await fieldBox(page)).scrolls).toBe(true)
   expect(await boxScrolls(page)).toBe(false)
-  const b = (await box(page).boundingBox())!
-  expect(b.y + b.height).toBeLessThanOrEqual(vh - 8 + 0.5)
+  await expect.poll(() => bottom(page)).toBeLessThanOrEqual(vh - 8 + 0.5)
   // 預覽 on: it gives the room, the composer still never scrolls
   await box(page).locator('[data-a="preview"]').click()
   await expect(box(page).locator('.ag-pv pre')).not.toBeEmpty()
   await page.keyboard.type('\nmore\nand more')
   await expect.poll(() => boxScrolls(page)).toBe(false)
-  const b2 = (await box(page).boundingBox())!
-  expect(b2.y + b2.height).toBeLessThanOrEqual(vh - 8 + 0.5)
+  await expect.poll(() => bottom(page)).toBeLessThanOrEqual(vh - 8 + 0.5)
   // a field dragged taller never shrinks below that height when the words go
   // emptied, the field goes back to 80 px and the box to where it sits for that size: the handle
   // is pressed where it is then
