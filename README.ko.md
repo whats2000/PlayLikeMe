@@ -53,7 +53,7 @@ PlayLikeMe는 화면을 통해 게임을 자동화하는 도구입니다. 플레
 | :--- | :--- | :--- |
 | 🎮 **플레이어** | 시나리오를 가져와 그래프를 살펴보고 실행 | 앱 |
 | ✍️ **시나리오 작성자** | 자신의 코딩 에이전트와 함께 시나리오를 녹화, 제작, 공유 | 이 저장소의 클론, [git](https://git-scm.com/) 2.40 이상, [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) 20.19 이상 또는 22.12 이상, [pnpm](https://pnpm.io/) 9 이상, Chrome |
-| 🛠️ **플랫폼 개발자** | PlayLikeMe를 개발하고 노드를 기여 | 위와 같음. 패널 테스트에는 Node.js 22.22 이상 또는 24.15 이상 |
+| 🛠️ **플랫폼 개발자** | PlayLikeMe를 개발하고 노드를 기여 | [CONTRIBUTING.md](CONTRIBUTING.md) 참고 |
 
 ---
 
@@ -90,45 +90,6 @@ uv run playlikeme serve
 > - 시나리오와 실행 기록은 클론의 `scenarios/` 폴더에 있습니다. 클론을 지우면 함께 사라집니다.
 > - `workspace/` 폴더는 다른 사람과 공유하지 마세요. 그 안의 Chrome 프로필은 여러분의 게임에 로그인되어 있습니다.
 
-### 🛠️ 플랫폼 개발하기
-
-```bash
-uv sync
-uv run pytest
-pnpm -C panel install
-pnpm -C panel test
-```
-
-기여하기 전에 [AGENTS.md](AGENTS.md)를 읽어 주세요.
-
----
-
-## 🗺️ 아키텍처
-
-```mermaid
-flowchart LR
-    rec[녹화] --> agent[코딩 에이전트<br/>MCP 경유]
-    agent --> draft[시나리오 초안]
-    draft --> panel[패널]
-
-    subgraph daemon[엔진]
-        sched[스케줄러] --> runner[러너]
-        runner --> states[상태 그래프]
-        states --> nodes[노드]
-        nodes --> backend[백엔드]
-    end
-
-    panel -- 실행 --> sched
-    backend -- CDP --> game[Chrome의 게임]
-    runner -. 상태와 인시던트 .-> panel
-    panel -. 에이전트와 디버그 .-> agent
-```
-
-- **백엔드**는 게임을 보고 조작합니다. 1단계에서는 브라우저 게임에 CDP를 사용합니다.
-- **노드**는 조건, 읽기, 동작입니다. 내장 노드와 기여받은 노드는 같은 프로토콜을 사용합니다.
-- **러너**는 각 시나리오를 상태 머신으로 실행하고, **스케줄러**는 어느 시나리오가 입력을 가질지 정합니다.
-- **패널**과 **에이전트**는 같은 상태와 근거를 읽습니다.
-
 ---
 
 ## 📍 진행 상황
@@ -154,7 +115,7 @@ PlayLikeMe는 화면, 마우스, 키보드를 통해서만 동작합니다. 안�
 - [비전](docs/vision.md): 목표, 비목표, 마일스톤
 - [설계](docs/design.md): 동작 원리
 - [교훈](docs/lessons.md): 설계에 영향을 준 문제들
-- [CLAUDE.md](CLAUDE.md): 플랫폼 개발 규칙
+- [기여 가이드](CONTRIBUTING.md): PlayLikeMe 자체를 개발하는 방법
 
 ---
 
@@ -170,7 +131,7 @@ PlayLikeMe는 화면, 마우스, 키보드를 통해서만 동작합니다. 안�
 ```bibtex
 @software{playlikeme,
   author = {whats2000},
-  title  = {{PlayLikeMe}},
+  title  = {{PlayLikeMe: Record yourself playing a game, and PlayLikeMe learns to play like you}},
   year   = {2026},
   url    = {https://github.com/whats2000/PlayLikeMe}
 }

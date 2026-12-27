@@ -53,7 +53,7 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 | :--- | :--- | :--- |
 | 🎮 **Players** | Import a scenario, look over its graph, run it | The app |
 | ✍️ **Scenario authors** | Record, build and share scenarios, working with your own coding agent | A clone of this repo, [git](https://git-scm.com/) 2.40+, [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) 20.19+ or 22.12+, [pnpm](https://pnpm.io/) 9+, Chrome |
-| 🛠️ **Platform developers** | Work on PlayLikeMe and contribute nodes | The same, with Node.js 22.22+ or 24.15+ to run the panel's tests |
+| 🛠️ **Platform developers** | Work on PlayLikeMe and contribute nodes | See [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
 
@@ -90,45 +90,6 @@ The last command starts the engine and prints the panel URL. Ctrl+C stops it.
 > - Your scenarios and their runs are in the clone's `scenarios/` folder. If you delete the clone, they go with it.
 > - Don't share the `workspace/` folder: the Chrome profile in it is signed in to your games.
 
-### 🛠️ Work on the platform
-
-```bash
-uv sync
-uv run pytest
-pnpm -C panel install
-pnpm -C panel test
-```
-
-Read [AGENTS.md](AGENTS.md) before contributing.
-
----
-
-## 🗺️ Architecture
-
-```mermaid
-flowchart LR
-    rec[Recording] --> agent[Coding agent<br/>via MCP]
-    agent --> draft[Draft scenario]
-    draft --> panel[Panel]
-
-    subgraph daemon[Engine]
-        sched[Scheduler] --> runner[Runner]
-        runner --> states[State graph]
-        states --> nodes[Nodes]
-        nodes --> backend[Backend]
-    end
-
-    panel -- run --> sched
-    backend -- CDP --> game[Game in Chrome]
-    runner -. status and incidents .-> panel
-    panel -. debug with agent .-> agent
-```
-
-- **Backend** sees and controls the game. Phase 1 uses CDP for browser games.
-- **Nodes** are the conditions, readers and actions. Built-in and contributed nodes use the same protocol.
-- **Runner** runs each scenario as a state machine; the **scheduler** decides which scenario holds the input.
-- **Panel** and **agent** read the same status and evidence.
-
 ---
 
 ## 📍 Status
@@ -154,7 +115,7 @@ PlayLikeMe works only through the screen, the mouse and the keyboard. It does no
 - [Vision](docs/vision.md): goals, non-goals, milestones
 - [Design](docs/design.md): how it works
 - [Lessons](docs/lessons.md): problems that shaped the design
-- [CLAUDE.md](CLAUDE.md): rules for platform development
+- [Contributing](CONTRIBUTING.md): how to work on PlayLikeMe itself
 
 ---
 
@@ -170,7 +131,7 @@ PlayLikeMe works only through the screen, the mouse and the keyboard. It does no
 ```bibtex
 @software{playlikeme,
   author = {whats2000},
-  title  = {{PlayLikeMe}},
+  title  = {{PlayLikeMe: Record yourself playing a game, and PlayLikeMe learns to play like you}},
   year   = {2026},
   url    = {https://github.com/whats2000/PlayLikeMe}
 }

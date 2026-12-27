@@ -72,7 +72,7 @@ is the most common way, and an agent in a terminal or another IDE is as good.
 | Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in author mode, most often in VS Code's built-in browser: graphs, detectors, scores, hypotheses, incidents, versions, all editable by hand; their agent's chat beside it | Code, tests, fixtures, design docs |
 | Works with the agent | No | Yes: any coding agent, through MCP and the authoring skill | Yes, through the repo's AGENTS.md (CLAUDE.md imports it) |
 | When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
-| Docs | User guide | Authoring guide | Design docs, AGENTS.md, contributing guide |
+| Docs | User guide | Authoring guide | Design docs, AGENTS.md, [contributing guide](../CONTRIBUTING.md) |
 
 Consequences that run through the rest of this document:
 

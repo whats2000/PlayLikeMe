@@ -53,7 +53,7 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 | :--- | :--- | :--- |
 | 🎮 **玩家** | 导入脚本、看一下图谱、运行 | App |
 | ✍️ **脚本作者** | 和自己的 coding agent 一起录制、搭建、分享脚本 | clone 本仓库，并安装 [git](https://git-scm.com/) 2.40+、[uv](https://docs.astral.sh/uv/)、[Node.js](https://nodejs.org/) 20.19+ 或 22.12+、[pnpm](https://pnpm.io/) 9+、Chrome |
-| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | 同上；运行面板测试需要 Node.js 22.22+ 或 24.15+ |
+| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | 请见 [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
 
@@ -90,45 +90,6 @@ uv run playlikeme serve
 > - 你的脚本和运行记录都保存在 clone 的 `scenarios/` 文件夹。删掉 clone，它们也会跟着消失。
 > - 不要把 `workspace/` 文件夹分享给别人，里面的 Chrome 配置文件登录了你的游戏。
 
-### 🛠️ 开发平台
-
-```bash
-uv sync
-uv run pytest
-pnpm -C panel install
-pnpm -C panel test
-```
-
-贡献前请先阅读 [AGENTS.md](AGENTS.md)。
-
----
-
-## 🗺️ 架构
-
-```mermaid
-flowchart LR
-    rec[录像] --> agent[Coding agent<br/>通过 MCP]
-    agent --> draft[脚本草稿]
-    draft --> panel[面板]
-
-    subgraph daemon[引擎]
-        sched[Scheduler] --> runner[Runner]
-        runner --> states[状态图]
-        states --> nodes[节点]
-        nodes --> backend[Backend]
-    end
-
-    panel -- 运行 --> sched
-    backend -- CDP --> game[Chrome 里的游戏]
-    runner -. 状态与事故 .-> panel
-    panel -. 交给 agent 调试 .-> agent
-```
-
-- **Backend** 负责看到和操作游戏，第一阶段用 CDP 支持网页游戏。
-- **节点** 是条件、读取和操作，内置节点和社区贡献的节点使用同一套协议。
-- **Runner** 把每个脚本作为状态机运行，**Scheduler** 决定哪个脚本可以操作。
-- **面板** 和 **agent** 看到的是同一份状态和证据。
-
 ---
 
 ## 📍 进度
@@ -156,7 +117,7 @@ PlayLikeMe 只通过画面、鼠标和键盘操作。不绕过反作弊、不读
 - [Vision](docs/vision.md)：目标、不做的事、里程碑
 - [Design](docs/design.md)：工作原理
 - [Lessons](docs/lessons.md)：影响设计的问题
-- [CLAUDE.md](CLAUDE.md)：平台开发守则
+- [Contributing](CONTRIBUTING.md)：如何参与开发 PlayLikeMe
 
 ---
 
@@ -172,7 +133,7 @@ PlayLikeMe 只通过画面、鼠标和键盘操作。不绕过反作弊、不读
 ```bibtex
 @software{playlikeme,
   author = {whats2000},
-  title  = {{PlayLikeMe}},
+  title  = {{PlayLikeMe: Record yourself playing a game, and PlayLikeMe learns to play like you}},
   year   = {2026},
   url    = {https://github.com/whats2000/PlayLikeMe}
 }
