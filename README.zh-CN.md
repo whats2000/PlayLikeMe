@@ -47,17 +47,13 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 
 ---
 
-## 🖥️ 本地引擎
-
-`playlikeme serve` 会启动一个本地引擎，面板和 agent 共用它。它只在 `127.0.0.1` 监听（默认端口 47615，用 `--port` 更改），状态（token、设置、交办队列和日志）保存在工作区文件夹（`--workspace`）。引擎写下的所有内容都留在 app 自己的文件夹：从本仓库的 clone 运行时就是 clone（它的 `workspace/` 和 `scenarios/`，git 都不跟踪；它也提供 `panel/dist` 里构建好的面板），正式版则是它安装的文件夹。不会写到用户数据文件夹，调试用 Chrome 的配置文件在 `workspace/chrome-profile/`。每个脚本的运行记录放在它自己的文件夹（`runs/<run>/`，各自有日志、画面和事故），这台电脑为它保留的内容放在 `.plm/`（包括你的标记），它的 git 不会把这些纳入版本。旧布局的文件夹，或旧版放在用户数据文件夹的工作区，会在第一次启动时移进这个布局。`--workspace`、`--scenarios` 和 `--ui-dir` 可以指定别的文件夹。启动后会打印带有 session token 的面板网址（token 会换成 cookie，同一个 token 也是 MCP 的 bearer）和 MCP 地址。token 保存在工作区的 `token` 文件，重新启动也不会变，所以 agent 的 MCP 配置可以一直用（删掉这个文件，下次启动就会生成新的 token）。在同一个工作区再运行一次 `serve` 会被拒绝，并告诉你正在运行的地址。按 Ctrl+C 停止。需要先安装 git 2.40 或更新版本。
-
 ## 👥 适合谁
 
 | | 做什么 | 需要什么 |
 | :--- | :--- | :--- |
 | 🎮 **玩家** | 导入脚本、看一下图谱、运行 | App |
 | ✍️ **脚本作者** | 和自己的 coding agent 一起录制、搭建、分享脚本 | clone 本仓库，并安装 [git](https://git-scm.com/) 2.40+、[uv](https://docs.astral.sh/uv/)、[Node.js](https://nodejs.org/) 20.19+ 或 22.12+、[pnpm](https://pnpm.io/) 9+、Chrome |
-| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | 同上；运行面板测试需要 Node.js 22.22+ 或 24.15+ |
+| 🛠️ **平台开发者** | 开发 PlayLikeMe、贡献节点 | 请见 [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
 
@@ -71,7 +67,7 @@ PlayLikeMe 是通过画面操作游戏的自动化工具。你录下一轮操作
 4. 运行。第一次会先经过只观察模式和安全模式。
 
 > [!WARNING]
-> 脚本运行时，请不要改变游戏窗口的大小，也不要缩放网页。脚本是靠画面上的像素识别游戏的，运行中拖动窗口大小或缩放网页（Ctrl + / Ctrl -）都会让识别失败，脚本就会停下来。如果脚本停在它本应认识的画面，或提示游戏画面大小不同，请先检查窗口大小：把窗口调回原来的大小，并按 Ctrl+0 还原缩放，再继续运行。
+> 脚本运行时，不要改变游戏窗口的大小，也不要缩放网页，否则脚本会认不出画面而停下来。如果发生了，把窗口调回原来的大小，按 Ctrl+0 还原缩放，再继续运行。
 
 ### ✍️ 制作脚本
 
@@ -84,46 +80,15 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-最后一行会启动引擎并打印面板地址。用 VS Code 打开这个 clone，在 VS Code 内置浏览器打开地址，旁边放你的 coding agent 对话窗口。你的脚本放在 clone 的 `scenarios/` 文件夹，每个都是独立的 git 仓库。`serve` 也会把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 配置写进 clone，agent 马上就能操作面板；第一次使用时会请你批准这个服务器。你在面板交给 agent 的事项会放在它的收件箱：在 agent 的对话输入 `/plm-inbox` 让它现在处理，或输入 `/plm-inbox watch` 让它在你交出时就接手。
+最后一行会启动引擎并打印面板地址，按 Ctrl+C 停止。
 
-### 🛠️ 开发平台
+1. 用 VS Code 打开这个 clone，在 VS Code 内置浏览器打开地址，旁边放你的 coding agent 对话窗口。
+2. agent 第一次使用时会请你批准 `playlikeme` 服务器，点批准即可。Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 都已经配置好。
+3. 你在面板交给 agent 的事项会放在它的收件箱。在 agent 的对话输入 `/plm-inbox` 让它现在处理，或输入 `/plm-inbox watch` 让它在你交出时就接手。
 
-```bash
-uv sync
-uv run pytest
-pnpm -C panel install
-pnpm -C panel test
-```
-
-贡献前请先阅读 [AGENTS.md](AGENTS.md)。
-
----
-
-## 🗺️ 架构
-
-```mermaid
-flowchart LR
-    rec[录像] --> agent[Coding agent<br/>通过 MCP]
-    agent --> draft[脚本草稿]
-    draft --> panel[面板]
-
-    subgraph daemon[引擎]
-        sched[Scheduler] --> runner[Runner]
-        runner --> states[状态图]
-        states --> nodes[节点]
-        nodes --> backend[Backend]
-    end
-
-    panel -- 运行 --> sched
-    backend -- CDP --> game[Chrome 里的游戏]
-    runner -. 状态与事故 .-> panel
-    panel -. 交给 agent 调试 .-> agent
-```
-
-- **Backend** 负责看到和操作游戏，第一阶段用 CDP 支持网页游戏。
-- **节点** 是条件、读取和操作，内置节点和社区贡献的节点使用同一套协议。
-- **Runner** 把每个脚本作为状态机运行，**Scheduler** 决定哪个脚本可以操作。
-- **面板** 和 **agent** 看到的是同一份状态和证据。
+> [!IMPORTANT]
+> - 你的脚本和运行记录都保存在 clone 的 `scenarios/` 文件夹。删掉 clone，它们也会跟着消失。
+> - 不要把 `workspace/` 文件夹分享给别人，里面的 Chrome 配置文件登录了你的游戏。
 
 ---
 
@@ -152,7 +117,7 @@ PlayLikeMe 只通过画面、鼠标和键盘操作。不绕过反作弊、不读
 - [Vision](docs/vision.md)：目标、不做的事、里程碑
 - [Design](docs/design.md)：工作原理
 - [Lessons](docs/lessons.md)：影响设计的问题
-- [CLAUDE.md](CLAUDE.md)：平台开发守则
+- [Contributing](CONTRIBUTING.md)：如何参与开发 PlayLikeMe
 
 ---
 
@@ -168,7 +133,7 @@ PlayLikeMe 只通过画面、鼠标和键盘操作。不绕过反作弊、不读
 ```bibtex
 @software{playlikeme,
   author = {whats2000},
-  title  = {{PlayLikeMe}},
+  title  = {{PlayLikeMe: Record yourself playing a game, and PlayLikeMe learns to play like you}},
   year   = {2026},
   url    = {https://github.com/whats2000/PlayLikeMe}
 }

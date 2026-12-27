@@ -72,7 +72,7 @@ is the most common way, and an agent in a terminal or another IDE is as good.
 | Sees | The app in player mode: scenarios, a read-only graph preview, Run/Stop, plain status, parameters, alerts in plain words | The web UI in author mode, most often in VS Code's built-in browser: graphs, detectors, scores, hypotheses, incidents, versions, all editable by hand; their agent's chat beside it | Code, tests, fixtures, design docs |
 | Works with the agent | No | Yes: any coding agent, through MCP and the authoring skill | Yes, through the repo's AGENTS.md (CLAUDE.md imports it) |
 | When something breaks | The scenario pauses safely, says what happened in plain words, and offers "send a report to the author" | Gets the incident bundle and fixes the scenario | Gets bug reports about the engine |
-| Docs | User guide | Authoring guide | Design docs, AGENTS.md, contributing guide |
+| Docs | User guide | Authoring guide | Design docs, AGENTS.md, [contributing guide](../CONTRIBUTING.md) |
 
 Consequences that run through the rest of this document:
 
@@ -163,6 +163,12 @@ session. What a clone gives the agents:
   them: the token is this machine's secret. Each client still asks before it
   first uses a project's MCP server (or trusts the folder). The released
   app is a clone, so the same holds there.
+- **The engine answers this computer only.** `serve` listens on `127.0.0.1`
+  (port 47615; `--port` names another). The panel URL it prints carries the
+  token, which the page exchanges for a cookie; the same token is the MCP
+  bearer. Deleting `workspace/token` gives a new one on the next start. A
+  second `serve` on the same workspace refuses and names the address already
+  running. The author's own git must be 2.40 or newer.
 - **The MCP server's instructions** point every agent that connects to the
   authoring skill, with its three hardest rules in one sentence.
 - **Later:** a plugin (Claude Code, Codex, Gemini) bundling the MCP entry and

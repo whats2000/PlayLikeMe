@@ -47,17 +47,13 @@ PlayLikeMe は、画面を通してゲームを操作する自動化ツールで
 
 ---
 
-## 🖥️ ローカルエンジン
-
-`playlikeme serve` は、パネルとエージェントが共有するローカルエンジンを 1 つ起動します。`127.0.0.1` だけで待ち受け（既定のポートは 47615、`--port` で変更）、状態（トークン、設定、引き継ぎキュー、ログ）はワークスペースフォルダー（`--workspace`）に保存します。エンジンが書き込むものはすべてアプリ自身のフォルダーに置かれます。このリポジトリの clone から実行するとそれは clone です（その `workspace/` と `scenarios/` はどちらも git の対象外で、`panel/dist` にビルドされたパネルも配信します）。リリース版では、インストールされたフォルダーです。ユーザーデータフォルダーには何も書かず、デバッグ用 Chrome のプロファイルは `workspace/chrome-profile/` です。各シナリオの実行記録はそのシナリオ自身のフォルダー（`runs/<run>/`、それぞれにログ、フレーム、インシデント）に、このコンピューターがそのシナリオのために保持するもの（あなたのマークを含む）は `.plm/` にあり、シナリオの git がバージョンに含めることはありません。以前の配置のフォルダーや、以前のバージョンがユーザーデータフォルダーに置いたワークスペースは、最初の起動時にこの配置へ移されます。`--workspace`、`--scenarios`、`--ui-dir` で別のフォルダーを指定できます。起動すると、セッショントークン付きのパネル URL（トークンは cookie に交換され、同じトークンが MCP の bearer にもなります）と MCP のアドレスを表示します。トークンはワークスペースの `token` ファイルに保存され、再起動しても変わらないので、エージェントの MCP 設定はそのまま使えます（ファイルを削除すると、次の起動時に新しいトークンが作られます）。同じワークスペースで `serve` をもう一度実行すると拒否され、実行中のアドレスが表示されます。Ctrl+C で停止します。git 2.40 以降が必要です。
-
 ## 👥 対象ユーザー
 
 | | すること | 必要なもの |
 | :--- | :--- | :--- |
 | 🎮 **プレイヤー** | シナリオをインポートし、グラフを確認して実行する | アプリ |
 | ✍️ **シナリオ作成者** | 自分のコーディングエージェントと一緒にシナリオを録画・作成・共有する | このリポジトリの clone、[git](https://git-scm.com/) 2.40 以降、[uv](https://docs.astral.sh/uv/)、[Node.js](https://nodejs.org/) 20.19 以降または 22.12 以降、[pnpm](https://pnpm.io/) 9 以降、Chrome |
-| 🛠️ **プラットフォーム開発者** | PlayLikeMe の開発とノードの貢献 | 同じもの。パネルのテストには Node.js 22.22 以降または 24.15 以降 |
+| 🛠️ **プラットフォーム開発者** | PlayLikeMe の開発とノードの貢献 | [CONTRIBUTING.md](CONTRIBUTING.md) を参照 |
 
 ---
 
@@ -71,7 +67,7 @@ PlayLikeMe は、画面を通してゲームを操作する自動化ツールで
 4. 実行します。初回は観察のみモードとセーフモードを経由します。
 
 > [!WARNING]
-> シナリオの実行中は、ゲームウィンドウのサイズを変えたり、ページを拡大・縮小したりしないでください。シナリオは画面のピクセルでゲームを認識するため、実行中にウィンドウのサイズを変えたりページを拡大・縮小（Ctrl + / Ctrl -）したりすると認識に失敗し、シナリオが停止します。知っているはずの画面で止まったときや、ゲーム画面のサイズが違うと表示されたときは、まずウィンドウのサイズを確認してください。元のサイズに戻し、Ctrl+0 で拡大率をリセットしてから続行してください。
+> シナリオの実行中は、ゲームウィンドウのサイズを変えたり、ページを拡大・縮小したりしないでください。画面を認識できなくなり、シナリオが停止します。そうなったときは、ウィンドウを元のサイズに戻し、Ctrl+0 で拡大率をリセットしてから続行してください。
 
 ### ✍️ シナリオを作る
 
@@ -84,46 +80,15 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-最後のコマンドでエンジンが起動し、パネルの URL が表示されます。clone を VS Code で開き、URL を VS Code の内蔵ブラウザで開いて、隣にコーディングエージェントのチャットを置きます。シナリオは clone の `scenarios/` フォルダーに置かれ、それぞれが独立した git リポジトリです。`serve` は Claude Code、VS Code、Codex、Gemini CLI、Cursor の MCP 設定も clone に書き込むので、エージェントはすぐにパネルを使えます。初回はサーバーの承認を求められます。パネルでエージェントに渡したものはその受信箱に入ります。エージェントのチャットで `/plm-inbox` と入力すると今すぐ処理され、`/plm-inbox watch` と入力すると渡すたびに受け取られます。
+最後のコマンドでエンジンが起動し、パネルの URL が表示されます。Ctrl+C で停止します。
 
-### 🛠️ プラットフォームを開発する
+1. clone を VS Code で開き、URL を VS Code の内蔵ブラウザで開いて、隣にコーディングエージェントのチャットを置きます。
+2. 初回はエージェントが `playlikeme` サーバーの承認を求めるので、承認してください。Claude Code、VS Code、Codex、Gemini CLI、Cursor は設定済みです。
+3. パネルでエージェントに渡したものは、その受信箱に入ります。エージェントのチャットで `/plm-inbox` と入力すると今すぐ処理され、`/plm-inbox watch` と入力すると渡すたびに受け取られます。
 
-```bash
-uv sync
-uv run pytest
-pnpm -C panel install
-pnpm -C panel test
-```
-
-貢献する前に [AGENTS.md](AGENTS.md) を読んでください。
-
----
-
-## 🗺️ アーキテクチャ
-
-```mermaid
-flowchart LR
-    rec[録画] --> agent[コーディングエージェント<br/>MCP 経由]
-    agent --> draft[シナリオの下書き]
-    draft --> panel[パネル]
-
-    subgraph daemon[エンジン]
-        sched[Scheduler] --> runner[Runner]
-        runner --> states[状態グラフ]
-        states --> nodes[ノード]
-        nodes --> backend[Backend]
-    end
-
-    panel -- 実行 --> sched
-    backend -- CDP --> game[Chrome 上のゲーム]
-    runner -. 状態とインシデント .-> panel
-    panel -. エージェントでデバッグ .-> agent
-```
-
-- **Backend** はゲームを見て操作します。フェーズ 1 では CDP でブラウザゲームに対応します。
-- **ノード** は条件、読み取り、操作です。組み込みノードと貢献されたノードは同じプロトコルを使います。
-- **Runner** は各シナリオを状態機械として実行し、**Scheduler** がどのシナリオが操作するかを決めます。
-- **パネル** と **エージェント** は同じ状態と証拠を見ます。
+> [!IMPORTANT]
+> - シナリオと実行記録は、clone の `scenarios/` フォルダーにあります。clone を削除すると一緒に消えます。
+> - `workspace/` フォルダーは人に渡さないでください。中の Chrome プロファイルは、あなたのゲームにログインしたままです。
 
 ---
 
@@ -152,7 +117,7 @@ PlayLikeMe は画面、マウス、キーボードだけを使います。アン
 - [Vision](docs/vision.md)：目標、対象外、マイルストーン
 - [Design](docs/design.md)：仕組み
 - [Lessons](docs/lessons.md)：設計に影響した問題
-- [CLAUDE.md](CLAUDE.md)：プラットフォーム開発のルール
+- [Contributing](CONTRIBUTING.md)：PlayLikeMe 自体の開発に参加する方法
 
 ---
 
@@ -168,7 +133,7 @@ PlayLikeMe は画面、マウス、キーボードだけを使います。アン
 ```bibtex
 @software{playlikeme,
   author = {whats2000},
-  title  = {{PlayLikeMe}},
+  title  = {{PlayLikeMe: Record yourself playing a game, and PlayLikeMe learns to play like you}},
   year   = {2026},
   url    = {https://github.com/whats2000/PlayLikeMe}
 }
