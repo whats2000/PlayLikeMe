@@ -18,6 +18,7 @@ import DockDrag from './DockDrag.vue'
 import InspectorBody from './InspectorBody.vue'
 import JudgeMenu from './JudgeMenu.vue'
 import { MENU_ICONS } from './menuIcons'
+import StatePicker from './StatePicker.vue'
 import { useRun } from '../stores/run'
 import { stepKind } from '../domain/timelineBands'
 
@@ -64,6 +65,8 @@ const enterable = computed(() => {
   const p = sel.primary
   return p?.kind === 'state' && canvas.level.kind === 'states' ? p.id : null
 })
+/** the whole run, on the state graph: the level in is a state to be picked */
+const pickable = computed(() => !review.active && !sel.items.length && canvas.level.kind === 'states')
 /** ←|, a level out: from inside a state to the state graph, there from what is selected to the run
  * itself, with the inspector as it is */
 const inside = computed(() => canvas.level.kind === 'state')
@@ -218,6 +221,7 @@ watch(
         <button v-if="enterable" v-tooltip.bottom="t('inspector.enterTip')" type="button" class="ih-enter" :aria-label="t('inspector.enter')" :aria-description="t('inspector.enterTip')" @click="enter">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in MENU_ICONS.enter" :key="d" :d="d" /></svg>
         </button>
+        <StatePicker v-else-if="pickable" />
       </span>
       <DockButtons k="ih" :max="layout.maximised" @max="toggleMax">
         <!-- while reviewing, closing leaves the review on: the next change opens the panel again -->
@@ -286,8 +290,7 @@ watch(
   color: var(--muted);
 }
 .ih-ic svg,
-.ih-back svg,
-.ih-enter svg {
+.ih-nav :deep(svg) {
   width: 16px;
   height: 16px;
   fill: none;
@@ -296,7 +299,7 @@ watch(
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.ih-nav svg {
+.ih-nav :deep(svg) {
   flex: none;
   stroke-width: 1.5;
 }
@@ -360,7 +363,7 @@ watch(
   margin-right: -4px;
 }
 .ih-back,
-.ih-enter {
+.ih-nav :deep(.ih-enter) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -378,16 +381,16 @@ watch(
   overflow: hidden;
 }
 .ih-back:hover,
-.ih-enter:hover {
+.ih-nav :deep(.ih-enter:hover) {
   background: color-mix(in srgb, var(--fg) 7%, transparent);
   color: var(--fg);
 }
 .ih-back:active,
-.ih-enter:active {
+.ih-nav :deep(.ih-enter:active) {
   background: color-mix(in srgb, var(--fg) 12%, transparent);
 }
 .ih-back:focus-visible,
-.ih-enter:focus-visible {
+.ih-nav :deep(.ih-enter:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

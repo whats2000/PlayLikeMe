@@ -1063,6 +1063,8 @@ shows the whole run. ✕ and Esc close it. **←|** in the
 inspector's header goes a level out each time: from inside a state to the
 state graph, there from what is selected to the whole run, with the inspector
 left as it is, maximised or not. It is not there when nothing is above.
+**|→** beside it goes a level in: into the state selected, or, on the whole run,
+to a state picked from a list (the one the step shown is on is marked).
 
 Motion is short (most of it 180 to 300 ms) and there is none with reduced
 motion.

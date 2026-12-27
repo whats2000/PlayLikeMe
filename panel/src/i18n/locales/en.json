@@ -68,7 +68,9 @@
     "sideDefault": "in its default place",
     "enter": "Enter",
     "enterTip": "Go in: its event wiring · Enter",
-    "back": "Clear the selection and see the whole run"
+    "back": "Clear the selection and see the whole run",
+    "pickTip": "Pick a state to look at",
+    "pickHere": "this step"
   },
   "sash": {
     "tip": "Drag to resize · double-click to restore · arrow keys when focused",

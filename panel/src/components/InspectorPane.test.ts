@@ -149,6 +149,26 @@ describe('InspectorPane', () => {
     await vi.waitFor(() => expect(w.find('button.ih-back').exists()).toBe(false))
   })
 
+  it('on the whole run |→ lists the states, the step\'s own marked; the one picked is selected and shown on the canvas', async () => {
+    const { w } = make({ inspectorOpen: true }, {}, false)
+    const run = useRun()
+    run.doc = structuredClone(toy) as unknown as UiRun
+    run.index = 1
+    await flushPromises()
+    const b = w.get('button.ih-pick')
+    await b.trigger('click')
+    await flushPromises()
+    const rows = [...document.querySelectorAll<HTMLElement>('.sp-menu .bm-item')]
+    expect(rows.map((r) => r.textContent!.trim())).toEqual(['menu', 'listthis step', 'result'])
+    rows[2].click()
+    await flushPromises()
+    expect(useSelection().primary).toEqual({ kind: 'state', id: 'result' })
+    expect(useCanvas().reveal?.ref).toEqual({ kind: 'state', id: 'result' })
+    // now it is the way into that state
+    expect(w.find('button.ih-pick').exists()).toBe(false)
+    expect(w.find('button.ih-enter').exists()).toBe(true)
+  })
+
   it('inside a state ←| goes back to the state graph first, and leaves the selection to that', async () => {
     const node = { kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }
     const { w } = make({ inspectorOpen: true }, { canvas: { level: { kind: 'state', id: 'menu' } }, selection: { items: [node], primaryKey: 'node:menu:start:conditions:0' } }, false)
@@ -173,7 +193,7 @@ describe('InspectorPane', () => {
     expect(useCanvas().enterState).toHaveBeenCalledWith('menu')
     reset()
     // nothing to enter: no selection, a level-2 node, or already inside a state
-    expect(make().w.find('button.ih-enter').exists()).toBe(false)
+    expect(make().w.find('button.ih-enter:not(.ih-pick)').exists()).toBe(false)
     reset()
     const node = { selection: { items: [{ kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }], primaryKey: null } }
     expect(make({}, node).w.find('button.ih-enter').exists()).toBe(false)
