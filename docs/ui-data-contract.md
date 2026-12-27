@@ -186,6 +186,7 @@ to one and not the other fails the build.
 | `run.steps[].pause.reason` | string | one sentence, in English |
 | `run.steps[].pause.reasons{}` | map of string to string, absent on a step logged by an older daemon | `pause.reason` in every panel language (`en`, `zh-TW`, `zh-CN`, `ja`, `ko`). `pause.reason` stays the English sentence; a panel shows `reasons[its language]`, else says the pause kind in its own words and keeps the English sentence for a tooltip |
 | `run.steps[].frame` | string or null | frame ref `run/<run>/<frame id>` for `/frames`; only steps that fired, refused, paused or changed state keep a frame, the rest are null |
+| `run.steps[].held` | string or null, absent from an older daemon | the run was held or stopped on this line and the step had no frame: what it saw last, a `/frames` ref. Never the step's own frame, so `frame` and `frame_ranges` do not count it. Null once the file is gone |
 | `run.steps[].swapped` | bool | a new scenario version took over at the start of this step |
 | `run.steps[].version` | int or null | the scenario version the step ran; null when it is not a known version |
 | `run.steps[].matched[]` | list of strings | ids of the events that would have fired on a step that acted on nothing (Observe), also where `rules` is null |
@@ -497,7 +498,7 @@ document, served by another route, or a gap.
 | unknown-screen marks on the timeline, stuck count, recovered or not | `run.incidents[]` and steps with `state` null and `status` `running` (a waiting step has no state; it is not an unknown screen) |
 | the frame the bot saw on a step | `run.steps[].frame` through `GET /frames/<ref>` (null on uneventful steps) |
 | what a run going on here sees now | `GET /frames/live/{run}` (optional `?max=<px>`, the longer side): a PNG from the run's memory, saved nowhere, `Cache-Control: no-store`, with the step in the `X-Step` header. 204: it has looked at none yet. 404: the run has ended or is not hosted here. An older daemon answers 404 too |
-| the frame a hold saved | `/ws` item `{"type": "frame", "scenario", "run", "seq", "frame"}`: step `seq`, which had saved none, now has `frame` (a `/frames` ref) as its own, in `run.steps[]` as well |
+| what a hold or a stop saw last | `/ws` item `{"type": "held", "scenario", "run", "seq", "frame"}`, after the `step` item of the held or stopped line: `frame` (a `/frames` ref) is that line's `held` in `run.steps[]` |
 | incident detail: frames, evidence, trace, feedback | `GET /api/incidents/{id}` |
 | live version, going live, pinned, pending count | `versions` |
 | version history | `versions.history[]` |
