@@ -455,6 +455,22 @@ describe('FrameViewer', () => {
     expect(useSelection().stay).toBe(true)
   })
 
+  it('live: what the step did or would do shows on it, also on a step that saved no frame', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['x']), { status: 200 })))
+    URL.createObjectURL = vi.fn(() => 'blob:live')
+    URL.revokeObjectURL = vi.fn()
+    const op = { key: 'scan:0', event: 'scan', index: 0, n: 0, kind: 'wheel' as const, at: [320, 180] as const, to: null, notches: 4, press: '', how: 'would' as const }
+    const w = make({ frameRef: 'run/r/abc', frameState: 'kept', live: 'r' })
+    // the step has no frame of its own: the one kept is an earlier step's
+    await w.setProps({ faint: true, ops: [op] })
+    await flushPromises()
+    await vi.waitFor(() => expect(w.findComponent({ name: 'OpMarks' }).props('ops')).toEqual([op]))
+    // not live: the earlier step's picture does not get this step's marks
+    await w.setProps({ live: null })
+    await flushPromises()
+    expect(w.findComponent({ name: 'OpMarks' }).exists() ? w.findComponent({ name: 'OpMarks' }).props('ops') : []).toEqual([])
+  })
+
   it('live: what the run sees now, with no boxes, no note and nothing to mark; offline it says so', async () => {
     let n = 0
     URL.createObjectURL = () => `blob:${++n}`
