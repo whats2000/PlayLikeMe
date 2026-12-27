@@ -1614,6 +1614,8 @@ interface Press {
   moved: boolean
   /** the state whose ⤵ was pressed: it is entered on release, unless the press became a drag */
   enter: StateNode | null
+  /** something was selected when it was pressed */
+  had: boolean
   /** the press closed the right-click menu: as a click it does nothing more */
   quiet: boolean
   /** the node whose title dot was pressed: it collapses or expands on release, unless the press became a drag */
@@ -1739,7 +1741,7 @@ function onDownCapture(e: PointerEvent): void {
   if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
-  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet, dot: e.button === 0 && !space && !quiet && !enter ? ([...L1.statesOf(g), ...L1.lanesOf(g)].find((n) => n.dotHit(gx, gy)) ?? null) : null, badge: e.button === 0 && !space && !quiet && !enter && node instanceof StateNode && node.badgeHit(gx, gy) ? node : null }
+  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, had: lgc.selectedItems.size > 0, enter, quiet, dot: e.button === 0 && !space && !quiet && !enter ? ([...L1.statesOf(g), ...L1.lanesOf(g)].find((n) => n.dotHit(gx, gy)) ?? null) : null, badge: e.button === 0 && !space && !quiet && !enter && node instanceof StateNode && node.badgeHit(gx, gy) ? node : null }
   // what litegraph selects on a click that only closes the menu is put back on release
   heldSel = quiet ? [...lgc.selectedItems] : null
   drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
@@ -1964,8 +1966,9 @@ function afterUp(p: Press, d: Drag | null): void {
     const inc = p.badge?.incidents[0]
     if (inc) openIncident(inc.seq)
   }
-  // a click on empty space (no node, group title or wire) closes it, as its x does; a drag, Space or a modifier never
-  else if (!p.moved && p.btn === 0 && !p.node && !p.mods && !p.space && !onSomething(p)) closeInspector()
+  // a click on empty space (no node, group title or wire) goes back a step as Esc does: it clears the
+  // selection, and with nothing selected closes the inspector; a drag, Space or a modifier never
+  else if (!p.moved && !p.had && p.btn === 0 && !p.node && !p.mods && !p.space && !onSomething(p)) closeInspector()
   dirty()
 }
 

@@ -108,6 +108,9 @@ export interface UiStep {
    * the step before it kept the sentence's key) */
   pause: { kind: string; reason: string; reasons?: Record<string, string> | null } | null
   frame: string | null
+  /** the run was held or stopped here: what it saw last. No step's own frame, so only the run's own
+   * view shows it (left out by an older daemon) */
+  held?: string | null
   /** every input it sent, in order; null (or left out): a run from before they were recorded */
   acts?: UiAct[] | null
   /** Observe: every input it would have sent; null (or left out): a run that acts, or an older one */

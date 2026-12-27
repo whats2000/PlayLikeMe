@@ -145,6 +145,22 @@ export function frameOf(
   return { ref, state, own: !!steps[k].frame && ref === steps[k].frame, seq: ref ? steps[from].seq : null, recorded: null }
 }
 
+/** As `frameOf`, for the run's own view: where the run was held or stopped, what it saw last. (Its line
+ * comes after the step's, with the same number.) What a node or a state shows stays what it captured. */
+export function runFrameOf(...of: Parameters<typeof frameOf>): ShownFrame {
+  const f = frameOf(...of)
+  const [steps, , k] = of
+  if (f.own || k < 0 || k >= steps.length) return f
+  const seq = steps[k]!.seq
+  let i = k
+  while (i + 1 < steps.length && steps[i + 1]!.seq === seq) i++
+  for (; i >= 0 && steps[i]!.seq === seq; i--) {
+    const ref = steps[i]!.held
+    if (ref) return { ref, state: 'kept', own: true, seq, recorded: null }
+  }
+  return f
+}
+
 /** The step whose picture `f` is, when it is step `k`'s own or an earlier one of the same visit to
  * `sid`; -1 for a picture from another visit, another run, or none. */
 export function pictureStep(steps: readonly UiStep[], f: ShownFrame, k: number, sid: string | null): number {
@@ -165,9 +181,9 @@ export function selName(p: Ref, t: (key: string) => string): string {
 
 /** The note on the inspector's frame, every view the same: a recorded frame is from the last run
  * (which run, which step: the demo's src_rec); an earlier step's frame names its step. */
-export function frameNote(f: ShownFrame, t: (key: string, args?: Record<string, unknown>) => string): { text: string; tip: string } | null {
+export function frameNote(f: ShownFrame, t: (key: string, args?: Record<string, unknown>) => string): { text: string; tip: string; seq?: number } | null {
   if (f.recorded && f.state === 'kept') return { text: t('fv.srcRec', { r: f.recorded.run, n: f.recorded.seq }), tip: t('fv.srcRecTip') }
-  if (f.state === 'kept' && !f.own && f.seq !== null) return { text: t('fv.from', { n: f.seq }), tip: t('fv.fromTip') }
+  if (f.state === 'kept' && !f.own && f.seq !== null) return { text: t('fv.from', { n: f.seq }), tip: t('fv.fromTip', { n: f.seq }), seq: f.seq }
   return null
 }
 

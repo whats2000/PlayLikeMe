@@ -44,6 +44,9 @@ export const useSelection = defineStore('selection', () => {
    * shows that step itself (its alert, with the way into the incident), whatever screen it is on */
   const bare = ref(false)
 
+  /** going to the step a picture is of sets it: the step move that follows leaves what is selected shown */
+  const stay = ref(false)
+
   const primary = computed<Ref | null>(() => {
     const k = primaryKey.value
     return items.value.find((r) => refKey(r) === k) ?? items.value.at(-1) ?? null
@@ -81,5 +84,5 @@ export const useSelection = defineStore('selection', () => {
   // Esc clears it only from inside the canvas region; elsewhere Esc goes on to the next layer
   register('selection', () => items.value.length > 0 && focusInCanvas(), clear)
 
-  return { items, primary, showStep, bare, select, set, clear }
+  return { items, primary, showStep, bare, stay, select, set, clear }
 })

@@ -18,6 +18,7 @@ import { vTooltip } from '../directives/tooltip'
 import { computed, inject, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { frameUrl } from '../api/client'
+import { useLiveFrame } from '../composables/useLiveFrame'
 import type { FrameState } from '../domain/frameRanges'
 import { addSurface, mostlyOn, type MarkTarget, type Rect as ClientRect } from '../domain/markTarget'
 import { clampPan, fit, focusFit, LABEL_H, placeLabels, toScreen, zoomAt, ZOOM_MAX, type FView, type Rect } from '../domain/frameView'
@@ -29,6 +30,7 @@ import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { FRAME_AUTO, useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
+import { useSelection } from '../stores/selection'
 import OpMarks from './OpMarks.vue'
 import OpOverlay from './OpOverlay.vue'
 import Sash from './Sash.vue'
@@ -56,9 +58,15 @@ const props = withDefaults(
     pictured?: boolean
     /** the image's pixel size (the scenario's viewport); the natural size when not given */
     viewport?: [number, number] | null
+    /** the run whose picture as it goes on is shown in place of the frame, once there is one */
+    live?: string | null
+    /** with no `live` any more, its last picture stays (the frame kept in its place is still to come) */
+    liveStay?: boolean
     /** a note at the lower left (where the frame is from) and its reason */
     note?: string | null
     noteTip?: string | null
+    /** the step of this run the note names: pressing it goes there */
+    noteSeq?: number | null
     /** a stand-in frame (an earlier step's, a recorded run's): faint, no boxes, and no ops unless `pictured` */
     faint?: boolean
     /** fit around this region instead of the whole frame */
@@ -66,10 +74,13 @@ const props = withDefaults(
     /** the placeholder's tooltip when there is no frame for another reason than `none` */
     emptyTip?: string | null
   }>(),
-  { boxes: () => [], ops: () => [], idle: false, lost: false, step: null, pictured: false, viewport: null, note: null, noteTip: null, faint: false, focus: null, emptyTip: null },
+  { boxes: () => [], ops: () => [], idle: false, lost: false, step: null, pictured: false, viewport: null, live: null, liveStay: false, note: null, noteTip: null, noteSeq: null, faint: false, focus: null, emptyTip: null },
 )
 
 const { t } = useI18n()
+const run = useRun()
+const sel = useSelection()
+const conn = useConnection()
 const ins = useInspector()
 const layout = useLayout()
 
@@ -83,13 +94,19 @@ const sizing = ref(false)
 
 /** the frame shown: never a step that had no frame */
 const url = computed(() => (props.frameRef && props.frameState !== 'none' ? props.frameRef : null))
+/** what the run sees now: nothing is saved of it, so nothing is marked on it (a pause keeps it) */
+const now = ref<string | null>(null)
+/** something to look at: what the run sees now, else the frame */
+const pictured = computed(() => now.value ?? url.value)
 const failed = ref<string | null>(null)
 /** the frame did not load (the daemon went away mid-scrub, or the frame was purged) */
-const broken = computed(() => !!url.value && failed.value === url.value)
-const zoomable = computed(() => !!url.value && !broken.value && props.frameState === 'kept')
-const dim = computed(() => props.faint || props.frameState === 'cleared')
-const shownBoxes = computed(() => (zoomable.value && !dim.value ? props.boxes : []))
-const told = computed(() => !dim.value || props.pictured)   // the ops are this picture's
+const broken = computed(() => !now.value && !!url.value && failed.value === url.value)
+const zoomable = computed(() => !!now.value || (!!url.value && !broken.value && props.frameState === 'kept'))
+/** what the run sees now does not come: the last of it stays, faint, and says so */
+const cut = computed(() => !!now.value && conn.offline)
+const dim = computed(() => (now.value ? cut.value : props.faint || props.frameState === 'cleared'))
+const shownBoxes = computed(() => (zoomable.value && !dim.value && !now.value ? props.boxes : []))
+const told = computed(() => (now.value ? !props.faint : !dim.value || props.pictured))   // the ops are this picture's
 const shownOps = computed(() => (zoomable.value && told.value ? props.ops : []))
 const opPlay = useOpPlay(() => shownOps.value, () => url.value, () => props.step)
 const img = computed(() => {
@@ -130,13 +147,14 @@ const src = computed(() => {
   if (full.value === u) return frameUrl(u)
   return fitMax.value ? frameUrl(u, fitMax.value) : null
 })
-const run = useRun()
+// nothing is asked before the viewer has a size
+useLiveFrame(now, () => (fitMax.value ? props.live : null), () => props.liveStay, () => run.steps, () => (zoomedIn.value ? 0 : fitMax.value))
 function onError(): void {
+  if (now.value) return
   failed.value = url.value
   // the daemon may have removed it (live frames are thinned): the run's ranges are read again
   if (url.value) run.frameGone(url.value)
 }
-const conn = useConnection()
 const offSnap = conn.on('snapshot', () => {
   failed.value = null
 })
@@ -153,16 +171,25 @@ const stage = computed(() => ({
 /** the run's cleared frames went to the storage limit: the note says so, and where to change it */
 const cutByLimit = computed(() => !!run.doc?.run?.limit_cut)
 /** the reason in the lower left: the frame state's own, else the caller's */
-const noteText = computed(() =>
-  broken.value
-    ? t('fv.failed')
-    : props.frameState === 'none' ? t('fv.noFrame') : props.frameState === 'cleared' ? t(cutByLimit.value ? 'fv.clearedLimit' : 'fv.cleared') : (props.note ?? (!url.value ? t('fv.noFrame') : null)),
-)
-const noteTipText = computed(() =>
-  broken.value
-    ? t('fv.failedTip')
-    : props.frameState === 'none' ? t('fv.noneTip') : props.frameState === 'cleared' ? t(cutByLimit.value ? 'fv.clearedLimitTip' : 'fv.clearedTip') : (props.noteTip ?? (!url.value ? props.emptyTip : null)),
-)
+const noteText = computed(() => {
+  if (now.value) return cut.value ? t('fv.liveOff') : null
+  if (broken.value) return t('fv.failed')
+  return props.frameState === 'none' ? t('fv.noFrame') : props.frameState === 'cleared' ? t(cutByLimit.value ? 'fv.clearedLimit' : 'fv.cleared') : (props.note ?? (!url.value ? t('fv.noFrame') : null))
+})
+const noteTipText = computed(() => {
+  if (now.value) return null
+  if (broken.value) return t('fv.failedTip')
+  return props.frameState === 'none' ? t('fv.noneTip') : props.frameState === 'cleared' ? t(cutByLimit.value ? 'fv.clearedLimitTip' : 'fv.clearedTip') : (props.noteTip ?? (!url.value ? props.emptyTip : null))
+})
+
+/** the note names a step of this run: pressing it goes there, and what is selected stays */
+const goes = computed(() => !now.value && !broken.value && props.frameState === 'kept' && props.noteSeq !== null)
+function toStep(): void {
+  const i = run.steps.findIndex((s) => s.seq === props.noteSeq)
+  if (i < 0 || i === run.index) return
+  sel.stay = true
+  run.select(i)
+}
 
 // ---- labels: in screen space by their box, so they stay readable at any zoom; each where it covers
 // no other label and no other box, else a dot on the box's corner that says it on hover
@@ -368,7 +395,7 @@ function onKey(e: KeyboardEvent): void {
 function onLoad(e: Event): void {
   const i = e.target as HTMLImageElement
   // a scaled frame's pixels are not the frame's: only a full one tells its size
-  if (i.naturalWidth && full.value === url.value) natural.value = [i.naturalWidth, i.naturalHeight]
+  if (i.naturalWidth && !now.value && full.value === url.value) natural.value = [i.naturalWidth, i.naturalHeight]
 }
 
 // ---- height: the remembered one, shown clamped so the header, a rule row and its first line stay
@@ -398,10 +425,11 @@ function toFrame(x: number, y: number): [number, number] | null {
  * letterbox, the note: the whole frame), or not on it (elsewhere, or on the zoom tools) */
 function spotOf(x: number, y: number): 'pixel' | 'whole' | null {
   const e = el.value
-  if (!e || !zoomable.value || !url.value) return null
+  if (!e || !zoomable.value || !url.value || now.value) return null
   const top = document.elementFromPoint?.(x, y)
-  if (!top || !e.contains(top) || top.closest('button')) return null
+  if (!top || !e.contains(top)) return null
   if (top.closest('.fv-note')) return 'whole'
+  if (top.closest('button')) return null
   const p = toFrame(x, y)
   return p && p[0] >= 0 && p[1] >= 0 && p[0] <= img.value.w && p[1] <= img.value.h ? 'pixel' : 'whole'
 }
@@ -413,8 +441,8 @@ const onFrame = (x: number, y: number) => spotOf(x, y) === 'pixel'
 function frameStep(): number | null {
   const st = run.steps
   const f = url.value
-  for (let i = Math.min(run.index, st.length - 1); i >= 0; i--) if (st[i].frame === f) return st[i].seq
-  return st.find((s) => s.frame === f)?.seq ?? null
+  for (let i = Math.min(run.index, st.length - 1); i >= 0; i--) if (st[i].frame === f || st[i].held === f) return st[i].seq
+  return st.find((s) => s.frame === f || s.held === f)?.seq ?? null
 }
 /** what a frame mark says besides its pixels: the step its frame is of (null: none of this run's,
  * so another run's), and the part of the frame shown when zoomed in */
@@ -458,7 +486,7 @@ const offMark = addSurface('frame', {
   hit: pointAt,
   rect: (tg: MarkTarget): ClientRect | null => {
     const e = el.value
-    if (tg.kind !== 'frame' || !e || !zoomable.value || tg.frame !== url.value) return null
+    if (tg.kind !== 'frame' || !e || !zoomable.value || now.value || tg.frame !== url.value) return null
     const r = e.getBoundingClientRect()
     const s = drawn(tg)
     // only the part inside the viewer is on screen
@@ -471,7 +499,7 @@ const offMark = addSurface('frame', {
   // the box whole, though zoomed or panned off the viewer, and the viewer it is seen through
   full: (tg) => {
     const e = el.value
-    if (tg.kind !== 'frame' || !e || !zoomable.value || tg.frame !== url.value) return null
+    if (tg.kind !== 'frame' || !e || !zoomable.value || now.value || tg.frame !== url.value) return null
     const r = e.getBoundingClientRect()
     const s = drawn(tg)
     return { r: { x: r.left + s.left, y: r.top + s.top, width: s.width, height: s.height }, clip: { x: r.left, y: r.top, width: r.width, height: r.height } }
@@ -490,7 +518,7 @@ const offMark = addSurface('frame', {
   // the frame's own picture (a whole-frame mark's)
   image: (tg) => {
     const i = stageEl.value?.querySelector('img')
-    return tg.kind === 'frame' && tg.frame === url.value && i instanceof HTMLImageElement ? i : null
+    return tg.kind === 'frame' && !now.value && tg.frame === url.value && i instanceof HTMLImageElement ? i : null
   },
 })
 
@@ -521,10 +549,10 @@ defineExpose({ view })
   <div class="fvw">
     <div
       ref="el"
-      v-tooltip.top="{ value: zoomable ? t('fv.tip') : !url ? t('fv.noZoom') : null, showDelay: 600 }"
+      v-tooltip.top="{ value: zoomable ? t('fv.tip') : !pictured ? t('fv.noZoom') : null, showDelay: 600 }"
       class="fv"
-      :class="{ empty: !url, faint: dim, zoomed: zoomable && !!ins.view, anim, grab: grabbing, sizing, fixed: !zoomable }"
-      :style="url ? { height: `${height}px` } : undefined"
+      :class="{ empty: !pictured, faint: dim, zoomed: zoomable && !!ins.view, anim, grab: grabbing, sizing, fixed: !zoomable }"
+      :style="pictured ? { height: `${height}px` } : undefined"
       tabindex="0"
       :aria-label="t('fv.aria')"
       @wheel.prevent.stop="onWheel"
@@ -537,8 +565,8 @@ defineExpose({ view })
       @dblclick.stop="onDbl"
       @keydown="onKey"
     >
-      <div v-if="url && !broken" ref="stageEl" class="fv-stage" :style="stage">
-        <img v-if="src" :src="src" alt="" draggable="false" :width="img.w" :height="img.h" @load="onLoad" @error="onError" />
+      <div v-if="pictured && !broken" ref="stageEl" class="fv-stage" :style="stage">
+        <img v-if="now ?? src" :src="(now ?? src)!" alt="" draggable="false" :width="img.w" :height="img.h" @load="onLoad" @error="onError" />
         <svg :viewBox="`0 0 ${img.w} ${img.h}`" :width="img.w" :height="img.h" aria-hidden="true">
           <rect
             v-for="(b, i) in shownBoxes"
@@ -554,7 +582,7 @@ defineExpose({ view })
           <OpMarks :ops="shownOps" :play="opPlay" :k="1 / view.scale" :width="img.w" />
         </svg>
       </div>
-      <div v-if="!url || broken" class="fv-ph" aria-hidden="true">
+      <div v-if="!pictured || broken" class="fv-ph" aria-hidden="true">
         <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
       </div>
       <div v-if="labels.length" class="fv-lbls" aria-hidden="true">
@@ -575,16 +603,19 @@ defineExpose({ view })
           <span>{{ pct }}%</span>
         </button>
       </OpOverlay>
-      <span
+      <component
+        :is="goes ? 'button' : 'span'"
         v-if="noteText"
+        :type="goes ? 'button' : undefined"
         v-tooltip.top="noteTipText ? { value: noteTipText, showDelay: 200 } : null"
         class="fv-note"
         :tabindex="noteTipText ? 0 : undefined"
         :aria-description="noteTipText ?? undefined"
-      >{{ noteText }}</span>
+        @click="goes && toStep()"
+      >{{ noteText }}</component>
     </div>
     <Sash
-      v-if="url"
+      v-if="pictured"
       v-model="height"
       class="fv-sash"
       orientation="horizontal"
@@ -788,6 +819,23 @@ defineExpose({ view })
   padding: 0 6px;
   border-radius: 4px;
   cursor: default;
+}
+/* it names a step: a press goes there */
+button.fv-note {
+  min-height: 24px;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.fv-note:hover,
+button.fv-note:focus-visible {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+button.fv-note:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .fv.empty .fv-note {
   max-width: calc(100% - 12px);

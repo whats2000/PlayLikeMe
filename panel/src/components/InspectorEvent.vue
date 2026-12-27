@@ -57,6 +57,7 @@ function onEvidence(i: number): void {
       :faint="!shown.own"
       :note="note?.text"
       :note-tip="note?.tip"
+      :note-seq="note?.seq ?? null"
       :focus="focus"
       :empty-tip="t('fv.notMet')"
     />

@@ -45,6 +45,45 @@ describe('useStepSelection', () => {
     expect(keys(sel)).toEqual([])
   })
 
+  it('nothing selected before a scrub: back to live selects nothing again', async () => {
+    const { run, sel } = await make()
+    run.select(1)
+    await flushPromises()
+    run.select(2)
+    await flushPromises()
+    expect(keys(sel)).toEqual(['state:result'])
+    run.goLive()
+    await flushPromises()
+    expect(run.follow).toBe(true)
+    expect(keys(sel)).toEqual([])
+  })
+
+  it('something picked meanwhile: back to live selects the state the run is on, as ever', async () => {
+    const { run, sel } = await make()
+    run.doc = { ...run.doc!, run: { ...run.doc!.run!, steps: run.steps.slice(0, 4) } }
+    run.index = 3
+    await flushPromises()
+    run.select(1)
+    await flushPromises()
+    sel.set([{ kind: 'state', id: 'result' }])
+    run.goLive()
+    await flushPromises()
+    expect(keys(sel)).toEqual(['state:menu'])
+  })
+
+  it('going to the step a picture is of keeps the selection, once', async () => {
+    const { run, sel } = await make()
+    sel.set([{ kind: 'state', id: 'menu' }])
+    sel.stay = true
+    run.select(1)
+    await flushPromises()
+    expect(keys(sel)).toEqual(['state:menu'])
+    expect(sel.stay).toBe(false)
+    run.select(2)
+    await flushPromises()
+    expect(keys(sel)).toEqual(['state:result'])
+  })
+
   it('keeps a change, and the selection inside a state (level 2)', async () => {
     const { run, sel, canvas } = await make()
     sel.set([{ kind: 'change', n: 1 }])
