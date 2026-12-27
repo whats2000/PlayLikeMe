@@ -46,6 +46,7 @@ export function reasonOf(s: Status, t: Tr, locale?: string): { t: string; raw: s
   }
   if (s.pending) return { t: '', raw: '' }
   if (s.kind === 'failed' && s.wait) return { t: t('status.timeout'), raw: '' }
+  if (s.outOfView) return { t: t('status.outOfView'), raw: said ?? s.reason }
   if (s.kind === 'running') return { t: s.reason ? t('status.in', { s: s.reason }) + (s.event ? ` · ${s.event}` : '') : t('status.unknownScreen'), raw: '' }
   if (s.kind === 'idle') return { t: t('status.noRun'), raw: '' }
   if (s.kind === 'starting') return { t: s.reason ? t('status.connecting', { t: s.reason }) : '', raw: '' }

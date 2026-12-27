@@ -36,9 +36,18 @@ export interface ReviewContext {
   total: number
 }
 
+/** what the author set in the start box on this computer, and the size the run shown was launched at:
+ * each only where it is not the scenario's own (`own`), which it ranks above and never changes */
+export interface RuntimeContext {
+  window?: { now: [number, number]; own: [number, number] }
+  page?: { now: string; own: string | null }
+  frames?: { now: [number, number]; own: [number, number] }
+}
+
 export interface HandoffContext {
   said: string
   scenario: { id: string; version: number | null }
+  runtime?: RuntimeContext
   /** `statusText`/`reason`: the title bar's status sentence (a stuck run says so), not the raw
    * run status; `label`, `modeText`, `target` and `past` name the run as the panel shows it */
   run: {
@@ -82,7 +91,7 @@ export const HANDOFF_ID = '<id>'
 
 /** the handoff's sections, as XML tags (Anthropic's prompt format): the context first, the author's
  * request after it, the rules last */
-export const TAGS = ['handoff', 'context', 'where', 'incident', 'images', 'verify', 'author_request', 'rules'] as const
+export const TAGS = ['handoff', 'context', 'where', 'runtime', 'incident', 'images', 'verify', 'author_request', 'rules'] as const
 const OPEN_TAG = new RegExp(`<(/?)(${TAGS.join('|')})\\b`, 'gi')
 /** words that are not ours (the author's) cannot open or close a section */
 export const escapeTags = (text: string) => text.replace(OPEN_TAG, '&lt;$1$2')
@@ -341,6 +350,14 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
   if (c.scenario.version !== null) sc.push(tr('ho.live', { v: c.scenario.version }))
   where.push(labelled('scenario', sc.join(' · ')))
 
+  // <runtime>: what is set on this computer above the scenario's own, both values side by side
+  const runtime: string[] = []
+  const size = (w: readonly number[]) => `${w[0]} × ${w[1]}`
+  const { window: win, page, frames } = c.runtime ?? {}
+  if (win) runtime.push(labelled('rtWindow', tr('ho.rtOwn', { v: size(win.now), o: size(win.own) })))
+  if (page) runtime.push(labelled('rtPage', tr('ho.rtOwn', { v: escapeTags(page.now), o: page.own === null ? tr('ho.rtNone') : escapeTags(page.own) })))
+  if (frames) runtime.push(labelled('rtFrames', tr('ho.rtOwn', { v: size(frames.now), o: size(frames.own) })))
+
   // <images>: the pictures of the marks the words do not name (a named one has its picture where it
   // is said): how the agent reads it (the daemon fills in the handoff's id) and what it shows
   const images = c.marks.filter((m) => !named.has(m.n)).map((m) => `${tok(m.n)}: ${pic(m.n)} - ${picWhat(m.target, tr)}`)
@@ -356,6 +373,7 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
     ]),
     '<context>',
     ...section('where', where),
+    ...(runtime.length ? section('runtime', runtime, [['note', tr('ho.rtNote')]]) : []),
     ...(c.story?.steps.length ? section('incident', storyLines(c.story.steps, tr), [['id', c.story.id]]) : []),
     ...(images.length ? section('images', images, [['note', tr('ho.imagesNote')]]) : []),
     ...(verify.length ? section('verify', verify) : []),

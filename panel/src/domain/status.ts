@@ -14,6 +14,8 @@ export interface Status {
   wait?: { state: string; elapsedMs: number; limitMs: number }
   /** running: the event the newest step fired */
   event?: string
+  /** running: Observe cannot see the game now (`reason` says why); it goes on by itself */
+  outOfView?: boolean
   /** held: the run was handed to the author (yielded), not paused by them */
   yielded?: boolean
   /** paused: the pause's kind (unknown_state, transition_timeout, ...) */
@@ -51,6 +53,7 @@ export function statusOf(i: StatusInput): Status {
   const reasons = run.reasons ? { reasons: run.reasons } : {}
   switch (run.status) {
     case 'running': {
+      if (reason) return { kind: 'running', reason, outOfView: true, ...reasons }
       if (!step) return { kind: 'starting', reason: '' }
       if (step.status === 'expecting') {
         // the daemon keeps the last fired event's expect
@@ -88,7 +91,7 @@ export function statusOfEntry(entry: StatusEntry): Status {
   const reasons = entry.reasons ? { reasons: entry.reasons } : {}
   switch (entry.run_status) {
     case 'running':
-      return { kind: 'running', reason: entry.state ?? '' }
+      return reason ? { kind: 'running', reason, outOfView: true, ...reasons } : { kind: 'running', reason: entry.state ?? '' }
     case 'held':
       return { kind: 'held', reason, ...reasons }
     case 'yielded':

@@ -262,7 +262,7 @@ export function useLevelTransition(h: CanvasHost) {
   }
   /** Build a state's level 2 and forget folds of events it no longer has. */
   function makeL2(d: UiRun, st: UiScenario['states'][number]): L2.Level2Graph {
-    const gg = L2.build(st, d.scenario.global_events, d.scenario.on_unknown, null, null, d.scenario.viewport)
+    const gg = L2.build(st, d.scenario.global_events, d.scenario.on_unknown, null, null, d.run?.viewport ?? d.scenario.viewport)
     gg.key = L2.level2Key(st, d.scenario.global_events)
     // where the author dragged its nodes and groups (panel layout)
     gg.off = new Map(Object.entries(store.l2Offsets(d.scenario.id, st.id)))

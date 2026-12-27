@@ -40,7 +40,7 @@ to one and not the other fails the build.
 | `scenario.name` | string | the scenario file's `name` |
 | `scenario.ref` | string | `v<n>` of the version described, or `live` when the run's version is unknown |
 | `scenario.version` | int or null | the version number described; null when the run's version is not a known version |
-| `scenario.viewport[]` | [int, int] | the recorded view size, device pixels |
+| `scenario.viewport[]` | [int, int] | the recorded view size, device pixels; a run may have another (`run.viewport`) |
 | `scenario.states[]` | list | the states, in file order |
 | `scenario.states[].id` | string | the state's key |
 | `scenario.states[].title` | null | **gap**: the file has no display name for a state |
@@ -143,6 +143,7 @@ to one and not the other fails the build.
 | `run.scenario` | string | the scenario id |
 | `run.kind` | string or null | `replay` or `live` while this daemon hosts the run; null for a run from an earlier daemon (**gap**: the log does not record it) |
 | `run.mode` | string or null | `observe`, `safe` or `live`; null for a run logged by an older daemon |
+| `run.viewport[]` | [int, int] | the size of the run's frames, device pixels: the size it was launched at where this computer has one of its own (hosted: as started; ended: its newest frame still kept), else `scenario.viewport` |
 | `run.clock` | string or null | `synthetic` for a replay, `engine` for a live run, null when `kind` is null. See [Times](#times) |
 | `run.wall_start` | int or null | wall-clock time of the first step, ms since 1970; null when the run has no steps yet |
 | `run.wall_end` | int or null | that of the last step |
@@ -164,7 +165,7 @@ to one and not the other fails the build.
 | `run.duration_ms` | int | `end_ms - start_ms`, 0 without steps |
 | `run.status` | string or null | while hosted, the host's status (`running`, `held`, `yielded`, `paused`, `stopped`, `error`); otherwise `stopped` when the last step is `stopped`, else null (the run is not running in this daemon) |
 | `run.reason` | string or null | why the run stopped, paused or failed, while hosted; for an unhosted run the reason recorded when it ended (`end.json` beside its log), else the stop reason its log recorded (null for logs written before it was recorded); `not running in this daemon` when `status` is null |
-| `run.reasons{}` | map of string to string, or null | `run.reason` in every panel language (`en`, `zh-TW`, `zh-CN`, `ja`), while a hosted run waits (yielded or paused); null otherwise, and from an older daemon. `run.reason` stays the English sentence; a panel shows `reasons[its language]`, else `run.reason`. The same map is `reasons` on `/ws` items `run` and on `GET /api/status` entries |
+| `run.reasons{}` | map of string to string, or null | `run.reason` in every panel language (`en`, `zh-TW`, `zh-CN`, `ja`), while a hosted run waits (yielded or paused), or is `running` in Observe with the game out of view; null otherwise, and from an older daemon. `run.reason` stays the English sentence; a panel shows `reasons[its language]`, else `run.reason`. The same map is `reasons` on `/ws` items `run` and on `GET /api/status` entries |
 | `run.frame_ranges[]` | list of [int, int, bool or null] | `[first step, last step, state]` ranges, in order, covering every step of `run.steps` (positions in that list, inclusive). A step shows its own frame, else the nearest earlier step's. `state` is `true` (kept: that frame's file exists), `false` (cleared: the frame existed and was deleted) or `null` (never had a frame: the step comes before the run's first saved frame, so nothing was cleared; a run that saved no frame at all is `null` throughout). A reader that only tests truthiness, as the field was read before `null` existed, sees `null` as not kept, which is what steps before the first frame always were. It is worked out from the files as the document is read. The panel finds a step's range by binary search and never asks `/frames` for a step in a `false` or `null` range |
 | `run.limit_cut` | bool | true when the storage limit (Settings > Advanced) deleted some of this run's frames: its cleared ranges were cleared by the limit, not by the time or count rule. Also at the top of `/api/ui/steps`. See Frame retention |
 | `run.steps[]` | list | one per run-log line, in order. A held, paused or yielded run logs one line when its wait begins (a run from an older daemon may repeat that line while it waits); the next line ends the wait |
@@ -489,7 +490,7 @@ document, served by another route, or a gap.
 | how close each state came on an unknown screen | gap: `run.steps[].identify` is null |
 | step number, time, timeline | `run.steps[].seq`, `t_ms`, `run.start_ms`, `run.end_ms` |
 | clock time of day for a step | gap: `run.wall_start` is null; replay times are synthetic |
-| spans where the run waited for the user | steps with `status` `yielded` or `held` |
+| spans where the run waited for the user | steps with `status` `yielded` or `held` (`yielded` in Observe: the game was out of view) |
 | fired and refused events per step | `run.steps[].fired[]`, `refused[]` |
 | waiting for an expected state | `run.steps[].status` `expecting` |
 | memory values after each step, and their names | `run.steps[].memory{}`, `memory_names[]` |
@@ -639,6 +640,10 @@ The panel also puts `review` in a handoff's `context` while a draft is reviewed 
 `at`, `total`); the handoff text then has one line in `<where>`, "Draft #9 · 2/5". The
 context carries nothing of the step beyond `step{seq,state}`: no stop reason, decision or
 frame (the panel sends no `stop`, `judgements` or `review` details any more).
+
+Every handoff and every draft sent back also has `runtime` in its `context`, and `<runtime>`
+in its text, when something here ranks above the scenario: `window` and `page` (set in the
+start box) and `frames` (the size of the run shown), each `{now, own}`, only where the two differ.
 
 Gaps: a hit means the frame, replayed alone, decides differently; effects that need earlier
 steps (counters, cooldowns, expects) are not attributed, and only frames still kept are

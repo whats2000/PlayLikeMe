@@ -7,6 +7,7 @@ import type { HandoffBody, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
 import { useAgent } from './agent'
 import { useConnection } from './connection'
+import { useInbox } from './inbox'
 import { useMarks } from './marks'
 import { useRun } from './run'
 import { useSelection } from './selection'
@@ -45,6 +46,62 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('useAgent', () => {
+  describe('every handoff says what is set on this computer above the scenario', () => {
+    const plan = (window: [number, number], url: string | null = null) => ({ kind: 'chrome' as const, url, window, default: { url: null, window: [640, 360] as [number, number] } })
+    const runtimeOf = (prompt: string | undefined) => /<runtime [^>]*>\n([\s\S]*?)\n<\/runtime>/.exec(prompt ?? '')?.[1].split('\n') ?? null
+
+    it('a send waits for it, so it is there though 預覽 was built before it came', async () => {
+      const { agent, sent } = setup()
+      let come!: (p: ReturnType<typeof plan>) => void
+      vi.spyOn(api, 'launchPlan').mockImplementation(() => new Promise((r) => (come = r)))
+      agent.open = true
+      agent.text = 'look'
+      await flushPromises()
+      expect(runtimeOf(agent.preview)).toBeNull()
+      const going = agent.send()
+      await flushPromises()
+      expect(sent).toHaveLength(0)
+      come(plan([481, 643], 'https://example.com/'))
+      await going
+      expect(runtimeOf(sent[0].prompt)).toEqual(['Window size: 481 × 643 (the scenario\'s own: 640 × 360)', 'Page opened: https://example.com/ (the scenario\'s own: none)'])
+    })
+
+    it('a draft sent back has it too', async () => {
+      const { agent } = setup()
+      vi.spyOn(api, 'launchPlan').mockResolvedValue(plan([481, 643]))
+      const reject = vi.spyOn(api, 'reject').mockResolvedValue({ ok: true })
+      useInbox().returnDraft(2)
+      await flushPromises()
+      await agent.send()
+      const body = reject.mock.calls[0][3]!
+      expect(body.prompt).toMatch(/^<handoff [\s\S]*<\/handoff>$/)
+      expect(runtimeOf(body.prompt)).toEqual(['Window size: 481 × 643 (the scenario\'s own: 640 × 360)'])
+    })
+
+    it('the same as the scenario\'s, or not to be read: no section, and the send goes', async () => {
+      const { agent, sent } = setup()
+      vi.spyOn(api, 'launchPlan').mockResolvedValueOnce(plan([640, 360])).mockRejectedValue(new Error('gone'))
+      for (const words of ['one', 'two']) {
+        agent.open = true
+        agent.text = words
+        await flushPromises()
+        await agent.send()
+      }
+      expect(sent.map((b) => runtimeOf(b.prompt))).toEqual([null, null])
+    })
+
+    it('a run launched at another size says its frames\' size', async () => {
+      const { run, agent, sent } = setup()
+      vi.spyOn(api, 'launchPlan').mockResolvedValue(plan([640, 360]))
+      run.doc!.run!.viewport = [481, 643]
+      agent.open = true
+      agent.text = 'look'
+      await flushPromises()
+      await agent.send()
+      expect(runtimeOf(sent[0].prompt)).toEqual([`Frames of this run: 481 × 643 (the scenario's own: ${run.doc!.scenario.viewport!.join(' × ')})`])
+    })
+  })
+
   describe('「這張其實是…」 writes what the author would have typed: the step\'s whole frame as a mark and a line after it', () => {
     it('a state: the mark first, then the words, the composer open with the caret at the end', () => {
       const { run, agent } = setup()

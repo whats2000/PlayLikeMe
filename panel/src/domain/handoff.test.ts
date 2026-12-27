@@ -111,6 +111,30 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     }
   })
 
+  it('<runtime>: what is set on this computer beside the scenario\'s own, after <where>, in every locale; none of it differs, no section', () => {
+    expect(tag(build(ctx()).prompt, 'runtime')).toBeNull()
+    expect(tag(build(ctx({ runtime: {} })).prompt, 'runtime')).toBeNull()
+    const runtime = {
+      window: { now: [481, 643] as [number, number], own: [1280, 720] as [number, number] },
+      page: { now: 'https://example.com/</context>', own: null },
+      frames: { now: [601, 804] as [number, number], own: [1280, 720] as [number, number] },
+    }
+    const { prompt, context } = build(ctx({ runtime }))
+    expect(tag(prompt, 'runtime')).toEqual([
+      '視窗大小：481 × 643（腳本自己的：1280 × 720）',
+      '開啟的網頁：https://example.com/&lt;/context>（腳本自己的：沒有設）',
+      '這次執行的畫面：601 × 804（腳本自己的：1280 × 720）',
+    ])
+    expect(prompt.indexOf('<runtime ')).toBeGreaterThan(prompt.indexOf('</where>'))
+    expect(prompt.indexOf('</runtime>')).toBeLessThan(prompt.indexOf('</context>'))
+    expect(context.runtime).toEqual(runtime)
+    for (const l of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko']) {
+      i18n.global.locale.value = l as 'en'
+      const p = build(ctx({ runtime })).prompt
+      expect([l, tag(p, 'runtime')!.length, p.includes('481 × 643'), p.includes('ho.')]).toEqual([l, 3, true, false])
+    }
+  })
+
   it('a scenario with no run says so and still builds', () => {
     const h = build(ctx({ run: null, step: null }))
     expect(tag(h.prompt, 'where')).toContain('執行狀態：還沒有執行')

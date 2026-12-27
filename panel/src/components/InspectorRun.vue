@@ -128,7 +128,7 @@ const openIncident = useOpenIncident()
     <template v-if="!run.doc" />
     <template v-else-if="!run.doc.run">
       <p class="note">{{ t('insp.noRun') }}</p>
-      <FrameViewer :frame-ref="null" frame-state="kept" :viewport="run.doc?.scenario.viewport" />
+      <FrameViewer :frame-ref="null" frame-state="kept" :viewport="run.viewport" />
     </template>
     <!-- a time the run stood still at: no screen, no rules; the step it stopped at is a press away -->
     <template v-else-if="run.still !== null && s">
@@ -164,7 +164,7 @@ const openIncident = useOpenIncident()
         :ops="ops"
         :idle="idle"
         :lost="lost"
-        :viewport="run.doc.scenario.viewport"
+        :viewport="run.viewport"
         :faint="!shown.own"
         :live="run.live"
         :live-stay="atNow && !shown.own"

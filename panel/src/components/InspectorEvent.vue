@@ -53,7 +53,7 @@ function onEvidence(i: number): void {
       :frame-state="shown.state"
       :boxes="boxes"
       v-bind="marks"
-      :viewport="run.doc?.scenario.viewport"
+      :viewport="run.viewport"
       :faint="!shown.own"
       :note="note?.text"
       :note-tip="note?.tip"

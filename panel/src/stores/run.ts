@@ -54,6 +54,8 @@ export const useRun = defineStore('run', () => {
 
   // A fresh array per change, so readers recompute when `stepItems` appends in place.
   const steps = computed<UiStep[]>(() => doc.value?.run?.steps.slice() ?? [])
+  /** the size of the frames shown: the run's own (a launch may open another than the scenario's) */
+  const viewport = computed(() => doc.value?.run?.viewport ?? doc.value?.scenario.viewport)
   const last = computed(() => Math.max(0, steps.value.length - 1))
   /** The time stood on while the run stood still (held, paused, handed over), else null: `index` is
    * then the step it waited from, but nothing of that step was going on any more. */
@@ -849,7 +851,7 @@ export const useRun = defineStore('run', () => {
   }
 
   return {
-    none, doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, live, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, heldItem, writtenItem, frameGone,
+    none, doc, viewport, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, live, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, heldItem, writtenItem, frameGone,
     range, rangeMs, full, back, bounds, span, window, aim, aimAt, still, first, overview, bar, bars, odd, seekOdd, goTime, goSpan, goUsual, goSeq, shift, setRange,
     /** a stretch is being read */
     reading: computed(() => aim.value !== null),

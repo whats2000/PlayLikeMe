@@ -275,7 +275,7 @@ const lost = computed(() => lostOf(run.doc, curStep.value, curRules.value))
 const opPlay = useOpPlay(() => (ins.flyOpen ? ops.value : []), () => cur.value?.ref ?? null)
 const bigEl = ref<HTMLElement | null>(null)
 const big = useElementSize(bigEl)
-const frameSize = computed(() => run.doc?.scenario.viewport ?? [16, 9])
+const frameSize = computed(() => run.viewport ?? [16, 9])
 /** frame pixels in one screen pixel of the big picture */
 const opK = computed(() => 1 / (Math.min(big.width.value / frameSize.value[0], big.height.value / frameSize.value[1]) || 1))
 function show(p: Pic, focus = false): void {
@@ -305,7 +305,7 @@ const plain = (r: DOMRect): Rect => ({ x: r.x, y: r.y, width: r.width, height: r
 const thumbEl = (seq: number) => stripEl.value?.querySelector<HTMLElement>(`[data-seq="${seq}"]`) ?? null
 function wholeOf(p: Pic | undefined): FrameMark | null {
   if (!ins.flyOpen || !p?.ref) return null
-  const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+  const [w, h] = run.viewport ?? [0, 0]
   return { kind: 'frame', frame: p.ref, box: [0, 0, w, h], whole: true, step: p.k.seq }
 }
 /** the picture `tg` is, and the part of the strip's scroll it is seen through */
@@ -349,8 +349,8 @@ const offMark = addSurface('frame', {
 })
 onBeforeUnmount(offMark)
 /** a portrait picture is given more height: at a landscape one's it is too narrow to read */
-const tall = computed(() => (run.doc?.scenario.viewport?.[1] ?? 9) > (run.doc?.scenario.viewport?.[0] ?? 16))
-const aspect = computed(() => `${run.doc?.scenario.viewport?.[0] ?? 16} / ${run.doc?.scenario.viewport?.[1] ?? 9}`)
+const tall = computed(() => (run.viewport?.[1] ?? 9) > (run.viewport?.[0] ?? 16))
+const aspect = computed(() => `${run.viewport?.[0] ?? 16} / ${run.viewport?.[1] ?? 9}`)
 
 // ---- the fields
 const since = computed(() => {

@@ -130,6 +130,30 @@ describe('useInbox', () => {
     expect([ib.view, ib.openId]).toEqual(['item', 3])
   })
 
+  it('a rewritten mark keeps the address it was sent with: the run it was made on, not the one on screen', async () => {
+    const step = { kind: 'step', seq: 2, name: '#2' }
+    const line = { kind: 'dom', ref: 'log:4:a', name: 'a line' }
+    const node = { kind: 'node', ref: { kind: 'state', id: 'menu' }, name: 'menu' }
+    const { ib, sent } = setup([item(3, 'read', {
+      note: '@image1 @image2 @image3 look',
+      context: {
+        scenario: { id: 'toy', version: 1 }, run: { id: 'toy-0000' },
+        marks: [
+          { n: 1, target: step, text: '', address: 'get_step("toy-0000", 2)' },
+          { n: 2, target: line, text: '', address: 'get_step("toy-0000", 4)' },
+          { n: 3, target: node, text: 'look', address: 'states.old' },
+        ],
+      },
+    })])
+    await ib.refresh()
+    await ib.rewrite(3)
+    await useAgent().send()
+    const marks = sent[0].context!.marks as { address: string }[]
+    // a part of the scenario on screen is found where it is now
+    expect(marks.map((m) => m.address)).toEqual(['get_step("toy-0000", 2)', 'get_step("toy-0000", 4)', 'states.menu'])
+    expect(sent[0].prompt).not.toContain('get_step("toy-0001", 2)')
+  })
+
   it('a rewrite send carries rewrites and its toast undo calls undoSend', async () => {
     const { ib, sent, calls, toasts } = setup([item(3, 'new')])
     await ib.refresh()

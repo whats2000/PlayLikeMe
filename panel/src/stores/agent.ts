@@ -12,7 +12,7 @@ import type { IncidentStep } from '../api/contract'
 import { PIC_MAX, pngOf } from '../composables/markShot'
 import { frameRefFor } from '../domain/frameRanges'
 import { frameOf, runFrameOf } from '../domain/inspect'
-import { buildHandoff, markAddress, type HandoffContext } from '../domain/handoff'
+import { buildHandoff, markAddress, type HandoffContext, type RuntimeContext } from '../domain/handoff'
 import { keyFrames } from '../domain/keyFrames'
 import { spanOf, type MarkTarget } from '../domain/markTarget'
 import { runLabel } from '../domain/runStart'
@@ -25,6 +25,7 @@ import { useConnection } from './connection'
 import { useMarks, type Kept } from './marks'
 import { useReview } from './review'
 import { useRun } from './run'
+import { useRunStart } from './runStart'
 import { refKey, useSelection, type Ref } from './selection'
 import { useToasts } from './toasts'
 import { useVersions } from './versions'
@@ -105,8 +106,13 @@ export interface Judged {
   frame: string | null
 }
 
+/** marks on a part of the scenario: written again, they are found where the part is now. Any other
+ * mark keeps the address it was sent with, which names the run it was made on. */
+const SCENARIO_PART: ReadonlySet<MarkTarget['kind']> = new Set(['node', 'area', 'wire'])
+
 export const useAgent = defineStore('agent', () => {
   const run = useRun()
+  const runStart = useRunStart()
   const sel = useSelection()
   const canvas = useCanvas()
   const review = useReview()
@@ -234,6 +240,26 @@ export const useAgent = defineStore('agent', () => {
 
   const step = computed(() => (run.doc?.run ? (run.steps[run.index] ?? null) : null))
 
+  /** what is set on this computer above the scenario's own, where it differs */
+  const runtime = computed<RuntimeContext | null>(() => {
+    const d = run.doc
+    const p = runStart.plan
+    const differ = (x?: readonly number[], y?: readonly number[]) => !!x && !!y && (x[0] !== y[0] || x[1] !== y[1])
+    const out: RuntimeContext = {}
+    if (p?.default && differ(p.window, p.default.window)) out.window = { now: p.window, own: p.default.window }
+    if (p?.default && p.url !== null && p.url !== p.default.url) out.page = { now: p.url, own: p.default.url }
+    if (d?.run && differ(d.run.viewport, d.scenario.viewport)) out.frames = { now: d.run.viewport!, own: d.scenario.viewport }
+    return Object.keys(out).length ? out : null
+  })
+  /** the read of what is set here, asked whenever the composer opens (never rejects) */
+  let runtimeAsk: Promise<void> = Promise.resolve()
+  watch(
+    () => [open.value, run.doc?.scenario.id, versions.live] as const,
+    ([o, id]) => {
+      if (o && id) runtimeAsk = runStart.knowPlan()
+    },
+    { immediate: true },
+  )
   const context = computed<HandoffContext>(() => {
     const d = run.doc
     const r = d?.run ?? null
@@ -244,6 +270,7 @@ export const useAgent = defineStore('agent', () => {
     const ctx: HandoffContext = {
       said: text.value,
       scenario: { id: d?.scenario.id ?? '', version: versions.live },
+      ...(runtime.value ? { runtime: runtime.value } : {}),
       run: r
         ? {
             id: r.id,
@@ -269,13 +296,16 @@ export const useAgent = defineStore('agent', () => {
         n: m.n,
         target: plain(m.target),
         text: m.text,
-        address: markAddress(m.target, d?.scenario, m.place.run ?? r?.id, {
-          seq: m.place.seq,
-          inspected: m.place.primary,
-          level: m.place.level.kind === 'state' ? m.place.level.id : null,
-          scenario: d ? { id: d.scenario.id, live: versions.live, drafts: versions.pending } : undefined,
-          stop: r?.status === 'stopped' ? r.reason : null,
-        }),
+        address:
+          m.sent && !(SCENARIO_PART.has(m.target.kind) && m.sent.scenario === d?.scenario.id)
+            ? m.sent.address
+            : markAddress(m.target, d?.scenario, m.place.run ?? r?.id, {
+                seq: m.place.seq,
+                inspected: m.place.primary,
+                level: m.place.level.kind === 'state' ? m.place.level.id : null,
+                scenario: d ? { id: d.scenario.id, live: versions.live, drafts: versions.pending } : undefined,
+                stop: r?.status === 'stopped' ? r.reason : null,
+              }),
       })),
     }
     if (review.active && review.number !== null) ctx.review = { draft: review.number, at: review.at + 1, total: review.changes.length }
@@ -362,6 +392,7 @@ export const useAgent = defineStore('agent', () => {
     sending.value = true
     try {
       if (incident.value) await storyAsk
+      await runtimeAsk
       void preview.value
       const h = buildHandoff(context.value, undefined, builtAt)
       const typed = { text: text.value, incident: incident.value, kept: marks.kept.map((m) => ({ ...m })) }
@@ -387,6 +418,7 @@ export const useAgent = defineStore('agent', () => {
     // (storyAsk never rejects)
     sending.value = true
     if (incident.value) await storyAsk
+    await runtimeAsk
     // exactly the text 預覽 shows (built now if it was not)
     void preview.value
     const h = buildHandoff(context.value, undefined, builtAt)
@@ -476,7 +508,7 @@ export const useAgent = defineStore('agent', () => {
     const s = r ? run.steps[at] : undefined
     const frame = s ? frameRefFor(run.steps, r?.frame_ranges ?? [], at) : null
     if (!s || !frame) return null
-    const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+    const [w, h] = run.viewport ?? [0, 0]
     // the frame's step as the viewer says it: this step when the frame is its own, else the
     // nearest earlier one that has it
     let owner = at
@@ -526,7 +558,7 @@ export const useAgent = defineStore('agent', () => {
     if (!of) return
     const { seq, frame } = of
     const words = as === null ? t('ag.judgeTransition', { n: seq }) : t('ag.judgeState', { n: seq, s: as })
-    const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+    const [w, h] = run.viewport ?? [0, 0]
     const target: MarkTarget | null = frame ? { kind: 'frame', frame, box: [0, 0, w, h], whole: true, step: seq } : null
     if (target) marks.say(target, (tok) => lineOf(tok, words), { seq })
     else {
