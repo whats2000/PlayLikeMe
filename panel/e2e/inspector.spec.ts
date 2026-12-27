@@ -25,7 +25,7 @@ const inside = (a: { x: number; y: number; width: number; height: number }, b: {
   a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.width <= b.x + b.width + 0.5 && a.y + a.height <= b.y + b.height + 0.5
 /** the transform scale of the viewer's stage */
 const stageScale = (page: Page) =>
-  viewer(page).locator('.fv-stage').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)
+  viewer(page).locator('> .fv-stage').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)
 
 test('scrubbing to the first fired step shows an expanded rule containing start', async ({ page }) => {
   await open(page)
@@ -41,7 +41,7 @@ test('scrubbing to the first fired step shows an expanded rule containing start'
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('.ih-t')).toHaveText('list')
   await expect(openRules(page)).toHaveText(['pick_row_1'])
-  await expect(viewer(page).locator('img')).toHaveAttribute('src', /9576c1c359dac51b\?max=\d+$/)
+  await expect(viewer(page).locator('> .fv-stage img')).toHaveAttribute('src', /9576c1c359dac51b\?max=\d+$/)
   await expect(viewer(page).locator('rect.bx')).toHaveCount(2)
 })
 
@@ -50,7 +50,7 @@ test('after zooming the viewer twice, the box stays inside the image', async ({ 
   await stepTo(page, 0)
   const box = viewer(page).locator('rect.bx').first()
   await expect(box).toBeVisible()
-  const img = viewer(page).locator('img')
+  const img = viewer(page).locator('> .fv-stage img')
   await expect.poll(async () => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   const s0 = await stageScale(page)
   for (let k = 0; k < 2; k++) {
@@ -86,7 +86,7 @@ test('the viewer pans by dragging, zooms with + - 0, and the wheel never moves t
   await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2)
   await page.mouse.wheel(0, -200)
   expect(await canvasView()).toEqual(before)
-  const img = viewer(page).locator('img')
+  const img = viewer(page).locator('> .fv-stage img')
   const i0 = await rectOf(img)
   await page.mouse.down()
   await page.mouse.move(v.x + v.width / 2 + 30, v.y + v.height / 2 + 12, { steps: 4 })
@@ -138,7 +138,7 @@ test('a cleared step shows the recorded frame faint; a step that never had one a
   await stepTo(page, 0)
   // nothing is selected on an unknown first step? the run shows the step; either way the frame says why
   await expect(viewer(page).locator('.fv-note')).toHaveText('No frame')
-  await expect(viewer(page).locator('img')).toHaveCount(0)
+  await expect(viewer(page).locator('> .fv-stage img')).toHaveCount(0)
   await expect(viewer(page).locator('.fv-zoom')).toHaveCount(0)
   await page.keyboard.press('ArrowRight')
   await expect(viewer(page).locator('.fv-note')).toHaveText('Cleared')
@@ -148,7 +148,7 @@ test('a cleared step shows the recorded frame faint; a step that never had one a
   // it cannot zoom
   // the frame is fitted a moment after the step's words show: its scale is read once it stands still
   let s: number | null = null
-  if (await viewer(page).locator('.fv-stage').count())
+  if (await viewer(page).locator('> .fv-stage').count())
     await expect
       .poll(async () => {
         const last = s
@@ -199,7 +199,7 @@ test('an incident row in the run view takes the timeline to its step: no view of
   await expect(page.locator('.ih-t')).toHaveText('#6')
   await expect(page.locator('.ih-sub')).toHaveText(/^unknown( screen)? · \S+$/)
   await expect(insp(page).locator('.alert')).toContainText('does not know')
-  await expect(viewer(page).locator('img')).toHaveAttribute('src', /^\/frames\/run\//)
+  await expect(viewer(page).locator('> .fv-stage img')).toHaveAttribute('src', /^\/frames\/run\//)
   await expect(insp(page).locator('.rules .ru.open')).toHaveCount(1)
   // the details are out only when the alert's toggle says so
   await expect(page.locator('#incident-flyout')).not.toHaveClass(/\bon\b/)
@@ -302,7 +302,7 @@ test('a closed inspector asks no frames while scrubbing; an open one asks them a
   await page.locator('.tb-insp').click()
   await expect(page.locator('.work')).not.toHaveClass(/closed/)
   await stepTo(page, 0)
-  const img = viewer(page).locator('img')
+  const img = viewer(page).locator('> .fv-stage img')
   await expect(img).toHaveAttribute('src', /\?max=\d+$/)
   const box = await rectOf(viewer(page))
   const dpr = await page.evaluate(() => devicePixelRatio)
@@ -318,7 +318,7 @@ test('a closed inspector asks no frames while scrubbing; an open one asks them a
 test('an evidence focus loads the full frame once it settles', async ({ page }) => {
   await open(page)
   await stepTo(page, 1)
-  const img = viewer(page).locator('img')
+  const img = viewer(page).locator('> .fv-stage img')
   await expect(img).toHaveAttribute('src', /\?max=\d+$/)
   const row = insp(page).locator('.ru', { has: page.locator('.ru-name', { hasText: /^pick_row_1$/ }) })
   await row.locator('.cd').first().click()
@@ -404,7 +404,7 @@ for (const theme of ['light', 'dark'] as const)
     await open(page, { theme })
     await stepTo(page, 0)
     const fv = viewer(page)
-    const img = fv.locator('img')
+    const img = fv.locator('> .fv-stage img')
     await expect.poll(async () => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
     const f = await rectOf(fv)
     await page.mouse.move(f.x + f.width / 2, f.y + f.height / 2)
@@ -472,6 +472,41 @@ test('a scrub: the header says which step, the rules are grouped by lane, the fi
   expect(order).toEqual(['## Any time', 'close_popup', '## list', 'pick_row_0', 'pick_row_1', 'pick_row_2'])
 })
 
+// what is used least goes into ⋯ in a narrow header: the ways in and out and × stay whole
+test('at its narrowest the header keeps × and the level buttons, and ⋯ has the rest', async ({ page }) => {
+  await open(page, { width: 1200 })
+  await stepTo(page, 1)
+  const head = page.locator('.ih')
+  await expect(head.locator('.ih-max')).toBeVisible()
+  await expect(head.locator('.jm-pick')).toBeVisible()
+  // the canvas side of the sash dragged over to the right, past the narrowest
+  const s = (await page.locator('.work > .sash').boundingBox())!
+  await page.mouse.move(s.x + s.width / 2, s.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(s.x + 300, s.y + 200, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(async () => (await head.boundingBox())!.width).toBeLessThan(280)
+  await expect(head.locator('.ih-max')).toHaveCount(0)
+  await expect(head.locator('.jm-pick')).toHaveCount(0)
+  const h = (await head.boundingBox())!
+  for (const b of ['.ih-back', '.ih-enter', '.ih-more', '.ih-close']) {
+    const r = (await head.locator(b).boundingBox())!
+    expect(r.width, b).toBe(28)
+    expect(r.x + r.width, b).toBeLessThanOrEqual(h.x + h.width)
+  }
+  // 「這張其實是…」 opens its own menu under ⋯, and stays
+  await head.locator('.ih-more').click()
+  await page.getByRole('menuitem', { name: 'Actually this is…' }).click()
+  await page.waitForTimeout(500)
+  await expect(page.locator('.jm [role="menuitem"]')).toHaveCount(4)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.jm [role="menuitem"]')).toHaveCount(0)
+  await head.locator('.ih-more').click()
+  await page.getByRole('menuitem', { name: /^Maximise/ }).click()
+  await expect(page.locator('.work')).toHaveClass(/max/)
+  await expect(head.locator('.ih-max')).toBeVisible() // room again
+})
+
 // a header with no room for the whole line says it short, rather than cut it
 for (const [locale, full, enter] of [
   ['en', /^#1 · \S+ since start$/, 'Enter'],
@@ -484,9 +519,10 @@ for (const [locale, full, enter] of [
     const sub = page.locator('.ih-sub')
     const uncut = () => sub.evaluate((e) => e.scrollWidth <= e.clientWidth)
     await expect(sub).toHaveText(full)
-    for (const width of [1200, 1000, 400]) {
+    for (const width of [400, 1200, 1000]) {
       await page.setViewportSize({ width, height: 800 })
-      await expect(sub).toHaveText(/^#1 · [\d.]+s$/)
+      // (at 400 px the whole line has room in some languages)
+      if (width > 400) await expect(sub).toHaveText(/^#1 · [\d.]+s$/)
       await expect.poll(uncut, { message: `${width} px` }).toBe(true) // the dock may still be changing sides
       await expect(page.getByRole('button', { name: enter, exact: true })).toBeVisible()
     }

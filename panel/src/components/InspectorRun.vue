@@ -66,10 +66,6 @@ const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? n
 const note = computed(() => frameNote(shown.value, t))
 /** following, at the newest step: the picture is what the run sees now, not the step's */
 const atNow = computed(() => run.follow && !run.past && now.value >= 0 && now.value === run.last)
-const live = computed(() => {
-  const r = run.doc?.run
-  return r && atNow.value && r.status === 'running' && run.hostedRun === r.id ? r.id : null
-})
 
 /** the pause or incident that stopped the run at this step (the incident goes to the agent with it).
  * `reason` is the daemon's English sentence, which the agent gets; `text` is what the panel says in
@@ -170,7 +166,7 @@ const openIncident = useOpenIncident()
         :lost="lost"
         :viewport="run.doc.scenario.viewport"
         :faint="!shown.own"
-        :live="live"
+        :live="run.live"
         :live-stay="atNow && !shown.own"
         :note="note?.text"
         :note-tip="note?.tip"

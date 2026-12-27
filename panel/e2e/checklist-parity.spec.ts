@@ -430,7 +430,7 @@ test.describe('Inspector', () => {
     await open(page, 1200, 'light', { run: 'toy-0001' })
     await stepTo(page, 0)
     const fv = insp(page).locator('.fv')
-    await expect.poll(() => fv.locator('img').evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect.poll(() => fv.locator('> .fv-stage img').evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
     const v = (await fv.boundingBox())!
     await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2)
     await page.mouse.wheel(0, -300)
@@ -449,7 +449,7 @@ test.describe('Inspector', () => {
     await stepTo(page, 0)
     const fv = insp(page).locator('.fv')
     const chip = fv.locator('.fv-zoom')
-    await expect.poll(() => fv.locator('img').evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect.poll(() => fv.locator('> .fv-stage img').evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
     await page.mouse.move(5, 5)
     await expect(chip).toHaveCSS('opacity', '0')
     const v = (await fv.boundingBox())!

@@ -59,7 +59,7 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   // a step whose frame is kept, shown in the inspector
   await stepTo(page, 2)
   const viewer = insp(page).locator('.fv')
-  await expect(viewer.locator('img')).toBeVisible()
+  await expect(viewer.locator('> .fv-stage img')).toBeVisible()
   await icon(page).click()
   await page.keyboard.type(words)
   // 標記: marking on, the composer stays where it is
@@ -225,7 +225,7 @@ test('a frame mark and a timeline mark made inside a state go back there from le
   await settle(page)
   await stepTo(page, 2)
   const viewer = insp(page).locator('.fv')
-  await expect(viewer.locator('img')).toBeVisible()
+  await expect(viewer.locator('> .fv-stage img')).toBeVisible()
   const selected = await cv(page).selected()
   // a thing on level 2 (not the state itself), which the canvas rings
   expect(selected).toHaveLength(1)
@@ -258,7 +258,7 @@ test('a frame mark and a timeline mark made inside a state go back there from le
     // and drawn: the canvas rings the same things
     await expect.poll(() => cv(page).canvasSelected()).toEqual(selected)
     await expect(slider(page)).toHaveAttribute('aria-valuenow', '2')
-    await expect(viewer.locator('img')).toBeVisible()
+    await expect(viewer.locator('> .fv-stage img')).toBeVisible()
     await expect(badge(page, n)).not.toHaveClass(/away/)
     await page.keyboard.press('Escape')
   }
@@ -287,7 +287,7 @@ test('a frame mark made on level 1 goes back there from inside a state: what was
   await stepTo(page, 2)
   const selected = await cv(page).selected()
   const viewer = insp(page).locator('.fv')
-  await expect(viewer.locator('img')).toBeVisible()
+  await expect(viewer.locator('> .fv-stage img')).toBeVisible()
   const fb = (await viewer.boundingBox())!
   await altPress(page, fb.x + fb.width / 2, fb.y + fb.height / 2)
   await expect(badge(page, 1)).toBeVisible()
@@ -1135,7 +1135,7 @@ test('handoff v4: the whole frame, a zoomed point, an earlier step\'s frame, the
   await open(page)
   await stepTo(page, 2)
   const viewer = insp(page).locator('.fv')
-  await expect(viewer.locator('img')).toBeVisible()
+  await expect(viewer.locator('> .fv-stage img')).toBeVisible()
   await icon(page).click()
   await page.keyboard.type(words)
   await markOn(page)

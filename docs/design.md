@@ -1065,6 +1065,8 @@ state graph, there from what is selected to the whole run, with the inspector
 left as it is, maximised or not. It is not there when nothing is above.
 **|→** beside it goes a level in: into the state selected, or, on the whole run,
 to a state picked from a list (the one the step shown is on is marked).
+In a header under 360 px ⤢ and 「這張其實是…」 go into ⋯, so ←|, |→ and ✕
+always have their place.
 
 Motion is short (most of it 180 to 300 ms) and there is none with reduced
 motion.
@@ -1723,7 +1725,11 @@ only writes in the handoff's id, which the panel cannot know yet.
   step's whole frame, or the whole span on an incident, then 「第 #n
   步卡住：<reason>。請找出原因並提出修正。」) and 「這張其實是…」 in the
   inspector (the step's whole frame, then 「第 #n
-  步這張其實是：<state>」, or 「…其實是過場（正常）」). A step whose frame
+  步這張其實是：<state>」, or 「…其實是過場（正常）」). It is about the
+  picture on screen when its menu was opened: the words, the mark and what was
+  recognised are of that picture's step, also when the run goes on meanwhile
+  (the menu stays open). The run's live picture is no step's, so it is not
+  offered there: a step or its state is picked first. A step whose frame
   the composer already marks gets no second mark. The agent reads why a
   step stopped, or what it decided, through the mark's address
   (`get_step`), the way it reads anything else the author points at.

@@ -143,7 +143,7 @@ const TICKETS: Record<string, Ticket> = {
       await run(page, w, th)
       await stepTo(page, 2)
       const v = insp(page).locator('.fv')
-      await expect(v.locator('img')).toBeVisible()
+      await expect(v.locator('> .fv-stage img')).toBeVisible()
       const b = (await v.boundingBox())!
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
       await page.mouse.wheel(0, -240)

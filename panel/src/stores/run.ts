@@ -120,6 +120,14 @@ export const useRun = defineStore('run', () => {
   /** looking back: not following and not on the newest step, or at a run that is not the hosted one */
   const past = computed(() => elsewhere.value || back.value || (!follow.value && steps.value.length > 0 && index.value < last.value))
 
+  /** following the run that is going, at its newest step: with nothing selected the picture is what it
+   * sees now, no step's (InspectorRun) */
+  const live = computed(() => {
+    const r = doc.value?.run
+    const now = follow.value && !past.value && steps.value.length > 0 && index.value >= last.value
+    return r && now && r.status === 'running' && hostedRun.value === r.id ? r.id : null
+  })
+
   // Rules of uneventful steps, fetched on demand; keyed by run and seq, one request each.
   let rules = new Map<string, Promise<UiRule[] | null>>()
   /** where the run stands at its newest step, held or not */
@@ -841,7 +849,7 @@ export const useRun = defineStore('run', () => {
   }
 
   return {
-    none, doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, heldItem, writtenItem, frameGone,
+    none, doc, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, live, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, heldItem, writtenItem, frameGone,
     range, rangeMs, full, back, bounds, span, window, aim, aimAt, still, first, overview, bar, bars, odd, seekOdd, goTime, goSpan, goUsual, goSeq, shift, setRange,
     /** a stretch is being read */
     reading: computed(() => aim.value !== null),

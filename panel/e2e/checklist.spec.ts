@@ -531,11 +531,11 @@ test.describe('Inspector and split', () => {
     await open(page, 1200, 'light', { run: 'toy-0001' })
     await stepTo(page, 0)
     const fv = insp(page).locator('.fv')
-    const img = fv.locator('img')
+    const img = fv.locator('> .fv-stage img')
     const bx = fv.locator('rect.bx').first()
     await expect(bx).toBeVisible()
     await expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
-    const scale = () => fv.locator('.fv-stage').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)
+    const scale = () => fv.locator('> .fv-stage').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)
     // where the box sits on the image, as a fraction of the image
     const rel = async () => {
       const i = (await img.boundingBox())!

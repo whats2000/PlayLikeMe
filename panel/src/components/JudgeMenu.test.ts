@@ -58,7 +58,21 @@ describe('JudgeMenu', () => {
     expect(handoff).not.toHaveBeenCalled()
   })
 
-  it('a step change closes the menu', async () => {
+  it('a run that goes on leaves the menu open, and a pick is of the step it was opened on', async () => {
+    const { w, run, agent } = await make()
+    run.follow = true
+    await openMenu(w)
+    run.index = 3
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(items()).toHaveLength(4)
+    expect(items()[1].getAttribute('aria-disabled')).toBe('true') // still what step 1 was recognised as
+    items()[3].querySelector<HTMLElement>('a, .p-menu-item-content')!.click()
+    await flushPromises()
+    expect(agent.text).toBe('@image1 Step #1 is really a transition (normal)')
+  })
+
+  it('going to another step closes the menu', async () => {
     const { w, run } = await make()
     await openMenu(w)
     expect(items().length).toBeGreaterThan(0)

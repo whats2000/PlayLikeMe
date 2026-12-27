@@ -389,6 +389,24 @@ describe('「這張其實是…」 in the header', () => {
     expect(w.find('.ih button.jm-pick').exists()).toBe(true)
   })
 
+  it('is not offered on the run as it goes on (its picture is no step\'s); a state selected, or looking back, has it', async () => {
+    const d = structuredClone(toy) as unknown as UiRun
+    d.run!.status = 'running'
+    d.run!.steps.length = 2
+    const { w } = make({}, { run: { doc: d, index: 1, follow: true }, connection: { status: [{ id: d.scenario.id, run: d.run!.id, run_status: 'running' }] } }, false)
+    await nextTick()
+    expect(useRun().live).toBe(d.run!.id)
+    expect(w.find('.ih button.jm-pick').exists()).toBe(false)
+    useSelection().set([{ kind: 'state', id: 'list' }], { kind: 'state', id: 'list' })
+    await nextTick()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(true)
+    useSelection().clear()
+    useRun().select(0)
+    await nextTick()
+    expect(useRun().live).toBeNull()
+    expect(w.find('.ih button.jm-pick').exists()).toBe(true)
+  })
+
   it('is not offered on a step where the run waits (held, paused, handed over)', async () => {
     const d = structuredClone(toy) as unknown as UiRun
     const { w } = make({}, { run: { doc: d, index: 6 } }, false)

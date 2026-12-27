@@ -101,17 +101,26 @@ const judgeable = computed(() => {
   const s = run.steps[run.index]
   if (!s || stepKind(s) === 'wait') return false
   const p = sel.primary
-  if (!p || sel.showStep) return true
+  // (the run itself, as it goes on: its picture is what it sees now, no step's)
+  if (!p || sel.showStep) return !run.live
   return sel.items.length === 1 && p.kind === 'state' && p.id === run.steps[run.index]?.state
 })
 
 // a header this narrow says the state word short (the time after it stays whole)
 const NARROW_HEADER = 400
+/** narrower still: what is used least goes into ⋯, so ←|, |→ and × always have their place */
+const FOLD_HEADER = 346
 const headEl = ref<HTMLElement | null>(null)
 const narrow = ref(false)
+const folded = ref(false)
+const judge = ref<InstanceType<typeof JudgeMenu> | null>(null)
+const foldedItems = computed(() =>
+  judgeable.value ? [{ label: t('judge.pick'), icon: 'M11 2.5l2.5 2.5L6 12.5l-3.2.7.7-3.2z', run: (at: HTMLElement) => judge.value?.openAt(at) }] : [],
+)
 useResizeObserver(headEl, ([e]) => {
   const w = e?.contentRect.width ?? 0
   narrow.value = w > 0 && w <= NARROW_HEADER
+  folded.value = w > 0 && w < FOLD_HEADER
   void fit()
 })
 /** the whole line does not fit: it is said short */
@@ -209,7 +218,8 @@ watch(
         <span class="ih-w">{{ narrow ? (ins.head.short ?? sub) : sub }}</span> <span class="ih-tm">· {{ ins.head.time }}</span>
       </span>
       <span v-else-if="sub" v-tooltip.bottom="{ value: subTip, showDelay: 400 }" class="ih-sub" :class="{ warn: ins.head.warn }">{{ tight ? (ins.head.short ?? sub) : sub }}</span>
-      <JudgeMenu v-if="judgeable" />
+      <!-- (its menu stays while it is open, whatever the run does next) -->
+      <JudgeMenu v-if="judgeable || judge?.open" ref="judge" :folded="folded" />
       <span ref="spaceEl" class="ih-sp" />
       <!-- out of what is selected, and into it: a pair -->
       <span class="ih-nav">
@@ -223,7 +233,7 @@ watch(
         </button>
         <StatePicker v-else-if="pickable" />
       </span>
-      <DockButtons k="ih" :max="layout.maximised" @max="toggleMax">
+      <DockButtons k="ih" :max="layout.maximised" :folded="folded" :extra="foldedItems" @max="toggleMax">
         <!-- while reviewing, closing leaves the review on: the next change opens the panel again -->
         <Button
           v-tooltip.bottom="review.active ? t('rv.closeTip') : t('inspector.close')"
