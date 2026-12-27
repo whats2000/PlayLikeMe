@@ -61,6 +61,7 @@ def test_the_incident_view_carries_the_story(tmp_path):
     a = Authoring(toy_workspace(tmp_path), clock)
     run = a.ws.new_run("toy")
     backend = ToyBackend(clock, start="menu")
+    backend.recording = True      # a replay: it stops where the scenario is lost
     runner = Runner(a.load_live("toy"), backend, clock, mode=Mode.OBSERVE, seed=1, run_log=run.log,
                     frame_store=run.frames, incidents_dir=a.ws.run_incidents_dir(run.id))
     runner.step(), runner.step()

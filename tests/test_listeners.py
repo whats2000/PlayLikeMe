@@ -33,7 +33,7 @@ def test_listener_sees_every_report(tmp_path):
 
 
 def test_listener_sees_paused_report(tmp_path):
-    runner = make(tmp_path)
+    runner = make(tmp_path, Mode.SAFE)      # (an observing run waits)
     seen = []
     runner.subscribe(seen.append)
     runner.backend.fail = True

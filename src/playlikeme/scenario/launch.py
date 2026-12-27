@@ -73,6 +73,30 @@ def with_choice(plan: LaunchPlan, choice: dict) -> LaunchPlan:
     return LaunchPlan(plan.kind, kept.get("url", plan.url), tuple(kept.get("window", plan.window)))
 
 
+View = tuple[tuple[int, int], float | None]     # a size in device pixels and its density; None: `at_density`
+
+
+def view_for(scenario, choice: dict) -> View | None:
+    """The view a run keeps when this computer opens `scenario` at a size of its own (`choice`), or at
+    the placeholder size of one with nothing built in it. None: the scenario's own view. Where the
+    scenario declares no density the size is the window's, for `at_density`."""
+    default = resolve(scenario)
+    window = with_choice(default, choice).window
+    if window == default.window and (scenario.states or scenario.scale):
+        return None
+    if not scenario.scale:
+        return window, None
+    return (round(window[0] * scenario.scale), round(window[1] * scenario.scale)), scenario.scale
+
+
+def at_density(view: View | None, dpr) -> View | None:
+    """`view` in device pixels at the display's own density, where it has none yet. Any other density
+    makes Chrome shrink and restore the page on screen at every capture."""
+    if view is None or view[1] is not None or not isinstance(dpr, (int, float)) or dpr <= 0:
+        return view
+    return (round(view[0][0] * dpr), round(view[0][1] * dpr)), dpr
+
+
 def resolve(scenario) -> LaunchPlan:
     """The declaration of `scenario`, or what stands in for one: a blank tab, with the page area
     the scenario was recorded at (its view in device pixels over its density)."""

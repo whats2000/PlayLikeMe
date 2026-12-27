@@ -301,7 +301,7 @@ def _run(args) -> int:
             r = runner.step()
             if r.status in ("yielded", "held"):
                 if not waiting:
-                    print(runner.yield_reason() if r.status == "yielded" else "held: waiting to be resumed",
+                    print(r.waiting.reason if r.waiting else runner.yield_reason() if r.status == "yielded" else "held: waiting to be resumed",
                           flush=True)
                     waiting = True
                 _sleep(_POLL_S)            # yielded steps do not count toward --max-steps

@@ -220,5 +220,6 @@
   "setting.settings.frames.around_warning": "警告前後保留的幀數",
   "setting.settings.samples.keep": "保留的截圖數量",
   "setting.settings.samples.per_node_ms": "同一節點兩次截圖的間隔（毫秒）",
-  "setting.settings.incidents_keep": "保留的事件紀錄數"
+  "setting.settings.incidents_keep": "保留的事件紀錄數",
+  "wait.look": "視窗最小化了、前面是別的分頁，或網頁被縮放了。預覽的圖是最後看到的，看得到時會自己繼續。"
 }

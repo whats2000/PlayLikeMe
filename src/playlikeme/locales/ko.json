@@ -220,5 +220,6 @@
   "setting.settings.frames.around_warning": "경고 전후로 보관할 프레임",
   "setting.settings.samples.keep": "보관할 아슬아슬한 실패 이미지 수",
   "setting.settings.samples.per_node_ms": "한 노드의 이미지 저장 간격 (ms)",
-  "setting.settings.incidents_keep": "보관할 인시던트 수"
+  "setting.settings.incidents_keep": "보관할 인시던트 수",
+  "wait.look": "창이 최소화되었거나, 다른 탭이 앞에 있거나, 페이지 확대 비율이 바뀌었습니다. 미리보기는 마지막으로 본 화면입니다. 다시 보이면 저절로 이어집니다."
 }

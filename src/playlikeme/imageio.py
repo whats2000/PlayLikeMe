@@ -20,6 +20,18 @@ def read_image(path: Path) -> np.ndarray:
     return img
 
 
+def png_size(path: Path) -> tuple[int, int] | None:
+    """Width and height of a PNG, from its header alone; None when it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(24)
+    except OSError:
+        return None
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
 def write_image(path: Path, img: np.ndarray) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

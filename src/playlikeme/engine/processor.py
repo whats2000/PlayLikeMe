@@ -96,6 +96,7 @@ class EventProcessor:
         self.state: str | None = None   # for trace entries only
         self._last_fired: dict[str, int] = {}
         self._memory: dict[int, dict] = {}   # per node ref, e.g. a match's last position
+        self.viewport: tuple[int, int] | None = None   # the run's own view, when not the scenario's
         self.previous_frame: Frame | None = None   # set by the runner each step
         self.input_frame: Frame | None = None   # the screen the last input was decided on; as above
         self.timers = Timers()
@@ -129,7 +130,7 @@ class EventProcessor:
 
         ctx = NodeContext(cls.spec, frame, self.loaded.templates, self.values, results,
                           backend=backend, rng=self.rng,
-                          viewport=tuple(self.loaded.scenario.viewport),
+                          viewport=self.viewport or tuple(self.loaded.scenario.viewport),
                           memory=self._memory.setdefault(id(ref), {}),
                           item=item, run_child=run_child, previous_frame=self.previous_frame,
                           input_frame=self.input_frame,

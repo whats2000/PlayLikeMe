@@ -189,7 +189,8 @@ def _frame_refs(auth, scenario, limit):
 
 def _observe(loaded, image) -> tuple[str | None, list[str]]:
     clock = FakeClock()
-    runner = Runner(loaded, ReplayBackend([image], FakeClock()), clock, mode=Mode.OBSERVE)
+    runner = Runner(loaded, ReplayBackend([image], FakeClock()), clock, mode=Mode.OBSERVE,
+                    view=((image.shape[1], image.shape[0]), None))   # a run may have had a size of its own
     try:
         rep = runner.step()
     except Exception as e:  # a crash is a finding, not an unknown screen

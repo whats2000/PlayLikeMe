@@ -15,6 +15,7 @@ from playlikeme.geometry import Point
 
 class ReplayBackend:
     name = "replay"
+    recording = True        # nobody plays beside it (Runner._beside_user)
     capabilities = Capabilities(background_input=True, needs_focus=False,
                                 survives_minimise=True, parallel_safe=True)
 

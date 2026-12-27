@@ -220,5 +220,6 @@
   "setting.settings.frames.around_warning": "警告の前後に残すフレーム数",
   "setting.settings.samples.keep": "保存する切り抜きの数",
   "setting.settings.samples.per_node_ms": "同じノードの切り抜き間隔（ms）",
-  "setting.settings.incidents_keep": "保存するインシデント数"
+  "setting.settings.incidents_keep": "保存するインシデント数",
+  "wait.look": "ウィンドウの最小化、別のタブの表示、またはページの拡大縮小のため、ゲームが見えません。プレビューは最後に見えた画面です。見えるようになると自動で続きます。"
 }

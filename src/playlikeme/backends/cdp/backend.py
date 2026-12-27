@@ -103,11 +103,22 @@ class CdpBackend:
         if self._ws_url is None:
             raise BackendError("not attached to a tab")
         if self._t is None or self._t.closed:
-            self._t = self._factory(self._ws_url, self._timeout)
+            try:
+                self._t = self._factory(self._ws_url, self._timeout)
+            except BackendError as e:
+                e.gone = not self._listed()
+                raise
             self._ctx = None
             for method, params in self._session.items():
                 self._t.call(method, **params)
         return self._t
+
+    def _listed(self) -> bool:
+        """The tab is still among the browser's."""
+        try:
+            return any(p.get("webSocketDebuggerUrl") == self._ws_url for p in self._targets(self.port))
+        except BackendError:
+            return False                                # the browser is closed too
 
     def _call(self, method: str, timeout_s: float | None = None, **params) -> dict:
         return self._connect().call(method, timeout_s=timeout_s, **params)

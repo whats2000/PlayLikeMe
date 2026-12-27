@@ -220,5 +220,6 @@
   "setting.settings.frames.around_warning": "警告前后保留的帧数",
   "setting.settings.samples.keep": "保留的截图数量",
   "setting.settings.samples.per_node_ms": "同一节点两次截图的间隔（毫秒）",
-  "setting.settings.incidents_keep": "保留的事件记录数"
+  "setting.settings.incidents_keep": "保留的事件记录数",
+  "wait.look": "窗口最小化了、前面是别的标签页，或网页被缩放了。预览的图是最后看到的，看得到时会自己继续。"
 }

@@ -25,6 +25,8 @@ from playlikeme.daemon.errors import error_sentence, one_line as _one_line
 from playlikeme.daemon.frames import encode
 from playlikeme.daemon.wire import to_json
 from playlikeme.imageio import read_image
+from playlikeme.scenario.launch import resolve, view_for, with_choice
+from playlikeme.store.git import StoreError
 from playlikeme.store.handoffs import subject
 from playlikeme.store.marks import Mark
 
@@ -144,6 +146,27 @@ def _inbox_line(auth: Authoring) -> list[str]:
     return [f"inbox: {waiting} waiting ({unread} not read)"] if waiting else []
 
 
+def _set_here(auth: Authoring, scenario: str) -> list[str]:
+    """What the author set in the start box on this computer: runtime values, above the scenario's own
+    and not in its file, so an agent that reads only the file would not know of them."""
+    choice = auth.ws.launch_choice(scenario)
+    if not choice:
+        return []
+    try:
+        s = auth.load_live(scenario).scenario
+    except StoreError:
+        return []
+    own, now, out = resolve(s), with_choice(resolve(s), choice), []
+    if now.window != own.window:
+        (w, h), scale = view_for(s, choice)
+        frames = f"frames of {w}x{h} at scale {scale:g}" if scale else "frames of that size times the display's scaling"
+        out.append(f"window {now.window[0]}x{now.window[1]} CSS px, so a run started now has {frames} "
+                   f"(the scenario's: {own.window[0]}x{own.window[1]})")
+    if now.url != own.url:
+        out.append(f"page {now.url} (the scenario's: {own.url or 'none'})")
+    return [f"set on this computer, above the scenario's own: {'; '.join(out)}"] if out else []
+
+
 @_errors
 def get_status(auth: Authoring) -> list[dict]:
     out = []
@@ -159,6 +182,7 @@ def get_status(auth: Authoring) -> list[dict]:
         if st.summary:
             lines.append(f"  {st.summary.time_ms} ms, {st.summary.stops} stops, "
                          f"time per state {_dump(st.summary.dwell_ms)}")
+        lines += [f"  {line}" for line in _set_here(auth, st.id)]
         for d in st.last_decisions:
             lines.append(f"  last decision: {d.get('event_id')} {d.get('outcome')}")
         out.append("\n".join(lines))
@@ -169,7 +193,8 @@ def get_status(auth: Authoring) -> list[dict]:
 def get_scenario(auth: Authoring, id: str) -> list[dict]:
     view = auth.scenario(id)
     edges = "\n".join(f"  {a} --{e}--> {b}" for a, e, b in view.edges) or "  none"
-    return [_text(f"scenario {view.id} ({view.ref})\n"
+    here = "".join(f"{line}\n" for line in _set_here(auth, id))
+    return [_text(f"scenario {view.id} ({view.ref})\n{here}"
                   f"graph:\n{json.dumps(view.graph, ensure_ascii=False, indent=2)}\n"
                   f"transitions:\n{edges}\n"
                   f"yaml:\n{view.yaml}")]

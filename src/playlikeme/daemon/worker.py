@@ -49,6 +49,7 @@ class RunSpec:
     backend: Callable[[], object]       # makes the backend, in the process
     continues: str | None = None
     scenario: str | None = None         # what the scenario goes by here (its folder's name)
+    view: tuple[tuple[int, int], float | None] | None = None    # the size the run keeps, when not the scenario's
     settings: Path | None = None        # workspace.json: what of the frames is kept, read on each put
 
 
@@ -96,7 +97,7 @@ def main(conn, spec: RunSpec, target: str) -> None:
         frames = FrameStore(spec.frames_dir, janitor=cleaner, settings=spec.settings)
         runner = Runner(load_scenario(spec.scenario_file, spec.scenario), backend, SystemClock(), mode=Mode(spec.mode),
                         incidents_dir=spec.incidents_dir, run_log=run_log, frame_store=frames,
-                        activity=activity_of(backend), writer=writer)
+                        activity=activity_of(backend), writer=writer, view=spec.view)
         wake = threading.Event()
         told: tuple | None = None
 
@@ -104,13 +105,14 @@ def main(conn, spec: RunSpec, target: str) -> None:
             """On the writer's thread. A run that waits looks again and again: told once."""
             nonlocal told
             writer.submit(run_log.thin, key="thin")     # old steps, a block at a time, behind what waits
-            now = (report.status, report.pause and report.pause.key, report.seq) \
+            reason = report.pause or report.waiting
+            now = (report.status, reason and reason.key, report.seq) \
                 if report.status in WAITING else None
             if now is not None and now == told and not report.swapped:
                 return
             told = now
             why = {lang: runner.yield_reason(lang) for lang in LANGS} \
-                if report.status is RunStatus.YIELDED else {}
+                if report.status is RunStatus.YIELDED and report.waiting is None else {}
             send("step", replace(report, decisions=[]), why)
 
         def listen() -> None:
@@ -135,7 +137,7 @@ def main(conn, spec: RunSpec, target: str) -> None:
                 wake.set()
 
         runner.subscribe(tell)
-        send("up", title if isinstance(title, str) else None)
+        send("up", title if isinstance(title, str) else None, getattr(backend, "dpr", None))
         threading.Thread(target=listen, name="plm-control", daemon=True).start()
         while True:
             report = runner.step()
@@ -169,6 +171,7 @@ class RunProcess:
     def __init__(self, loaded, spec: RunSpec):
         self.loaded = loaded
         self.title: str | None = None
+        self.dpr: float | None = None       # the display's pixel density, once attached
         self._spec = spec
         self._conn, self._far = multiprocessing.Pipe()
         self._process: multiprocessing.process.BaseProcess | None = None
@@ -189,7 +192,7 @@ class RunProcess:
             target=main, args=(self._far, self._spec, target), name="playlikeme-run", daemon=True)
         self._process.start()
         self._far.close()                   # the process has it: its end is now seen here
-        self.title = self._read()[1]
+        _, self.title, self.dpr = self._read()
 
     def release(self) -> None:
         """The loop is over: wait until the process has let go of the tab. Another run may take it."""
