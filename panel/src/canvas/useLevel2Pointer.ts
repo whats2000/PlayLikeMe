@@ -143,12 +143,8 @@ export function useLevel2Pointer(h: CanvasHost) {
       h.toggleNodeFold(p.dot)
       return
     }
-    const had = h.lgc.selectedItems.size > 0
+    // (on empty space it clears the selection, and the inspector stays open)
     click(p.item, p.mods, p.effect)
-    // empty space (no node, no group title): the click clears the selection, and with nothing selected
-    // closes the inspector, as Esc does; a drag
-    // (above), Space or a modifier never; a maximised one covers the canvas, so is never here
-    if (!p.item && !had && !p.mods && !p.space && layout.inspectorOpen && !layout.maximised && !h.wireAt(p.at[0], p.at[1])) layout.close()
   }
   /** The press selects (ComfyUI): an unselected item becomes the selection, or is added to it with
    * Ctrl/Shift; a selected one keeps the selection, so a drag moves all of it. The inspector, if

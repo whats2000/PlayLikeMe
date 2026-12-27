@@ -1058,8 +1058,8 @@ numbered badge that leads back to its thing.
 **Esc does one thing at a time**, the first of these that is on: marking, a
 menu or popover, the incident report, the review, the selection, the
 inspector. A text field takes its own Esc first. **A click on empty canvas**
-does the last two the same way: the first clears the selection and leaves the
-inspector open, one with nothing selected closes it. **←|** in the
+only clears the selection, as ComfyUI's does: the inspector stays open and
+shows the whole run. ✕ and Esc close it. **←|** in the
 inspector's header goes a level out each time: from inside a state to the
 state graph, there from what is selected to the whole run, with the inspector
 left as it is, maximised or not. It is not there when nothing is above.
