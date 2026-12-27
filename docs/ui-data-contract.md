@@ -496,6 +496,8 @@ document, served by another route, or a gap.
 | run status, stop reason | `run.status`, `run.reason` (from the log for an unhosted run) |
 | unknown-screen marks on the timeline, stuck count, recovered or not | `run.incidents[]` and steps with `state` null and `status` `running` (a waiting step has no state; it is not an unknown screen) |
 | the frame the bot saw on a step | `run.steps[].frame` through `GET /frames/<ref>` (null on uneventful steps) |
+| what a run going on here sees now | `GET /frames/live/{run}` (optional `?max=<px>`, the longer side): a PNG from the run's memory, saved nowhere, `Cache-Control: no-store`, with the step in the `X-Step` header. 204: it has looked at none yet. 404: the run has ended or is not hosted here. An older daemon answers 404 too |
+| the frame a hold saved | `/ws` item `{"type": "frame", "scenario", "run", "seq", "frame"}`: step `seq`, which had saved none, now has `frame` (a `/frames` ref) as its own, in `run.steps[]` as well |
 | incident detail: frames, evidence, trace, feedback | `GET /api/incidents/{id}` |
 | live version, going live, pinned, pending count | `versions` |
 | version history | `versions.history[]` |

@@ -329,6 +329,11 @@ the zoom fits the frame. The finger is one switch for every step, run and
 report, and a reload shows the marks again; it leaves the boxes of what was
 recognised alone.
 
+Holding the run saves the frame of the step it stopped at, as that step's own,
+also when the step would have saved none. This is how an author gets hold of a
+screen the scenario does not react to: they pause on it, box it and hand it to
+the agent.
+
 A step without a frame of its own shows an earlier one, faint. On the page of a
 state, an event or a node that frame keeps the marks of the step it is from,
 when that step was in the same visit: the click that led to the wait. The page
@@ -437,6 +442,8 @@ later milestone).
 | A run's step detail | `run.db` in the run | the run | Older than 48 h: quiet steps are only counted per minute. Detail around errors and warnings shares 200 MB, warnings first. The file keeps the size it reached, for the run's later steps to reuse | 48 h, 200 MB | built |
 | A run's whole record, protected frames and incidents included | the run | the run | Older than the limit, counted back from the run's newest step | 7 days by default, in Settings > Advanced | planned (`planned/run-record-limit.md`) |
 | Ordinary frames | `frames/` in the run | the run | By time back from the newest frame, or by count, as Settings > Advanced says; the storage limit takes the oldest first across all runs, and the replay says where it cut. The time is counted from the run's newest frame, not the clock, so a paused or stopped run loses nothing while the author looks back. The whole rule: [ui-data-contract.md](ui-data-contract.md), Frame retention | 5 min (1–120) or 300 (50–5000); 20 per screen; storage limit off (1–500 GB) | built |
+| The frame of the step a hold stopped at, when that step had saved none | `frames/` in the run | the run | As an ordinary frame | as ordinary frames; one a hold | built |
+| What a run sees now (`GET /frames/live/{run}`) | nothing: the run's memory | — | The next step's takes its place; gone when the run ends | one frame | built; the panel does not show it yet |
 | Protected frames: warnings, errors and the 10 around a blocking step; frames an unsent draft uses (`held.json`) | `frames/` in the run | the run | With the run, or by the run-record limit. The author comes back to see what went wrong, a weekend later at most, so nothing smaller takes them | none of their own | built |
 | Incidents (evidence bundles) | `scenarios/<s>/runs/NNNN/incidents/<seq>-<kind>/` | the run | With the run. They are the run's evidence, and nothing else uses them. The folder is `<seq>-<kind>`, unique among the scenario's runs, and its id puts the scenario's name before that | none of their own | built |
 | Near misses: a condition scored just under its bar | nothing: not built | — | — | — | not built (owner, 2026-12-22: too little benefit). Measured read-only on three runs of a finished scenario (10.1 h with 91,892 scored steps, 0.4 h, 62 steps): one condition within 0.15 under its bar and none within 0.05 over it, and nothing went wrong after that one. A finished scenario's scores are clearly over or clearly under the bar, so a near-miss note would almost always be empty. While a scenario is being built its scores show in the rule card and the inspector, and thresholds are chosen from marks and verify. An unknown screen already names the state it came closest to, with score and bar. The near-miss crop folder (`settings.samples.dir`) is gone: nobody could see it. A scenario that names it, or `samples.near_miss`, still loads; they do nothing (built) |

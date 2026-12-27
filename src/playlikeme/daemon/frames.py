@@ -13,6 +13,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from playlikeme.store.git import StoreError
+
 log = logging.getLogger(__name__)
 
 # A run frame id is content-addressed, so its bytes never change. An incident
@@ -60,6 +62,33 @@ def _int_query(value: str, what: str) -> int:
         raise ValueError(f"{what} must be whole numbers") from None
 
 
+def _max_side(q) -> int | None:
+    if "max" not in q:
+        return None
+    max_side = _int_query(q["max"], "max")
+    if max_side <= 0:
+        raise ValueError("max must be a positive number")
+    return max_side
+
+
+async def _live(request) -> Response:
+    """The frame a run going on here looked at last, from its memory: docs/ui-data-contract.md."""
+    host = getattr(request.app.state, "host_runner", None)
+    try:
+        max_side = _max_side(request.query_params)
+    except ValueError as e:
+        return _bad(str(e))
+    try:
+        if host is None:
+            raise StoreError("no runs here")
+        got = await run_in_threadpool(host.look, request.path_params["run"], max_side)
+    except StoreError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    if got is None:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    return Response(got[1], media_type="image/png", headers={"Cache-Control": "no-store", "X-Step": str(got[0])})
+
+
 async def _frame(request) -> Response:
     ref = request.path_params["ref"]
     q = request.query_params
@@ -72,11 +101,7 @@ async def _frame(request) -> Response:
             box = tuple(_int_query(p, "box") for p in parts)
             if box[2] <= 0 or box[3] <= 0:
                 raise ValueError("box must have a positive width and height")
-        max_side = None
-        if "max" in q:
-            max_side = _int_query(q["max"], "max")
-            if max_side <= 0:
-                raise ValueError("max must be a positive number")
+        max_side = _max_side(q)
         try:
             img = await run_in_threadpool(request.app.state.auth.ws.frame, ref)
         except ValueError as e:
@@ -98,4 +123,4 @@ async def _frame(request) -> Response:
 
 
 def routes() -> list[Route]:
-    return [Route("/frames/{ref:path}", _frame)]
+    return [Route("/frames/live/{run}", _live), Route("/frames/{ref:path}", _frame)]

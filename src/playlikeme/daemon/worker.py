@@ -30,6 +30,7 @@ POLL_S = 0.25        # how often a yielded, held or paused run looks again
 _WRITE_S = 600.0     # at the end: how long what is left to write may take (nothing waits for it)
 _EXIT_S = 5.0        # and then the process, before it is ended
 _RELEASE_S = 5.0     # how long the tab may take to be let go
+_LOOK_S = 2.0        # how long to wait for the run's latest frame
 _SWAP_S = 1.0        # a run that waits takes a new version at once: how long to wait for its word
 
 
@@ -56,6 +57,13 @@ def activity_of(backend):
     from playlikeme.engine.activity import default_activity
     own = getattr(backend, "user_activity", None)
     return own() if callable(own) else default_activity()
+
+
+def _look(runner: Runner, max_side: int | None) -> tuple[int, bytes] | None:
+    """The run's latest frame as PNG bytes and its step, or None when it has looked at none yet."""
+    from playlikeme.daemon.frames import encode
+    frame = runner.latest
+    return None if frame is None else (frame.seq, encode(frame.image, max_side=max_side))
 
 
 # -- the run's process ---------------------------------------------------------
@@ -115,6 +123,9 @@ def main(conn, spec: RunSpec, target: str) -> None:
                     wake.set()
                     return
                 try:
+                    if what == "look":
+                        send("look", args[0], _look(runner, args[1]))
+                        continue        # the run goes on as it was
                     if what == "swap":
                         runner.request_swap(load_scenario(*args))
                     else:
@@ -166,6 +177,9 @@ class RunProcess:
         self._listeners: list[Callable[[StepReport], None]] = []
         self._why: dict[str, str] = {}
         self._last: StepReport | None = None
+        self._looking = threading.Lock()    # one look at a time: the pipe never fills with them
+        self._looks = 0                     # looks asked for so far: names each answer
+        self._seen: tuple[int, tuple[int, bytes] | None] = (0, None)   # the look answered last
 
     # -- as a backend: the process holds the real one --------------------------
 
@@ -240,6 +254,20 @@ class RunProcess:
             if self._last is not None and self._last.status in WAITING:
                 self._lock.wait_for(lambda: self.loaded is loaded, _SWAP_S)
 
+    def look(self, max_side: int | None = None) -> tuple[int, bytes] | None:
+        """The step and PNG bytes of the frame the run looked at last, straight from its memory; None
+        when it has none yet, or does not answer in time (it has ended)."""
+        with self._looking:
+            with self._lock:
+                self._looks += 1
+                n = self._looks
+            self._send("look", n, max_side)
+            with self._lock:
+                if not self._lock.wait_for(lambda: self._seen[0] == n, _LOOK_S):
+                    return None
+                got, self._seen = self._seen[1], (n, None)
+                return got
+
     def yield_reason(self, lang: str = "en") -> str:
         return self._why.get(lang, "")
 
@@ -262,11 +290,20 @@ class RunProcess:
             except OSError:
                 pass   # it has ended: `step` says so
 
+    def _looked(self, n: int, got: tuple[int, bytes] | None) -> None:
+        with self._lock:
+            self._seen = (n, got)
+            self._lock.notify_all()
+
     def _read(self) -> tuple:
-        try:
-            message = self._conn.recv()
-        except (EOFError, OSError):
-            raise RunFailed("the run's process ended unexpectedly") from None
+        while True:
+            try:
+                message = self._conn.recv()
+            except (EOFError, OSError):
+                raise RunFailed("the run's process ended unexpectedly") from None
+            if message[0] != "look":
+                break
+            self._looked(*message[1:])
         if message[0] == "failed":
             raise RunFailed(*message[1:])
         return message
@@ -283,5 +320,7 @@ class RunProcess:
                 return
             if what == "step":
                 self._tell(*rest)
+            elif what == "look":
+                self._looked(*rest)
             elif what in (until, "end"):
                 return

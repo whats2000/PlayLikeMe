@@ -277,3 +277,37 @@ def test_frame_keep_defaults_and_validation():
         FrameKeep(around_blocking=-1)
     with pytest.raises(ValidationError):
         FrameKeep(around_warning=-1)
+
+
+def test_a_hold_saves_the_frame_of_a_step_that_saved_none_once(build):
+    runner, store = build(mode=Mode.OBSERVE)
+    runner.run(4)
+    puts = len(store.states)
+    assert runner._prev_kept is None and runner.latest.seq == runner._last_seq
+    runner.hold()
+    first, again = runner.step(), runner.step()
+    assert first.kept_frame in _kept(store) and again.kept_frame is None
+    assert len(store.states) == puts + 1 and store.states[-1] == "menu"
+
+
+def test_a_hold_while_a_step_runs_saves_that_steps_frame(build):
+    runner, store = build(mode=Mode.OBSERVE)
+    runner.run(4)
+    puts, capture = len(store.states), runner.backend.capture
+
+    def held_meanwhile():
+        runner.hold()
+        return capture()
+    runner.backend.capture = held_meanwhile
+    report = runner.step()
+    assert report.status is RunStatus.HELD and report.frame in _kept(store) and report.kept_frame is None
+    runner.backend.capture = capture
+    assert runner.step().kept_frame is None and len(store.states) == puts + 1
+
+
+def test_a_hold_on_a_step_with_its_own_frame_saves_nothing_more(build):
+    runner, store = build(mode=Mode.OBSERVE)
+    runner.run(1)
+    puts = len(store.states)
+    runner.hold()
+    assert runner.step().kept_frame is None and len(store.states) == puts

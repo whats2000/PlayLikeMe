@@ -22,6 +22,7 @@ from playlikeme.engine.rundb import RunDb, open_run
 from playlikeme.engine.runlog import RunLog
 from playlikeme.engine.runner import Mode, Runner, RunStatus
 from playlikeme.scenario.load import load_scenario
+from playlikeme.store.git import StoreError
 from playlikeme.store.janitor import Janitor
 
 WAIT_S = 30
@@ -291,3 +292,28 @@ def test_a_log_is_the_same_with_and_without_a_writer(tmp_path):
             assert writer.close(WAIT_S)
         out.append((tmp_path / f"{name}.jsonl").read_text(encoding="utf-8"))
     assert out[0] == out[1]
+
+
+def test_the_latest_frame_is_seen_from_memory_and_a_hold_saves_it(hosted):
+    auth, sub, host = hosted(remote.menu)
+    rid = host.start("toy", "tab", mode="observe")
+    until(sub, lambda it: step(it) and it["seq"] >= 5 and it["frame"] is None)
+    files = len(list(auth.ws.run_dir(rid).glob("frames/*.png")))
+    seq, png = host.look(rid, 200)
+    assert seq >= 5 and png.startswith(b"\x89PNG")
+    assert len(list(auth.ws.run_dir(rid).glob("frames/*.png"))) == files     # nothing is saved for it
+    host.hold(rid)
+    # between two steps the last one is given its frame; while one runs, that one carries it
+    kept, _ = until(sub, lambda it: it["type"] == "frame" or (step(it) and it["status"] == "held" and it["frame"]))
+    assert auth.ws.frame(kept["frame"]) is not None
+    fid = kept["frame"].rsplit("/", 1)[1]
+    own = [ln for ln in lines(auth, rid) if ln["seq"] == kept["seq"] and ln["state"]]
+    assert [ln["frame"] for ln in own] == [fid]                               # it is that step's own
+    assert host.look(rid)[0] == kept["seq"]                                   # held, still answered
+    host.stop(rid)
+    until(sub, status("stopped"))
+    finished(host, rid, sub)
+    with pytest.raises(StoreError):
+        host.look(rid)
+    at = [ln for ln in lines(auth, rid) if ln["seq"] == kept["seq"] and ln["state"]]
+    assert [ln["frame"] for ln in at] == [fid] and auth.ws.frame(kept["frame"]) is not None    # after the end too

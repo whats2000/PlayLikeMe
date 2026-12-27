@@ -16,6 +16,7 @@ from playlikeme.daemon import frames as frames_mod
 from playlikeme.daemon.app import create_app
 from playlikeme.frame import Frame
 from playlikeme.imageio import write_image
+from playlikeme.store.git import StoreError
 
 PORT = 47615
 TOKEN = "t0ken-for-tests"
@@ -163,3 +164,23 @@ def test_unreadable_frame_is_a_sentence(env):
     bad.write_bytes(b"not a png")
     r = client.get("/frames/incident/toy-000001-stuck/4", headers=AUTH)
     assert r.status_code == 500 and r.json() == {"error": "that frame could not be read"}
+
+
+def test_live_frame_answers_and_refuses(env):
+    client, _ = env
+
+    class Host:
+        def look(self, run, max_side=None):
+            if run != "toy-0001":
+                raise StoreError(f"no run {run}")
+            return self.got and (7, frames_mod.encode(IMG, max_side=max_side))
+    host = client.app.state.host_runner = Host()
+    host.got = True
+    r = client.get("/frames/live/toy-0001?max=64", headers=AUTH)
+    assert r.status_code == 200 and r.headers["x-step"] == "7" and r.headers["cache-control"] == "no-store"
+    assert max(_png(r).shape[:2]) == 64
+    host.got = None
+    assert client.get("/frames/live/toy-0001", headers=AUTH).status_code == 204
+    assert client.get("/frames/live/other", headers=AUTH).status_code == 404
+    assert client.get("/frames/live/toy-0001?max=0", headers=AUTH).status_code == 400
+    assert client.get("/frames/live/toy-0001").status_code == 401
