@@ -47,10 +47,6 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 
 ---
 
-## 🖥️ Local engine
-
-`playlikeme serve` starts one local engine that the panel and an agent share. It listens on `127.0.0.1` only (default port 47615, `--port` to change) and keeps its state (the token, settings, handoff queue and log) in a workspace folder (`--workspace`). Everything the engine writes stays in the app's own folder: run from a clone of this repo, that is the clone (its `workspace/` and `scenarios/`, both ignored by git; it also serves the panel built in `panel/dist`); for the released app, the folder it is installed in. Nothing goes to the user data folder, and the debug Chrome's profile is `workspace/chrome-profile/`. Each scenario keeps its runs in its own folder (`runs/<run>/`, each with its log, frames and incidents) and what this computer keeps for it in `.plm/` (your marks among them), which its git never versions. A folder laid out the old way, or a workspace an earlier version kept in the user data folder, is moved into this layout on the first start. `--workspace`, `--scenarios` and `--ui-dir` name other folders. It prints a panel URL that carries a session token (exchanged for a cookie; the same token is the MCP bearer) and the MCP address; the token is kept in `token` in the workspace and stays the same across starts, so an agent's MCP config keeps working (delete the file to get a new token on the next start). A second `serve` on the same workspace refuses and names the running address. Stop it with Ctrl+C. It needs git 2.40 or newer.
-
 ## 👥 Who it's for
 
 | | What you do | What you need |
@@ -71,7 +67,7 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 4. Run it. The first run goes through observe-only and safe mode.
 
 > [!WARNING]
-> Keep the game window the size it had when the run started, and leave the page zoom alone. A scenario recognises the game by its pixels, so resizing the window or zooming the page (Ctrl + / Ctrl -) while it runs makes detection fail, and the scenario stops. If a scenario stops on a screen it should know, or says the game view has a different size, check the window size first: put it back to its earlier size and reset the zoom with Ctrl+0, then continue.
+> Don't resize the game window or zoom the page while a scenario runs: it can't recognise the game any more and stops. If that happens, put the window back to its earlier size, reset the zoom with Ctrl+0, then continue.
 
 ### ✍️ Build a scenario
 
@@ -84,7 +80,15 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-The last command starts the engine and prints the panel URL. Open the clone in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it. Your scenarios live in the clone's `scenarios/` folder, each its own git repository. `serve` also writes the MCP config for Claude Code, VS Code, Codex, Gemini CLI and Cursor into the clone, so your agent can use the panel right away; it asks you to approve the server the first time. What you hand to the agent in the panel waits in its inbox: type `/plm-inbox` in the agent's chat to have it dealt with now, or `/plm-inbox watch` to have it picked up as you send.
+The last command starts the engine and prints the panel URL. Ctrl+C stops it.
+
+1. Open the clone in VS Code, open the URL in VS Code's built-in browser, and keep your coding agent's chat next to it.
+2. Approve the `playlikeme` server when the agent asks, the first time. It is set up already for Claude Code, VS Code, Codex, Gemini CLI and Cursor.
+3. What you hand to the agent in the panel waits in its inbox. Type `/plm-inbox` in the agent's chat to have it dealt with now, or `/plm-inbox watch` to have it picked up as you send.
+
+> [!IMPORTANT]
+> - Your scenarios and their runs are in the clone's `scenarios/` folder. If you delete the clone, they go with it.
+> - Don't share the `workspace/` folder: the Chrome profile in it is signed in to your games.
 
 ### 🛠️ Work on the platform
 

@@ -47,10 +47,6 @@ PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作
 
 ---
 
-## 🖥️ 本機引擎
-
-`playlikeme serve` 會啟動一個本機引擎，面板和 agent 共用它。它只在 `127.0.0.1` 監聽（預設埠 47615，用 `--port` 更改），狀態（token、設定、交辦佇列和日誌）存在工作區資料夾（`--workspace`）。引擎寫下的所有東西都留在 app 自己的資料夾：從這個 repo 的 clone 執行時就是 clone（它的 `workspace/` 和 `scenarios/`，git 都不追蹤；它也提供 `panel/dist` 裡建置好的面板），正式版則是它安裝的資料夾。不會寫到使用者資料夾，偵錯用 Chrome 的設定檔在 `workspace/chrome-profile/`。每個腳本的執行紀錄放在它自己的資料夾（`runs/<run>/`，各自有日誌、畫面和事故），這台電腦為它保留的東西放在 `.plm/`（包括你的標記），它的 git 不會把這些納入版本。舊版配置的資料夾，或舊版放在使用者資料夾的工作區，會在第一次啟動時搬進這個配置。`--workspace`、`--scenarios` 和 `--ui-dir` 可以指定別的資料夾。啟動後會印出帶有 session token 的面板網址（token 會換成 cookie，同一個 token 也是 MCP 的 bearer）和 MCP 位址。token 存在工作區的 `token` 檔，重新啟動也不會變，所以 agent 的 MCP 設定可以一直用（刪掉這個檔，下次啟動就會產生新的 token）。在同一個工作區再執行一次 `serve` 會被拒絕，並告訴你正在執行的位址。按 Ctrl+C 停止。需要先安裝 git 2.40 或更新版本。
-
 ## 👥 適合誰
 
 | | 做什麼 | 需要什麼 |
@@ -71,7 +67,7 @@ PlayLikeMe 是透過畫面操作遊戲的自動化工具。你錄下一輪操作
 4. 執行。第一次會先經過只觀察模式和安全模式。
 
 > [!WARNING]
-> 腳本執行時，請不要改變遊戲視窗的大小，也不要縮放網頁。腳本是靠畫面上的像素辨識遊戲的，執行中拉動視窗大小或縮放網頁（Ctrl + / Ctrl -）都會讓辨識失敗，腳本就會停下來。如果腳本停在它應該認得的畫面，或提示遊戲畫面大小不同，請先檢查視窗大小：把視窗調回原本的大小，並按 Ctrl+0 還原縮放，再繼續執行。
+> 腳本執行時，不要改變遊戲視窗的大小，也不要縮放網頁，否則腳本會認不出畫面而停下來。如果發生了，把視窗調回原本的大小，按 Ctrl+0 還原縮放，再繼續執行。
 
 ### ✍️ 製作腳本
 
@@ -84,7 +80,15 @@ pnpm -C panel build
 uv run playlikeme serve
 ```
 
-最後一行會啟動引擎並印出面板網址。用 VS Code 開啟這個 clone，在 VS Code 內建瀏覽器打開網址，旁邊放你的 coding agent 對話視窗。你的腳本放在 clone 的 `scenarios/` 資料夾，每個都是自己的 git repo。`serve` 也會把 Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 的 MCP 設定寫進 clone，agent 馬上就能操作面板；第一次使用時會請你核准這個伺服器。你在面板交給 agent 的事項會放在它的收件匣：在 agent 的對話輸入 `/plm-inbox` 讓它現在處理，或輸入 `/plm-inbox watch` 讓它在你交出時就接手。
+最後一行會啟動引擎並印出面板網址，按 Ctrl+C 停止。
+
+1. 用 VS Code 開啟這個 clone，在 VS Code 內建瀏覽器打開網址，旁邊放你的 coding agent 對話視窗。
+2. agent 第一次使用時會請你核准 `playlikeme` 伺服器，按核准即可。Claude Code、VS Code、Codex、Gemini CLI 和 Cursor 都已經設定好。
+3. 你在面板交給 agent 的事項會放在它的收件匣。在 agent 的對話輸入 `/plm-inbox` 讓它現在處理，或輸入 `/plm-inbox watch` 讓它在你交出時就接手。
+
+> [!IMPORTANT]
+> - 你的腳本和執行紀錄都放在 clone 的 `scenarios/` 資料夾。刪掉 clone，它們也會跟著不見。
+> - 不要把 `workspace/` 資料夾分享給別人，裡面的 Chrome 設定檔登入了你的遊戲。
 
 ### 🛠️ 開發平台
 
