@@ -65,11 +65,11 @@ def test_it_saves_a_frame_on_each_screen_change_and_pins_none(tmp_path):
     assert store.flags == 0
 
 
-def test_the_scenario_with_a_state_still_pauses_on_an_unknown_screen(tmp_path):
+def test_a_run_that_acts_still_pauses_on_an_unknown_screen(tmp_path):
     doc = toy_doc()
     doc.setdefault("limits", {})["unknown_grace_ms"] = 500
     loaded = load_scenario(write_toy_scenario(tmp_path, doc))
     clock = FakeClock()
-    runner = Runner(loaded, ToyBackend(clock, start="blank"), clock, mode=Mode.OBSERVE, seed=1)
+    runner = Runner(loaded, ToyBackend(clock, start="blank"), clock, mode=Mode.SAFE, seed=1)
     reports = runner.run(60)
     assert reports[-1].pause is not None and reports[-1].pause.key == "pause.unknown_state"

@@ -27,6 +27,7 @@ class Health:
 
 class BackendError(Exception):
     """The backend could not capture or send input."""
+    gone = False    # the game itself is gone (its tab or browser was closed): it will not come back by itself
 
 
 class Backend(Protocol):

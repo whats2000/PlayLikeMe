@@ -27,6 +27,7 @@ from playlikeme.engine.values import Values
 from playlikeme.frame import Frame
 from playlikeme.i18n import t
 from playlikeme.nodes.protocol import Verdict
+from playlikeme.scenario.launch import at_density
 from playlikeme.scenario.schema import Event
 
 
@@ -40,7 +41,7 @@ class RunStatus(StrEnum):
     RUNNING = "running"
     EXPECTING = "expecting"
     PAUSED = "paused"        # stopped with an incident
-    YIELDED = "yielded"      # the user is using the computer; resumes when idle
+    YIELDED = "yielded"      # the user is using the computer, or (Observe) hides the game; goes on by itself
     HELD = "held"            # paused by the user (hold / resume)
     STOPPED = "stopped"
 
@@ -74,6 +75,7 @@ class StepReport:
     before_frame: str | None = None   # turning unknown: the last recognised step's frame, kept now
     version: str | None = None     # the scenario version this step ended on
     shed: bool = False             # its details were let go: the writer was too far behind
+    waiting: Pause | None = None   # Observe, yielded: why there is nothing to look at now
     kept_frame: str | None = None  # held or stopped here: what the run saw last, saved for the author to look at
 
 
@@ -122,8 +124,10 @@ def _deciding(records: list[ConditionRecord]) -> ConditionRecord | None:
 class Runner:
     def __init__(self, loaded, backend, clock, mode: Mode = Mode.LIVE,
                  incidents_dir: Path | None = None, seed: int = 0, activity=None,
-                 run_log=None, frame_store=None, writer=None):
-        """`writer` (a store.janitor.Janitor) takes everything a step leaves to be kept or told
+                 run_log=None, frame_store=None, writer=None, view=None):
+        """`view` ((width, height) in device pixels, density): the size the run keeps to its end, whatever
+        version it runs; None: the scenario's own.
+        `writer` (a store.janitor.Janitor) takes everything a step leaves to be kept or told
         (frames, the log, the listeners), in order, on its own thread, so the
         loop never waits for a disk or a reader. None: all of it is done within the step."""
         self.loaded = loaded
@@ -136,6 +140,8 @@ class Runner:
         self.values = Values(self.scenario.counters, [c.name for c in self.scenario.collections],
                              self.scenario.flags)
         self.processor = EventProcessor(loaded, self.values, clock, random.Random(seed), self.trace)
+        self.view = view
+        self.processor.viewport = view and view[0]
         self.status = RunStatus.RUNNING
         self.state: str | None = None
         self.pause: Pause | None = None
@@ -150,6 +156,8 @@ class Runner:
         self._hold_until = 0  # no input before this time (an event's delay_after_ms)
         self._recoveries = 0  # on_unknown events run during this unknown spell
         self._needs_fit = True        # lock the tab to the recorded view first
+        self._refitted = False        # Observe: locked again by itself since the last frame of the right size
+        self._waits_for: str | None = None    # Observe: what the trace last said it waits for
         self.activity = activity or NoActivity()
         self._warned_no_activity = False
         self._resumed_ms: int | None = None   # when the user last pressed continue
@@ -206,6 +214,7 @@ class Runner:
                     self._needs_fit = True       # continuing locks the view again
                 self.status, self.pause, self._expect = RunStatus.RUNNING, None, None
                 self._unknown_since, self._recoveries = None, 0
+                self._refitted = False
                 self._last_new_ms = self.clock.now_ms()
                 # continuing is the user's own word: their touches before it do not hold the
                 # run back for the idle wait; a touch after it does
@@ -264,6 +273,11 @@ class Runner:
     def yield_reason(self, lang: str = "en") -> str:
         return t(getattr(self.activity, "reason_key", "pause.user_active"), lang).format(
             seconds=f"{self.scenario.settings.resume_after_idle_ms / 1000:g}")
+
+    def _beside_user(self) -> bool:
+        """It observes a game the user is playing. A replay has nobody beside it: it stops where the
+        scenario loses its way, for that is what a replay is for."""
+        return self.mode is Mode.OBSERVE and not getattr(self.backend, "recording", False)
 
     def _user_active(self) -> bool:
         idle = self.activity.idle_ms()
@@ -383,8 +397,8 @@ class Runner:
         """Pin the frames around a step that went wrong, by class.
 
         Blocking (held up the run): a pause (which also writes an incident), an
-        incident, or an unidentified screen or a "did not settle" refusal that has
-        outlasted STREAK_MS. Pins the step's frame plus `settings.frames.around_blocking`
+        incident, or an unidentified screen (not in Observe) or a "did not settle" refusal
+        that has outlasted STREAK_MS. Pins the step's frame plus `settings.frames.around_blocking`
         before and after. For a streak the frames pinned run from before the streak's
         first step through the step that flags (every later step of the streak flags
         again, so the pins extend to the count after the streak's end).
@@ -415,6 +429,8 @@ class Runner:
             new_unknown = unknown and report.status is RunStatus.RUNNING and "unknown" not in self._streaks
             settle = bool(report.refused) and all(why == "did not settle" for _, why in report.refused)
             marks = [self._streak("unknown", unknown, now), self._streak("settle", settle, now)]
+            if self._beside_user():
+                marks = []     # nothing is held up, and the user may walk there for hours: only its first step
         marks = [m for m in marks if m is not None]
         if report.pause is not None and "unknown" in self._streaks:
             # a pause on an unknown screen pins the whole unknown spell (the span its incident's
@@ -446,8 +462,7 @@ class Runner:
         with self._control:
             new = self._swap.scenario if self._swap is not None else None
             if (new is not None and self._expect is None and state in new.states
-                    and tuple(new.viewport) == tuple(self.scenario.viewport)
-                    and new.scale == self.scenario.scale):
+                    and self._view(new) == self._view()):
                 self._apply_swap()
 
     def _apply_swap(self, trace: bool = True) -> None:
@@ -475,6 +490,7 @@ class Runner:
             except KeyError:
                 pass
         processor = EventProcessor(loaded, values, self.clock, old.rng, self.trace)
+        processor.viewport = old.viewport
         processor.previous_frame, processor.input_frame = old.previous_frame, old.input_frame
         processor.state = old.state
         # This step's records so far (interrupts, identification) stay with its report.
@@ -486,8 +502,7 @@ class Runner:
         old.timers.stop()
         if self.status is RunStatus.STOPPED:
             processor.timers.stop()
-        if (tuple(scenario.viewport) != tuple(self.scenario.viewport)
-                or scenario.scale != self.scenario.scale):
+        if self._view(scenario) != self._view():
             self._needs_fit = True
         self.loaded, self.scenario, self.values, self.processor = loaded, scenario, values, processor
         if self.state not in scenario.states:
@@ -508,7 +523,8 @@ class Runner:
         wait is two lines, not one per poll."""
         report = rec.report
         if report.status in (RunStatus.HELD, RunStatus.PAUSED, RunStatus.YIELDED) and not report.swapped:
-            span = (report.status, None if report.pause is None else (str(report.pause.kind), report.pause.key),
+            why = report.pause or report.waiting
+            span = (report.status, None if why is None else (str(why.kind), why.key),
                     report.stop_reason)
             if span == self._logged_wait:
                 return
@@ -569,7 +585,9 @@ class Runner:
             return StepReport(seq, None, status=RunStatus.PAUSED, pause=self.pause)
         if self.status in (RunStatus.HELD, RunStatus.STOPPED):
             return StepReport(seq, None, status=self.status, stop_reason=self.stop_reason)
-        if self.status is RunStatus.YIELDED:
+        if self.status is RunStatus.YIELDED and self._beside_user():
+            self._set_status(RunStatus.RUNNING)      # it looks again at every step, whatever the user does
+        elif self.status is RunStatus.YIELDED:
             if self._user_active():
                 return StepReport(seq, None, status=RunStatus.YIELDED)
             self.status, self._expect, self._unknown_since = RunStatus.RUNNING, None, None
@@ -592,31 +610,33 @@ class Runner:
     def _step(self, report: StepReport) -> StepReport:
         if self._needs_fit and hasattr(self.backend, "fix_view"):
             self._needs_fit = False
-            vw, vh = self.scenario.viewport
+            self.view = at_density(self.view, getattr(self.backend, "dpr", None))
+            self.processor.viewport = self.view and self.view[0]
+            (vw, vh), scale = self._view()
             try:
-                fitted = self.backend.fix_view(vw, vh, self.scenario.scale)
+                fitted = self.backend.fix_view(vw, vh, scale)
             except BackendError:
                 fitted = False
             self.trace.add(self.clock.now_ms(), report.seq, self.state, "fix_view",
-                           size=f"{vw}x{vh}", scale=self.scenario.scale, ok=fitted)
-            if not fitted:
+                           size=f"{vw}x{vh}", scale=scale, ok=fitted)
+            if not fitted and not self._refitted:
                 # Without a declared scale the lock used today's density, which may
                 # not be the one the scenario was made at, or draw its size at all.
-                key = "pause.viewport_unfit" if self.scenario.scale else "pause.viewport_unfit_no_scale"
+                key = "pause.viewport_unfit" if scale else "pause.viewport_unfit_no_scale"
                 return self._pause(report, IncidentKind.VIEWPORT_MISMATCH, key, w=vw, h=vh)
         try:
             frame = self.backend.capture()
         except BackendError as e:
-            return self._pause(report, IncidentKind.CAPTURE_STALLED, "pause.capture_failed",
-                               error=str(e))
+            look = self._pause if e.gone else self._cannot_look      # a closed tab never comes back by itself
+            return look(report, IncidentKind.CAPTURE_STALLED, "pause.capture_failed", error=str(e))
         report.seq = frame.seq
         now = self.clock.now_ms()
         if frame.seq == self._last_seq:
             # No new frame: nothing to decide on. Only the stall clock runs.
             report.state, report.status = self.state, self.status
             if now - self._last_new_ms >= self.scenario.limits.frame_stall_ms:
-                return self._pause(report, IncidentKind.CAPTURE_STALLED, "pause.capture_stalled",
-                                   seconds=f"{(now - self._last_new_ms) / 1000:.1f}")
+                return self._cannot_look(report, IncidentKind.CAPTURE_STALLED, "pause.capture_stalled",
+                                         seconds=f"{(now - self._last_new_ms) / 1000:.1f}")
             return report
         self._last_seq, self._last_new_ms = frame.seq, now
         self.frames.append(frame)
@@ -625,9 +645,13 @@ class Runner:
         self._this_frame = frame
         if not self._viewport_ok(frame):
             w, h = frame.size
-            vw, vh = self.scenario.viewport
-            return self._pause(report, IncidentKind.VIEWPORT_MISMATCH, "pause.viewport_mismatch",
-                               w=w, h=h, vw=vw, vh=vh)
+            vw, vh = self._view()[0]
+            return self._cannot_look(report, IncidentKind.VIEWPORT_MISMATCH, "pause.viewport_mismatch",
+                                     w=w, h=h, vw=vw, vh=vh)
+        self._refitted = False
+        if self._waits_for is not None:
+            self._waits_for = None
+            self.trace.add(now, frame.seq, self.state, "sees_again")
 
         # Interrupts first: a global screen event that runs ends this step.
         self.processor.state = self.state
@@ -671,8 +695,9 @@ class Runner:
             if self._unknown_since is None:
                 self._unknown_since = now
             self.trace.add(now, frame.seq, None, "unknown", why=key)
-            # with no states yet every screen is unknown, and that is expected: it only watches
-            if (self.scenario.states
+            # Beside the user it only watches: they walk where the scenario does not know its way, and
+            # seeing that is what they run it for (with no states yet, every screen is unknown)
+            if (self.scenario.states and not self._beside_user()
                     and now - self._unknown_since >= self.scenario.limits.unknown_grace_ms):
                 if self._recoveries:
                     key, args = "pause.unknown_after_recovery", {"count": self._recoveries}
@@ -692,8 +717,31 @@ class Runner:
 
     # -- internals ----------------------------------------------------------
 
+    def _cannot_look(self, report: StepReport, kind: IncidentKind, key: str, **args) -> StepReport:
+        """The step has no picture to go by (`key` says why). A run that acts pauses. One that observes
+        beside the user sends no input, and they switch windows, minimise and zoom all the time: it
+        waits, with no incident, looks again at every step and goes on by itself."""
+        zoomed = kind is IncidentKind.VIEWPORT_MISMATCH
+        if not self._beside_user() or zoomed and not hasattr(self.backend, "fix_view"):
+            return self._pause(report, kind, key, **args)
+        if zoomed:      # set back once, not again and again under the user's hands
+            self._needs_fit, self._refitted = not self._refitted, True
+        self._set_status(RunStatus.YIELDED)
+        self._unknown_since = None
+        report.status, report.waiting = self.status, Pause(kind, "wait.look")
+        if self._waits_for != key:
+            self._waits_for = key
+            self.trace.add(self.clock.now_ms(), report.seq, self.state, "waits", why=key, **args)
+        return report
+
     def _viewport_ok(self, frame: Frame) -> bool:
-        return frame.size == tuple(self.scenario.viewport)
+        return frame.size == self._view()[0]
+
+    def _view(self, scenario=None) -> tuple[tuple[int, int], float | None]:
+        """The size and density the tab is locked to: the run's own, else those of `scenario` (the one
+        running)."""
+        s = scenario or self.scenario
+        return self.view or (tuple(s.viewport), s.scale)
 
     def _identify(self, frame: Frame, closest: bool = False) -> tuple[str | None, str, dict]:
         """With `closest`, also keeps in `_closest` the state the frame came closest to, by the

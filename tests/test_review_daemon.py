@@ -188,7 +188,7 @@ def test_a_paused_run_logs_its_wait_once(tmp_path):
     auth = Authoring(toy_workspace(tmp_path), FakeClock())
     clock = FakeClock()
     backend = ToyBackend(clock, start="menu")
-    run, runner = _toy_runner(auth, backend, clock)
+    run, runner = _toy_runner(auth, backend, clock, Mode.SAFE)      # (an observing run waits)
     for _ in range(2):
         runner.step()
     backend.fail = True

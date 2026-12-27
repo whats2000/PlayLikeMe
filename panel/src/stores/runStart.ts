@@ -75,6 +75,10 @@ export const useRunStart = defineStore('runStart', () => {
   const listing = ref<'idle' | 'loading' | 'ok' | 'none'>('idle')
   /** what a launch opens (null: not read, or the daemon could not say) */
   const plan = ref<LaunchPlan | null>(null)
+  /** counts reads and saves of the plan: an answer overtaken by a later one is dropped */
+  let planTurn = 0
+  /** the read on its way (never rejects) */
+  let planRead: Promise<void> = Promise.resolve()
   /** what is wrong with the page or the size typed */
   const planMsg = ref<PlanMsg | null>(null)
   /** saves go one after another: each answer is the whole plan */
@@ -145,17 +149,28 @@ export const useRunStart = defineStore('runStart', () => {
   }
 
   /** what a launch would open, best effort: the box shows dashes where the daemon cannot say */
-  async function readPlan(): Promise<void> {
+  async function askPlan(): Promise<void> {
     const id = scenario.value
-    plan.value = null
-    planMsg.value = null
     if (!id) return
+    const turn = ++planTurn
     try {
       const p = await api.launchPlan(id)
-      if (scenario.value === id) plan.value = p
+      if (scenario.value === id && turn === planTurn) plan.value = p
     } catch {
       /* the launch itself still works: the daemon reads the declaration again */
     }
+  }
+  function readPlan(): Promise<void> {
+    plan.value = null
+    planMsg.value = null
+    return (planRead = askPlan())
+  }
+
+  /** For a reader other than the start box (a handoff): the plan as it is now. The box that is open
+   * keeps it itself. Never rejects. */
+  function knowPlan(): Promise<void> {
+    if (!isOpen.value) planRead = askPlan()
+    return planRead
   }
 
   /** Have this computer open the page or size typed instead of the scenario's; empty goes back to the
@@ -183,6 +198,7 @@ export const useRunStart = defineStore('runStart', () => {
     planSaves = saved.catch(() => {})
     try {
       const p = await saved
+      planTurn++
       if (scenario.value === id) plan.value = p
       return true
     } catch (e) {
@@ -198,6 +214,7 @@ export const useRunStart = defineStore('runStart', () => {
   // the scenario is known only once its document is read: a box opened before that reads it then
   watch(scenario, () => {
     if (isOpen.value) void readPlan()
+    else plan.value = null // it was the other scenario's
   })
 
   /** the port in use, best effort: a daemon that cannot say leaves the tabs working */
@@ -607,7 +624,7 @@ export const useRunStart = defineStore('runStart', () => {
   return {
     isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen, locked, empty, barred,
     port, portRemembered, finding, portEditing, portMsg, findPort, editPort, restorePort, clearPortMsg,
-    plan, planMsg, savePlan, clearPlanMsg, looked, launching, launched, landed, canLaunch, waitingForPage, launch,
+    plan, planMsg, knowPlan, savePlan, clearPlanMsg, looked, launching, launched, landed, canLaunch, waitingForPage, launch,
     rememberedMode, refreshTargets, open, close, pickTarget, pickMode, start,
   }
 })

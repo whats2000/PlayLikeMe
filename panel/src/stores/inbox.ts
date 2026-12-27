@@ -30,6 +30,7 @@ export const waits = (x: Pick<InboxItem, 'state'>): boolean => x.state === 'new'
 interface SentMark {
   n: number
   target: MarkTarget
+  address?: string | null
 }
 
 /** the composer's own words and marks, set aside while an item or a draft has it (they come back) */
@@ -194,6 +195,7 @@ export const useInbox = defineStore('inbox', () => {
           showStep: true,
         },
         thumb: x.pics.includes(m.n) ? await api.inboxPicData(x.id, m.n) : null,
+        ...(m.address !== undefined ? { sent: { scenario: x.scenario, address: m.address } } : {}),
       })),
     )
   }

@@ -25,7 +25,7 @@ const review = useReview()
 const run = useRun()
 /** the frame's width over its height: docked at the bottom, the frame column is as wide as the picture (inspector.css) */
 const frameAspect = computed(() => {
-  const [w, h] = run.doc?.scenario.viewport ?? [0, 0]
+  const [w, h] = run.viewport ?? [0, 0]
   return w > 0 && h > 0 ? w / h : 16 / 9
 })
 

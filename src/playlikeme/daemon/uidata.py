@@ -16,6 +16,7 @@ from playlikeme.store.frame_budget import CUT_FILE
 from playlikeme.engine.rundb import RunReader, nothing
 from playlikeme.engine.runlog import read_end
 from playlikeme.i18n import LANGS, t
+from playlikeme.imageio import png_size
 from playlikeme.scenario.schema import Event, NodeRef, Scenario
 from playlikeme.store.workspace import RUN_ID
 
@@ -237,6 +238,7 @@ def _run(auth: Authoring, sid: str, rid: str, db: RunReader | None, hosted: dict
         ("stopped", last.get("stop")) if last.get("status") == "stopped" else (None, NOT_HERE))
     return {
         "id": rid, "scenario": sid, "kind": kind, "mode": hosted["mode"] if hosted else last.get("mode"),
+        "viewport": _viewport(auth, rid, db, hosted, scenario),
         "clock": {"replay": "synthetic", "live": "engine"}.get(kind),
         "wall_start": n["wall_start"], "wall_end": n["wall_end"], "wall_estimated": n["wall_estimated"],
         "start_ms": n["start_ms"], "end_ms": n["end_ms"],
@@ -250,6 +252,16 @@ def _run(auth: Authoring, sid: str, rid: str, db: RunReader | None, hosted: dict
         "incidents": _incidents(auth, sid, rid, db) if db is not None else [],
         "limit_cut": _limit_cut(auth, rid),
     }
+
+
+def _viewport(auth: Authoring, rid: str, db: RunReader | None, hosted: dict | None, scenario: dict) -> list[int]:
+    """The size of the run's frames: a launch may have opened another than the scenario's. An ended
+    run's is read from its newest frame still kept."""
+    if hosted and hosted.get("viewport"):
+        return hosted["viewport"]
+    folder = auth.ws.run_dir(rid) / "frames"
+    sizes = (png_size(folder / f"{f['frame']}.png") for f in (db.frames(limit=50) if db is not None else []))
+    return list(next(filter(None, sizes), scenario["viewport"]))
 
 
 def _limit_cut(auth: Authoring, rid: str) -> bool:

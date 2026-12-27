@@ -15,7 +15,7 @@ const props = defineProps<{ span: Span; tail: string; size: 'card' | 'pv' }>()
 const { t } = useI18n()
 const run = useRun()
 const agent = useAgent()
-const aspect = computed(() => `${run.doc?.scenario.viewport?.[0] ?? 16} / ${run.doc?.scenario.viewport?.[1] ?? 9}`)
+const aspect = computed(() => `${run.viewport?.[0] ?? 16} / ${run.viewport?.[1] ?? 9}`)
 const head = computed(() => {
   const st = agent.story
   const own = st && st.id === props.span.incident ? st.steps[0]?.frame : null

@@ -45,6 +45,15 @@ author checks every change in the panel. These rules hold for any agent.
 - Cut templates only from frames the engine recorded. A screenshot taken any
   other way can differ in size, scale and colour from what a run sees.
 
+- A run keeps the size it was launched at, which the author may have set for
+  their computer: a frame can be another size than the scenario's `viewport`.
+  A handoff's `<runtime>` says what is set, and so do `get_status` and
+  `get_scenario` ("set on this computer"); nothing said, nothing is set.
+  It is theirs for this computer: never copy it into the scenario unless they
+  ask for that size to be the scenario's.
+  The first screens of a new scenario: set `viewport` to the size of the frame
+  they are cut from, and `launch.window` (CSS px, `viewport` / `scale`).
+
 ## Change through drafts
 
 - Every change is a draft made with `propose_change`. The author decides

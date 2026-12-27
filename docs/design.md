@@ -331,7 +331,8 @@ recognised alone.
 
 **What the run sees now.** With nothing selected, the inspector is the run's own
 view: while the author follows a run that goes on, its picture is what the
-engine sees now, renewed with each step, also on steps that save no frame. With
+engine sees now, renewed with each step, also on steps that save no frame. The
+marks of what the step did, or in Observe would do, are on it at all of them. With
 a node, an event or a state selected the picture is the frame that one
 captured, as it always is, whether the run goes on, is held or has stopped. The
 two never mix, so there is no switch and no label for "live": a picture that is
@@ -599,7 +600,19 @@ to be revised to this split and approved before it is built.
 
 Defined by what they may touch (lesson 16):
 
-- **Observe**: perception only, no input. Safe while the user plays.
+- **Observe**: perception only, no input. Safe while the user plays: they
+  check the scenario against what they do by hand, so nothing they do pauses
+  it. One rule covers it all: with no picture to go by (the window minimised,
+  another tab in front, the page zoomed) it waits, opens no incident, looks
+  again at every step and goes on by itself; a zoomed page is set back once.
+  The title bar goes on saying it runs, with ⏸, and that the game is out of
+  view; the live picture stays the last one seen.
+  A screen the scenario does not know is recorded as unknown and the run goes
+  on; the first frame of each such stretch is a protected one. It pauses only
+  for what will not mend by itself: the game's tab or its browser closed, a
+  node that fails, a view that cannot be set. A replay of recorded frames has
+  nobody beside it and still pauses, with an incident, where the scenario
+  loses its way.
 - **Safe**: input allowed, irreversible actions refused.
 - **Live**: everything.
 
@@ -626,12 +639,29 @@ the run pauses and says so; continuing locks it again. The README tells
 players to leave the size alone. The engine checks every frame against the
 recorded size and never clicks on coordinates computed for another size.
 
+**A run keeps the size it was launched at, to its end.** The size in the start
+box is a runtime value: it ranks above the scenario's, is never written into
+the scenario, stays set on this computer for every later run, and only the
+button beside it goes back to the scenario's. The agent reads it, and the page
+set the same way, in every handoff (`<runtime>`) and from `get_status` and
+`get_scenario`. With none set, the size is the scenario's own. So a scenario made on another computer can be run at a size
+that fits this one, and mended while it runs. Its templates and fixed places
+were made at the scenario's size and are not converted: what is not recognised
+at another size is unknown, as ever, and a run that acts is best tried in
+Observe or Safe first. The run's size is `run.viewport` in the document, and
+its frames, marks and boxes are in it. Where the
+scenario declares no `scale`, the size typed is the page area and the run
+locks it at the display's own pixel density: at any other, Chrome shrinks and
+restores the page on screen at every capture. A new scenario has 1280 x 720
+and no `scale`, and until something is built in it a run opens that page area
+the same way, so a launch and a run give the same size on any display.
+
 ### Small rendering differences
 
 Graphics cards, drivers and browser versions draw a few pixels differently.
 Thresholds keep a margin for this, and a newly imported scenario first runs
-in Observe mode. When a screen is still not recognised, the scenario stops
-on that frame and the player fixes it in the panel: draw the box again on
+in Observe mode, where a screen it does not recognise is recorded (a run that
+acts stops on it). The player goes to that frame in the panel and fixes it: draw the box again on
 this machine's frame, test it, and save it as a new variant beside the old
 one. This is why hand editing has to be as easy as in Klick'r.
 
@@ -770,7 +800,7 @@ launch:
   scenario that has it, as it refuses any key it does not know.
 - **The size.** `window` is the page area, not the outer window. Without it
   the page area is the recorded `viewport` divided by `scale` (by 1 without
-  one). Before the first step the run still locks the view exactly (see A
+  one). Before the first step the run locks the view to that size exactly (see A
   fixed view of the game); the launch only makes the window close to it, so
   the player sees the whole game. The launch measures the page area over CDP
   and corrects the outer window by the difference (`Browser.setWindowBounds`),
@@ -1701,8 +1731,8 @@ gets only three things: the header line's context, the author's words with
 each @圖片N said in place (what it points at, its address, how to read its
 picture), and the shared rules.
 
-The handoff is one fixed text in XML sections: `<where>`, `<images>` and
-`<verify>` inside `<context>`, then `<author_request>` and `<rules>`. The
+The handoff is one fixed text in XML sections: `<where>`, `<runtime>`,
+`<images>` and `<verify>` inside `<context>`, then `<author_request>` and `<rules>`. The
 panel builds it, 預覽 shows it as it is, and the daemon stores it as the
 handoff's prompt; `get_inbox(id)` gives the agent that prompt
 (`get_handoffs`, deprecated, still does). The daemon
@@ -1715,6 +1745,11 @@ only writes in the handoff's id, which the panel cannot know yet.
   live version. There is no section for the current step, the review, why
   a run stopped, the deciding rule or the step's frame: what the author
   wants the agent to look at is marked, and what is marked is in the words.
+- **`<runtime>` is what is set on this computer above the scenario.** The window
+  size and the page typed in the start box, and the size of the frames of the
+  run shown, each beside the scenario's own value and only where the two
+  differ; none of it differs, no section. It says that the scenario does not
+  have it and is not to be given it unasked. 預覽 shows it like the rest.
 - **A shortcut button only chooses and types for the author.** It adds the
   same mark the author could pick and the words the author could type, in
   the panel's language, then opens the composer with the caret at the end.
@@ -1858,6 +1893,9 @@ reasons on an item. Status: built (spec `2026-12-22-agent-inbox.md`).
   #N). The send toast (已交給 Agent，取代 #N · 復原) undoes both; withdrawing
   the replacement later gives the original back too. There is no edit in
   place: an agent may already act on the words it read.
+  The new item says where the author is now, but each copied mark keeps the
+  address it was sent with, so a step stays the step of the run it was marked
+  on. A mark on a part of the scenario is found where that part is now.
 - **A draft is sent back from the composer.** The trash (in the review bar or
   the version list) opens it as 退回草稿 N: the same field, keys (Enter a line
   break, Ctrl+Enter sends), marks and 預覽 as any handoff, because the agent

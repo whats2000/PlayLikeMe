@@ -29,6 +29,7 @@ from playlikeme.engine.runlog import pause_record, write_end
 from playlikeme.engine.runner import Mode, RunStatus, Runner
 from playlikeme.i18n import LANGS
 from playlikeme.imageio import read_image
+from playlikeme.scenario.launch import at_density, view_for
 from playlikeme.store.frame_budget import FrameBudget
 from playlikeme.store.git import StoreError
 
@@ -93,6 +94,7 @@ class _Hosted:
     done: threading.Event = field(default_factory=threading.Event)   # everything of it is written
     title: str | None = None  # the attached tab's title; None for a replay
     target: str | None = None  # the tab the run was started on; None for a replay
+    view: tuple[tuple[int, int], float | None] | None = None   # the size it keeps, when not the scenario's
 
 
 class RunnerHost:
@@ -229,6 +231,7 @@ class RunnerHost:
         try:
             loaded = self.auth.load_live(scenario)
             _something_in(loaded, mode)
+            view = view_for(loaded.scenario, self.auth.ws.launch_choice(scenario))   # what the launch opened
             isolated = getattr(self.backend_factory, "isolated", None)
             if isolated is not None:
                 self._finish_old(scenario, leaving=1)
@@ -236,8 +239,8 @@ class RunnerHost:
                 run.log.close()          # the process writes it
                 runner = RunProcess(loaded, RunSpec(loaded.file, str(mode), run.log.path, run.frames.dir,
                                                     self.auth.ws.run_incidents_dir(run.id), isolated(), continues, scenario,
-                                                    self.auth.ws.settings_file))
-                h = _Hosted(run.id, scenario, "live", str(mode), runner, runner, run.log, None, target=target)
+                                                    view, self.auth.ws.settings_file))
+                h = _Hosted(run.id, scenario, "live", str(mode), runner, runner, run.log, None, target=target, view=view)
                 return self._launch(h, target)
             clock = self.clock_factory()
             backend = self.backend_factory(target)
@@ -245,9 +248,9 @@ class RunnerHost:
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=mode,
                             incidents_dir=self.auth.ws.run_incidents_dir(run.id), run_log=run.log,
-                            frame_store=run.frames, activity=activity_of(backend))
+                            frame_store=run.frames, activity=activity_of(backend), view=view)
             run.log.continues = continues
-            h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None, target=target)
+            h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None, target=target, view=view)
             return self._launch(h, target)
         except BaseException:
             self._release(scenario)
@@ -363,20 +366,22 @@ class RunnerHost:
     def _waiting(runner: Runner, r) -> tuple[str, str, dict[str, str]]:
         """The status a waiting run is in, why (English, for the CLI, MCP and logs) and the
         same sentence in every locale (for the panel)."""
-        if r.status is RunStatus.YIELDED:
+        why = r.pause if r.status is RunStatus.PAUSED else getattr(r, "waiting", None)
+        if r.status is RunStatus.YIELDED and why is None:
             reasons = {lang: _one_line(runner.yield_reason(lang)) for lang in LANGS}
             return "yielded", reasons["en"], reasons
-        if r.status is RunStatus.PAUSED:
-            if r.pause is None:
+        if r.status in (RunStatus.PAUSED, RunStatus.YIELDED):
+            if why is None:
                 return "paused", "", {}
             reasons = {}
             for lang in LANGS:
                 try:
-                    text = r.pause.text(lang)
+                    text = why.text(lang)
                 except (KeyError, IndexError, ValueError):  # as RunLog: a bad template keeps its key
-                    text = r.pause.key
-                reasons[lang] = _one_line(text, r.pause.key)
-            return "paused", reasons["en"], reasons
+                    text = why.key
+                reasons[lang] = _one_line(text, why.key)
+            # Observe with the game out of sight goes on: it is not the author's turn
+            return "paused" if r.status is RunStatus.PAUSED else "running", reasons["en"], reasons
         return "held", "", {}
 
     def _work(self, h: _Hosted, target: str | None, unsubscribe: Callable[[], None]) -> None:
@@ -390,6 +395,7 @@ class RunnerHost:
                 title = getattr(h.backend, "title", None)
                 with self._lock:
                     h.title = title if isinstance(title, str) else None
+                    h.view = at_density(h.view, getattr(h.backend, "dpr", None))
                 self._set(h, "running", force=True)   # now naming the tab it drives
             steps = 0
             while h.max_steps is None or steps < h.max_steps:
@@ -535,7 +541,7 @@ class RunnerHost:
         with self._lock:
             return [{"run": h.run, "scenario": h.scenario, "kind": h.kind, "mode": h.mode,
                      "status": h.status, "reason": h.reason, "reasons": dict(h.reasons),
-                     "title": h.title}
+                     "title": h.title, "viewport": h.view and list(h.view[0])}
                     for h in self._runs.values()]
 
     def stop_for_restart(self, timeout_s: float = 5) -> list[dict]:

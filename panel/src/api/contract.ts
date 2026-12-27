@@ -203,6 +203,8 @@ export interface UiRunInfo {
   scenario: string
   kind: 'replay' | 'live' | null
   mode: 'observe' | 'safe' | 'live' | null
+  /** the size of the run's frames (an older daemon leaves it out: the scenario's) */
+  viewport?: [number, number]
   clock: 'synthetic' | 'engine' | null
   /** wall-clock times, ms since 1970, of the first and the last step (`estimated`: worked out for a
    * run from a version that recorded none) */
@@ -222,7 +224,8 @@ export interface UiRunInfo {
   duration_ms: number
   status: RunStatus | null
   reason: string | null
-  /** `reason` in every panel language while a hosted run waits (yielded, paused); null otherwise.
+  /** `reason` in every panel language while a hosted run waits (yielded, paused) or, in Observe,
+   * cannot see the game; null otherwise.
    * An older daemon leaves it out. */
   reasons?: Record<string, string> | null
   frame_ranges: FrameRange[]

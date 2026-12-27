@@ -126,7 +126,8 @@ function transitAt(j: number): { s: string; e: string; l: string } | null {
 function noState(j: number): string {
   const s = steps.value[j]!
   const k = stepKind(s)
-  if (k === 'wait') return t(s.status === 'yielded' ? 'status.yielded' : `status.${s.status}`)
+  // (Observe never hands over: it only could not see the game)
+  if (k === 'wait') return t(s.status === 'yielded' ? (run.doc?.run?.mode === 'observe' ? 'status.outOfView' : 'status.yielded') : `status.${s.status}`)
   const tr = k === 'transit' ? transitAt(j) : null
   return tr ? t('timeline.transit', tr) : t('timeline.unknown')
 }

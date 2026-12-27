@@ -112,7 +112,7 @@ const zoomable = computed(() => !!now.value || (!!url.value && !broken.value && 
 const cut = computed(() => !!now.value && conn.offline)
 const dim = computed(() => (now.value ? cut.value : props.faint || props.frameState === 'cleared'))
 const shownBoxes = computed(() => (zoomable.value && !dim.value && !now.value ? props.boxes : []))
-const told = computed(() => (now.value ? !props.faint : !dim.value || props.pictured))   // the ops are this picture's
+const told = computed(() => !!now.value || !dim.value || props.pictured)   // the ops are this picture's (`faint` is about the frame kept, not about what is seen now)
 const shownOps = computed(() => (zoomable.value && told.value ? props.ops : []))
 const opPlay = useOpPlay(() => shownOps.value, () => url.value, () => props.step)
 const img = computed(() => {

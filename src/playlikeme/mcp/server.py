@@ -83,12 +83,14 @@ def build_mcp(auth: Authoring, bus=None) -> FastMCP:
 
     @tool
     async def get_status():
-        """Each scenario's live state, current run, last decisions and run summary."""
+        """Each scenario's live state, current run, last decisions and run summary, and the window
+        size and page the author set on this computer above the scenario's own."""
         return await call(tools.get_status)
 
     @tool
     async def get_scenario(id: str):
-        """A scenario's live version: its structured graph, then its YAML."""
+        """A scenario's live version: what the author set on this computer above it (window size,
+        page), its structured graph, then its YAML."""
         return await call(tools.get_scenario, id)
 
     @tool

@@ -43,6 +43,8 @@ export interface Kept {
   /** the mark's own picture, cut when it was marked: its peek, its 預覽 thumbnail, what shows when
    * the thing is gone, and the picture the handoff sends for it */
   thumb: string | null
+  /** a mark of an item written again: the scenario and the address it was sent with */
+  sent?: { scenario: string | null; address: string | null }
 }
 export interface Mark extends Kept {
   /** its note: the rest of its line in the composer */
@@ -333,7 +335,7 @@ export const useMarks = defineStore('marks', () => {
    * its number and its note kept; nothing when no mark points at `was` */
   function retarget(was: MarkTarget, now: MarkTarget): void {
     if (kept.value.some((m) => sameTarget(m.target, was))) {
-      kept.value = kept.value.map((m) => (sameTarget(m.target, was) ? { ...m, target: now } : m))
+      kept.value = kept.value.map((m) => (sameTarget(m.target, was) ? { ...m, target: now, sent: undefined } : m))
       keep(now)
     }
   }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun, UiRunInfo, UiStep } from '../api/contract'
 import { statusOf, statusOfEntry, waitBegan, type StatusInput } from './status'
+import { statusWords } from './statusWords'
 
 const doc = structuredClone(toy) as unknown as UiRun
 const scenario = doc.scenario
@@ -86,6 +87,14 @@ describe('statusOf', () => {
     expect(statusOf(input({ run: run({ status: 'held', reason: null }) }))).not.toHaveProperty('reasons')
     const entry = { id: 'toy', run: 'r', run_status: 'yielded', reason: 'a', reasons } as never
     expect(statusOfEntry(entry)).toMatchObject({ kind: 'held', yielded: true, reasons })
+  })
+
+  it('Observe with the game out of view still runs, and says why', () => {
+    const said = { reason: 'The game is out of sight.', reasons: { 'zh-TW': '最小化了' } }
+    const s = statusOf(input({ run: run({ status: 'running', kind: 'live', mode: 'observe', ...said }) }))
+    expect(s).toMatchObject({ kind: 'running', outOfView: true, ...said })
+    expect(statusWords(s, (k) => k, 'zh-TW')).toEqual({ tx: 'status.running', why: 'status.outOfView', raw: '最小化了' })
+    expect(statusWords(s, (k) => k).raw).toBe(said.reason)
   })
 
   it('running names the state; a run with no step yet is starting', () => {

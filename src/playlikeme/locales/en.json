@@ -220,5 +220,6 @@
   "setting.settings.frames.around_warning": "Frames kept around a warning",
   "setting.settings.samples.keep": "Near-miss crops kept",
   "setting.settings.samples.per_node_ms": "Time between crops of one node (ms)",
-  "setting.settings.incidents_keep": "Incidents kept"
+  "setting.settings.incidents_keep": "Incidents kept",
+  "wait.look": "The game is out of sight (its window is minimised, another tab is in front, or the page is zoomed). The preview is the last thing seen. It goes on by itself once the game can be seen."
 }

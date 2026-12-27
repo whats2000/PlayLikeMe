@@ -287,7 +287,7 @@ def with_id(h, prompt: str) -> str:
 # The sections, as XML tags (Anthropic's prompt format): the context first, the author's request
 # after it, the rules last. A tag of these typed in the author's words is escaped, so their words
 # can never end the request or start a section of their own.
-_TAGS = ("handoff", "context", "where", "review", "step", "images", "verify", "author_request",
+_TAGS = ("handoff", "context", "where", "runtime", "review", "step", "images", "verify", "author_request",
          "marks_not_mentioned", "marks", "judgements", "rules")
 _OPEN_TAG = re.compile(r"<(/?)(" + "|".join(_TAGS) + r")\b", re.I)
 

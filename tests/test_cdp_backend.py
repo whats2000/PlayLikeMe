@@ -232,7 +232,7 @@ def test_not_attached_raises():
 def test_runner_pauses_when_chrome_goes_away(backend, tmp_path):
     b = backend()
     loaded = load_scenario(write_toy_scenario(tmp_path))
-    runner = Runner(loaded, b, b.clock, mode=Mode.OBSERVE)
+    runner = Runner(loaded, b, b.clock, mode=Mode.SAFE)
     assert runner.step().state == "menu"
     b.fake.fail_on.add("Runtime.evaluate")
     report = runner.step()

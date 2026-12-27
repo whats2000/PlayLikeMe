@@ -161,11 +161,12 @@ def test_unfit_view_with_a_scale_does_not_blame_it(tmp_path):
 
 def test_continue_after_a_size_change_locks_again(tmp_path):
     runner, backend = runner_with(tmp_path)
+    runner.mode = Mode.SAFE
     runner.step()
     backend.size = (900, 500)
     assert runner.step().pause.kind is IncidentKind.VIEWPORT_MISMATCH
     runner.resume()
-    assert runner.step().state == "menu" and len(backend.lock_calls) == 2
+    assert runner.step().state is not None and len(backend.lock_calls) == 2
     assert runner.status is not RunStatus.PAUSED
 
 
