@@ -64,9 +64,13 @@ const enterable = computed(() => {
   const p = sel.primary
   return p?.kind === 'state' && canvas.level.kind === 'states' ? p.id : null
 })
-/** ←|: from what is selected back to the run itself; the inspector stays as it is */
-const selected = computed(() => !review.active && sel.items.length > 0)
+/** ←|, a level out: from inside a state to the state graph, there from what is selected to the run
+ * itself, with the inspector as it is */
+const inside = computed(() => canvas.level.kind === 'state')
+const outable = computed(() => !review.active && (inside.value || sel.items.length > 0))
+const backTip = computed(() => (inside.value ? t('canvas.backTip') : t('inspector.back')))
 function back() {
+  if (inside.value) return canvas.leave()
   sel.clear()
   // the button goes: the keys go on from the canvas (it takes no focus while the inspector covers it)
   document.querySelector<HTMLElement>('.gc-cv')?.focus({ preventScroll: true })
@@ -207,7 +211,7 @@ watch(
       <!-- out of what is selected, and into it: a pair -->
       <span class="ih-nav">
         <Transition name="ih-back" @after-enter="fit" @after-leave="fit">
-          <button v-if="selected" v-tooltip.bottom="t('inspector.back')" type="button" class="ih-back" :aria-label="t('inspector.back')" @click="back">
+          <button v-if="outable" v-tooltip.bottom="backTip" type="button" class="ih-back" :aria-label="backTip" @click="back">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in MENU_ICONS.back" :key="d" :d="d" /></svg>
           </button>
         </Transition>

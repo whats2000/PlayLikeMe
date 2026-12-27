@@ -149,6 +149,18 @@ describe('InspectorPane', () => {
     await vi.waitFor(() => expect(w.find('button.ih-back').exists()).toBe(false))
   })
 
+  it('inside a state ←| goes back to the state graph first, and leaves the selection to that', async () => {
+    const node = { kind: 'node', state: 'menu', event: 'start', list: 'conditions', index: 0 }
+    const { w } = make({ inspectorOpen: true }, { canvas: { level: { kind: 'state', id: 'menu' } }, selection: { items: [node], primaryKey: 'node:menu:start:conditions:0' } }, false)
+    const b = w.get('button.ih-back')
+    expect(b.attributes('aria-label')).toBe('Up a level · Backspace')
+    await b.trigger('click')
+    expect(useCanvas().level).toEqual({ kind: 'states' })
+    expect(useSelection().items).toHaveLength(1)
+    // out there it is the way back to the run
+    expect(w.get('button.ih-back').attributes('aria-label')).toBe('Clear the selection and see the whole run')
+  })
+
   it('a selected state shows Enter in the header; it opens the state', async () => {
     const sel = { selection: { items: [{ kind: 'state', id: 'menu' }], primaryKey: 'state:menu' } }
     const { w } = make({}, sel)

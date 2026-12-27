@@ -1060,8 +1060,9 @@ menu or popover, the incident report, the review, the selection, the
 inspector. A text field takes its own Esc first. **A click on empty canvas**
 does the last two the same way: the first clears the selection and leaves the
 inspector open, one with nothing selected closes it. **←|** in the
-inspector's header, there while something is selected, clears the selection and
-leaves the inspector as it is, maximised or not.
+inspector's header goes a level out each time: from inside a state to the
+state graph, there from what is selected to the whole run, with the inspector
+left as it is, maximised or not. It is not there when nothing is above.
 
 Motion is short (most of it 180 to 300 ms) and there is none with reduced
 motion.
