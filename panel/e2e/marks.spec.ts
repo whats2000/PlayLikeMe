@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { cv, dragBy, emptyPoint, enter, insp, leave, open as openKit, settle, slider, stepTo, title } from './checklist-kit'
-import { BASE, expect, test, token } from './helpers'
+import { atRest, BASE, expect, test, token } from './helpers'
 import { caretOf, caretTo, expectText, fieldIn, textOf } from './field'
 
 // Feedback marks (plm2-feedback-marks), in the ticket's wording (zh-TW): 標記 in the composer turns
@@ -576,7 +576,7 @@ test('the field grows with its text up to 40vh, then scrolls inside; the compose
   // is pressed where it is then
   await ta.fill('')
   await expect.poll(async () => Math.round((await fieldBox(page)).h)).toBe(80)
-  await expect.poll(() => box(page).evaluate((e) => e.getAnimations().length)).toBe(0)
+  await atRest(box(page))
   const fr = (await ta.boundingBox())!
   await page.mouse.move(fr.x + fr.width - 3, fr.y + 77)
   await page.mouse.down()
@@ -952,7 +952,7 @@ test('a chip click goes to its mark from level 2 and flashes it; a thing under a
   // the composer dragged over the mark: a chip click pans the canvas, the composer stays
   const ag = box(page)
   // what is measured stands still first: the view, and the box gliding after its mark or its drag
-  const rest = () => expect.poll(() => ag.evaluate((e) => e.getAnimations().length)).toBe(0)
+  const rest = () => atRest(ag)
   await settle(page)
   await rest()
   const nr = (await cv(page).nodeRect('s:list'))!
