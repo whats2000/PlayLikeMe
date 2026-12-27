@@ -43,3 +43,27 @@ test('changing dock morphs the inspector: its size changes on the way', async ({
   const said = `began ${began}: ${s.map((x) => `${Math.round(x.t)}:${Math.round(x.w)}`).join(' ')}`
   expect(ahead(s.map((x) => ({ t: x.t, v: x.w })), 180, undefined, began), said).toBeLessThan(AHEAD)
 })
+
+// The browser may date the start a hair after the frame it draws: that frame is before the move, and
+// must show the old size, not flash the new one. Here the start stays ahead, so every frame is such a one.
+test('until the browser starts the morph, the inspector keeps its old size', async ({ page }) => {
+  await openPanel(page, { width: 1200, theme: 'light' })
+  await expect(page.locator('.work.ready')).toBeVisible()
+  const insp = page.locator('[data-region="inspector"]')
+  const a = (await insp.boundingBox())!
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...args) {
+      const made = animate.apply(this, args)
+      if (this.matches('[data-region="inspector"]')) made.startTime = (document.timeline.currentTime as number) + 60_000
+      return made
+    }
+  })
+  await insp.getByRole('button', { name: 'Dock position (or drag the header)' }).click()
+  await page.getByRole('menuitem', { name: 'Dock: bottom' }).click()
+  await expect(page.locator('.work')).toHaveAttribute('data-dock', 'bottom')
+  const b = (await insp.boundingBox())!
+  expect(Math.abs(b.width - a.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(b.x - a.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(b.y - a.y)).toBeLessThanOrEqual(1)
+})

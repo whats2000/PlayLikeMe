@@ -166,7 +166,8 @@ watch(
           { transform: `translate(${before.left - start.left}px, ${before.top - start.top}px)`, flexBasis: `${from.main}px`, [cross]: `${from.cross}px` },
           { transform: 'none', flexBasis: `${to.main}px`, [cross]: `${to.cross}px` },
         ],
-        { duration: ms, easing: getComputedStyle(document.documentElement).getPropertyValue('--ease').trim() || 'ease-out' },
+        // backwards: a frame the browser draws before it dates the start keeps the old rect, not a flash of the new
+        { duration: ms, fill: 'backwards', easing: getComputedStyle(document.documentElement).getPropertyValue('--ease').trim() || 'ease-out' },
       )
     }
     before = null

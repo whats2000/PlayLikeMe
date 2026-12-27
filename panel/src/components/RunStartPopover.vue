@@ -200,7 +200,7 @@ watch(
     const el = area.value
     const to = el?.offsetHeight ?? 0
     if (!el || !from || from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    el.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }], { duration: 180, easing: 'ease-out' })
+    el.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }], { duration: 180, easing: 'ease-out', fill: 'backwards' })
   },
   { flush: 'post' },
 )
