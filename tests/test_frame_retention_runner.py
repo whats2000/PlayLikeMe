@@ -279,28 +279,47 @@ def test_frame_keep_defaults_and_validation():
         FrameKeep(around_warning=-1)
 
 
-def test_a_hold_saves_the_frame_of_a_step_that_saved_none_once(build):
+def test_a_hold_keeps_what_the_run_last_saw_once_and_not_as_the_steps_own(build):
     runner, store = build(mode=Mode.OBSERVE)
     runner.run(4)
     puts = len(store.states)
     assert runner._prev_kept is None and runner.latest.seq == runner._last_seq
     runner.hold()
     first, again = runner.step(), runner.step()
-    assert first.kept_frame in _kept(store) and again.kept_frame is None
+    assert first.kept_frame in _kept(store) and first.frame is None and again.kept_frame is None
     assert len(store.states) == puts + 1 and store.states[-1] == "menu"
 
 
-def test_a_hold_while_a_step_runs_saves_that_steps_frame(build):
+def test_a_stop_keeps_what_the_run_last_saw_unless_a_hold_did(build):
+    runner, store = build(mode=Mode.OBSERVE)
+    runner.run(4)
+    puts = len(store.states)
+    runner.stop()
+    last = runner.step()
+    assert last.status is RunStatus.STOPPED and last.kept_frame in _kept(store) and last.frame is None
+    assert len(store.states) == puts + 1
+
+    runner, store = build(mode=Mode.OBSERVE)
+    runner.run(4)
+    runner.hold()
+    runner.step()
+    puts = len(store.states)
+    runner.stop()
+    assert runner.step().kept_frame is None and len(store.states) == puts
+
+
+@pytest.mark.parametrize("end", ["hold", "stop"])
+def test_a_hold_or_stop_while_a_step_runs_keeps_that_steps_picture(build, end):
     runner, store = build(mode=Mode.OBSERVE)
     runner.run(4)
     puts, capture = len(store.states), runner.backend.capture
 
-    def held_meanwhile():
-        runner.hold()
+    def meanwhile():
+        getattr(runner, end)()
         return capture()
-    runner.backend.capture = held_meanwhile
+    runner.backend.capture = meanwhile
     report = runner.step()
-    assert report.status is RunStatus.HELD and report.frame in _kept(store) and report.kept_frame is None
+    assert report.kept_frame in _kept(store) and report.frame is None
     runner.backend.capture = capture
     assert runner.step().kept_frame is None and len(store.states) == puts + 1
 

@@ -312,26 +312,28 @@ class RunnerHost:
     def _listener(self, h: _Hosted) -> Callable:
         last = -1
 
+        def told(report) -> dict:
+            # t_ms and frame are those of the step's run-log line (None if it wrote none)
+            return {"type": "step", "scenario": h.scenario, "run": h.run,
+                          "seq": report.seq, "t_ms": report.t_ms, "state": report.state,
+                          "status": str(report.status), "fired": list(report.fired),
+                          "refused": [list(r) for r in report.refused],
+                          "pause": pause_in(pause_record(report.pause)),
+                          "swapped": bool(report.swapped),
+                          "acts": list(report.acts),
+                          "would": list(report.would) if h.mode == "observe" else None,
+                          "frame": f"run/{h.run}/{report.frame}" if report.frame else None}
+
         def listener(report) -> None:
             # On the step thread: it only publishes. A held, paused or yielded
             # step repeats the last seq and is not news; a swap is, whatever its seq.
             nonlocal last
-            if report.kept_frame:   # a hold saved the last step's frame
-                self.bus.publish({"type": "frame", "scenario": h.scenario, "run": h.run, "seq": report.seq,
+            if report.seq > last or report.swapped:
+                last = report.seq
+                self.bus.publish(told(report))
+            if report.kept_frame:   # what a hold or a stop kept, after the step it is of
+                self.bus.publish({"type": "held", "scenario": h.scenario, "run": h.run, "seq": report.seq,
                                   "frame": f"run/{h.run}/{report.kept_frame}"})
-            if report.seq <= last and not report.swapped:
-                return
-            last = report.seq
-            # t_ms and frame are those of the step's run-log line (None if it wrote none)
-            self.bus.publish({"type": "step", "scenario": h.scenario, "run": h.run,
-                              "seq": report.seq, "t_ms": report.t_ms, "state": report.state,
-                              "status": str(report.status), "fired": list(report.fired),
-                              "refused": [list(r) for r in report.refused],
-                              "pause": pause_in(pause_record(report.pause)),
-                              "swapped": bool(report.swapped),
-                              "acts": list(report.acts),
-                              "would": list(report.would) if h.mode == "observe" else None,
-                              "frame": f"run/{h.run}/{report.frame}" if report.frame else None})
         return listener
 
     # -- the worker ---------------------------------------------------------

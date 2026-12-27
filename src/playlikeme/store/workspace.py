@@ -306,11 +306,12 @@ class Workspace:
                 lines = list(db.lines())
         on_disk = {p.stem for p in (d / "frames").glob("*.png")}
         # "the newest frames" is the log's order, not the files' mtimes (which can tie or lie)
-        named = [ln for ln in lines if ln.get("frame") in on_disk]
+        # (what a hold or a stop kept is in it too, though it is no step's own)
+        named = [(fid, ln.get("t_ms")) for ln in lines if (fid := ln.get("frame") or ln.get("held")) in on_disk]
         # a run recorded since frames have times is kept by the time window: the log has them;
         # an older one keeps its newest 50, as it did
-        times = {ln["frame"]: ln["t_ms"] for ln in named if isinstance(ln.get("t_ms"), int)} if store.timed else None
-        store.adopt_order([ln["frame"] for ln in named], times)
+        times = {fid: at for fid, at in named if isinstance(at, int)} if store.timed else None
+        store.adopt_order([fid for fid, _ in named], times)
         if store.has_record and (store.version >= RULE_VERSION or not lines):
             store.finalize()
             return

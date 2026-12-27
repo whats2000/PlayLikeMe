@@ -166,17 +166,6 @@ class RunDb:
             line["continues"] = self.continues
         return self._keeping(self._put, line, self._wall())
 
-    def give_frame(self, seq: int, frame_id: str) -> None:
-        """Step `seq`, the last one written, had its frame saved after its line was (a hold)."""
-        self._whole(self._give_frame, seq, frame_id)
-
-    def _give_frame(self, seq: int, frame_id: str) -> None:
-        row = self._c.execute("SELECT idx, seq, frame, body FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
-        if row is None or row[1] != seq or row[2]:
-            return
-        self._c.execute("UPDATE steps SET frame=?, quiet=0, body=? WHERE idx=?",
-                        (frame_id, _dump({**json.loads(row[3]), "frame": frame_id}), row[0]))
-
     def _keeping(self, fn: Callable, *args):
         """As `_whole`; what is remembered of the run goes back too when the write fails."""
         was = (json.dumps(self._totals), self.count, self._prev, self._at, self._stuck, self._vals)
@@ -196,7 +185,7 @@ class RunDb:
         vals, self._vals = (None if vals == self._vals else vals), vals
         events = self._events(line, state, status)
         moved = self._prev is None or self._prev[1] != state
-        quiet = not (moved or events or vals or status not in _RAN or line.get("stop") or line.get("frame")
+        quiet = not (moved or events or vals or status not in _RAN or line.get("stop") or line.get("frame") or line.get("held")
                      or line.get("swapped") or line.get("fired") or line.get("acts") or line.get("would"))
         self._c.execute("INSERT INTO steps VALUES (?,?,?,?,?,?,?,?,?,?)",
                         (idx, line.get("seq"), t, wall, state, status, line.get("frame") or None, int(quiet), vals,
