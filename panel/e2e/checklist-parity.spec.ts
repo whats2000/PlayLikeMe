@@ -11,7 +11,7 @@
 // #4       here
 // #5       here
 // #6       canvas.spec "dragging empty space pans without changing the selection"; checklist.spec wheel line (dx and dy 1:1)
-// #7       dismiss.spec "level 1 › a click on empty space closes the inspector and clears the selection, focus to the canvas"
+// #7       dismiss.spec "level 1 › a click on empty space only clears the selection, however often; the inspector stays, focus to the canvas"
 // #8       checklist.spec "wheel zoom at the pointer; pan by dragging empty space or Space + drag; `.` fits" (Space pressed on a node: pans, node still, no page scroll)
 // #9       here
 // #10      canvas.spec "1400 px: − and + stay in the bar, and ⋯ carries only what the bar lacks" (owner change: zoom items only when collapsed)
@@ -136,7 +136,6 @@ test.describe('Canvas', () => {
 
   test('#5: a double-click on empty space fits', async ({ page }) => {
     await open(page, 1400)
-    // (its first click closes the inspector, which widens the canvas: take the fit of that canvas)
     await closeInspector(page)
     await page.waitForFunction(() => document.getAnimations().length === 0)
     await settle(page)

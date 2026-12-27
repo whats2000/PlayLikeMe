@@ -862,7 +862,6 @@ const host: CanvasHost = {
   paint,
   boxOf,
   itemAt,
-  wireAt: (gx, gy) => !!g2 && L2.wireNear(g2, gx, gy, getView().s),
   fromCanvas,
   animateNodes,
   clearLevel2: () => {

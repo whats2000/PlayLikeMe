@@ -625,11 +625,6 @@ export function wireRoute(p: Pt, q: Pt): Bezier {
   return wireCurve(p, 'r', q, 'l')
 }
 
-/** Whether graph point (x, y) is on a drawn wire, within 6 screen px. */
-export function wireNear(g: Level2Graph, x: number, y: number, scale: number): boolean {
-  return !!wireAt(g, x, y, scale)
-}
-
 /** The drawn wire graph point (x, y) is on, within `px` screen px (6 by default); the first one
  * when wires meet. */
 export function wireAt(g: Level2Graph, x: number, y: number, scale: number, px = 6): Link2 | null {
