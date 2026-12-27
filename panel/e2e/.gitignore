@@ -1,0 +1,4 @@
+# the engines' workspaces; Playwright reads this one too, and so looks for no specs in them
+.ws/
+.ws-[0-9]*/
+.ws-port/

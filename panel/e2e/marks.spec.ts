@@ -663,9 +663,13 @@ test('every part of the work area, the log and the timeline can be marked, each 
   }
   /** hover names it, a click marks it */
   const mark = async (sel: string, n: number) => {
-    const at = await mid(sel)
-    await page.mouse.move(at.x, at.y)
-    await expect(page.locator('.mk-hl .mk-name')).not.toHaveText('')
+    let at = { x: 0, y: 0 }
+    // (measured again while the layout is still moving, on a slow machine)
+    await expect(async () => {
+      at = await mid(sel)
+      await page.mouse.move(at.x, at.y)
+      await expect(page.locator('.mk-hl .mk-name')).not.toHaveText('', { timeout: 1000 })
+    }).toPass({ timeout: 10_000 })
     await page.mouse.click(at.x, at.y)
     await expect(badge(page, n)).toBeVisible()
   }

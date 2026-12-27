@@ -5,6 +5,8 @@ const files = (names: string[]) => names.map((n) => `**/${n}.spec.ts`)
 
 export default defineConfig({
   testDir: 'e2e',
+  // the engines' workspaces are in there too, and change while the specs are looked for
+  respectGitIgnore: true,
   // the pictures of every view at every width (`pnpm e2e:evidence`) are taken when a ticket ships
   grepInvert: /@evidence/,
   globalSetup: './e2e/global-setup.ts',
