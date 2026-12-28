@@ -156,7 +156,13 @@ function onKey(e: KeyboardEvent): void {
   flex: none;
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--motion) var(--ease);
+}
+/* with the offline greying of every region (App), whose own rule has the same weight and comes later */
+.trb-w.region {
+  transition:
+    grid-template-rows var(--motion) var(--ease),
+    filter var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 .trb-w.on {
   grid-template-rows: 1fr;
@@ -292,7 +298,7 @@ function onKey(e: KeyboardEvent): void {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .trb-w {
+  .trb-w.region {
     transition: none;
   }
 }
