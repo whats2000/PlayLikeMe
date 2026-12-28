@@ -119,7 +119,7 @@ function onKey(e: KeyboardEvent): void {
   all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus({ preventScroll: true })
 }
 
-/** installed, and not allowed to act yet */
+/** it came from somewhere else, and was not trusted yet */
 const untrusted = (id: string) => conn.status.find((e) => e.id === id)?.trusted === false
 function onHide(): void {
   open.value = false
@@ -230,7 +230,7 @@ onBeforeUnmount(offEsc)
             >
               <i class="rpk-dot" :data-k="going(s).k" aria-hidden="true" />
               <b>{{ s }}</b>
-              <span v-if="untrusted(s)" v-tooltip.bottom="t('runs.untrustedTip')" class="rpk-mt">{{ t('runs.untrusted') }}</span>
+              <span v-if="untrusted(s)" v-tooltip.bottom="t('trust.first')" class="rpk-mt">{{ t('runs.untrusted') }}</span>
               <span class="rpk-st">{{ going(s).word }}</span>
               <svg v-if="s === scenario" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
               <i v-else class="rpk-ck" aria-hidden="true" />

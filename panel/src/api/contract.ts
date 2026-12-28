@@ -294,11 +294,36 @@ export interface ScenarioStatus {
   mode?: RunMode | null
   /** the address an installed scenario came from; null: made here (an older daemon sends none) */
   source?: string | null
-  /** false: installed, and the daemon only lets it observe until the person allows it to act */
+  /** false: it came from somewhere else and the person has not trusted it: it does not run at all */
   trusted?: boolean
+  /** the live version has files of its own in `nodes/` (an older daemon leaves it out: read as none) */
+  code?: boolean
   /** false: the disk its folder is on has no recycle bin, so deleting it cannot be undone (an older
    * daemon leaves it out: read as true) */
   bin?: boolean
+}
+
+/** A file of the scenario's own (`GET /api/scenarios/{id}/code`); `text` null: not text, or too big. */
+export interface CodeFile {
+  path: string
+  text: string | null
+}
+/** where a node of the scenario's own is written: lines count from 1, both ends included */
+export interface CodeNode {
+  node: string
+  file: string
+  from: number
+  to: number
+}
+export interface ScenarioCode {
+  files: CodeFile[]
+  nodes: CodeNode[]
+}
+
+/** why the packages of a scenario did not install (`502 packages`, its `why`) */
+export interface PackagesWhy {
+  kind: 'not_found' | 'offline' | 'other'
+  package: string | null
 }
 
 export interface Mark {
@@ -368,7 +393,8 @@ export interface ChangeUse {
 export interface DraftChange {
   n: number
   kind: 'changed' | 'new' | 'removed'
-  scope: 'scenario' | 'state' | 'event' | 'node' | 'template'
+  /** `code`: a file of the scenario's own under `nodes/`, its text in `raw` */
+  scope: 'scenario' | 'state' | 'event' | 'node' | 'template' | 'code'
   lane: 'state' | 'global' | 'unknown' | null
   state: string | null
   event: string | null

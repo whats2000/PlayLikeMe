@@ -348,6 +348,18 @@ describe('MarkLayer', () => {
     expect(parseFloat(document.querySelector<HTMLElement>('[data-badge="1"]')!.style.top)).toBeGreaterThanOrEqual(40)
   })
 
+  it('and below the bar that asks whether to trust a scenario, while it is open', async () => {
+    const bar = document.createElement('div')
+    bar.className = 'trb-w on'
+    document.body.append(bar)
+    stubRect(bar, 0, 40, 800, 36)
+    const { marks } = await make()
+    marks.markOnce({ kind: 'box', rect: { x: 50, y: 50, width: 40, height: 20 } })
+    await frame()
+    await nextTick()
+    expect(parseFloat(document.querySelector<HTMLElement>('[data-badge="1"]')!.style.top)).toBe(78)
+  })
+
   it('measuring stops once nothing changes (no loop every frame for as long as marks exist)', async () => {
     const { marks } = await make()
     marks.markOnce(menu)

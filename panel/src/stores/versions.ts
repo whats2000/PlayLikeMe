@@ -19,7 +19,7 @@
 // on what is live now.
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type { DraftChanges, DraftSummary, LiveState, ReturnBody, VersionEntry } from '../api/contract'
 import { currentLocale, i18n, t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
@@ -421,7 +421,9 @@ export const useVersions = defineStore('versions', () => {
     try {
       await api.verify(id, n)
     } catch (e) {
-      toasts.show(t('ver.verifyFailed', { e: e instanceof Error ? e.message : String(e) }))
+      // (a scenario that was not trusted runs none of its code, not even to check a draft)
+      const why = e instanceof ApiError && e.code === 'untrusted' ? t('trust.first') : e instanceof Error ? e.message : String(e)
+      toasts.show(t('ver.verifyFailed', { e: why }))
     }
     const left = new Set(verifying.value)
     left.delete(n)

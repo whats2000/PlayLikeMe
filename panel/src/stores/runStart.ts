@@ -107,16 +107,17 @@ export const useRunStart = defineStore('runStart', () => {
 
   const scenario = computed(() => run.doc?.scenario.id ?? null)
   const chosen = computed(() => targets.value.find((x) => x.id === target.value) ?? null)
-  /** installed and not allowed to act yet: only observing can be started (the daemon holds it to that) */
-  const locked = computed(() => conn.status.find((e) => e.id === scenario.value)?.trusted === false)
+  /** it came from somewhere else and was not trusted: nothing of it can be started (the bar over its
+   * graph asks, and the daemon refuses a start) */
+  const untrusted = computed(() => conn.status.find((e) => e.id === scenario.value)?.trusted === false)
   /** a scenario with no states yet: it can only observe (every screen is unknown, and that is expected) */
   const empty = computed(() => !!run.doc && !run.doc.scenario.states.length)
-  const barred = (m: RunMode): boolean => (locked.value || empty.value) && m !== 'observe'
-  watch([locked, empty], () => void (mode.value && barred(mode.value) && (mode.value = 'observe')))
+  const barred = (m: RunMode): boolean => empty.value && m !== 'observe'
+  watch(empty, () => void (mode.value && barred(mode.value) && (mode.value = 'observe')))
   /** a start request is out (its answer not back yet) */
   const inFlight = ref(false)
   const canStart = computed(
-    () => !inFlight.value && !finding.value && !launching.value && phase.value !== 'starting' && conn.state === 'online' && !!scenario.value && !!chosen.value && !!mode.value,
+    () => !untrusted.value && !inFlight.value && !finding.value && !launching.value && phase.value !== 'starting' && conn.state === 'online' && !!scenario.value && !!chosen.value && !!mode.value,
   )
   const canLaunch = computed(() => !launching.value && !finding.value && conn.state === 'online' && !!scenario.value)
   /** the launched tab, while it shows no page yet: the list reads itself until it does */
@@ -340,6 +341,7 @@ export const useRunStart = defineStore('runStart', () => {
   }
 
   function open(): void {
+    if (untrusted.value) return
     isOpen.value = true
     openedAt.value = Date.now()
     if (phase.value !== 'starting') {
@@ -380,6 +382,8 @@ export const useRunStart = defineStore('runStart', () => {
     looked.value = null
     clearTimeout(followTimer)
   }
+
+  watch(untrusted, (on) => void (on && close()))
 
   function pickTarget(id: string): void {
     if (phase.value === 'starting') return
@@ -478,7 +482,7 @@ export const useRunStart = defineStore('runStart', () => {
     const id = scenario.value
     const tab = chosen.value
     const m = mode.value
-    if (!id || !tab || !m || barred(m)) return
+    if (!id || !tab || !m || barred(m) || untrusted.value) return
     phase.value = 'starting'
     error.value = null
     cancelled = false
@@ -542,7 +546,10 @@ export const useRunStart = defineStore('runStart', () => {
         if (sent && unsure && !conn.offline) queueMicrotask(afterDrop)
         return
       }
-      if (/already running|is paused/.test(e.message)) {
+      if (e.code === 'untrusted') {
+        error.value = { key: 'trust.first', args: {} }
+        phase.value = 'error'
+      } else if (/already running|is paused/.test(e.message)) {
         fail('elsewhere', { s: id })
         followSoon()
       } else fail('failed', { e: e.message })
@@ -622,7 +629,7 @@ export const useRunStart = defineStore('runStart', () => {
   })
 
   return {
-    isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen, locked, empty, barred,
+    isOpen, openedAt, targets, listing, target, mode, phase, error, inFlight, canStart, chosen, untrusted, empty, barred,
     port, portRemembered, finding, portEditing, portMsg, findPort, editPort, restorePort, clearPortMsg,
     plan, planMsg, knowPlan, savePlan, clearPlanMsg, looked, launching, launched, landed, canLaunch, waitingForPage, launch,
     rememberedMode, refreshTargets, open, close, pickTarget, pickMode, start,

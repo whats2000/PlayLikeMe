@@ -296,6 +296,7 @@ export const useAgent = defineStore('agent', () => {
         n: m.n,
         target: plain(m.target),
         text: m.text,
+        ...(m.install ? { install: m.install } : {}),
         address:
           m.sent && !(SCENARIO_PART.has(m.target.kind) && m.sent.scenario === d?.scenario.id)
             ? m.sent.address

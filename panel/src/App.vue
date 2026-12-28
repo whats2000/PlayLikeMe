@@ -16,6 +16,7 @@ import ReviewBar from './components/ReviewBar.vue'
 import Sash from './components/Sash.vue'
 import TitleBar from './components/TitleBar.vue'
 import Timeline from './components/Timeline.vue'
+import TrustBar from './components/TrustBar.vue'
 import ToastStack from './components/ToastStack.vue'
 import { useStepSelection } from './composables/useStepSelection'
 import { isSide } from './domain/dock'
@@ -245,6 +246,7 @@ useResizeObserver(work, measure)
     <!-- what is on screen is still the run before: dimmed and not to be pressed, until this one is read -->
     <div v-if="run.switching" class="sw-pill"><LoadingSpin :word="t('runs.loading', { r: switchingTo })" :delay="0" :size="16" /></div>
     <MarkLayer />
+    <TrustBar class="region" />
     <ReviewBar class="region" />
     <div
       ref="work"

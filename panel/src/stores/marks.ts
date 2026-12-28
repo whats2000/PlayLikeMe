@@ -45,6 +45,9 @@ export interface Kept {
   thumb: string | null
   /** a mark of an item written again: the scenario and the address it was sent with */
   sent?: { scenario: string | null; address: string | null }
+  /** a mark on packages that would not install: what the installer printed then. It goes with the
+   * mark: the bar may say something else by the time it is sent, and a mark taken out takes it. */
+  install?: string[]
 }
 export interface Mark extends Kept {
   /** its note: the rest of its line in the composer */
@@ -245,23 +248,23 @@ export const useMarks = defineStore('marks', () => {
   }
   /** Say a line about `target` as the author would type it: its mark (the one the composer already
    * holds, else a new one) and `make(token)` on a line of its own at the end of the words. The
-   * composer opens, the caret at the end. */
-  function say(target: MarkTarget, make: (token: string) => string, at?: Partial<Place>): Mark {
+   * composer opens, the caret at the end. `install`: what the mark carries for the agent to read. */
+  function say(target: MarkTarget, make: (token: string) => string, at?: Partial<Place>, install?: string[]): Mark {
     const had = find(target)
     const text = agent().text ?? ''
     const next = (tok: string) => (!text ? make(tok) : text.endsWith('\n') ? text + make(tok) : `${text}\n${make(tok)}`)
     let m: Mark
     if (had) {
-      commit(next(`@${word()}${had.n}`), kept.value)
+      commit(next(`@${word()}${had.n}`), install ? kept.value.map((k) => (k.n === had.n ? { ...k, install } : k)) : kept.value)
       agent().open = true
       m = marks.value[had.n - 1]
-    } else m = add(target, (n) => next(`@${word()}${n}`), at)
+    } else m = add(target, (n) => next(`@${word()}${n}`), at, install)
     agent().caretTo(null)
     return m
   }
-  function add(target: MarkTarget, textFor: (n: number) => string, at: Partial<Place> = {}): Mark {
+  function add(target: MarkTarget, textFor: (n: number) => string, at: Partial<Place> = {}, install?: string[]): Mark {
     const n = kept.value.length + 1
-    const k: Kept = { n, target, place: { ...placeNow(), ...at }, thumb: null }
+    const k: Kept = { n, target, place: { ...placeNow(), ...at }, thumb: null, ...(install ? { install } : {}) }
     commit(textFor(n), [...kept.value, k])
     lost.value = null
     agent().open = true
@@ -300,7 +303,11 @@ export const useMarks = defineStore('marks', () => {
   /** the whole-frame marks (by targetKey) whose frame could not be loaded: it is gone, so they have
    * no picture, and their peek and 預覽 say why */
   const frameGone = ref<Set<string>>(new Set())
-  const hostOf = (tg: MarkTarget) => (tg.kind === 'dom' || tg.kind === 'around' ? domOf(tg.ref) : null)
+  // (a box laid over the thing has nothing drawn in it: its picture is of what it lies on)
+  const hostOf = (tg: MarkTarget) => {
+    const el = tg.kind === 'dom' || tg.kind === 'around' ? domOf(tg.ref) : null
+    return el?.hasAttribute('data-mark-over') ? el.parentElement : el
+  }
   /** Cut `target`'s picture now, if it is on screen, and keep it on its mark. */
   async function cut(target: MarkTarget): Promise<void> {
     const key = targetKey(target)
@@ -338,6 +345,10 @@ export const useMarks = defineStore('marks', () => {
       kept.value = kept.value.map((m) => (sameTarget(m.target, was) ? { ...m, target: now, sent: undefined } : m))
       keep(now)
     }
+  }
+  /** what the mark on `target` carries for the agent, newer: the same mark, its words as they are */
+  function carry(target: MarkTarget, install: string[]): void {
+    kept.value = kept.value.map((m) => (sameTarget(m.target, target) ? { ...m, install } : m))
   }
   /** Alt+click: one mark, without entering marking (the page and the composer stay as they are) */
   function markOnce(target: MarkTarget): void {
@@ -591,7 +602,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, retarget, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, swap, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, carry, retarget, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, swap, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

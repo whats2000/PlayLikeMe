@@ -283,7 +283,7 @@ function goneWhy(m: Mark): { why: string; long: string } {
   return { why: t('mk.gone'), long: marks.goneReason(m) }
 }
 function measure(): void {
-  lid.value = Math.max(bottomOf('[data-region="titlebar"]'), bottomOf('.rvb-w'))
+  lid.value = Math.max(bottomOf('[data-region="titlebar"]'), bottomOf('.trb-w'), bottomOf('.rvb-w'))
   const was = new Map(placed.value.map((p) => [p.m.n, p]))
   const hold = settling()
   placed.value = marks.marks.map((m) => {
