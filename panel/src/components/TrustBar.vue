@@ -8,6 +8,7 @@
 import Button from 'primevue/button'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motionMs } from '../canvas/motion'
 import { vTooltip } from '../directives/tooltip'
 import { useCode } from '../stores/code'
 import { useConnection } from '../stores/connection'
@@ -60,10 +61,25 @@ watch(
     sure.value = null
   },
 )
+// where it is narrow what it says takes one row or two: the bar grows or folds to that, it does not jump
+// (two sources: the list read again says nothing new)
+const says = [() => now.value?.id ?? null, () => now.value?.phase ?? null] as const
+let from = 0
+watch(says, () => void (from = root.value?.getBoundingClientRect().height ?? 0), { flush: 'pre' })
+watch(
+  says,
+  ([id], [was]) => {
+    const el = root.value
+    const to = region.value?.getBoundingClientRect().height ?? 0
+    if (!el || !id || !was || from === to || !motionMs()) return
+    el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: motionMs(), easing: 'ease-out' })
+  },
+  { flush: 'post' },
+)
 // what the keyboard was on goes when the bar says something else: it stays in the bar, and once the
 // bar is gone it is on ▶ (which works now), or on the scenario's name when another one is shown
 watch(
-  () => [now.value?.id ?? null, now.value?.phase ?? null] as const,
+  says,
   async ([id], [was]) => {
     if (!root.value?.contains(document.activeElement)) return
     await nextTick()

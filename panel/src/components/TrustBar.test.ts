@@ -189,6 +189,15 @@ describe('TrustBar', () => {
     expect(document.activeElement).toBe(document.querySelector('.scn'))
   })
 
+  it('the list read again leaves the keyboard on its button', async () => {
+    const { btn, conn } = await make()
+    const b = btn('trust').element as HTMLElement
+    b.focus()
+    conn.status = [entry()]
+    await flushPromises()
+    expect(document.activeElement).toBe(b)
+  })
+
   it('a key held down presses once', async () => {
     const { btn } = await make()
     const e = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })

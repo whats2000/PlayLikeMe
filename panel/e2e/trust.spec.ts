@@ -39,7 +39,11 @@ for (const [width, theme] of [[1200, 'light'], [400, 'dark']] as const) {
     expect(own.ran()).toEqual([])
     expect(own.packages()).toEqual([])
 
-    await btn(page, 'trust').click()
+    // where its buttons had a row of their own, the bar gets lower as they go, without a jump
+    const rows = (await page.locator('.trb-w').boundingBox())!.height
+    const lower = await frames(page, '.trb-w', () => btn(page, 'trust').click())
+    if (rows > 40) slides(lower.map((f) => f!.height), rows, 36)
+    else expect(new Set(lower.map((f) => f!.height))).toEqual(new Set([36]))
     await expect(bar(page)).toContainText('正在安裝它需要的套件')
     await expect.poll(own.ran, { timeout: 30_000 }).toEqual(['install'])
     // it goes on while another one is looked at
