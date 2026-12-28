@@ -17,6 +17,7 @@ import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
 import { isOn, register } from '../domain/escStack'
 import { boxTarget, hitTest, markable, onMoved, rectOf, sameTarget, seenOf, settling, targetName, titlePart, type MarkTarget, type Rect } from '../domain/markTarget'
+import { textWidth } from '../domain/textWidth'
 import { motionMs } from '../canvas/motion'
 import { useMarks, type Mark, type Where } from '../stores/marks'
 
@@ -348,6 +349,9 @@ function shelf(): { x: number; y: number; area: Rect; obstacles: Rect[] } {
   return { x: (bc ? bc.x + bc.width : area.x) + 8, y: bc ? bc.y + bc.height / 2 - BADGE / 2 : area.y + 8, area, obstacles }
 }
 const ROW = 28
+/** a grey badge's label (.mk-why): its letters, and the width it is cut at */
+const WHY_PX = 11
+const WHY_MAX = 160
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 /** each mark's own outline on its thing while that is in view (dashed when made on another step;
  * lit while its badge or token is hovered) - a badge never stands without its thing outlined */
@@ -375,7 +379,7 @@ const badges = computed(() => {
       ;({ x, y } = edge)
     } else {
       // the next free place on the shelf: past a control in the way, else on a new row
-      const w = BADGE + 6 + (why ? Math.min(160, why.length * 7 + 10) : 0)
+      const w = BADGE + 6 + (why ? 4 + Math.min(WHY_MAX, Math.ceil(textWidth(why, WHY_PX))) + 7 : 0)
       const hit = () => sx + w > right || sh.obstacles.some((b) => meets({ x: sx, y: sy, width: w, height: BADGE }, b))
       for (let k = 0; k < 12 && hit(); k++) {
         const b = sh.obstacles.find((o) => meets({ x: sx, y: sy, width: w, height: BADGE }, o))
@@ -691,6 +695,9 @@ body:has(.mk-layer.picking) .region :is(button, [role='separator'], a[href], inp
   white-space: nowrap;
 }
 .mk-why {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
   white-space: nowrap;
 }

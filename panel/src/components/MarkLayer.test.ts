@@ -7,6 +7,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import type { UiRun } from '../api/contract'
 import { handleEscape, register } from '../domain/escStack'
 import { addSurface, moved, type MarkTarget, type Rect, type Surface } from '../domain/markTarget'
+import { estimate } from '../domain/textWidth'
 import { i18n } from '../i18n'
 import { useAgent } from '../stores/agent'
 import { useCanvas } from '../stores/canvas'
@@ -236,6 +237,27 @@ describe('MarkLayer', () => {
     expect(bs[0].x).toBeGreaterThanOrEqual(68)
     // more than one row
     expect(new Set(bs.map((b) => b.y)).size).toBeGreaterThan(1)
+  })
+
+  // a character of Chinese, Japanese or Korean is a whole em wide: counted as narrow, the labels lay
+  // over one another
+  it.each(['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as const)('grey badges side by side leave room for their whole label (%s)', async (lang) => {
+    i18n.global.locale.value = lang
+    onTestFinished(() => void (i18n.global.locale.value = 'en'))
+    const { marks, canvas } = await make()
+    const cvEl = document.createElement('div')
+    cvEl.dataset.region = 'canvas'
+    document.body.appendChild(cvEl)
+    stubRect(cvEl, 0, 40, 1200, 500)
+    for (let i = 0; i < 3; i++) marks.pick({ kind: 'node', ref: { kind: 'state', id: `s${i}` }, name: `s${i}` })
+    canvas.enterState('list')
+    await frame()
+    await nextTick()
+    const bs = [1, 2, 3].map((n) => document.querySelector<HTMLElement>(`[data-badge="${n}"]`)!)
+    const label = bs[0].querySelector('.mk-why')!.textContent!
+    // the number, the gap, the label at 11 px and the padding after it
+    const wide = 20 + 4 + estimate(label, 11) + 7
+    for (let i = 1; i < bs.length; i++) expect(parseFloat(bs[i].style.left) - parseFloat(bs[i - 1].style.left)).toBeGreaterThanOrEqual(wide)
   })
 
   it('the shelf sits on the breadcrumb\'s centre line: the badge and its tag centred on it, each wrapped row centred the same', async () => {
