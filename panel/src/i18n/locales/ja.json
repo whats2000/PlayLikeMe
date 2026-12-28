@@ -1129,6 +1129,24 @@
     "first": "先にこのシナリオを信頼してください",
     "debugTip": "失敗したインストールの内容を agent に渡す",
     "failMark": "パッケージのインストール失敗",
-    "debugSay": "{r}。原因を調べて修正を提案してください。"
+    "debugSay": "{r}。原因を調べて修正を提案してください。",
+    "see": "コードを見る",
+    "seeMany": "コードを見る（独自ノード {n} 個）",
+    "close": "閉じる · `Esc`",
+    "closeAria": "閉じる",
+    "codeOf": "{s} のコード",
+    "own": "独自コード",
+    "askLinesGo": "AI に聞く",
+    "askLines": "この行は何をしていますか？",
+    "codeClosed": "コードが閉じている",
+    "goneCode": "このコードは今閉じています",
+    "behind": "コードの後ろ",
+    "goneBehind": "コードがその上に開いています",
+    "notText": "このファイルはテキストでないか、大きすぎるため表示できません",
+    "readFailed": "コードを読み込めませんでした：{e}",
+    "find": "このファイル内を検索",
+    "findNext": "次へ · `Enter`",
+    "findPrev": "前へ · `Shift+Enter`",
+    "findNone": "見つかりません"
   }
 }

@@ -7,6 +7,7 @@ import { api, ApiError } from '../api/client'
 import type { ScenarioStatus, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
 import { useAgent } from '../stores/agent'
+import { useCode } from '../stores/code'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
 import { READY_GUARD_MS } from '../stores/runStart'
@@ -58,7 +59,19 @@ describe('TrustBar', () => {
     expect(w.attributes('inert')).toBeUndefined()
     expect(w.text()).toContain(t('trust.code'))
     expect(w.text()).toContain('example.test/someone/toy.git')
-    expect(acts()).toEqual(['ask', 'remove', 'trust'])
+    expect(acts()).toEqual(['code', 'ask', 'remove', 'trust'])
+  })
+
+  it('看程式碼 opens its code over the graph, and closes it again', async () => {
+    vi.spyOn(api, 'scenarioCode').mockResolvedValue({ files: [{ path: 'nodes/next_move.py', text: 'x' }], nodes: [] })
+    const { btn, press } = await make()
+    expect(btn('code').text()).toBe(t('trust.see'))
+    expect(btn('code').attributes('aria-pressed')).toBe('false')
+    await press('code')
+    expect(useCode().shown).toMatchObject({ id: 'toy', file: 'nodes/next_move.py' })
+    expect(btn('code').attributes('aria-pressed')).toBe('true')
+    await press('code')
+    expect(useCode().shown).toBeNull()
   })
 
   it('one with none of its own is asked in other words, with nothing to read', async () => {
@@ -132,7 +145,7 @@ describe('TrustBar', () => {
     expect(w.text()).toContain(t('runs.keep.askNoBin', { s: 'toy' }))
     expect(acts()).toEqual(['keep', 'remove-yes'])
     await press('keep')
-    expect(acts()).toEqual(['ask', 'remove', 'trust'])
+    expect(acts()).toEqual(['code', 'ask', 'remove', 'trust'])
     await press('remove')
     await press('remove-yes')
     expect(del).toHaveBeenCalledWith('toy', true)

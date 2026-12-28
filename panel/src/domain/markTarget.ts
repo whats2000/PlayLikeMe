@@ -191,8 +191,9 @@ const OFF = '.mk-layer, .mk-ui, .ag, .pv-zoom, .p-popover, .p-menu, [role="menu"
  * health strip */
 const AREA = '.work, [data-region="log"], [data-region="timeline"]'
 /** inside it, what keeps working as usual while marking: the zoom controls, the minimap, the
- * inspector header's buttons, the sashes, the log button, ⏭ and the connection dot */
-const SPARE = '.cc, [data-mark="minimap"], .ih-btns, [role="separator"], [data-log-button], .tl-live, .hs'
+ * inspector header's buttons, the sashes, the log button, ⏭, the connection dot, and the code
+ * reader's tabs, search and 問 AI */
+const SPARE = '.cc, [data-mark="minimap"], .ih-btns, [role="separator"], [data-log-button], .tl-live, .hs, .cr-h, .cr-ask, .cr-find'
 
 /** a press here is marking's (while marking): inside the marked area, not one of the spared
  * controls, not blank pane space; of the title bar, its status and version chip */

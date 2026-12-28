@@ -343,8 +343,10 @@ function shelf(): { x: number; y: number; area: Rect; obstacles: Rect[] } {
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight
   const cv = box('[data-region="canvas"]')
   const area = cv && cv.width > 60 && cv.height > 60 ? cv : { x: 0, y: lid.value, width: vw, height: vh - lid.value }
-  const bc = box('[data-region="canvas"] .bc')
-  const obstacles = [box('[data-region="canvas"] .cc'), box('.ag')].filter((r): r is Rect => !!r)
+  // (after the tabs of the scenario's code while that is open over the graph, short of its ×)
+  const tabs = box('.cr [role="tablist"]')
+  const bc = tabs ?? box('[data-region="canvas"] .bc')
+  const obstacles = [box(tabs ? '.cr .cr-h > .cr-x' : '[data-region="canvas"] .cc'), box('.ag')].filter((r): r is Rect => !!r)
   // on the breadcrumb's centre line: each badge (and the tag in it) centred on it, as the demo has it
   return { x: (bc ? bc.x + bc.width : area.x) + 8, y: bc ? bc.y + bc.height / 2 - BADGE / 2 : area.y + 8, area, obstacles }
 }

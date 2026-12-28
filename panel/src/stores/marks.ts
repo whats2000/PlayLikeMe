@@ -18,9 +18,11 @@ import { useAgent } from './agent'
 import { useConnection } from './connection'
 import { useToasts } from './toasts'
 import { levelKey, useCanvas, type Level } from './canvas'
+import { useCode } from './code'
 import { useInspector } from './inspector'
 import { useLayout } from './layout'
 import { useLog } from './log'
+import { baseName, codeLines } from '../domain/codeRef'
 import { frameRefFor } from '../domain/frameRanges'
 import { useRun } from './run'
 import { useSelection, type Ref } from './selection'
@@ -303,10 +305,12 @@ export const useMarks = defineStore('marks', () => {
   /** the whole-frame marks (by targetKey) whose frame could not be loaded: it is gone, so they have
    * no picture, and their peek and 預覽 say why */
   const frameGone = ref<Set<string>>(new Set())
-  // (a box laid over the thing has nothing drawn in it: its picture is of what it lies on)
+  // (a box laid over the thing has nothing drawn in it: its picture is of what it lies on, its
+  // parent or the part it names)
   const hostOf = (tg: MarkTarget) => {
     const el = tg.kind === 'dom' || tg.kind === 'around' ? domOf(tg.ref) : null
-    return el?.hasAttribute('data-mark-over') ? el.parentElement : el
+    const over = el?.getAttribute('data-mark-over')
+    return over == null ? el : over ? el!.closest<HTMLElement>(over) : el!.parentElement
   }
   /** Cut `target`'s picture now, if it is on screen, and keep it on its mark. */
   async function cut(target: MarkTarget): Promise<void> {
@@ -445,6 +449,8 @@ export const useMarks = defineStore('marks', () => {
     if (pane === 'log') return ref.startsWith('log:') || ref === 'log-header' || ref === 'region:log'
     return ref === 'region:inspector' || ref === 'inspector-header' || /^(alert|section|kv|row|review-card|review-row):/.test(ref)
   }
+  /** something the canvas shows, which the code reader lies over while it is open */
+  const onCanvas = (tg: MarkTarget, ref: string) => tg.kind === 'node' || tg.kind === 'area' || tg.kind === 'wire' || /^(breadcrumb|canvas-controls|minimap|review-pill)$/.test(ref)
   /** a whole frame something on screen shows, whatever the step */
   const inSight = (tg: MarkTarget) => tg.kind === 'frame' && !!tg.whole && rectOf(tg) !== null
   /** The step mark `m` is found at: where it was made, or, for a whole frame that step does not show
@@ -468,6 +474,16 @@ export const useMarks = defineStore('marks', () => {
       return s ? { tag: t('mk.inState', { s }), why: t('mk.goneL2', { s }), where: 'canvas' } : { tag: t('mk.level1'), why: t('mk.goneL1'), where: 'canvas' }
     }
     const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
+    const open = useCode().shown
+    // lines of the scenario's own code show while the reader has their file open, in their version
+    const lines = codeLines(ref)
+    if (lines) {
+      if (open?.ref !== lines.ref) return { tag: t('trust.codeClosed'), why: t('trust.goneCode'), where: 'canvas' }
+      if (open.file === lines.file) return null
+      const tag = t('mk.inState', { s: baseName(lines.file) })
+      return { tag, why: tag, where: 'canvas' }
+    }
+    if (open && onCanvas(tg, ref)) return { tag: t('trust.behind'), why: t('trust.goneBehind'), where: 'canvas' }
     // a rule or a condition row is of the step it was marked at
     const ruled = /^(rule|cond):/.test(ref)
     const stepBound = tg.kind === 'frame' || ref === 'timeline' || ruled
@@ -564,6 +580,10 @@ export const useMarks = defineStore('marks', () => {
     const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
     if (tg.kind === 'frame' || /^(rule|cond):/.test(ref) || inPane(ref, 'inspector') || p.inspector) layout.open()
     if (inPane(ref, 'log') || p.log) log.open = true
+    const lines = codeLines(ref)
+    // (not there any more: the wait below finds nothing, and says so)
+    if (lines && block(m)) await useCode().openLines(lines)
+    else if (onCanvas(tg, ref)) useCode().close()
     // a rule or condition row: its rule is the one open
     const rule = /^(?:rule|cond):(?:[\w-]+\.)*?([\w-]+)(?:\.conditions\[\d+\])?@\d+$/.exec(ref)
     if (rule) ins.pick = rule[1]

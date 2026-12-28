@@ -1129,6 +1129,24 @@
     "first": "先信任这个脚本",
     "debugTip": "把安装失败的信息交给 agent",
     "failMark": "软件包安装失败",
-    "debugSay": "{r}。请找出原因并提出修正。"
+    "debugSay": "{r}。请找出原因并提出修正。",
+    "see": "看代码",
+    "seeMany": "看代码（{n} 个自定义节点）",
+    "close": "关闭 · `Esc`",
+    "closeAria": "关闭",
+    "codeOf": "{s} 的代码",
+    "own": "自定义代码",
+    "askLinesGo": "问 AI",
+    "askLines": "这几行在做什么？",
+    "codeClosed": "代码关着",
+    "goneCode": "这段代码现在关着",
+    "behind": "在代码后面",
+    "goneBehind": "代码正盖在它上面",
+    "notText": "这个文件不是文本，或太大，这里看不了",
+    "readFailed": "读不到代码：{e}",
+    "find": "在这个文件里找",
+    "findNext": "下一个 · `Enter`",
+    "findPrev": "上一个 · `Shift+Enter`",
+    "findNone": "找不到"
   }
 }

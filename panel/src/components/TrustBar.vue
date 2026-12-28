@@ -9,6 +9,7 @@ import Button from 'primevue/button'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTooltip } from '../directives/tooltip'
+import { useCode } from '../stores/code'
 import { useConnection } from '../stores/connection'
 import { READY_GUARD_MS } from '../stores/runStart'
 import { useScenarioFolder } from '../stores/scenarioFolder'
@@ -19,6 +20,7 @@ import LoadingSpin from './LoadingSpin.vue'
 const { t } = useI18n()
 const conn = useConnection()
 const trust = useTrust()
+const code = useCode()
 const folder = useScenarioFolder()
 
 /** the scenario asked to be deleted for good: its disk has no recycle bin, so that is asked first */
@@ -85,6 +87,8 @@ const removeTip = computed(() => {
   const id = view.value?.id
   return t(id && folder.noBin(id) ? 'runs.keep.delNoBin' : 'runs.keep.del')
 })
+/** 看程式碼 shows it, and pressed again closes it */
+const see = () => (code.shown ? code.close() : void code.open())
 const offTip = computed(() => (conn.offline ? t('ctl.offline') : undefined))
 /** a key held down presses once: the next thing under it may be another scenario's */
 function onKey(e: KeyboardEvent): void {
@@ -120,7 +124,10 @@ function onKey(e: KeyboardEvent): void {
         </span>
         <span v-else class="trb-r">
           <AgentDebugButton v-if="view.phase === 'failed'" class="trb-debug" :tip="t('trust.debugTip')" :act="() => act(trust.debug)" />
-          <Button v-else-if="view.code" class="trb-link" variant="link" size="small" data-a="ask" @click="act(trust.askAi)">{{ t('trust.askAi') }}</Button>
+          <template v-else-if="view.code">
+            <Button class="trb-link" variant="link" size="small" data-a="code" :aria-pressed="!!code.shown" @click="act(see)">{{ t('trust.see') }}</Button>
+            <Button class="trb-link" variant="link" size="small" data-a="ask" @click="act(trust.askAi)">{{ t('trust.askAi') }}</Button>
+          </template>
           <Button v-tooltip.bottom="removeTip" class="trb-alt" size="small" data-a="remove" :aria-disabled="conn.offline || undefined" @click="online(remove)">
             {{ t('trust.remove') }}
           </Button>

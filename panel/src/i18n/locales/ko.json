@@ -1129,6 +1129,24 @@
     "first": "먼저 이 시나리오를 신뢰하세요",
     "debugTip": "실패한 설치 내용을 에이전트에게 넘기기",
     "failMark": "패키지 설치 실패",
-    "debugSay": "{r}. 원인을 찾아 수정안을 제안해 주세요."
+    "debugSay": "{r}. 원인을 찾아 수정안을 제안해 주세요.",
+    "see": "코드 보기",
+    "seeMany": "코드 보기 (자체 노드 {n}개)",
+    "close": "닫기 · `Esc`",
+    "closeAria": "닫기",
+    "codeOf": "{s}의 코드",
+    "own": "자체 코드",
+    "askLinesGo": "AI에게 묻기",
+    "askLines": "이 줄들은 무엇을 하나요?",
+    "codeClosed": "코드 닫힘",
+    "goneCode": "이 코드는 지금 닫혀 있습니다",
+    "behind": "코드 뒤에 있음",
+    "goneBehind": "코드가 그 위에 열려 있습니다",
+    "notText": "텍스트 파일이 아니거나 너무 커서 여기에 표시할 수 없습니다",
+    "readFailed": "코드를 읽지 못했습니다: {e}",
+    "find": "이 파일에서 찾기",
+    "findNext": "다음 · `Enter`",
+    "findPrev": "이전 · `Shift+Enter`",
+    "findNone": "찾을 수 없음"
   }
 }

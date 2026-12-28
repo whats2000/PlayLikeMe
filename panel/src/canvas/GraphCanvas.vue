@@ -18,6 +18,7 @@ import { formatDuration } from '../domain/timelineBands'
 import { clampScale, easeOut, fitView, GRID, lerpView, snapNear, titleScale, toGraph, wheelZoomLog, zoomAbout, type Box, type View } from '../domain/viewport'
 import { MAX_SCALE, MIN_SCALE } from '../domain/viewport'
 import { levelKey, useCanvas, type Level } from '../stores/canvas'
+import { useCode } from '../stores/code'
 import CanvasEmpty from './CanvasEmpty.vue'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
@@ -60,6 +61,7 @@ const run = useRun()
 const store = useCanvas()
 const sel = useSelection()
 const marks = useMarks()
+const code = useCode()
 const layout = useLayout()
 const ins = useInspector()
 const conn = useConnection()
@@ -3125,9 +3127,10 @@ function wireOf(tg: Extract<MarkTarget, { kind: 'wire' }>): boolean {
   if (atL2()) return !!g2?.links2.some((l) => `n:${l.a.ev}:${l.a.list}:${l.a.index}` === tg.a && `n:${l.b.ev}:${l.b.list}:${l.b.index}` === tg.b)
   return !!g?.links1.some((l) => l.route && l.edge.a === tg.a && l.edge.b === tg.b)
 }
-/** a node or group's whole client rect, though panned out of view, and the canvas it shows in */
+/** a node or group's whole client rect, though panned out of view, and the canvas it shows in; nothing
+ * while the scenario's code is open over the canvas */
 function markSeen(tg: MarkTarget): Seen | null {
-  const c = cv.value
+  const c = code.shown ? null : cv.value
   if ((tg.kind !== 'node' && tg.kind !== 'area' && tg.kind !== 'wire') || !c || !lgc || busy) return null
   let b: readonly number[]
   if (tg.kind === 'wire') {

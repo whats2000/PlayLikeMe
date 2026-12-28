@@ -239,6 +239,25 @@ describe('MarkLayer', () => {
     expect(new Set(bs.map((b) => b.y)).size).toBeGreaterThan(1)
   })
 
+  it('over a scenario\'s code the grey badges come after its tabs, short of the ×', async () => {
+    const { marks, canvas } = await make()
+    const cvEl = document.createElement('div')
+    cvEl.dataset.region = 'canvas'
+    cvEl.innerHTML = '<nav class="bc"></nav><div class="cc"></div><div class="cr"><div class="cr-h"><div role="tablist"></div><button class="cr-x"></button></div></div>'
+    document.body.appendChild(cvEl)
+    stubRect(cvEl, 0, 40, 400, 500)
+    stubRect(cvEl.querySelector('.bc')!, 8, 48, 60, 24)
+    stubRect(cvEl.querySelector('[role="tablist"]')!, 0, 40, 180, 36)
+    stubRect(cvEl.querySelector('.cr-x')!, 368, 44, 28, 28)
+    for (let i = 0; i < 4; i++) marks.pick({ kind: 'node', ref: { kind: 'state', id: `s${i}` }, name: `s${i}` })
+    canvas.enterState('list')
+    await frame()
+    await nextTick()
+    const bs = [1, 2, 3, 4].map((n) => styleBox(document.querySelector<HTMLElement>(`[data-badge="${n}"]`)!))
+    expect([bs[0].x, bs[0].y]).toEqual([188, 48])
+    for (const b of bs) expect(overlaps({ ...b, width: 70, height: 20 }, { x: 368, y: 44, width: 28, height: 28 })).toBe(false)
+  })
+
   // a character of Chinese, Japanese or Korean is a whole em wide: counted as narrow, the labels lay
   // over one another
   it.each(['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as const)('grey badges side by side leave room for their whole label (%s)', async (lang) => {

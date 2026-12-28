@@ -1129,6 +1129,24 @@
     "first": "Trust this scenario first",
     "debugTip": "Hands the failed install to the agent",
     "failMark": "Packages not installed",
-    "debugSay": "{r}. Please find out why and suggest a fix."
+    "debugSay": "{r}. Please find out why and suggest a fix.",
+    "see": "See the code",
+    "seeMany": "See the code ({n} nodes of its own)",
+    "close": "Close · `Esc`",
+    "closeAria": "Close",
+    "codeOf": "The code of {s}",
+    "own": "Its own code",
+    "askLinesGo": "Ask AI",
+    "askLines": "What do these lines do?",
+    "codeClosed": "code closed",
+    "goneCode": "Its code is closed",
+    "behind": "behind the code",
+    "goneBehind": "The code is open over it",
+    "notText": "This file is not text, or is too big to show here",
+    "readFailed": "The code could not be read: {e}",
+    "find": "Find in this file",
+    "findNext": "Next · `Enter`",
+    "findPrev": "Previous · `Shift+Enter`",
+    "findNone": "Not found"
   }
 }

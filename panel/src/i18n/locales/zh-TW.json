@@ -1129,6 +1129,24 @@
     "first": "先信任這個腳本",
     "debugTip": "把安裝失敗的訊息交給 agent",
     "failMark": "套件安裝失敗",
-    "debugSay": "{r}。請找出原因並提出修正。"
+    "debugSay": "{r}。請找出原因並提出修正。",
+    "see": "看程式碼",
+    "seeMany": "看程式碼（{n} 個自訂節點）",
+    "close": "關閉 · `Esc`",
+    "closeAria": "關閉",
+    "codeOf": "{s} 的程式碼",
+    "own": "自訂程式碼",
+    "askLinesGo": "問 AI",
+    "askLines": "這幾行在做什麼？",
+    "codeClosed": "程式碼關著",
+    "goneCode": "這段程式碼現在關著",
+    "behind": "在程式碼後面",
+    "goneBehind": "程式碼正蓋在它上面",
+    "notText": "這個檔案不是文字，或太大，這裡看不了",
+    "readFailed": "讀不到程式碼：{e}",
+    "find": "在這個檔案裡找",
+    "findNext": "下一個 · `Enter`",
+    "findPrev": "上一個 · `Shift+Enter`",
+    "findNone": "找不到"
   }
 }
