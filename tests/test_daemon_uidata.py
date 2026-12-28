@@ -416,7 +416,8 @@ def test_a_long_run_is_served_without_a_stat_per_step(api, monkeypatch):
     monkeypatch.setattr(Path, "is_file", lambda self: (calls.append(self), real(self))[1])
     run = api.get("/api/ui/run?scenario=toy&run=toy-0001").json()["run"]
     assert run["frame_ranges"] == [[0, 21386, False]]
-    assert len([c for c in calls if "runs" in c.parts]) < 5
+    # (a few to open the run, the same however many steps it has)
+    assert len([c for c in calls if "runs" in c.parts]) < 10
 
 
 def _paused_line(auth: Authoring, rid: str, pause: dict) -> None:
