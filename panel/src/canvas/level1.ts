@@ -3,6 +3,7 @@
 // and the any-time group (global events and unknown-screen recovery).
 import type { UiRun, UiStep, StateFrames } from '../api/contract'
 import { recoveredIndex } from '../domain/keyFrames'
+import { ownNodes } from '../domain/ownNodes'
 import { GAP_X, GAP_Y, ranks } from '../domain/autoLayout'
 import { anyTimeStates, dwellUpTo, firedAt, pairEdges, trail, type PairEdge } from '../domain/edges'
 import { frameStateAt } from '../domain/frameRanges'
@@ -574,6 +575,7 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     const mine = incidents.filter((x) => incidentState(x.seq) === sid).sort((a, b) => b.seq - a.seq)
     n.incidents = mine.map((x) => ({ id: x.id, seq: x.seq, kind: x.kind, reason: x.reason, back: steps[backAt.get(x.id)!]?.seq ?? x.back ?? null }))
     n.badge = mine.length ? (mine.every(overBy) ? 'ok' : 'bad') : null
+    n.codes = ownNodes(byId.get(sid))
     // the events that keep the state (no expect, or expecting the state itself): listed in the node,
     // not wired; the one that fired at the step is named while the run stands here
     n.keep = (byId.get(sid)?.events ?? []).filter((e) => !e.expect || e.expect.state === sid).map((e) => e.id)
@@ -592,6 +594,7 @@ export function update(g: Level1Graph, doc: UiRun, index: number, stateFrames: S
     n.count = counts.get(n.eid) ?? 0
     n.firedNow = now.has(n.eid)
     const def = defs.get(n.eid)
+    n.codes = ownNodes(def)
     n.verdict = rules && def ? verdictOf(rules.find((r) => r.event_id === n.eid), def) : null
     const [k, a] = verdictWords(n.verdict)
     n.verdictText = env.t(k, a)

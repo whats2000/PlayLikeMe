@@ -26,6 +26,7 @@ import { useLayout } from '../stores/layout'
 import { useRun } from '../stores/run'
 import { refKey, useSelection, type Ref as SelRef } from '../stores/selection'
 import { env, imageCache, readPalette } from './env'
+import { codeHit, codeSpan, type Coded } from './nodes/codeMark'
 import { autoFold, createGroupFold, FOLD_MS, foldPhase } from './groupFold'
 import { createNodeFold, NODE_FOLD_MS } from './nodeFold'
 import { askStateFrames, createFramesLoader } from './stateFrames'
@@ -34,7 +35,7 @@ import { arrowAt, startAt, wireBody, type ArrowHead } from './wireEnds'
 import * as L2 from './level2'
 import { level1GroupRef, markItemAt, markLabel, wireAt1, wireAt2, wireTarget1, wireTarget2 } from './markHit'
 import { CanvasPointer, LGraph, LGraphCanvas, LGraphNode, LiteGraph, MONO, setupLiteGraph } from './lg'
-import { canvasMenu, type MenuEntry, type MenuTarget } from './menu'
+import { canvasMenu, codeMenu, type MenuEntry, type MenuTarget } from './menu'
 import { FoldGroup } from './nodes/FoldGroup'
 import { DUR, motionMs, scaled, viewMs } from './motion'
 import { noDestEvents } from './noDest'
@@ -55,6 +56,7 @@ import { incidentWords } from '../domain/statusWords'
 import { useReview } from '../stores/review'
 import { useToasts } from '../stores/toasts'
 import { useMarks } from '../stores/marks'
+import { useTrust } from '../stores/trust'
 
 const { t, locale } = useI18n()
 const run = useRun()
@@ -62,6 +64,7 @@ const store = useCanvas()
 const sel = useSelection()
 const marks = useMarks()
 const code = useCode()
+const trust = useTrust()
 const layout = useLayout()
 const ins = useInspector()
 const conn = useConnection()
@@ -554,6 +557,8 @@ function titleGroups1(): void {
 /** Another language: the canvas' own words are worded again (group titles, level 2's fixed node
  * titles, every line and verdict); the view, the selection, the folds and the step stay. The names
  * the author wrote are drawn as they are. */
+/** whether titles say what runs the scenario's own code, and that it waits to be trusted */
+const codeMarks = () => (code.marked ? (trust.waits(run.doc?.scenario.id) ? 'waits' : 'own') : null)
 function reword(): void {
   if (!lgc) return
   titleGroups1()
@@ -889,6 +894,7 @@ const host: CanvasHost = {
   hideTip,
   showToast,
   toggleNodeFold: (n) => toggleNode(n),
+  openCode: (n) => openCode(n),
   foldArrowHit: (gr, gx, gy) => fold.arrowHit(boxOf(gr), TH(), gx, gy, getView().s),
   toggleFold: (gr) => {
     byHand = true
@@ -1621,6 +1627,8 @@ interface Press {
   dot: StateNode | LaneNode | null
   /** the state whose ❗ was pressed: the timeline goes to its newest incident's step on release, unless the press became a drag */
   badge: StateNode | null
+  /** the node whose </> was pressed: its code opens on release, unless the press became a drag */
+  code: StateNode | LaneNode | null
 }
 interface Drag {
   start: Map<LGraphNode, [number, number]>
@@ -1664,8 +1672,8 @@ function portAt(x: number, y: number): boolean {
     return false
   }
   if (!g) return false
-  // a collapsed node's wires end at its title, beside its |→ and its dot: those are buttons and come first
-  if (L1.statesOf(g).some((n) => n.enterHit(x, y) || n.dotHit(x, y)) || L1.lanesOf(g).some((n) => n.dotHit(x, y))) return false
+  // a collapsed node's wires end at its title, beside its |→, its </> and its dot: those are buttons and come first
+  if (L1.statesOf(g).some((n) => n.enterHit(x, y) || n.dotHit(x, y) || codeHit(n, x, y)) || L1.lanesOf(g).some((n) => n.dotHit(x, y) || codeHit(n, x, y))) return false
   for (const l of g.links1) {
     if (!l.route || isHidden(l.A) || isHidden(l.B)) continue
     if (near(l.route[0]) || near(l.route[3])) return true
@@ -1740,7 +1748,14 @@ function onDownCapture(e: PointerEvent): void {
   if (tween && e.button === 0) stopTween()
   const node = space ? null : g.getNodeOnPos(gx, gy)
   picked = node
-  press = { x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet, dot: e.button === 0 && !space && !quiet && !enter ? ([...L1.statesOf(g), ...L1.lanesOf(g)].find((n) => n.dotHit(gx, gy)) ?? null) : null, badge: e.button === 0 && !space && !quiet && !enter && node instanceof StateNode && node.badgeHit(gx, gy) ? node : null }
+  /** what a title's own button does waits for the release */
+  const button = e.button === 0 && !space && !quiet && !enter
+  press = {
+    x: e.clientX, y: e.clientY, node, mods: e.ctrlKey || e.metaKey || e.shiftKey, btn: e.button, space: spaceDown(), at: [gx, gy], moved: false, enter, quiet,
+    dot: button ? ([...L1.statesOf(g), ...L1.lanesOf(g)].find((n) => n.dotHit(gx, gy)) ?? null) : null,
+    badge: button && node instanceof StateNode && node.badgeHit(gx, gy) ? node : null,
+    code: button && (node instanceof StateNode || node instanceof LaneNode) && codeHit(node, gx, gy) ? node : null,
+  }
   // what litegraph selects on a click that only closes the menu is put back on release
   heldSel = quiet ? [...lgc.selectedItems] : null
   drag = { start: new Map(g._nodes.map((n) => [n, [n.pos[0], n.pos[1]]])), g0: [gx, gy], lead: node, moved: null, resized: null, dir: (node?.findResizeDirection(gx, gy) as string | undefined) ?? '', last: { clientX: e.clientX, clientY: e.clientY } }
@@ -1952,6 +1967,11 @@ function afterUp(p: Press, d: Drag | null): void {
     dirty()
     return
   }
+  // a click (not a drag) on </> opens the code of what it is on
+  if (!p.moved && p.code && !p.mods && !p.space) {
+    dirty()
+    return openCode(p.code)
+  }
   // a click (not a drag) on |→ enters its state, at once (no double-click wait)
   if (!p.moved && p.enter && !p.mods && !p.space) {
     dirty()
@@ -2055,6 +2075,44 @@ function setHoverBadge(n: StateNode | null): void {
   if (n) n.hoverBadge = true
   dirty()
 }
+/** the node whose </> the pointer is over: it lights, and says what a click opens */
+let hoverCode: Coded | null = null
+function setHoverCode(n: Coded | null): void {
+  if (n === hoverCode) return
+  if (hoverCode) hoverCode.hoverCode = false
+  hoverCode = n
+  if (n) n.hoverCode = true
+  if (cv.value) cv.value.style.cursor = n ? 'pointer' : ''
+  dirty()
+}
+const codedAt = (n: unknown, gx: number, gy: number) => ((n instanceof StateNode || n instanceof LaneNode || n instanceof PNode) && codeHit(n, gx, gy) ? n : null)
+/** the pointer is on a </>: true, and nothing else under it has its say */
+function overCode(n: unknown, gx: number, gy: number, e: PointerEvent): boolean {
+  const on = codedAt(n, gx, gy)
+  setHoverCode(on)
+  if (!on) return false
+  const r = cv.value!.getBoundingClientRect()
+  tip.text = on.codes.length > 1 ? t('trust.seeMany', { n: on.codes.length }) : t('trust.see')
+  tip.x = Math.max(4, Math.min(size.w - 220, e.clientX - r.left + 12))
+  tip.y = e.clientY - r.top + 16
+  tip.on = true
+  return true
+}
+/** One node of the scenario's own behind a </>: its lines open at once. More: a menu under it asks which. */
+function openCode(n: StateNode | LaneNode | PNode): void {
+  setHoverCode(null)
+  hideTip()
+  if (n.codes.length === 1) return void code.openNode(n.codes[0]!)
+  const span = codeSpan(n)
+  const r = cv.value?.getBoundingClientRect()
+  if (!span || !r) return
+  const v = getView()
+  menuFor = { item: n }
+  menuEntries.value = codeMenu(n.codes, (node) => code.where(node)?.file)
+  const at = new MouseEvent('contextmenu', { clientX: r.left + span[0] * v.s + v.tx, clientY: r.top + n.pos[1] * v.s + v.ty + 2 })
+  // once this press's own click is over, which would close it again
+  setTimeout(() => menuEl.value?.show(at), 0)
+}
 let hoverEnter: StateNode | null = null
 function setHoverEnter(n: StateNode | null): void {
   if (n === hoverEnter) return
@@ -2068,6 +2126,7 @@ function hover(e: PointerEvent): void {
   if (!g || !lgc || tween || busy || fold.busy() || nodeFold.busy() || sliding) {
     setHoverEnter(null)
     setHoverBadge(null)
+    setHoverCode(null)
     return hideTip()
   }
   const [gx, gy] = graphPoint(e)
@@ -2077,6 +2136,7 @@ function hover(e: PointerEvent): void {
   setHoverEnter(ent)
   const bd = n instanceof StateNode && !ent && n.badge && n.badgeHit(gx, gy) ? n : null
   setHoverBadge(bd)
+  if (overCode(n, gx, gy, e)) return
   if (ent || bd) {
     tip.text = ent ? t('canvas.enterTip') : badgeTip(bd!)
     tip.x = Math.max(4, Math.min(size.w - 220, e.clientX - r.left + 12))
@@ -2133,9 +2193,13 @@ function nodeTip(n: LGraphNode): string {
 }
 
 function hover2(e: PointerEvent): void {
-  if (!g2 || tween || busy || fold.busy() || nodeFold.busy() || nodeAnim.size) return hideTip()
+  if (!g2 || tween || busy || fold.busy() || nodeFold.busy() || nodeAnim.size) {
+    setHoverCode(null)
+    return hideTip()
+  }
   const [gx, gy] = graphPoint(e)
   const it = itemAt(gx, gy)
+  if (overCode(it, gx, gy, e)) return
   if (!it) return hideTip()
   showTipFor(it)
 }
@@ -2622,13 +2686,15 @@ async function onContextMenu(e: MouseEvent): Promise<void> {
     evaluated: it instanceof PNode ? it.auto && it.hasPreview() : undefined,
     expanded: it instanceof PNode ? it.manual : undefined,
     moved: atL2() ? l2Moved() : undefined,
+    codes: env.code && (it instanceof StateNode || it instanceof LaneNode || it instanceof PNode) ? it.codes : undefined,
   })
   await nextTick()
   menuEl.value?.show(e)
 }
 function onMenuPick(id: string): void {
   const it = menuFor.item
-  if (id === 'enter' && it instanceof StateNode) store.enterState(it.sid)
+  if (id.startsWith('code:')) void code.openNode(id.slice('code:'.length))
+  else if (id === 'enter' && it instanceof StateNode) store.enterState(it.sid)
   else if (id === 'fit') fitByHand()
   else if (id === 'back') store.leave()
   else if (id === 'reset') resetLayout()
@@ -2803,6 +2869,7 @@ onMounted(() => {
   env.failed = cache.failed
   env.online = () => conn.state !== 'offline'
   env.pal = readPalette()
+  env.code = codeMarks()
   LiteGraph.NODE_BOX_OUTLINE_COLOR = env.pal.sel
   const c = cv.value!
   const lc = new LGraphCanvas(c, new LGraph(), {})
@@ -2880,6 +2947,7 @@ onMounted(() => {
   c.addEventListener('pointerleave', () => {
     hideTip()
     setHoverBadge(null)
+    setHoverCode(null)
   })
   c.addEventListener('pointerdown', pressedNow, true)
   c.addEventListener('pointerup', pressedNow, true)
@@ -2951,6 +3019,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointercancel', onCancel, true)
 })
 
+// what runs the scenario's own code is marked in its title, amber until it is trusted; a collapsed
+// node makes room for it (before the graph of another scenario is made, which asks for that room)
+watch(codeMarks, (v) => {
+  env.code = v
+  if (busy) return
+  if (atL2()) anchored(() => g2 && L2.relayout(g2))
+  else layL1()
+  dirty()
+})
 watch(
   () => run.doc,
   (d) => {
@@ -3378,6 +3455,15 @@ function testHook() {
     },
     /** the tip on screen: its text, or null */
     tipText: () => (tip.on ? tip.text : null),
+    /** where a node's </> is on screen, or null when it has none */
+    codeRect: (key: string) => {
+      const n = find(key)
+      const span = n instanceof StateNode || n instanceof LaneNode || n instanceof PNode ? codeSpan(n) : null
+      if (!span) return null
+      const [x, y] = client(span[0], n!.pos[1] - TH())
+      const s = getView().s
+      return { x, y, width: (span[1] - span[0]) * s, height: TH() * s }
+    },
     /** where to click to enter a state: its |→ */
     enterPoint: (sid: string) => {
       const n = g && !atL2() ? L1.statesOf(g).find((x) => x.sid === sid) : null

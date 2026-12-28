@@ -22,8 +22,9 @@ const model = computed(() =>
       ? { separator: true }
       : {
           id: e.id,
-          label: t(e.label),
+          label: e.name ?? t(e.label),
           key: e.key,
+          note: e.note,
           locked: !!e.locked,
           glyph: e.icon ? MENU_ICONS[e.icon] : null,
           on: e.on,
@@ -73,6 +74,7 @@ defineExpose({ show, hide, isOpen: () => open.value })
         <svg v-if="item.glyph" class="gm-icon" viewBox="0 0 16 16" aria-hidden="true"><path v-for="d in item.glyph" :key="d" :d="d" /></svg>
         <span v-else class="gm-icon" aria-hidden="true" />
         <span class="gm-label">{{ item.label }}</span>
+        <span v-if="item.note" class="gm-note">{{ item.note }}</span>
         <kbd v-if="item.key" class="gm-key">{{ item.key }}</kbd>
         <span v-if="item.on" class="gm-check" aria-hidden="true">✓</span>
         <svg v-if="item.locked" class="gm-lock" viewBox="0 0 16 16" aria-hidden="true">
@@ -121,6 +123,10 @@ defineExpose({ show, hide, isOpen: () => open.value })
 /* (its frame: tip.css) */
 .gc-menu .gm-key {
   color: var(--muted);
+}
+.gc-menu .gm-note {
+  color: var(--muted);
+  font-size: 12px;
 }
 .gc-menu .gm-check {
   color: var(--accent);

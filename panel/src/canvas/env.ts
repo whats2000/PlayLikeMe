@@ -14,6 +14,8 @@ export interface Palette {
   ok: string
   bad: string
   sel: string
+  /** what asks for care (the trust bar, the code of a scenario not trusted yet) */
+  warn: string
   past: string
   ph: string
   group: string
@@ -27,13 +29,13 @@ export type SlotType = 'state' | 'image' | 'result' | 'bool' | 'act'
 
 const LIGHT: Palette = {
   bg: '#fafafb', dot: '#d4d4da', node: '#ffffff', text: '#1f2328', sub: '#656d76', faint: '#a3a3aa',
-  border: '#d0d7de', link: '#a6a6b0', ok: '#1a7f37', bad: '#cf222e', sel: '#0969da', past: '#3f6fb5',
+  border: '#d0d7de', link: '#a6a6b0', ok: '#1a7f37', bad: '#cf222e', sel: '#0969da', warn: '#9a6700', past: '#3f6fb5',
   ph: '#efeff2', group: '#66728a', chip: '#f0f0f3', dark: false,
   types: { state: '#a6a6b0', image: '#5b8bd0', result: '#c08a3a', bool: '#3a9a6a', act: '#8a5ab0' },
 }
 const DARK: Palette = {
   bg: '#16181d', dot: '#30363d', node: '#22262c', text: '#e6edf3', sub: '#8b949e', faint: '#6e7681',
-  border: '#30363d', link: '#7b7b85', ok: '#3fb950', bad: '#ff7b72', sel: '#58a6ff', past: '#7aa6e6',
+  border: '#30363d', link: '#7b7b85', ok: '#3fb950', bad: '#ff7b72', sel: '#58a6ff', warn: '#d29922', past: '#7aa6e6',
   ph: '#2a2f36', group: '#8b95ad', chip: '#2d333b', dark: true,
   types: { state: '#7b7b85', image: '#6a9bd8', result: '#c49a5a', bool: '#5ab88a', act: '#b07ad0' },
 }
@@ -53,6 +55,7 @@ export function readPalette(): Palette {
     ok: v('--ok', base.ok),
     bad: v('--danger', base.bad),
     sel: v('--accent', base.sel),
+    warn: v('--warn', base.warn),
     past: v('--past', base.past),
     ph: v('--track', base.ph),
   }
@@ -68,6 +71,8 @@ export const env = {
   scale: 1,
   /** how much titles and their bars are grown (the view's titleScale, see setTitleK) */
   k: 1,
+  /** whether titles say what runs the scenario's own code (null: no), and that it waits to be trusted */
+  code: null as null | 'own' | 'waits',
   t: ((key: string) => key) as Words,
   /** a loaded frame image, or null while it loads or when it failed */
   img: (_ref: string): HTMLImageElement | null => null,
