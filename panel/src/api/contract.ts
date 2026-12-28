@@ -408,7 +408,7 @@ export interface DraftChange {
   raw: { path: string; lines: [' ' | '-' | '+', string][]; truncated: boolean }
   /** the template files a node reads that also changed */
   files: { path: string; kind: 'changed' | 'new' | 'removed' }[]
-  /** a template change: the nodes that read the file */
+  /** a template change: the nodes that read the file; a code change: the nodes it makes */
   uses: ChangeUse[]
   glyph: string
   /** null: never verified; []: none differ. */

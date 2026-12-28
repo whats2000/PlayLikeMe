@@ -133,11 +133,12 @@ export const useCode = defineStore('code', () => {
       if (r && r.id === id && r.ref !== ref && !isDraft(r.ref)) void openFile(ref, r.file)
     },
   )
-  // a draft's code belongs to its review
+  // a draft's code belongs to its review, and to the change it was opened from: the next one is on
+  // the canvas, which it would hide
   const review = useReview()
   watch(
-    () => review.number,
-    (_n, was) => void (was !== null && reading.value?.ref === `draft/${was}` && close()),
+    () => [review.number, review.at] as const,
+    (_n, [was]) => void (was !== null && reading.value?.ref === `draft/${was}` && close()),
   )
   watch(
     () => conn.status,

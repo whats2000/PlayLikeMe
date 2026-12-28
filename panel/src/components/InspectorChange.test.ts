@@ -6,6 +6,7 @@ import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
 import type { DraftChange, DraftChanges, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
+import { useCode } from '../stores/code'
 import { useInspector } from '../stores/inspector'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
@@ -63,6 +64,34 @@ afterEach(() => {
 })
 
 describe('the inspector while reviewing', () => {
+  it('a file of the scenario\'s own code: its lines as they are written, and the whole of it in the reader', async () => {
+    const file = ch({
+      n: 1, kind: 'new', scope: 'code', lane: null, path: 'nodes/next_move.py', place: 'Its own code',
+      files: [{ path: 'nodes/next_move.py', kind: 'new' }],
+      summary: { key: 'change.code.new', args: {}, text: 'New file of its own code', consequence: null },
+      raw: { path: 'nodes/next_move.py', lines: [['+', 'def run(self):'], ['+', '    return 1']], truncated: false }, hits: [],
+    })
+    const gone = ch({ ...file, n: 2, kind: 'removed', path: 'nodes/old.py', raw: { path: 'nodes/old.py', lines: [['-', 'x']], truncated: false } })
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, changes: [file, gone] })
+    vi.spyOn(api, 'scenarioCode').mockResolvedValue({ files: [{ path: 'nodes/a.py', text: 'a' }, { path: 'nodes/next_move.py', text: 'def run(self):\n    return 1\n' }], nodes: [] })
+    const { w, review } = await make()
+    review.go(0)
+    await flushPromises()
+    expect(w.find('.ic-where').text()).toMatch(/Its own code nodes\/next_move\.py$/)
+    // and it is not one of the templates
+    expect(w.find('.ic-files').exists()).toBe(false)
+    expect(w.findAll('.ic-raw .pl').map((x) => x.element.textContent)).toEqual(['+ def run(self):', '+     return 1'])
+    await w.find('[data-a="code"]').trigger('click')
+    await flushPromises()
+    expect(api.scenarioCode).toHaveBeenLastCalledWith('toy', 'draft/1')
+    expect(useCode().shown).toMatchObject({ ref: 'draft/1', file: 'nodes/next_move.py' })
+    // on to the next change: that is on the canvas, or in the list, not behind this file
+    review.go(1)
+    await flushPromises()
+    expect(useCode().shown).toBeNull()
+    // a removed file is not in the draft to be read
+    expect(w.find('[data-a="code"]').exists()).toBe(false)
+  })
   it('before the first change: the title, the reason and where to start', async () => {
     const { w, ins } = await make()
     expect(w.text()).toContain('raise the menu bar')

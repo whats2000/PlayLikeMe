@@ -5,10 +5,12 @@
 // decide differently (each jumps the timeline there; hits in other runs or incidents are counted).
 // A change never verified has 驗證 (the draft is replayed on the kept frames). Below, every change:
 // a click goes to it; then how the check went, and decisions no change explains.
+import Button from 'primevue/button'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ChangeHit, DraftChange } from '../api/contract'
 import { keyHtml, vTooltip } from '../directives/tooltip'
+import { useCode } from '../stores/code'
 import { useInspector } from '../stores/inspector'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
@@ -21,6 +23,7 @@ const review = useReview()
 const run = useRun()
 const ins = useInspector()
 const versions = useVersions()
+const code = useCode()
 
 const d = computed(() => review.draft)
 const c = computed<DraftChange | null>(() => review.changes[review.at] ?? null)
@@ -43,7 +46,10 @@ const pairs = (x: DraftChange): [string, string][] => x.fields.map((f) => [show(
 /** where it is: a scenario setting has no node, and the canvas' corner mark points to it */
 const where = (x: DraftChange) => (x.scope === 'scenario' ? t('rv.scnWhere') : x.place)
 /** the template files it reads (a node) or is (a template change) */
-const files = (x: DraftChange) => (x.files ?? []).map((f) => f.path)
+const files = (x: DraftChange) => (x.scope === 'code' ? [] : (x.files ?? []).map((f) => f.path))
+/** a line of its diff; code keeps its indentation, which is part of it */
+const line = (x: DraftChange, [sign, text]: DraftChange['raw']['lines'][number]) =>
+  x.scope === 'code' ? `${sign} ${text.trimEnd()}` : sign === ' ' ? text.trim() : `${sign} ${text.trim()}`
 /** a change that cannot have touched a recorded frame: a new event, a scenario setting */
 const later = (x: DraftChange) => (x.kind === 'new' && x.scope === 'event') || x.scope === 'scenario'
 
@@ -83,7 +89,7 @@ function verifyNow(): void {
           <b>{{ label(c) }}</b>
         </div>
         <div class="ic-where">
-          <span class="ic-mu">{{ t('rv.where') }}</span> {{ where(c) }}<span v-if="c.path" class="ic-mu ic-path"> {{ c.path }}</span>
+          <span class="ic-mu">{{ t('rv.where') }}</span> {{ where(c) }} <span v-if="c.path" class="ic-mu ic-path">{{ c.path }}</span>
         </div>
         <p class="ic-say">{{ c.summary.text }}</p>
         <div v-for="(p, k) in pairs(c)" :key="k" class="ic-ba">
@@ -94,9 +100,11 @@ function verifyNow(): void {
         <div v-if="files(c).length" class="ic-mu ic-files">{{ t('rv.tplFiles', { f: files(c).join(t('ver.placeSep')) }) }}</div>
         <div v-if="c.raw.lines.length" class="ic-raw" :aria-label="t('rv.raw')" role="group">
           <div class="ctx">{{ c.raw.path }}</div>
-          <div v-for="(l, k) in c.raw.lines" :key="k" :class="l[0] === '+' ? 'pl' : l[0] === '-' ? 'mi' : 'ctx'">
-            {{ l[0] === ' ' ? l[1].trim() : `${l[0]} ${l[1].trim()}` }}
-          </div>
+          <div v-for="(l, k) in c.raw.lines" :key="k" :class="l[0] === '+' ? 'pl' : l[0] === '-' ? 'mi' : 'ctx'" v-text="line(c, l)" />
+        </div>
+        <!-- the whole file, as it is in the draft (a removed one is not in it) -->
+        <div v-if="c.scope === 'code' && c.kind !== 'removed'">
+          <Button variant="link" size="small" class="own-code" data-a="code" :label="t('trust.see')" @click="void code.openFile(`draft/${review.number}`, c.path)" />
         </div>
         <LoadingSpin v-if="verifying" class="ic-vf" data-a="verifying" :delay="0" :size="11" :word="t('rv.verifying')" />
         <div v-else-if="c.hits === null" class="ic-vf">

@@ -10,6 +10,7 @@ import { useCode } from './code'
 import { useConnection } from './connection'
 import { useInspector } from './inspector'
 import { useLayout } from './layout'
+import { useReview } from './review'
 import { useRun } from './run'
 import { useToasts } from './toasts'
 
@@ -192,6 +193,24 @@ describe('while it is open', () => {
     run.doc = doc('toy', 4)
     await flushPromises()
     expect(code.shown?.ref).toBe('draft/2')
+  })
+  it('a draft\'s file goes when its review moves on, or ends', async () => {
+    const { code } = setup()
+    const review = useReview()
+    review.number = 2
+    await code.openFile('draft/2', 'nodes/solved.py')
+    review.at = 1
+    await nextTick()
+    expect(code.shown).toBeNull()
+    await code.openFile('draft/2', 'nodes/solved.py')
+    review.number = null
+    await nextTick()
+    expect(code.shown).toBeNull()
+    // the canvas' own version has nothing to do with it
+    await code.open()
+    review.number = 3
+    await nextTick()
+    expect(code.shown).not.toBeNull()
   })
   it('closes', async () => {
     const { code } = setup()
