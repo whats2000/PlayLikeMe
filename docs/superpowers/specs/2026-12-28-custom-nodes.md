@@ -1,4 +1,4 @@
-# Custom nodes, as in ComfyUI
+# Solver nodes in the core, custom nodes as in ComfyUI
 
 Status: draft, waits for the owner. Nothing here is built.
 
@@ -13,7 +13,34 @@ Many games need an algorithm between reading the screen and clicking: a light
 puzzle, 2048, a sliding puzzle. Core nodes read and click but cannot compute
 the next move, and the engine loads no other nodes today.
 
-## The rule
+## Core or custom
+
+The owner's rule: **what many scenarios need is built in; a custom node is for
+the marginal case.**
+
+| | Core node | Custom node |
+|---|---|---|
+| For | A kind of puzzle found in many games | A rule only one or a few games have |
+| Examples | Light puzzle, 2048, sliding puzzle | One game's own scoring or special pieces |
+| Who answers for it | We do | The person who installed it |
+
+A custom node that turns out to be widely needed becomes a core node, as
+design.md already says.
+
+## Solver nodes in the core
+
+One node for each kind of puzzle, never for one game: what differs between
+games is a parameter. A solver takes the board that existing nodes have read
+and returns the next move, which `core.click` or `core.key` carries out. The
+board is read again before every move. A cell that was not read, or a board
+with no solution, gives unknown.
+
+The first is the **light puzzle**: any number of rows and columns, and which
+cells a press changes is a parameter (itself and the four beside it, by
+default). It returns the next cell to press, on a way with the fewest presses.
+2048 and the sliding puzzle come after it, each when a scenario needs it.
+
+## The rule for custom nodes
 
 The owner's one requirement: **the security boundary is ComfyUI's.** We answer
 for the built-in nodes, the person for the custom nodes they chose to install.
@@ -63,14 +90,15 @@ missing.
 
 ## Order of work
 
-1. The engine loads packs from `custom_nodes/`, with tests for a good pack, a
+1. The light puzzle as a core node, with labels in all five languages and
+   tests on boards with and without a solution. Then the scenario that asked
+   for it, as a draft.
+2. The engine loads packs from `custom_nodes/`, with tests for a good pack, a
    broken one and a disabled one.
-2. Installing and removing, with dependencies and the warning.
-3. The panel: the packs, the warning and missing packs. A demo first.
-4. The first pack: the light puzzle solver, tested on boards from recorded
-   frames.
+3. Installing and removing packs, with dependencies and the warning.
+4. The panel: the packs, the warning and missing packs. A demo first.
 
-After step 1 the author can already use nodes written on this computer.
+Step 1 needs nothing from the others and can ship alone.
 
 ## For the owner to decide
 
