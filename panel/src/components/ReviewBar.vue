@@ -195,7 +195,13 @@ watch(
   height: 0;
   overflow: hidden;
   container-type: inline-size;
-  transition: height var(--motion) var(--ease);
+}
+/* with the offline greying of every region (App), whose own rule has the same weight and comes later */
+.rvb-w.region {
+  transition:
+    height var(--motion) var(--ease),
+    filter var(--motion) var(--ease),
+    opacity var(--motion) var(--ease);
 }
 .rvb-w.on {
   height: 36px;
@@ -407,7 +413,7 @@ watch(
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rvb-w,
+  .rvb-w.region,
   .rvb,
   .rvb-ask,
   .rvb-cell::before {
