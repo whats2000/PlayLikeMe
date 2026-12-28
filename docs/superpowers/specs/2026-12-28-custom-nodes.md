@@ -2,10 +2,10 @@
 
 Status: draft, waits for the owner. Nothing here is built.
 
-**Changes these chapters of design.md:** Three kinds of node (where custom
-nodes live), The package and Importing (a scenario no longer carries code),
-From custom node to core node, What the engine stores. SECURITY.md stays as it
-is.
+**Changes these chapters of design.md:** Three kinds of node and Importing
+(packages of their own, a template, what happens before the answer), What the
+engine stores. Custom nodes stay in the scenario's own `nodes/` folder, as
+design.md has it. SECURITY.md stays as it is.
 
 ## Why
 
@@ -47,45 +47,92 @@ for the built-in nodes, the person for the custom nodes they chose to install.
 A custom node is ordinary Python with the person's own rights. This spec adds
 no other restriction on what one may do.
 
-## How it works
+## Where they live
 
-| | ComfyUI | PlayLikeMe |
-|---|---|---|
-| Place | `custom_nodes/<pack>/`, shared by all workflows | the same, in the app's folder, shared by all scenarios |
-| Contents | `__init__.py` that exports its nodes | `__init__.py` that registers its nodes with the existing `@register` |
-| Names | the pack's own | `local.<pack>.<node>`, which the registry already accepts |
-| Dependencies | `requirements.txt` and `install.py`, run when the pack is installed (by ComfyUI-Manager) | the same, run by the engine, into the engine's own environment, with uv |
-| Loading | at start; a change needs a restart | the same |
-| A pack that fails to load | reported, the rest go on | the same; the panel shows the error |
-| Switching one off | `.disabled` at the end of the folder's name | the same |
-| Conflicting packages | shown; the pack's developer fixes them | the installer's error is shown |
+In the scenario: `scenarios/<s>/nodes/`, named `local.<name>`. ComfyUI shares
+its packs between workflows, but here a node many scenarios need is a core
+node, so what is left belongs to one game. Kept in the scenario, it cannot be
+forgotten when the scenario is shared, it has the scenario's versions and
+drafts, and the scenario file needs no new field.
 
-A node follows the node protocol that core nodes follow, so it works
-everywhere they do and can later become one.
+- `nodes/__init__.py` registers the nodes with the existing `@register`.
+- `nodes/requirements.txt`, if there is one, is installed with uv into the
+  engine's own environment. `nodes/install.py`, if there is one, is run after
+  it. Packages of two scenarios can conflict, as in ComfyUI: the installer's
+  error is shown.
+- Two scenarios may use the same node name: each sees only its own.
+- A node that cannot be loaded is reported with its error. That scenario does
+  not run, and all others do.
 
-**Installing.** The author gives a git address, in the panel or with
-`playlikeme nodes install <address>`. One warning is shown first: "These nodes
-run code their author wrote on your computer. It can read your files and
-secrets. Install them only from someone you trust", with *Trust and install*
-and *Cancel*. After that nothing is asked again. A pack the author or their
-agent writes in `custom_nodes/` needs no install and no warning.
+## What people do, and what happens
 
-**A scenario that needs a pack** names it and its address. Installing the
-scenario still runs no code. If a pack is missing, the panel lists it with an
-install button, which leads to the warning above. The scenario cannot run
-until the pack is there. This replaces the present design, where the code is in
-the scenario's own `nodes/` folder and *Only observe, without the code* is a
-choice.
+| Someone | What happens |
+|---|---|
+| Installs a scenario with no custom nodes | No warning, as today |
+| Installs one with custom nodes | The warning, before any of its code has run |
+| Presses OK without reading | The warning is rare, since it appears only when there is code, and it names the scenario and its address. *Cancel* has the focus, so Enter does not install |
+| Is unsure | *Only observe, without the code*: its custom nodes answer unknown. The run picker shows it, and they can trust it later |
+| Copies or clones a scenario into the folder by hand, or their agent does | It has an address it came from and no answer, so the same warning appears when it is first opened |
+| Updates a trusted scenario | The diff they accept anyway says that code or packages changed. A scenario that had no code and now brings some shows the warning |
+| Makes a scenario here and writes a node | No warning: it is their own |
+| Shares a scenario | Its nodes go with it |
+
+The warning: "**This scenario runs code its author wrote on your computer.** It
+can read your files and secrets. Install it only from someone you trust." The
+buttons: *Trust and install*, *Only observe, without the code*, *Cancel*.
+
+**Nothing of the scenario's runs before the answer.** Installing tries to load
+the scenario today (`adding.py`), and so do the panel, verify and the CLI.
+Until the answer is yes, each of them loads it with stand-ins that answer
+unknown, and no package is installed. Being allowed to run its code and being
+allowed to act are two answers: trusting the code does not let it click.
+
+## The template
+
+`playlikeme nodes new <scenario> <name>`, and the same from the panel, puts a
+working node in the scenario:
+
+| File | Content |
+|---|---|
+| `nodes/__init__.py` | Registers the node |
+| `nodes/<name>.py` | A small complete example: takes a list an earlier node read, returns one item to click, gives unknown when something was not read |
+| `nodes/requirements.txt` | Empty, with one comment line saying what it is for |
+| `nodes/tests/test_<name>.py` | Tests of a matching, a non-matching and an unread input, with no game and no engine |
+
+`playlikeme nodes test <scenario>` runs those tests. The template is itself
+tested in the platform, so it cannot fall behind the node protocol. The
+authoring skill tells the agent to start from it.
+
+## Tests of custom nodes
+
+Each uses scenarios written for the purpose. Code that runs leaves a marker
+file, so "did not run" is checked and not assumed.
+
+- **Before the answer:** installing, listing, opening in the panel, verifying,
+  observing and the CLI leave no marker, for `__init__.py`, a node file and
+  `install.py`. No package is installed.
+- **Each answer:** *Trust and install* runs the code; *Only observe* never
+  does, also after a restart; *Cancel* leaves no folder.
+- **By hand:** a cloned folder is asked about, one made here is not.
+- **Updates:** changed code is named in the diff, and first code asks.
+- **Use:** a node from the template goes through load, draft, verify, run and
+  replay. Two scenarios with the same node name keep their own. A new version
+  uses the new code.
+- **Failure:** a syntax error, an exception in a run and a package that does
+  not exist are reported, and other scenarios go on.
+- **Packages:** a small local package is installed and used, with no network.
+- **The panel:** an e2e of the warning's three buttons and of Enter.
 
 ## What the engine stores
 
 | What | Where | Parent | How it goes | Limit |
 |---|---|---|---|---|
-| A pack | `custom_nodes/<pack>/`, ignored by the platform's git | none: the author's to clean | Removed in the panel or by deleting the folder | none |
-| Packages packs asked for | the engine's environment (`.venv/`, or the released app's runtime) | the installed packs | After a pack is removed, the next start brings the environment back to the platform's own packages plus what the remaining packs ask for | none |
+| The nodes' code | `scenarios/<s>/nodes/`, versioned with the scenario | the scenario | With the scenario | none |
+| The answer to the warning | the scenario's git config, beside `playlikeme.trusted` | the scenario | With the scenario | none |
+| Packages the nodes asked for | the engine's environment (`.venv/`, or the released app's runtime) | the scenarios that ask for them | At the start after the last of them is removed, the environment goes back to the platform's packages plus what the remaining trusted scenarios ask for | none |
 
-`uv sync` removes packages the lock file does not name. The engine therefore
-checks at start that each pack's requirements are there, and installs what is
+`uv sync` removes packages the lock file does not name, so the engine checks
+at start that what trusted scenarios ask for is there, and installs what is
 missing.
 
 ## Order of work
@@ -93,18 +140,10 @@ missing.
 1. The light puzzle as a core node, with labels in all five languages and
    tests on boards with and without a solution. Then the scenario that asked
    for it, as a draft.
-2. The engine loads packs from `custom_nodes/`, with tests for a good pack, a
-   broken one and a disabled one.
-3. Installing and removing packs, with dependencies and the warning.
-4. The panel: the packs, the warning and missing packs. A demo first.
+2. A demo of the warning, for the owner.
+3. Loading custom nodes, the answer, the packages and the warning, with the
+   tests above. **They ship together:** loading never ships before the
+   warning, since scenarios can already be installed from strangers.
+4. The template, its command and the authoring skill.
 
 Step 1 needs nothing from the others and can ship alone.
-
-## For the owner to decide
-
-1. **Packs shared by all scenarios**, as in ComfyUI, instead of code inside
-   each scenario. Recommended: one 2048 or search pack then serves many
-   scenarios, and a scenario stays data only.
-2. **The scenario file gains an optional list of the packs it needs.** Files
-   without it do not change, but an older engine refuses a file that has it.
-   Proposed without a schema bump, which AGENTS.md otherwise asks for.
