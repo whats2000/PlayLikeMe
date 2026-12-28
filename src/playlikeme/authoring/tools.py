@@ -102,6 +102,7 @@ def _resolve(scenario, where: str):
 
 def identify(auth, scenario: str, frame_ref: str) -> list[dict]:
     """Every state's identify conditions on the frame, as the run evaluates them."""
+    auth.need_trust(scenario)
     loaded = auth.load_live(scenario)
     frame = Frame(_image(auth, frame_ref), 0, 0)
     proc = _processor(loaded)
@@ -118,6 +119,7 @@ def test_node(auth, scenario: str, frame_ref: str, where: str, params: dict | No
     """Run the condition at `where` on the frame, after the conditions it may read
     (the state's perceive list and the conditions before it). `params` override
     the target's parameters for this call only."""
+    auth.need_trust(scenario)
     loaded = auth.load_live(scenario)
     frame = Frame(_image(auth, frame_ref), 0, 0)
     before, items, target, prefix = _resolve(loaded.scenario, where)
@@ -149,7 +151,7 @@ def cut(auth, scenario: str, frame_ref: str, box, template: str, margin: int = C
     """The exact crop of `box` from the frame, as the next file of `template`
     (`<name>.png`, or `<name>.vN.png` beside the ones it has), with its search
     region. Nothing is written: the caller proposes it as a draft."""
-    loaded = auth.load_live(scenario)
+    loaded = auth.look(scenario)
     img = _image(auth, frame_ref)
     if (not isinstance(box, (list, tuple)) or len(box) != 4
             or not all(isinstance(v, int) and not isinstance(v, bool) for v in box)):

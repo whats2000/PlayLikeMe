@@ -133,6 +133,10 @@ class Workspace:
     def cache_dir(self, scenario: str) -> Path:
         return self._records(scenario, PLM) / "cache"
 
+    def packages_dir(self, scenario: str) -> Path:
+        """The packages the scenario's own nodes ask for (store/packages.py)."""
+        return self._records(scenario, PLM) / "packages"
+
     @property
     def runs_keep(self) -> int:
         """How many runs of each scenario are kept: `runs_keep` in workspace.json at the

@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Load a scenario and check everything that can be checked before it runs.
 
-A scenario is refused whole or loaded whole: never half-loaded."""
+A scenario is refused whole or loaded whole: never half-loaded. Its own code (`nodes/`) runs only when
+the caller passes a `Code`, which says that the person trusted it."""
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,10 +13,11 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from playlikeme.nodes.local import BUILT_IN, Code, CodeError, Nodes, Unexamined, code_files, nodes_of
 from playlikeme.nodes.preprocess import has_detail
 from playlikeme.nodes.regions import contains_item_anchor
 from playlikeme.nodes.protocol import Effect, Kind
-from playlikeme.nodes.registry import UnknownNode, resolve
+from playlikeme.nodes.registry import UnknownNode
 from playlikeme.nodes.templates import TemplateStore
 from playlikeme.scenario.schema import SCHEMA_VERSION, Event, NodeRef, Scenario
 
@@ -46,6 +48,8 @@ class LoadedScenario:
     version: str
     params: dict[int, BaseModel]
     file: Path | None = None    # the scenario file it was loaded from
+    code: Code | None = None    # its own code was allowed to run
+    nodes: Nodes = BUILT_IN     # what its refs resolve to
 
     def params_for(self, ref: NodeRef) -> BaseModel:
         return self.params[id(ref)]
@@ -56,9 +60,10 @@ _SLOT_KINDS = {"identify": (Kind.CONDITION, Kind.PERCEPTION),
                "actions": (Kind.ACTION,)}
 
 
-def load_scenario(path: Path, id: str | None = None) -> LoadedScenario:
+def load_scenario(path: Path, id: str | None = None, code: Code | None = None) -> LoadedScenario:
     """`id` is what the scenario goes by where it is kept (its folder's name): it takes the place
-    of the file's own, which two copies of one scenario share."""
+    of the file's own, which two copies of one scenario share. `code`: the person trusted the
+    scenario, so its own nodes are imported and checked; without it none of its code runs."""
     path = Path(path)
     raw_bytes = path.read_bytes()
     try:
@@ -81,13 +86,18 @@ def load_scenario(path: Path, id: str | None = None) -> LoadedScenario:
     if not (root / scenario.templates).resolve().is_relative_to(root.resolve()):
         raise ScenarioError(f"templates: {scenario.templates} leaves the scenario folder")
     templates = TemplateStore(root / scenario.templates)
-    params = _Checker(scenario, templates).run()
-    return LoadedScenario(scenario, root, templates, _version(raw_bytes, templates.root), params, path)
+    try:
+        nodes = nodes_of(root, code)
+    except CodeError as e:
+        raise ScenarioError(str(e)) from None
+    params = _Checker(scenario, templates, nodes).run()
+    return LoadedScenario(scenario, root, templates, _version(raw_bytes, templates.root, root), params, path, code, nodes)
 
 
 class _Checker:
-    def __init__(self, scenario: Scenario, templates: TemplateStore):
+    def __init__(self, scenario: Scenario, templates: TemplateStore, nodes: Nodes = BUILT_IN):
         self.s = scenario
+        self.nodes = nodes
         self.templates = templates
         self.counters = {c.name for c in scenario.counters}
         self.collections = {c.name for c in scenario.collections}
@@ -103,7 +113,7 @@ class _Checker:
                 if not ref.as_:
                     raise ScenarioError(f"states.{name}.perceive[{i}]: needs an 'as' name so events can read it")
             perceived = self.refs(f"states.{name}.perceive", "conditions", state.perceive, trigger=False)
-            if not any(_reads_screen_condition(r) for r in state.identify):
+            if not any(self.reads_screen(r) for r in state.identify):
                 raise ScenarioError(f"states.{name}.identify: needs at least one condition "
                                     f"that reads the screen")
             for j, event in enumerate(state.events):
@@ -114,7 +124,7 @@ class _Checker:
             where = f"on_unknown[{j}]"
             self.event(where, event, seen)
             for i, ref in enumerate(event.actions):
-                if ref.irreversible or Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects:
+                if ref.irreversible or Effect.IRREVERSIBLE in self.nodes.resolve(ref.node, ref.major).spec.effects:
                     raise ScenarioError(f"{where}.actions[{i}]: recovery actions must be reversible")
         return self.params
 
@@ -127,7 +137,7 @@ class _Checker:
         self.refs(f"{where}.actions", "actions", event.actions, trigger=False, defined=defined)
         if event.expect and event.expect.state not in self.s.states:
             raise ScenarioError(f"{where}: expects unknown state {event.expect.state}")
-        irreversible = any(ref.irreversible or Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects
+        irreversible = any(ref.irreversible or Effect.IRREVERSIBLE in self.nodes.resolve(ref.node, ref.major).spec.effects
                            for ref in event.actions)
         if irreversible and event.expect and event.expect.on_timeout == "continue" \
                 and not event.expect.retry_after_irreversible:
@@ -141,11 +151,19 @@ class _Checker:
         for i, ref in enumerate(refs):
             here = f"{where}[{i}]"
             try:
-                cls = resolve(ref.node, ref.major)
+                cls = self.nodes.resolve(ref.node, ref.major)
             except UnknownNode as e:
                 raise ScenarioError(f"{here}: {e}") from None
             if ref.node == "core.timer" and not timers_ok:
                 raise ScenarioError(f"{here}: core.timer belongs in event conditions")
+            if cls is Unexamined:      # what it takes and gives is not known: only its name is
+                self.params[id(ref)] = cls.spec.params.model_validate(ref.params)
+                if ref.as_ in defined:
+                    raise ScenarioError(f"{here}: {ref.as_} is already defined in this list")
+                if ref.as_:
+                    self.item_fields.pop(ref.as_, None)
+                    defined[ref.as_] = ref.node
+                continue
             spec = cls.spec
             if spec.kind not in _SLOT_KINDS[slot]:
                 wanted = "an action" if slot == "actions" else "a condition or perception"
@@ -166,6 +184,10 @@ class _Checker:
             if ref.as_:
                 defined[ref.as_] = spec.id
         return defined
+
+    def reads_screen(self, ref: NodeRef) -> bool:
+        cls = self.nodes.resolve(ref.node, ref.major)
+        return cls is Unexamined or (cls.spec.kind is Kind.CONDITION and Effect.READ_SCREEN in cls.spec.effects)
 
     def note_item_fields(self, name: str, node_id: str, model: BaseModel) -> None:
         """Remember which fields the items of a list result carry, so rules that
@@ -195,9 +217,14 @@ class _Checker:
                 if isinstance(key, str) and key in defined:
                     raise ScenarioError(f"{path}: field {key} shadows an earlier result")
                 try:
-                    cls = resolve(ref.node, ref.major)
+                    cls = self.nodes.resolve(ref.node, ref.major)
                 except UnknownNode as e:
                     raise ScenarioError(f"{path}: {e}") from None
+                if cls is Unexamined:
+                    self.params[id(ref)] = cls.spec.params.model_validate(ref.params)
+                    if isinstance(key, str):
+                        scope[key] = ref.node
+                    continue
                 spec = cls.spec
                 if spec.kind is Kind.ACTION:
                     raise ScenarioError(f"{path}: {spec.id} is an action; it cannot run inside {parent.spec.id}")
@@ -290,11 +317,6 @@ class _Checker:
                 raise ScenarioError(f"{here}: {text} is not defined earlier in this list")
 
 
-def _reads_screen_condition(ref: NodeRef) -> bool:
-    spec = resolve(ref.node, ref.major).spec
-    return spec.kind is Kind.CONDITION and Effect.READ_SCREEN in spec.effects
-
-
 def _strings(value):
     if isinstance(value, str):
         yield value
@@ -306,13 +328,17 @@ def _strings(value):
             yield from _strings(v)
 
 
-def _version(raw: bytes, template_root: Path) -> str:
+def _version(raw: bytes, template_root: Path, root: Path) -> str:
+    """Of all that decides what a run does: the file, the templates, and the scenario's own code."""
     h = hashlib.sha256(raw)
     if template_root.is_dir():
         for p in sorted(template_root.rglob("*")):
             if p.is_file():
                 h.update(p.relative_to(template_root).as_posix().encode())
                 h.update(p.read_bytes())
+    for p in code_files(root):
+        h.update(p.relative_to(root).as_posix().encode())
+        h.update(p.read_bytes())
     return h.hexdigest()[:12]
 
 

@@ -31,11 +31,16 @@ class _Paced(ToyBackend):
 
 class _Menu(_Paced):
     """A menu whose button does nothing, so the run stays on it."""
+    shown = "menu"
 
     def capture(self):
         time.sleep(self.wait_s)
         self.seq += 1
-        return Frame(render("menu"), 0, self.seq)
+        return Frame(render(self.shown), 0, self.seq)
+
+
+class _List(_Menu):
+    shown = "list"
 
 
 def toy():
@@ -44,6 +49,10 @@ def toy():
 
 def menu():
     return _Menu()
+
+
+def rows():
+    return _List()
 
 
 def in_use():

@@ -3,9 +3,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The structured difference between two loaded scenarios, one `Change` per changed
-object: a node, an event header, a state, one scenario-wide setting, a template file.
-The list is in reading order (states, global events, unknown-screen events, scenario
-settings, template files), each change names where it is with the same paths verify
+object: a node, an event header, a state, one scenario-wide setting, a file of the
+scenario's own nodes, a template file. The list is in reading order (states, global
+events, unknown-screen events, scenario settings, code, template files), each change names where it is with the same paths verify
 and the test route use, and carries the before and after values, a raw snippet, and a
 sentence in the author's language."""
 import difflib
@@ -16,11 +16,14 @@ from dataclasses import dataclass, field
 import yaml
 from pydantic import BaseModel
 
+from playlikeme.authoring.trusting import read_code
 from playlikeme.i18n import LANGS, t
+from playlikeme.nodes.local import code_files
 from playlikeme.scenario.load import LoadedScenario
 from playlikeme.scenario.schema import Scenario
 
 RAW_MAX_LINES = 40
+CODE_MAX_LINES = 400      # of a changed file of code: this is what the author reads before it goes live
 _JOIN = ", "
 
 # Keys this module emits itself (node and param labels come from the node locale keys).
@@ -50,8 +53,10 @@ CHANGE_KEYS = tuple(sorted({
     "change.event.new", "change.event.removed", "change.event.changed", "change.event.reordered",
     "change.node.new", "change.node.removed", "change.node.changed",
     "change.template.new", "change.template.changed", "change.template.removed",
+    "change.code.new", "change.code.changed", "change.code.removed",
     "change.consequence.stricter", "change.consequence.looser",
     "change.place.state", "change.place.global", "change.place.unknown", "change.place.event", "change.place.scenario",
+    "change.place.code",
     "change.list.identify", "change.list.perceive", "change.list.conditions", "change.list.actions",
     "change.empty",
     *(f"change.field.{n}" for n in _FIELD_NAMES),
@@ -62,7 +67,7 @@ CHANGE_KEYS = tuple(sorted({
 @dataclass
 class Change:
     kind: str                                   # changed | new | removed
-    scope: str                                  # scenario | state | event | node | template
+    scope: str                                  # scenario | state | event | node | code | template
     path: str
     lane: str | None = None                     # state | global | unknown
     state: str | None = None
@@ -76,7 +81,7 @@ class Change:
     files: list[dict] = field(default_factory=list)
     hits: list[dict] | None = None              # None = never verified
     place: str = ""
-    uses: list[dict] = field(default_factory=list)   # template scope: the nodes that read the file
+    uses: list[dict] = field(default_factory=list)   # template: the nodes that read the file; code: those it makes
     glyph: bool = False
     n: int = 0
     _args: dict = field(default_factory=dict, repr=False)
@@ -164,6 +169,8 @@ def _place(c: Change, tx: _Text) -> str:
         return tx("change.place.scenario")
     if c.scope == "template":
         return tx("change.place.scenario")
+    if c.scope == "code":
+        return tx("change.place.code")
     if c.lane == "global":
         parts = [tx("change.place.global")]
     elif c.lane == "unknown":
@@ -226,17 +233,18 @@ def _yaml_lines(obj) -> list[str]:
 
 
 def _raw(path: str, old, new) -> dict:
-    a, b = _yaml_lines(old), _yaml_lines(new)
+    return _raw_lines(path, _yaml_lines(old), _yaml_lines(new), RAW_MAX_LINES, 1)
+
+
+def _raw_lines(path: str, a: list[str], b: list[str], most: int, around: int) -> dict:
     lines: list[list[str]] = []
     if not a or not b:
         lines = [["-", x] for x in a] + [["+", x] for x in b]
     else:
-        for x in difflib.unified_diff(a, b, lineterm="", n=1):
-            if x.startswith(("---", "+++", "@@")):
-                continue
-            lines.append([x[0], x[1:]])
-    truncated = len(lines) > RAW_MAX_LINES
-    return {"path": path, "lines": lines[:RAW_MAX_LINES], "truncated": truncated}
+        for x in list(difflib.unified_diff(a, b, lineterm="", n=around))[2:]:     # (the first two name the files)
+            if not x.startswith("@@"):
+                lines.append([x[0], x[1:]])
+    return {"path": path, "lines": lines[:most], "truncated": len(lines) > most}
 
 
 # -- the walk -------------------------------------------------------------------------------
@@ -488,6 +496,33 @@ def template_changes(before: LoadedScenario, after: LoadedScenario) -> list[Chan
     return out
 
 
+# -- the scenario's own code ------------------------------------------------------------------
+
+def code_changes(before: LoadedScenario, after: LoadedScenario) -> list[Change]:
+    """The files of `nodes/` that differ, as text: nothing here imports them. One that is not text,
+    or is too long to show, has no lines."""
+    if before.version == after.version:
+        return []
+    old, new = ({p.relative_to(x.root).as_posix(): p.read_bytes() for p in code_files(x.root)} for x in (before, after))
+    changed = [p for p in sorted(set(old) | set(new)) if old.get(p) != new.get(p)]
+    if not changed:
+        return []
+    said_old, said_new = read_code(before.root), read_code(after.root)
+    was, now = ({f["path"]: f["text"] for f in x["files"]} for x in (said_old, said_new))
+    out = []
+    for path in changed:
+        kind = "new" if path not in old else "removed" if path not in new else "changed"
+        loaded, said = (before, said_old) if kind == "removed" else (after, said_new)
+        c = Change(kind, "code", path, files=[{"path": path, "kind": kind}])
+        made = {n["node"] for n in said["nodes"] if n["file"] == path}
+        c.uses = [{"path": where, "lane": base["lane"], "state": base.get("state"), "event": base.get("event"),
+                   "node": _node_info(lst, i, r)} for base, where, lst, i, r in _refs_of(loaded) if r.node in made]
+        c.raw = _raw_lines(path, (was.get(path) or "").splitlines(), (now.get(path) or "").splitlines(),
+                           CODE_MAX_LINES, 3)
+        out.append(c)
+    return out
+
+
 def diff_scenarios(before: LoadedScenario, after: LoadedScenario, lang: str = "en") -> list[Change]:
     """Every change from `before` to `after`, numbered in reading order."""
     tx = _Text(lang)
@@ -508,7 +543,7 @@ def diff_scenarios(before: LoadedScenario, after: LoadedScenario, lang: str = "e
         if c.scope == "node" and c.kind != "removed" and c.path in refs:
             hit = {id(x): x for name in _names(refs[c.path]) for x in by_name.get(name, [])}
             c.files = [dict(x.files[0]) for x in hit.values()]
-    out = d.out + tpl
+    out = d.out + code_changes(before, after) + tpl
     for n, c in enumerate(out, 1):
         c.n = n
         _describe(c, tx)
@@ -539,6 +574,9 @@ def _resolve(auth, ref: str, seqs: dict[str, dict[str, int]]) -> dict:
 
 def _claims(c: Change, live, draft) -> bool:
     fired = set(live[1]) ^ set(draft[1])
+    if c.scope == "code":        # what its nodes are used in decides differently
+        return any(u["event"] in fired if u["event"] else live[0] != draft[0] and u["state"] in (live[0], draft[0])
+                   for u in c.uses)
     if c.event and c.event in fired:
         return True
     moved = live[0] != draft[0]
@@ -596,7 +634,7 @@ def document(auth, scenario: str, ref: str, lang: str) -> dict:
     key = (scenario, auth._shown(scenario, ref), auth._commit_of(scenario, "live"), lang, stamp)
     cache = auth.__dict__.setdefault("_changes_cache", {})
     if key not in cache:
-        cs = diff_scenarios(auth.load(scenario, against["ref"]), auth.load(scenario, ref), lang)
+        cs = diff_scenarios(auth.look(scenario, against["ref"]), auth.look(scenario, ref), lang)
         unattributed = attribute(cs, d.verify, auth, scenario)
         v = d.verify
         cache[key] = {

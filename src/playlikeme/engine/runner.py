@@ -601,7 +601,7 @@ class Runner:
             return self._step(report)
         except NodeError as e:
             return self._pause(report, IncidentKind.NODE_ERROR, "pause.node_error",
-                               node=e.node_id, error=str(e.error))
+                               node=e.node_id, error=e.said)
         finally:
             report.decisions = list(self.processor.decisions)
 

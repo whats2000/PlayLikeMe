@@ -83,13 +83,11 @@ _FIELDS = ("threshold", "min_margin", "absent_below")
 def _walk(loaded):
     """(where, ref) for every node ref of a scenario, child refs included. Events are
     named by id, so a location survives events being moved or added."""
-    from playlikeme.nodes.registry import resolve
-
     def children(where, ref):
         model = loaded.params.get(id(ref))
         if model is None:
             return
-        for name in resolve(ref.node, ref.major).child_fields:
+        for name in loaded.nodes.resolve(ref.node, ref.major).child_fields:
             value = getattr(model, name)
             pairs = value.items() if isinstance(value, dict) else enumerate(value)
             for key, child in pairs:
