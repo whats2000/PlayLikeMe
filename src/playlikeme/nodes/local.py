@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 FOLDER = "nodes"
 _PREFIX = "playlikeme_local_"
-_LEFT_OUT = {"__pycache__", ".pytest_cache"}
+LEFT_OUT = {"__pycache__", ".pytest_cache"}   # what running it leaves there: no part of the scenario
 _lock = threading.RLock()        # imports share sys.modules and sys.path: one at a time
 _imported: dict[tuple[str, str], dict[tuple[str, int], type[Node]]] = {}   # (folder, packages) -> its nodes
 
@@ -53,7 +53,7 @@ def code_files(root: Path) -> list[Path]:
     if not folder.is_dir():
         return []
     return sorted((p for p in folder.rglob("*") if p.is_file()
-                   and not _LEFT_OUT.intersection(p.relative_to(folder).parts)),
+                   and not LEFT_OUT.intersection(p.relative_to(folder).parts)),
                   key=lambda p: p.relative_to(folder).as_posix())
 
 

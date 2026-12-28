@@ -19,6 +19,7 @@ from playlikeme.engine.values import Values
 from playlikeme.frame import Frame
 from playlikeme.geometry import Rect
 from playlikeme.imageio import read_image
+from playlikeme.nodes.local import LEFT_OUT
 from playlikeme.nodes.protocol import Verdict
 from playlikeme.scenario.schema import NodeRef
 from playlikeme.store.marks import MarkSet
@@ -311,7 +312,8 @@ def _diff(a, b, where=""):
 
 
 def _files(root) -> dict[str, bytes]:
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*"))
+            if p.is_file() and not LEFT_OUT.intersection(p.relative_to(root).parts)}
 
 
 def _unchecked(before, after) -> list[str]:

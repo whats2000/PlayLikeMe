@@ -733,7 +733,7 @@ def get_draft_changes(auth: Authoring, scenario: str, draft: str) -> list[dict]:
     out.append(f"{len(doc['changes'])} changes in: {', '.join(doc['places']) or 'nothing'}")
     for c in doc["changes"]:
         out.append(f"{c['n']}. {c['summary']['text']}  [{c['path']}]")
-        for kind, text in c["raw"]["lines"]:
+        for kind, text in c["raw"].get("lines", ()):   # a picture has none
             out.append(f"     {kind}{text}")
         if c["hits"]:
             out.append("     decides differently on " + ", ".join(h["frame"] for h in c["hits"]))

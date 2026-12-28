@@ -107,10 +107,11 @@ _locks: dict[str, threading.Lock] = collections.defaultdict(threading.Lock)
 
 def install(folder: Path, root: Path, cancel: threading.Event | None = None) -> Path | None:
     """The same, installing them when they are not. As long as the installer takes; `cancel` ends it."""
+    folder, root = Path(folder).resolve(), Path(root).resolve()   # the installer runs in another folder
     k = key(root)
     if k is None:
         return None
-    dest = Path(folder) / k
+    dest = folder / k
     with _locks[str(dest)]:
         if dest.is_dir():
             return dest

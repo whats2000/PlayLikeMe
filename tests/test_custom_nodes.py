@@ -317,7 +317,7 @@ def test_the_template_goes_from_a_draft_to_a_run(api, tmp_path, pictures):  # no
     made = code["nodes/best_offer.py"]
     assert made["kind"] == "new" and ["+", "class BestOffer(Node):"] in made["raw"]["lines"] and not made["raw"]["truncated"]
     assert [u["event"] for u in made["uses"]] == ["take"]
-    a.verify("toy", ref)
+    assert "nodes/best_offer.py" in (why := a.verify("toy", ref).why_not) and "__pycache__" not in why
     a.go_live("toy", ref)
     assert clicks(api.host, a, "toy", pictures)[0] == row(2)       # 12, 73, 40: the closest to 50 is 40
     frame = api.bundle()
@@ -472,3 +472,12 @@ def test_one_install_at_a_time_for_one_folder(tmp_path, monkeypatch):
     ts = [threading.Thread(target=packages.install, args=(tmp_path / "packages", tmp_path)) for _ in range(3)]
     [t.start() for t in ts], [t.join(10) for t in ts]
     assert len(began) == 1
+
+
+def test_a_folder_given_from_where_the_person_stands(tmp_path, monkeypatch):
+    """`playlikeme nodes test scenarios/x`: the installer itself runs in another folder."""
+    nodes_cli._write(tmp_path / "x" / "nodes" / "requirements.txt", WANTS["nodes/requirements.txt"])
+    (tmp_path / "x" / "nodes" / "tinyplm-1.0-py3-none-any.whl").write_bytes(wheel())
+    monkeypatch.chdir(tmp_path)
+    got = packages.install(Path("x/.plm/packages"), Path("x"))
+    assert got.is_absolute() and (got / "tinyplm.py").is_file()
