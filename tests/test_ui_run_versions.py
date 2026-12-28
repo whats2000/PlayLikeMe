@@ -10,6 +10,7 @@ from collections import Counter
 
 import yaml
 
+from fixtures.runs import write_run
 from fixtures.toy import toy_doc
 from fixtures.workspace import toy_workspace
 from playlikeme.authoring import Authoring
@@ -94,3 +95,56 @@ def test_a_first_read_of_versions_and_drafts_does_not_grow_with_them(tmp_path):
         assert got == (a.versions("toy"), a.drafts("toy"))
         return sum(git.calls.values())
     assert cold("s", 3) == cold("b", 9)
+
+
+def test_what_went_live_is_shown_not_the_last_run_of_another_version(tmp_path):
+    """The author takes a version live and looks at it; the runs before it are in the list."""
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    [v1] = a.versions("toy")
+
+    def runs(n: int, version: str) -> str:
+        write_run(a.ws.run_dir(f"toy-000{n}"), [
+            {"t_ms": 0, "seq": 0, "state": "menu", "fired": [], "refused": [], "status": "stopped", "pause": None,
+             "stop": "you stopped it", "frame": None, "version": version, "mode": "observe"}])
+        return f"toy-000{n}"
+
+    def shown(run="latest", hosted=()):
+        d = uidata.ui_run(a, "toy", run, list(hosted))
+        waits = d["scenario"]["states"][0]["events"][0]["cooldown_ms"]
+        return d["run"] and d["run"]["id"], waits, d["versions"]["unrun"], d["run_versions"]
+    was = shown()[1]
+    assert shown() == (None, was, False, {})                     # nothing ran at all: said as before
+    one = runs(1, v1.load_version)
+    assert shown() == (one, was, False, {one: 1})
+
+    doc = toy_doc()
+    next(iter(doc["states"].values()))["events"][0]["cooldown_ms"] = 4321
+    a.go_live("toy", a.propose("toy", {"toy.yaml": yaml.safe_dump(doc, sort_keys=False)}, "slower", AGENT))
+    assert shown() == (None, 4321, True, {one: 1})
+    assert shown(one) == (one, was, True, {one: 1})              # picked: as it was then
+    going = {"run": one, "scenario": "toy", "kind": "cdp", "status": "running", "mode": "observe", "reason": None,
+             "reasons": {}, "title": None, "viewport": None}
+    assert shown(hosted=[going]) == (one, was, False, {one: 1})  # still going: until its next safe point
+
+    two = runs(2, a.versions("toy")[-1].load_version)
+    assert shown() == (two, 4321, False, {one: 1, two: 2})
+    a.go_live("toy", "v1")                                       # taken back: it ran, and by the number it had
+    assert shown() == (one, was, False, {one: 1, two: 2})
+    three = runs(3, "a version of another clone")
+    assert shown() == (three, was, False, {one: 1, two: 2, three: None})
+
+
+def test_a_run_that_ended_is_read_once_for_its_version(tmp_path, monkeypatch):
+    a = Authoring(toy_workspace(tmp_path), FakeClock())
+    [v1] = a.versions("toy")
+    for n in (1, 2, 3):
+        d = a.ws.run_dir(f"toy-000{n}")
+        write_run(d, [{"t_ms": 0, "seq": 0, "state": "menu", "fired": [], "refused": [], "status": "stopped", "pause": None,
+                       "stop": "done", "frame": None, "version": v1.load_version, "mode": "observe"}])
+        a.ws.read_run(f"toy-000{n}").close()
+        (d / "end.json").write_text(json.dumps({"status": "stopped", "reason": "done"}), encoding="utf-8")
+    uidata.ui_run(a, "toy", "latest", [])
+    read, asked = a.ws.read_run, []
+    monkeypatch.setattr(a.ws, "read_run", lambda rid: asked.append(rid) or read(rid))
+    assert uidata.ui_run(a, "toy", "latest", [])["run_versions"] == {f"toy-000{n}": 1 for n in (1, 2, 3)}
+    assert set(asked) == {"toy-0003"}                            # the one shown

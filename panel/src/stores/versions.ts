@@ -186,7 +186,7 @@ export const useVersions = defineStore('versions', () => {
   /** the live version moved: read the lists and the scenario again */
   function moved(): void {
     void refresh()
-    void run.reread()
+    void run.versionMoved()
   }
   conn.on('live', (item: WsItem) => {
     if (item.scenario !== scenario.value) return
@@ -293,7 +293,7 @@ export const useVersions = defineStore('versions', () => {
       want: () => (liveN.value !== prev[0] || goingN.value !== prev[1]) && !isPending(n),
     })
     if (!s) return false
-    void run.reread()
+    void run.versionMoved()
     const id = scenario.value!
     toasts.show(t('ver.goingLive', { v: s.going_live ?? s.live }), {
       label: t('ver.withdraw'),
@@ -316,7 +316,7 @@ export const useVersions = defineStore('versions', () => {
       return s
     }, { a: 'undo', n: draft ?? back, unknown: 'ver.unknownWithdraw', reads: true, want: () => liveN.value !== cur && (draft === null || isPending(draft)) })
     if (!s) return
-    void run.reread()
+    void run.versionMoved()
     toasts.show(t('ver.withdrawn', { v: back }))
   }
   /** Version `v` goes live again (the daemon appends a version repeating it; `v` is shown live);
@@ -330,7 +330,7 @@ export const useVersions = defineStore('versions', () => {
       return s
     }, { a: 'back', n: v, unknown: 'ver.unknownLive', reads: true, want: () => liveN.value !== prev })
     if (!s) return
-    void run.reread()
+    void run.versionMoved()
     const id = scenario.value!
     toasts.show(t('ver.goingLive', { v }), {
       label: t('ver.withdraw'),

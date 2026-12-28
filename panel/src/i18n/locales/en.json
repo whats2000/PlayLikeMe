@@ -330,6 +330,7 @@
     "recoveredAt": "later recovered at #{n}",
     "stuck": "stuck",
     "noRun": "This scenario has not run yet",
+    "unrun": "v{v} has not run yet",
     "dwell": "stayed {d}",
     "stepSince": "#{n} · {t} since start",
     "never": "not met yet",
@@ -707,6 +708,7 @@
     "noneYet": "No scenarios yet",
     "retrying": "Retrying…",
     "untrusted": "Untrusted",
+    "unrun": "Not run",
     "add": {
       "new": "New scenario",
       "newField": "Name",

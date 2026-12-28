@@ -255,6 +255,8 @@ export interface Versions {
   going_live: number | null
   pinned: number | null
   pending: number
+  /** the live version has not run (there are runs, none of them of it); an older engine leaves it out */
+  unrun?: boolean
   history: VersionEntry[]
 }
 
@@ -262,6 +264,8 @@ export interface UiRun {
   scenario: UiScenario
   run: UiRunInfo | null
   runs: string[]
+  /** run id to the version it ran last; an older engine leaves it out */
+  run_versions?: Record<string, number | null>
   versions: Versions
   memory_names: MemoryName[]
 }

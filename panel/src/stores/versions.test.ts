@@ -358,17 +358,17 @@ describe('versions store', () => {
     calls.length = 0
     await versions.goLive(1)
     await flush()
-    expect(calls).toContain('uiRun toy toy-0001')
+    expect(calls).toContain('uiRun toy undefined')   // what is live, in place of the run that is over
     expect(run.doc!.versions.live).toBe(2)
     calls.length = 0
     await versions.rollBack(1)
     await flush()
-    expect(calls).toContain('uiRun toy toy-0001')
+    expect(calls).toContain('uiRun toy undefined')   // what is live, in place of the run that is over
     // someone else's go-live, from the socket
     calls.length = 0
     conn.receive({ type: 'live', scenario: 'toy', live: 7, going_live: null, pinned: null })
     await flush()
-    expect(calls).toContain('uiRun toy toy-0001')
+    expect(calls).toContain('uiRun toy undefined')   // what is live, in place of the run that is over
   })
 
   it("the socket's live item for the panel's own action does not read the scenario a second time", async () => {
@@ -407,7 +407,7 @@ describe('versions store', () => {
     answer()
     await p
     await flush()
-    expect(calls).toContain('uiRun toy toy-0001')
+    expect(calls).toContain('uiRun toy undefined')   // what is live, in place of the run that is over
   })
 })
 

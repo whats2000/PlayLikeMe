@@ -330,6 +330,7 @@
     "recoveredAt": "その後 #{n} で復旧",
     "stuck": "停止中",
     "noRun": "このシナリオはまだ実行されていません",
+    "unrun": "v{v} はまだ実行されていません",
     "dwell": "滞在 {d}",
     "stepSince": "#{n} · 開始から {t}",
     "never": "未到達",
@@ -707,6 +708,7 @@
     "noneYet": "シナリオがまだありません",
     "retrying": "再試行中…",
     "untrusted": "未信頼",
+    "unrun": "未実行",
     "add": {
       "new": "新しいシナリオ",
       "newField": "名前",

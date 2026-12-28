@@ -1083,6 +1083,16 @@ until scrolled up. Its filter takes words split by commas (any of them) and
 the filter leaves out are dimmed on the timeline. With a filter on, F8 and
 Shift+F8 go to the next and previous match, round the ends.
 
+**What is live is what the panel shows.** A version that goes live is on the
+canvas at once, whatever run was on screen, unless that run is still going (it
+takes the new version at its next safe point). While the live version has not
+run, the run list has a row above the runs, *Not run* with the version's tag,
+which is the one viewed; ▶ turns it into a run. A run picked from the list is
+shown as it was, on the version it ran, so a run made before the scenario had
+any state has an empty canvas, rightly. Every run carries the tag of its
+version, the tags in one column. Taking a version back shows its newest run
+again. Opening the panel follows the same rule (`latest`, ui-data-contract.md).
+
 **The trust bar** is under the title bar, above a review's bar, while the
 scenario shown waits to be trusted (Importing), and ▶ is greyed until then. An
 install goes on while another scenario is looked at, and *Cancel* ends it. When
