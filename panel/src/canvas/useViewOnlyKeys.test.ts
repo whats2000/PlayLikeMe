@@ -1,5 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { editLetter, inKeyArea, litegraphKey } from './useViewOnlyKeys'
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import toy from '../api/__fixtures__/toy-run.json'
+import { api } from '../api/client'
+import type { UiRun } from '../api/contract'
+import { i18n } from '../i18n'
+import { useCanvas } from '../stores/canvas'
+import { useCode } from '../stores/code'
+import { useRun } from '../stores/run'
+import type { CanvasHost } from './host'
+import { editLetter, inKeyArea, litegraphKey, useViewOnlyKeys } from './useViewOnlyKeys'
 
 const codeOf = (k: string) => (k.length === 1 && /[a-z]/i.test(k) ? `Key${k.toUpperCase()}` : k)
 const key = (key: string, mods: { ctrlKey?: boolean; metaKey?: boolean } = {}, type = 'keydown') => ({ type, key, code: codeOf(key), ctrlKey: false, metaKey: false, ...mods })
@@ -54,4 +65,27 @@ describe('inKeyArea: where Enter and Backspace answer', () => {
     expect(inKeyArea(put('<div data-region="canvas"><div data-region="log"><div id="x" tabindex="0"></div></div></div>'))).toBe(false)
     expect(inKeyArea(put('<div data-region="timeline"><div id="x" tabindex="0"></div></div>'))).toBe(false)
   })
+})
+
+it('while a scenario\'s code is open over the graph no key reaches the graph behind it', async () => {
+  setActivePinia(createPinia())
+  useRun().doc = structuredClone(toy) as unknown as UiRun
+  vi.spyOn(api, 'scenarioCode').mockResolvedValue({ files: [{ path: 'nodes/a.py', text: 'x' }], nodes: [] })
+  const code = useCode()
+  const canvas = useCanvas()
+  let keys!: ReturnType<typeof useViewOnlyKeys>
+  const showToast = vi.fn()
+  const host = { cv: ref(null), at: { kind: 'state', id: 'list' }, busy: false, leftAt: 0, showToast, pending: [] } as unknown as CanvasHost
+  mount({ setup: () => ((keys = useViewOnlyKeys(host)), () => null) }, { global: { plugins: [i18n] } })
+  canvas.enterState('list')
+  await code.open()
+  const back = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true })
+  keys.onWinKey(back)
+  keys.onWinKey(new KeyboardEvent('keydown', { key: 'Delete', cancelable: true }))
+  expect(canvas.level).toEqual({ kind: 'state', id: 'list' })
+  expect(showToast).not.toHaveBeenCalled()
+  code.close()
+  keys.onWinKey(back)
+  expect(canvas.level).toEqual({ kind: 'states' })
+  vi.restoreAllMocks()
 })

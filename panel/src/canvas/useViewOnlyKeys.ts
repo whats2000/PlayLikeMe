@@ -5,6 +5,7 @@
 import { useI18n } from 'vue-i18n'
 import { takenHere } from '../domain/takenHere'
 import { useCanvas } from '../stores/canvas'
+import { useCode } from '../stores/code'
 import { useReview } from '../stores/review'
 import { useSelection } from '../stores/selection'
 import type { CanvasHost } from './host'
@@ -47,6 +48,7 @@ export function useViewOnlyKeys(h: CanvasHost) {
   const store = useCanvas()
   const sel = useSelection()
   const review = useReview()
+  const code = useCode()
   let refusedAt = -1e9
 
   /** An editing key or item: this version only views. One quiet note, not more than every 1.5 s. */
@@ -60,6 +62,8 @@ export function useViewOnlyKeys(h: CanvasHost) {
   /** Keys that would edit (Delete, Ctrl+Z/Y/X/C/V) and Backspace. On level 2 Backspace goes back
    * up; on level 1 it only says this version views (quiet right after coming back up). */
   function onWinKey(e: KeyboardEvent): void {
+    // the graph is behind the scenario's code: a key goes through that to nothing
+    if (code.shown) return
     const el = e.target as HTMLElement | null
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
     const inCanvas = !!el && el === h.cv.value

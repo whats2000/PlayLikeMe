@@ -11,7 +11,7 @@ and says why.
    [README](https://github.com/whats2000/PlayLikeMe#readme).
 2. In the panel, open the scenario list at the top left, choose
    **Install from address** and paste this repository's address.
-3. An installed scenario only observes until you allow it to act, from ▶.
+3. PlayLikeMe asks once whether you trust it. It runs after you press **Trust**.
 
 ## What is in it
 

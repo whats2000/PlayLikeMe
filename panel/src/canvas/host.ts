@@ -76,6 +76,8 @@ export interface CanvasHost {
   showToast(text: string, undo: (() => void) | null, label?: string): void
   /** the dot at the left of a node's title was clicked: collapse or expand it (kept) */
   toggleNodeFold(n: PNode): void
+  /** the </> in a node's title was clicked: the code of the scenario's own node in it opens */
+  openCode(n: PNode): void
   foldArrowHit(gr: FoldGroup, gx: number, gy: number): boolean
   toggleFold(gr: FoldGroup): void
   /** the snap guides drawn while something is dragged */

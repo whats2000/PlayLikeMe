@@ -16,6 +16,8 @@
 #   split so the runner can apply modes and re-verify irreversible events;
 #   held gestures, broadcasts, toggle-event actions and scaling dropped;
 #   timers are ported separately (engine/timers.py).
+# Changes (2026-12-28): nodes resolve through the loaded scenario, which may
+#   bring its own; the error of a failed one names its line of code.
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Per-frame event evaluation, following Klick'r's processor: trigger events
@@ -30,8 +32,8 @@ from playlikeme.engine.decisions import Check, EventRecord, condition_record, no
 from playlikeme.engine.timers import Timers, TimerSlot
 from playlikeme.engine.trace import Trace
 from playlikeme.frame import Frame
+from playlikeme.nodes.local import line_of
 from playlikeme.nodes.protocol import Effect, EffectNotDeclared, Kind, NodeContext, Result, Verdict
-from playlikeme.nodes.registry import resolve
 from playlikeme.scenario.schema import Event, NodeRef
 
 
@@ -43,7 +45,9 @@ class NodeError(Exception):
     """A node raised instead of returning a result."""
 
     def __init__(self, node_id: str, error: Exception):
-        super().__init__(f"{node_id}: {error}")
+        at = line_of(error)      # in a scenario's own node: what its author has to look at
+        self.said = f"{error} ({type(error).__name__}, {at})" if at else str(error)
+        super().__init__(f"{node_id}: {self.said}")
         self.node_id, self.error = node_id, error
 
 
@@ -120,10 +124,10 @@ class EventProcessor:
 
     def run_node(self, ref: NodeRef, frame: Frame | None, results: dict[str, Result],
                  backend=None, item=None, sent: list[dict] | None = None) -> Result:
-        cls = resolve(ref.node, ref.major)
+        cls = self.loaded.nodes.resolve(ref.node, ref.major)
 
         def run_child(child_ref: NodeRef, child_item, scope=None) -> Result:
-            child = resolve(child_ref.node, child_ref.major)
+            child = self.loaded.nodes.resolve(child_ref.node, child_ref.major)
             if Effect.SEND_INPUT in child.spec.effects or not child.spec.effects <= cls.spec.effects:
                 raise EffectNotDeclared(f"{child.spec.id} may not run under {cls.spec.id}")
             return self.run_node(child_ref, frame, results if scope is None else scope, item=child_item)
@@ -189,7 +193,7 @@ class EventProcessor:
             if record is not None:
                 record.append(condition_record(i, ref.node, ref.as_, r))
             if operator == "and" and r.verdict is not Verdict.TRUE:
-                perception = resolve(ref.node, ref.major).spec.kind is Kind.PERCEPTION
+                perception = self.loaded.nodes.resolve(ref.node, ref.major).spec.kind is Kind.PERCEPTION
                 if perception and r.verdict is Verdict.FALSE and self._read_later(refs, i):
                     continue
                 verdict = r.verdict
@@ -216,7 +220,7 @@ class EventProcessor:
             return False
         want = f"result.{name}"
         for ref in refs[i + 1:]:
-            if resolve(ref.node, ref.major).spec.kind is not Kind.CONDITION:
+            if self.loaded.nodes.resolve(ref.node, ref.major).spec.kind is not Kind.CONDITION:
                 continue
             if want in _strings(self.loaded.params_for(ref).model_dump()):
                 return True
@@ -280,7 +284,7 @@ class EventProcessor:
 
     def is_irreversible(self, event: Event) -> bool:
         return any(ref.irreversible or
-                   Effect.IRREVERSIBLE in resolve(ref.node, ref.major).spec.effects
+                   Effect.IRREVERSIBLE in self.loaded.nodes.resolve(ref.node, ref.major).spec.effects
                    for ref in event.actions)
 
     # -- suggestion ---------------------------------------------------------

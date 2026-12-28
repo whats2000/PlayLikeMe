@@ -548,17 +548,29 @@ with a dot is not one, and one git cannot read is left out.
 | `POST /api/scenarios/{id}/undelete` | none | `{"ok": true}`; 404 `gone` once it is in the recycle bin or was deleted for good, 409 `taken` when another one has its name |
 | `POST /api/scenarios/reread` | none | `{"ok": true}`: the folder may have changed by hand |
 | `POST /api/scenarios/open` | none | `{"ok": true}`: the folder shows in this computer's file manager |
-| `PUT /api/scenarios/{id}/trust` | `{"trusted"}` | `{"ok": true}`; 409 `running` while a run of it acts |
+| `PUT /api/scenarios/{id}/trust` | `{"trusted"}` | `{"ok": true}`. With `true`: once the packages its own nodes ask for are in, and a second call while one is going waits for the same install; 409 `cancelled`; 502 `packages` with `why` and `output`. With `false`: 409 `running` while any run of it is on |
+| `POST /api/scenarios/{id}/trust/cancel` | none | `{"ok": true}`; the trust call itself then answers `cancelled` |
+| `GET /api/scenarios/{id}/code?ref=` | | its own code: `live`, `v3` or `draft/2` |
 
 A refusal is `{"error", "code"}`, with `scenario` where one is in the way: `badName`
 (400), `taken` (409), `badAddr` (400), `not_found` (404), `no_scenario` (400),
 `installed` (409), `installing` (409), `cancelled` (409), `failed` (502).
 
+`why` is `{"kind", "package"}`: `not_found` with the package's name, `offline`, or `other`
+(`package` is null). `output` is the last 200 lines the installer printed. Nothing of it is
+stored: the panel holds it until the next try.
+
+`GET …/code` answers `{"files": [{"path", "text"}], "nodes": [{"node", "file", "from", "to"}]}`:
+every file under `nodes/`, `text` null for one that is not text or is over 256 KB, and where each
+`local.` node is written (lines count from 1, both ends included). It is read, never run, so it
+answers for an untrusted scenario too.
+
 `GET /api/status` entries carry `source` (the address it was installed from; null for one
-made here), `trusted`, and `bin`: false when the disk its folder is on has no recycle bin
+made here), `trusted`, `code` (its live version has files in `nodes/`), and `bin`: false when the disk its folder is on has no recycle bin
 (a network or removable drive on Windows), so deleting it cannot be undone. An older daemon
-leaves `bin` out; read that as true. While `trusted` is false the daemon only lets the scenario
-observe: any other start is refused with 403 `untrusted`. Starting a scenario with no
+leaves `bin` out; read that as true. One that leaves `code` out has no `/code` either, and the
+panel then marks no code. While `trusted` is false nothing of the scenario runs: starting,
+replaying, verifying and testing it are refused with 403 `untrusted`. Starting a scenario with no
 states is refused with 400 `nothing`.
 
 A deleted scenario leaves the list at once. Its folder is set aside whole, history and all,
@@ -588,19 +600,23 @@ as it will go live: its own changes applied to the live version. The same holds 
 | `against{ref,version}` | the version compared against: `live`, or for a conflict the version the draft was made from |
 | `base_version`, `stale` | `stale` when the draft was made from an older version than live |
 | `conflict` | null, or `{files[], text}`: the draft changes the same place as a newer version (`files`), or does not load on top of it (`files` is empty). It cannot go live (409), and it is read as it was made |
-| `places[]` | where the changes are: state ids, `global`, `unknown`, `scenario` |
+| `places[]` | where the changes are: state ids, `global`, `unknown`, `scenario`, `code` (its own nodes) |
 | `verify` | null if never verified, or verified against files that are no longer live, else `{checked, identified, changed, proven, why_not}` (kept frames replayed, not full coverage) |
 | `unattributed[]` | frames that decide differently and that no change explains |
-| `changes[]` | one per changed object, in reading order (states, global events, unknown-screen events, scenario settings, template files) |
+| `changes[]` | one per changed object, in reading order (states, global events, unknown-screen events, scenario settings, files of its own code, template files) |
 
-One change: `n`, `kind` (`changed|new|removed`), `scope` (`scenario|state|event|node|template`),
+One change: `n`, `kind` (`changed|new|removed`), `scope` (`scenario|state|event|node|code|template`),
 `lane` (`state|global|unknown|null`), `state`, `event`, `node{list,index,type,as}`, `path`
 (named like `test_node`'s `where`), `place` (text), `fields[{name,label,before,after}]`
 (a node with several changed parameters is one change), `before`/`after` (set when there is
 exactly one field), `summary{key,args,text,consequence}`, `raw{path,lines[[" "|"-"|"+",text]],truncated}`,
 `files[]` (template files a node reads that also changed), `uses[]` (template scope: the nodes
-that read the file), `glyph`, and `hits` (null = never verified; `[]` = none differ; else
+that read the file; code scope: the nodes it makes), `glyph`, and `hits` (null = never verified; `[]` = none differ; else
 `{frame, run, seq}` or `{frame, incident, seq}`).
+
+The scope `code` is a file under `nodes/`: `path` is the file, `fields` is empty and `raw` has its
+lines with their indentation (none for a file that is not text). The panel marks it on the nodes in
+`uses`, or on the canvas' corner when there are none, and opens the whole file of `draft/{n}`.
 
 `POST /api/scenarios/{id}/drafts/{n}/restore` takes a rejected or superseded draft back to
 `pending` (the undo of a reject or of a go-live; versions are never removed, so the undo of a

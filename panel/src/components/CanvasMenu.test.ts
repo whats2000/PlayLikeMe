@@ -32,6 +32,22 @@ describe('CanvasMenu', () => {
     w.unmount()
   })
 
+  it('an item may be a name as it is written, with quiet words beside it', async () => {
+    const w = mount(CanvasMenu, {
+      attachTo: document.body,
+      props: { entries: [{ id: 'code:local.a', label: '', name: 'a', note: 'first.py', icon: 'code' }] },
+      global: { plugins: [i18n, PrimeVue] },
+    })
+    ;(w.vm as unknown as { show(e: MouseEvent): void }).show(new MouseEvent('contextmenu', { clientX: 10, clientY: 10 }))
+    await flushPromises()
+    expect(document.querySelector('.gm-label')!.textContent).toBe('a')
+    expect(document.querySelector('.gm-note')!.textContent).toBe('first.py')
+    ;(document.querySelector('.gm-item') as HTMLElement).click()
+    await flushPromises()
+    expect(w.emitted('pick')).toEqual([['code:local.a']])
+    w.unmount()
+  })
+
   it('locked and disabled items are marked aria-disabled for assistive tech; each view item shows its icon', async () => {
     i18n.global.locale.value = 'en'
     const w = mount(CanvasMenu, {

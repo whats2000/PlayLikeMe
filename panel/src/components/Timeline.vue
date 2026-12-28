@@ -360,9 +360,9 @@ function onFocus(): void {
 
 // The same keys work from wherever the focus is (a title-bar or inspector button too), as in the
 // demo; what has arrow keys of its own keeps them: a field, a sash, a slider, an open menu or
-// popover, and marking. Home and End also stay with a list that scrolls (the inspector, the log).
+// popover, and marking. Home and End also stay with what scrolls (the inspector, the log, a scenario's code).
 const OWN_KEYS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="separator"], [role="slider"], [role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], .p-popover'
-const OWN_ENDS = '.ib-sc, .evl-list'
+const OWN_ENDS = '.ib-sc, .evl-list, .cr'
 const marks = useMarks()
 function onWindowKey(e: KeyboardEvent): void {
   if (takenHere(e) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || marks.picking) return

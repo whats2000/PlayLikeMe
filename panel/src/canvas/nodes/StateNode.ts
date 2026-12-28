@@ -6,6 +6,7 @@ import { env, stateColor } from '../env'
 import { FONT, LGraphNode, LiteGraph, MONO } from '../lg'
 import { badgeGlyph, drawFit, HeldPicture, drawPlaceholder, fitText, rr, statusDot, tagChip, titleFont, titleTextW, TITLE_X, EDGE_A, type NodeShadow } from './draw'
 import { foldedSize, onDot, type NodeFoldable } from '../nodeFold'
+import { codeHit, codeSpan, codeW, drawCode, type Coded } from './codeMark'
 import type { FoldGroup } from './FoldGroup'
 import { STATE_MIN } from '../../stores/canvas'
 import { membersGone } from '../groupFold'
@@ -61,7 +62,7 @@ export function resizeCorner(b: ArrayLike<number>, x: number, y: number, scale: 
   return undefined
 }
 
-export class StateNode extends LGraphNode implements NodeFoldable {
+export class StateNode extends LGraphNode implements NodeFoldable, Coded {
   static collapsable = false
   sid = ''
   hue = 0
@@ -94,6 +95,10 @@ export class StateNode extends LGraphNode implements NodeFoldable {
   /** the title's font size as last drawn (graph units), and the dwell drawn beside it ('' when dropped) */
   drawnFs = 0
   drawnDwell = ''
+  /** the scenario's own nodes in it: its </> */
+  codes: string[] = []
+  codeX: number | null = null
+  hoverCode = false
   /** the pointer is over the |→ (enter) at the right of the title */
   hoverEnter = false
   /** collapse (nodeFold): 0 open .. 1 its title only, and where it is going */
@@ -124,8 +129,8 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     if (this.hidden || this.badgeX === null) return null
     const half = BADGE_HIT / 2
     const cx = this.pos[0] + this.badgeX
-    // against the |→ it slides left rather than shrinks
-    const over = Math.max(0, cx + half - (this.pos[0] + this.size[0] - this.enterW() - 2))
+    // against the </> or the |→ it slides left rather than shrinks
+    const over = Math.max(0, cx + half - (codeSpan(this)?.[0] ?? this.pos[0] + this.size[0] - this.enterW() - 2))
     return [cx - half - over, cx + half - over]
   }
 
@@ -140,7 +145,7 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     // a collapsed node does not resize
     if (this.ck > 0) return undefined
     // the |→ overlaps the top-right resize corner; a press on it is the |→'s (enter, or drag the state)
-    if (this.hidden || this.enterHit(x, y)) return undefined
+    if (this.hidden || this.enterHit(x, y) || codeHit(this, x, y)) return undefined
     return resizeCorner(this.boundingRect, x, y, env.scale)
   }
   override computeSize(out?: [number, number]): [number, number] {
@@ -161,9 +166,9 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     if (this.ck > 0) this.full = [w, h]
     else this.size = [w, h]
   }
-  /** collapsed, it is a pill just wide enough for its name, the incident mark and the |→ */
+  /** collapsed, it is a pill just wide enough for its name, the incident mark, the </> and the |→ */
   pillW(): number {
-    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 8 + 18 + this.enterW() + 4)
+    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 8 + 18 + this.codeRoom() + this.enterW() + 4)
   }
   applyFold(): void {
     if (this.ck > 0) {
@@ -215,26 +220,34 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     return x >= r - this.enterW() - 2 && x <= r && y >= this.pos[1] - th && y <= this.pos[1]
   }
 
+  /** the room its </> takes between the time and the |→, with a gap before it */
+  private codeRoom(): number {
+    const w = codeW(this)
+    return w && w + 3
+  }
+
   override onDrawTitleText(ctx: CanvasRenderingContext2D, th: number, size: [number, number]): void {
     const w = size[0]
     const y = -th / 2
     ctx.save()
     ctx.textBaseline = 'middle'
     // as the demo: when zoomed out only the name grows (towards titleFont), and only into the room
-    // the dwell, the badge and the |→ leave at their own size; the dwell goes only when the name at
+    // the dwell, the badge, the </> and the |→ leave at their own size; the dwell goes only when the name at
     // its base size does not fit beside it; then the name is cut
     const mono = `11px ${MONO}`
     ctx.font = mono
-    // collapsed (and folding), the title keeps the name, the incident mark (or the run's dot) and the |→
+    // collapsed (and folding), the title keeps the name, the incident mark (or the run's dot), the
+    // </> and the |→
     const pill = this.ck > 0
     let dw = this.dwell != null && !pill ? formatDuration(this.dwell) : ''
     const dwW = dw ? ctx.measureText(dw).width : 0
     const badgeW = this.badge ? this.badgeW() : pill && this.lit ? 18 : 0
     const ew = this.enterW()
+    const cw = this.codeRoom()
     const base = TITLE_BASE
     ctx.font = `${base}px ${FONT}`
     const baseW = ctx.measureText(this.title).width
-    const roomFor = (d: string) => w - TITLE_X - 4 - ew - badgeW - (d ? dwW + 10 : 0)
+    const roomFor = (d: string) => w - TITLE_X - 4 - ew - cw - badgeW - (d ? dwW + 10 : 0)
     if (baseW > roomFor(dw)) dw = ''
     const room = roomFor(dw)
     const fs = Math.max(Math.min(base, titleFont()), Math.min(titleFont(), (base * room) / Math.max(1, baseW)))
@@ -268,6 +281,8 @@ export class StateNode extends LGraphNode implements NodeFoldable {
     ctx.stroke()
     ctx.restore()
     let x = w - 6 - ew
+    drawCode(ctx, this, x + 2, y)
+    x -= cw
     if (dw) {
       ctx.font = mono
       ctx.fillStyle = env.pal.sub

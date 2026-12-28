@@ -1358,6 +1358,19 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     expect(parseFloat(box()!.style.top)).toBeLessThan(250)
   })
 
+  it('nor over the bar that asks whether to trust a scenario: its buttons stay in reach', async () => {
+    sized(1600, 500)
+    sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 10]))
+    await make()
+    const bar = document.createElement('div')
+    bar.className = 'trb-w on'
+    bar.getBoundingClientRect = () => new DOMRect(0, 40, 1600, 36)
+    document.body.appendChild(bar)
+    await openIt()
+    await placed()
+    expect(parseFloat(box()!.style.top)).toBe(80)
+  })
+
   it('with room below nothing moves, and the preview unfolds at once', async () => {
     sized(1600, 1000)
     sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 100]))

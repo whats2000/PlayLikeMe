@@ -23,7 +23,7 @@ import yaml
 
 from playlikeme.scenario.load import load_scenario
 from playlikeme.store.git import INSTALL_TEMPLATE, SPARSE_CONFIG, Git, StoreBroken, StoreError
-from playlikeme.store.records import ensure_excluded
+from playlikeme.store.records import cloned_from, ensure_excluded
 
 TRAILER_KEYS = ("Author-Kind", "Author-Name", "Reason", "Load-Version", "Draft", "Incident", "Same-As")
 _INDEX = "plm-index-"          # a commit's own index, in the repository's .git while it is made
@@ -32,6 +32,7 @@ _INDEX_STALE_S = 24 * 3600   # one this old was left by a crash
 _ROLLBACK = re.compile(r"rollback to v(\d+)")
 # in a repository's own config: where an installed scenario came from, and whether it may act
 SOURCE_KEY, TRUSTED_KEY = "playlikeme.source", "playlikeme.trusted"
+BY_HAND_KEY = "playlikeme.byhand"     # cloned into the folder with git, not installed from the panel
 _MERGE_GIT = (2, 40)   # the first git whose merge-tree takes --merge-base
 # a full object id (SHA-1 or SHA-256): what it names never changes
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -99,6 +100,17 @@ def _parse_trailers(message: str) -> dict[str, str]:
     return out
 
 
+def is_trusted(dir: Path) -> bool:
+    """Whether the scenario in `dir` may run, asked without opening it: nothing is written, and one a
+    person just cloned, which no engine has seen, is not trusted yet."""
+    dir = Path(dir)
+    if not (dir / ".git").exists():
+        return True
+    repo = ScenarioRepo(dir, Git())
+    repo._read_config()
+    return repo.trusted if repo.source is not None else cloned_from(dir) is None
+
+
 class ScenarioRepo:
     def __init__(self, dir: Path, git: Git):
         self.dir = Path(dir)
@@ -109,18 +121,21 @@ class ScenarioRepo:
         self._commits: dict[str, str] = {}
         self.main = "refs/heads/main"        # a cloned one may call it anything
         self.origin: str | None = None       # its remote
-        self.source: str | None = None       # the address it was installed from; None: made here
-        self.trusted = True                  # False: installed, and not allowed to act yet
+        self.source: str | None = None       # the address it came from; None: made here
+        self.trusted = True                  # False: from somewhere else, and it does not run yet
+        self.by_hand = False                 # a person cloned it themselves: its files are left alone
 
     @classmethod
     def open(cls, dir: Path, git: Git, reason: str = "imported") -> "ScenarioRepo":
         repo = cls(dir, git)
         if not (repo.dir / ".git").exists():
             repo._g("init", "-b", "main")
+        else:
+            repo._came_from()   # before the next line, which says that the engine was here
         ensure_excluded(repo.dir)   # what the engine records there is never part of a version
         repo._configure()
         repo._read_config()
-        if repo.source is not None:
+        if repo.source is not None and not repo.by_hand:
             repo._leave_out()
         if not repo._s("rev-parse", "-q", "--verify", repo.main, ok=(0, 1)):
             repo._import(reason)   # nothing committed yet
@@ -133,6 +148,16 @@ class ScenarioRepo:
         kept = dict(x.partition("\n")[::2] for x in out.split("\0") if x)
         self.origin, self.source = kept.get("remote.origin.url"), kept.get(SOURCE_KEY)
         self.trusted = self.source is None or kept.get(TRUSTED_KEY) == "true"
+        self.by_hand = kept.get(BY_HAND_KEY) == "true"
+
+    def _came_from(self) -> None:
+        """One a person cloned into the folder with git is someone else's too: asked about once."""
+        address = cloned_from(self.dir)
+        if address is None or self._s("config", "--local", "--get", SOURCE_KEY, ok=(0, 1)):
+            return
+        self._g("config", TRUSTED_KEY, "false")
+        self._g("config", BY_HAND_KEY, "true")
+        self._g("config", SOURCE_KEY, address)      # last: this one is what makes it count
 
     def _leave_out(self) -> None:
         """Takes the files meant for a coding agent out of a scenario installed before they were
@@ -226,7 +251,9 @@ class ScenarioRepo:
             same_as = int(same) if same and same.isdigit() and 0 < int(same) < n else None
             if same_as is not None:
                 same_as = out[same_as - 1].same_as or same_as   # the version first made
-            out.append(Version(n, c, t.get("Author-Kind", ""), t.get("Author-Name", ""),
+            # (a commit made with git itself says nothing: a person made it)
+            kind = "agent" if t.get("Author-Kind") == "agent" else "author"
+            out.append(Version(n, c, kind, t.get("Author-Name", ""),
                                t.get("Reason", ""), t.get("Load-Version"),
                                int(draft) if draft and draft.isdigit() else None, _when(header), same_as))
         return out
@@ -353,7 +380,7 @@ class ScenarioRepo:
         try:
             with tarfile.open(fileobj=io.BytesIO(data)) as tf:
                 tf.extractall(tmp, filter="data", members=[
-                    m for m in tf if self.source is None or not for_an_agent(m.name)])
+                    m for m in tf if self.source is None or self.by_hand or not for_an_agent(m.name)])
             os.replace(tmp, dest)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)  # lost a race to another export
@@ -363,6 +390,10 @@ class ScenarioRepo:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
         return dest
+
+    def has_folder(self, commit: str, folder: str) -> bool:
+        """Whether the version has files in `folder`."""
+        return bool(self._g("ls-tree", commit, f"{folder}/").strip())
 
     def dirty(self) -> list[str]:
         out = self._g("status", "--porcelain", "-z").decode("utf-8")

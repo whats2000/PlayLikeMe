@@ -131,3 +131,30 @@ describe('opening the game\'s page', () => {
     await expect(api.launch('toy', 9444)).rejects.toMatchObject({ code: null })
   })
 })
+
+describe('trusting a scenario and reading its code', () => {
+  it('trusts with a PUT, and cancels the install with its own call', async () => {
+    const fn = stub(200, { ok: true })
+    await api.trust('tile puzzle')
+    expect(fn).toHaveBeenLastCalledWith('/api/scenarios/tile%20puzzle/trust', expect.objectContaining({ method: 'PUT', body: '{"trusted":true}' }))
+    await api.cancelTrust('tile puzzle')
+    expect(fn).toHaveBeenLastCalledWith('/api/scenarios/tile%20puzzle/trust/cancel', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('a failed install keeps why and what the installer printed', async () => {
+    const said = { error: 'x', code: 'packages', why: { kind: 'not_found', package: 'grid-tools>=9' }, output: ['Resolving', 'No match'] }
+    stub(502, said)
+    await expect(api.trust('toy')).rejects.toMatchObject({ status: 502, code: 'packages', data: said })
+  })
+
+  it('an answer that is not an object leaves the data empty', async () => {
+    stub(500, 'x')
+    await expect(api.trust('toy')).rejects.toMatchObject({ code: null, data: {} })
+  })
+
+  it('reads the code of the version it is asked for', async () => {
+    const fn = stub(200, { files: [], nodes: [] })
+    expect(await api.scenarioCode('toy', 'draft/2')).toEqual({ files: [], nodes: [] })
+    expect(fn).toHaveBeenLastCalledWith('/api/scenarios/toy/code?ref=draft%2F2', expect.objectContaining({ method: 'GET' }))
+  })
+})

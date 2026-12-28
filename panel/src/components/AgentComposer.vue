@@ -303,10 +303,14 @@ const pos = ref<Record<string, string>>({})
 const isSpot = (x: unknown): x is [number, number] => Array.isArray(x) && x.length === 2 && x.every((v) => typeof v === 'number' && Number.isFinite(v))
 /** where the author put it (its top left), kept for the session; null: it places itself */
 const userAt = ref<[number, number] | null>(loadSession('composerAt', isSpot))
-/** the title bar's bottom: the composer never goes over it */
+/** the bottom of the title bar, or of the bar that asks whether to trust a scenario while it is open:
+ * the composer never goes over either */
 const barBottom = () => {
-  const r = document.querySelector('[data-region="titlebar"]')?.getBoundingClientRect()
-  return r && r.height > 0 ? r.bottom : 0
+  const bottom = (q: string) => {
+    const r = document.querySelector(q)?.getBoundingClientRect()
+    return r && r.height > 0 ? r.bottom : 0
+  }
+  return Math.max(bottom('[data-region="titlebar"]'), bottom('.trb-w'))
 }
 function boxSize(): { w: number; h: number } {
   const r = box.value?.getBoundingClientRect()

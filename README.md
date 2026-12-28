@@ -41,7 +41,7 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 - **Stops with a reason.** An unknown screen pauses the scenario, marks it red in the panel and saves the frames. From there you can hand the case to your agent to debug.
 - **Thresholds from samples.** The agent works out match thresholds from good and bad samples, so you don't tune numbers by hand.
 - **Several scenarios at once.** Scenarios can share a game window with priorities, so a time-limited event runs first and the others resume afterwards.
-- **Share scenarios.** Exported scenarios contain data only. On import they are checked against your setup and run in observe-only mode first.
+- **Share scenarios.** A scenario from someone else opens so you can look through it, and doesn't run until you trust it. If it brings nodes of its own, you can read their code too.
 - **Version history.** Each change records who made it and why, and you can roll back.
 - **Five UI languages.** English, Traditional Chinese, Simplified Chinese, Japanese and Korean.
 
@@ -64,7 +64,7 @@ PlayLikeMe is a tool for automating games through the screen. You record a run, 
 1. Download the latest PlayLikeMe release.
 2. Drag the scenario file into the app.
 3. Look over the graph, the irreversible actions and the parameters.
-4. Run it. The first run goes through observe-only and safe mode.
+4. Press **Trust**, then run it. It only observes unless you choose otherwise.
 
 > [!WARNING]
 > Don't resize the game window or zoom the page while a scenario runs: it can't recognise the game any more and stops. If that happens, put the window back to its earlier size, reset the zoom with Ctrl+0, then continue.

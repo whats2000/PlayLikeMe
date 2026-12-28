@@ -7,6 +7,7 @@ import { api, ApiError } from '../api/client'
 import { useConnection } from '../stores/connection'
 import { HOSTED, useRun } from '../stores/run'
 import { useToasts } from '../stores/toasts'
+import { useTrust } from '../stores/trust'
 import LoadingSpin from './LoadingSpin.vue'
 
 // ■ on the left, ⏸ / ▶ on the right while a run is hosted; a lone ▶ when there is none. The
@@ -18,6 +19,7 @@ const { t } = useI18n()
 const conn = useConnection()
 const run = useRun()
 const toasts = useToasts()
+const trust = useTrust()
 
 type Act = 'hold' | 'resume' | 'stop'
 const info = computed(() => run.doc?.run ?? null)
@@ -65,13 +67,15 @@ async function act(a: Act): Promise<void> {
 }
 /** no scenario at all: nothing to run (one with no states yet can observe: the start box says so) */
 const nothing = computed(() => main.value === 'start' && run.none)
+/** it came from somewhere else and was not trusted: ▶ waits for the bar's answer */
+const untrusted = computed(() => main.value === 'start' && !!trust.asked)
 function onMain(e: Event): void {
-  if (nothing.value) return
+  if (nothing.value || untrusted.value) return
   if (main.value === 'start') emit('open-run-start', e)
   else void act(main.value)
 }
 
-const tip = (a: Act | 'start') => (offline.value ? t('ctl.offline') : a === 'start' && nothing.value ? t('ctl.nothing') : pending.value === a ? t('ctl.busy') : t(`ctl.${a}`))
+const tip = (a: Act | 'start') => (offline.value ? t('ctl.offline') : a === 'start' && nothing.value ? t('ctl.nothing') : a === 'start' && untrusted.value ? t('trust.first') : pending.value === a ? t('ctl.busy') : t(`ctl.${a}`))
 
 // The stop button leaves when the run ends; if it had the focus, the lone ▶ takes it.
 const stopBtn = ref<{ $el: HTMLElement } | null>(null)
@@ -115,7 +119,7 @@ watch(hosted, async (now) => {
         size="small"
         :data-a="main"
         :disabled="offline"
-        :aria-disabled="pending || nothing ? 'true' : undefined"
+        :aria-disabled="pending || nothing || untrusted ? 'true' : undefined"
         :aria-busy="pending === main ? 'true' : undefined"
         :aria-haspopup="main === 'start' ? 'dialog' : undefined"
         :aria-label="tip(main)"

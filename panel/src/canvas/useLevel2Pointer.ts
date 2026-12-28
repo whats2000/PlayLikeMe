@@ -14,6 +14,7 @@ import type { View } from '../domain/viewport'
 import type { CanvasHost, Item } from './host'
 import { shown } from './level2'
 import { beginMove, endMove, moveTo, type MoveSession } from './level2Move'
+import { codeHit } from './nodes/codeMark'
 import { AnySection, EventGroup, PNode } from './nodes/level2Nodes'
 
 /** what a press did to the selection: selected what it is on, or found it already selected */
@@ -44,6 +45,8 @@ interface Press2 {
   quiet: boolean
   /** the node whose title dot was pressed: it collapses or expands on release (a drag moves it) */
   dot: PNode | null
+  /** the node whose </> was pressed: its code opens on release (a drag moves it) */
+  code: PNode | null
 }
 
 export function useLevel2Pointer(h: CanvasHost) {
@@ -88,6 +91,7 @@ export function useLevel2Pointer(h: CanvasHost) {
       last: { clientX: e.clientX, clientY: e.clientY },
       quiet,
       dot,
+      code: e.button === 0 && !quiet && !mods && item instanceof PNode && codeHit(item, gx, gy) ? item : null,
     }
     h.cv.value?.setPointerCapture?.(e.pointerId)
   }
@@ -143,6 +147,7 @@ export function useLevel2Pointer(h: CanvasHost) {
       h.toggleNodeFold(p.dot)
       return
     }
+    if (p.code) return h.openCode(p.code)
     // (on empty space it clears the selection, and the inspector stays open)
     click(p.item, p.mods, p.effect)
   }

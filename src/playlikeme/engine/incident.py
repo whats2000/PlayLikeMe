@@ -13,7 +13,6 @@ from playlikeme import __version__
 from playlikeme.i18n import t
 from playlikeme.imageio import write_image
 from playlikeme.nodes.protocol import PROTOCOL_VERSION
-from playlikeme.nodes.registry import resolve
 
 
 class IncidentKind(StrEnum):
@@ -76,7 +75,7 @@ def write_incident(dir: Path, *, scenario, pause: Pause, mode, state: str | None
         "scenario_version": scenario.version,
         "protocol_version": PROTOCOL_VERSION,
         "app_version": __version__,
-        "nodes": _node_versions(s),
+        "nodes": _node_versions(scenario),
         "values": values,
         "trace": [asdict(e) for e in trace],
     }
@@ -105,7 +104,8 @@ def write_incident(dir: Path, *, scenario, pause: Pause, mode, state: str | None
     return out
 
 
-def _node_versions(s) -> dict[str, str]:
+def _node_versions(loaded) -> dict[str, str]:
+    s, resolve = loaded.scenario, loaded.nodes.resolve
     refs = [r for st in s.states.values() for r in st.identify]
     events = [e for st in s.states.values() for e in st.events] + list(s.global_events)
     refs += [r for e in events for r in e.conditions + e.actions]

@@ -84,7 +84,7 @@ class CloneFailed(StoreError):
         super().__init__(lines[-1] if lines else "git clone failed")
 
 
-def _end_tree(p: subprocess.Popen) -> None:
+def end_tree(p: subprocess.Popen) -> None:
     """End a process and all it started: `git clone` leaves the transfer to programs of its own."""
     if sys.platform == "win32":
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
@@ -110,7 +110,9 @@ class Git:
         try:
             p = subprocess.run([self.exe, *args], cwd=str(repo), input=input,
                                capture_output=True, env=full)
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
+            if not Path(repo).is_dir():      # deleted while it was being read
+                raise StoreError(f"{Path(repo).name} is not there any more") from None
             raise GitMissing("git is not installed or not on PATH") from None
         if p.returncode not in ok:
             msg = p.stderr.decode("utf-8", "replace").strip()
@@ -150,11 +152,11 @@ class Git:
                 break
             except subprocess.TimeoutExpired:
                 if cancel.is_set():
-                    _end_tree(p)
+                    end_tree(p)
                     p.communicate()
                     raise CloneCancelled("cancelled") from None
             except BaseException:
-                _end_tree(p)
+                end_tree(p)
                 raise
         if cancel.is_set():
             raise CloneCancelled("cancelled")

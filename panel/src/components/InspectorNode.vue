@@ -2,6 +2,7 @@
 // A level-2 node: named in the header (its verdict beside it), its large preview (the frame framed
 // on its evidence, with what the step did there drawn on it), its score against
 // the bar, and its parameters with the locked pen beside them.
+import Button from 'primevue/button'
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UiNode } from '../api/contract'
@@ -9,8 +10,12 @@ import { boxesOf, type FrameBox, frameNote } from '../domain/inspect'
 import { formatDuration } from '../domain/timelineBands'
 import { marksOn, opRects, opsOf } from '../domain/ops'
 import { verdictWords } from '../domain/verdict'
+import { vTooltip } from '../directives/tooltip'
 import { useEventStep } from '../composables/useInspect'
 import { barOf, markTemplateOf, useMarkShown } from '../composables/useMarkShown'
+import { baseName } from '../domain/codeRef'
+import { ownNodes, shortNode } from '../domain/ownNodes'
+import { useCode } from '../stores/code'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import FrameViewer from './FrameViewer.vue'
@@ -38,6 +43,12 @@ const spec = computed<UiNode | null>(() => {
   if (props.list === 'conditions') return d.conditions[props.index] ?? null
   if (props.list === 'actions') return d.actions[props.index] ?? null
   return null
+})
+/** the scenario's own nodes in it, each by the file it is in (and by its name, where two share one) */
+const code = useCode()
+const own = computed(() => {
+  const all = (code.marked ? ownNodes(spec.value) : []).map((node) => ({ node, name: shortNode(node), file: baseName(code.where(node)?.file ?? '') }))
+  return all.map((x) => ({ node: x.node, text: !x.file ? x.name : all.some((y) => y !== x && y.file === x.file) ? `${x.name} · ${x.file}` : x.file }))
 })
 const cond = computed(() => (props.list === 'conditions' ? (rule.value?.conditions.find((c) => c.index === props.index) ?? null) : null))
 
@@ -150,6 +161,10 @@ watchEffect(() => {
         <div class="kv">
           <template v-for="r in paramRows" :key="r.key"><span>{{ r.key }}</span><span>{{ r.v }}</span></template>
         </div>
+      </template>
+      <template v-if="own.length">
+        <div class="sec">{{ t('trust.own') }}</div>
+        <Button v-for="o in own" :key="o.node" v-tooltip.bottom="t('trust.see')" class="own-code" variant="link" size="small" data-a="code" @click="code.openNode(o.node)">{{ o.text }}</Button>
       </template>
       <TemplateMarks v-if="markTemplate" :template="markTemplate" :bar="barOf(spec)" />
     </InspectorScroll>

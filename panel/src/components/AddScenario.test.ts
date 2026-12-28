@@ -127,7 +127,7 @@ describe('adding a scenario from the list', () => {
     expect($<HTMLInputElement>('.ads-form input')!.value).toBe('https://example.test/none.git')
   })
 
-  it('only a scenario not allowed to act is tagged', async () => {
+  it('only a scenario that was not trusted is tagged', async () => {
     await list({ trusted: false })
     expect($('[data-scenario="toy"]')!.textContent).toContain(i18n.global.t('runs.untrusted'))
     for (const w of mounted.splice(0)) w.unmount()
@@ -138,59 +138,64 @@ describe('adding a scenario from the list', () => {
 })
 
 describe('starting an installed scenario', () => {
-  async function box(status: Record<string, unknown>) {
+  const SRC = 'https://example.test/toy.git'
+  function box(status: Record<string, unknown>) {
     const s = setup(status)
     const rs = useRunStart()
     rs.open()
     rs.openedAt = 0
-    const w = s.show(RunStartPopover)
-    await flushPromises()
-    return { ...s, rs, w }
+    return { ...s, rs }
   }
-  const SRC = 'https://example.test/toy.git'
 
-  it('only observes until allowed, whatever mode was used last, and the memory of that mode stays', async () => {
-    localStorage.setItem('plm.runStart.mode', JSON.stringify('safe'))
-    const kept = { ...localStorage }
-    const { rs, w } = await box({ source: SRC, trusted: false })
-    expect(rs.mode).toBe('observe')
-    await w.find('[data-mode="live"]').trigger('click')
-    expect(rs.mode).toBe('observe')
-    expect(w.find('[data-mode="live"]').attributes('aria-disabled')).toBe('true')
-    expect(w.find('[data-mode="observe"]').attributes('aria-disabled')).toBeUndefined()
-    expect({ ...localStorage }).toEqual(kept)
+  it('▶ waits until it is trusted, and says so; the start box does not open', async () => {
+    const s = setup({ source: SRC, trusted: false })
+    const w = s.show(RunControls)
+    const b = w.find('[data-a="start"]')
+    expect(b.attributes('aria-disabled')).toBe('true')
+    expect(b.attributes('aria-label')).toBe(i18n.global.t('trust.first'))
+    await b.trigger('click')
+    expect(w.emitted('open-run-start')).toBeUndefined()
+    const rs = useRunStart()
+    rs.open()
+    expect(rs.isOpen).toBe(false)
+    s.conn.status = [{ ...s.conn.status[0], trusted: true }]
+    await flushPromises()
+    expect(b.attributes('aria-disabled')).toBeUndefined()
+    await b.trigger('click')
+    expect(w.emitted('open-run-start')).toHaveLength(1)
   })
 
-  it('its row allows it, and takes that back', async () => {
-    const trust = vi.spyOn(api, 'trust').mockResolvedValue({ ok: true })
-    const { conn, rs, w } = await box({ source: SRC, trusted: false })
-    expect(w.find('[data-source]').text()).toContain('example.test/toy.git')
-    await w.find('[data-a="trust"]').trigger('click')
-    expect(trust).toHaveBeenLastCalledWith('toy', true)
-    conn.status = [{ ...conn.status[0], trusted: true }]
+  it('a run that is going keeps its buttons', () => {
+    const w = setup({ source: SRC, trusted: false, run: 'toy-0009', run_status: 'running' }).show(RunControls)
+    expect(w.find('[data-a="hold"]').attributes('aria-disabled')).toBeUndefined()
+    expect(w.find('[data-a="stop"]').attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('once trusted every mode can be picked: the box says where it came from, and has nothing to allow', async () => {
+    const { rs, show } = box({ source: SRC, trusted: true })
+    const w = show(RunStartPopover)
     await flushPromises()
+    expect(w.find('[data-source]').text()).toContain('example.test/toy.git')
+    expect(w.find('[data-source] button').exists()).toBe(false)
+    expect(w.findAll('[data-mode][aria-disabled]')).toHaveLength(0)
     await w.find('[data-mode="live"]').trigger('click')
     expect(rs.mode).toBe('live')
-    await w.find('[data-a="trust"]').trigger('click')
-    expect(trust).toHaveBeenLastCalledWith('toy', false)
-    conn.status = [{ ...conn.status[0], trusted: false }]
-    await flushPromises()
-    expect(rs.mode).toBe('observe') // taken back with the box open
   })
 
-  it('says so when that was refused', async () => {
-    vi.spyOn(api, 'trust').mockRejectedValue(new ApiError(409, 'a run is acting', 'running'))
-    const { w } = await box({ source: SRC, trusted: true })
-    await w.find('[data-a="trust"]').trigger('click')
+  it('a start the engine still refuses says what to do, in the panel\'s words', async () => {
+    vi.spyOn(api, 'startRun').mockRejectedValue(new ApiError(403, 'English from the engine', 'untrusted'))
+    const { rs } = box({ source: SRC, trusted: true })
     await flushPromises()
-    expect(useToasts().items).toHaveLength(1)
+    rs.pickTarget('T1')
+    await rs.start()
+    expect(rs.error?.key).toBe('trust.first')
+    expect(rs.phase).toBe('error')
   })
 
-  it('a scenario made here has no such row and every mode', async () => {
+  it('a scenario made here has no such row', () => {
     for (const status of [{ source: null, trusted: true }, {}]) {
-      const { w } = await box(status)
+      const w = box(status).show(RunStartPopover)
       expect(w.find('[data-source]').exists()).toBe(false)
-      expect(w.findAll('[data-mode][aria-disabled]')).toHaveLength(0)
       w.unmount()
       mounted.length = 0
     }

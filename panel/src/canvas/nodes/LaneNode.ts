@@ -11,8 +11,9 @@ import { membersGone } from '../groupFold'
 import type { Verdict } from '../../domain/verdict'
 import { toneColor } from './level2Nodes'
 import { foldedSize, onDot, type NodeFoldable } from '../nodeFold'
+import { codeHit, codeW, drawCode, type Coded } from './codeMark'
 
-export class LaneNode extends LGraphNode implements NodeFoldable {
+export class LaneNode extends LGraphNode implements NodeFoldable, Coded {
   static collapsable = false
   eid = ''
   lane: 'global' | 'unknown' = 'global'
@@ -28,6 +29,10 @@ export class LaneNode extends LGraphNode implements NodeFoldable {
   /** collapse (nodeFold): 0 open .. 1 its title only, and where it is going */
   ck = 0
   folded = false
+  /** the scenario's own nodes in it: its </> */
+  codes: string[] = []
+  codeX: number | null = null
+  hoverCode = false
   /** its open size while it is (or is going) collapsed */
   full: [number, number] | null = null
 
@@ -44,7 +49,7 @@ export class LaneNode extends LGraphNode implements NodeFoldable {
   }
   override findResizeDirection(x: number, y: number) {
     // a collapsed node does not resize
-    if (this.hidden || this.ck > 0) return undefined
+    if (this.hidden || this.ck > 0 || codeHit(this, x, y)) return undefined
     return resizeCorner(this.boundingRect, x, y, env.scale)
   }
   override computeSize(out?: [number, number]): [number, number] {
@@ -66,7 +71,7 @@ export class LaneNode extends LGraphNode implements NodeFoldable {
   }
   /** collapsed, it is a pill just wide enough for its name */
   pillW(): number {
-    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 20)
+    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 20 + codeW(this))
   }
   applyFold(): void {
     if (this.ck > 0) {
@@ -108,9 +113,11 @@ export class LaneNode extends LGraphNode implements NodeFoldable {
     ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textBaseline = 'middle'
-    ctx.fillText(fitText(ctx, this.title, size[0] - TITLE_X - 8), TITLE_X, -th / 2 + 0.5)
     // collapsed, one that fired shows a green dot where its ring cannot show
-    if (this.flags.collapsed && this.firedNow) {
+    const dot = !!this.flags.collapsed && this.firedNow
+    ctx.fillText(fitText(ctx, this.title, size[0] - TITLE_X - 8 - codeW(this)), TITLE_X, -th / 2 + 0.5)
+    drawCode(ctx, this, size[0] - 4 - (dot ? 10 : 0), -th / 2)
+    if (dot) {
       ctx.fillStyle = env.pal.ok
       ctx.beginPath()
       ctx.arc(size[0] - 8, -th / 2, 3.5, 0, Math.PI * 2)

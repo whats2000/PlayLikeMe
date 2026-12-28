@@ -72,6 +72,17 @@ describe('level 1', () => {
     expect(rank('menu', 'result')).toBe(-1)
   })
 
+  it('a state and an any-time event know which of the scenario\'s own nodes they run', () => {
+    const d = doc()
+    const own = (node: string) => ({ node, params: {}, template: null, as: null, irreversible: false })
+    d.scenario.states[0]!.perceive.push(own('local.next_move'))
+    d.scenario.states[0]!.events[0]!.conditions.push(own('local.solved'), own('local.next_move'))
+    d.scenario.global_events.push({ ...structuredClone(d.scenario.states[0]!.events[0]!), id: 'close_hint', conditions: [own('local.hint')] })
+    const g = build(d, {}, prefs)
+    expect(statesOf(g).map((n) => n.codes)).toEqual([['local.next_move', 'local.solved'], [], []])
+    expect(lanesOf(g).find((n) => n.eid === 'close_hint')!.codes).toEqual(['local.hint'])
+  })
+
   it('an incident badge is red until recovered', () => {
     const d = doc()
     d.run!.steps[6].state = 'result'

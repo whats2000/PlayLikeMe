@@ -169,6 +169,22 @@
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11.5px;
 }
+/* to the scenario's own code (the reader over the canvas) */
+.ib .p-button.own-code {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+  font-weight: 400;
+}
+.ib .p-button.own-code:hover {
+  text-decoration: underline;
+}
 .ib .row {
   display: flex;
   align-items: center;

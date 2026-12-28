@@ -15,8 +15,14 @@
     "e2e:evidence": "vite build && playwright test -c playwright.evidence.config.ts"
   },
   "dependencies": {
+    "@codemirror/lang-python": "6.2.1",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
     "@comfyorg/litegraph": "0.17.2",
     "@floating-ui/dom": "1.8.0",
+    "@lezer/highlight": "1.2.5",
     "@panzoom/panzoom": "4.6.2",
     "@primevue/themes": "4.5.4",
     "@tanstack/vue-virtual": "3.13.58",

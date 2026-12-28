@@ -3,7 +3,8 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Both come from the panel's scenario list. An installed one is someone else's: it is cloned,
-nothing in it is executed, and it only observes until the person allows it to act."""
+nothing in it is executed, and it does not run until the person trusts it (what its own nodes may do
+then, and what they never do before: test_custom_nodes.py)."""
 import os
 import socket
 import subprocess
@@ -17,6 +18,7 @@ from fixtures.toy import toy_doc, write_toy_scenario
 from playlikeme.authoring import Authoring
 from playlikeme.authoring.adding import AddError, address_of, folder_name, same_address
 from playlikeme.authoring.drafts import Author
+from playlikeme.authoring.trusting import NotTrustedYet
 from playlikeme.clock import FakeClock
 from playlikeme.store import git as git_mod
 from playlikeme.store.git import StoreError
@@ -55,7 +57,8 @@ def remote(tmp_path, monkeypatch):
         if scenario:
             write_toy_scenario(d)
         for name, text in (files or {}).items():
-            (d / name).write_text(text, encoding="utf-8")
+            (d / name).parent.mkdir(parents=True, exist_ok=True)
+            (d / name).write_bytes(text if isinstance(text, bytes) else text.encode())
         git(d, "add", "-A")
         git(d, "commit", "--allow-empty", "-m", "first")
         return d
@@ -241,29 +244,34 @@ def test_it_stays_untrusted_in_another_daemon(api, remote):
     assert again.trusted("coins") is False and again.trusted("toy") is True
 
 
-def test_the_daemon_holds_it_to_observing_until_it_is_allowed(api, remote):
+def test_it_does_not_run_in_any_mode_until_it_is_trusted(api, remote, tmp_path):
     remote()
     install(api)
-    for mode in ("live", "safe"):
+    for mode in ("live", "safe", "observe"):
         r = api.post("/api/runs", {"scenario": "coins", "target": "tab", "mode": mode})
         assert (r.status_code, r.json()["code"]) == (403, "untrusted")
         with pytest.raises(StoreError):
             api.host.start("coins", "tab", mode, continues="coins-0001")   # what a restart does
+    with pytest.raises(NotTrustedYet):
+        api.host.replay("coins", frames(tmp_path, 2))
     assert api.auth.ws.runs("coins") == []
-    assert api.post("/api/runs", {"scenario": "coins", "target": "tab", "mode": "observe"}).status_code == 200
     sub = api.bus.subscribe()
     assert put(api, "/api/scenarios/coins/trust", {"trusted": True}).status_code == 200
     item, _ = wait_for(sub, lambda it: it["type"] == "scenarios")
     assert next(s for s in item["status"] if s["id"] == "coins")["trusted"] is True
+    run = api.post("/api/runs", {"scenario": "coins", "target": "tab", "mode": "observe"}).json()["run"]
+    api.post(f"/api/runs/{run}/stop")
+    wait_for(sub, ended(run))
     put(api, "/api/scenarios/coins/trust", {"trusted": False})
     assert entry(api, "coins")["trusted"] is False
 
 
-def test_trust_is_not_taken_back_under_a_run_that_acts(api, remote):
+@pytest.mark.parametrize("mode", ["observe", "safe"])
+def test_trust_is_not_taken_back_under_a_run(api, remote, mode):
     remote()
     install(api)
     put(api, "/api/scenarios/coins/trust", {"trusted": True})
-    run = api.post("/api/runs", {"scenario": "coins", "target": "tab", "mode": "safe"}).json()["run"]
+    run = api.post("/api/runs", {"scenario": "coins", "target": "tab", "mode": mode}).json()["run"]
     r = put(api, "/api/scenarios/coins/trust", {"trusted": False})
     assert (r.status_code, r.json()["code"]) == (409, "running")
     api.post(f"/api/runs/{run}/stop")
