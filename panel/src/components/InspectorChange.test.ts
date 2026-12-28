@@ -4,9 +4,10 @@ import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
-import type { DraftChange, DraftChanges, UiRun } from '../api/contract'
+import type { DraftChange, DraftChanges, ScenarioStatus, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
 import { useCode } from '../stores/code'
+import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useReview } from '../stores/review'
 import { useRun } from '../stores/run'
@@ -163,6 +164,17 @@ describe('the inspector while reviewing', () => {
     expect(row.text()).toContain(`(${6 - reachable} more in other runs or incidents, not reachable from here)`)
   })
 
+  it('while the scenario waits to be trusted, verify is greyed and does nothing', async () => {
+    vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, changes: [{ ...bar, hits: null }] })
+    const { w, review } = await make()
+    useConnection().status = [{ id: 'toy', trusted: false } as ScenarioStatus]
+    review.go(0)
+    await flushPromises()
+    const b = w.find('.ic-card [data-a="verify"]')
+    expect(b.attributes('aria-disabled')).toBe('true')
+    await b.trigger('click')
+    expect(api.verify).not.toHaveBeenCalled()
+  })
   it('a change never verified has verify, which shows the draft verifying', async () => {
     vi.mocked(api.draftChanges).mockResolvedValue({ ...doc, verify: { ...doc.verify! }, changes: [{ ...bar, hits: null }] })
     let done: () => void = () => {}

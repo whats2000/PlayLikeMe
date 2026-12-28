@@ -109,7 +109,16 @@ function verifyNow(): void {
         <LoadingSpin v-if="verifying" class="ic-vf" data-a="verifying" :delay="0" :size="11" :word="t('rv.verifying')" />
         <div v-else-if="c.hits === null" class="ic-vf">
           <span>{{ t('rv.unverifiedHits') }}</span>
-          <button v-tooltip.top="t('ver.verifyBtnTip')" type="button" class="ic-step" data-a="verify" @click="verifyNow">{{ t('ver.verifyBtn') }}</button>
+          <button
+            v-tooltip.top="t(versions.untrusted ? 'trust.first' : 'ver.verifyBtnTip')"
+            type="button"
+            class="ic-step"
+            data-a="verify"
+            :aria-disabled="versions.untrusted || undefined"
+            @click="verifyNow"
+          >
+            {{ t('ver.verifyBtn') }}
+          </button>
         </div>
         <div v-else-if="c.hits.length" class="ic-vf chg">
           <span>{{ t('rv.hits', { n: c.hits.length }, c.hits.length) }}</span>
@@ -272,7 +281,11 @@ function verifyNow(): void {
   font-size: 11.5px;
   cursor: pointer;
 }
-.ic-step:hover {
+.ic-step[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.ic-step:not([aria-disabled='true']):hover {
   background: color-mix(in srgb, var(--fg) 7%, var(--card));
 }
 .ic-path,

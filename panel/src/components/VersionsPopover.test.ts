@@ -4,7 +4,7 @@ import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
-import type { DraftChanges, DraftSummary, UiRun, VersionEntry } from '../api/contract'
+import type { DraftChanges, DraftSummary, ScenarioStatus, UiRun, VersionEntry } from '../api/contract'
 import { i18n } from '../i18n'
 import { useConnection } from '../stores/connection'
 import { useInbox } from '../stores/inbox'
@@ -123,6 +123,18 @@ describe('the versions list: drafts in conflict, verifying, work in flight', () 
     expect(two.find('[data-a="go-live"]').attributes('disabled')).toBeUndefined()
   })
 
+  it('while the scenario waits to be trusted, verify is off and says so', async () => {
+    vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => changes(n, null))
+    vi.spyOn(api, 'verify').mockResolvedValue({})
+    const { w, conn } = await make()
+    conn.status = [{ id: 'toy', trusted: false } as ScenarioStatus]
+    await flushPromises()
+    const b = w.findAll('.vp-draft')[0].find('[data-a="verify"]')
+    expect(b.attributes('disabled')).toBeDefined()
+    expect(b.element.parentElement!.tabIndex).toBe(0)
+    b.element.parentElement!.focus()
+    await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Trust this scenario first'))
+  })
   it('a draft never verified has a verify button that shows it verifying', async () => {
     vi.mocked(api.draftChanges).mockImplementation(async (_id, n) => changes(n, null))
     let done: () => void = () => {}

@@ -412,11 +412,13 @@ export const useVersions = defineStore('versions', () => {
   }
 
   // ---- verifying a draft: replay the kept frames against it (it never touches the game) ----
+  /** the scenario waits to be trusted: verifying would run its code, so the engine refuses it */
+  const untrusted = computed(() => conn.status.find((e) => e.id === scenario.value)?.trusted === false)
   /** the drafts being verified */
   const verifying = ref(new Set<number>())
   async function verify(n: number): Promise<void> {
     const id = scenario.value
-    if (!id || verifying.value.has(n)) return
+    if (!id || untrusted.value || verifying.value.has(n)) return
     verifying.value = new Set([...verifying.value, n])
     try {
       await api.verify(id, n)
@@ -433,7 +435,7 @@ export const useVersions = defineStore('versions', () => {
 
   return {
     listOpen, scenario, live, goingLive, pinned, history, historyNow, listed, all, drafts, pending, busy, canAct, nextVersion, pend,
-    detail, loadDetail, verifying, verify,
+    detail, loadDetail, verifying, untrusted, verify,
     refresh, goLive, rollBack, reject, restore, pin, unpin, archived, deleting, unarchive, remove,
   }
 })

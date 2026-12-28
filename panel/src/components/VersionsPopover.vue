@@ -41,6 +41,8 @@ watch(
 /** the action in flight is this one, on this draft or version */
 const doing = (a: PendAct, n: number) => versions.pend?.a === a && versions.pend.n === n
 /** why the keys of a draft or a version wait now, or null */
+/** why nothing can be verified now */
+const noVerify = computed(() => (offline.value ? t('ver.offline') : versions.untrusted ? t('trust.first') : undefined))
 const held = computed(() => (offline.value ? 'offline' : versions.busy ? 'busy' : null))
 
 const by = (kind: 'author' | 'agent') => (kind === 'author' ? t('ver.byAuthor') : t('ver.byAgent'))
@@ -120,13 +122,13 @@ const note = (reason: string) => (reason === 'imported' || reason === 'created' 
         </div>
         <div v-else-if="detail[d.n]" class="vp-check">
           <span class="vp-mu">{{ t('ver.unverified') }}</span>
-          <span v-tooltip.bottom="offline ? t('ver.offline') : undefined" :tabindex="offline ? 0 : undefined" class="vp-w">
+          <span v-tooltip.bottom="noVerify" :tabindex="noVerify ? 0 : undefined" class="vp-w">
             <Button
-              v-tooltip.bottom="offline ? undefined : t('ver.verifyBtnTip')"
+              v-tooltip.bottom="noVerify ? undefined : t('ver.verifyBtnTip')"
               class="vp-text vp-small"
               size="small"
               data-a="verify"
-              :disabled="offline"
+              :disabled="!!noVerify"
               @click="versions.verify(d.n)"
             >{{ t('ver.verifyBtn') }}</Button>
           </span>
