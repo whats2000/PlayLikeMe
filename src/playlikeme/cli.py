@@ -122,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
 def _inbox(args) -> int:
     from playlikeme import inbox_cli
     workspace = default_workspace(args.workspace)
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")   # an agent reads it: not in Windows' old code page
     try:
         if args.action == "wait":
             return inbox_cli.wait(workspace, args.after, sys.stdout)
