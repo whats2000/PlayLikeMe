@@ -465,6 +465,8 @@ later milestone).
 | The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back: the panel deletes it at once, asking nothing, and its toast undoes it for a minute (it waits set aside as `.deleted-<when>-<s>`). Where the disk has no recycle bin (on Windows a network or removable drive) nothing could undo it, so this is the one delete the panel asks about first: one confirm unfolds under the scenario's line, saying the disk has none and it cannot be undone, with a solid red Delete (the keyboard on it) and a plain Cancel. Then it is deleted for good at once, and the toast only says it is deleted, with no undo. The scenario list carries `bin` for each scenario so the panel knows which. A file held open keeps what is left as `.gone-<when>-<s>`, deleted at the next try (a minute later, or the next start). The engine deletes for good only when asked to (`"forGood": true`, which the panel sends after that confirm); any other caller, an agent included, is refused and loses nothing. A scenario that is a link to a folder elsewhere loses only the link: that folder is never emptied. Engines before this set such a folder aside as `.deleted-<when>-<s>` and never deleted it; they are left as they are, for the author to delete by hand in the scenarios folder | — | built |
 | A scenario being installed: the clone until it is whole and loads | `scenarios/.installing-<id>/`, never listed as a scenario | none: it is not a scenario yet | Renamed to the scenario's folder once it is whole; deleted at once when the install fails or is cancelled. One a crash left goes at the first start more than 24 h later (sooner, another engine on the folder may still be cloning it) | one per install under way | built |
 | A version's index while it is being saved (`plm-index-*`) | `scenarios/<s>/.git/` | the scenario | Deleted as soon as the version is made. One a crash left goes when the next version is saved, once it is 24 h old | none | built |
+| Whether the scenario is trusted, and where it came from (`playlikeme.trusted`, `playlikeme.source`) | `scenarios/<s>/.git/config` | the scenario | With the scenario | — | built |
+| The packages a scenario's own nodes asked for | `scenarios/<s>/.plm/packages/<key>/`, the key from the content of `requirements.txt` and `install.py` and the Python version | the scenario | With the scenario. One no kept version uses any more goes with the exports (at start and when a run starts); one a crash or a failed install left (`*.tmp-*`) at start. One whose files the engine still has loaded waits for the next start | one for each content still in use | to build |
 | Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back (with the author's reason, which may be empty), or replacing it with a newer one (`propose_change(replaces=n)`), archives it: its record keeps when (`archived_at`), the reason, and the draft that replaced it. Only deleting it from the archive deletes its branch and trial results, then `git gc --auto`; in the panel the delete is sent when its undo toast has gone. A draft that went live and was later replaced is a version, not archived. A draft sent back is an item in the agent's inbox (The agent's inbox), which points at the draft and owns nothing of it (its own pictures and frame copies are the inbox's): the agent edits and proposes again, restores it, or deletes it, and asks the author why in the chat when the author gave no reason. The author can restore or delete it in the panel too, which withdraws that item | none: archived until deleted | built: the archive, the reason, restore and delete in the panel and through MCP (`restore_draft`, `delete_draft`; `get_draft_changes` says why a draft is archived). Records written before keep loading: one sent back is archived with no time. The draft sent back is an inbox item |
 | Marks: the author's boxes, "should match" or "a look-alike", each with its frame | `scenarios/<s>/.plm/marks/<template>/` | the scenario | Saved by the engine when the agent keeps a box the author pointed at (`add_mark`), or with a handoff or a draft sent back that names template marks (the API; the panel sends none); every draft is checked against them, so what the author taught is never undone. They hold whole frames, so they stay on this computer: never versioned, never shared. The author and the agent can see them, relabel them, archive them (left out of the checks) and delete them from the archive | none | built: kept here, saved by the agent, on a handoff or on a draft sent back (each records which: `labels.json` rows gain `via`, `archived`, `archived_at` and `relabelled_at`; a row saved before reads as not archived, from its source). Shown in a match node's details under its parameters, and in a state's details under each match condition that recognises it, the same list wherever the template is used (a state's conditions are rows like its rules': how many marks, and a dot, yellow when the live version gets one wrong; one open at a time, the first with a wrong mark opening by itself, or the only condition): picture, label (a menu), where from and when, and the live version's score with a dot for whether it does what the mark says. A click shows the mark's own frame (`mark/<s>/<template>/<frame id>`) in the frame viewer; Esc goes back. Relabel, archive and take back take effect at once; archive and delete answer with a toast that undoes them, and the delete is sent when its toast has gone. Deleting is only from the archive and takes the crop, and the frame when no other mark of the template is on it. Verify leaves archived marks out. A box marked again is the same box when its frame is the same picture (the frame id is the picture's hash) and its x, y, w, h are exactly the same: one not archived with the same label is the mark already kept, and one in the archive comes back by itself, with the new label, source, where it came from and time, instead of a second mark on the box (one with the same label first). An open list in the panel reads its marks again when the engine says they changed (`marks` on `/ws`), so the mark folds back into the list. The score dot's tip says only whether the template gets the box right. Through MCP: `get_marks` (with `include_archived`), `add_mark`, `relabel_mark`, `archive_mark`, `restore_mark`, `delete_mark`. They were in `workspace/samples/<s>/` and are moved at start. Not built: a place for the marks of a template no condition uses any more (the panel shows them nowhere, verify does not use them) |
 | A player's adjustments: moved boxes, templates cut again, thresholds | `scenarios/<s>/.plm/local/` | the scenario | One for each node adjusted, rewritten in place. Going back to the author's removes it, and so does a new version that no longer has the node | one per node | planned (milestone 4) |
@@ -1220,15 +1222,27 @@ Frames contain account names, chat and IDs.
 ### Importing
 
 **Few questions, and only about real danger.** A tool that asks at every step
-is hard to use, and people learn to press OK. So everything is decided once,
-on one page, when a scenario is imported or installed, and a run asks nothing
-about it later. A scenario with only built-in nodes shows no warning. One
-with custom nodes shows one, the same for players and authors: "This scenario
-runs code its author wrote on your computer. It can read your files and
-secrets. Install it only from someone you trust", with *Trust and install*,
-*Only observe, without the code* (its custom nodes then answer unknown) and
-*Cancel*. The answer holds for the whole scenario. An update that changes the
-code says so in the diff the person accepts anyway, and does not ask again.
+is hard to use, and people learn to press OK. So everything is decided
+once, when a scenario comes from somewhere else, and a run asks nothing about
+it later. The question is a bar under the title bar, the same for
+players and authors, over the scenario's graph, which can be looked through
+meanwhile (owner, 2026-12-28; as VS Code's restricted mode). It says "This
+scenario has code of its own, which can reach the files on your computer", or
+for one with only built-in nodes "This scenario will play the game for you",
+names the address, and offers *Trust* and *Remove*. One with code also offers
+to read it and to ask an AI about it.
+
+**Until it is trusted it does not run, in any mode, none of its code runs and
+no package is installed.** Trusting installs its packages in the same bar, and
+is saved only when that worked. The answer holds for the whole scenario. An
+update that changes the code says so in the diff the person accepts anyway;
+one that first brings code asks again (with updating, not built yet).
+
+Asked about: a scenario installed from an address, and one cloned into the
+folder with git, which the engine tells by git's own log when it first sees it
+(its files are left as they are). Not asked about: one made here, one copied
+in as a folder (nothing says where it is from), and one the engine used before
+it could ask. No MCP tool answers: that is the person's.
 
 Files meant for a coding agent (`CLAUDE.md`, `AGENTS.md`, `.claude/`,
 `.mcp.json` and the like) are left out of an installed scenario, and one line
@@ -1238,7 +1252,7 @@ are never written to its folder, at any depth, also when a version goes live.
 The list is `src/playlikeme/store/install_template/info/sparse-checkout`.
 Built, except the line that says so.
 
-An imported scenario starts untrusted:
+Once an imported scenario is trusted:
 
 1. **Requirements check**: backend, URL, client language and geometry are
    compared with the importer's setup, and mismatches are listed in plain
@@ -1549,12 +1563,33 @@ scenarios need the same composition, it becomes a pattern node.
 |---|---|---|---|
 | **Core node** | Python in the platform, reviewed | Everywhere | Yes, by reference (id + version) |
 | **Composite node** | Existing nodes wired together, stored as data | Everywhere | Yes, as data inside the package |
-| **Custom node** (`local.<name>`) | Python in the scenario's own `nodes/` folder, used by that scenario only | Wherever the person trusted the scenario (see Importing) | Yes, as code, with a warning at import |
+| **Custom node** (`local.<name>`) | Python in the scenario's own `nodes/` folder, used by that scenario only | Wherever the person trusted the scenario (see Importing) | Yes, as code, asked about at import |
 
-Custom nodes are not built yet: the engine knows only core nodes today. A
-custom node may bring packages of its own, as in ComfyUI. A scenario that needs a core node the
-app does not have is refused at import with the release that added it ("needs
-PlayLikeMe x.y or later").
+A scenario that needs a core node the app does not have is refused at import
+with the release that added it ("needs PlayLikeMe x.y or later").
+
+**A custom node is ordinary Python**, with the person's own rights, as in
+ComfyUI. `nodes/__init__.py` imports the modules, whose classes register
+themselves as the built-in ones do. Each version of a scenario loads its own
+copy, so two scenarios may use the same name, and a run takes a new version's
+code at its safe point. A change of the code is a change of the scenario's
+version. A node that cannot be loaded is reported with its file and line, and
+only its own scenario does not run.
+
+**It may bring packages**: `nodes/requirements.txt` is installed, then
+`nodes/install.py` is run, if they are there. They go in a folder of the
+scenario's own at the end of the import path, not in the engine's environment:
+they go with the scenario, and cannot break the engine or another scenario's
+run. They are resolved against the versions the engine has.
+
+**The panel shows which nodes are the scenario's own**: `</>` in the title of
+each state, any-time event and level 2 node that has one opens its code at its
+lines, before and after trusting, and any lines can be asked about. The code
+is found and shown by reading it as text, never by running it.
+
+`src/playlikeme/store/node_template/` is a small complete node with its test,
+to start from; `playlikeme nodes new` puts it in a scenario, and `playlikeme
+nodes test` runs a scenario's own node tests with no game.
 
 ### The node protocol
 
@@ -1576,7 +1611,8 @@ Rules every node follows:
 
 - **Effects are capabilities, not promises.** A node receives only the
   handles its declared effects allow: a condition node has no input handle
-  at all. Undeclared file, network or process access is not available.
+  at all. A built-in node has no undeclared file, network or process access
+  either; a custom one is ordinary Python, and the person trusted it.
 - **Replayable, not always deterministic** (`model` and `varying` are not
   built yet). Many scenarios detect with a trained model (YOLO) or a vision
   language model (VLM), so a node declares how far it repeats:
@@ -2181,8 +2217,8 @@ The folder is `scenarios/` in the app's folder (see What the engine stores).
 
 What a scenario recorded is in its own folder, beside the rules it recorded:
 `runs/NNNN/` (the log, frames and incidents), and `.plm/` for what this
-computer keeps for it (the export cache, `state.json` with its pin, `drafts/`
-with the drafts' trial results). Where each goes and how it is cleaned up:
+computer keeps for it (the export cache, its nodes' packages, `state.json`
+with its pin, `drafts/` with the drafts' trial results). Where each goes and how it is cleaned up:
 What the engine stores. A new scenario's `.gitignore`
 (from `store/scenario_template/`) lists the three folders, and before the
 engine first writes one of them it adds them to the repository's own
@@ -2252,9 +2288,8 @@ is planned. Each part that changes the panel is a demo on the board first.
    - *Install* takes a git address and clones it into `scenarios/`. Only
      `https` and `ssh` addresses are accepted, and nothing in the repository
      is executed by installing it (custom nodes: see Importing). The main branch may have any name.
-   - An installed scenario starts untrusted (see Importing): it can only be
-     observed until the person allows it to act. The two ship together, never
-     the install alone.
+   - An installed scenario starts untrusted (see Importing): it does not run
+     until the person trusts it.
    - With no scenario at all, the canvas says so and offers both, each
      opening its field in that same list (where the next one is made). The
      title has no status to tell and ▶ has nothing to run. The first scenario
