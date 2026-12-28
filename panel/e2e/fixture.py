@@ -285,7 +285,7 @@ def _someones(workspace: Path) -> None:
         (folder / name).write_bytes(body if isinstance(body, bytes) else body.encode())
     # (committed as PlayLikeMe saves a version, which is how one is shared)
     for args in (["init", "-q", "-b", "main"], ["add", "-A"],
-                 ["-c", "user.name=someone", "-c", "user.email=someone@example.invalid", "commit", "-qm", "a scenario\n\nAuthor-Kind: author\nReason: a scenario"]):
+                 ["-c", "user.name=someone", "-c", "user.email=someone@example.invalid", "commit", "-qm", "a scenario"]):
         subprocess.run(["git", "-c", "core.autocrlf=false", *args], cwd=folder, check=True)
     frames(workspace, 3, "list-frames", ("list",))
 

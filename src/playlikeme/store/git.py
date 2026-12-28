@@ -110,7 +110,9 @@ class Git:
         try:
             p = subprocess.run([self.exe, *args], cwd=str(repo), input=input,
                                capture_output=True, env=full)
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
+            if not Path(repo).is_dir():      # deleted while it was being read
+                raise StoreError(f"{Path(repo).name} is not there any more") from None
             raise GitMissing("git is not installed or not on PATH") from None
         if p.returncode not in ok:
             msg = p.stderr.decode("utf-8", "replace").strip()

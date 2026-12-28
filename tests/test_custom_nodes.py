@@ -312,6 +312,7 @@ def test_the_template_goes_from_a_draft_to_a_run(api, tmp_path, pictures):  # no
     ref = a.propose("toy", {"toy.yaml": text_using("local.best_offer"), **template(tmp_path, "best_offer")}, "choose", BOT)
     changes = a.draft_changes("toy", ref)["changes"]
     code = {c["path"]: c for c in changes if c["scope"] == "code"}
+    assert "code" in a.draft_changes("toy", ref)["places"]
     assert set(code) == {f"nodes/{n}" for n in ("__init__.py", "best_offer.py", "requirements.txt", "tests/test_best_offer.py")}
     made = code["nodes/best_offer.py"]
     assert made["kind"] == "new" and ["+", "class BestOffer(Node):"] in made["raw"]["lines"] and not made["raw"]["truncated"]

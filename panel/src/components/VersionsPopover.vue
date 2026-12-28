@@ -51,7 +51,7 @@ const whyOf = (d: DraftSummary) => detail[d.n]?.why ?? null
 function placesOf(d: DraftSummary): string | null {
   const c = detail[d.n]
   if (!c) return null
-  const word = (p: string) => (p === 'global' || p === 'unknown' || p === 'scenario' ? t(`ver.place.${p}`) : p)
+  const word = (p: string) => (p === 'global' || p === 'unknown' || p === 'scenario' || p === 'code' ? t(`ver.place.${p}`) : p)
   return t('ver.changes', { n: c.places.length, p: c.places.map(word).join(t('ver.placeSep')) }, c.places.length)
 }
 function checkOf(d: DraftSummary): { text: string; tip: string; changed: boolean } | null {

@@ -251,7 +251,9 @@ class ScenarioRepo:
             same_as = int(same) if same and same.isdigit() and 0 < int(same) < n else None
             if same_as is not None:
                 same_as = out[same_as - 1].same_as or same_as   # the version first made
-            out.append(Version(n, c, t.get("Author-Kind", ""), t.get("Author-Name", ""),
+            # (a commit made with git itself says nothing: a person made it)
+            kind = "agent" if t.get("Author-Kind") == "agent" else "author"
+            out.append(Version(n, c, kind, t.get("Author-Name", ""),
                                t.get("Reason", ""), t.get("Load-Version"),
                                int(draft) if draft and draft.isdigit() else None, _when(header), same_as))
         return out

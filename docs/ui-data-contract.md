@@ -600,7 +600,7 @@ as it will go live: its own changes applied to the live version. The same holds 
 | `against{ref,version}` | the version compared against: `live`, or for a conflict the version the draft was made from |
 | `base_version`, `stale` | `stale` when the draft was made from an older version than live |
 | `conflict` | null, or `{files[], text}`: the draft changes the same place as a newer version (`files`), or does not load on top of it (`files` is empty). It cannot go live (409), and it is read as it was made |
-| `places[]` | where the changes are: state ids, `global`, `unknown`, `scenario` |
+| `places[]` | where the changes are: state ids, `global`, `unknown`, `scenario`, `code` (its own nodes) |
 | `verify` | null if never verified, or verified against files that are no longer live, else `{checked, identified, changed, proven, why_not}` (kept frames replayed, not full coverage) |
 | `unattributed[]` | frames that decide differently and that no change explains |
 | `changes[]` | one per changed object, in reading order (states, global events, unknown-screen events, scenario settings, files of its own code, template files) |

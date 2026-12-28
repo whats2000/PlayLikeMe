@@ -613,7 +613,7 @@ def attribute(changes: list[Change], verify: dict | None, auth, scenario: str) -
 def _places(changes: list[Change]) -> list[str]:
     out: list[str] = []
     for c in changes:
-        p = c.state if c.lane == "state" and c.state else c.lane if c.lane else "scenario"
+        p = c.state if c.lane == "state" and c.state else c.lane or ("code" if c.scope == "code" else "scenario")
         if p not in out:
             out.append(p)
     return out

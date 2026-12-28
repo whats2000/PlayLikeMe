@@ -284,3 +284,8 @@ def test_the_scenario_s_own_identity_comes_first(tmp_path, monkeypatch):
 def test_half_an_identity_is_none(tmp_path, monkeypatch):
     _global(tmp_path, monkeypatch, "[user]\n\tname = Ada\n")
     assert _by(_repo(tmp_path)).startswith("PlayLikeMe <playlikeme@localhost>")
+
+
+def test_a_scenario_deleted_meanwhile_is_said_to_be_gone(tmp_path):
+    with pytest.raises(StoreError, match="coins is not there any more"):
+        Git().run(tmp_path / "coins", "status")

@@ -470,7 +470,8 @@
     "place": {
       "global": "Any time",
       "unknown": "Unknown screen",
-      "scenario": "Scenario settings"
+      "scenario": "Scenario settings",
+      "code": "Its own nodes"
     },
     "verify": "Recognised {a}/{b} screens · {n} decision changes | Recognised {a}/{b} screens · {n} decisions change",
     "verifyTip": "Replayed the {b} kept frames through the draft\n{n} step would decide differently: look at it before going live | Replayed the {b} kept frames through the draft\n{n} steps would decide differently: look at them before going live",
