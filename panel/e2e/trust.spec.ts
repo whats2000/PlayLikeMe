@@ -25,6 +25,7 @@ function slides(hs: number[], from: number, to: number): void {
 
 for (const [width, theme] of [[1200, 'light'], [400, 'dark']] as const) {
   test(`nothing of it runs before 信任, which installs first; then ▶ works and it runs (${width} px, ${theme})`, async ({ page, own }) => {
+    allowFailedLoad(page, /\/api\/targets$/) // (the start box looks for a Chrome, and there is none)
     own.gate('wait')
     await own.open(width, theme)
     await expect(bar(page)).toContainText('這個腳本帶有自訂程式碼')
