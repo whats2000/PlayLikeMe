@@ -310,7 +310,7 @@ def render(auth, h) -> str:
     """The handoff written for the agent, in XML sections."""
     ctx = h.context
     run, seq, sid = ctx["run"], ctx.get("seq"), h.scenario
-    loaded = auth.load_live(sid) if sid else None
+    loaded = auth.look(sid) if sid else None
     scen = loaded.scenario if loaded else None
     pins = [p for p in ctx.get("pins") or [] if isinstance(p, dict)]
     imgs = images(h)

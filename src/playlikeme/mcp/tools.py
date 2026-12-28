@@ -58,6 +58,10 @@ def _errors(fn):
     return wrapper
 
 
+# a scenario from somewhere else, until the person trusts it; no tool here does that for them
+NOT_TRUSTED = "not trusted yet (only the author can trust it, in the panel; until then it cannot run or be tested)"
+
+
 def _text(text: str) -> dict:
     return {"type": "text", "text": text}
 
@@ -135,7 +139,8 @@ def list_scenarios(auth: Authoring) -> list[dict]:
     lines = []
     for st in auth.status():
         running = st.run_status or "not running"
-        lines.append(f"{st.id}: live version {st.live.live}, {running}, {pending.get(st.id, 0)} pending")
+        lines.append(f"{st.id}: live version {st.live.live}, {running}, {pending.get(st.id, 0)} pending"
+                     + ("" if st.trusted else f", {NOT_TRUSTED}"))
     return [_text("\n".join(lines + _inbox_line(auth)) or "no scenarios")]
 
 
@@ -153,7 +158,7 @@ def _set_here(auth: Authoring, scenario: str) -> list[str]:
     if not choice:
         return []
     try:
-        s = auth.load_live(scenario).scenario
+        s = auth.look(scenario).scenario
     except StoreError:
         return []
     own, now, out = resolve(s), with_choice(resolve(s), choice), []
@@ -182,6 +187,8 @@ def get_status(auth: Authoring) -> list[dict]:
         if st.summary:
             lines.append(f"  {st.summary.time_ms} ms, {st.summary.stops} stops, "
                          f"time per state {_dump(st.summary.dwell_ms)}")
+        if not st.trusted:
+            lines.append(f"  {NOT_TRUSTED}, from {st.source}")
         lines += [f"  {line}" for line in _set_here(auth, st.id)]
         for d in st.last_decisions:
             lines.append(f"  last decision: {d.get('event_id')} {d.get('outcome')}")

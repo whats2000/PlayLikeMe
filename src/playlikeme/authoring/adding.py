@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Adding a scenario to the folder of scenarios: a new empty one, or one cloned from a git
 address. An installed one is someone else's work: nothing in it is executed here, and it carries a
-mark (in its own .git/config, which a clone never brings along) that keeps it to observing."""
+mark (in its own .git/config, which a clone never brings along) that keeps
+it from running until the person trusts it (authoring/trusting.py)."""
 import os
 import re
 import shutil

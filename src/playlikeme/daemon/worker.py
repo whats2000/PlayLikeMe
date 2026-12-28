@@ -22,6 +22,7 @@ from pathlib import Path
 
 from playlikeme.engine.runner import Mode, Runner, RunStatus, StepReport
 from playlikeme.i18n import LANGS
+from playlikeme.nodes.local import Code
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ class RunSpec:
     scenario: str | None = None         # what the scenario goes by here (its folder's name)
     view: tuple[tuple[int, int], float | None] | None = None    # the size the run keeps, when not the scenario's
     settings: Path | None = None        # workspace.json: what of the frames is kept, read on each put
+    code: Code | None = None            # the scenario is trusted: its own nodes may run
 
 
 def activity_of(backend):
@@ -95,7 +97,7 @@ def main(conn, spec: RunSpec, target: str) -> None:
         run_log = RunDb(spec.log_file)
         run_log.continues = spec.continues
         frames = FrameStore(spec.frames_dir, janitor=cleaner, settings=spec.settings)
-        runner = Runner(load_scenario(spec.scenario_file, spec.scenario), backend, SystemClock(), mode=Mode(spec.mode),
+        runner = Runner(load_scenario(spec.scenario_file, spec.scenario, spec.code), backend, SystemClock(), mode=Mode(spec.mode),
                         incidents_dir=spec.incidents_dir, run_log=run_log, frame_store=frames,
                         activity=activity_of(backend), writer=writer, view=spec.view)
         wake = threading.Event()
@@ -253,7 +255,7 @@ class RunProcess:
     def request_swap(self, loaded) -> None:
         with self._lock:
             self._swaps.append(loaded)
-            self._send("swap", loaded.file, loaded.scenario.id)
+            self._send("swap", loaded.file, loaded.scenario.id, loaded.code)
             if self._last is not None and self._last.status in WAITING:
                 self._lock.wait_for(lambda: self.loaded is loaded, _SWAP_S)
 

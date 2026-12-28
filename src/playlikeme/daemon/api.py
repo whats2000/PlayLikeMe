@@ -41,6 +41,7 @@ from playlikeme.store.frame_settings import write_settings
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import subject
 from playlikeme.store.marks import Mark
+from playlikeme.store.packages import PackagesError
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +83,8 @@ def _error(e: Exception) -> JSONResponse:
     for part in ("code", "scenario"):   # what went wrong as a word, and the scenario in the way
         if isinstance(value := getattr(e, part, None), str):
             body[part] = value
+    if isinstance(e, PackagesError):
+        body.update(why=e.why, output=e.output)
     return JSONResponse(body, status_code=status)
 
 
@@ -583,6 +586,7 @@ async def delete_scenario(request):
                             'Send {"forGood": true} to delete it for good', "forGood")
 
     def remove():
+        auth.trusting.cancel(sid, wait_s=10)   # its folder is not moved under an installer
         with host.set_aside(sid) if host is not None else contextlib.nullcontext():
             return auth.removing.remove(sid)
     binned = await run_in_threadpool(remove)
@@ -597,14 +601,27 @@ async def undelete_scenario(request):
 
 
 async def trust(request):
-    """Allow an installed scenario to act, or keep it to observing again."""
+    """Trust a scenario from somewhere else, or no longer. Answers once the packages of its own nodes
+    are installed; `cancel_trust` ends that."""
     sid, trusted = await _scenario(request), _field(await _body(request), "trusted", bool)
     host = request.app.state.host_runner
-    if not trusted and host is not None and host.acting(sid):
+    if not trusted and host is not None and host.running(sid):
         raise ApiError(409, f"{sid} is running; stop it first", "running")
-    await run_in_threadpool(_auth(request).trust, sid, trusted)
+    # an installer may take minutes: on the threads of the installs, as they do
+    await anyio.to_thread.run_sync(_auth(request).trust, sid, trusted, limiter=request.app.state.installs)
     await _publish_scenarios(request)
     return {"ok": True}
+
+
+async def cancel_trust(request):
+    await run_in_threadpool(_auth(request).trusting.cancel, await _scenario(request))
+    return {"ok": True}
+
+
+async def code(request):
+    """The scenario's own code, as text."""
+    sid = await _scenario(request)
+    return await run_in_threadpool(_auth(request).code, sid, request.query_params.get("ref", "live"))
 
 
 # -- authoring ---------------------------------------------------------------
@@ -1069,6 +1086,8 @@ def routes() -> list[Route]:
         _route("/api/scenarios/{id}/delete", delete_scenario, post),
         _route("/api/scenarios/{id}/undelete", undelete_scenario, post),
         _route("/api/scenarios/{id}/trust", trust, ("PUT",)),
+        _route("/api/scenarios/{id}/trust/cancel", cancel_trust, post),
+        _route("/api/scenarios/{id}/code", code),
         _route("/api/scenarios/{id}", scenario),
         _route("/api/scenarios/{id}/versions", versions),
         _route("/api/scenarios/{id}/drafts", drafts),

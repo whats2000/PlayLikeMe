@@ -207,7 +207,7 @@ def test_samples_scores_none_when_the_scenario_will_not_load(tmp_path, monkeypat
 
     def broken(_):
         raise ScenarioError("broken")
-    monkeypatch.setattr(a, "load_live", broken)
+    monkeypatch.setattr(a, "look", broken)
     [sv] = a.marks("toy", "go")
     assert sv.score is None and sv.sample.label == "should_match"
 

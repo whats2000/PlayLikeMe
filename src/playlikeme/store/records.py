@@ -27,7 +27,8 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 RUNS, INCIDENTS, PLM, MARKS = "runs", "incidents", ".plm", "marks"
-EXCLUDED = (f"{RUNS}/", f"{INCIDENTS}/", f"{PLM}/")
+# (what Python leaves beside a scenario's own nodes, when a person tests them there, is no version either)
+EXCLUDED = (f"{RUNS}/", f"{INCIDENTS}/", f"{PLM}/", "__pycache__/")
 # a record's folder, in its scenario's; its id is the scenario's name before that
 RUN_FOLDER = re.compile(r"[0-9]+")                                 # NNNN
 INCIDENT_FOLDER = re.compile(r"[0-9]+-[A-Za-z_]+(?:-[0-9]+)?")     # <seq>-<kind>[-n]
@@ -58,6 +59,30 @@ def _git_dir(folder: Path) -> Path | None:
             except OSError:
                 return gd
     return None
+
+
+_CLONED = re.compile(r"\tclone: from (\S.*)$")
+
+
+def cloned_from(folder: Path) -> str | None:
+    """The address a person cloned the repository in `folder` from, when this engine never opened it
+    before; None for one made here, copied in, or used already. It is git's own word: the first line
+    of the repository's log, which never comes with a clone."""
+    gd = _git_dir(Path(folder))
+    if gd is None:
+        return None
+    try:
+        text = (gd / "info" / "exclude").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    if f"{PLM}/" in {ln.strip() for ln in text.splitlines()}:   # ensure_excluded was here
+        return None
+    try:
+        with (gd / "logs" / "HEAD").open(encoding="utf-8", errors="replace") as f:
+            m = _CLONED.search(f.readline().rstrip("\r\n"))
+    except OSError:
+        return None
+    return re.sub(r"(?<=//)[^/@]*@", "", m.group(1)) if m else None   # no name or password in it
 
 
 def ensure_excluded(folder: Path) -> None:
@@ -400,16 +425,14 @@ LEFTOVER_AGE_S = 300   # a temporary file this old belongs to no write still goi
 
 
 def sweep(ws, now: float | None = None) -> list[Path]:
-    """Delete what a crash left half-written: exports of a version (`.plm/cache/*.tmp-*`) older
-    than LEFTOVER_AGE_S, and handoff files the queue has no handoff for. Returns what went."""
+    """Delete what a crash left half-written: exports of a version (`.plm/cache/*.tmp-*`) and
+    packages (`.plm/packages/*.tmp-*`) older than LEFTOVER_AGE_S, and handoff files the queue has no handoff for. Returns what went."""
     from playlikeme.store.handoffs import HandoffQueue
     now = time.time() if now is None else now
     gone: list[Path] = []
     for s in ws.scenario_ids():
-        cache = ws.scenarios_dir / s / PLM / "cache"
-        if not cache.is_dir():
-            continue
-        for p in cache.iterdir():
+        kept = [d for x in ("cache", "packages") if (d := ws.scenarios_dir / s / PLM / x).is_dir()]
+        for p in [p for d in kept for p in d.iterdir()]:
             try:
                 old = ".tmp-" in p.name and now - p.stat().st_mtime > LEFTOVER_AGE_S
             except OSError:
