@@ -1048,6 +1048,12 @@ double-click never enters: every single click would have to wait for it.
 
 - **It only views.** The keys and menu items that would edit are listed,
   locked, and say so. Moving things changes the layout only.
+- **`</>` marks what runs the scenario's own code**: a state, an any-time event
+  or a level 2 node, in its title just left of |→. It is yellow while the
+  scenario waits to be trusted and grey after. A click opens the code at its
+  lines; where there are several nodes a menu asks which. The right-click menu
+  and the inspector of such a node open it as well. When a title is short of
+  room its time goes first, then its name is cut.
 - **Any time folds by itself**: open on a step where one of its events fired,
   folded when none did. The author's own fold or open holds until the next
   step where one fires.
@@ -1077,10 +1083,28 @@ until scrolled up. Its filter takes words split by commas (any of them) and
 the filter leaves out are dimmed on the timeline. With a filter on, F8 and
 Shift+F8 go to the next and previous match, round the ends.
 
+**The trust bar** is under the title bar, above a review's bar, while the
+scenario shown waits to be trusted (Importing), and ▶ is greyed until then. An
+install goes on while another scenario is looked at, and *Cancel* ends it. When
+it failed the bar says why until the next try. For 600 ms after the bar comes,
+or turns to another scenario, a press on it does nothing: it was meant for what
+was there before.
+
+**The code reader** lies over the canvas, read-only, with a tab per file and
+the node's lines selected. It shows the version the canvas shows. Lines are
+picked by selecting text or on their numbers (click, drag, Shift+click; Shift+↑
+and Shift+↓ from the keyboard), and *Ask AI* under them marks them in the
+composer. Ctrl+F finds in the file. The keys of the canvas rest meanwhile. It
+is put away while another scenario is shown and is there again after; closing
+it puts the focus back where it was opened from.
+
 **Reviewing a draft**: the changes are framed in purple on the canvas. F7 and
 Shift+F7 go from one to the next, each selected on its level with the
 inspector on it. Leaving puts the author back where they were. A review is
-optional: going live never waits for it.
+optional: going live never waits for it. A changed file of the scenario's own
+code is marked on the nodes it makes, as a template is on the nodes that read
+it; the inspector shows its changed lines and opens the whole file as it is in
+the draft.
 
 **Marking for the agent**: in marking mode a click marks a thing and a drag
 marks an area; the same click again takes it back. Holding Alt does it once
@@ -1088,9 +1112,9 @@ without the mode. Ctrl+Z and Ctrl+Y step through the marks. Each mark has a
 numbered badge that leads back to its thing.
 
 **Esc does one thing at a time**, the first of these that is on: marking, a
-menu or popover, the incident report, the review, the selection, the
-inspector. A text field takes its own Esc first. **A click on empty canvas**
-only clears the selection, as ComfyUI's does: the inspector stays open and
+menu or popover, the incident report, the code reader, the review, the
+selection, the inspector. A text field takes its own Esc first. **A click on
+empty canvas** only clears the selection, as ComfyUI's does: the inspector stays open and
 shows the whole run. ✕ and Esc close it. **←|** in the
 inspector's header goes a level out each time: from inside a state to the
 state graph, there from what is selected to the whole run, with the inspector
@@ -1767,7 +1791,8 @@ each @圖片N said in place (what it points at, its address, how to read its
 picture), and the shared rules.
 
 The handoff is one fixed text in XML sections: `<where>`, `<runtime>`,
-`<images>` and `<verify>` inside `<context>`, then `<author_request>` and `<rules>`. The
+`<incident>`, `<install>`, `<images>` and `<verify>` inside `<context>`, then
+`<author_request>` and `<rules>`. The
 panel builds it, 預覽 shows it as it is, and the daemon stores it as the
 handoff's prompt; `get_inbox(id)` gives the agent that prompt
 (`get_handoffs`, deprecated, still does). The daemon
@@ -1785,24 +1810,30 @@ only writes in the handoff's id, which the panel cannot know yet.
   run shown, each beside the scenario's own value and only where the two
   differ; none of it differs, no section. It says that the scenario does not
   have it and is not to be given it unasked. 預覽 shows it like the rest.
-- **A shortcut button only chooses and types for the author.** It adds the
-  same mark the author could pick and the words the author could type, in
-  the panel's language, then opens the composer with the caret at the end.
-  The mark comes first and its words follow it, as an author types
-  (`@圖片1 第 #6 步卡住：…`). Nothing is sent, and nothing reaches the agent
-  that the composer (with 預覽) does not show: no section, field or side
-  list of its own. Today these are **Debug with agent** (the stopped
-  step's whole frame, or the whole span on an incident, then 「第 #n
-  步卡住：<reason>。請找出原因並提出修正。」) and 「這張其實是…」 in the
-  inspector (the step's whole frame, then 「第 #n
-  步這張其實是：<state>」, or 「…其實是過場（正常）」). It is about the
-  picture on screen when its menu was opened: the words, the mark and what was
-  recognised are of that picture's step, also when the run goes on meanwhile
-  (the menu stays open). The run's live picture is no step's, so it is not
-  offered there: a step or its state is picked first. A step whose frame
-  the composer already marks gets no second mark. The agent reads why a
-  step stopped, or what it decided, through the mark's address
-  (`get_step`), the way it reads anything else the author points at.
+- **`<install>` is what the installer printed**, when the packages of the
+  scenario's own nodes would not install and the author pressed *Debug* on it.
+  It goes with the mark on that failure: taking the chip out takes the section
+  out. The engine does not store it, so this is the agent's only copy.
+- **A shortcut button only chooses and types for the author.** It adds the same
+  mark the author could pick and the words the author could type, in the
+  panel's language, then opens the composer with the caret at the end. The mark
+  comes first and its words follow it, as an author types (`@圖片1 第 #6
+  步卡住：…`). Nothing is sent, and nothing reaches the agent that the composer
+  (with 預覽) does not show: no section, field or side list of its own. Today
+  these are **Debug with agent** (the stopped step's whole frame, or the whole
+  span on an incident, then 「第 #n 步卡住：<reason>。請找出原因並提出修正。」)
+  and 「這張其實是…」 in the inspector (the step's whole frame, then 「第 #n
+  步這張其實是：<state>」, or 「…其實是過場（正常）」). Three more are about a
+  scenario's own code: *Ask AI to look* in the trust bar (words only: read it,
+  say what it does and whether anything in it is unsafe), *Debug* on a failed
+  install, and *Ask AI* under lines in the code reader. 「這張其實是…」 is
+  about the picture on screen when its menu was opened: the words, the mark and
+  what was recognised are of that picture's step, also when the run goes on
+  meanwhile (the menu stays open). The run's live picture is no step's, so it
+  is not offered there: a step or its state is picked first. A step whose frame
+  the composer already marks gets no second mark. The agent reads why a step
+  stopped, or what it decided, through the mark's address (`get_step`), the way
+  it reads anything else the author points at.
 
 - **Each run keeps its own draft, and the draft lives as long as the run.**
   What the composer holds unsent (the words, the incident a Debug with
@@ -1838,6 +1869,10 @@ only writes in the handoff's id, which the panel cannot know yet.
   `a ↔ b`; its address is the path of each event it carries (on level 2
   the event, or the state's perceive list), its picture the canvas around
   the point clicked, and clicking it again while marking takes it back.
+- **Lines of code are a mark too**: `next_move.py 12–40`, at
+  `scenarios/<s>/nodes/next_move.py:12-40 (v3)` with the version they were read
+  in, which may have other lines later. Pressing its chip or badge opens the
+  reader there again, and says so when that version no longer has them.
 - **A frame mark says its step and what the author saw.** On the frame
   viewer a point off the frame's pixels (the border, the letterbox, the
   note) marks the whole frame, 「整張畫面 #N」: `get_frame("<ref>")`, and
