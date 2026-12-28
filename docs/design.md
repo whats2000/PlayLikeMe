@@ -1552,8 +1552,7 @@ scenarios need the same composition, it becomes a pattern node.
 | **Custom node** (`local.<name>`) | Python in the scenario's own `nodes/` folder, used by that scenario only | Wherever the person trusted the scenario (see Importing) | Yes, as code, with a warning at import |
 
 Custom nodes are not built yet: the engine knows only core nodes today. A
-custom node may use only the packages the platform already has, so that
-scenarios do not break each other. A scenario that needs a core node the
+custom node may bring packages of its own, as in ComfyUI. A scenario that needs a core node the
 app does not have is refused at import with the release that added it ("needs
 PlayLikeMe x.y or later").
 
@@ -2360,12 +2359,12 @@ its risks.
   installed from anywhere, and a malicious one stole users' credentials
   through its dependencies (the 2024 LLMVISION case). Custom nodes are also
   why ComfyUI is worth using, so we allow them, and avoid the silent part:
-  code runs only after one clear question, it brings no packages of its own,
-  and most scenarios need none. A good one becomes a reviewed core node.
-- **Per-node dependencies.** Custom nodes that install their own packages
-  conflict with each other and break on updates. A core node may use only
-  the platform's declared dependencies; adding one is a reviewed platform
-  change, and nothing installs packages at runtime.
+  code and the packages it brings are installed only after one clear
+  question, and most scenarios need none. A good one becomes a reviewed core node.
+- **Dependencies in core nodes.** A core node may use only the platform's
+  declared dependencies, and adding one is a reviewed platform change. Custom
+  nodes may install their own, as in ComfyUI, and can then conflict with each
+  other: that is accepted, and theirs to fix.
 - **Breakage on core updates.** The node protocol and core nodes are
   versioned compatibility contracts (see Compatibility).
 
