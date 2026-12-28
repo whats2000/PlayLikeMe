@@ -6,9 +6,10 @@ steps, the version state and the names of the scenario's memory. The panel
 ports against this contract, not against data baked into a demo page.
 
 - `scenario` is required. An unknown scenario is 404.
-- `run` is a run id of that scenario, or `latest` (the default). A run of
+- `run` is a run id of that scenario, or `latest` (the default): the run going, or
+  else the newest run of the version that is live. A run of
   another scenario, or one that does not exist, is 404. With `latest` and no
-  runs yet, `run` is `null`.
+  such run, `run` is `null`, and `scenario` is the live version.
 - Errors are `{"error": "<one sentence>"}`, as everywhere in the API.
 - The request needs the token, like every `/api` route (the panel page's
   cookie does).
@@ -138,7 +139,7 @@ to one and not the other fails the build.
 | `scenario.flags[].default` | bool | its starting value |
 | `scenario.collections[]` | list | declared collections |
 | `scenario.collections[].name` | string | the collection's name |
-| `run` | object or null | the run named, or the latest; null when the scenario has no runs |
+| `run` | object or null | the run named, or the latest; null when the scenario has no runs, and for `latest` when `versions.unrun` |
 | `run.id` | string | the run id, `<scenario>-<number>` |
 | `run.scenario` | string | the scenario id |
 | `run.kind` | string or null | `replay` or `live` while this daemon hosts the run; null for a run from an earlier daemon (**gap**: the log does not record it) |
@@ -223,11 +224,13 @@ to one and not the other fails the build.
 | `run.incidents[].near` | string or null | the last state recognised before it |
 | `run.incidents[].back` | int or null | the step the run went on with |
 | `runs[]` | list of strings | every run id of this scenario, oldest first |
+| `run_versions{}` | int or null | run id to the version it ran last, a version taken back by the number it had; null when it is not a known version |
 | `versions` | object | `auth.live_state` and `auth.pending` |
 | `versions.live` | int | the version running, else the latest |
 | `versions.going_live` | int or null | a version waiting for the runner's next safe point |
 | `versions.pinned` | int or null | the version pinned, if any |
 | `versions.pending` | int | drafts of this scenario waiting for the author |
+| `versions.unrun` | bool | the live version has not run: no run is going, there are runs, and none is of it |
 | `versions.history[]` | list | `auth.versions`, oldest first |
 | `versions.history[].n` | int | version number |
 | `versions.history[].author` | object | who made it |

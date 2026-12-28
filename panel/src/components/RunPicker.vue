@@ -2,6 +2,7 @@
 // The title bar's "scenario #run ▾": the run being viewed; the scenarios, with two rows that add one
 // (AddScenario: what was added opens, or a toast offers it once the list is closed); and the runs,
 // newest first, the one the daemon hosts marked with its status and mode. Picking a run loads it;
+// a version that went live and has not run is a row above them (`Not run`, tagged v2), and is what is viewed then;
 // ⏭ on the timeline goes back to the hosted run. Esc, a click outside or the button again close it.
 import { useEventListener } from '@vueuse/core'
 import Popover from 'primevue/popover'
@@ -15,6 +16,7 @@ import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
 import { useScenarioFolder } from '../stores/scenarioFolder'
 import { useToasts } from '../stores/toasts'
+import { useVersions } from '../stores/versions'
 import AddScenario from './AddScenario.vue'
 import LoadingSpin from './LoadingSpin.vue'
 
@@ -25,6 +27,7 @@ const conn = useConnection()
 const add = useAddScenario()
 const toasts = useToasts()
 const folder = useScenarioFolder()
+const versions = useVersions()
 
 const btn = ref<HTMLButtonElement | null>(null)
 const pop = ref<InstanceType<typeof Popover> | null>(null)
@@ -67,12 +70,16 @@ const rows = computed(() => {
     const live = id === hosted
     const mode = live ? (entry.value?.mode ?? (id === viewed.value ? run.doc?.run?.mode : null) ?? null) : null
     const st = live ? entry.value?.run_status ?? 'running' : null
-    return { id, live, mode, st, word: st ? t(STATUS_WORD[st] ?? 'status.running') : '' }
+    return { id, live, mode, st, v: run.doc?.run_versions?.[id] ?? null, word: st ? t(STATUS_WORD[st] ?? 'status.running') : '' }
   })
 })
 
 // A form asked for from elsewhere: the list opens on it, at this button. Popover takes the press
 // that asked for its opener (`currentTarget`), so the same press is not a click outside it.
+/** the live version, while it has not run: a row above the runs, which ▶ turns into one */
+const unrun = computed(() =>
+  !!run.doc?.versions.unrun && scenario.value === run.doc.scenario.id && !run.hostedRun ? versions.live : null)
+
 watch(() => add.asked, (a) => {
   if (!a) return
   add.asked = null
@@ -88,7 +95,7 @@ function onShow(): void {
   void folder.reread(true)
   void nextTick(() => {
     // a scenario without runs, or one still loading, has no run row to start from
-    const at = ['form input', '[data-run][aria-current="true"]', '[data-run]', '[data-scenario][aria-current="true"]', '[data-scenario]', '[data-add]']
+    const at = ['form input', '[data-live][aria-current="true"]', '[data-run][aria-current="true"]', '[data-run]', '[data-scenario][aria-current="true"]', '[data-scenario]', '[data-add]']
     for (const q of at) {
       const el = document.querySelector<HTMLElement>(`.rpk ${q}`)
       if (el) return el.focus({ preventScroll: true })
@@ -109,10 +116,15 @@ function pick(id: string): void {
   const s = scenario.value
   if (s && id !== viewed.value) void run.load(s, id)
 }
+function pickLive(): void {
+  close(true)
+  const s = scenario.value
+  if (s && viewed.value) void run.load(s)
+}
 /** ↑ ↓ move along the list */
 function onKey(e: KeyboardEvent): void {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-  const all = [...document.querySelectorAll<HTMLElement>('.rpk [data-run], .rpk [data-scenario], .rpk [data-add]:not(:disabled)')]
+  const all = [...document.querySelectorAll<HTMLElement>('.rpk [data-live], .rpk [data-run], .rpk [data-scenario], .rpk [data-add]:not(:disabled)')]
   const i = all.indexOf(e.target as HTMLElement)
   if (i < 0) return
   e.preventDefault()
@@ -276,23 +288,36 @@ onBeforeUnmount(offEsc)
       </TransitionGroup>
       <AddScenario @leave="close(true)" />
       <div v-if="!run.none" class="rpk-sec" data-list>{{ t('runs.list') }} <span>{{ rows.length }}</span></div>
-      <button
-        v-for="(r, i) in rows"
-        :key="r.id"
-        type="button"
-        class="rpk-row"
-        :data-run="r.id"
-        :data-running="r.live || undefined"
-        :aria-current="r.id === viewed || undefined"
-        @click="pick(r.id)"
-      >
-        <i class="rpk-dot" :data-k="r.st ?? 'off'" aria-hidden="true" />
-        <b>{{ label(r.id) }}</b>
-        <span v-if="r.mode" class="rpk-mt" :data-mode="r.mode">{{ t(`start.modes.${r.mode}`) }}</span>
-        <span class="rpk-st">{{ [r.word, i === 0 ? t('runs.newest') : ''].filter(Boolean).join(' · ') }}</span>
-        <svg v-if="r.id === viewed" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
-        <i v-else class="rpk-ck" aria-hidden="true" />
-      </button>
+      <div class="rpk-runs">
+        <button v-if="unrun !== null" type="button" class="rpk-row" data-live :aria-current="!viewed || undefined" @click="pickLive">
+          <i class="rpk-dot" data-k="off" aria-hidden="true" />
+          <b>{{ t('runs.unrun') }}</b>
+          <span class="rpk-v"><span class="rpk-mt">v{{ unrun }}</span></span>
+          <span class="rpk-more" />
+          <svg v-if="!viewed" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
+          <i v-else class="rpk-ck" aria-hidden="true" />
+        </button>
+        <button
+          v-for="(r, i) in rows"
+          :key="r.id"
+          type="button"
+          class="rpk-row"
+          :data-run="r.id"
+          :data-running="r.live || undefined"
+          :aria-current="r.id === viewed || undefined"
+          @click="pick(r.id)"
+        >
+          <i class="rpk-dot" :data-k="r.st ?? 'off'" aria-hidden="true" />
+          <b>{{ label(r.id) }}</b>
+          <span class="rpk-v"><span v-if="r.v" class="rpk-mt">v{{ r.v }}</span></span>
+          <span class="rpk-more">
+            <span v-if="r.mode" class="rpk-mt" :data-mode="r.mode">{{ t(`start.modes.${r.mode}`) }}</span>
+            <span class="rpk-st">{{ [r.word, i === 0 && unrun === null ? t('runs.newest') : ''].filter(Boolean).join(' · ') }}</span>
+          </span>
+          <svg v-if="r.id === viewed" class="rpk-ck" viewBox="0 0 16 16" :aria-label="t('runs.viewing')"><path d="M3.5 8.5l3 3 6-7" /></svg>
+          <i v-else class="rpk-ck" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   </Popover>
 </template>
@@ -603,6 +628,27 @@ onBeforeUnmount(offEsc)
 .rpk-row b {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+/* one grid for all the runs: their versions stand under one another, whatever the names' lengths */
+.rpk-runs {
+  display: grid;
+  grid-template-columns: auto max-content max-content minmax(0, 1fr) auto;
+  column-gap: 6px;
+}
+.rpk-runs .rpk-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.rpk-v {
+  display: flex;
+  font-variant-numeric: tabular-nums;
+}
+.rpk-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 .rpk-dot {
   width: 8px;

@@ -8,12 +8,13 @@ record is null there, never guessed."""
 import json
 import os
 import re
+from contextlib import closing
 
 from playlikeme.authoring.core import Authoring
 from playlikeme.daemon.wire import to_json
 from playlikeme.engine.ranges import frame_ranges
 from playlikeme.store.frame_budget import CUT_FILE
-from playlikeme.engine.rundb import RunReader, nothing
+from playlikeme.engine.rundb import DB_FILE, RunReader, nothing
 from playlikeme.engine.runlog import read_end
 from playlikeme.i18n import LANGS, t
 from playlikeme.imageio import png_size
@@ -363,18 +364,65 @@ def ui_notable(auth: Authoring, sid: str, run: str, before: int | None, limit: i
                 "next": lines[0]["idx"] if len(lines) == limit and lines[0]["idx"] > 0 else None}
 
 
+_ended: dict[str, str | None] = {}   # an ended run's folder and when its log was last written -> what it ran
+
+
+def _what_ran(auth: Authoring, rid: str, newest: bool) -> tuple[str | None, str | None]:
+    """The load version run `rid` ran last (None: not known) and how it ended, if it has. Only the
+    newest is read when it is of an older engine: its log is converted first, which takes a while."""
+    folder = auth.ws.run_dir(rid)
+    end = read_end(folder)
+    try:
+        written = (folder / DB_FILE).stat().st_mtime_ns
+    except OSError:
+        if not newest:
+            return None, end and end[0]
+        written = None
+    key = f"{folder}|{written}" if end and written else None
+    if key in _ended:
+        return _ended[key], end[0]
+    if (db := auth.ws.read_run(rid)) is None:
+        return None, end and end[0]
+    with closing(db):
+        lines = db.newest(50)
+    ran = next((ln["version"] for ln in reversed(lines) if ln.get("version")), None)
+    if key is not None:
+        _ended[key] = ran      # read once: it takes milliseconds a run, and every document names them all
+    return ran, end[0] if end else lines[-1].get("status") if lines else None
+
+
+def _newest_of_live(runs: list[str], ran: dict[str, tuple], hosted_runs: list[dict], known, live: str | None) -> tuple[str | None, bool]:
+    """The run "latest" means, and whether there is none because the live version has not run. A run
+    still going is the newest one whatever it runs. Once it is over, what counts is what is live now:
+    the newest run of that version (`live`), if there is one."""
+    if not runs:
+        return None, False
+    version, status = ran[runs[-1]]
+    status = next((h["status"] for h in hosted_runs if h["run"] == runs[-1]), status)
+    # (of a version this scenario does not know, nothing says that it is another one)
+    if status not in ("stopped", "error") or version not in known:
+        return runs[-1], False
+    rid = next((r for r in reversed(runs) if ran[r][0] == live), None)
+    return rid, rid is None
+
+
 def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict], range_ms: int | None = None) -> dict:
     """The document for `run` (an id or "latest") of scenario `sid`, with every step, or, with
-    `range_ms`, the newest stretch of a run much longer than that."""
+    `range_ms`, the newest stretch of a run much longer than that. "latest": see `_newest_of_live`."""
     runs = _run_ids(auth, sid)
+    versions = auth.versions(sid)
+    numbers = {v.load_version: v.n for v in versions if v.load_version}
+    live = auth.live_state(sid)
+    # (a version taken back is live under a new number, and is still the one that ran)
+    now = next((v.load_version for v in versions if v.n == live.live), None)
+    ran = {r: _what_ran(auth, r, r == runs[-1]) for r in runs}
+    latest, unrun = _newest_of_live(runs, ran, hosted_runs, numbers, now)
     if run == "latest":
-        rid = runs[-1] if runs else None
+        rid = latest
     elif RUN_ID.fullmatch(run) and run in runs:
         rid = run
     else:
         raise NoSuchRun(f"{sid} has no run {run}")
-    versions = auth.versions(sid)
-    numbers = {v.load_version: v.n for v in versions if v.load_version}
     hosted = next((h for h in hosted_runs if h["run"] == rid), None)
     db = auth.ws.read_run(rid) if rid is not None else None
     try:
@@ -385,13 +433,15 @@ def ui_run(auth: Authoring, sid: str, run: str, hosted_runs: list[dict], range_m
     finally:
         if db is not None:
             db.close()
-    live = auth.live_state(sid)
     return {
         "scenario": scenario,
         "run": shown,
         "runs": runs,
+        # as the panel names a version: one taken back by the number it had
+        "run_versions": {r: next((v.same_as or v.n for v in versions if v.load_version == ran[r][0]), None) if ran[r][0] else None
+                         for r in runs},
         "versions": {"live": live.live, "going_live": live.going_live, "pinned": live.pinned,
-                     "pending": len(auth.pending(sid)),
+                     "pending": len(auth.pending(sid)), "unrun": unrun,
                      "history": to_json(versions)},
         "memory_names": _memory_names(scenario),
     }

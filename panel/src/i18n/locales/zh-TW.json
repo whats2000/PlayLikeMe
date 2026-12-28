@@ -330,6 +330,7 @@
     "recoveredAt": "後來在 #{n} 恢復",
     "stuck": "卡住",
     "noRun": "這個情境還沒執行過",
+    "unrun": "v{v} 還沒執行過",
     "dwell": "停留 {d}",
     "stepSince": "#{n} · 開始後 {t}",
     "never": "沒遇到",
@@ -707,6 +708,7 @@
     "noneYet": "還沒有情境",
     "retrying": "重試中…",
     "untrusted": "未信任",
+    "unrun": "未執行",
     "add": {
       "new": "新增情境",
       "newField": "名稱",

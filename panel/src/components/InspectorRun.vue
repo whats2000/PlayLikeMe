@@ -22,6 +22,7 @@ import { useOpenIncident } from '../composables/useOpenIncident'
 import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
+import { useVersions } from '../stores/versions'
 import AgentDebugButton from './AgentDebugButton.vue'
 import FrameViewer from './FrameViewer.vue'
 import InspectorRules from './InspectorRules.vue'
@@ -32,6 +33,7 @@ const { t, locale } = useI18n()
 const run = useRun()
 const conn = useConnection()
 const ins = useInspector()
+const versions = useVersions()
 const recorded = useRecordedFrames()
 
 // the body's height less the alert's: the frame takes its share of what is left
@@ -127,7 +129,7 @@ const openIncident = useOpenIncident()
   <div class="iv">
     <template v-if="!run.doc" />
     <template v-else-if="!run.doc.run">
-      <p class="note">{{ t('insp.noRun') }}</p>
+      <p class="note">{{ run.doc.versions.unrun ? t('insp.unrun', { v: versions.live }) : t('insp.noRun') }}</p>
       <FrameViewer :frame-ref="null" frame-state="kept" :viewport="run.viewport" />
     </template>
     <!-- a time the run stood still at: no screen, no rules; the step it stopped at is a press away -->

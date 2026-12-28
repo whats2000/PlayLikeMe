@@ -35,6 +35,27 @@ describe('run store', () => {
     expect(r.follow).toBe(false)
   })
 
+  it('another version went live: what is live is read in place of a run that is over; one going on stays', async () => {
+    const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
+    const r = useRun()
+    await r.load('toy', 'toy-0001')
+    const set = (status: string) => (r.doc = { ...r.doc!, run: { ...r.doc!.run!, status: status as never } })
+    set('running')
+    await r.versionMoved()
+    expect(uiRun).toHaveBeenLastCalledWith('toy', 'toy-0001', 900_000)
+    expect(r.doc!.run?.id).toBe('toy-0001')
+    set('stopped')
+    const next = { ...doc(), run: null }
+    uiRun.mockResolvedValue(next)
+    await r.versionMoved()
+    expect(uiRun.mock.lastCall!.slice(0, 2)).toEqual(['toy', undefined])
+    expect(r.doc!.run).toBeNull()
+    // taken back: the run of the version live again is on screen again
+    uiRun.mockResolvedValue(doc())
+    await r.versionMoved()
+    expect(r.doc!.run?.id).toBe('toy-0001')
+  })
+
   it('re-reads asked while one is in flight wait for it and read once more, never two at once', async () => {
     const uiRun = vi.spyOn(api, 'uiRun').mockResolvedValue(doc())
     const r = useRun()
