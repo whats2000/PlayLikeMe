@@ -46,7 +46,7 @@ In the scenario: `nodes/`, named `local.<name>`.
 
 - `nodes/__init__.py` imports the modules, whose classes use the same
   `@register` and the same protocol as the built-in nodes. A `core.` id in it
-  is refused, and so is a `local.` id anywhere else.
+  is refused.
 - Each version loads its own copy, from that version's export. Two scenarios,
   and two versions of one, may use the same node name: each sees its own.
 - A scenario's load version counts the files in `nodes/`, so a change of code
@@ -57,8 +57,10 @@ In the scenario: `nodes/`, named `local.<name>`.
 **A scenario is loaded without its code unless the caller says the code may
 run.** `load_scenario(path, id, code=None)`: with `None`, a `local.` node is
 accepted unexamined when the scenario has a `nodes/` folder, and running it is
-refused. Every place that loads passes the permission from the scenario's
-trust, so forgetting it fails closed.
+refused. Every place that runs nodes passes the permission from the scenario's
+trust, so forgetting it fails closed. What only looks at a scenario (the graph,
+comparing, a handoff's text) never passes it, trusted or not, so one whose
+nodes do not load can still be read and compared.
 
 ## Packages
 
@@ -130,7 +132,8 @@ its test and a `requirements.txt` with one comment line. `playlikeme nodes new
 <scenario> <name>` puts them in the scenario's folder and never overwrites. The
 authoring skill has the agent start from the same files and send them with
 `propose_change`. `playlikeme nodes test <scenario> [--draft N]` runs the
-tests in `nodes/tests/`, with no game and no engine.
+tests in `nodes/tests/`, with no game and no engine: ordinary `unittest` tests
+that import the node and call it with `playlikeme.nodes.testing`.
 
 The platform's own tests run the template, so it cannot fall behind the
 protocol. Code that ran leaves a marker file in the test scenarios, so "did not
@@ -138,7 +141,9 @@ run" is checked and not assumed:
 
 - **Before trust:** installing, cloning, listing, opening, reading the code,
   comparing, verifying, testing a node, starting, replaying, a restart and the
-  CLI leave no marker, for `__init__.py`, a node file and `install.py`.
+  CLI leave no marker, for `__init__.py`, a node file and `install.py`. The
+  command line refuses an untrusted scenario as the engine does; it only reads
+  the answer.
 - **Trust:** it installs, then runs; cancelled or failed, it is not saved and
   leaves no folder.
 - **Who is asked:** a cloned one is, one made here, copied in, or used before
