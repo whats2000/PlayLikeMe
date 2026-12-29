@@ -64,6 +64,8 @@ export interface HandoffContext {
     target?: string | null
     past?: boolean
   } | null
+  /** it came from somewhere else and waits to be trusted: it cannot run */
+  untrusted?: boolean
   /** `level`: the state whose wiring is open (level 2), null on the state graph; `named`: the
    * selection in words, by kind */
   place: { level: string | null; selection: string[]; named?: string[] }
@@ -349,7 +351,7 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
     let which = !mode ? tr('ho.runLineBare', { r: name }) : run.target ? tr('ho.runLineTab', { r: name, m: mode, t: run.target }) : tr('ho.runLine', { r: name, m: mode })
     if (run.past) which += tr('ho.past')
     where.push(which)
-  } else where.push(labelled('run', tr('ho.noRun')))
+  } else where.push(labelled('run', tr(c.untrusted ? 'ho.untrusted' : 'ho.noRun')))
   if (c.incident) where.push(tr('ho.incident', { i: c.incident }))
   const r = c.review
   if (r) where.push(r.at > 0 ? tr('ho.draftAt', { d: r.draft, i: r.at, n: r.total }) : tr('ho.draft', { d: r.draft }))

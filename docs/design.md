@@ -1818,7 +1818,8 @@ only writes in the handoff's id, which the panel cannot know yet.
 
 - **`<where>` is the header line, nothing more.** The place (level and
   selection), the step shown and its state, the run (status sentence,
-  which run, past or live), the incident when the handoff is about one,
+  which run, past or live; with none, that it has not run, or that it cannot
+  before it is trusted), the incident when the handoff is about one,
   the draft being reviewed (`草稿 #9 · 2/5`), and the scenario with its
   live version. There is no section for the current step, the review, why
   a run stopped, the deciding rule or the step's frame: what the author

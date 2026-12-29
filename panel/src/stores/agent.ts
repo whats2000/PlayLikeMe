@@ -260,6 +260,8 @@ export const useAgent = defineStore('agent', () => {
     },
     { immediate: true },
   )
+  /** the scenario on screen waits to be trusted: it cannot run, which is more than not having run */
+  const untrusted = computed(() => conn.status.find((e) => e.id === run.doc?.scenario.id)?.trusted === false)
   const context = computed<HandoffContext>(() => {
     const d = run.doc
     const r = d?.run ?? null
@@ -285,6 +287,7 @@ export const useAgent = defineStore('agent', () => {
             past: run.past,
           }
         : null,
+      ...(untrusted.value ? { untrusted: true } : {}),
       place: {
         level: canvas.level.kind === 'state' ? canvas.level.id : null,
         selection: sel.items.map(refKey),
@@ -328,7 +331,7 @@ export const useAgent = defineStore('agent', () => {
   const where = computed(() => {
     const s = step.value
     // with no run as well, everything <where> names is here: nothing goes that the author cannot see
-    const bits = s ? [`#${s.seq}`, s.state ?? t('ho.unknown')] : [t('ag.noRun')]
+    const bits = s ? [`#${s.seq}`, s.state ?? t('ho.unknown')] : [t(untrusted.value ? 'ag.untrusted' : 'ag.noRun')]
     const p = sel.primary
     if (p) bits.push(t('ag.sel', { x: nameOf(p) }))
     if (canvas.level.kind === 'state') bits.push(t('ag.level', { s: canvas.level.id }))
