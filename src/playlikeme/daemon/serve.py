@@ -19,6 +19,7 @@ from functools import partial
 from pathlib import Path
 
 from playlikeme.daemon.errors import NO_GIT
+from playlikeme.files import swap_in
 from playlikeme.store.janitor import Janitor
 
 LOCK_NAME = "daemon.json"
@@ -192,7 +193,7 @@ def _token(workspace: Path, deadline: float) -> str:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         _create_private(tmp, token + "\n", deadline)
-        os.replace(tmp, path)
+        swap_in(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
     return token
@@ -238,7 +239,7 @@ def lock(workspace: Path, port: int) -> Lock:
                 # Created private from the start: the token is never readable by others.
                 _create_private(tmp, json.dumps({"port": port, "pid": pid, "token": token,
                                                  "started": started}), deadline)
-                os.replace(tmp, path)
+                swap_in(tmp, path)
             finally:
                 tmp.unlink(missing_ok=True)
         except BaseException:

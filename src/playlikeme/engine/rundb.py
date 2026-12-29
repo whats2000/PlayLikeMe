@@ -12,7 +12,6 @@ warning stays whole.
 
 One thread writes (`RunDb`). Anyone reads meanwhile (`RunReader`): WAL keeps them apart."""
 import json
-import os
 import sqlite3
 import threading
 import time
@@ -21,6 +20,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from playlikeme.engine.runlog import RunLog, record
+from playlikeme.files import swap_in
 
 DB_FILE = "run.db"
 LOG_FILE = "log.jsonl"         # what a run wrote before it had a database
@@ -544,5 +544,5 @@ def _convert(folder: Path, log: Path, out: Path) -> Path:
             pass
     finally:
         db.close()
-    os.replace(tmp, out)
+    swap_in(tmp, out)
     return out

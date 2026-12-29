@@ -15,6 +15,7 @@ import numpy as np
 
 from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore, Keep, hold
 from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
+from playlikeme.files import swap_in
 from playlikeme.store.frame_settings import FrameSettings, read_settings
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
@@ -211,7 +212,7 @@ class Workspace:
         self.root.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
+        swap_in(tmp, path)
 
     def scenario_ids(self) -> list[str]:
         if not self.scenarios_dir.is_dir():

@@ -4,11 +4,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One JSON line per runner step, so a run can be replayed afterwards."""
 import json
-import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from playlikeme.engine.decisions import to_json
+from playlikeme.files import swap_in
 
 
 def _json_safe(value):
@@ -27,7 +27,7 @@ def write_end(folder: Path, status: str, reason: str) -> None:
     """Record how the run in `folder` ended. Its last steps may still wait to be written then."""
     tmp = Path(folder) / f"{END_FILE}.tmp"
     tmp.write_text(json.dumps({"status": status, "reason": reason}, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, Path(folder) / END_FILE)
+    swap_in(tmp, Path(folder) / END_FILE)
 
 
 def read_end(folder: Path) -> tuple[str, str] | None:

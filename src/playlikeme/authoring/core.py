@@ -26,6 +26,7 @@ from playlikeme.authoring.verify import verify as run_verify
 from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, MarkView, ScenarioStatus,
                                         ScenarioView, StepView)
 from playlikeme.engine.story import incident_story
+from playlikeme.files import swap_in
 from playlikeme.imageio import read_image
 from playlikeme.nodes import local
 from playlikeme.nodes.core.match import best_match
@@ -76,7 +77,7 @@ def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    swap_in(tmp, path)
 
 
 log = logging.getLogger(__name__)

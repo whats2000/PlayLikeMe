@@ -4,10 +4,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The author's note and marks on an incident, kept in its bundle."""
 import json
-import os
 from dataclasses import asdict
 from pathlib import Path
 
+from playlikeme.files import swap_in
 from playlikeme.store.marks import Mark
 
 
@@ -22,7 +22,7 @@ def _write(bundle: Path, items: list[dict]) -> None:
     f = bundle / "feedback.json"
     tmp = f.with_name("feedback.json.tmp")
     tmp.write_text(json.dumps({"items": items}, indent=2), encoding="utf-8")
-    os.replace(tmp, f)
+    swap_in(tmp, f)
 
 
 def add_feedback(bundle: Path, note: str, marks: list[Mark], by: str, added: str,
