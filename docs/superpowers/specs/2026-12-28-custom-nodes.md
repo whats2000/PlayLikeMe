@@ -1,12 +1,15 @@
 # Custom nodes, and trusting a scenario from someone else
 
-Status: approved by the owner on the board (`plm2-trust` v4, 2026-12-28). The
-first draft of this spec asked with a dialog of three buttons and could observe
-without the code; both are gone.
+Status: built, except copying a question in the released app. It now lives in
+design.md: Importing, Three kinds of node, What the engine stores, Adding and
+sharing scenarios from the panel, Finding your way in the panel (the trust bar,
+the code reader and `</>`) and Handing over from the panel (`<install>` and
+marks on code), and its API in ui-data-contract.md; design.md wins where the
+two differ. Approved by the owner on the board (`plm2-trust` v4, 2026-12-28).
+The first draft of this spec asked with a dialog of three buttons and could
+observe without the code; both are gone.
 
-**Changes these chapters of design.md**, which hold it from now on: Importing,
-Three kinds of node, Adding and sharing scenarios from the panel, What the
-engine stores. It replaces "an installed scenario can only be observed until
+It replaces "an installed scenario can only be observed until
 the person allows it to act": until it is trusted it does not run at all, and
 once it is trusted it runs in every mode. SECURITY.md stays as it is.
 

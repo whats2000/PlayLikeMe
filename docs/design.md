@@ -413,7 +413,11 @@ data inside their install folder; this one does too, so an agent confined to
 the folder reads all of it, and removing the folder removes all of it. There
 is no second place: nothing goes to the user data folder, and the layout is
 the same in every clone. The released app is unpacked into a folder its user
-can write in.
+can write in. One thing outside it is not the engine's: the installer that
+fetches the packages of a scenario's own nodes (uv, or pip where there is no
+uv) keeps its downloads in its own cache, which everything on the computer that
+uses it shares. Removing a scenario leaves that, and `uv cache clean` empties
+it.
 
 - `scenarios/`: one folder per scenario, a git repository of its own (see
   Where scenarios live), with what this computer recorded for it.
@@ -465,7 +469,7 @@ later milestone).
 | The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back: the panel deletes it at once, asking nothing, and its toast undoes it for a minute (it waits set aside as `.deleted-<when>-<s>`). Where the disk has no recycle bin (on Windows a network or removable drive) nothing could undo it, so this is the one delete the panel asks about first: one confirm unfolds under the scenario's line, saying the disk has none and it cannot be undone, with a solid red Delete (the keyboard on it) and a plain Cancel. Then it is deleted for good at once, and the toast only says it is deleted, with no undo. The scenario list carries `bin` for each scenario so the panel knows which. A file held open keeps what is left as `.gone-<when>-<s>`, deleted at the next try (a minute later, or the next start). The engine deletes for good only when asked to (`"forGood": true`, which the panel sends after that confirm); any other caller, an agent included, is refused and loses nothing. A scenario that is a link to a folder elsewhere loses only the link: that folder is never emptied. Engines before this set such a folder aside as `.deleted-<when>-<s>` and never deleted it; they are left as they are, for the author to delete by hand in the scenarios folder | — | built |
 | A scenario being installed: the clone until it is whole and loads | `scenarios/.installing-<id>/`, never listed as a scenario | none: it is not a scenario yet | Renamed to the scenario's folder once it is whole; deleted at once when the install fails or is cancelled. One a crash left goes at the first start more than 24 h later (sooner, another engine on the folder may still be cloning it) | one per install under way | built |
 | A version's index while it is being saved (`plm-index-*`) | `scenarios/<s>/.git/` | the scenario | Deleted as soon as the version is made. One a crash left goes when the next version is saved, once it is 24 h old | none | built |
-| Whether the scenario is trusted, and where it came from (`playlikeme.trusted`, `playlikeme.source`) | `scenarios/<s>/.git/config` | the scenario | With the scenario | — | built |
+| Whether the scenario is trusted, where it came from, and whether a person cloned it into the folder (`playlikeme.trusted`, `playlikeme.source`, `playlikeme.byhand`) | `scenarios/<s>/.git/config` | the scenario | With the scenario | — | built |
 | The packages a scenario's own nodes asked for | `scenarios/<s>/.plm/packages/<key>/`, the key from the content of `requirements.txt` and `install.py` and the Python version | the scenario | With the scenario. One no kept version uses any more goes with the exports (at start and when a run starts); one a crash or a failed install left (`*.tmp-*`) at start. One whose files the engine still has loaded waits for the next start | one for each content still in use | built |
 | Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back (with the author's reason, which may be empty), or replacing it with a newer one (`propose_change(replaces=n)`), archives it: its record keeps when (`archived_at`), the reason, and the draft that replaced it. Only deleting it from the archive deletes its branch and trial results, then `git gc --auto`; in the panel the delete is sent when its undo toast has gone. A draft that went live and was later replaced is a version, not archived. A draft sent back is an item in the agent's inbox (The agent's inbox), which points at the draft and owns nothing of it (its own pictures and frame copies are the inbox's): the agent edits and proposes again, restores it, or deletes it, and asks the author why in the chat when the author gave no reason. The author can restore or delete it in the panel too, which withdraws that item | none: archived until deleted | built: the archive, the reason, restore and delete in the panel and through MCP (`restore_draft`, `delete_draft`; `get_draft_changes` says why a draft is archived). Records written before keep loading: one sent back is archived with no time. The draft sent back is an inbox item |
 | Marks: the author's boxes, "should match" or "a look-alike", each with its frame | `scenarios/<s>/.plm/marks/<template>/` | the scenario | Saved by the engine when the agent keeps a box the author pointed at (`add_mark`), or with a handoff or a draft sent back that names template marks (the API; the panel sends none); every draft is checked against them, so what the author taught is never undone. They hold whole frames, so they stay on this computer: never versioned, never shared. The author and the agent can see them, relabel them, archive them (left out of the checks) and delete them from the archive | none | built: kept here, saved by the agent, on a handoff or on a draft sent back (each records which: `labels.json` rows gain `via`, `archived`, `archived_at` and `relabelled_at`; a row saved before reads as not archived, from its source). Shown in a match node's details under its parameters, and in a state's details under each match condition that recognises it, the same list wherever the template is used (a state's conditions are rows like its rules': how many marks, and a dot, yellow when the live version gets one wrong; one open at a time, the first with a wrong mark opening by itself, or the only condition): picture, label (a menu), where from and when, and the live version's score with a dot for whether it does what the mark says. A click shows the mark's own frame (`mark/<s>/<template>/<frame id>`) in the frame viewer; Esc goes back. Relabel, archive and take back take effect at once; archive and delete answer with a toast that undoes them, and the delete is sent when its toast has gone. Deleting is only from the archive and takes the crop, and the frame when no other mark of the template is on it. Verify leaves archived marks out. A box marked again is the same box when its frame is the same picture (the frame id is the picture's hash) and its x, y, w, h are exactly the same: one not archived with the same label is the mark already kept, and one in the archive comes back by itself, with the new label, source, where it came from and time, instead of a second mark on the box (one with the same label first). An open list in the panel reads its marks again when the engine says they changed (`marks` on `/ws`), so the mark folds back into the list. The score dot's tip says only whether the template gets the box right. Through MCP: `get_marks` (with `include_archived`), `add_mark`, `relabel_mark`, `archive_mark`, `restore_mark`, `delete_mark`. They were in `workspace/samples/<s>/` and are moved at start. Not built: a place for the marks of a template no condition uses any more (the panel shows them nowhere, verify does not use them) |
@@ -1264,7 +1268,9 @@ meanwhile (owner, 2026-12-28; as VS Code's restricted mode). It says "This
 scenario has code of its own, which can reach the files on your computer", or
 for one with only built-in nodes "This scenario will play the game for you",
 names the address, and offers *Trust* and *Remove*. One with code also offers
-to read it and to ask an AI about it.
+to read it and to ask an AI about it. In the released app, which has no agent
+beside it, asking about code or a failed install copies the question instead,
+to paste into an AI of the person's own (planned, with the released app).
 
 **Until it is trusted it does not run, in any mode, none of its code runs and
 no package is installed.** Trusting installs its packages in the same bar, and
@@ -1604,11 +1610,13 @@ with the release that added it ("needs PlayLikeMe x.y or later").
 
 **A custom node is ordinary Python**, with the person's own rights, as in
 ComfyUI. `nodes/__init__.py` imports the modules, whose classes register
-themselves as the built-in ones do. Each version of a scenario loads its own
-copy, so two scenarios may use the same name, and a run takes a new version's
-code at its safe point. A change of the code is a change of the scenario's
-version. A node that cannot be loaded is reported with its file and line, and
-only its own scenario does not run.
+themselves as the built-in ones do, under a `local.` id: any other is refused.
+A scenario whose nodes do not load, or may not run yet, can still be looked
+through and compared, since that never runs them. Each version of a scenario
+loads its own copy, so two scenarios may use the same name, and a run takes a
+new version's code at its safe point. A change of the code is a change of the
+scenario's version. A node that cannot be loaded is reported with its file and
+line, and only its own scenario does not run.
 
 **It may bring packages**: `nodes/requirements.txt` is installed, then
 `nodes/install.py` is run, if they are there. They go in a folder of the
@@ -2267,7 +2275,8 @@ with its pin, `drafts/` with the drafts' trial results). Where each goes and how
 What the engine stores. A new scenario's `.gitignore`
 (from `store/scenario_template/`) lists the three folders, and before the
 engine first writes one of them it adds them to the repository's own
-`.git/info/exclude` when missing, so nothing recorded is ever versioned,
+`.git/info/exclude` when missing, with the `__pycache__/` that running its own
+nodes makes, so nothing recorded is ever versioned,
 whatever the scenario's history; the engine never edits the author's
 `.gitignore`.
 
