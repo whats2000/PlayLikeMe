@@ -129,6 +129,19 @@ export async function atRest(l: Locator): Promise<void> {
   })
 }
 
+/** Where `l` is, on screen and at rest: read this, not `boundingBox()`, before pointing at a place. A box
+ * read at once may be of a thing still on its way, or one that is scrolled under something else a moment
+ * later, and the press then lands beside it. */
+export async function place(l: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  for (;;) {
+    await atRest(l)
+    const was = JSON.stringify(await l.boundingBox())
+    await l.scrollIntoViewIfNeeded()
+    const now = await l.boundingBox()
+    if (now && JSON.stringify(now) === was) return now
+  }
+}
+
 export async function expectNoSidewaysScroll(page: Page): Promise<void> {
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,

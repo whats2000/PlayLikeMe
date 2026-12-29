@@ -198,3 +198,8 @@ passed yet, skips the tests. The
 blocks are listed in `panel/e2e/engines.ts`: `canvas`, `inspector`, `run`,
 `composer`, `scenarios`, `checklist` and `shell` (the rest). A new block is
 added to the workflow too.
+
+A test that fails only now and then is a weak test or a real bug, never a
+reason to retry: find which. An e2e reads where a thing is with `place`
+(`panel/e2e/helpers.ts`: on screen and at rest) before it points there, and
+waits for a state, never for a set time.

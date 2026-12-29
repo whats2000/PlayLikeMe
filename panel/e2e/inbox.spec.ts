@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { settle } from './checklist-kit'
-import { atRest, BASE, expect, openPanel, test, token } from './helpers'
+import { atRest, BASE, expect, openPanel, place, test, token } from './helpers'
 import { AHEAD, ahead } from './glide'
 
 // The composer's inbox (plm2-inbox), in the ticket's wording (zh-TW), on scenario `toy-inbox`
@@ -284,7 +284,7 @@ test('closed, the inbox moves as 預覽 does: the height folds first, and only t
     await btn.click()
     await expect(what === 'inbox' ? box(page).locator('.ib-list') : box(page).locator('[data-preview]')).toBeVisible()
     await expect.poll(async () => (await box(page).boundingBox())!.y).toBeLessThan(low - 40)
-    await page.waitForTimeout(500) // (its unfolding is over)
+    await still(page) // (its unfolding is over)
     const f = await box(page).evaluate(async (b, what) => {
       const at = () => { const r = b.getBoundingClientRect(); return { t: performance.now(), y: r.top, h: r.height } }
       const first = at()
@@ -385,15 +385,11 @@ test('the inbox button stays where it is as the filter comes in: pressed twice i
   await page.locator('[data-agent]').click()
   const b = box(page).locator('[data-a="inbox"]')
   await expect(b).toBeVisible()
-  await page.waitForTimeout(400)   // the box has grown in
-  const x = async () => (await b.boundingBox())!.x
-  const was = await x()
-  const at = (await b.boundingBox())!
+  const at = await place(b)   // (once the box has grown in)
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
   await expect(box(page).locator('.ib-list')).toBeVisible()
-  await page.waitForTimeout(400)
-  expect(await x()).toBeCloseTo(was, 0)
-  const now = (await b.boundingBox())!
+  const now = await place(b)
+  expect(now.x).toBeCloseTo(at.x, 0)
   await page.mouse.click(at.x + at.width / 2, now.y + now.height / 2)
   await expect(box(page).locator('.ib-list')).toHaveCount(0)
   await expect(box(page).locator('[data-field]')).toBeFocused()

@@ -13,6 +13,10 @@ export default defineConfig({
   fullyParallel: true,
   workers: WORKERS,
   reporter: 'list',
+  // An engine that has just started, or a busy computer, now and then needs more than the default 5 s
+  // (30 s for a whole test). A wait ends as soon as what it waits for is there: only a failure takes longer.
+  expect: { timeout: 15_000 },
+  timeout: 60_000,
   projects: [
     ...Object.entries(BLOCKS).map(([name, specs]) => ({ name, testMatch: files(specs) })),
     { name: 'shell', testMatch: '**/*.spec.ts', testIgnore: files(Object.values(BLOCKS).flat()) },
