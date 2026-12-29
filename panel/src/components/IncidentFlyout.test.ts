@@ -308,6 +308,25 @@ describe('IncidentFlyout', () => {
     expect(ins.flyOpen).toBe(true)
   })
 
+  it('stays out, its pictures too, when another part of the run is held round the same step (read again after a reconnect)', async () => {
+    const { w, ins, run } = await make({ open: true })
+    const seq = run.steps[run.index].seq
+    const d = structuredClone(toy) as unknown as UiRun
+    d.run!.steps = d.run!.steps.slice(2)
+    run.doc = d
+    run.index = 4
+    await flushPromises()
+    expect(run.steps[run.index].seq).toBe(seq)
+    expect(ins.flyOpen).toBe(true)
+    await new Promise((r) => setTimeout(r, 60)) // (shut, its pictures go a moment later)
+    expect(w.findAll('.rep-t img').length).toBeGreaterThan(0)
+    // the run's stop marker repeats the step's seq, and is another step
+    run.select(5)
+    await flushPromises()
+    expect(run.steps[run.index]).toMatchObject({ seq, status: 'stopped' })
+    expect(ins.flyOpen).toBe(false)
+  })
+
   describe('where it goes', () => {
     it('beside the inspector while the canvas keeps room next to it', async () => {
       const { w } = await make({ areaW: 1000, basis: 380 })
