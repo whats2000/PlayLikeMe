@@ -3,6 +3,7 @@ import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GraphCanvas from './canvas/GraphCanvas.vue'
+import CodeReader from './components/CodeReader.vue'
 import EventLog from './components/EventLog.vue'
 import HealthDot from './components/HealthDot.vue'
 import HealthStrip from './components/HealthStrip.vue'
@@ -16,12 +17,14 @@ import ReviewBar from './components/ReviewBar.vue'
 import Sash from './components/Sash.vue'
 import TitleBar from './components/TitleBar.vue'
 import Timeline from './components/Timeline.vue'
+import TrustBar from './components/TrustBar.vue'
 import ToastStack from './components/ToastStack.vue'
 import { useStepSelection } from './composables/useStepSelection'
 import { isSide } from './domain/dock'
 import { handleEscape, register } from './domain/escStack'
 import { runLabel } from './domain/runStart'
 import { takenHere } from './domain/takenHere'
+import { useCode } from './stores/code'
 import { useConnection } from './stores/connection'
 import { useInspector } from './stores/inspector'
 import { useLog } from './stores/log'
@@ -45,6 +48,7 @@ const reload = useReload()
 const sel = useSelection()
 const log = useLog()
 const review = useReview()
+const code = useCode()
 // the version chip's numbers follow the socket from the start
 useVersions()
 // scrubbing moves the selection to the step's state: the inspector follows with no click
@@ -245,6 +249,7 @@ useResizeObserver(work, measure)
     <!-- what is on screen is still the run before: dimmed and not to be pressed, until this one is read -->
     <div v-if="run.switching" class="sw-pill"><LoadingSpin :word="t('runs.loading', { r: switchingTo })" :delay="0" :size="16" /></div>
     <MarkLayer />
+    <TrustBar class="region" />
     <ReviewBar class="region" />
     <div
       ref="work"
@@ -253,7 +258,9 @@ useResizeObserver(work, measure)
       :class="{ ready, resizing, moving, unmaxing, closed: !layout.inspectorOpen, max: maxed, 'report-over': reportOver }"
     >
       <div ref="canvas" class="cv" data-region="canvas" tabindex="-1" :aria-label="t('region.canvas')">
-        <GraphCanvas />
+        <!-- under a scenario's code nothing of the graph takes a key or a press -->
+        <GraphCanvas :inert="!!code.shown || undefined" />
+        <CodeReader />
       </div>
       <Sash
         v-show="layout.inspectorOpen && !layout.maximised && !(ins.flyOpen && ins.flyMax)"

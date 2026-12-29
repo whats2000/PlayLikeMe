@@ -225,8 +225,7 @@ class RunnerHost:
             mode = Mode(mode)
         except ValueError:
             raise StoreError(f"unknown mode {mode}") from None
-        if mode is not Mode.OBSERVE and not self.auth.trusted(scenario):
-            raise Refused(403, "untrusted", f"{scenario} was installed and may only observe until you allow it to act")
+        self.auth.need_trust(scenario)
         self._reserve(scenario)
         try:
             loaded = self.auth.load_live(scenario)
@@ -239,7 +238,7 @@ class RunnerHost:
                 run.log.close()          # the process writes it
                 runner = RunProcess(loaded, RunSpec(loaded.file, str(mode), run.log.path, run.frames.dir,
                                                     self.auth.ws.run_incidents_dir(run.id), isolated(), continues, scenario,
-                                                    view, self.auth.ws.settings_file))
+                                                    view, self.auth.ws.settings_file, loaded.code))
                 h = _Hosted(run.id, scenario, "live", str(mode), runner, runner, run.log, None, target=target, view=view)
                 return self._launch(h, target)
             clock = self.clock_factory()
@@ -277,6 +276,7 @@ class RunnerHost:
     def replay(self, scenario: str, frames_dir: Path, interval_ms: int = 100) -> str:
         """Run the live version of `scenario`, observing only, over the PNGs in
         `frames_dir` in name order, as a normal run with its log and frames."""
+        self.auth.need_trust(scenario)
         self._reserve(scenario)
         try:
             files = self._png_files(frames_dir)
@@ -531,11 +531,11 @@ class RunnerHost:
             with self._lock:
                 self._active.pop(scenario, None)
 
-    def acting(self, scenario: str) -> bool:
-        """A run of `scenario` that may send input is under way."""
+    def running(self, scenario: str) -> bool:
+        """A run of `scenario` is under way, or about to be."""
         with self._lock:
             h = self._active.get(scenario)
-            return h is not None and h.mode != str(Mode.OBSERVE) and not h.ended
+            return scenario in self._active and (h is None or not h.ended)
 
     def runs(self) -> list[dict]:
         with self._lock:
@@ -551,6 +551,7 @@ class RunnerHost:
         process to begin again. A held or paused run is stopped but not listed: someone stopped
         it on purpose, and a restart does not start it."""
         self.auth.adding.close()
+        self.auth.trusting.close()
         self.auth.removing.close()
         with self._lock:
             self._closed = True
@@ -574,6 +575,7 @@ class RunnerHost:
         """Stop every run and wait up to `timeout_s` in all for their threads. A run
         still going at the deadline is marked ``error``; no new run starts after this."""
         self.auth.adding.close()   # a clone under way ends too
+        self.auth.trusting.close()
         self.auth.removing.close()
         with self._lock:
             self._closed = True

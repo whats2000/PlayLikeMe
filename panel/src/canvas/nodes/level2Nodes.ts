@@ -3,11 +3,13 @@
 // was evaluated at the current step or the author opened it, a large preview: the frame, or the
 // frame cropped to where its condition looked, with the box.
 import type { Check, Outcome, UiEvent, UiExpect, UiNode } from '../../api/contract'
+import { ownNodes } from '../../domain/ownNodes'
 import type { Verdict } from '../../domain/verdict'
 import { env, type SlotType } from '../env'
 import { FONT, LGraphNode, LiteGraph } from '../lg'
 import { drawPlaceholder, HeldPicture, fitText, rr, statusDot, tagChip, titleFont, titleTextW, TITLE_X, type NodeShadow } from './draw'
 import { foldedEnd, foldedSize, onDot, type NodeFoldable } from '../nodeFold'
+import { codeW, drawCode, type Coded } from './codeMark'
 import { FoldGroup, groupTitleH } from './FoldGroup'
 import { foldPhase, membersGone } from '../groupFold'
 
@@ -203,7 +205,7 @@ export function checkColor(c: Check | 'none' | 'error'): string {
   return P.faint
 }
 
-export class PNode extends LGraphNode implements NodeFoldable {
+export class PNode extends LGraphNode implements NodeFoldable, Coded {
   static collapsable = false
   cat: Cat = 'cond'
   ev = ''
@@ -245,6 +247,14 @@ export class PNode extends LGraphNode implements NodeFoldable {
   /** collapse (nodeFold): 0 open .. 1 its title only, and where it is going */
   ck = 0
   folded = false
+  /** the scenario's own nodes in it (it may be one, or hold some in its settings): its </> */
+  get codes(): string[] {
+    if (this.own.of !== this.spec) this.own = { of: this.spec, nodes: ownNodes(this.spec) }
+    return this.own.nodes
+  }
+  private own: { of: unknown; nodes: string[] } = { of: null, nodes: [] }
+  codeX: number | null = null
+  hoverCode = false
 
   constructor(title = '') {
     super(title, 'plm/pipe')
@@ -283,7 +293,7 @@ export class PNode extends LGraphNode implements NodeFoldable {
   }
   /** collapsed, it is a pill just wide enough for its name */
   pillW(): number {
-    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 12)
+    return Math.ceil(TITLE_X + titleTextW(this.title) * env.k + 12 + codeW(this))
   }
   /** its size now: open (its preview as far as m), or that far into its title */
   applyFold(): void {
@@ -334,7 +344,8 @@ export class PNode extends LGraphNode implements NodeFoldable {
     ctx.font = `${fs}px ${FONT}`
     ctx.fillStyle = env.pal.text
     ctx.textBaseline = 'middle'
-    ctx.fillText(fitText(ctx, this.title, size[0] - TITLE_X - 10), TITLE_X, -th / 2 + 0.5)
+    ctx.fillText(fitText(ctx, this.title, size[0] - TITLE_X - 10 - codeW(this)), TITLE_X, -th / 2 + 0.5)
+    drawCode(ctx, this, size[0] - 4, -th / 2)
     ctx.restore()
   }
   /** each slot: a dot in its type's colour and its name beside it, inside the node */

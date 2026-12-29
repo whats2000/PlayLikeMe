@@ -69,6 +69,15 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--workspace", type=Path, default=None,
                        help="default: workspace in the app's folder")
 
+    nodes = sub.add_parser("nodes", help="write and test a scenario's own nodes")
+    act = nodes.add_subparsers(dest="action", required=True)
+    new = act.add_parser("new", help="start a node from the template, with its test")
+    new.add_argument("scenario", help="the scenario's name or folder")
+    new.add_argument("name", help="the node is used as local.<name>")
+    test = act.add_parser("test", help="run the tests in the scenario's nodes/tests, with no game and no engine")
+    test.add_argument("scenario", help="the scenario's name or folder")
+    test.add_argument("--draft", type=int, default=None, help="of this draft instead of the folder as it is")
+
     serve = sub.add_parser("serve", help="start the local daemon for the panel and the agent")
     serve.add_argument("--workspace", type=Path, default=None,
                        help="default: workspace in the app's folder (the clone run from, or where the app is)")
@@ -103,6 +112,9 @@ def main(argv: list[str] | None = None) -> int:
         return _serve(args)
     if args.command == "inbox":
         return _inbox(args)
+    if args.command == "nodes":
+        from playlikeme import nodes_cli
+        return nodes_cli.run(args)
     parser.print_help()
     return 0
 
@@ -110,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
 def _inbox(args) -> int:
     from playlikeme import inbox_cli
     workspace = default_workspace(args.workspace)
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")   # an agent reads it: not in Windows' old code page
     try:
         if args.action == "wait":
             return inbox_cli.wait(workspace, args.after, sys.stdout)
@@ -119,13 +133,22 @@ def _inbox(args) -> int:
 
 
 def _check(args) -> int:
+    from playlikeme.authoring.trusting import NotTrustedYet
+    from playlikeme.nodes_cli import load_to_run
     from playlikeme.scenario.load import ScenarioError, load_scenario
+    from playlikeme.store.git import StoreError
+    unchecked = ""
     try:
-        loaded = load_scenario(args.scenario)
-    except ScenarioError as e:
+        try:
+            loaded = load_to_run(args.scenario)
+        except NotTrustedYet:
+            loaded = load_scenario(args.scenario)
+            if loaded.nodes.unexamined:
+                unchecked = " (its own nodes were not checked: it is not trusted yet)"
+    except (ScenarioError, StoreError) as e:
         print(f"error: {e}")
         return 1
-    print(f"ok {loaded.scenario.id} {loaded.version}")
+    print(f"ok {loaded.scenario.id} {loaded.version}{unchecked}")
     return 0
 
 
@@ -134,10 +157,12 @@ def _replay(args) -> int:
     from playlikeme.clock import FakeClock
     from playlikeme.engine.runner import Mode, Runner
     from playlikeme.imageio import read_image
-    from playlikeme.scenario.load import ScenarioError, load_scenario
+    from playlikeme.nodes_cli import load_to_run
+    from playlikeme.scenario.load import ScenarioError
+    from playlikeme.store.git import StoreError
     try:
-        loaded = load_scenario(args.scenario)
-    except ScenarioError as e:
+        loaded = load_to_run(args.scenario)
+    except (ScenarioError, StoreError) as e:
         print(f"error: {e}")
         return 1
     files = sorted(args.frames.glob("*.png"))
@@ -162,9 +187,11 @@ _NOT_IN_FILE_NAMES = set('/\\:*?"<>|') | {chr(c) for c in range(32)}
 def _cut_glyphs(args) -> int:
     from playlikeme.glyph_cut import GlyphCutError, cut_glyphs, read_back, read_items, source_image
     from playlikeme.imageio import read_image, write_image
-    from playlikeme.scenario.load import ScenarioError, load_scenario
+    from playlikeme.nodes_cli import load_to_run
+    from playlikeme.scenario.load import ScenarioError
+    from playlikeme.store.git import StoreError
     try:
-        loaded = load_scenario(args.scenario)
+        loaded = load_to_run(args.scenario)
         items = read_items(loaded, read_image(args.frame), args.state, args.items)
         cuts = []                                  # every item is cut before anything is written
         for i, text in enumerate(args.text):
@@ -185,7 +212,7 @@ def _cut_glyphs(args) -> int:
     except KeyError as e:
         print(f"error: no {e.args[0]!r} in the scenario")
         return 1
-    except (ScenarioError, GlyphCutError, ValueError, OSError) as e:
+    except (ScenarioError, StoreError, GlyphCutError, ValueError, OSError) as e:
         print(f"error: {e}")
         return 1
     paths = [out / f"{ch}_{args.frame.stem}_{i}_{j}.png" for i, j, ch, _ in cuts]
@@ -275,10 +302,12 @@ def _run(args) -> int:
     from playlikeme.backends.cdp.backend import CdpBackend
     from playlikeme.clock import SystemClock
     from playlikeme.engine.runner import Mode, Runner
-    from playlikeme.scenario.load import ScenarioError, load_scenario
+    from playlikeme.nodes_cli import load_to_run
+    from playlikeme.scenario.load import ScenarioError
+    from playlikeme.store.git import StoreError
     try:
-        loaded = load_scenario(args.scenario)
-    except ScenarioError as e:
+        loaded = load_to_run(args.scenario)
+    except (ScenarioError, StoreError) as e:
         print(f"error: {e}")
         return 1
     if not loaded.scenario.states and args.mode != "observe":   # with no states it can only observe

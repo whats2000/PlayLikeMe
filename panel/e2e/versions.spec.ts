@@ -428,3 +428,47 @@ test('a reload brings the review back where it was', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.locator('.rvb-w.on')).toHaveCount(0)
 })
+
+test('what went live is on screen at once, though it has not run: a row above the runs, their versions in one column', async ({ page }) => {
+  const live = await liveNow(page)
+  await open(page)
+  const name = page.locator('button.scn .scn-name')
+  const wait = () => page.evaluate(() => {
+    const d = (window as unknown as { __plm: { canvas: { doc(): { run: { id: string } | null; scenario: { states: { id: string; identify: { params: { threshold?: number } }[] }[] } } | null } } }).__plm.canvas.doc()
+    return [d?.run?.id ?? null, d?.scenario.states.find((x) => x.id === 'menu')?.identify[0].params.threshold ?? null]
+  })
+  await expect(name).toHaveText(/^toy-versions #\d+$/)
+  const was = await wait()
+  const row = page.locator('.rpk [data-live]')
+  await withDraftLive(page, async () => {
+    await expect(name).toHaveText(SCN, { timeout: 20_000 })
+    await expect.poll(wait).toEqual([null, 0.9])
+    await page.locator('button.scn').click()
+    await expect(row).toHaveText(`Not runv${live + 1}`)
+    await expect(row).toHaveAttribute('aria-current', 'true')
+    const old = page.locator(`.rpk [data-run="${was[0]}"]`)
+    const [a, b] = await Promise.all([row, old].map(async (r) => (await r.locator('.rpk-v .rpk-mt').boundingBox())!))
+    expect(a.x).toBeCloseTo(b.x, 1)
+    expect(await page.locator('.rpk').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+
+    // an older run is as it was then; the row leads back
+    await old.click()
+    await expect(name).toHaveText(/#\d+$/)
+    await expect.poll(wait).toEqual(was)
+    await page.locator('button.scn').click()
+    await expect(row).not.toHaveAttribute('aria-current', 'true')
+    await row.click()
+    await expect(name).toHaveText(SCN)
+    await expect.poll(wait).toEqual([null, 0.9])
+
+    // and so after the page is opened again
+    await page.reload()
+    await expect(name).toHaveText(SCN)
+  })
+  // taken back: its own run again, and no row
+  await expect(name).toHaveText(/#\d+$/, { timeout: 20_000 })
+  await expect.poll(wait).toEqual(was)
+  await page.locator('button.scn').click()
+  await expect(page.locator('.rpk [data-run]').first()).toBeVisible()
+  await expect(row).toHaveCount(0)
+})

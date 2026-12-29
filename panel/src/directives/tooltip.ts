@@ -280,7 +280,9 @@ function install() {
   // Esc hides the tip first, before anything that handles Esc can stop it; it is not consumed,
   // so it goes on to do what it does (close a popover, the inspector, ...)
   window.addEventListener('keydown', (e) => e.key === 'Escape' && anchor && hide(), true)
-  document.addEventListener('scroll', () => anchor && hide(), true)
+  // what holds the anchor scrolled it away from under its tip; a list elsewhere that scrolls (the
+  // inspector does so by itself at a step) leaves the tip alone
+  document.addEventListener('scroll', (e) => anchor && (e.target as Node).contains(anchor) && hide(), true)
   window.addEventListener('blur', () => anchor && hide())
   window.addEventListener('resize', () => anchor && hide())
 }

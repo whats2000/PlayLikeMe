@@ -19,16 +19,20 @@ import numpy as np
 from playlikeme.authoring.adding import Adding
 from playlikeme.authoring.drafts import Author, Draft, Patch, ProposeError
 from playlikeme.authoring.removing import Removing
+from playlikeme.authoring.trusting import NotTrustedYet, Trusting, read_code
 from playlikeme.authoring.live import LiveState, _Pending, _Runtime
 from playlikeme.authoring.verify import VerifyResult, _matches, to_json
 from playlikeme.authoring.verify import verify as run_verify
 from playlikeme.authoring.views import (IncidentView, PendingItem, RunSummary, MarkView, ScenarioStatus,
                                         ScenarioView, StepView)
 from playlikeme.engine.story import incident_story
+from playlikeme.files import swap_in
 from playlikeme.imageio import read_image
+from playlikeme.nodes import local
 from playlikeme.nodes.core.match import best_match
 from playlikeme.nodes.templates import TemplateStore
 from playlikeme.scenario.load import LoadedScenario, ScenarioError, load_scenario
+from playlikeme.store import packages
 from playlikeme.store.git import DirtyRepo, DraftConflict, Git, StoreError
 from playlikeme.store.repo import ScenarioRepo, Version, posix_path
 from playlikeme.store.feedback import add_feedback, read_feedback, remove_feedback
@@ -73,7 +77,7 @@ def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    swap_in(tmp, path)
 
 
 log = logging.getLogger(__name__)
@@ -107,8 +111,10 @@ class Authoring:
         # (draft commit, live commit) -> the draft on the live version, or why it does not go there
         self._merged: dict[tuple[str, str], str | DraftConflict] = {}
         self._unread: set[str] = set()   # folders already said to be left out
+        self._coded: dict[str, tuple[str, bool]] = {}   # scenario -> (live commit, it has code of its own)
         self.adding = Adding(self)
         self.removing = Removing(self)
+        self.trusting = Trusting(self)
         self._views: dict[tuple[str, str], tuple] = {}   # (scenario, commit) -> what `scenario` read
         # told {"type": "inbox", "waiting", "unread", "new"} after every change to the inbox
         self.on_inbox: Callable[[dict], None] | None = None
@@ -146,15 +152,23 @@ class Authoring:
             return self._repos[scenario]
 
     def trusted(self, scenario: str) -> bool:
-        """False: installed from someone else, and only to be observed until the person allows it to act."""
+        """False: it came from someone else, and nothing of it runs until the person trusts it."""
         return self._repo(scenario).trusted
 
+    def need_trust(self, scenario: str) -> None:
+        """For whatever runs a scenario's nodes: refused until it is trusted."""
+        if not self.trusted(scenario):
+            raise NotTrustedYet(scenario)
+
     def trust(self, scenario: str, trusted: bool) -> None:
+        """Trusting takes as long as installing its packages does (`trusting.cancel` ends that)."""
+        if trusted:
+            return self.trusting.trust(scenario)
         with self._lock:
             repo = self._repo(scenario)
             if repo.source is None:
                 raise StoreError(f"{scenario} was made here: there is nothing to trust")
-            repo.trust(trusted)
+            repo.trust(False)
 
     def versions(self, scenario: str) -> list[Version]:
         return self._repo(scenario).versions()
@@ -206,7 +220,7 @@ class Authoring:
             raise DraftConflict(ref, clash)
         root = repo.export(tree, cache / tree)
         try:
-            loaded = load_scenario(self._scenario_file(root), scenario)
+            loaded = self._loaded(scenario, root)
         except ScenarioError as e:
             shutil.rmtree(root, ignore_errors=True)
             raise DraftConflict(ref, [], str(e)) from None
@@ -273,7 +287,11 @@ class Authoring:
             for d in (cache.iterdir() if cache.is_dir() else []):
                 if d.is_dir() and d.name not in keep and ".tmp-" not in d.name:
                     shutil.rmtree(d, ignore_errors=True)
+                    local.forget(d)
                     gone.append(d.name)
+            folder = self.ws.packages_dir(scenario)
+            if folder.is_dir():
+                packages.tidy(folder, {k for c in keep if (k := packages.key(self._export(scenario, c)))})
             return sorted(gone)
 
     @staticmethod
@@ -284,8 +302,47 @@ class Authoring:
         return found[0]
 
     def load(self, scenario: str, ref: str) -> LoadedScenario:
+        """`ref` of the scenario, ready to run when it is trusted; else its own nodes are unexamined.
+        Packages its nodes need and do not have are installed first, which takes as long as that
+        does: never call this with the lock held (`_loaded` is for that)."""
         root = self._export(scenario, self._shown(scenario, ref))
-        return load_scenario(self._scenario_file(root), scenario)
+        self._fetch_packages(scenario, root)
+        return self._loaded(scenario, root)
+
+    def _fetch_packages(self, scenario: str, root: Path) -> None:
+        if self.trusted(scenario):
+            packages.install(self.ws.packages_dir(scenario), root)
+
+    def _loaded(self, scenario: str, root: Path) -> LoadedScenario:
+        """The version in `root`, its own code run only when the scenario is trusted. Installs nothing."""
+        code = None
+        if self.trusted(scenario) and local.has_code(root):
+            try:
+                code = local.Code(packages.installed(self.ws.packages_dir(scenario), root))
+            except LookupError as e:
+                raise ScenarioError(str(e)) from None
+        return load_scenario(self._scenario_file(root), scenario, code)
+
+    def look(self, scenario: str, ref: str = "live") -> LoadedScenario:
+        """`ref` to look at, trusted or not: none of the scenario's own code runs and nothing is
+        installed, so one whose nodes do not load can still be read and compared."""
+        return load_scenario(self._scenario_file(self._export(scenario, self._shown(scenario, ref))), scenario)
+
+    def live_root(self, scenario: str) -> Path:
+        """The folder the live version is exported to."""
+        return self._export(scenario, self._commit_of(scenario, "live"))
+
+    def code(self, scenario: str, ref: str = "live") -> dict:
+        """The scenario's own code at `ref`, as text: reading it runs none of it."""
+        with self._lock:
+            return read_code(self._export(scenario, self._shown(scenario, ref)))
+
+    def _has_code(self, scenario: str) -> bool:
+        head = self._repo(scenario).head()
+        got = self._coded.get(scenario)
+        if got is None or got[0] != head:
+            got = self._coded[scenario] = (head, self._repo(scenario).has_folder(head, local.FOLDER))
+        return got[1]
 
     # -- drafts -----------------------------------------------------------
     def _draft_file(self, scenario: str, n: int) -> Path:
@@ -303,7 +360,9 @@ class Authoring:
         """A new draft. `replaces` names a waiting draft this one replaces: that one goes to the
         archive, marked replaced by the new one, and an inbox item that had made it follows.
         `item`: the inbox item this draft deals with (it becomes drafted); refused, before
-        anything is written, when the agent may not act on it."""
+        anything is written, when the agent may not act on it. Packages the draft adds are installed
+        before anything else, without holding the lock."""
+        self._fetch_for(scenario, patch)
         with self._lock:
             queue = HandoffQueue(self.ws.queue_file)
             if item is not None:
@@ -337,15 +396,17 @@ class Authoring:
             dest = self.ws.cache_dir(scenario) / commit
             try:
                 root = repo.export(commit, dest)
-                loaded = load_scenario(self._scenario_file(root), scenario)
+                loaded = self._loaded(scenario, root)
             except BaseException as e:
                 shutil.rmtree(dest, ignore_errors=True)
+                local.forget(dest)
                 if isinstance(e, ScenarioError):
                     raise ProposeError(str(e)) from None
                 raise
             final = repo.write_commit(files, base, {**trailers, "Load-Version": loaded.version}, reason)
             if not (self.ws.cache_dir(scenario) / final).exists():
                 os.replace(dest, self.ws.cache_dir(scenario) / final)  # same tree, new commit
+                local.forget(dest)
             else:
                 shutil.rmtree(dest, ignore_errors=True)
             repo.set_draft(n, final)
@@ -500,7 +561,7 @@ class Authoring:
         out = []
         for ref in refs:
             try:
-                out.append((self.load_live(scenario) if ref is None else self.load(scenario, ref)).templates)
+                out.append(self.look(scenario, ref or "live").templates)
             except (StoreError, ScenarioError, OSError):
                 continue
         return out
@@ -1024,6 +1085,27 @@ class Authoring:
         if pending.draft is not None:
             self._set_draft_state(scenario, pending.draft, "live")
 
+    def _fetch_for(self, scenario: str, patch: Patch) -> None:
+        """Install what the draft `patch` makes would ask for, when it changes that."""
+        files = {_check_path(p): c.encode("utf-8") if isinstance(c, str) else c for p, c in patch.items()}
+        asks = [files.get(f"{local.FOLDER}/{n}", ...) for n in (packages.REQUIREMENTS, packages.INSTALL)]
+        if asks == [..., ...] or not self.trusted(scenario):
+            return
+        if not packages.names_any(asks[0] if isinstance(asks[0], bytes) else b"") and not isinstance(asks[1], bytes) \
+                and packages.key(self.live_root(scenario)) is None:
+            return      # it asks for nothing, as before
+        cache = self.ws.cache_dir(scenario)
+        with self._lock:
+            repo = self._repo(scenario)
+            made = repo.write_commit(files, repo.head(), {}, "packages")
+            root = repo.export(made, cache / made)
+        try:
+            packages.install(self.ws.packages_dir(scenario), root)
+        except packages.PackagesError as e:
+            raise ProposeError(str(e)) from None
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
     def _target_commit(self, scenario: str, ref: str) -> tuple[str, int | None]:
         """The commit to publish and the draft it comes from, if any."""
         repo = self._repo(scenario)
@@ -1052,7 +1134,7 @@ class Authoring:
             root = vs[n - 1].same_as or n if 0 < n <= len(vs) else n
             if root == (vs[-1].same_as or vs[-1].n):
                 raise StoreError(f"v{n} is already live")
-            loaded = load_scenario(self._scenario_file(self._export(scenario, old)), scenario)
+            loaded = self._loaded(scenario, self._export(scenario, old))
             return repo.write_commit({}, old, {"Author-Kind": "author", "Reason": f"rollback to v{n}",
                                                "Load-Version": loaded.version, "Same-As": str(root)},
                                      f"Roll back to v{n}"), None
@@ -1062,13 +1144,19 @@ class Authoring:
         """Make `ref` (draft/<n> or v<n>) the live version. A running runner
         switches at its next safe point; a halted or absent one at once. A pin moves to
         the new version: going live is the author choosing what to hold."""
+        try:
+            root = self._export(scenario, self._shown(scenario, ref))
+        except StoreError:
+            root = None      # refused below, and said there
+        if root is not None:
+            self._fetch_packages(scenario, root)
         with self._lock:
             repo = self._repo(scenario)
             if paths := repo.dirty():
                 raise DirtyRepo(paths)
             commit, draft = self._target_commit(scenario, ref)
             export = self._export(scenario, commit)
-            loaded = load_scenario(self._scenario_file(export), scenario)
+            loaded = self._loaded(scenario, export)
             repo.advance_main(commit)
             number = len(repo.versions())
             if self.pinned(scenario) is not None:
@@ -1134,7 +1222,7 @@ class Authoring:
                     last.get("status") if last else None, last.get("state") if last else None,
                     list(decided["decisions"]) if decided else [], summary,
                     self._repo(sid).source, self._repo(sid).trusted,
-                    self.removing.has_bin(self._repo(sid).dir)))
+                    self.removing.has_bin(self._repo(sid).dir), self._has_code(sid)))
             return out
 
     def step(self, run: str, seq: int) -> StepView | None:
@@ -1236,7 +1324,7 @@ class Authoring:
                 return []
             bar = None
             try:
-                loaded = self.load_live(scenario)
+                loaded = self.look(scenario)
                 templates = loaded.templates.get(template)
                 # the bar of the first match node on this template (each node shows its own)
                 bar = next((p.threshold for _, _, p in _matches(loaded) if p.template == template), None)
@@ -1269,6 +1357,7 @@ class Authoring:
     def verify(self, scenario: str, ref: str, since: int | None = None, max_frames: int = 200) -> VerifyResult:
         """Replay the author's marks and the recorded frames through `ref` and the live
         version. Stores the result on the draft; never runs a game, never goes live."""
+        self.need_trust(scenario)
         with self._lock:
             n = self.draft(scenario, ref).n
             if since is None:

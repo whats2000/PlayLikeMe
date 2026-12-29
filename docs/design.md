@@ -413,7 +413,11 @@ data inside their install folder; this one does too, so an agent confined to
 the folder reads all of it, and removing the folder removes all of it. There
 is no second place: nothing goes to the user data folder, and the layout is
 the same in every clone. The released app is unpacked into a folder its user
-can write in.
+can write in. One thing outside it is not the engine's: the installer that
+fetches the packages of a scenario's own nodes (uv, or pip where there is no
+uv) keeps its downloads in its own cache, which everything on the computer that
+uses it shares. Removing a scenario leaves that, and `uv cache clean` empties
+it.
 
 - `scenarios/`: one folder per scenario, a git repository of its own (see
   Where scenarios live), with what this computer recorded for it.
@@ -465,6 +469,8 @@ later milestone).
 | The scenario's rules and templates | `scenarios/<s>/` (git) | the scenario | Removing the scenario sends it to the system's recycle bin, where the author can take it back: the panel deletes it at once, asking nothing, and its toast undoes it for a minute (it waits set aside as `.deleted-<when>-<s>`). Where the disk has no recycle bin (on Windows a network or removable drive) nothing could undo it, so this is the one delete the panel asks about first: one confirm unfolds under the scenario's line, saying the disk has none and it cannot be undone, with a solid red Delete (the keyboard on it) and a plain Cancel. Then it is deleted for good at once, and the toast only says it is deleted, with no undo. The scenario list carries `bin` for each scenario so the panel knows which. A file held open keeps what is left as `.gone-<when>-<s>`, deleted at the next try (a minute later, or the next start). The engine deletes for good only when asked to (`"forGood": true`, which the panel sends after that confirm); any other caller, an agent included, is refused and loses nothing. A scenario that is a link to a folder elsewhere loses only the link: that folder is never emptied. Engines before this set such a folder aside as `.deleted-<when>-<s>` and never deleted it; they are left as they are, for the author to delete by hand in the scenarios folder | — | built |
 | A scenario being installed: the clone until it is whole and loads | `scenarios/.installing-<id>/`, never listed as a scenario | none: it is not a scenario yet | Renamed to the scenario's folder once it is whole; deleted at once when the install fails or is cancelled. One a crash left goes at the first start more than 24 h later (sooner, another engine on the folder may still be cloning it) | one per install under way | built |
 | A version's index while it is being saved (`plm-index-*`) | `scenarios/<s>/.git/` | the scenario | Deleted as soon as the version is made. One a crash left goes when the next version is saved, once it is 24 h old | none | built |
+| Whether the scenario is trusted, where it came from, and whether a person cloned it into the folder (`playlikeme.trusted`, `playlikeme.source`, `playlikeme.byhand`) | `scenarios/<s>/.git/config` | the scenario | With the scenario | — | built |
+| The packages a scenario's own nodes asked for | `scenarios/<s>/.plm/packages/<key>/`, the key from the content of `requirements.txt` and `install.py` and the Python version | the scenario | With the scenario. One no kept version uses any more goes with the exports (at start and when a run starts); one a crash or a failed install left (`*.tmp-*`) at start. One whose files the engine still has loaded waits for the next start | one for each content still in use | built |
 | Drafts: their branch, git objects and trial results | `scenarios/<s>/.git`, `scenarios/<s>/.plm/drafts/<n>.json` | the scenario | Sending a draft back (with the author's reason, which may be empty), or replacing it with a newer one (`propose_change(replaces=n)`), archives it: its record keeps when (`archived_at`), the reason, and the draft that replaced it. Only deleting it from the archive deletes its branch and trial results, then `git gc --auto`; in the panel the delete is sent when its undo toast has gone. A draft that went live and was later replaced is a version, not archived. A draft sent back is an item in the agent's inbox (The agent's inbox), which points at the draft and owns nothing of it (its own pictures and frame copies are the inbox's): the agent edits and proposes again, restores it, or deletes it, and asks the author why in the chat when the author gave no reason. The author can restore or delete it in the panel too, which withdraws that item | none: archived until deleted | built: the archive, the reason, restore and delete in the panel and through MCP (`restore_draft`, `delete_draft`; `get_draft_changes` says why a draft is archived). Records written before keep loading: one sent back is archived with no time. The draft sent back is an inbox item |
 | Marks: the author's boxes, "should match" or "a look-alike", each with its frame | `scenarios/<s>/.plm/marks/<template>/` | the scenario | Saved by the engine when the agent keeps a box the author pointed at (`add_mark`), or with a handoff or a draft sent back that names template marks (the API; the panel sends none); every draft is checked against them, so what the author taught is never undone. They hold whole frames, so they stay on this computer: never versioned, never shared. The author and the agent can see them, relabel them, archive them (left out of the checks) and delete them from the archive | none | built: kept here, saved by the agent, on a handoff or on a draft sent back (each records which: `labels.json` rows gain `via`, `archived`, `archived_at` and `relabelled_at`; a row saved before reads as not archived, from its source). Shown in a match node's details under its parameters, and in a state's details under each match condition that recognises it, the same list wherever the template is used (a state's conditions are rows like its rules': how many marks, and a dot, yellow when the live version gets one wrong; one open at a time, the first with a wrong mark opening by itself, or the only condition): picture, label (a menu), where from and when, and the live version's score with a dot for whether it does what the mark says. A click shows the mark's own frame (`mark/<s>/<template>/<frame id>`) in the frame viewer; Esc goes back. Relabel, archive and take back take effect at once; archive and delete answer with a toast that undoes them, and the delete is sent when its toast has gone. Deleting is only from the archive and takes the crop, and the frame when no other mark of the template is on it. Verify leaves archived marks out. A box marked again is the same box when its frame is the same picture (the frame id is the picture's hash) and its x, y, w, h are exactly the same: one not archived with the same label is the mark already kept, and one in the archive comes back by itself, with the new label, source, where it came from and time, instead of a second mark on the box (one with the same label first). An open list in the panel reads its marks again when the engine says they changed (`marks` on `/ws`), so the mark folds back into the list. The score dot's tip says only whether the template gets the box right. Through MCP: `get_marks` (with `include_archived`), `add_mark`, `relabel_mark`, `archive_mark`, `restore_mark`, `delete_mark`. They were in `workspace/samples/<s>/` and are moved at start. Not built: a place for the marks of a template no condition uses any more (the panel shows them nowhere, verify does not use them) |
 | A player's adjustments: moved boxes, templates cut again, thresholds | `scenarios/<s>/.plm/local/` | the scenario | One for each node adjusted, rewritten in place. Going back to the author's removes it, and so does a new version that no longer has the node | one per node | planned (milestone 4) |
@@ -1046,6 +1052,12 @@ double-click never enters: every single click would have to wait for it.
 
 - **It only views.** The keys and menu items that would edit are listed,
   locked, and say so. Moving things changes the layout only.
+- **`</>` marks what runs the scenario's own code**: a state, an any-time event
+  or a level 2 node, in its title just left of |→. It is yellow while the
+  scenario waits to be trusted and grey after. A click opens the code at its
+  lines; where there are several nodes a menu asks which. The right-click menu
+  and the inspector of such a node open it as well. When a title is short of
+  room its time goes first, then its name is cut.
 - **Any time folds by itself**: open on a step where one of its events fired,
   folded when none did. The author's own fold or open holds until the next
   step where one fires.
@@ -1075,10 +1087,38 @@ until scrolled up. Its filter takes words split by commas (any of them) and
 the filter leaves out are dimmed on the timeline. With a filter on, F8 and
 Shift+F8 go to the next and previous match, round the ends.
 
+**What is live is what the panel shows.** A version that goes live is on the
+canvas at once, whatever run was on screen, unless that run is still going (it
+takes the new version at its next safe point). While the live version has not
+run, the run list has a row above the runs, *Not run* with the version's tag,
+which is the one viewed; ▶ turns it into a run. A run picked from the list is
+shown as it was, on the version it ran, so a run made before the scenario had
+any state has an empty canvas, rightly. Every run carries the tag of its
+version, the tags in one column. Taking a version back shows its newest run
+again. Opening the panel follows the same rule (`latest`, ui-data-contract.md).
+
+**The trust bar** is under the title bar, above a review's bar, while the
+scenario shown waits to be trusted (Importing), and ▶ is greyed until then. An
+install goes on while another scenario is looked at, and *Cancel* ends it. When
+it failed the bar says why until the next try. For 600 ms after the bar comes,
+or turns to another scenario, a press on it does nothing: it was meant for what
+was there before.
+
+**The code reader** lies over the canvas, read-only, with a tab per file and
+the node's lines selected. It shows the version the canvas shows. Lines are
+picked by selecting text or on their numbers (click, drag, Shift+click; Shift+↑
+and Shift+↓ from the keyboard), and *Ask AI* under them marks them in the
+composer. Ctrl+F finds in the file. The keys of the canvas rest meanwhile. It
+is put away while another scenario is shown and is there again after; closing
+it puts the focus back where it was opened from.
+
 **Reviewing a draft**: the changes are framed in purple on the canvas. F7 and
 Shift+F7 go from one to the next, each selected on its level with the
 inspector on it. Leaving puts the author back where they were. A review is
-optional: going live never waits for it.
+optional: going live never waits for it. A changed file of the scenario's own
+code is marked on the nodes it makes, as a template is on the nodes that read
+it; the inspector shows its changed lines and opens the whole file as it is in
+the draft.
 
 **Marking for the agent**: in marking mode a click marks a thing and a drag
 marks an area; the same click again takes it back. Holding Alt does it once
@@ -1086,9 +1126,9 @@ without the mode. Ctrl+Z and Ctrl+Y step through the marks. Each mark has a
 numbered badge that leads back to its thing.
 
 **Esc does one thing at a time**, the first of these that is on: marking, a
-menu or popover, the incident report, the review, the selection, the
-inspector. A text field takes its own Esc first. **A click on empty canvas**
-only clears the selection, as ComfyUI's does: the inspector stays open and
+menu or popover, the incident report, the code reader, the review, the
+selection, the inspector. A text field takes its own Esc first. **A click on
+empty canvas** only clears the selection, as ComfyUI's does: the inspector stays open and
 shows the whole run. ✕ and Esc close it. **←|** in the
 inspector's header goes a level out each time: from inside a state to the
 state graph, there from what is selected to the whole run, with the inspector
@@ -1220,15 +1260,29 @@ Frames contain account names, chat and IDs.
 ### Importing
 
 **Few questions, and only about real danger.** A tool that asks at every step
-is hard to use, and people learn to press OK. So everything is decided once,
-on one page, when a scenario is imported or installed, and a run asks nothing
-about it later. A scenario with only built-in nodes shows no warning. One
-with custom nodes shows one, the same for players and authors: "This scenario
-runs code its author wrote on your computer. It can read your files and
-secrets. Install it only from someone you trust", with *Trust and install*,
-*Only observe, without the code* (its custom nodes then answer unknown) and
-*Cancel*. The answer holds for the whole scenario. An update that changes the
-code says so in the diff the person accepts anyway, and does not ask again.
+is hard to use, and people learn to press OK. So everything is decided
+once, when a scenario comes from somewhere else, and a run asks nothing about
+it later. The question is a bar under the title bar, the same for
+players and authors, over the scenario's graph, which can be looked through
+meanwhile (owner, 2026-12-28; as VS Code's restricted mode). It says "This
+scenario has code of its own, which can reach the files on your computer", or
+for one with only built-in nodes "This scenario will play the game for you",
+names the address, and offers *Trust* and *Remove*. One with code also offers
+to read it and to ask an AI about it. In the released app, which has no agent
+beside it, asking about code or a failed install copies the question instead,
+to paste into an AI of the person's own (planned, with the released app).
+
+**Until it is trusted it does not run, in any mode, none of its code runs and
+no package is installed.** Trusting installs its packages in the same bar, and
+is saved only when that worked. The answer holds for the whole scenario. An
+update that changes the code says so in the diff the person accepts anyway;
+one that first brings code asks again (with updating, not built yet).
+
+Asked about: a scenario installed from an address, and one cloned into the
+folder with git, which the engine tells by git's own log when it first sees it
+(its files are left as they are). Not asked about: one made here, one copied
+in as a folder (nothing says where it is from), and one the engine used before
+it could ask. No MCP tool answers: that is the person's.
 
 Files meant for a coding agent (`CLAUDE.md`, `AGENTS.md`, `.claude/`,
 `.mcp.json` and the like) are left out of an installed scenario, and one line
@@ -1238,7 +1292,7 @@ are never written to its folder, at any depth, also when a version goes live.
 The list is `src/playlikeme/store/install_template/info/sparse-checkout`.
 Built, except the line that says so.
 
-An imported scenario starts untrusted:
+Once an imported scenario is trusted:
 
 1. **Requirements check**: backend, URL, client language and geometry are
    compared with the importer's setup, and mismatches are listed in plain
@@ -1549,13 +1603,35 @@ scenarios need the same composition, it becomes a pattern node.
 |---|---|---|---|
 | **Core node** | Python in the platform, reviewed | Everywhere | Yes, by reference (id + version) |
 | **Composite node** | Existing nodes wired together, stored as data | Everywhere | Yes, as data inside the package |
-| **Custom node** (`local.<name>`) | Python in the scenario's own `nodes/` folder, used by that scenario only | Wherever the person trusted the scenario (see Importing) | Yes, as code, with a warning at import |
+| **Custom node** (`local.<name>`) | Python in the scenario's own `nodes/` folder, used by that scenario only | Wherever the person trusted the scenario (see Importing) | Yes, as code, asked about at import |
 
-Custom nodes are not built yet: the engine knows only core nodes today. A
-custom node may use only the packages the platform already has, so that
-scenarios do not break each other. A scenario that needs a core node the
-app does not have is refused at import with the release that added it ("needs
-PlayLikeMe x.y or later").
+A scenario that needs a core node the app does not have is refused at import
+with the release that added it ("needs PlayLikeMe x.y or later").
+
+**A custom node is ordinary Python**, with the person's own rights, as in
+ComfyUI. `nodes/__init__.py` imports the modules, whose classes register
+themselves as the built-in ones do, under a `local.` id: any other is refused.
+A scenario whose nodes do not load, or may not run yet, can still be looked
+through and compared, since that never runs them. Each version of a scenario
+loads its own copy, so two scenarios may use the same name, and a run takes a
+new version's code at its safe point. A change of the code is a change of the
+scenario's version. A node that cannot be loaded is reported with its file and
+line, and only its own scenario does not run.
+
+**It may bring packages**: `nodes/requirements.txt` is installed, then
+`nodes/install.py` is run, if they are there. They go in a folder of the
+scenario's own at the end of the import path, not in the engine's environment:
+they go with the scenario, and cannot break the engine or another scenario's
+run. They are resolved against the versions the engine has.
+
+**The panel shows which nodes are the scenario's own**: `</>` in the title of
+each state, any-time event and level 2 node that has one opens its code at its
+lines, before and after trusting, and any lines can be asked about. The code
+is found and shown by reading it as text, never by running it.
+
+`src/playlikeme/store/node_template/` is a small complete node with its test,
+to start from; `playlikeme nodes new` puts it in a scenario, and `playlikeme
+nodes test` runs a scenario's own node tests with no game.
 
 ### The node protocol
 
@@ -1577,7 +1653,8 @@ Rules every node follows:
 
 - **Effects are capabilities, not promises.** A node receives only the
   handles its declared effects allow: a condition node has no input handle
-  at all. Undeclared file, network or process access is not available.
+  at all. A built-in node has no undeclared file, network or process access
+  either; a custom one is ordinary Python, and the person trusted it.
 - **Replayable, not always deterministic** (`model` and `varying` are not
   built yet). Many scenarios detect with a trained model (YOLO) or a vision
   language model (VLM), so a node declares how far it repeats:
@@ -1732,7 +1809,8 @@ each @圖片N said in place (what it points at, its address, how to read its
 picture), and the shared rules.
 
 The handoff is one fixed text in XML sections: `<where>`, `<runtime>`,
-`<images>` and `<verify>` inside `<context>`, then `<author_request>` and `<rules>`. The
+`<incident>`, `<install>`, `<images>` and `<verify>` inside `<context>`, then
+`<author_request>` and `<rules>`. The
 panel builds it, 預覽 shows it as it is, and the daemon stores it as the
 handoff's prompt; `get_inbox(id)` gives the agent that prompt
 (`get_handoffs`, deprecated, still does). The daemon
@@ -1750,24 +1828,30 @@ only writes in the handoff's id, which the panel cannot know yet.
   run shown, each beside the scenario's own value and only where the two
   differ; none of it differs, no section. It says that the scenario does not
   have it and is not to be given it unasked. 預覽 shows it like the rest.
-- **A shortcut button only chooses and types for the author.** It adds the
-  same mark the author could pick and the words the author could type, in
-  the panel's language, then opens the composer with the caret at the end.
-  The mark comes first and its words follow it, as an author types
-  (`@圖片1 第 #6 步卡住：…`). Nothing is sent, and nothing reaches the agent
-  that the composer (with 預覽) does not show: no section, field or side
-  list of its own. Today these are **Debug with agent** (the stopped
-  step's whole frame, or the whole span on an incident, then 「第 #n
-  步卡住：<reason>。請找出原因並提出修正。」) and 「這張其實是…」 in the
-  inspector (the step's whole frame, then 「第 #n
-  步這張其實是：<state>」, or 「…其實是過場（正常）」). It is about the
-  picture on screen when its menu was opened: the words, the mark and what was
-  recognised are of that picture's step, also when the run goes on meanwhile
-  (the menu stays open). The run's live picture is no step's, so it is not
-  offered there: a step or its state is picked first. A step whose frame
-  the composer already marks gets no second mark. The agent reads why a
-  step stopped, or what it decided, through the mark's address
-  (`get_step`), the way it reads anything else the author points at.
+- **`<install>` is what the installer printed**, when the packages of the
+  scenario's own nodes would not install and the author pressed *Debug* on it.
+  It goes with the mark on that failure: taking the chip out takes the section
+  out. The engine does not store it, so this is the agent's only copy.
+- **A shortcut button only chooses and types for the author.** It adds the same
+  mark the author could pick and the words the author could type, in the
+  panel's language, then opens the composer with the caret at the end. The mark
+  comes first and its words follow it, as an author types (`@圖片1 第 #6
+  步卡住：…`). Nothing is sent, and nothing reaches the agent that the composer
+  (with 預覽) does not show: no section, field or side list of its own. Today
+  these are **Debug with agent** (the stopped step's whole frame, or the whole
+  span on an incident, then 「第 #n 步卡住：<reason>。請找出原因並提出修正。」)
+  and 「這張其實是…」 in the inspector (the step's whole frame, then 「第 #n
+  步這張其實是：<state>」, or 「…其實是過場（正常）」). Three more are about a
+  scenario's own code: *Ask AI to look* in the trust bar (words only: read it,
+  say what it does and whether anything in it is unsafe), *Debug* on a failed
+  install, and *Ask AI* under lines in the code reader. 「這張其實是…」 is
+  about the picture on screen when its menu was opened: the words, the mark and
+  what was recognised are of that picture's step, also when the run goes on
+  meanwhile (the menu stays open). The run's live picture is no step's, so it
+  is not offered there: a step or its state is picked first. A step whose frame
+  the composer already marks gets no second mark. The agent reads why a step
+  stopped, or what it decided, through the mark's address (`get_step`), the way
+  it reads anything else the author points at.
 
 - **Each run keeps its own draft, and the draft lives as long as the run.**
   What the composer holds unsent (the words, the incident a Debug with
@@ -1803,6 +1887,10 @@ only writes in the handoff's id, which the panel cannot know yet.
   `a ↔ b`; its address is the path of each event it carries (on level 2
   the event, or the state's perceive list), its picture the canvas around
   the point clicked, and clicking it again while marking takes it back.
+- **Lines of code are a mark too**: `next_move.py 12–40`, at
+  `scenarios/<s>/nodes/next_move.py:12-40 (v3)` with the version they were read
+  in, which may have other lines later. Pressing its chip or badge opens the
+  reader there again, and says so when that version no longer has them.
 - **A frame mark says its step and what the author saw.** On the frame
   viewer a point off the frame's pixels (the border, the letterbox, the
   note) marks the whole frame, 「整張畫面 #N」: `get_frame("<ref>")`, and
@@ -2182,12 +2270,13 @@ The folder is `scenarios/` in the app's folder (see What the engine stores).
 
 What a scenario recorded is in its own folder, beside the rules it recorded:
 `runs/NNNN/` (the log, frames and incidents), and `.plm/` for what this
-computer keeps for it (the export cache, `state.json` with its pin, `drafts/`
-with the drafts' trial results). Where each goes and how it is cleaned up:
+computer keeps for it (the export cache, its nodes' packages, `state.json`
+with its pin, `drafts/` with the drafts' trial results). Where each goes and how it is cleaned up:
 What the engine stores. A new scenario's `.gitignore`
 (from `store/scenario_template/`) lists the three folders, and before the
 engine first writes one of them it adds them to the repository's own
-`.git/info/exclude` when missing, so nothing recorded is ever versioned,
+`.git/info/exclude` when missing, with the `__pycache__/` that running its own
+nodes makes, so nothing recorded is ever versioned,
 whatever the scenario's history; the engine never edits the author's
 `.gitignore`.
 
@@ -2253,9 +2342,8 @@ is planned. Each part that changes the panel is a demo on the board first.
    - *Install* takes a git address and clones it into `scenarios/`. Only
      `https` and `ssh` addresses are accepted, and nothing in the repository
      is executed by installing it (custom nodes: see Importing). The main branch may have any name.
-   - An installed scenario starts untrusted (see Importing): it can only be
-     observed until the person allows it to act. The two ship together, never
-     the install alone.
+   - An installed scenario starts untrusted (see Importing): it does not run
+     until the person trusts it.
    - With no scenario at all, the canvas says so and offers both, each
      opening its field in that same list (where the next one is made). The
      title has no status to tell and ▶ has nothing to run. The first scenario
@@ -2360,12 +2448,12 @@ its risks.
   installed from anywhere, and a malicious one stole users' credentials
   through its dependencies (the 2024 LLMVISION case). Custom nodes are also
   why ComfyUI is worth using, so we allow them, and avoid the silent part:
-  code runs only after one clear question, it brings no packages of its own,
-  and most scenarios need none. A good one becomes a reviewed core node.
-- **Per-node dependencies.** Custom nodes that install their own packages
-  conflict with each other and break on updates. A core node may use only
-  the platform's declared dependencies; adding one is a reviewed platform
-  change, and nothing installs packages at runtime.
+  code and the packages it brings are installed only after one clear
+  question, and most scenarios need none. A good one becomes a reviewed core node.
+- **Dependencies in core nodes.** A core node may use only the platform's
+  declared dependencies, and adding one is a reviewed platform change. Custom
+  nodes may install their own, as in ComfyUI, and can then conflict with each
+  other: that is accepted, and theirs to fix.
 - **Breakage on core updates.** The node protocol and core nodes are
   versioned compatibility contracts (see Compatibility).
 

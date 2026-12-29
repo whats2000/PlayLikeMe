@@ -107,8 +107,7 @@ def read_back(loaded, image: np.ndarray, state: str, items: str, field: str, gly
     reader = field_ref.model_copy(update={"params": {**field_ref.params, "glyphs": glyphs, "prepared": True}})
     from dataclasses import replace
 
-    from playlikeme.nodes.registry import resolve
-    spec = resolve(reader.node, reader.major).spec
+    spec = loaded.nodes.resolve(reader.node, reader.major).spec
     # A fresh store: the folder may have been read, and cached, before this cut.
     checked = replace(loaded, templates=TemplateStore(loaded.templates.root),
                       params={**loaded.params, id(reader): spec.params(**reader.params)})

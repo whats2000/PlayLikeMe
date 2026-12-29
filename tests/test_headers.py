@@ -6,7 +6,9 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = sorted((ROOT / "src").rglob("*.py")) + sorted((ROOT / "tests").rglob("*.py"))
+# copied as it is into an author's own scenario, whose files are theirs
+COPIED = ROOT / "src/playlikeme/store/node_template"
+FILES = [f for f in sorted((ROOT / "src").rglob("*.py")) + sorted((ROOT / "tests").rglob("*.py")) if COPIED not in f.parents]
 
 
 def test_every_file_has_the_header():

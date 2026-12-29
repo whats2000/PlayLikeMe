@@ -215,3 +215,14 @@ def test_the_query_carries_known(monkeypatch):
     assert seen["url"].endswith("/api/inbox/wait?after=4&timeout=60&known=2,4")
     inbox_cli.http_get(47777, "tok", 4, 60)
     assert "known" not in seen["url"]
+
+
+def test_the_words_are_utf_8_whatever_the_system_prints_in(tmp_path, monkeypatch):
+    """An agent reads the lines from a pipe, where Windows gives a program the system's old code page."""
+    import sys
+    from playlikeme import cli
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp950", errors="replace"))
+    monkeypatch.setattr(inbox_cli, "wait", lambda w, after, out: inbox_cli._say(out, inbox_cli.line(_item(1, "這張圖 한국어"))) or 0)
+    assert cli.main(["inbox", "wait", "--workspace", str(_ws(tmp_path))]) == 0
+    assert raw.getvalue().decode("utf-8").strip() == 'plm-inbox: item 1, a handoff: "這張圖 한국어". Run /plm-inbox.'

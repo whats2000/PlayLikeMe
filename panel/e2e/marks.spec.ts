@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { cv, dragBy, emptyPoint, enter, insp, leave, open as openKit, settle, slider, stepTo, title } from './checklist-kit'
-import { atRest, BASE, expect, test, token } from './helpers'
+import { atRest, BASE, expect, place, test, token } from './helpers'
 import { caretOf, caretTo, expectText, fieldIn, textOf } from './field'
 
 // Feedback marks (plm2-feedback-marks), in the ticket's wording (zh-TW): 標記 in the composer turns
@@ -78,7 +78,7 @@ test('pick a state node and the frame viewer, then send: the handoff carries 2 m
   // marking never selects
   expect(await cv(page).selected()).toEqual(before)
   // 2. the frame viewer
-  const fb = (await viewer.boundingBox())!
+  const fb = await place(viewer)
   await page.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2)
   await expect(badge(page, 1)).toBeVisible()
   await expect(badge(page, 2)).toBeVisible()
@@ -149,7 +149,7 @@ test('a badge goes back: the level, the node selected, the composer beside it at
   await expect.poll(() => caretOf(ta)).toBe('look\n@圖片1 here'.length)
   // beside the mark, not over it
   const nr = (await cv(page).nodeRect('s:list'))!
-  const bb = (await box(page).boundingBox())!
+  const bb = await place(box(page))
   const overlap = bb.x < nr.x + nr.width && bb.x + bb.width > nr.x && bb.y < nr.y + nr.height && bb.y + bb.height > nr.y
   expect(overlap).toBe(false)
   // Esc folds it; the keyboard is back on the badge
@@ -232,11 +232,11 @@ test('a frame mark and a timeline mark made inside a state go back there from le
   expect(selected[0]).toMatch(/^node:list:/)
   expect(await cv(page).canvasSelected()).toEqual(selected)
   // 1. the frame viewer, 2. the timeline
-  const fb = (await viewer.boundingBox())!
+  const fb = await place(viewer)
   await altPress(page, fb.x + fb.width / 2, fb.y + fb.height / 2)
   await expect(badge(page, 1)).toBeVisible()
   await page.keyboard.press('Escape')
-  const tb = (await page.locator('.tl-track').boundingBox())!
+  const tb = await place(page.locator('.tl-track'))
   await altPress(page, tb.x + tb.width / 3, tb.y + 6)
   await expect(badge(page, 2)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -288,7 +288,7 @@ test('a frame mark made on level 1 goes back there from inside a state: what was
   const selected = await cv(page).selected()
   const viewer = insp(page).locator('.fv')
   await expect(viewer.locator('> .fv-stage img')).toBeVisible()
-  const fb = (await viewer.boundingBox())!
+  const fb = await place(viewer)
   await altPress(page, fb.x + fb.width / 2, fb.y + fb.height / 2)
   await expect(badge(page, 1)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -385,7 +385,7 @@ test('a box drawn on the canvas stays on its area: the badge follows pans and zo
     const [a, b] = [await at(), await expected()]
     return Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) <= 2
   }
-  expect(await near()).toBe(true)
+  await expect.poll(near).toBe(true)
   // a pan (a drag on empty canvas) and a wheel zoom: the badge goes with the area
   await dragBy(page, await emptyPoint(page, true), 50, 30)
   await expect.poll(near).toBe(true)
@@ -493,14 +493,14 @@ test('chips are part of the text: never painted outside the field, through typin
   await expect(badge(page, 2)).toBeVisible()
   await expect.poll(() => paintedOutside(page)).toBe(0)
   // the field dragged taller by its handle, then shorter
-  const fr = (await ta.boundingBox())!
+  const fr = await place(ta)
   await page.mouse.move(fr.x + fr.width - 3, fr.y + fr.height - 3)
   await page.mouse.down()
   await page.mouse.move(fr.x + fr.width - 3, fr.y + fr.height + 60, { steps: 4 })
   await page.mouse.up()
   await expect.poll(() => paintedOutside(page)).toBe(0)
   // the composer moved by its title bar
-  const h = (await box(page).locator('.ag-h').boundingBox())!
+  const h = await place(box(page).locator('.ag-h'))
   await page.mouse.move(h.x + 40, h.y + h.height / 2)
   await page.mouse.down()
   await page.mouse.move(h.x - 160, h.y + h.height / 2 - 40, { steps: 6 })
@@ -524,7 +524,7 @@ test('five chips on five lines are disjoint, a gap of at least 1 px between them
     const at = await title(page, k)
     await page.mouse.click(at.x, at.y)
   }
-  const tr = (await slider(page).boundingBox())!
+  const tr = await place(slider(page))
   for (const f of [0.1, 0.9]) await page.mouse.click(tr.x + tr.width * f, tr.y + tr.height / 2)
   await expect.poll(async () => (await chipRects(page)).length).toBe(5)
   const rs = (await chipRects(page)).sort((a, b) => a.y - b.y)
@@ -576,8 +576,7 @@ test('the field grows with its text up to 40vh, then scrolls inside; the compose
   // is pressed where it is then
   await ta.fill('')
   await expect.poll(async () => Math.round((await fieldBox(page)).h)).toBe(80)
-  await atRest(box(page))
-  const fr = (await ta.boundingBox())!
+  const fr = await place(ta)
   await page.mouse.move(fr.x + fr.width - 3, fr.y + 77)
   await page.mouse.down()
   await page.mouse.move(fr.x + fr.width - 3, fr.y + 140, { steps: 4 })
@@ -602,7 +601,7 @@ test('a chip is dragged to a new place in the text; a click beside a chip puts t
   const ta = fieldIn(box(page))
   await expectText(ta, 'start\n@圖片1 at menu\n@圖片2 at list')
   // the second chip dragged before the first word: the token moves, the badge stays
-  const c2 = (await box(page).locator('.ag-chip[data-n="2"]').boundingBox())!
+  const c2 = await place(box(page).locator('.ag-chip[data-n="2"]'))
   const fr = (await ta.boundingBox())!
   await page.mouse.move(c2.x + c2.width / 2, c2.y + c2.height / 2)
   await page.mouse.down()
@@ -612,7 +611,7 @@ test('a chip is dragged to a new place in the text; a click beside a chip puts t
   await expect(badge(page, 2)).toBeVisible()
   // a click just after the first chip: the caret right after its token, the text unchanged
   const before = await textOf(ta)
-  const c1 = (await box(page).locator('.ag-chip[data-n="1"]').boundingBox())!
+  const c1 = await place(box(page).locator('.ag-chip[data-n="1"]'))
   await page.mouse.click(c1.x + c1.width + 6, c1.y + c1.height / 2)
   await expect.poll(() => caretOf(ta)).toBeGreaterThan(before.indexOf('@圖片1') + '@圖片1'.length - 1)
   expect(await textOf(ta)).toBe(before)
@@ -623,7 +622,7 @@ test('a box drawn around the breadcrumb stays around it when the layout changes'
   await icon(page).click()
   await markOn(page)
   const crumb = page.locator('[data-region="canvas"] .bc')
-  const b0 = (await crumb.boundingBox())!
+  const b0 = await place(crumb)
   // a drag from just outside its top left to just outside its bottom right
   await page.mouse.move(b0.x - 6, b0.y - 6)
   await page.mouse.down()
@@ -661,7 +660,9 @@ test('every part of the work area, the log and the timeline can be marked, each 
   await page.keyboard.type(words)
   await markOn(page)
   const mid = async (sel: string) => {
-    const r = (await page.locator(sel).first().boundingBox())!
+    // (the inspector scrolls the deciding rule into view: on a slow machine that is while the log still
+    // opens, and what is above the rule may then lie under the frame's sash)
+    const r = await place(page.locator(sel).first())
     return { x: r.x + Math.min(r.width / 2, 30), y: r.y + r.height / 2 }
   }
   /** hover names it, a click marks it */
@@ -672,7 +673,7 @@ test('every part of the work area, the log and the timeline can be marked, each 
       at = await mid(sel)
       await page.mouse.move(at.x, at.y)
       await expect(page.locator('.mk-hl .mk-name')).not.toHaveText('', { timeout: 1000 })
-    }).toPass({ timeout: 10_000 })
+    }).toPass({ timeout: 15_000 })
     await page.mouse.click(at.x, at.y)
     await expect(badge(page, n)).toBeVisible()
   }
@@ -686,11 +687,11 @@ test('every part of the work area, the log and the timeline can be marked, each 
   expect(await rh.getAttribute('aria-expanded')).toBe(open0)
   await mark('[data-region="inspector"] .rules .ru.open .cd', 5)
   await mark('[data-region="log"] .evf', 6)
-  const tr = (await page.locator('.tl-track').boundingBox())!
+  const tr = await place(page.locator('.tl-track'))
   await page.mouse.click(tr.x + tr.width / 2, tr.y + tr.height / 2)
   await expect(badge(page, 7)).toBeVisible()
   // the frame viewer: the labelled box under the pointer, else a point in frame pixels
-  const fv = (await page.locator('[data-region="inspector"] .fv').boundingBox())!
+  const fv = await place(page.locator('[data-region="inspector"] .fv'))
   await page.mouse.click(fv.x + fv.width / 2, fv.y + fv.height / 2)
   await expect(badge(page, 8)).toBeVisible()
   // of the title bar, the status and the version chip are marked (the chip's versions do not open)
@@ -737,7 +738,7 @@ test('while marking, a mark stays outlined on its thing after the pointer leaves
   await expect(page.locator('.mk-hl')).toHaveCount(0)
   const outline = page.locator('.mk-o[data-mark-n="1"]')
   await expect(outline).toBeVisible()
-  const o = (await outline.boundingBox())!
+  const o = await place(outline)
   expect(Math.abs(o.x - e.x)).toBeLessThanOrEqual(2)
   expect(Math.abs(o.width - 80)).toBeLessThanOrEqual(3)
   // a wheel zoom: the outline goes with the box, its badge on its corner. The pointer is just below
@@ -746,8 +747,8 @@ test('while marking, a mark stays outlined on its thing after the pointer leaves
   await page.mouse.move(e.x - 10, e.y + 70)
   await page.mouse.wheel(0, -240)
   await settle(page)
-  const z = (await outline.boundingBox())!
-  const b = (await badge(page, 1).boundingBox())!
+  const z = await place(outline)
+  const b = await place(badge(page, 1))
   expect(z.width).toBeGreaterThan(o.width + 10)
   expect(z.x).toBeGreaterThan(o.x + 1)
   expect(Math.abs(b.x + 10 - z.x)).toBeLessThanOrEqual(3)
@@ -889,8 +890,8 @@ test('the composer moves by its title bar only, stays there for the session, is 
   const ag = box(page)
   // where it is once it has grown in from its icon (it opens at 60 %)
   await grown(page)
-  const b0 = (await ag.boundingBox())!
-  const h = (await ag.locator('.ag-h').boundingBox())!
+  const b0 = await place(ag)
+  const h = await place(ag.locator('.ag-h'))
   // 250 px down, or up when it sits low (it opens where it covers no mark: at 1200 x 800, low on the
   // canvas), so the whole move stays in the window
   const dy = b0.y + b0.height + 250 <= 800 - 8 ? 250 : -250
@@ -898,17 +899,17 @@ test('the composer moves by its title bar only, stays there for the session, is 
   await page.mouse.down()
   await page.mouse.move(h.x + 40 - 300, h.y + h.height / 2 + dy, { steps: 8 })
   await page.mouse.up()
-  const b1 = (await ag.boundingBox())!
+  const b1 = await place(ag)
   expect(Math.abs(b1.x - (b0.x - 300))).toBeLessThanOrEqual(2)
   expect(Math.abs(b1.y - (b0.y + dy))).toBeLessThanOrEqual(2)
   expect(await page.evaluate(() => sessionStorage.getItem('plm.composerAt'))).not.toBeNull()
   // the prompt is no handle
-  const t = (await fieldIn(ag).boundingBox())!
+  const t = await place(fieldIn(ag))
   await page.mouse.move(t.x + 30, t.y + 20)
   await page.mouse.down()
   await page.mouse.move(t.x + 130, t.y + 120, { steps: 4 })
   await page.mouse.up()
-  expect((await ag.boundingBox())!.x).toBeCloseTo(b1.x, 0)
+  expect((await place(ag)).x).toBeCloseTo(b1.x, 0)
   // a click on it while marking marks nothing
   await markOn(page)
   await page.mouse.click(t.x + 30, t.y + 20)
@@ -918,21 +919,21 @@ test('the composer moves by its title bar only, stays there for the session, is 
   await ag.locator('[data-a="close"]').click()
   await icon(page).click()
   await grown(page)
-  expect((await ag.boundingBox())!.x).toBeCloseTo(b1.x, 0)
+  expect((await place(ag)).x).toBeCloseTo(b1.x, 0)
   // a new mark does not move it
   const m = await title(page, 's:result')
   await altPress(page, m.x, m.y)
   await expect(badge(page, 1)).toBeVisible()
-  expect((await ag.boundingBox())!.x).toBeCloseTo(b1.x, 0)
+  expect((await place(ag)).x).toBeCloseTo(b1.x, 0)
   // a small window keeps it on screen; it goes back when there is room
   await page.setViewportSize({ width: 700, height: 600 })
   await expect.poll(async () => { const r = (await ag.boundingBox())!; return r.x + r.width <= 700 - 7 && r.y + r.height <= 600 - 7 }).toBe(true)
   await page.setViewportSize({ width: 1200, height: 800 })
   await expect.poll(async () => Math.round((await ag.boundingBox())!.x)).toBe(Math.round(b1.x))
   // a double-click on the title bar: back to its own place
-  const h2 = (await ag.locator('.ag-h').boundingBox())!
   // once the canvas has refit to the window: its own place is worked out against where the marks are
   await settle(page)
+  const h2 = await place(ag.locator('.ag-h'))
   await page.mouse.dblclick(h2.x + 40, h2.y + h2.height / 2)
   await expect.poll(async () => Math.round((await ag.boundingBox())!.x)).toBe(Math.round(b0.x))
   expect(await page.evaluate(() => sessionStorage.getItem('plm.composerAt'))).toBeNull()
@@ -1081,7 +1082,7 @@ test('a mark on another level waits beside the breadcrumb on its centre line: �
   await expect(badge(page, 1)).toHaveClass(/away/)
   const tag = badge(page, 1).locator('.mk-why')
   await expect(tag).toHaveText('在第 1 層 →')
-  const mid = async (l: import('@playwright/test').Locator) => { const r = (await l.boundingBox())!; return r.y + r.height / 2 }
+  const mid = async (l: Locator) => { const r = await place(l); return r.y + r.height / 2 }
   const crumb = await mid(page.locator('[data-region="canvas"] .bc'))
   const b = await mid(badge(page, 1))
   expect(Math.abs(crumb - b)).toBeLessThanOrEqual(1)
@@ -1111,10 +1112,10 @@ test('each mention adds where the agent\'s tools find it: the Any time lane, an 
   await expect(badge(page, 2)).toBeVisible()
   // a log line and a timeline step: get_step of the run
   const row = page.locator('[data-region="log"] [role="treeitem"][data-mark^="log:"]').last()
-  const rb = (await row.boundingBox())!
+  const rb = await place(row)
   await altPress(page, rb.x + 40, rb.y + rb.height / 2)
   await expect(badge(page, 3)).toBeVisible()
-  const tr = (await page.locator('.tl-track').boundingBox())!
+  const tr = await place(page.locator('.tl-track'))
   await altPress(page, tr.x + tr.width / 2, tr.y + tr.height / 2)
   await expect(badge(page, 4)).toBeVisible()
   // inside menu: a condition node
@@ -1147,10 +1148,10 @@ test('handoff v4: the whole frame, a zoomed point, an earlier step\'s frame, the
   await page.keyboard.type(words)
   await markOn(page)
   // 1. the viewer's border, off the picture: 整張畫面 #2, outlined as the viewer
-  let fb = (await viewer.boundingBox())!
+  let fb = await place(viewer)
   await page.mouse.move(fb.x + 1, fb.y + 1)
   await expect(page.locator('.mk-hl .mk-name')).toHaveText('整張畫面 #2')
-  const hl = (await page.locator('.mk-hl').boundingBox())!
+  const hl = await place(page.locator('.mk-hl'))
   expect(Math.abs(hl.width - fb.width)).toBeLessThan(3)
   await page.mouse.click(fb.x + 1, fb.y + 1)
   await expect(badge(page, 1)).toBeVisible()
@@ -1164,20 +1165,20 @@ test('handoff v4: the whole frame, a zoomed point, an earlier step\'s frame, the
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -120)
   await page.waitForTimeout(400)
   await markOn(page)
-  fb = (await viewer.boundingBox())!
+  fb = await place(viewer)
   await page.mouse.click(fb.x + fb.width / 3 + 7, fb.y + fb.height / 3 + 5)
   await expect(badge(page, 3)).toBeVisible()
   // 3. the inspector header (it shows the step's state, result) and the title bar's status
-  const ih = (await insp(page).locator('.ih .ih-t').boundingBox())!
+  const ih = await place(insp(page).locator('.ih .ih-t'))
   await page.mouse.click(ih.x + 10, ih.y + ih.height / 2)
   await expect(badge(page, 4)).toBeVisible()
-  const st = (await page.locator('[data-region="titlebar"] .st').boundingBox())!
+  const st = await place(page.locator('[data-region="titlebar"] .st'))
   await page.mouse.click(st.x + 10, st.y + st.height / 2)
   await expect(badge(page, 5)).toBeVisible()
   // 4. step #5 has no frame of its own: it shows #4's
   await markOff(page)
   await stepTo(page, 5)
-  fb = (await viewer.boundingBox())!
+  fb = await place(viewer)
   // fitted again first (the zoom is kept across steps)
   await page.mouse.dblclick(fb.x + fb.width / 2, fb.y + fb.height / 2)
   await page.waitForTimeout(400)
@@ -1266,10 +1267,10 @@ test('a box drawn around the open incident flyout\'s fields marks the flyout, an
   const fly = page.locator('#incident-flyout')
   await expect(fly).toHaveClass(/\bon\b/)
   // the slide has played: the flyout sits against the inspector
-  const ib = (await insp(page).boundingBox())!
+  const ib = await place(insp(page))
   await expect.poll(async () => Math.round((await fly.boundingBox())!.x + (await fly.boundingBox())!.width)).toBe(Math.round(ib.x))
   const kv = fly.locator('.kv')
-  const k = (await kv.boundingBox())!
+  const k = await place(kv)
   await icon(page).click()
   await page.keyboard.type(words)
   await markOn(page)
@@ -1314,12 +1315,11 @@ test('a click on a picture of the open incident report marks that step\'s whole 
   await icon(page).click()
   await markOn(page)
   const row = fly.locator('button.rep-t').first()
-  await expect.poll(async () => (await row.boundingBox())!.x).toBeGreaterThan(0)
-  const r = (await row.boundingBox())!
+  const r = await place(row)
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
   await expect(page.locator('.mk-hl .mk-name')).toContainText('整張畫面 #3')
   // outlined on the picture itself
-  const hl = (await page.locator('.mk-hl').boundingBox())!
+  const hl = await place(page.locator('.mk-hl'))
   expect(Math.abs(hl.x - r.x)).toBeLessThan(4)
   expect(Math.abs(hl.width - r.width)).toBeLessThan(8)
   await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
@@ -1346,17 +1346,6 @@ for (const dock of ['right', 'left', 'bottom'] as const)
       }, dock)
       await open(page, 1200)
       await stepTo(page, 6)
-      const still = async (l: Locator) => {
-        let was = ''
-        await expect
-          .poll(async () => {
-            const b = JSON.stringify(await l.boundingBox())
-            const same = b === was
-            was = b
-            return same
-          })
-          .toBe(true)
-      }
       const fly = page.locator('#incident-flyout')
       const pane = what === 'the inspector' ? insp(page) : fly
       if (pane === fly) {
@@ -1364,10 +1353,10 @@ for (const dock of ['right', 'left', 'bottom'] as const)
         await expect(fly).toHaveClass(/\bon\b/)
         await expect(fly.locator('.kv')).toBeVisible()
       }
-      await still(pane)
+      await atRest(pane)
       await page.waitForFunction((sel) => [...document.querySelectorAll<HTMLImageElement>(`${sel} img`)].every((i) => i.complete), pane === fly ? '#incident-flyout' : '[data-region="inspector"]')
       // all of the pane but its outer few px, where its sash lights up under the pointer
-      const b = (await pane.boundingBox())!
+      const b = await place(pane)
       const clip = { x: Math.round(b.x) + 8, y: Math.round(b.y) + 8, width: Math.round(b.width) - 16, height: Math.round(b.height) - 16 }
       await page.mouse.move(clip.x, clip.y)
       const real = `data:image/png;base64,${(await page.screenshot({ clip, animations: 'disabled' })).toString('base64')}`

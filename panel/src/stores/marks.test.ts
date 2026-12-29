@@ -1,11 +1,14 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
+import { api } from '../api/client'
 import type { UiRun } from '../api/contract'
+import { thumbOf } from '../composables/markShot'
 import { addSurface, targetKey, type MarkTarget } from '../domain/markTarget'
 import { i18n } from '../i18n'
 import { useAgent } from './agent'
 import { useCanvas } from './canvas'
+import { useCode } from './code'
 import { useConnection } from './connection'
 import { useLayout } from './layout'
 import { useInspector } from './inspector'
@@ -599,5 +602,88 @@ describe('useMarks, marking v2', () => {
     order.push(`flash:${marks.flash?.n}`)
     expect(marks.revealer).toHaveBeenCalledWith(marks.marks[0].target)
     expect(order).toEqual(['reveal:none', 'flash:1'])
+  })
+})
+
+describe('useMarks, lines of a scenario\'s own code', () => {
+  const FILES = {
+    files: [{ path: 'nodes/next_move.py', text: 'a\nb\nc\n' }, { path: 'nodes/solved.py', text: 'a\n' }],
+    nodes: [],
+  }
+  const lines = (ref = 'code:v1:nodes/next_move.py:2-3'): MarkTarget => ({ kind: 'dom', ref, name: 'next_move.py 2–3' })
+  /** the reader's box on those lines */
+  function box(ref: string): void {
+    const el = document.createElement('div')
+    el.dataset.mark = ref
+    el.getBoundingClientRect = () => new DOMRect(300, 200, 400, 40)
+    document.body.append(el)
+    offs.push(() => el.remove())
+  }
+  async function setupCode() {
+    const x = setup()
+    vi.spyOn(api, 'scenarioCode').mockResolvedValue(FILES)
+    offs.push(() => vi.restoreAllMocks())
+    return { ...x, code: useCode() }
+  }
+
+  it('are away while the reader is closed, or on another of its files; a click goes to the canvas', async () => {
+    const { marks, code } = await setupCode()
+    marks.pick(lines())
+    expect(marks.away(marks.marks[0])).toBe('程式碼關著')
+    expect(marks.whereTo(marks.marks[0])).toBe('canvas')
+    await code.openFile('v1', 'nodes/solved.py')
+    expect(marks.away(marks.marks[0])).toBe('在 next_move.py 裡 →')
+    await code.openFile('v1', 'nodes/next_move.py')
+    expect(marks.away(marks.marks[0])).toBeNull()
+    // the same file of another version has other lines
+    await code.openFile('draft/2', 'nodes/next_move.py')
+    expect(marks.away(marks.marks[0])).toBe('程式碼關著')
+  })
+  it('their picture is of the code the box lies on, not of the empty box', async () => {
+    const { marks, code } = await setupCode()
+    await code.openFile('v1', 'nodes/next_move.py')
+    const sc = document.createElement('div')
+    sc.className = 'cm-scroller'
+    document.body.append(sc)
+    offs.push(() => sc.remove())
+    box('code:v1:nodes/next_move.py:2-3')
+    const el = document.querySelector<HTMLElement>('[data-mark^="code:"]')!
+    el.dataset.markOver = '.cm-scroller'
+    sc.append(document.createElement('div'))
+    sc.firstElementChild!.append(el)
+    marks.pick(lines())
+    await Promise.resolve()
+    expect(vi.mocked(thumbOf).mock.calls.at(-1)?.[1]).toBe(sc)
+  })
+  it('goTo opens the reader there again, in the version they were read in', async () => {
+    const { marks, code } = await setupCode()
+    marks.pick(lines())
+    box('code:v1:nodes/next_move.py:2-3')
+    await marks.goTo(1)
+    expect(code.shown).toMatchObject({ ref: 'v1', file: 'nodes/next_move.py', from: 2, to: 3 })
+    expect(marks.lost).toBeNull()
+  })
+  it('goTo of lines whose file is gone says so', async () => {
+    const { marks, code } = await setupCode()
+    marks.pick(lines('code:v1:nodes/other.py:1-2'))
+    await marks.goTo(1)
+    expect(code.shown).toBeNull()
+    expect(marks.lost).toBe(1)
+    expect(useToasts().items.length).toBe(1)
+  })
+  it('what is on the canvas is behind the reader while that is open; goTo closes it', async () => {
+    const { marks, code } = await setupCode()
+    marks.pick(node({ kind: 'state', id: 'menu' }, 'menu'))
+    marks.pick({ kind: 'dom', ref: 'breadcrumb', name: 'x' })
+    marks.pick(frame)
+    expect(marks.away(marks.marks[0])).toBeNull()
+    await code.openFile('v1', 'nodes/next_move.py')
+    expect(marks.away(marks.marks[0])).toBe('在程式碼後面')
+    expect(marks.awayWhy(marks.marks[0])).toBe('程式碼正蓋在它上面')
+    expect(marks.away(marks.marks[1])).toBe('在程式碼後面')
+    // the frame viewer is beside it
+    expect(marks.away(marks.marks[2])).not.toBe('在程式碼後面')
+    await marks.goTo(1, 0)
+    expect(code.shown).toBeNull()
   })
 })

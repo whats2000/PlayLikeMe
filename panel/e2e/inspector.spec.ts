@@ -462,7 +462,8 @@ test('a scrub: the header says which step, the rules are grouped by lane, the fi
   await expect(page.locator('.ih-sub')).toHaveText(/^#1 · \S+ since start$/)
   // the dwell is its tip
   await page.locator('.ih-sub').hover()
-  await expect(page.locator('.plm-tip')).toHaveText(/^stayed \S+$/)
+  // (the timeline's own tip may still be fading out)
+  await expect(page.locator('.plm-tip').filter({ hasText: /^stayed \S+$/ })).toBeVisible()
   await expect(insp(page).locator('.rg')).toHaveText(['Any time', 'list'])
   await expect(insp(page).locator('.rules .ru.open .ru-verdict')).toHaveText('fired → result')
   // each label comes before its first rule: Any time, close_popup, list, pick_row_0 ...

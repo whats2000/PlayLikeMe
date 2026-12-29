@@ -420,8 +420,8 @@ def test_changes_are_cached_per_commit_pair(tmp_path, monkeypatch):
     a = _auth(tmp_path)
     ref = a.propose("toy", {"toy.yaml": yaml_with(go_threshold=0.8)}, "r", AGENT)
     calls = []
-    real = a.load
-    monkeypatch.setattr(a, "load", lambda *x: calls.append(x) or real(*x))
+    real = a.look
+    monkeypatch.setattr(a, "look", lambda *x: calls.append(x) or real(*x))
     first = a.draft_changes("toy", ref, "en")
     n = len(calls)
     assert n >= 1 and a.draft_changes("toy", ref, "en") == first and len(calls) == n

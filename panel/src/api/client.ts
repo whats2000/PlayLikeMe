@@ -2,7 +2,7 @@
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
   ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, FrameSettings, FrameSettingsSaved, FrameUsage, GoLiveBody, HandoffAnswer, HandoffBody, Health, InboxItem, InboxList, Incident, Launched, LaunchChoice, LaunchPlan,
-  LiveState, OddAnswer, Overview, RestartAnswer, ReturnBody, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, TemplateMark, UiRule, UiRun, VersionEntry,
+  LiveState, OddAnswer, Overview, RestartAnswer, ReturnBody, ScenarioCode, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, TemplateMark, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
 import { parseOdd, parseOverview, parseSteps, parseUiRun } from './parse'
@@ -13,12 +13,15 @@ export class ApiError extends Error {
   readonly code: string | null
   /** the scenario in the way, where one is */
   readonly scenario: string | null
-  constructor(status: number, message: string, code: string | null = null, scenario: string | null = null) {
+  /** the whole answer, for what else it says (why the packages of a scenario did not install) */
+  readonly data: Record<string, unknown>
+  constructor(status: number, message: string, code: string | null = null, scenario: string | null = null, data: Record<string, unknown> = {}) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.scenario = scenario
+    this.data = data
   }
 }
 
@@ -50,9 +53,10 @@ async function call<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: unkno
   let data: unknown
   try { data = text ? JSON.parse(text) : null } catch { data = undefined }
   if (!res.ok) {
-    const { error: message, code, scenario } = (data ?? {}) as { error?: unknown; code?: unknown; scenario?: unknown }
+    const said = (data !== null && typeof data === 'object' ? data : {}) as Record<string, unknown>
+    const { error: message, code, scenario } = said
     const text = (x: unknown) => (typeof x === 'string' ? x : null)
-    throw new ApiError(res.status, text(message) ?? `${res.status} ${res.statusText}`.trim(), text(code), text(scenario))
+    throw new ApiError(res.status, text(message) ?? `${res.status} ${res.statusText}`.trim(), text(code), text(scenario), said)
   }
   return data as T
 }
@@ -105,8 +109,13 @@ export const api = {
     post<{ ok: true; bin?: boolean }>(`${scn(id)}/delete`, forGood ? { forGood: true } : {}),
   /** bring a deleted one back, before it goes to the recycle bin */
   undeleteScenario: (id: string) => post<{ ok: true }>(`${scn(id)}/undelete`),
-  /** allow an installed scenario to act, or keep it to observing again */
-  trust: (id: string, trusted: boolean) => put<{ ok: true }>(`${scn(id)}/trust`, { trusted }),
+  /** Trust a scenario from somewhere else: answers once the packages its own nodes need are in, and
+   * joins an install already going. 409 `cancelled`; 502 `packages`, with why and the output. */
+  trust: (id: string) => put<{ ok: true }>(`${scn(id)}/trust`, { trusted: true }),
+  /** end the install of `id`'s packages; the trust call's own answer then says `cancelled` */
+  cancelTrust: (id: string) => post<{ ok: true }>(`${scn(id)}/trust/cancel`),
+  /** the scenario's own files and where each of its nodes is in them; `ref`: `live`, `v3` or `draft/2` */
+  scenarioCode: (id: string, ref: string) => get<ScenarioCode>(`${scn(id)}/code?${new URLSearchParams({ ref })}`),
   /** The engine's decision record of one step, for steps whose `rules` the document left null. */
   async step(run: string, seq: number): Promise<UiRule[]> {
     return (await get<{ rules: UiRule[] }>(`/api/runs/${enc(run)}/steps/${seq}`)).rules

@@ -2,7 +2,8 @@
 // thing to select, and which changes each thing on the canvas carries (its purple mark). The
 // canvas shows the live scenario, so what the draft adds is not on it yet: a new event is drawn as
 // a dashed ghost group on level 2 of the state that gets it (ghostsIn), a new node on its event.
-// A template file has no node of its own: it is found through the nodes that read it (`uses`).
+// A template file has no node of its own: it is found through the nodes that read it (`uses`), and
+// so is a file of the scenario's own code, through the nodes it makes.
 import type { ChangeUse, DraftChange, UiScenario } from '../api/contract'
 import type { Level } from '../stores/canvas'
 import type { Ref } from '../stores/selection'
@@ -16,14 +17,16 @@ export interface Target {
 const NONE: Target = { level: null, ref: null }
 const L1: Level = { kind: 'states' }
 
-/** a node that reads a template, as the change of that node */
+/** a file, not a thing on the canvas */
+const isFile = (c: DraftChange): boolean => c.scope === 'template' || c.scope === 'code'
+/** a node that reads the file, as the change of that node */
 const asNode = (u: ChangeUse, c: DraftChange): DraftChange => ({ ...c, scope: u.node ? 'node' : 'event', kind: 'changed', lane: u.lane, state: u.state, event: u.event, node: u.node })
-/** what a change is located by: itself, or a template change's readers */
-const placesOf = (c: DraftChange): DraftChange[] => (c.scope === 'template' ? (c.uses ?? []).map((u) => asNode(u, c)) : [c])
+/** what a change is located by: itself, or a file's readers */
+const placesOf = (c: DraftChange): DraftChange[] => (isFile(c) ? (c.uses ?? []).map((u) => asNode(u, c)) : [c])
 
 /** what the canvas draws for a change: its level and the object it changes */
 export function targetOf(c: DraftChange, s: UiScenario): Target {
-  if (c.scope === 'template') {
+  if (isFile(c)) {
     const u = c.uses?.[0]
     return u ? targetOf(asNode(u, c), s) : NONE
   }
@@ -48,11 +51,11 @@ export function targetOf(c: DraftChange, s: UiScenario): Target {
   return { level: inside, ref: { kind: 'event', state: st.id, id: ev.id } }
 }
 
-/** a change with no place on the live canvas: a scenario setting, a template nothing reads, a new
+/** a change with no place on the live canvas: a scenario setting, a file nothing reads, a new
  * state, a new any-time event */
 const unplaced = (c: DraftChange): boolean =>
   c.scope === 'scenario' ||
-  (c.scope === 'template' && !c.uses?.length) ||
+  (isFile(c) && !c.uses?.length) ||
   (c.scope === 'state' && c.kind === 'new') ||
   (c.scope === 'event' && c.kind === 'new' && c.lane !== 'state')
 

@@ -54,6 +54,15 @@ workspace's, so the other scenarios' handoffs and drafts sent back are in the li
   #d  "never mind this one"           withdrawn by the author
   #e  draft 2 sent back, "too slow"   a returned item (waiting, unread)
   #f  "the start button is greyed"    unread (waiting), the newest
+
+`someones/` beside the scenarios is a git repository of a scenario with nodes of its own, for a test to
+clone into the scenarios folder: the engine then asks whether it is trusted (own-nodes.ts).
+  nodes  `local.choose` (nodes/choose.py) and `local.steady` (nodes/steady.py); `menu` runs one of
+         them, `list` and its event both, the any-time event `close_popup` one.
+  installing it installs a wheel that is in it, then does what the file `gate-<scenario>` in the workspace says:
+         waits while it says "wait", ends with a package not found while it says "fail".
+  `ran.txt` in the workspace gets a line from each file of that code that runs.
+`list-frames/` is three frames of the list, to replay it on.
 """
 import argparse
 import json
@@ -75,6 +84,7 @@ sys.path[:0] = [str(REPO / "tests"), str(REPO / "src")]
 
 from starlette.testclient import TestClient  # noqa: E402
 
+from fixtures.own_nodes import WANTS, chooses, doc_using, ran  # noqa: E402
 from fixtures.runs import read_run, write_run  # noqa: E402
 from fixtures.toy import toy_doc, write_toy_scenario  # noqa: E402
 from fixtures.toy_frames import frames  # noqa: E402
@@ -139,6 +149,7 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
     write_toy_scenario(workspace / "scenarios" / ARCHIVE, _doc(ARCHIVE))
     write_toy_scenario(workspace / "scenarios" / MARKS, _doc(MARKS))
     write_toy_scenario(workspace / "scenarios" / INBOX, _doc(INBOX))
+    _someones(workspace)
     root = workspace
     # today's date, not the fake clock's: the served engine drops inbox items dealt with more than
     # inbox_keep_days (7) ago at start, by the real date
@@ -224,6 +235,59 @@ def build_workspace(workspace: Path, dump: Path | None = None) -> None:
         _rmtree(scratch)
     if two is not None:
         _age(auth.ws.run_dir(two))
+
+
+STEADY = '''
+from pydantic import BaseModel
+
+from playlikeme.nodes.protocol import Kind, Node, NodeSpec, Result, Verdict
+from playlikeme.nodes.registry import register
+
+
+class Params(BaseModel):
+    pass
+
+
+@register
+class Steady(Node):
+    """Yes, every time."""
+    spec = NodeSpec(id="local.steady", version="1.0.0", kind=Kind.PERCEPTION, effects=frozenset(), params=Params)
+
+    def run(self, ctx, params):
+        return Result(Verdict.TRUE, None, 1.0)
+'''
+# (it runs in `scenarios/<s>/.plm/packages/<key>.tmp-*/`)
+GATE = '''
+import os, pathlib, sys, time
+gate = pathlib.Path(os.environ["PLM_TEST_MARK"]).with_name("gate-" + pathlib.Path.cwd().parents[2].name)
+while (says := gate.read_text() if gate.exists() else "") == "wait":
+    time.sleep(.05)
+if says == "fail":
+    print("looking for fastgrid")
+    sys.exit("ERROR: No matching distribution found for fastgrid")
+'''
+
+
+def _someones(workspace: Path) -> None:
+    """The scenario from somewhere else (see the module doc)."""
+    doc = doc_using()
+    steady = {"node": "local.steady", "as": "still", "params": {}}
+    doc["states"]["menu"]["events"][0]["conditions"].append(steady)
+    doc["states"]["list"]["events"][0]["conditions"].append(steady)
+    doc["global_events"][0]["conditions"].append(steady)
+    code = chooses(2)
+    files = {"toy.yaml": yaml.safe_dump(doc, sort_keys=False), **code, "nodes/__init__.py": code["nodes/__init__.py"] + "from . import steady\n",
+             "nodes/steady.py": ran("steady") + STEADY, **WANTS, "nodes/install.py": ran("install") + GATE}
+    folder = workspace / "someones"
+    write_toy_scenario(folder, None)
+    for name, body in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(body if isinstance(body, bytes) else body.encode())
+    # (committed as PlayLikeMe saves a version, which is how one is shared)
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"],
+                 ["-c", "user.name=someone", "-c", "user.email=someone@example.invalid", "commit", "-qm", "a scenario"]):
+        subprocess.run(["git", "-c", "core.autocrlf=false", *args], cwd=folder, check=True)
+    frames(workspace, 3, "list-frames", ("list",))
 
 
 def _marks(client, headers, rid, sub, ended, propose) -> None:
@@ -358,7 +422,7 @@ def _serve(port: int, workspace: Path) -> subprocess.Popen:
     # makes the two differ by writing the file, and a restart makes them agree again.
     version_file = workspace / "disk_version.py"
     version_file.write_text(f'__version__ = "{playlikeme.__version__}"\n', encoding="utf-8")
-    env = {**os.environ, VERSION_FILE_ENV: str(version_file)}   # a restarted daemon inherits it
+    env = {**os.environ, "PLM_TEST_MARK": str(workspace / "ran.txt"), VERSION_FILE_ENV: str(version_file)}   # a restarted daemon inherits it
     # This interpreter runs the daemon itself (no `uv run` wrapper), so the process
     # the fixture terminates is the one holding the port.
     entry = ("import os, sys, pathlib, playlikeme, playlikeme.daemon.api as api; "

@@ -3,9 +3,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
-import type { UiRun } from '../api/contract'
+import { api } from '../api/client'
+import type { ScenarioStatus, UiNode, UiRun } from '../api/contract'
 import { i18n } from '../i18n'
 import { useCanvas } from '../stores/canvas'
+import { useCode } from '../stores/code'
+import { useConnection } from '../stores/connection'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 import { useSelection } from '../stores/selection'
@@ -591,4 +594,41 @@ describe('InspectorBody, as the approved design says it', () => {
     expect(w.text()).not.toContain('Observe mode')
   })
 
+})
+
+describe('a node of the scenario\'s own', () => {
+  const own = (node: string, params: Record<string, unknown> = {}): UiNode => ({ node, params, template: null, as: null, irreversible: false })
+  async function show(spec: UiNode, code: boolean | undefined = true) {
+    vi.spyOn(api, 'scenarioCode').mockResolvedValue({
+      files: [{ path: 'nodes/moves.py', text: 'a\nb\nc\nd\n' }],
+      nodes: [{ node: 'local.next_move', file: 'nodes/moves.py', from: 1, to: 2 }, { node: 'local.solved', file: 'nodes/moves.py', from: 3, to: 4 }],
+    })
+    const { w, run, sel } = await make(1)
+    useConnection().status = [{ id: 'toy', run: null, run_status: null, source: null, trusted: true, code } as ScenarioStatus]
+    const d = doc()
+    d.scenario.states.find((s) => s.id === 'list')!.perceive = [spec]
+    run.doc = d
+    sel.set([{ kind: 'node', state: 'list', event: '', list: 'perceive', index: 0 }])
+    await flushPromises()
+    return w
+  }
+  it('has its file under its settings, which opens at its lines', async () => {
+    const w = await show(own('local.next_move', { depth: 3 }))
+    const b = w.find('[data-a="code"]')
+    expect(b.text()).toBe('moves.py')
+    expect(w.findAll('.sec').map((s) => s.text())).toContain('Its own code')
+    await b.trigger('click')
+    await flushPromises()
+    expect(useCode().shown).toMatchObject({ file: 'nodes/moves.py', from: 1, to: 2 })
+  })
+  it('two of them in one file are told apart by their names', async () => {
+    const w = await show(own('logic.any', { of: [own('local.next_move'), own('local.solved')] }))
+    expect(w.findAll('[data-a="code"]').map((b) => b.text())).toEqual(['next_move · moves.py', 'solved · moves.py'])
+  })
+  it('is not there for a built-in node, nor with an engine that knows no code', async () => {
+    expect((await show(own('logic.any'))).find('[data-a="code"]').exists()).toBe(false)
+    // (null would be read as given)
+    const w = await show(own('local.next_move'), null as unknown as undefined)
+    expect(w.find('[data-a="code"]').exists()).toBe(false)
+  })
 })

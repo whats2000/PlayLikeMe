@@ -35,6 +35,14 @@ describe('hitTest', () => {
     expect(hitTest(5, 5)).toBeNull()
   })
 
+  it('over a scenario\'s code: a line is marked, its tabs, search and 問 AI keep working', () => {
+    document.body.innerHTML =
+      '<div class="work"><div class="cr"><div class="cr-h"><button role="tab" id="tab">a.py</button></div><div class="cm-line" data-mark="code:v1:nodes/a.py:1-1" data-mark-name="a.py 1">x<button class="cr-ask" id="ask"></button></div><div class="cr-find"><button id="next"></button></div></div></div>'
+    document.elementFromPoint = () => document.querySelector('.cm-line')
+    expect(hitTest(1, 1)).toEqual({ kind: 'dom', ref: 'code:v1:nodes/a.py:1-1', name: 'a.py 1' })
+    for (const id of ['tab', 'ask', 'next']) expect([id, markable(document.getElementById(id))]).toEqual([id, false])
+  })
+
   it('a dragged box over a frame becomes frame pixels, elsewhere a box on the panel', () => {
     const frame: MarkTarget = { kind: 'frame', frame: 'f.png', box: [0, 0, 1, 1] }
     offs.push(

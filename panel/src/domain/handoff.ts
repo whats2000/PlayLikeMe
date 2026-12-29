@@ -6,6 +6,7 @@
 import { t as globalT } from '../i18n'
 import type { IncidentStep } from '../api/contract'
 import type { Ref } from '../stores/selection'
+import { codeLines } from './codeRef'
 import { anyTimeStates } from './edges'
 import { expandTokens } from './markText'
 import { spanOf, type MarkTarget } from './markTarget'
@@ -17,6 +18,8 @@ export interface MarkItem {
   target: MarkTarget
   text: string
   address?: string | null
+  /** a mark on a scenario whose packages would not install: what the installer printed */
+  install?: string[]
 }
 
 /** what of the scenario an address needs: its states and their events, the any-time lanes, the
@@ -91,7 +94,7 @@ export const HANDOFF_ID = '<id>'
 
 /** the handoff's sections, as XML tags (Anthropic's prompt format): the context first, the author's
  * request after it, the rules last */
-export const TAGS = ['handoff', 'context', 'where', 'runtime', 'incident', 'images', 'verify', 'author_request', 'rules'] as const
+export const TAGS = ['handoff', 'context', 'where', 'runtime', 'incident', 'install', 'images', 'verify', 'author_request', 'rules'] as const
 const OPEN_TAG = new RegExp(`<(/?)(${TAGS.join('|')})\\b`, 'gi')
 /** words that are not ours (the author's) cannot open or close a section */
 export const escapeTags = (text: string) => text.replace(OPEN_TAG, '&lt;$1$2')
@@ -199,6 +202,11 @@ const INSPECTOR_PART = /^(?:inspector-header|(?:section|kv|alert):.*)$/
 function domAddress(ref: string, sc: ScenarioShape | null | undefined, run: string | null | undefined, cx: AddressCtx): string | null {
   const ruled = /^(?:rule|cond):(.+)@\d+$/.exec(ref)
   if (ruled) return ruled[1]
+  // the scenario's own code, in the version it was read in
+  const code = codeLines(ref)
+  if (code) return cx.scenario ? `scenarios/${cx.scenario.id}/${code.file}:${code.from === code.to ? code.from : `${code.from}-${code.to}`} (${code.ref})` : null
+  const install = /^install:(.+)$/.exec(ref)
+  if (install) return `scenarios/${install[1]}/nodes/requirements.txt`
   const line = /^log:(\d+):/.exec(ref)
   if (line) return run ? `get_step("${run}", ${line[1]})` : null
   if (INSPECTOR_PART.test(ref)) {
@@ -358,6 +366,9 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
   if (page) runtime.push(labelled('rtPage', tr('ho.rtOwn', { v: escapeTags(page.now), o: page.own === null ? tr('ho.rtNone') : escapeTags(page.own) })))
   if (frames) runtime.push(labelled('rtFrames', tr('ho.rtOwn', { v: size(frames.now), o: size(frames.own) })))
 
+  // <install>: what the installer printed, for a mark on packages that would not install
+  const install = c.marks.flatMap((m) => m.install ?? []).map(escapeTags)
+
   // <images>: the pictures of the marks the words do not name (a named one has its picture where it
   // is said): how the agent reads it (the daemon fills in the handoff's id) and what it shows
   const images = c.marks.filter((m) => !named.has(m.n)).map((m) => `${tok(m.n)}: ${pic(m.n)} - ${picWhat(m.target, tr)}`)
@@ -375,6 +386,7 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
     ...section('where', where),
     ...(runtime.length ? section('runtime', runtime, [['note', tr('ho.rtNote')]]) : []),
     ...(c.story?.steps.length ? section('incident', storyLines(c.story.steps, tr), [['id', c.story.id]]) : []),
+    ...(install.length ? section('install', install, [['note', tr('ho.installNote')]]) : []),
     ...(images.length ? section('images', images, [['note', tr('ho.imagesNote')]]) : []),
     ...(verify.length ? section('verify', verify) : []),
     '</context>',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { DraftChange, UiScenario } from '../api/contract'
-import { beforeAfter, changesOn, ghostsIn, markOf, offCanvas, stepFrom, targetOf, tipLines } from './review'
+import { beforeAfter, changesOn, cornerIsSettings, ghostsIn, markOf, offCanvas, stepFrom, targetOf, tipLines } from './review'
 
 const scn = toy.scenario as unknown as UiScenario
 
@@ -53,6 +53,11 @@ describe('where a change is shown', () => {
   it('a scenario setting has no node: the level stays and nothing is selected', () => {
     expect(targetOf(setting, scn)).toEqual({ level: null, ref: null })
     expect(offCanvas([identify, setting, ch({ scope: 'template', lane: null })])).toEqual([1, 2])
+    // a file of the scenario's own code is on no node: the corner's other changes, not its settings
+    const file = ch({ scope: 'code', kind: 'new', lane: null, path: 'nodes/next_move.py' })
+    expect(offCanvas([identify, file])).toEqual([1])
+    expect(cornerIsSettings([1], [identify, file])).toBe(false)
+    expect(targetOf(file, scn)).toEqual({ level: null, ref: null })
   })
 })
 
@@ -104,6 +109,11 @@ describe('template changes and removals', () => {
     expect(changesOn({ kind: 'event', state: 'menu', id: 'start' }, cs)).toEqual([0])
     // only a template nothing reads is left to the corner mark
     expect(offCanvas(cs)).toEqual([1])
+    // and so is a file of the scenario's own code, through the nodes it makes
+    const file = ch({ ...tpl, scope: 'code', path: 'nodes/next_move.py' })
+    expect(targetOf(file, scn)).toEqual(targetOf(tpl, scn))
+    expect(changesOn({ kind: 'state', id: 'menu' }, [file])).toEqual([0])
+    expect(offCanvas([file])).toEqual([])
   })
   it('what has no place on the live canvas goes to the corner: a new state, a new any-time event', () => {
     const newState = ch({ scope: 'state', kind: 'new', state: 'fresh' })

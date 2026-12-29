@@ -19,6 +19,7 @@ from playlikeme.engine.values import Values
 from playlikeme.frame import Frame
 from playlikeme.geometry import Rect
 from playlikeme.imageio import read_image
+from playlikeme.nodes.local import LEFT_OUT
 from playlikeme.nodes.protocol import Verdict
 from playlikeme.scenario.schema import NodeRef
 from playlikeme.store.marks import MarkSet
@@ -83,13 +84,11 @@ _FIELDS = ("threshold", "min_margin", "absent_below")
 def _walk(loaded):
     """(where, ref) for every node ref of a scenario, child refs included. Events are
     named by id, so a location survives events being moved or added."""
-    from playlikeme.nodes.registry import resolve
-
     def children(where, ref):
         model = loaded.params.get(id(ref))
         if model is None:
             return
-        for name in resolve(ref.node, ref.major).child_fields:
+        for name in loaded.nodes.resolve(ref.node, ref.major).child_fields:
             value = getattr(model, name)
             pairs = value.items() if isinstance(value, dict) else enumerate(value)
             for key, child in pairs:
@@ -313,7 +312,8 @@ def _diff(a, b, where=""):
 
 
 def _files(root) -> dict[str, bytes]:
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*"))
+            if p.is_file() and not LEFT_OUT.intersection(p.relative_to(root).parts)}
 
 
 def _unchecked(before, after) -> list[str]:

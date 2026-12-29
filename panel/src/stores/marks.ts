@@ -18,9 +18,11 @@ import { useAgent } from './agent'
 import { useConnection } from './connection'
 import { useToasts } from './toasts'
 import { levelKey, useCanvas, type Level } from './canvas'
+import { useCode } from './code'
 import { useInspector } from './inspector'
 import { useLayout } from './layout'
 import { useLog } from './log'
+import { baseName, codeLines } from '../domain/codeRef'
 import { frameRefFor } from '../domain/frameRanges'
 import { useRun } from './run'
 import { useSelection, type Ref } from './selection'
@@ -45,6 +47,9 @@ export interface Kept {
   thumb: string | null
   /** a mark of an item written again: the scenario and the address it was sent with */
   sent?: { scenario: string | null; address: string | null }
+  /** a mark on packages that would not install: what the installer printed then. It goes with the
+   * mark: the bar may say something else by the time it is sent, and a mark taken out takes it. */
+  install?: string[]
 }
 export interface Mark extends Kept {
   /** its note: the rest of its line in the composer */
@@ -245,23 +250,23 @@ export const useMarks = defineStore('marks', () => {
   }
   /** Say a line about `target` as the author would type it: its mark (the one the composer already
    * holds, else a new one) and `make(token)` on a line of its own at the end of the words. The
-   * composer opens, the caret at the end. */
-  function say(target: MarkTarget, make: (token: string) => string, at?: Partial<Place>): Mark {
+   * composer opens, the caret at the end. `install`: what the mark carries for the agent to read. */
+  function say(target: MarkTarget, make: (token: string) => string, at?: Partial<Place>, install?: string[]): Mark {
     const had = find(target)
     const text = agent().text ?? ''
     const next = (tok: string) => (!text ? make(tok) : text.endsWith('\n') ? text + make(tok) : `${text}\n${make(tok)}`)
     let m: Mark
     if (had) {
-      commit(next(`@${word()}${had.n}`), kept.value)
+      commit(next(`@${word()}${had.n}`), install ? kept.value.map((k) => (k.n === had.n ? { ...k, install } : k)) : kept.value)
       agent().open = true
       m = marks.value[had.n - 1]
-    } else m = add(target, (n) => next(`@${word()}${n}`), at)
+    } else m = add(target, (n) => next(`@${word()}${n}`), at, install)
     agent().caretTo(null)
     return m
   }
-  function add(target: MarkTarget, textFor: (n: number) => string, at: Partial<Place> = {}): Mark {
+  function add(target: MarkTarget, textFor: (n: number) => string, at: Partial<Place> = {}, install?: string[]): Mark {
     const n = kept.value.length + 1
-    const k: Kept = { n, target, place: { ...placeNow(), ...at }, thumb: null }
+    const k: Kept = { n, target, place: { ...placeNow(), ...at }, thumb: null, ...(install ? { install } : {}) }
     commit(textFor(n), [...kept.value, k])
     lost.value = null
     agent().open = true
@@ -300,7 +305,13 @@ export const useMarks = defineStore('marks', () => {
   /** the whole-frame marks (by targetKey) whose frame could not be loaded: it is gone, so they have
    * no picture, and their peek and 預覽 say why */
   const frameGone = ref<Set<string>>(new Set())
-  const hostOf = (tg: MarkTarget) => (tg.kind === 'dom' || tg.kind === 'around' ? domOf(tg.ref) : null)
+  // (a box laid over the thing has nothing drawn in it: its picture is of what it lies on, its
+  // parent or the part it names)
+  const hostOf = (tg: MarkTarget) => {
+    const el = tg.kind === 'dom' || tg.kind === 'around' ? domOf(tg.ref) : null
+    const over = el?.getAttribute('data-mark-over')
+    return over == null ? el : over ? el!.closest<HTMLElement>(over) : el!.parentElement
+  }
   /** Cut `target`'s picture now, if it is on screen, and keep it on its mark. */
   async function cut(target: MarkTarget): Promise<void> {
     const key = targetKey(target)
@@ -338,6 +349,10 @@ export const useMarks = defineStore('marks', () => {
       kept.value = kept.value.map((m) => (sameTarget(m.target, was) ? { ...m, target: now, sent: undefined } : m))
       keep(now)
     }
+  }
+  /** what the mark on `target` carries for the agent, newer: the same mark, its words as they are */
+  function carry(target: MarkTarget, install: string[]): void {
+    kept.value = kept.value.map((m) => (sameTarget(m.target, target) ? { ...m, install } : m))
   }
   /** Alt+click: one mark, without entering marking (the page and the composer stay as they are) */
   function markOnce(target: MarkTarget): void {
@@ -434,6 +449,8 @@ export const useMarks = defineStore('marks', () => {
     if (pane === 'log') return ref.startsWith('log:') || ref === 'log-header' || ref === 'region:log'
     return ref === 'region:inspector' || ref === 'inspector-header' || /^(alert|section|kv|row|review-card|review-row):/.test(ref)
   }
+  /** something the canvas shows, which the code reader lies over while it is open */
+  const onCanvas = (tg: MarkTarget, ref: string) => tg.kind === 'node' || tg.kind === 'area' || tg.kind === 'wire' || /^(breadcrumb|canvas-controls|minimap|review-pill)$/.test(ref)
   /** a whole frame something on screen shows, whatever the step */
   const inSight = (tg: MarkTarget) => tg.kind === 'frame' && !!tg.whole && rectOf(tg) !== null
   /** The step mark `m` is found at: where it was made, or, for a whole frame that step does not show
@@ -457,6 +474,16 @@ export const useMarks = defineStore('marks', () => {
       return s ? { tag: t('mk.inState', { s }), why: t('mk.goneL2', { s }), where: 'canvas' } : { tag: t('mk.level1'), why: t('mk.goneL1'), where: 'canvas' }
     }
     const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
+    const open = useCode().shown
+    // lines of the scenario's own code show while the reader has their file open, in their version
+    const lines = codeLines(ref)
+    if (lines) {
+      if (open?.ref !== lines.ref) return { tag: t('trust.codeClosed'), why: t('trust.goneCode'), where: 'canvas' }
+      if (open.file === lines.file) return null
+      const tag = t('mk.inState', { s: baseName(lines.file) })
+      return { tag, why: tag, where: 'canvas' }
+    }
+    if (open && onCanvas(tg, ref)) return { tag: t('trust.behind'), why: t('trust.goneBehind'), where: 'canvas' }
     // a rule or a condition row is of the step it was marked at
     const ruled = /^(rule|cond):/.test(ref)
     const stepBound = tg.kind === 'frame' || ref === 'timeline' || ruled
@@ -553,6 +580,10 @@ export const useMarks = defineStore('marks', () => {
     const ref = tg.kind === 'dom' || tg.kind === 'around' ? tg.ref : ''
     if (tg.kind === 'frame' || /^(rule|cond):/.test(ref) || inPane(ref, 'inspector') || p.inspector) layout.open()
     if (inPane(ref, 'log') || p.log) log.open = true
+    const lines = codeLines(ref)
+    // (not there any more: the wait below finds nothing, and says so)
+    if (lines && block(m)) await useCode().openLines(lines)
+    else if (onCanvas(tg, ref)) useCode().close()
     // a rule or condition row: its rule is the one open
     const rule = /^(?:rule|cond):(?:[\w-]+\.)*?([\w-]+)(?:\.conditions\[\d+\])?@\d+$/.exec(ref)
     if (rule) ins.pick = rule[1]
@@ -591,7 +622,7 @@ export const useMarks = defineStore('marks', () => {
   }
 
   return {
-    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, retarget, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, swap, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
+    picking, alt, drawing, hovered, kept, marks, flash, lost, cutting, frameGone, cutMissing, start, stop, pick, pickIn, say, holds, carry, retarget, markOnce, toggle, remove, setNote, edit, moveTo, undo, redo, clear, put, swap, away, awayWhy, otherStep, whereTo, goTo, goneReason, revealer,
   }
 })
 export type MarkSet = ReturnType<typeof useMarks>

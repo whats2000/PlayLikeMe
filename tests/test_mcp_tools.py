@@ -253,6 +253,14 @@ def test_get_draft_changes_reads_the_list_the_author_sees(auth):
     assert "not verified" in text
 
 
+def test_get_draft_changes_names_a_new_picture(auth):
+    b = BUTTONS["list"]["go0"]
+    _bundle(auth)
+    out = _text(tools.cut_template(auth, "toy", "incident/toy-000001-stuck/1", [b.x, b.y, b.w, b.h], "go"))
+    tools.propose_change(auth, "toy", json.loads(out.split("patch: ", 1)[1].splitlines()[0]), "re-cut go")
+    assert "[templates/go.v2.png]" in _text(tools.get_draft_changes(auth, "toy", "draft/1"))
+
+
 def test_get_draft_changes_refuses_a_missing_draft(auth):
     with pytest.raises(ToolError):
         tools.get_draft_changes(auth, "toy", "draft/9")

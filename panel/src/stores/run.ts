@@ -240,6 +240,14 @@ export const useRun = defineStore('run', () => {
     })
     return again
   }
+  /** Another version is live, and that is what the author wants to see: its newest run, or its graph
+   * when it has not run. The run on screen, if over, is picked again from the list. One still going
+   * stays, and takes the new version at its next safe point. */
+  function versionMoved(): Promise<void> {
+    const d = doc.value
+    const over = !d?.run || d.run.status === 'stopped' || d.run.status === 'error'
+    return d && over ? load(d.scenario.id) : reread()
+  }
   async function readAgain(): Promise<void> {
     const d = doc.value
     if (!d) return
@@ -851,7 +859,7 @@ export const useRun = defineStore('run', () => {
   }
 
   return {
-    none, doc, viewport, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, live, hostedRun, elsewhere, load, reread, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, heldItem, writtenItem, frameGone,
+    none, doc, viewport, switching, index, follow, error, ctlPending, wanted, pickScenario, steps, last, past, live, hostedRun, elsewhere, load, reread, versionMoved, start, select, step, home, end, goLive, rulesAt, stepItem, stepItems, queueStep, runItem, heldItem, writtenItem, frameGone,
     range, rangeMs, full, back, bounds, span, window, aim, aimAt, still, first, overview, bar, bars, odd, seekOdd, goTime, goSpan, goUsual, goSeq, shift, setRange,
     /** a stretch is being read */
     reading: computed(() => aim.value !== null),

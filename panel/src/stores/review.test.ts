@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import { api } from '../api/client'
-import type { DraftChange, DraftChanges, DraftSummary, LiveState, UiRun } from '../api/contract'
+import type { DraftChange, DraftChanges, DraftSummary, LiveState, ScenarioStatus, UiRun } from '../api/contract'
 import { handleEscape } from '../domain/escStack'
 import { i18n } from '../i18n'
 import { useCanvas } from './canvas'
@@ -230,6 +230,13 @@ describe('review store', () => {
     await review.enter(1)
     await vi.waitFor(() => expect(review.draft?.verify?.checked).toBe(3))
     expect(daemon.verified).toBe(1)
+  })
+
+  it('one of a scenario that waits to be trusted is not: that would run its code', async () => {
+    const { review, daemon, conn, versions, toasts } = setup(undefined, { verify: null })
+    conn.status = [{ id: 'toy', trusted: false } as ScenarioStatus]
+    await review.enter(1)
+    expect([versions.untrusted, daemon.verified, toasts.items.length]).toEqual([true, 0, 0])
   })
 
   it('a reviewed draft that leaves the waiting list elsewhere ends the review with a word', async () => {

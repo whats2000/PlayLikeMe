@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canvasMenu, EDIT_TIP, type MenuTarget } from './menu'
+import { canvasMenu, codeMenu, EDIT_TIP, type MenuTarget } from './menu'
 
 const targets: [1 | 2, MenuTarget][] = [
   [1, 'state'],
@@ -39,6 +39,22 @@ describe('canvas menu', () => {
     expect(canvasMenu({ level: 1, target: 'state', minimap: false }).find((x) => x.id === 'enter')?.key).toBe('Enter')
     for (const t of ['node', 'empty'] as const)
       expect(canvasMenu({ level: 2, target: t, minimap: false }).find((x) => x.id === 'back')?.key).toBe('Backspace')
+  })
+
+  it('what runs the scenario\'s own code offers to see it: after 進入 on a state, first elsewhere', () => {
+    const ids = (level: 1 | 2, target: MenuTarget, codes?: string[]) => canvasMenu({ level, target, minimap: false, codes }).map((x) => x.id)
+    expect(ids(1, 'state', ['local.a']).slice(0, 3)).toEqual(['enter', 'code:local.a', 'collapse'])
+    expect(ids(1, 'lane', ['local.a'])[0]).toBe('code:local.a')
+    expect(ids(2, 'node', ['local.a'])[0]).toBe('code:local.a')
+    expect(ids(1, 'state').some((x) => x.startsWith('code:'))).toBe(false)
+    // one says only what it does; several say which
+    const see = (codes: string[]) => canvasMenu({ level: 1, target: 'lane', minimap: false, codes }).filter((x) => x.id.startsWith('code:'))
+    expect(see(['local.a']).map((x) => [x.label, x.note, x.icon])).toEqual([['trust.see', undefined, 'code']])
+    expect(see(['local.a', 'local.b']).map((x) => [x.label, x.note])).toEqual([['trust.see', 'a'], ['trust.see', 'b']])
+  })
+  it('the menu under a </> with several behind it: each by its name, with its file once that is known', () => {
+    const file = (n: string) => (n === 'local.a' ? 'nodes/first.py' : undefined)
+    expect(codeMenu(['local.a', 'local.b'], file).map((x) => [x.id, x.name, x.note])).toEqual([['code:local.a', 'a', 'first.py'], ['code:local.b', 'b', undefined]])
   })
 
   it('a node evaluated at the step keeps its preview: that item is disabled with its reason', () => {

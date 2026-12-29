@@ -19,7 +19,7 @@
 // on what is live now.
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type { DraftChanges, DraftSummary, LiveState, ReturnBody, VersionEntry } from '../api/contract'
 import { currentLocale, i18n, t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
@@ -186,7 +186,7 @@ export const useVersions = defineStore('versions', () => {
   /** the live version moved: read the lists and the scenario again */
   function moved(): void {
     void refresh()
-    void run.reread()
+    void run.versionMoved()
   }
   conn.on('live', (item: WsItem) => {
     if (item.scenario !== scenario.value) return
@@ -293,7 +293,7 @@ export const useVersions = defineStore('versions', () => {
       want: () => (liveN.value !== prev[0] || goingN.value !== prev[1]) && !isPending(n),
     })
     if (!s) return false
-    void run.reread()
+    void run.versionMoved()
     const id = scenario.value!
     toasts.show(t('ver.goingLive', { v: s.going_live ?? s.live }), {
       label: t('ver.withdraw'),
@@ -316,7 +316,7 @@ export const useVersions = defineStore('versions', () => {
       return s
     }, { a: 'undo', n: draft ?? back, unknown: 'ver.unknownWithdraw', reads: true, want: () => liveN.value !== cur && (draft === null || isPending(draft)) })
     if (!s) return
-    void run.reread()
+    void run.versionMoved()
     toasts.show(t('ver.withdrawn', { v: back }))
   }
   /** Version `v` goes live again (the daemon appends a version repeating it; `v` is shown live);
@@ -330,7 +330,7 @@ export const useVersions = defineStore('versions', () => {
       return s
     }, { a: 'back', n: v, unknown: 'ver.unknownLive', reads: true, want: () => liveN.value !== prev })
     if (!s) return
-    void run.reread()
+    void run.versionMoved()
     const id = scenario.value!
     toasts.show(t('ver.goingLive', { v }), {
       label: t('ver.withdraw'),
@@ -412,16 +412,20 @@ export const useVersions = defineStore('versions', () => {
   }
 
   // ---- verifying a draft: replay the kept frames against it (it never touches the game) ----
+  /** the scenario waits to be trusted: verifying would run its code, so the engine refuses it */
+  const untrusted = computed(() => conn.status.find((e) => e.id === scenario.value)?.trusted === false)
   /** the drafts being verified */
   const verifying = ref(new Set<number>())
   async function verify(n: number): Promise<void> {
     const id = scenario.value
-    if (!id || verifying.value.has(n)) return
+    if (!id || untrusted.value || verifying.value.has(n)) return
     verifying.value = new Set([...verifying.value, n])
     try {
       await api.verify(id, n)
     } catch (e) {
-      toasts.show(t('ver.verifyFailed', { e: e instanceof Error ? e.message : String(e) }))
+      // (a scenario that was not trusted runs none of its code, not even to check a draft)
+      const why = e instanceof ApiError && e.code === 'untrusted' ? t('trust.first') : e instanceof Error ? e.message : String(e)
+      toasts.show(t('ver.verifyFailed', { e: why }))
     }
     const left = new Set(verifying.value)
     left.delete(n)
@@ -431,7 +435,7 @@ export const useVersions = defineStore('versions', () => {
 
   return {
     listOpen, scenario, live, goingLive, pinned, history, historyNow, listed, all, drafts, pending, busy, canAct, nextVersion, pend,
-    detail, loadDetail, verifying, verify,
+    detail, loadDetail, verifying, untrusted, verify,
     refresh, goLive, rollBack, reject, restore, pin, unpin, archived, deleting, unarchive, remove,
   }
 })

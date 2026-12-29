@@ -54,7 +54,7 @@ def test_a_commit_made_by_hand_is_a_version(first):
     (folder / "notes.txt").write_text("by hand\n", newline="\n")
     git(folder, "add", "-A")
     git(folder, "commit", "-m", "by hand")
-    assert [v.n for v in first.versions("toy")] == [1, 2]
+    assert [(v.n, v.author_kind) for v in first.versions("toy")] == [(1, "author"), (2, "author")]
     ref = first.propose("toy", {"notes.txt": "and on\n"}, "on", Author("author", "first"))
     first.go_live("toy", ref)
     assert len(first.versions("toy")) == 3

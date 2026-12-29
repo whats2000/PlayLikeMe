@@ -60,6 +60,37 @@ describe('RunPicker', () => {
     expect(rows()[2].getAttribute('aria-current')).toBe('true')
   })
 
+  it('tags each run with its version; the live version that has not run is a row above them, viewed until a run is picked', async () => {
+    const { w, run, load } = await make()
+    useConnection().status = [{ id: 'toy', run: null, run_status: null } as never]
+    const text = () => [...document.querySelectorAll<HTMLElement>('[data-live], [data-run]')].map((e) => [...e.children].map((c) => c.textContent!.trim()).filter(Boolean).join(' '))
+    const at = { ...run.doc!, run_versions: { 'toy-0001': 1, 'toy-0002': null, 'toy-0003': 1 } }
+    run.doc = { ...at, run: null, versions: { ...at.versions, live: 2, unrun: true } }
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    expect(w.find('.scn-name').text()).toBe('toy')
+    expect(text()).toEqual(['Not run v2', '#0003 v1', '#0002', '#0001 v1'])
+    const row = () => document.querySelector<HTMLElement>('[data-live]')
+    expect(row()!.getAttribute('aria-current')).toBe('true')
+    row()!.click()
+    expect(load).not.toHaveBeenCalled()
+
+    // an older run on screen: the row leads back to what is live
+    run.doc = { ...run.doc!, run: at.run }
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    expect(row()!.getAttribute('aria-current')).toBeNull()
+    row()!.click()
+    expect(load).toHaveBeenLastCalledWith('toy')
+
+    // it has run, or runs now: no row, and the newest run says so
+    run.doc = { ...run.doc!, versions: { ...at.versions, live: 2, unrun: false } }
+    await w.find('button.scn').trigger('click')
+    await flushPromises()
+    expect(row()).toBeNull()
+    expect(text()[0]).toBe('#0003 v1 newest')
+  })
+
   it('opens with the keyboard on the viewed run, or on the scenario when it has no runs', async () => {
     const { w, run } = await make()
     const shown = async () => {
