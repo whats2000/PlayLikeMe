@@ -753,6 +753,18 @@ describe('each run keeps its own draft: words, incident and marks', () => {
     expect(sent[0].prompt).not.toContain('toy-000006')
   })
 
+  it('a scenario that waits to be trusted cannot run: the grey line and the handoff both say so, until it is', () => {
+    const { run, agent } = setup()
+    const conn = useConnection()
+    const entry = (trusted: boolean) => ({ id: 'other', title: null, run: null, trusted }) as unknown as (typeof conn.status)[number]
+    run.doc = noRunDoc('other')
+    conn.status = [entry(false)]
+    const no = i18n.global.t('ag.untrusted')
+    expect([agent.where, agent.preview.includes(i18n.global.t('ho.untrusted'))]).toEqual([no, true])
+    conn.status = [entry(true)]
+    expect([agent.where, agent.preview.includes(i18n.global.t('ho.untrusted'))]).toEqual([i18n.global.t('ag.noRun'), false])
+  })
+
   it('a send empties only the draft it sent; the other runs keep theirs', async () => {
     const { run, agent } = setup()
     agent.text = 'for the first run'

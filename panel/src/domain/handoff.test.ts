@@ -141,6 +141,18 @@ describe('buildHandoff: the handoff as XML sections (the demo\'s Marks.body)', (
     expect(h.scenario).toBe('toy')
   })
 
+  it('one that waits to be trusted says it cannot run, not that it has not', () => {
+    const c = ctx({ run: null, step: null, untrusted: true })
+    expect(tag(build(c).prompt, 'where')).toContain('執行狀態：還沒信任，不能執行')
+    const said = ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'].map((l) => {
+      i18n.global.locale.value = l as 'en'
+      const { prompt } = build(c)
+      expect([l, prompt.includes('ho.'), prompt.includes(i18n.global.t('ho.noRun'))]).toEqual([l, false, false])
+      return i18n.global.t('ho.untrusted')
+    })
+    expect(new Set(said).size).toBe(5)
+  })
+
   it('names the draft being reviewed as the header line says it, and the incident', () => {
     const h = build(ctx({ review: { draft: 9, at: 2, total: 5 }, incident: 'inc-1' }))
     expect(tag(h.prompt, 'where')).toContain('草稿 #9 · 2/5')

@@ -125,8 +125,11 @@ async function close(back = false): Promise<void> {
   document.querySelector<HTMLElement>('[data-region="inspector"] .inc-rep')?.focus({ preventScroll: true })
 }
 const selKey = computed(() => sel.items.map(refKey).join('|'))
+/** the step itself, not its place in the part of the run held, which moves as another part is read; the
+ * run's stop marker repeats the seq of the step before it */
+const stepKey = computed(() => (step.value ? `${step.value.seq} ${step.value.status === 'stopped'}` : ''))
 // (a list of sources, so only a value that changed counts: a run read again, the same, shuts nothing)
-watch([() => run.index, () => run.doc?.run?.id, () => inc.value?.id, selKey, () => layout.inspectorOpen, () => review.active], () => void close())
+watch([stepKey, () => run.doc?.run?.id, () => inc.value?.id, selKey, () => layout.inspectorOpen, () => review.active], () => void close())
 const inTimeline = (e: Event) => !!(e.target as Element | null)?.closest?.('[data-region="timeline"]')
 useEventListener(document, 'pointerdown', (e) => {
   if (ins.flyOpen && inTimeline(e)) void close()
