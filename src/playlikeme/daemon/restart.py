@@ -20,6 +20,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from playlikeme.engine.runner import Mode
+from playlikeme.files import swap_in
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ class Restart:
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         try:
             tmp.write_text(json.dumps(note), encoding="utf-8")
-            os.replace(tmp, path)
+            swap_in(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
 

@@ -7,7 +7,6 @@ with a copy of its frame in `scenarios/<s>/.plm/marks/<template>/`. Every draft 
 against them (authoring/verify.py)."""
 import hashlib
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -15,6 +14,7 @@ from typing import Literal
 import cv2
 import numpy as np
 
+from playlikeme.files import swap_in
 from playlikeme.imageio import write_image
 from playlikeme.store.git import StoreError
 
@@ -85,7 +85,7 @@ class MarkSet:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self._labels.with_name("labels.json.tmp")
         tmp.write_text(json.dumps(rows, indent=2), encoding="utf-8")
-        os.replace(tmp, self._labels)
+        swap_in(tmp, self._labels)
 
     def _sample(self, row: dict) -> KeptMark:
         return KeptMark(row["id"], self.dir / row["frame"], self.dir / row["crop"], row["label"],
@@ -168,7 +168,7 @@ class MarkSet:
             self.dir.mkdir(parents=True, exist_ok=True)
             tmp = self.dir / f"{frame_rel}.tmp"
             tmp.write_bytes(buf.tobytes())
-            os.replace(tmp, self.dir / frame_rel)
+            swap_in(tmp, self.dir / frame_rel)
         # one past the highest index of this frame: a deleted mark's id is never given again
         # while a later one of the same frame is kept
         used = [int(n) for r in rows if (p := r["id"].rpartition("-"))[0] == fid and (n := p[2]).isdigit()]

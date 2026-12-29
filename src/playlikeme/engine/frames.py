@@ -34,6 +34,7 @@ from typing import Literal
 import cv2
 import numpy as np
 
+from playlikeme.files import swap_in
 from playlikeme.frame import Frame
 from playlikeme.imageio import read_image
 
@@ -84,7 +85,7 @@ def hold(dir: Path, ids: Iterable[str]) -> int:
             tmp = dir / f"{HELD_FILE}.tmp"
             try:
                 tmp.write_text(json.dumps({"held": sorted(held | there)}), encoding="utf-8")
-                os.replace(tmp, dir / HELD_FILE)
+                swap_in(tmp, dir / HELD_FILE)
             except OSError:
                 tmp.unlink(missing_ok=True)
                 raise
@@ -220,7 +221,7 @@ class FrameStore:
         if not target.is_file():
             tmp = self.dir / f"{fid}.png.tmp"
             tmp.write_bytes(data)
-            os.replace(tmp, target)
+            swap_in(tmp, target)
         self._take_settings()
         if fid in self._order:
             self._order.remove(fid)

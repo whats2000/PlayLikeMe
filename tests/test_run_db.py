@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from playlikeme.engine import rundb
+from playlikeme import files
 from playlikeme.engine.decisions import EventRecord
 from playlikeme.engine.incident import IncidentKind, Pause
 from playlikeme.engine.rundb import BLOCK, RunDb, RunReader, convert
@@ -215,7 +215,7 @@ def test_an_old_log_is_converted_beside_itself(tmp_path):
 
 def test_a_conversion_cut_short_leaves_nothing_that_looks_done(tmp_path, monkeypatch):
     (tmp_path / "log.jsonl").write_text(json.dumps({"seq": 0, "t_ms": 0}) + "\n")
-    monkeypatch.setattr(rundb.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("busy")))
+    monkeypatch.setattr(files.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("busy")))
     with pytest.raises(OSError):
         convert(tmp_path)
     assert not (tmp_path / "run.db").exists()
