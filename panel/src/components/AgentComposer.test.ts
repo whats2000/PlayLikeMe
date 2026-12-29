@@ -1319,7 +1319,8 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     return part
   }
   const preview = () => box()!.querySelector<HTMLButtonElement>('[data-a="preview"]')!.click()
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  /** (waited for, not timed: with the whole suite running, a set time is over too early or too late) */
+  const until = (f: () => void) => vi.waitFor(f, { timeout: 5000, interval: 5 })
   function sized(w: number, h: number) {
     const w0 = window.innerWidth
     const h0 = window.innerHeight
@@ -1332,16 +1333,15 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     sessionStorage.setItem('plm.composerAt', JSON.stringify([300, 500]))
     await make()
     await openIt()
-    const part = room(200, 300)
+    // (a move long enough to look at it on its way, however slowly this runs)
+    const part = room(200, 300, 1000)
     preview()
     await placed()
     // the text is there at once; the box has gone up (800 - 8 - 500), the preview is still folded
     expect(box()!.querySelector('.ag-pv pre')).not.toBeNull()
     expect(box()!.style.top).toBe('292px')
     expect(part.classList.contains('on')).toBe(false)
-    await wait(60)
-    await nextTick()
-    expect(part.classList.contains('on')).toBe(true)
+    await until(() => expect(part.classList.contains('on')).toBe(true))
     // the author's spot is not the moved one
     expect(JSON.parse(sessionStorage.getItem('plm.composerAt')!)).toEqual([300, 500])
   })
@@ -1409,15 +1409,12 @@ describe('AgentComposer, 預覽 makes room before it unfolds', () => {
     await openIt()
     const part = room(200, 300)
     preview()
-    await wait(60)
-    await nextTick()
+    await until(() => expect(part.classList.contains('on')).toBe(true))
     expect(box()!.style.top).toBe('292px')
     preview()
     await nextTick()
     expect(part.classList.contains('on')).toBe(false)
-    await wait(60)
-    await nextTick()
-    expect(box()!.style.top).toBe('500px')
+    await until(() => expect(box()!.style.top).toBe('500px'))
   })
 
   it('a picture not drawn yet (or a mark with none) holds the room a picture takes: 64 px tall, border included', async () => {
