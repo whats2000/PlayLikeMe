@@ -661,7 +661,11 @@ test('every part of the work area, the log and the timeline can be marked, each 
   await page.keyboard.type(words)
   await markOn(page)
   const mid = async (sel: string) => {
-    const r = (await page.locator(sel).first().boundingBox())!
+    const l = page.locator(sel).first()
+    // the inspector scrolls the deciding rule into view: on a slow machine that is while the log still
+    // opens, and what is above the rule may then lie under the frame's sash
+    await l.scrollIntoViewIfNeeded()
+    const r = (await l.boundingBox())!
     return { x: r.x + Math.min(r.width / 2, 30), y: r.y + r.height / 2 }
   }
   /** hover names it, a click marks it */
