@@ -49,7 +49,8 @@ def _agent_name(ctx: Context) -> str:
 def build_mcp(auth: Authoring, bus=None) -> FastMCP:
     """`bus`, when given, hears the pending count after the agent proposes or verifies, and
     which template's marks changed after the agent changes one."""
-    mcp = FastMCP("playlikeme", instructions=INSTRUCTIONS, transport_security=_LOOPBACK)
+    mcp = FastMCP("playlikeme", instructions=INSTRUCTIONS, transport_security=_LOOPBACK,
+                  log_level="WARNING")   # its start-up chatter stays out of the terminal
 
     async def call(fn, *args) -> list:
         # The authoring core blocks (git, disk, replay): off the event loop.

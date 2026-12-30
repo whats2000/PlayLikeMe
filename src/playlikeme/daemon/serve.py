@@ -18,6 +18,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+from playlikeme.daemon import banner
 from playlikeme.daemon.errors import NO_GIT
 from playlikeme.files import swap_in
 from playlikeme.store.janitor import Janitor
@@ -419,12 +420,13 @@ def run(workspace: Path, port: int, chrome_port: int | None, out: Callable[[str]
                            timeout_graceful_shutdown=GRACE_S), host.shutdown)
         restart.exit = lambda: setattr(server, "should_exit", True)
         resume(workspace, host, chrome)   # a restart stopped a run: it carries on
-        out(f"PlayLikeMe at http://127.0.0.1:{port}/?token={held.token}")
-        out(f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {workspace / TOKEN_NAME})")
         if agent_root is not None:
             from playlikeme.daemon.agent_config import write_all
             if changed := write_all(agent_root, port, held.token):
                 out(f"MCP config for coding agents written: {', '.join(changed)}")
+        # last, so what to open is what the author sees
+        for line in banner.show(port, held.token, workspace / TOKEN_NAME, workspace / LOG_NAME):
+            out(line)
         if started is not None:
             started(server)
         try:
