@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { boxesOf, frameNote } from '../domain/inspect'
 import { paramLine, paramWords } from '../domain/params'
 import { formatDuration } from '../domain/timelineBands'
-import { marksOn, opsOf } from '../domain/ops'
+import { marksOn, opsOf, standingOps, withStanding } from '../domain/ops'
 import { verdictWords } from '../domain/verdict'
 import { useEventStep } from '../composables/useInspect'
 import { useInspector } from '../stores/inspector'
@@ -25,11 +25,12 @@ const ev = useEventStep(
   () => props.state,
   () => props.id,
 )
-const { steps, sid, def, k, pending, rule, verdict, shown } = ev
+const { steps, sid, def, k, rules, pending, rule, verdict, shown } = ev
 
 const boxes = computed(() => (shown.value.own ? boxesOf(rule.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
-const ops = computed(() => opsOf(run.doc, steps.value[k.value], rule.value ? [rule.value] : null, props.id))
-const marks = computed(() => marksOn(run.doc, shown.value, k.value, sid.value, rule.value ? [rule.value] : null, props.id))
+const stand = computed(() => (run.live ? standingOps(run.doc, k.value, rules.value, props.id) : []))
+const ops = computed(() => (stand.value.length ? stand.value : opsOf(run.doc, steps.value[k.value], rule.value ? [rule.value] : null, props.id)))
+const marks = computed(() => withStanding(marksOn(run.doc, shown.value, k.value, sid.value, rule.value ? [rule.value] : null, props.id), shown.value, stand.value))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 const unmarked = computed(() => (def.value?.actions ?? []).filter((_, j) => !ops.value.some((o) => o.index === j)))

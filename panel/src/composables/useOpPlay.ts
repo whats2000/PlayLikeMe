@@ -1,11 +1,12 @@
 // The motion over a step's marks (OpMarks, OpOverlay). The marks are still; once the step has rested
 // each moves once, in order, alone: the others are faint until the last has had its turn. Not while
-// scrubbing, nor while following a run that acts (an Observe run followed: each new suggestion plays).
+// scrubbing, nor while following a run that acts (an Observe run followed: each new suggestion plays, and the
+// same one made again does not).
 // Asked for (↻, the marks turned on, an action pointed at), it plays again at once. With reduced
 // motion nothing plays by itself, and one asked for is lit in turn instead of moved.
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { motionMs } from '../canvas/motion'
-import { opMs, type Op } from '../domain/ops'
+import { alike, opMs, type Op } from '../domain/ops'
 import { useInspector } from '../stores/inspector'
 import { useRun } from '../stores/run'
 
@@ -60,11 +61,9 @@ export function useOpPlay(ops: () => readonly Op[], frame: () => string | null, 
   }
 
   watch(
-    () => {
-      const now = ops().map((o) => `${o.key}${o.how}${o.at}${o.to}`).join()
-      return live.value ? now : `${step?.() ?? run.index}|${frame()}|${now}`
-    },
-    () => {
+    () => ({ live: live.value, ops: ops(), at: live.value ? '' : `${step?.() ?? run.index}|${frame()}` }),
+    (now, was) => {
+      if (was && now.live === was.live && now.at === was.at && alike(now.ops, was.ops)) return
       halt()
       solo.value = false
       if (!ins.opsOn || !motionMs() || (live.value && run.doc?.run?.mode !== 'observe')) return

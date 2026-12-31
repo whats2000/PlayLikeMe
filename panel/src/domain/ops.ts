@@ -144,6 +144,35 @@ export function marksOn(doc: UiRun | null, f: ShownFrame, k: number, sid: string
   }
 }
 
+/** the longest a suggestion stays after its step: a rule may rest far longer than its advice is good */
+export const STAND_MS = 10_000
+
+/** An Observe run that is followed: the suggestion of an earlier step that still stands at step `k`,
+ * which made none. A rule that fired rests (its cooldown) and is not looked at meanwhile, so its
+ * suggestion would be gone after one step, too fast to read. It stands while its rule rests on the
+ * same screen; a rule that is looked at again gives a new one or none. `rules` are step `k`'s. */
+export function standingOps(doc: UiRun | null, k: number, rules: readonly UiRule[] | null | undefined, event?: string): Op[] {
+  const steps = doc?.run?.steps ?? []
+  const now = steps[k]
+  if (!doc?.run || !now?.state || !rules || !watched(doc) || steps.at(-1)!.state !== now.state) return []
+  for (let j = k; j >= 0 && steps[j].state === now.state && now.t_ms - steps[j].t_ms <= STAND_MS; j--) {
+    if (!steps[j].would?.length) continue
+    const ops = opsOf(doc, steps[j], null, event)
+    if (ops.length) return j === k ? [] : ops.filter((o) => rules.some((r) => r.event_id === o.event && r.outcome === 'cooling'))
+  }
+  return []
+}
+
+/** `m`, with the suggestion that still stands when the picture's step made none */
+export const withStanding = (m: Marks, f: ShownFrame, stand: readonly Op[]): Marks =>
+  m.ops.length || !stand.length || !(f.own || m.pictured) ? m : { ...m, ops: [...stand], idle: false, lost: false }
+
+/** The same ops, give or take the few pixels a thing found again is off by. */
+export const alike = (a: readonly Op[], b: readonly Op[]): boolean => {
+  const near = (p: OpPoint | null, q: OpPoint | null) => (p && q ? Math.abs(p[0] - q[0]) <= 4 && Math.abs(p[1] - q[1]) <= 4 : p === q)
+  return a.length === b.length && a.every((o, i) => o.key === b[i].key && o.how === b[i].how && near(o.at, b[i].at) && near(o.to, b[i].to))
+}
+
 /** how long its motion takes, ms */
 export const opMs = (o: Op) => (o.kind === 'drag' ? 800 : 520)
 

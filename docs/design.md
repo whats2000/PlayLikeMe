@@ -323,6 +323,15 @@ others faint meanwhile; then all show together. Nothing moves while scrubbing
 or while a run that acts is followed. With reduced motion nothing moves by
 itself, and a replay lights the marks in turn.
 
+While an Observe run is followed, a suggestion stays on the picture, which goes
+on renewing, for as long as its rule rests (its cooldown) on the same screen,
+and for 10 seconds at most: shown at its own step only, it would be gone in
+under a second, before the author has read it. A new suggestion takes its
+place; the same one made again does not move again. It goes when the rule is
+looked at again and does not hold, or the screen is left. The rule is not
+looked at while it rests, so a suggestion the author has followed may stay
+until then. Looking back, each step shows only its own.
+
 Pointing at the frame, or reaching it with the keyboard, shows its tools in the
 upper right: ↻ plays the step again, the finger hides or shows the marks, and
 the zoom fits the frame. The finger is one switch for every step, run and

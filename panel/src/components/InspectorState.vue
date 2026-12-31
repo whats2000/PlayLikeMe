@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n'
 import { dwellUpTo } from '../domain/edges'
 import { boxesOf, featured, frameOf, lastIn, frameNote, waitingAt } from '../domain/inspect'
 import { expectsIn } from '../domain/logLines'
-import { marksOn, opsOf } from '../domain/ops'
+import { marksOn, opsOf, standingOps, withStanding } from '../domain/ops'
 import { formatDuration } from '../domain/timelineBands'
 import { useRecordedFrames, useStepRules } from '../composables/useInspect'
 import { useMarkShown } from '../composables/useMarkShown'
@@ -44,9 +44,10 @@ const shown = computed(() => frameOf(steps.value, run.doc?.run?.frame_ranges ?? 
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
 /** what the step did, listed under the rule that did it */
-const ops = computed(() => opsOf(run.doc, steps.value[k.value], rules.value))
+const stand = computed(() => (run.live ? standingOps(run.doc, k.value, rules.value) : []))
+const ops = computed(() => (stand.value.length ? stand.value : opsOf(run.doc, steps.value[k.value], rules.value)))
 /** drawn on the picture: what the step it is from did */
-const marks = computed(() => marksOn(run.doc, shown.value, k.value, props.sid, rules.value))
+const marks = computed(() => withStanding(marksOn(run.doc, shown.value, k.value, props.sid, rules.value), shown.value, stand.value))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
 
