@@ -8,7 +8,7 @@ import { useI18n } from 'vue-i18n'
 import type { UiNode } from '../api/contract'
 import { boxesOf, type FrameBox, frameNote } from '../domain/inspect'
 import { formatDuration } from '../domain/timelineBands'
-import { marksOn, opRects, opsOf } from '../domain/ops'
+import { marksOn, type Op, opRects, opsOf, standingOps, withStanding } from '../domain/ops'
 import { verdictWords } from '../domain/verdict'
 import { vTooltip } from '../directives/tooltip'
 import { useEventStep } from '../composables/useInspect'
@@ -28,7 +28,7 @@ const props = defineProps<{ state: string; event: string; list: string; index: n
 const { t } = useI18n()
 const run = useRun()
 const ins = useInspector()
-const { steps, sid, def, k, pending, rule, verdict, shown } = useEventStep(
+const { steps, sid, def, k, rules, pending, rule, verdict, shown } = useEventStep(
   () => props.state,
   () => props.event,
 )
@@ -55,14 +55,17 @@ const cond = computed(() => (props.list === 'conditions' ? (rule.value?.conditio
 /** the evidence on the frame: a condition's own box; the frame node shows all; an action that
  * aims at a condition's result shows that box and, when it did not act, a dot at the point it would
  * act on (its centre and offset) */
+const mine = (all: Op[]) => (props.list === 'frame' ? all : all.filter((o) => o.index === props.index).map((o) => ({ ...o, n: 0 })))
+const stand = computed(() => (run.live && (props.list === 'actions' || props.list === 'frame') ? mine(standingOps(run.doc, k.value, rules.value, props.event)) : []))
 const ops = computed(() => {
   if (props.list !== 'actions' && props.list !== 'frame') return []
+  if (stand.value.length) return stand.value
   const all = opsOf(run.doc, steps.value[k.value], rule.value ? [rule.value] : null, props.event)
-  return props.list === 'frame' ? all : all.filter((o) => o.index === props.index).map((o) => ({ ...o, n: 0 }))
+  return mine(all)
 })
 const marks = computed(() =>
   props.list === 'actions' || props.list === 'frame'
-    ? marksOn(run.doc, shown.value, k.value, sid.value, rule.value ? [rule.value] : null, props.event, props.list === 'actions' ? props.index : undefined)
+    ? withStanding(marksOn(run.doc, shown.value, k.value, sid.value, rule.value ? [rule.value] : null, props.event, props.list === 'actions' ? props.index : undefined), shown.value, stand.value)
     : {},
 )
 const boxes = computed<FrameBox[]>(() => {

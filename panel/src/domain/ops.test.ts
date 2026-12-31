@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import toy from '../api/__fixtures__/toy-run.json'
 import type { UiAct, UiRun } from '../api/contract'
 import { frameOf } from './inspect'
-import { idleOf, lostOf, marksOn, opRects, opsOf, opTip, opWords } from './ops'
+import { alike, idleOf, lostOf, marksOn, opRects, opsOf, opTip, opWords, STAND_MS, standingOps, withStanding } from './ops'
 
 const doc = (mode = 'live') => {
   const d = JSON.parse(JSON.stringify(toy)) as UiRun
@@ -147,5 +147,68 @@ describe('what a step did', () => {
     expect(opTip(click, say)).toBe('op.click (497, 171)')
     expect(opTip(drag, say)).toBe('op.drag (10, 20) → (110, 25)')
     expect(opTip(at(doc('observe'), 1)[0], say)).toContain('op.wouldTip')
+  })
+})
+
+describe('Observe, followed: a suggestion stays to be read', () => {
+  /** three steps on one screen: the first suggests, then its rule rests */
+  const resting = (outcome = 'cooling') => {
+    const d = doc('observe')
+    const s = d.run!.steps[1]
+    const more = [0, 700, 1400].map((ms, i) => ({ ...s, seq: s.seq + i, t_ms: s.t_ms + ms, acts: [], would: i ? [] : ALL.slice(0, 2), rules: null }))
+    d.run!.steps = more
+    const rules = [{ ...toy.run.steps[1].rules!.find((r) => r.event_id === 'pick_row_1')!, outcome }] as never
+    return { d, rules, stand: (k = 2, event?: string) => standingOps(d, k, rules, event) }
+  }
+
+  it('it stands while its rule rests, in order', () => {
+    const { stand } = resting()
+    expect(stand().map((o) => [o.n, o.kind, o.how])).toEqual([[1, 'click', 'would'], [2, 'key', 'would']])
+    expect(stand(1)).toHaveLength(2)
+    expect(stand(2, 'pick_row_1')).toHaveLength(2)
+    expect(stand(2, 'other')).toEqual([])
+    expect(stand(0)).toEqual([])                             // the step's own: opsOf gives it
+  })
+
+  it('it is gone once its rule is looked at again, or that is not known', () => {
+    for (const o of ['blocked', 'not_reached', 'disabled', 'error']) expect(resting(o).stand()).toEqual([])
+    expect(standingOps(resting().d, 2, null)).toEqual([])
+  })
+
+  it('it is gone on another screen, and after a while', () => {
+    const left = resting()
+    left.d.run!.steps[2].state = 'menu'
+    expect(left.stand(2)).toEqual([])
+    expect(left.stand(1)).toEqual([])                        // the state looked at, its screen left
+    const long = resting()
+    long.d.run!.steps[2].t_ms = long.d.run!.steps[0].t_ms + STAND_MS + 1
+    expect(long.stand()).toEqual([])
+  })
+
+  it('a newer suggestion takes its place, and a run that acts has none', () => {
+    const { d, stand } = resting()
+    d.run!.steps[1].would = [{ ...ALL[0], at: [10, 10] }]
+    expect(stand().map((o) => o.at)).toEqual([[10, 10]])
+    d.run!.mode = 'live' as never
+    expect(stand()).toEqual([])
+  })
+
+  it('on the picture: only where the step itself has none', () => {
+    const { d, stand } = resting()
+    const f = frameOf(d.run!.steps, [], 2, {})
+    const bare = { ops: [], idle: true, lost: false, step: 2, pictured: true }
+    expect(withStanding(bare, f, stand())).toMatchObject({ idle: false, ops: [{ kind: 'click' }, { kind: 'key' }] })
+    const own = { ...bare, ops: stand().slice(0, 1) }
+    expect(withStanding(own, f, stand())).toBe(own)
+    expect(withStanding(bare, f, [])).toBe(bare)
+  })
+
+  it('the same one made again a few pixels off is the same', () => {
+    const [a, b] = [resting().stand(), resting().stand()]
+    b[0] = { ...b[0], at: [499, 170] }
+    expect(alike(a, b)).toBe(true)
+    b[0] = { ...b[0], at: [520, 170] }
+    expect(alike(a, b)).toBe(false)
+    expect(alike(a, a.slice(1))).toBe(false)
   })
 })

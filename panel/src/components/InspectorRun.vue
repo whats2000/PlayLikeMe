@@ -13,7 +13,7 @@ import type { UiEvent } from '../api/contract'
 import { boxesOf, featured, frameNote, runFrameOf, waitingAt } from '../domain/inspect'
 import { dayClock } from '../domain/clock'
 import { expectsIn } from '../domain/logLines'
-import { idleOf, lostOf, opsOf } from '../domain/ops'
+import { idleOf, lostOf, opsOf, standingOps } from '../domain/ops'
 import { incidentAt, recoveredIndex } from '../domain/keyFrames'
 import { pauseWords } from '../domain/statusWords'
 import { formatDuration, stepKind } from '../domain/timelineBands'
@@ -60,9 +60,11 @@ const events = computed(() => (rules.value ?? []).map((r) => ({ id: r.event_id, 
 const shown = computed(() => runFrameOf(steps.value, run.doc?.run?.frame_ranges ?? [], i.value, recorded.value, s.value?.state))
 const open = computed(() => featured(rules.value, ins.pick))
 const boxes = computed(() => (shown.value.own ? boxesOf(open.value, t).filter((b) => ins.evidence === null || b.index === ins.evidence) : []))
-/** what the step did, drawn on its frame and listed under the rule that did it */
-const ops = computed(() => opsOf(run.doc, s.value, rules.value))
-const idle = computed(() => idleOf(run.doc, s.value, rules.value))
+/** what the step did, drawn on its frame and listed under the rule that did it; followed in Observe,
+ * the suggestion that still stands */
+const stand = computed(() => (run.live ? standingOps(run.doc, i.value, rules.value) : []))
+const ops = computed(() => (stand.value.length ? stand.value : opsOf(run.doc, s.value, rules.value)))
+const idle = computed(() => !stand.value.length && idleOf(run.doc, s.value, rules.value))
 const lost = computed(() => lostOf(run.doc, s.value, rules.value))
 const focus = computed(() => (ins.evidence !== null ? (boxes.value[0]?.rect ?? null) : null))
 const note = computed(() => frameNote(shown.value, t))
