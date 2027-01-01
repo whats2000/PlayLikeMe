@@ -166,8 +166,11 @@ def test_serve_starts_and_stops(tmp_path):
         t.join(WAIT_S)
     assert not t.is_alive() and box["rc"] == 0
     assert not (ws / "daemon.json").exists()
-    assert out == [f"PlayLikeMe at http://127.0.0.1:{port}/?token={token}",
-                   f"MCP at http://127.0.0.1:{port}/mcp (bearer token in {ws / 'token'})"]
+    said = [line.strip("| ") for line in out]
+    assert f"http://127.0.0.1:{port}/?token={token}" in said   # alone on its line: easy to copy
+    assert [line.split(maxsplit=1) for line in said if line.startswith(("MCP", "Token", "Log"))] == [
+        ["MCP", f"http://127.0.0.1:{port}/mcp"], ["Token", str(ws / "token")], ["Log", str(ws / "daemon.log")]]
+    assert "".join(out).isascii() or not str(ws).isascii()   # not a terminal: no colours, no box characters
     assert (ws / "daemon.log").exists()
 
 
@@ -333,4 +336,16 @@ def test_serve_from_a_clone_writes_the_agents_mcp_config(tmp_path):
     mcp = json.loads((clone / ".mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["playlikeme"] == {"type": "http", "url": f"http://127.0.0.1:{port}/mcp",
                                                "headers": {"Authorization": f"Bearer {token}"}}
-    assert out[-1].startswith("MCP config for coding agents written: .mcp.json")
+    assert out[0].startswith("MCP config for coding agents written: .mcp.json")   # the banner comes last
+
+
+def test_banner_keeps_the_address_whole():
+    from pathlib import Path
+
+    from playlikeme.daemon import banner
+    said = (47615, "x" * 43, Path("workspace/token"), Path("workspace/daemon.log"))
+    url = f"http://127.0.0.1:47615/?token={'x' * 43}"
+    boxed = banner.lines(*said, columns=80)
+    assert max(map(len, boxed)) <= 80 and f"| {url} |" in boxed
+    assert url in banner.lines(*said, columns=60)   # too narrow for a box: the address alone
+    assert any("\x1b[" in line and url in line for line in banner.lines(*said, fancy=True))

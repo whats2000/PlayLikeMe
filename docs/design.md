@@ -119,8 +119,10 @@ Nothing else is needed: no Python, no agent, no PlayLikeMe account.
 
 1. Clone the repo, run `uv sync`, and build the panel once:
    `pnpm -C panel install && pnpm -C panel build`.
-2. `uv run playlikeme serve` starts the daemon and prints the panel URL. Run
-   from a clone, it serves the panel built in `panel/dist`, reads the
+2. `uv run playlikeme serve` starts the daemon and prints the panel URL, on a
+   line of its own and after any notes from the start, then the MCP address
+   and where the token and the log are (in the icon's violet; plain when
+   redirected). Run from a clone, it serves the panel built in `panel/dist`, reads the
    clone's `scenarios/` (made when missing) and keeps its own state in the
    clone's `workspace/` (in `.gitignore`); `--ui-dir` names another panel
    build. Where everything goes: What the engine stores.
