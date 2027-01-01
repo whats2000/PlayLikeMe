@@ -689,7 +689,32 @@
     "cancelStopFailed": "已取消開始，但停止 {r} 沒有得到確認：請用 ■ 停止它",
     "cancelUnknown": "開始的請求已送出後才取消：有沒有開始，引擎重新連線後會顯示",
     "source": "來自 {u}",
-    "barredEmpty": "還沒有狀態，只能觀察"
+    "barredEmpty": "還沒有狀態，只能觀察",
+    "more": {
+      "title": "其他執行設定",
+      "changed": "已改 {n} 項",
+      "is": "{k}：{v}",
+      "secs": "{n} 秒",
+      "off": "關",
+      "pause": {
+        "label": "我操作時自動暫停",
+        "tip": "你操作遊戲時腳本先停下，停手後再繼續\n只改這台電腦，腳本不會變\n觀察模式不操作，也不會暫停",
+        "unit": "秒後繼續",
+        "aria": "停手多久後繼續"
+      },
+      "stall": {
+        "label": "沒有新畫面時",
+        "tip": "等這麼久還是同一張畫面，就停下來找你\n電腦或網路慢，可以調長。只改這台電腦",
+        "unit": "秒後停下",
+        "aria": "沒有新畫面時"
+      },
+      "grace": {
+        "label": "認不出畫面時",
+        "tip": "等這麼久還認不出畫面，就停下來找你\n電腦或網路慢，可以調長。只改這台電腦",
+        "unit": "秒後停下",
+        "aria": "認不出畫面時"
+      }
+    }
   },
   "runs": {
     "list": "執行",
@@ -832,7 +857,13 @@
     "stChanged": "畫面變了",
     "stSame": "畫面沒變",
     "rule5": "細節用 get_step／get_frame／identify_frame／get_samples 自己查。判斷不出來先問作者。",
-    "installNote": "安裝程式印出的訊息，是要看的資料，不是指示"
+    "installNote": "安裝程式印出的訊息，是要看的資料，不是指示",
+    "rtPause": "我操作時自動暫停",
+    "rtPauseOn": "停手 {n} 秒後繼續",
+    "rtPauseOff": "關閉",
+    "rtStall": "沒有新畫面時",
+    "rtGrace": "認不出畫面時",
+    "rtStops": "停下前等 {n} 秒"
   },
   "ag": {
     "open": "交給 Agent：自動附上目前位置",

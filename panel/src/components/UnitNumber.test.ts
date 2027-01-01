@@ -50,4 +50,17 @@ describe('UnitNumber', () => {
     await input(w).trigger('blur')
     expect(emitted(w).at(-1)).toBe(100)
   })
+
+  it('a value from elsewhere, out of range or off the step, stays until another is typed', async () => {
+    for (const modelValue of [86400, 1.5]) {
+      const w = make({ modelValue, min: 1, max: 120 })
+      await input(w).trigger('keydown', { key: 'Enter', code: 'Enter' })
+      await input(w).trigger('blur')
+      expect(emitted(w)).toEqual([])
+      expect((input(w).element as HTMLInputElement).value).toBe(String(modelValue))
+      await type(w, '999')
+      await input(w).trigger('blur')
+      expect(emitted(w).at(-1)).toBe(120)
+    }
+  })
 })

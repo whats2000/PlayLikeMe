@@ -22,7 +22,7 @@ export const mine = () => Number(process.env.TEST_PARALLEL_INDEX ?? 0) % WORKERS
 export const BLOCKS: Record<string, string[]> = {
   canvas: ['canvas', 'canvas-panes', 'canvas-slow', 'collapse', 'fold', 'incident-node', 'keys', 'l2drag', 'l2follow', 'l2step', 'level2', 'outline', 'own-code', 'selection', 'shiftsnap', 'step-action'],
   inspector: ['evidence', 'f8', 'incident-flyout', 'inspector', 'inspector-bottom', 'inspector-parity', 'template-marks'],
-  run: ['log', 'long', 'runstart', 'runstart-launch', 'runstart-port', 'status', 'timeline'],
+  run: ['log', 'long', 'runstart', 'runstart-launch', 'runstart-more', 'runstart-port', 'status', 'timeline'],
   composer: ['agent', 'composer-resize', 'dismiss', 'inbox', 'marks', 'vscode-keys'],
   scenarios: ['add-scenario', 'draft-archive', 'frame-keep', 'manage-scenarios', 'scenarios', 'trust', 'versions'],
   checklist: ['checklist', 'checklist-motion', 'checklist-parity'],

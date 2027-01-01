@@ -1,7 +1,7 @@
 // The panel's calls to the daemon's JSON API (src/playlikeme/daemon/api.py). The session cookie
 // set by `/?token=` rides on every call (`credentials: 'same-origin'`).
 import type {
-  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, FrameSettings, FrameSettingsSaved, FrameUsage, GoLiveBody, HandoffAnswer, HandoffBody, Health, InboxItem, InboxList, Incident, Launched, LaunchChoice, LaunchPlan,
+  ChangeLang, ChromePort, ChromePortFound, DraftChanges, DraftSummary, FrameSettings, FrameSettingsSaved, FrameUsage, GoLiveBody, HandoffAnswer, HandoffBody, Health, InboxItem, InboxList, Incident, Launched, LaunchChoice, LaunchPlan, RunSettings, RunSettingsPlan,
   LiveState, OddAnswer, Overview, RestartAnswer, ReturnBody, ScenarioCode, ScenarioStatus, StartRunBody, StateFrames, StepsAnswer, Target, TemplateMark, UiRule, UiRun, VersionEntry,
 } from './contract'
 import { currentLocale } from '../i18n'
@@ -148,6 +148,10 @@ export const api = {
   launchPlan: (id: string) => get<LaunchPlan>(`${scn(id)}/launch`),
   /** open another page or size on this computer (kept in the workspace, never in the scenario) */
   setLaunchPlan: (id: string, body: LaunchChoice) => put<LaunchPlan>(`${scn(id)}/launch`, body),
+  /** how long the next run waits, and the scenario's own values */
+  runSettings: (id: string) => get<RunSettingsPlan>(`${scn(id)}/run-settings`),
+  /** set any of them on this computer (kept in the workspace, never in the scenario) */
+  setRunSettings: (id: string, body: { [K in keyof RunSettings]?: number | null }) => put<RunSettingsPlan>(`${scn(id)}/run-settings`, body),
   /** open the scenario's page in the debug Chrome on `port`, starting Chrome when none is there: the
    * port it ended on is now in use and remembered. Starts no run. */
   launch: (scenario: string, port: number) => post<Launched>('/api/launch', { scenario, port }),

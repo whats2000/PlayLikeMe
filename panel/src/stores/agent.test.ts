@@ -90,6 +90,22 @@ describe('useAgent', () => {
       expect(sent.map((b) => runtimeOf(b.prompt))).toEqual([null, null])
     })
 
+    it('a run setting of this computer is said with the scenario\'s own; one that is the same is not', async () => {
+      const { agent, sent } = setup()
+      const own = { resume_after_idle_ms: 60000, frame_stall_ms: 5000, unknown_grace_ms: 3000 }
+      vi.spyOn(api, 'launchPlan').mockResolvedValue(plan([640, 360]))
+      vi.spyOn(api, 'runSettings').mockResolvedValue({ ...own, resume_after_idle_ms: 0, unknown_grace_ms: 9000, default: own })
+      agent.open = true
+      agent.text = 'look'
+      await flushPromises()
+      await agent.send()
+      expect(runtimeOf(sent[0].prompt)).toEqual([
+        'Pause while the author plays: off (the scenario\'s own: goes on 60 s after they stop)',
+        'When the screen is unknown: stops after 9 s (the scenario\'s own: stops after 3 s)',
+      ])
+      expect((sent[0].context as { runtime?: unknown }).runtime).toEqual({ pause: { now: 0, own: 60000 }, grace: { now: 9000, own: 3000 } })
+    })
+
     it('a run launched at another size says its frames\' size', async () => {
       const { run, agent, sent } = setup()
       vi.spyOn(api, 'launchPlan').mockResolvedValue(plan([640, 360]))

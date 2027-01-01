@@ -509,6 +509,18 @@ export interface LaunchChoice {
   url?: string | null
   window?: [number, number] | null
 }
+/** the run settings this computer may set above the scenario's, in ms; `resume_after_idle_ms` 0: the run
+ * never gives way to the person at the computer */
+export interface RunSettings {
+  resume_after_idle_ms: number
+  frame_stall_ms: number
+  unknown_grace_ms: number
+}
+/** `GET /api/scenarios/{id}/run-settings`: what the next run uses; `default` is the scenario's own (the
+ * live version's). `PUT` takes any of them, null for the scenario's own again. */
+export interface RunSettingsPlan extends RunSettings {
+  default: RunSettings
+}
 /** `POST /api/launch`: the debug Chrome is open on `port` (the one asked for, or the one the profile
  * was already open on), and `tab` is the tab it opened */
 export interface Launched extends ChromePortFound {
