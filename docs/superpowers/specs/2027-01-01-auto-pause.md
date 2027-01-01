@@ -1,6 +1,8 @@
 # What a run uses that this computer may set: other run settings
 
-Status: waiting for the demo (`plm2-auto-pause`) to be approved. No code before that.
+Status: built; the demo (`plm2-auto-pause`) was approved on 2027-01-02. It now lives in design.md: Other run
+settings, What the engine stores (this computer's settings for a scenario) and the `<runtime>` part of the handoff,
+and in ui-data-contract.md (Opening the game's page); those win where they differ.
 
 Changes design.md: "The user comes first" (the wait is "a setting": this says whose, and where),
 "Opening the game's page" (more that this computer sets above the scenario),
