@@ -31,22 +31,27 @@ scenario file, so changing it means editing the author's file.
   at once, and `playlikeme run` on the command line follows the scenario's value, as it does for the page and
   window.
 
-## In the start box
+## In the start box: "Other run settings"
 
-It is a setting, so it looks and works like one in Settings > Advanced, and it is set once and
-rarely again, so at rest it is one line:
+Every start is the same three acts: pick the tab, pick the mode, press *Start*. This is set once
+and rarely again. So (owner, 2027-01-02) nothing rarely used stands between the three, and the box gets one place for
+such settings:
 
-- A group of its own after the mode and the mode's notes, with the settings' line between groups. The mode's
-  section is not split or changed.
-- Folded each time the box opens, as Settings folds what is rarely used: the arrow, "Pause while I play" and,
-  on the right, the value in use ("60 s", "off"), so a value set here is never hidden.
-- Unfolded, as the storage limit's row: a switch, and with it on the slider and the number box.
-  A change is saved once it is settled and the row says so. A button beside the switch goes back to the
-  default and shows only when there is something to undo.
+- **"Other run settings" is the box's last line, under *Start*,** after the settings' line between groups.
+  It is folded each time the box opens, as Settings > Advanced folds what is rarely used.
+  Unfolding it, or changing the mode, moves neither the mode nor *Start*, and Tab goes from the mode to *Start*.
+- **It is for what a run uses, this computer may set above the scenario, and is seldom changed.** A later one is
+  a new row here, never a new place in the box. It holds one for now. The page, the window and the port stay
+  where they are.
+- **What is changed is never hidden**: folded, the line says how many settings differ from the scenario
+  ("1 changed"), and its tooltip says which and to what. Nothing differs, nothing is said.
+- **The setting, "Pause while I play", is a row as in Settings > Advanced** (the storage limit's): a switch, and with
+  it on the slider and the number box. A change is saved once it is settled and the row says so.
+  A button beside the switch goes back to the default and shows only when there is something to undo.
 - *Start*, Ctrl+Enter included, waits for a change being typed or saved. One that could not be saved is said
-  in the box's one error place, and the run does not start.
-- Shown only for Safe and Live: Observe sends no input and never gives way.
-- It is not with the page and the window, because those show only where no debug Chrome is found.
+  in the box's one error place, the group unfolds, and the run does not start.
+- The group shows in every mode. Observe sends no input and never gives way, which the row's tooltip says;
+  what is set there serves the other modes.
 
 ## The agent is always told
 
@@ -59,7 +64,7 @@ no effect here. So whenever this computer's value differs from the scenario's, a
 | `get_status` and `get_scenario` | the line "set on this computer, above the scenario's own", with this added to the window and page |
 | The answer to `propose_change` when the patch changes `settings.resume_after_idle_ms` | that the draft's value will not be used on this computer while its own is set |
 
-Nothing set: none of them says anything. The plm-authoring skill names it beside the window and
+Nothing set: none of them says anything. A setting added to "Other run settings" later is told in the same places. The plm-authoring skill names it beside the window and
 the page. These tell about the next run. What a past run used is in its log's first line:
 `resume_after_idle_ms` and whether it came from `computer` or `scenario`.
 
