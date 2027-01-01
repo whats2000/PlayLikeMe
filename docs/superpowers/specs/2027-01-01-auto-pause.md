@@ -21,8 +21,8 @@ scenario file, so changing it means editing the author's file.
 - What is set in the start box goes before it, **on this computer, for that scenario**, and is
   never written into the scenario. Setting the default again, or the button beside the field,
   forgets it, so a later change of the scenario's value is followed again.
-- `0` means the run does not give way. Otherwise 1–600 seconds, to a tenth. A scenario's own
-  value outside that range still works and is shown as it is.
+- `0` means the run does not give way. Otherwise 1–120 whole seconds. A scenario's own
+  value may be any other (1.5 s, 5 minutes): it still works, is shown as it is, and can be gone back to.
 - It is read **when a run starts** and holds until that run ends. A new version going live in the
   middle brings its own settings, but not over this one. A run carried on after an engine
   restart reads it again.
@@ -33,15 +33,18 @@ scenario file, so changing it means editing the author's file.
 
 ## In the start box
 
-It is set once and rarely again, so it takes one quiet line, in the box's own style:
+It is a setting, so it looks and works like one in Settings > Advanced, and it is set once and
+rarely again, so at rest it is one line:
 
-- A section "While I play" under the mode: the value in words and *Change*, as the port has beside the
-  tabs. "· remembered" when this computer has its own value.
-- *Change* unfolds the mode's kind of segment (Pause / Keep going) and, for Pause, the page and size rows' kind
-  of field: seconds, and the button back to the default.
-- Enter saves and folds. Leaving the field saves. Esc puts the typed value back, then folds,
-  then closes the box. *Start* saves what is typed first, and does not start when it is not valid.
-  What is wrong is said in the box's one error place.
+- A group of its own after the mode and the mode's notes, with the settings' line between groups. The mode's
+  section is not split or changed.
+- Folded each time the box opens, as Settings folds what is rarely used: the arrow, "Pause while I play" and,
+  on the right, the value in use ("60 s", "off"), so a value set here is never hidden.
+- Unfolded, as the storage limit's row: a switch, and with it on the slider and the number box.
+  A change is saved once it is settled and the row says so. A button beside the switch goes back to the
+  default and shows only when there is something to undo.
+- *Start*, Ctrl+Enter included, waits for a change being typed or saved. One that could not be saved is said
+  in the box's one error place, and the run does not start.
 - Shown only for Safe and Live: Observe sends no input and never gives way.
 - It is not with the page and the window, because those show only where no debug Chrome is found.
 
@@ -85,5 +88,5 @@ no folder has that name. `launch` has the same gap today and gets the same clean
 - Store: default again forgets; the entry goes with its scenario, is kept while a deletion can be undone,
   and an orphan goes at start. A broken `workspace.json` is refused, never overwritten.
 - Agent: each row of the table above, set and not set.
-- Panel: the start box's keys, folds, error and Observe; `runtime.pause` in the handoff; five languages.
+- Panel: the start box's fold, settling, error and Observe; `runtime.pause` in the handoff; five languages.
 - Detection is untouched; the reference corpus must pass unchanged.
