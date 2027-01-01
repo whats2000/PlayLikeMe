@@ -53,6 +53,7 @@ class RunSpec:
     view: tuple[tuple[int, int], float | None] | None = None    # the size the run keeps, when not the scenario's
     settings: Path | None = None        # workspace.json: what of the frames is kept, read on each put
     code: Code | None = None            # the scenario is trusted: its own nodes may run
+    given: dict[str, int] | None = None # this computer's run settings, above the scenario's
 
 
 def activity_of(backend):
@@ -99,7 +100,7 @@ def main(conn, spec: RunSpec, target: str) -> None:
         frames = FrameStore(spec.frames_dir, janitor=cleaner, settings=spec.settings)
         runner = Runner(load_scenario(spec.scenario_file, spec.scenario, spec.code), backend, SystemClock(), mode=Mode(spec.mode),
                         incidents_dir=spec.incidents_dir, run_log=run_log, frame_store=frames,
-                        activity=activity_of(backend), writer=writer, view=spec.view)
+                        activity=activity_of(backend), writer=writer, view=spec.view, given=spec.given)
         wake = threading.Event()
         told: tuple | None = None
 

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import threading
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ import numpy as np
 from playlikeme.engine.frames import RULE_VERSION, STREAK_MS, FrameStore, Keep, hold
 from playlikeme.engine.rundb import DB_FILE, RunDb, RunReader, open_run
 from playlikeme.files import swap_in
+from playlikeme.scenario.run_settings import SETTINGS
 from playlikeme.store.frame_settings import FrameSettings, read_settings
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import HandoffQueue
@@ -23,6 +25,7 @@ from playlikeme.store.records import (INCIDENT_FOLDER, INCIDENT_OWNER, INCIDENTS
                                       RUN_FOLDER, RUN_OWNER, RUNS, ensure_excluded)
 from playlikeme.imageio import read_image
 
+_CHOICES = ("launch", "run")   # of workspace.json: what this computer sets, an entry a scenario
 _RUN_NAME = re.compile(r"(?P<scenario>.+)-(?P<n>\d{4,})")
 RUN_ID = re.compile(r"[^\W_][\w.-]*")   # of a run or an incident: it begins with its scenario's name
 RUN_REF = re.compile(r"run/(?P<run>[^\W_][\w.-]*)/(?P<fid>[0-9a-f]{16})")
@@ -43,6 +46,7 @@ class Workspace:
     def __init__(self, root: Path, janitor=None, scenarios: Path | None = None):
         self.root = Path(root)
         self.scenarios_dir = Path(scenarios) if scenarios is not None else self.root / "scenarios"
+        self._settings_lock = threading.Lock()   # one change of workspace.json at a time
         self.janitor = janitor   # a store.janitor.Janitor: frame cleanup then runs off the caller's thread
 
     # -- what a scenario recorded: in its own folder (store/records.py) -----------------------
@@ -177,42 +181,78 @@ class Workspace:
     def launch_choice(self, scenario: str) -> dict:
         """The page and window this computer opens for `scenario` instead of the ones it declares
         (`launch` in workspace.json): any of `url` and `window`, as kept."""
-        try:
-            kept = json.loads((self.root / "workspace.json").read_text(encoding="utf-8"))["launch"][scenario]
-        except (OSError, ValueError, KeyError, TypeError):
-            return {}
-        return {k: kept[k] for k in ("url", "window") if kept.get(k) is not None} if isinstance(kept, dict) else {}
+        return self._choice("launch", scenario, ("url", "window"))
 
     def save_launch_choice(self, scenario: str, choice: dict) -> None:
         """Keep `choice` for `scenario`; an empty one is forgotten."""
+        self._save_choice("launch", scenario, choice)
+
+    def run_choice(self, scenario: str) -> dict:
+        """The run settings this computer uses for `scenario` instead of its own (`run` in
+        workspace.json): any of scenario/run_settings.py's, as kept."""
+        return self._choice("run", scenario, tuple(SETTINGS))
+
+    def save_run_choice(self, scenario: str, choice: dict) -> None:
+        """Keep `choice` for `scenario`; an empty one is forgotten."""
+        self._save_choice("run", scenario, choice)
+
+    def _choice(self, kind: str, scenario: str, parts: tuple[str, ...]) -> dict:
+        try:
+            kept = json.loads(self.settings_file.read_text(encoding="utf-8"))[kind][scenario]
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+        return {k: kept[k] for k in parts if kept.get(k) is not None} if isinstance(kept, dict) else {}
+
+    def _save_choice(self, kind: str, scenario: str, choice: dict) -> None:
         def change(data: dict) -> None:
-            every = data.get("launch")
+            every = data.get(kind)
             every = dict(every) if isinstance(every, dict) else {}
             every.pop(scenario, None)
             if choice:
                 every[scenario] = choice
-            data.pop("launch", None)
+            data.pop(kind, None)
             if every:
-                data["launch"] = every
+                data[kind] = every
         self._change_settings(change)
+
+    def drop_choices(self, present: set[str]) -> list[str]:
+        """Forget what this computer set for the scenarios not in `present`: what is set goes with
+        its scenario. Returns their names; the file is written only when there are any."""
+        try:
+            data = json.loads(self.settings_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        kinds = [k for k in _CHOICES if isinstance(data, dict) and isinstance(data.get(k), dict)]
+        gone = sorted({s for k in kinds for s in data[k]} - present)
+
+        def change(data: dict) -> None:
+            for k in _CHOICES:
+                if isinstance(data.get(k), dict):
+                    data[k] = {s: v for s, v in data[k].items() if s not in gone}
+                    if not data[k]:
+                        del data[k]
+        if gone:
+            self._change_settings(change)
+        return gone
 
     def _change_settings(self, change) -> None:
         """`change` workspace.json's settings in place, keeping the others. A file that is not a
         JSON object is the author's to fix: it is refused, never overwritten."""
-        path = self.root / "workspace.json"
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            data = {}
-        except (OSError, ValueError):
-            data = None
-        if not isinstance(data, dict):
-            raise StoreBroken("workspace.json is not a JSON object")
-        change(data)
-        self.root.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        swap_in(tmp, path)
+        with self._settings_lock:
+            path = self.root / "workspace.json"
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                data = {}
+            except (OSError, ValueError):
+                data = None
+            if not isinstance(data, dict):
+                raise StoreBroken("workspace.json is not a JSON object")
+            change(data)
+            self.root.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            swap_in(tmp, path)
 
     def scenario_ids(self) -> list[str]:
         if not self.scenarios_dir.is_dir():
