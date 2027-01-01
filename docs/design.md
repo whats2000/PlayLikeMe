@@ -488,6 +488,7 @@ later milestone).
 | The pin, what a run last used, and the last draft number given (`last_draft`, so a deleted draft's number is never given again) | `scenarios/<s>/.plm/state.json` | the scenario | Rewritten in place | — | built |
 | The agent's inbox: its items (`handoffs.jsonl`), a handoff's pictures of its marks (`pics/<id>/`), copies of the frames it names (`frames/<id>/`) and an older handoff's screenshot (`shots/<id>.png`); a draft sent back is an item too, with the same pictures and frame copies when the author marked something | `workspace/queue/` | none: an item lives until the agent has dealt with it, then by the limit | A waiting item (`new`, `read`) stays with no limit: a pile is shown, never hidden by expiring it. The rest (`drafted`, `ended`, `withdrawn`, replaced ones included) go 7 days after they were dealt with (counted from the time each reached that state; a restore stops the clock), with their files and their queue lines, at start, after each inbox change and after a settings change. A withdrawn item keeps its files until then (Restore and 重新編寫 need them). The author cannot delete an item (owner, 2026-12-23). A sent-back item whose draft or scenario is deleted by other means is ended by the engine. Files a crash left without their item go at start. What an upgrade cannot move: an item dealt with before its lines carried a time is stamped at the first start of the version that adds them, so it stays 7 days from the upgrade; none of the dropped design's fields was released (`reply_item`, the edit op, `compose`, `edited_at`); a released `answer` line's words (from `reply_handoff`, or `restore_draft(item=)`) stay on that line, shown to nobody in the panel, and go with the item | Dealt-with items 7 days (1–90), in Settings > Advanced; every waiting item beyond it (owner, 2026-12-23) | built: the 7-day limit, kept in workspace.json and read and set over the API, with the stamp at upgrade (spec `2026-12-23-inbox-time-limit.md`); and its row in Settings > Advanced ("Agent 收件匣處理完的留幾天", under the runs kept in 更多, demo `plm2-inbox-keep`). Built: the queue, the five states with every waiting item kept, withdrawn items keeping their files, drafts sent back as items (ended when their draft or scenario goes), rewrite, `/plm-inbox` and the mailbox, the files a crash left |
 | The debug Chrome's profile | `workspace/chrome-profile/` | the app | Never: clearing it would sign the author out of the game | none | built. It was in `%LOCALAPPDATA%\PlayLikeMe\chrome-profile` (Windows), and is moved at start when no Chrome has it open |
+| What this computer sets for a scenario above its own: the page and window (`launch`), and the other run settings (`run`) | `workspace/workspace.json` | the scenario | Set back to the default; or with the scenario, once its deletion can no longer be undone. The entry of a folder removed or renamed by hand goes at the engine's start, when nothing in the folder of scenarios has that name (with no such folder at all, nothing goes) | a page, a size and three numbers a scenario | built |
 | Token, `workspace.json`, `daemon.json`, `daemon.lock`, `restart.json` | `workspace/` | the app | Rewritten in place, or removed on exit | — | built |
 | Shared variables and secrets | `workspace/variables.json`, `workspace/secrets.json` | the app | Rewritten in place; a person deletes one, and the panel names the scenarios that use it first | none | planned |
 | A scenario's variables and secrets, and what was approved for it (names, uses, addresses) | `scenarios/<s>/.plm/variables.json`, `secrets.json`, `approvals.json` | the scenario | Rewritten in place. Never versioned, never in a package. When the scenario is deleted, `secrets.json` is deleted for good at the end of the undo time, not sent to the recycle bin | none | planned |
@@ -685,8 +686,9 @@ one. This is why hand editing has to be as easy as in Klick'r.
 Whenever the user takes control of what the scenario drives, the running
 scenario yields at once: it finishes no new gesture and pauses at a safe
 point, and the panel says why. It resumes after the user has left it alone
-for one minute (a setting), re-identifying the screen first, as after any
-preemption.
+for one minute, re-identifying the screen first, as after any preemption.
+Whether it yields at all, and for how long, is the choice of the person at
+the computer: see the next section.
 
 What counts as taking control depends on the backend. A backend that
 shares the real pointer (a native window) yields to any real mouse or key
@@ -695,6 +697,46 @@ made while that tab's window is in front; the user working in another
 program does not stop it. Input is read from the operating system's
 last-input time, which the browser backend's own input does not touch, so
 the scenario never mistakes itself for the user.
+
+### Other run settings: what this computer sets above the scenario
+
+A setting belongs here when its right value depends on the computer or the
+person at it, not on the scenario. The scenario's value is the default; what is
+set in the start box goes before it, on this computer, for that scenario, and is
+never written into the scenario. The page and the window size are set the same
+way in their own rows (Opening the game's page).
+
+| Setting | In the scenario file | Default | Here |
+|---|---|---|---|
+| Pause while I play | `settings.resume_after_idle_ms` | 60 s | off (`0`), or 1-120 s |
+| When no new picture comes | `limits.frame_stall_ms` | 5 s | 1-60 s |
+| When the screen is unknown | `limits.unknown_grace_ms` | 3 s | 1-60 s |
+
+- Whole seconds. A scenario's own value may be any other: it works, is shown as
+  it is, and can be gone back to. Setting the default again forgets what was set,
+  so a later change of the scenario's value is followed.
+- They are read when a run starts and hold until it ends: a version going live
+  meanwhile brings its own settings, but not over these. A run carried on after
+  an engine restart reads them again. With none set, a run follows the
+  scenario's, a new live version's included.
+- Observe never yields, a replay uses the scenario's own values, *Continue* ends
+  the wait at once, and `playlikeme run` follows the scenario.
+- **In the start box they are the last line, under *Start***, folded at every
+  opening: tab, mode, *Start* is every start, and nothing rarely used stands
+  between them (owner). A later setting of this kind is a new row there. Folded,
+  the line says how many differ. A change is saved once it is settled, as in
+  Settings > Advanced; *Start* waits for one being typed or saved, and does not
+  start when it could not be kept. In a low window the rows scroll inside the box.
+- **The agent is always told** when one differs, with both values: in every
+  handoff's `<runtime>`, in `get_status` and `get_scenario`, and in the answer to
+  a `propose_change` whose draft changes a value that is not used here. A setting
+  added later is told in the same places. What a run used, and whether each came
+  from the `computer` or the `scenario`, is on its log's first line.
+
+A setting that is the author's tuning of the scenario (how input is humanised,
+how many repeats count as stuck) does not belong here but in the scenario. Its
+place in the panel is still to be built: "Scenario settings" in the gear menu,
+beside Advanced, whose changes go through a draft (owner, 2027-01-02).
 
 ### Humanised input is configurable
 
@@ -1834,8 +1876,8 @@ only writes in the handoff's id, which the panel cannot know yet.
   a run stopped, the deciding rule or the step's frame: what the author
   wants the agent to look at is marked, and what is marked is in the words.
 - **`<runtime>` is what is set on this computer above the scenario.** The window
-  size and the page typed in the start box, and the size of the frames of the
-  run shown, each beside the scenario's own value and only where the two
+  size and the page typed in the start box, the other run settings, and the size
+  of the frames of the run shown, each beside the scenario's own value and only where the two
   differ; none of it differs, no section. It says that the scenario does not
   have it and is not to be given it unasked. 預覽 shows it like the rest.
 - **`<install>` is what the installer printed**, when the packages of the

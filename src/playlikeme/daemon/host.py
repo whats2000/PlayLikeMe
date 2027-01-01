@@ -30,6 +30,7 @@ from playlikeme.engine.runner import Mode, RunStatus, Runner
 from playlikeme.i18n import LANGS
 from playlikeme.imageio import read_image
 from playlikeme.scenario.launch import at_density, view_for
+from playlikeme.scenario.run_settings import usable
 from playlikeme.store.frame_budget import FrameBudget
 from playlikeme.store.git import StoreError
 
@@ -231,6 +232,7 @@ class RunnerHost:
             loaded = self.auth.load_live(scenario)
             _something_in(loaded, mode)
             view = view_for(loaded.scenario, self.auth.ws.launch_choice(scenario))   # what the launch opened
+            given = usable(self.auth.ws.run_choice(scenario))
             isolated = getattr(self.backend_factory, "isolated", None)
             if isolated is not None:
                 self._finish_old(scenario, leaving=1)
@@ -238,7 +240,7 @@ class RunnerHost:
                 run.log.close()          # the process writes it
                 runner = RunProcess(loaded, RunSpec(loaded.file, str(mode), run.log.path, run.frames.dir,
                                                     self.auth.ws.run_incidents_dir(run.id), isolated(), continues, scenario,
-                                                    view, self.auth.ws.settings_file, loaded.code))
+                                                    view, self.auth.ws.settings_file, loaded.code, given))
                 h = _Hosted(run.id, scenario, "live", str(mode), runner, runner, run.log, None, target=target, view=view)
                 return self._launch(h, target)
             clock = self.clock_factory()
@@ -247,7 +249,7 @@ class RunnerHost:
             run = self.auth.ws.new_run(scenario)
             runner = Runner(loaded, backend, clock, mode=mode,
                             incidents_dir=self.auth.ws.run_incidents_dir(run.id), run_log=run.log,
-                            frame_store=run.frames, activity=activity_of(backend), view=view)
+                            frame_store=run.frames, activity=activity_of(backend), view=view, given=given)
             run.log.continues = continues
             h = _Hosted(run.id, scenario, "live", str(mode), runner, backend, run.log, None, target=target, view=view)
             return self._launch(h, target)

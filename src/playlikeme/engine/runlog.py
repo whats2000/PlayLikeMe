@@ -96,6 +96,7 @@ class RunLog:
         glue = False
         self.count = 0   # lines in the file: the number of the next one
         self.continues: str | None = None   # the run this one carries on from; named on its first line
+        self.run_settings: dict | None = None   # what it waits for and where each came from; on its first line too
         if self.path.is_file() and self.path.stat().st_size:
             with self.path.open("rb") as f:
                 f.seek(-1, 2)
@@ -114,6 +115,8 @@ class RunLog:
         line = record(report, t_ms, frame_id, values, version, mode)
         if self.continues is not None and self.count == 0:
             line["continues"] = self.continues
+        if self.run_settings is not None and self.count == 0:
+            line["run_settings"] = self.run_settings
         self._f.write(json.dumps(line, ensure_ascii=False) + "\n")
         self._f.flush()
         self.count += 1

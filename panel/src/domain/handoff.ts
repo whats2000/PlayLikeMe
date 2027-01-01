@@ -10,6 +10,7 @@ import { codeLines } from './codeRef'
 import { anyTimeStates } from './edges'
 import { expandTokens } from './markText'
 import { spanOf, type MarkTarget } from './markTarget'
+import { RUN_SETTINGS } from './runSettings'
 
 /** a feedback mark as the agent gets it: its number, what it points at, the author's note on it;
  * `address`: where the agent's tools find it (markAddress), null when it has none */
@@ -41,10 +42,16 @@ export interface ReviewContext {
 
 /** what the author set in the start box on this computer, and the size the run shown was launched at:
  * each only where it is not the scenario's own (`own`), which it ranks above and never changes */
+const RT_LABEL = { pause: 'rtPause', stall: 'rtStall', grace: 'rtGrace' } as const
+
 export interface RuntimeContext {
   window?: { now: [number, number]; own: [number, number] }
   page?: { now: string; own: string | null }
   frames?: { now: [number, number]; own: [number, number] }
+  /** the run settings (domain/runSettings.ts), in ms; a pause of 0: never */
+  pause?: { now: number; own: number }
+  stall?: { now: number; own: number }
+  grace?: { now: number; own: number }
 }
 
 export interface HandoffContext {
@@ -366,6 +373,11 @@ export function buildHandoff(c: HandoffContext, tr: Tr = globalT as Tr, now: Dat
   const { window: win, page, frames } = c.runtime ?? {}
   if (win) runtime.push(labelled('rtWindow', tr('ho.rtOwn', { v: size(win.now), o: size(win.own) })))
   if (page) runtime.push(labelled('rtPage', tr('ho.rtOwn', { v: escapeTags(page.now), o: page.own === null ? tr('ho.rtNone') : escapeTags(page.own) })))
+  for (const { word } of RUN_SETTINGS) {
+    const v = c.runtime?.[word]
+    const say = (ms: number) => (word !== 'pause' ? tr('ho.rtStops', { n: ms / 1000 }) : ms ? tr('ho.rtPauseOn', { n: ms / 1000 }) : tr('ho.rtPauseOff'))
+    if (v) runtime.push(labelled(RT_LABEL[word], tr('ho.rtOwn', { v: say(v.now), o: say(v.own) })))
+  }
   if (frames) runtime.push(labelled('rtFrames', tr('ho.rtOwn', { v: size(frames.now), o: size(frames.own) })))
 
   // <install>: what the installer printed, for a mark on packages that would not install

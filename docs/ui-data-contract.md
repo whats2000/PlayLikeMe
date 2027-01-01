@@ -431,6 +431,22 @@ null, or the default itself, goes back to the default. A page that is not http o
 `bad_url` (400), a size that is not two whole numbers from 1 to 16384 is `bad_window` (400);
 either way nothing is kept.
 
+`GET /api/scenarios/{id}/run-settings` answers how long the next run waits, in ms: the value set
+on this computer, else the scenario's own (the live version's). An unknown scenario is 404.
+
+| field | type | source |
+|---|---|---|
+| `resume_after_idle_ms` | int | how long after the person at the computer stops the run goes on; 0: it never gives way to them |
+| `frame_stall_ms` | int | how long without a new picture before the run stops |
+| `unknown_grace_ms` | int | how long on an unknown screen before it stops |
+| `default` | object | the same three, the scenario's own |
+
+`PUT` with any of them keeps them for this computer (`run.<id>` in `workspace.json`) and answers
+what GET then answers. One left out stays; null, or the default itself, goes back to the default.
+Each is whole seconds: 1-120 s, or 0, for the first, 1-60 s for the other two. Anything else is
+`bad_run_setting` (400), whose sentence names it, and nothing is kept. They are for the next run:
+one going on keeps what it started with.
+
 `POST /api/launch` with `{"scenario": "<id>", "port": <1024-65535>}` opens it in the debug
 Chrome on `port`, starting Chrome (on PlayLikeMe's own profile, `chrome-profile/` in the
 workspace, detached from the daemon)
@@ -662,7 +678,8 @@ frame (the panel sends no `stop`, `judgements` or `review` details any more).
 
 Every handoff and every draft sent back also has `runtime` in its `context`, and `<runtime>`
 in its text, when something here ranks above the scenario: `window` and `page` (set in the
-start box) and `frames` (the size of the run shown), each `{now, own}`, only where the two differ.
+start box), `pause`, `stall` and `grace` (the run settings, in ms, in the order above) and `frames`
+(the size of the run shown), each `{now, own}`, only where the two differ.
 
 Gaps: a hit means the frame, replayed alone, decides differently; effects that need earlier
 steps (counters, cooldowns, expects) are not attributed, and only frames still kept are

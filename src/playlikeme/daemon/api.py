@@ -37,6 +37,7 @@ from playlikeme.daemon.restart import AlreadyRestarting
 from playlikeme.daemon.wire import handoff_json, item_json, mark_entry, to_json
 from playlikeme.engine.runner import Mode
 from playlikeme.scenario.launch import choice_error, resolve, with_choice
+from playlikeme.scenario.run_settings import SETTINGS, bad_setting, own, usable
 from playlikeme.store.frame_settings import write_settings
 from playlikeme.store.git import StoreBroken
 from playlikeme.store.handoffs import subject
@@ -1018,6 +1019,43 @@ async def set_launch(request):
     return await run_in_threadpool(_launch_state, request, sid, default)
 
 
+# -- the run settings this computer sets above the scenario's (scenario/run_settings.py) ---------
+
+async def run_settings(request):
+    """How long the next run waits (ms) for the person at the computer, for a new picture and on an
+    unknown screen. `default` is the live version's own; this computer's goes before it."""
+    sid = await _scenario(request)
+    return await run_in_threadpool(_run_settings_state, request, sid)
+
+
+def _run_settings_state(request, sid: str) -> dict:
+    auth = _auth(request)
+    default = own(auth.look(sid).scenario)
+    return {**default, **usable(auth.ws.run_choice(sid)), "default": default}
+
+
+async def set_run_settings(request):
+    """Any of them, for this scenario on this computer; kept in this workspace, never in the scenario.
+    One left out stays; null, or the default itself, goes back to the default."""
+    sid, body = await _scenario(request), await _body(request)
+    given = {k: body[k] for k in SETTINGS if k in body}
+
+    def save() -> dict:
+        auth = _auth(request)
+        default = own(auth.look(sid).scenario)
+        if wrong := bad_setting(given, default):
+            s = SETTINGS[wrong]
+            raise ApiError(400, f"{wrong} is a whole number of seconds from 1 to {s.high_s}, in ms"
+                           + (", or 0 for never" if s.off else ""), "bad_run_setting")
+        kept = {**usable(auth.ws.run_choice(sid)), **given}
+        try:
+            auth.ws.save_run_choice(sid, {k: v for k, v in kept.items() if v is not None and v != default[k]})
+        except StoreBroken as e:   # nothing changed: the file is the author's to fix
+            raise ApiError(500, _one_line(e)) from None
+        return _run_settings_state(request, sid)
+    return await run_in_threadpool(save)
+
+
 # status of each way a launch fails; the code is what the panel words in its own language
 _LAUNCH_FAILS = {launch.NO_CHROME: 503, launch.PORT_BUSY: 409, launch.PROFILE_OPEN: 409, launch.TIMEOUT: 504}
 
@@ -1136,6 +1174,8 @@ def routes() -> list[Route]:
         _route("/api/chrome-port", set_chrome_port, ("PUT",)),
         _route("/api/scenarios/{id}/launch", launch_plan),
         _route("/api/scenarios/{id}/launch", set_launch, ("PUT",)),
+        _route("/api/scenarios/{id}/run-settings", run_settings),
+        _route("/api/scenarios/{id}/run-settings", set_run_settings, ("PUT",)),
         _route("/api/launch", launch_chrome, post),
         _route("/api/runs", start_run, post),
         _route("/api/runs/replay", replay_run, post),

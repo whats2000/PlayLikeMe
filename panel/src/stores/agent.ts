@@ -15,6 +15,7 @@ import { frameOf, runFrameOf } from '../domain/inspect'
 import { buildHandoff, markAddress, type HandoffContext, type RuntimeContext } from '../domain/handoff'
 import { keyFrames } from '../domain/keyFrames'
 import { spanOf, type MarkTarget } from '../domain/markTarget'
+import { RUN_SETTINGS } from '../domain/runSettings'
 import { runLabel } from '../domain/runStart'
 import type { Status } from '../domain/status'
 import { NOT_HERE, statusWords } from '../domain/statusWords'
@@ -25,6 +26,7 @@ import { useConnection } from './connection'
 import { useMarks, type Kept } from './marks'
 import { useReview } from './review'
 import { useRun } from './run'
+import { useRunSettings } from './runSettings'
 import { useRunStart } from './runStart'
 import { refKey, useSelection, type Ref } from './selection'
 import { useToasts } from './toasts'
@@ -113,6 +115,7 @@ const SCENARIO_PART: ReadonlySet<MarkTarget['kind']> = new Set(['node', 'area', 
 export const useAgent = defineStore('agent', () => {
   const run = useRun()
   const runStart = useRunStart()
+  const settings = useRunSettings()
   const sel = useSelection()
   const canvas = useCanvas()
   const review = useReview()
@@ -249,14 +252,16 @@ export const useAgent = defineStore('agent', () => {
     if (p?.default && differ(p.window, p.default.window)) out.window = { now: p.window, own: p.default.window }
     if (p?.default && p.url !== null && p.url !== p.default.url) out.page = { now: p.url, own: p.default.url }
     if (d?.run && differ(d.run.viewport, d.scenario.viewport)) out.frames = { now: d.run.viewport!, own: d.scenario.viewport }
+    const s = settings.plan
+    for (const { key, word } of RUN_SETTINGS) if (s && settings.differing.includes(key)) out[word] = { now: s[key], own: s.default[key] }
     return Object.keys(out).length ? out : null
   })
   /** the read of what is set here, asked whenever the composer opens (never rejects) */
-  let runtimeAsk: Promise<void> = Promise.resolve()
+  let runtimeAsk: Promise<unknown> = Promise.resolve()
   watch(
     () => [open.value, run.doc?.scenario.id, versions.live] as const,
     ([o, id]) => {
-      if (o && id) runtimeAsk = runStart.knowPlan()
+      if (o && id) runtimeAsk = Promise.all([runStart.knowPlan(), settings.know()])
     },
     { immediate: true },
   )

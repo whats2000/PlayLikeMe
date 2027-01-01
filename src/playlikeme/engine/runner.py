@@ -28,6 +28,7 @@ from playlikeme.frame import Frame
 from playlikeme.i18n import t
 from playlikeme.nodes.protocol import Verdict
 from playlikeme.scenario.launch import at_density
+from playlikeme.scenario.run_settings import SETTINGS, own
 from playlikeme.scenario.schema import Event
 
 
@@ -124,14 +125,16 @@ def _deciding(records: list[ConditionRecord]) -> ConditionRecord | None:
 class Runner:
     def __init__(self, loaded, backend, clock, mode: Mode = Mode.LIVE,
                  incidents_dir: Path | None = None, seed: int = 0, activity=None,
-                 run_log=None, frame_store=None, writer=None, view=None):
+                 run_log=None, frame_store=None, writer=None, view=None, given: dict | None = None):
         """`view` ((width, height) in device pixels, density): the size the run keeps to its end, whatever
-        version it runs; None: the scenario's own.
+        version it runs; None: the scenario's own. `given`: this computer's run settings (ms, by name,
+        scenario/run_settings.py), above the scenario's in the same way; one not in it is the scenario's.
         `writer` (a store.janitor.Janitor) takes everything a step leaves to be kept or told
         (frames, the log, the listeners), in order, on its own thread, so the
         loop never waits for a disk or a reader. None: all of it is done within the step."""
         self.loaded = loaded
         self.scenario = loaded.scenario
+        self.given = dict(given or {})
         self.backend = backend
         self.clock = clock
         self.mode = mode
@@ -165,6 +168,9 @@ class Runner:
         self._held_reason = ""
         self.stop_reason = ""
         self.run_log = run_log
+        if run_log is not None:
+            run_log.run_settings = {k: {"ms": self._run_setting(k), "from": "computer" if k in self.given else "scenario"}
+                                    for k in SETTINGS}
         self.frame_store = frame_store
         self.writer = writer
         self._behind, self._behind_lock = [0, 0], threading.Lock()   # waiting to be written: steps, bytes of frames
@@ -270,9 +276,13 @@ class Runner:
                 return
             self.status = status
 
+    def _run_setting(self, name: str) -> int:
+        """This computer's value when it set one, else that of the version the run is on (ms)."""
+        return self.given.get(name, own(self.scenario)[name])
+
     def yield_reason(self, lang: str = "en") -> str:
         return t(getattr(self.activity, "reason_key", "pause.user_active"), lang).format(
-            seconds=f"{self.scenario.settings.resume_after_idle_ms / 1000:g}")
+            seconds=f"{self._run_setting('resume_after_idle_ms') / 1000:g}")
 
     def _beside_user(self) -> bool:
         """It observes a game the user is playing. A replay has nobody beside it: it stops where the
@@ -288,7 +298,7 @@ class Runner:
             return False
         if self._resumed_ms is not None and idle >= self.clock.now_ms() - self._resumed_ms:
             return False                          # no touch since the user pressed continue
-        return idle < self.scenario.settings.resume_after_idle_ms
+        return idle < self._run_setting("resume_after_idle_ms")
 
     # -- stepping -----------------------------------------------------------
 
@@ -634,7 +644,7 @@ class Runner:
         if frame.seq == self._last_seq:
             # No new frame: nothing to decide on. Only the stall clock runs.
             report.state, report.status = self.state, self.status
-            if now - self._last_new_ms >= self.scenario.limits.frame_stall_ms:
+            if now - self._last_new_ms >= self._run_setting("frame_stall_ms"):
                 return self._cannot_look(report, IncidentKind.CAPTURE_STALLED, "pause.capture_stalled",
                                          seconds=f"{(now - self._last_new_ms) / 1000:.1f}")
             return report
@@ -698,7 +708,7 @@ class Runner:
             # Beside the user it only watches: they walk where the scenario does not know its way, and
             # seeing that is what they run it for (with no states yet, every screen is unknown)
             if (self.scenario.states and not self._beside_user()
-                    and now - self._unknown_since >= self.scenario.limits.unknown_grace_ms):
+                    and now - self._unknown_since >= self._run_setting("unknown_grace_ms")):
                 if self._recoveries:
                     key, args = "pause.unknown_after_recovery", {"count": self._recoveries}
                 return self._pause(report, IncidentKind.UNKNOWN_STATE, key, **args)

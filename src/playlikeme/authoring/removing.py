@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from playlikeme.authoring.adding import AddError, _remove, move_folder
+from playlikeme.store.git import StoreError
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +62,7 @@ class Removing:
         self._timer: threading.Timer | None = None
         self._closed = False
         self._sweep()              # a daemon that ended meanwhile left these
+        self._forget()
         self._later()
 
     def _aside(self) -> list[tuple[int, str, Path]]:
@@ -88,6 +90,7 @@ class Removing:
             self._auth._repos.pop(scenario, None)
         if not binned:
             self._sweep()
+            self._forget()
         self._later()
         return binned
 
@@ -103,6 +106,21 @@ class Removing:
             except OSError:
                 log.exception("%s could not be deleted yet", p.name)
         return bool(self._gone())
+
+    def _forget(self) -> None:
+        """What this computer set for a scenario (workspace.json) goes with it, once its deletion can
+        no longer be undone. So does what one removed or renamed by hand left. Anything in the folder
+        of scenarios counts, a link to a drive not there now included; with no such folder, nothing goes."""
+        d = self._auth.ws.scenarios_dir
+        try:
+            with self._auth._lock:
+                present = {p.name for p in d.iterdir()} | {name for _, name, _ in self._aside()}
+                gone = self._auth.ws.drop_choices(present)
+        except (OSError, StoreError) as e:
+            log.warning("what this computer set for scenarios no longer there was kept: %s", e)
+            return
+        if gone:
+            log.info("forgot what this computer set for %s: no longer there", ", ".join(gone))
 
     def restore(self, scenario: str) -> None:
         """Undo the last `remove` of it."""
@@ -141,6 +159,7 @@ class Removing:
                 self._recycle(at, name)
             except Exception:
                 log.exception("%s could not go to the recycle bin: it stays set aside", name)
+        self._forget()
         if waiting:
             self._later()
 

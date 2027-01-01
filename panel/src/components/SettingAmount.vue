@@ -47,6 +47,8 @@ function onEsc(e: KeyboardEvent): void {
   show(null)
   if (el) el.value = String(props.value)
 }
+/** whatever asks (a start) has it settled now, the keys not rested yet included */
+defineExpose({ settle })
 // closed while the slider's keys were about to settle: the value was chosen
 onBeforeUnmount(() => {
   if (keyed !== undefined) settle()
@@ -56,7 +58,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="sa" :class="{ sliding }" @keydown.esc="onEsc">
     <div class="sa-sl" @click="settle" @keydown="onSliderKey" @focusout="settle">
-      <Slider :model-value="shown" :min="min" :max="max" :step="step" :aria-label="label" @update:model-value="show($event as number)" @slideend="settle" />
+      <Slider :model-value="Math.min(max, Math.max(min, shown))" :min="min" :max="max" :step="step" :aria-label="label" @update:model-value="show($event as number)" @slideend="settle" />
     </div>
     <UnitNumber :model-value="shown" :min="min" :max="max" :step="step" :unit="unit" :label="label" @update:model-value="show" @settle="settle" />
   </div>

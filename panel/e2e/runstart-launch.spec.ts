@@ -110,6 +110,8 @@ function geometry() {
   const R = b.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)
   const rect = (el: Element) => el.getBoundingClientRect()
   const shown = (el: Element) => {
+    // the other run settings' rows are folded away, in the settings' own sizes: runstart-more.spec has them
+    if (el.closest('.rsm-all')) return false
     const r = rect(el)
     const s = getComputedStyle(el)
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden'
@@ -149,7 +151,7 @@ function geometry() {
   const h28 = (name: string, el: Element) => {
     if (Math.abs(rect(el).height - 28) > 0.6) out.heights.push(`${name} ${rect(el).height}`)
   }
-  for (const [name, sel] of [['header', '.rsp-h'], ['⟳', '.rsp-ib'], ['tab', '.rsp-tab'], ['segment', '.rsp-seg'], ['field', 'input'], ['改', '.rsp-link'], ['button', '.rsp-go'], ['row', '.rsp-row'], ['line', '.rsp-stat']] as const) {
+  for (const [name, sel] of [['header', '.rsp-h'], ['⟳', '.rsp-ib'], ['tab', '.rsp-tab'], ['segment', '.rsp-seg'], ['field', 'input'], ['改', '.rsp-link'], ['other run settings', '.rsm-h'], ['button', '.rsp-go'], ['row', '.rsp-row'], ['line', '.rsp-stat']] as const) {
     for (const el of all(sel)) h28(name, el)
   }
   for (const el of all('.rsp-ib, .rsp-pgo')) if (Math.abs(rect(el).width - 28) > 0.6) out.heights.push(`⟳ width ${rect(el).width}`)

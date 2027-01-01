@@ -118,6 +118,7 @@ class RunDb:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.continues: str | None = None   # the run this one carries on from; named on its first step
+        self.run_settings: dict | None = None   # what it waits for and where each came from; on its first step too
         self._wall, self._full_ms, self._budget = wall, full_ms, around_bytes
         # the run's writer thread is not the one that opened it; only one uses it at a time
         self._c = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False, timeout=5.0)
@@ -164,6 +165,8 @@ class RunDb:
         line = record(report, t_ms, frame_id, values, version, mode)
         if self.continues is not None and self.count == 0:
             line["continues"] = self.continues
+        if self.run_settings is not None and self.count == 0:
+            line["run_settings"] = self.run_settings
         return self._keeping(self._put, line, self._wall())
 
     def _keeping(self, fn: Callable, *args):

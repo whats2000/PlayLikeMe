@@ -35,6 +35,7 @@ import { isBlankUrl, isLastTarget, isRemembered, parsePage, parsePort, parseWind
 import { t } from '../i18n'
 import { useConnection, type WsItem } from './connection'
 import { HOSTED, useRun } from './run'
+import { useRunSettings } from './runSettings'
 import { useToasts } from './toasts'
 import { useVersions } from './versions'
 
@@ -66,6 +67,7 @@ export const useRunStart = defineStore('runStart', () => {
   const run = useRun()
   const toasts = useToasts()
   const versions = useVersions()
+  const settings = useRunSettings()
 
   const isOpen = ref(false)
   /** when the popover opened (ms): keys right after it belong to the key that opened it */
@@ -214,8 +216,10 @@ export const useRunStart = defineStore('runStart', () => {
 
   // the scenario is known only once its document is read: a box opened before that reads it then
   watch(scenario, () => {
-    if (isOpen.value) void readPlan()
-    else plan.value = null // it was the other scenario's
+    if (isOpen.value) {
+      void readPlan()
+      void settings.know()
+    } else plan.value = null // it was the other scenario's
   })
 
   /** the port in use, best effort: a daemon that cannot say leaves the tabs working */
@@ -354,6 +358,7 @@ export const useRunStart = defineStore('runStart', () => {
     void refreshTargets()
     void readPort()
     void readPlan()
+    void settings.know()
   }
 
   /** a cancel asked while a start was in flight: its answer is undone */
@@ -378,6 +383,7 @@ export const useRunStart = defineStore('runStart', () => {
     error.value = null
     portMsg.value = null
     planMsg.value = null
+    settings.clearError()
     portEditing.value = false
     looked.value = null
     clearTimeout(followTimer)

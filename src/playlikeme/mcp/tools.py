@@ -26,6 +26,7 @@ from playlikeme.daemon.frames import encode
 from playlikeme.daemon.wire import to_json
 from playlikeme.imageio import read_image
 from playlikeme.scenario.launch import resolve, view_for, with_choice
+from playlikeme.scenario.run_settings import differing, own, usable
 from playlikeme.store.git import StoreError
 from playlikeme.store.handoffs import subject
 from playlikeme.store.marks import Mark
@@ -154,8 +155,8 @@ def _inbox_line(auth: Authoring) -> list[str]:
 def _set_here(auth: Authoring, scenario: str) -> list[str]:
     """What the author set in the start box on this computer: runtime values, above the scenario's own
     and not in its file, so an agent that reads only the file would not know of them."""
-    choice = auth.ws.launch_choice(scenario)
-    if not choice:
+    choice, run = auth.ws.launch_choice(scenario), auth.ws.run_choice(scenario)
+    if not choice and not run:
         return []
     try:
         s = auth.look(scenario).scenario
@@ -169,7 +170,23 @@ def _set_here(auth: Authoring, scenario: str) -> list[str]:
                    f"(the scenario's: {own.window[0]}x{own.window[1]})")
     if now.url != own.url:
         out.append(f"page {now.url} (the scenario's: {own.url or 'none'})")
+    out += [f"{_run_words(k, here)} (the scenario's: {theirs})" for k, (here, theirs) in differing(s, run).items()]
     return [f"set on this computer, above the scenario's own: {'; '.join(out)}"] if out else []
+
+
+def _run_words(name: str, ms: int) -> str:
+    return f"{name} {ms}" + (", so a run never gives way to the person at the computer" if ms == 0 else "")
+
+
+def _not_used_here(auth: Authoring, scenario: str, ref: str) -> str:
+    """A line for each run setting the draft changes while this computer has its own: the agent would
+    otherwise wait for a change that does nothing here."""
+    here = usable(auth.ws.run_choice(scenario))
+    if not here:
+        return ""
+    was, now = own(auth.look(scenario).scenario), own(auth.look(scenario, ref).scenario)
+    return "".join(f"\n{k} {now[k]} of this draft is not used on this computer: the author set {v} here, above the "
+                   "scenario's own. Tell them." for k, v in here.items() if now[k] != was[k] and now[k] != v)
 
 
 @_errors
@@ -674,7 +691,8 @@ def propose_change(auth: Authoring, scenario: str, patch: dict, reason: str,
         summary = f"verify failed: {e}"
     moved = "" if old is None else f"; draft/{old} is in the archive, replaced by it"
     dealt = "" if iid is None else f"; item {iid} drafted (tell the author in the chat)"
-    return [_text(f"proposed {ref}{moved}{dealt}; the author decides whether it goes live\n{summary}")]
+    return [_text(f"proposed {ref}{moved}{dealt}; the author decides whether it goes live"
+                  f"{_not_used_here(auth, scenario, ref)}\n{summary}")]
 
 
 @_errors

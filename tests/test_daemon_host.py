@@ -399,7 +399,7 @@ def test_a_yield_in_the_game_tab_says_so_in_every_language():
         reason_key = "pause.user_in_tab"
 
     fake = SimpleNamespace(activity=InTab(idle=0),
-                           scenario=SimpleNamespace(settings=SimpleNamespace(resume_after_idle_ms=60_000)))
+                           _run_setting=lambda name: {"resume_after_idle_ms": 60_000}[name])
     fake.yield_reason = lambda lang="en": Runner.yield_reason(fake, lang)
     status, reason, reasons = RunnerHost._waiting(fake, SimpleNamespace(status=RunStatus.YIELDED))
     assert status == "yielded" and reason == reasons["en"] == fake.yield_reason()

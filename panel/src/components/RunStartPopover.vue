@@ -22,8 +22,10 @@ import { vTooltip } from '../directives/tooltip'
 import { hostOf, MODES, stepMode } from '../domain/runStart'
 import { useConnection } from '../stores/connection'
 import { useRun } from '../stores/run'
+import { useRunSettings } from '../stores/runSettings'
 import { OPEN_GUARD_MS, READY_GUARD_MS, useRunStart } from '../stores/runStart'
 import { useVersions } from '../stores/versions'
+import RunStartMore from './RunStartMore.vue'
 import RunStartPlan from './RunStartPlan.vue'
 import RunStartPort from './RunStartPort.vue'
 
@@ -32,6 +34,7 @@ const WATCH_MS = 1000
 
 const { t } = useI18n()
 const rs = useRunStart()
+const settings = useRunSettings()
 const conn = useConnection()
 const versions = useVersions()
 const run = useRun()
@@ -41,6 +44,7 @@ const root = ref<HTMLElement | null>(null)
 const area = ref<HTMLElement | null>(null)
 const portField = ref<InstanceType<typeof RunStartPort> | null>(null)
 const pageRow = ref<InstanceType<typeof RunStartPlan> | null>(null)
+const more = ref<InstanceType<typeof RunStartMore> | null>(null)
 const windowRow = ref<InstanceType<typeof RunStartPlan> | null>(null)
 const errEl = ref<HTMLElement | null>(null)
 const goEl = ref<{ $el: HTMLElement } | null>(null)
@@ -96,6 +100,7 @@ type Said = { key: string; args: Record<string, string | number>; offline?: bool
 const said = computed<Said | null>(() => {
   if (rs.planMsg) return rs.planMsg
   if (rs.portMsg) return rs.portMsg
+  if (settings.error) return settings.error
   if (rs.error) return rs.error
   if (conn.offline) return { key: 'start.err.offlineOpen', args: {}, offline: true }
   return null
@@ -154,9 +159,22 @@ async function launch(): Promise<void> {
   for (const row of [pageRow.value, windowRow.value]) if (row?.pending() && !(await row.commit())) return
   void rs.launch(port)
 }
+/** A run setting being typed or saved is what this run is to use: it is kept first. */
+let waiting = false
+async function go(): Promise<void> {
+  if (waiting) return
+  settings.clearError()
+  if (more.value?.flush()) {
+    waiting = true
+    const kept = await settings.settled()
+    waiting = false
+    if (!kept || !rs.isOpen || !rs.canStart) return
+  }
+  void rs.start()
+}
 function act(): void {
   if (kind.value === 'launch') void launch()
-  else if (kind.value === 'go' && rs.canStart && Date.now() >= armedUntil) void rs.start()
+  else if (kind.value === 'go' && rs.canStart && Date.now() >= armedUntil) void go()
 }
 const canAct = computed(() => (kind.value === 'launch' ? rs.canLaunch : kind.value === 'go' ? rs.canStart : false))
 /** Enter: only on the main button, or with Ctrl anywhere; never a repeat, never the key that opened the box. */
@@ -375,6 +393,9 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
         </template>
       </Button>
     </div>
+
+    <!-- last: every start is the tab, the mode and 開始, and nothing set rarely stands between them -->
+    <RunStartMore ref="more" :busy="starting" />
   </div>
 </template>
 
@@ -386,9 +407,18 @@ function modeKey(e: KeyboardEvent, m: RunMode): void {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  /* under the title bar, inside the window: first the run settings' rows give way, then the box scrolls */
+  max-height: calc(100dvh - var(--rsp-top, 48px) - 12px);
+  overflow-y: auto;
   padding: 8px 12px 12px;
   font-size: 12px;
   outline: none;
+}
+.rsp > * {
+  flex: none;
+}
+.rsp > :deep(.rsm) {
+  flex: 0 1 auto;
 }
 .rsp svg {
   width: 13px;

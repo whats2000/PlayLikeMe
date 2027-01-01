@@ -53,6 +53,11 @@ author checks every change in the panel. These rules hold for any agent.
   ask for that size to be the scenario's.
   The first screens of a new scenario: set `viewport` to the size of the frame
   they are cut from, and `launch.window` (CSS px, `viewport` / `scale`).
+- The same goes for how long a run waits: for the author to stop playing
+  (`resume_after_idle_ms`, 0: it never pauses for them), for a new picture
+  (`frame_stall_ms`) and on an unknown screen (`unknown_grace_ms`). When one is
+  set here, explain the run by that value, not by the scenario's, and changing
+  the scenario's changes nothing on this computer: tell the author so.
 
 ## Change through drafts
 
